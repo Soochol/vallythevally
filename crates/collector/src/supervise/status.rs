@@ -61,7 +61,7 @@ impl DayPhase {
         match self {
             DayPhase::OffHours => "장 밖 대기",
             DayPhase::MorningPrep => "아침 준비",
-            DayPhase::Collecting => "장중 수집",
+            DayPhase::Collecting => "장중 수신",
             DayPhase::AfterClose => "마감 뒤 처리",
             DayPhase::Finalizing => "정리 중",
         }
@@ -148,7 +148,7 @@ pub enum AlertKind {
 impl AlertKind {
     pub fn label(self) -> &'static str {
         match self {
-            AlertKind::Excluded => "수집 제외",
+            AlertKind::Excluded => "수신 제외",
             AlertKind::PlanNote => "계획 메모",
             AlertKind::Handoff => "인계",
             AlertKind::HandoffSkipped => "인계 건너뜀",

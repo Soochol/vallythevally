@@ -51,7 +51,7 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
     const clock = formatKstClockSeconds(view.at);
     const showDate = kstDay(view.at) !== kstDay(liveSec);
     const ratio = replayRatioText(ask, bid);
-    const baseLabel = view.gap ? `수집 끊긴 구간 ${atText}` : `수집 호가 ${atText}`;
+    const baseLabel = view.gap ? `자료가 끊긴 구간 ${atText}` : `복기 호가 ${atText}`;
     const title = ratio === "" ? baseLabel : `${baseLabel} · ${ratio}`;
     return (
       <time

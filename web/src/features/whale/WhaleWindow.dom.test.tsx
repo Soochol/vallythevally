@@ -196,7 +196,7 @@ test("마우스를 올린 동안만 순서를 잡아 두고 터치는 순서를 
   expect(rowSymbols()).toEqual(["000660", "005930"]);
 });
 
-test("수집기·복원 데이터가 있으면 개인 키움 미연결 상태에서도 고래 표를 가리지 않는다", () => {
+test("공용·복원 데이터가 있으면 개인 키움 미연결 상태에서도 고래 표를 가리지 않는다", () => {
   hoisted.feedLink = {
     environment: "real",
     keySource: "none",
@@ -275,7 +275,7 @@ test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 �
     hoisted.emitWhale?.({ type: "whale_unavailable", reason: "interrupted" });
   });
   expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
-  expect(screen.getByTestId("whale-status-badge").textContent).toContain("수집 끊김");
+  expect(screen.getByTestId("whale-status-badge").textContent).toContain("자료 끊김");
   expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 
   act(() => {
@@ -285,7 +285,7 @@ test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 �
   expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 });
 
-test("장 마감 뒤 수집이 쉬는 동안에는 수집 끊김 배지를 보이지 않는다", () => {
+test("장 마감 뒤 수집이 쉬는 동안에는 자료 끊김 배지를 보이지 않는다", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-09T21:15:00+09:00"));
   renderWindows("whale-off-hours");

@@ -116,7 +116,7 @@ impl CollectedReader {
             }
             Err(problem) => {
                 if self.last_problem.as_ref() != Some(&problem) {
-                    tracing::warn!("수집 종목 배정을 읽지 않는다: {problem}");
+                    tracing::warn!("수신 종목 배정을 읽지 않는다: {problem}");
                     self.last_problem = Some(problem);
                 }
                 false
@@ -131,7 +131,7 @@ async fn refreshed(mut reader: CollectedReader, date: u32) -> (CollectedReader, 
         (reader, changed)
     })
     .await
-    .expect("수집 종목 읽기 작업은 중단되지 않는다")
+    .expect("수신 종목 읽기 작업은 중단되지 않는다")
 }
 
 pub struct CollectedWatcher {

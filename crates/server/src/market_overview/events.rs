@@ -28,7 +28,7 @@ fn shared_themes(shared: &crate::shared_data::SharedData, now: domain::KstTime, 
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, !obs_is_trading_day));
     let Some(loaded) = board else {
-        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 장중 테마 목록을 만들지 않았습니다"));
+        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "장중 테마 목록이 아직 준비되지 않았습니다"));
     };
     let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
     Ok(MarketOverviewThemesCard {

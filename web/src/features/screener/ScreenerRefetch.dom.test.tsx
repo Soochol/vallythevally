@@ -117,7 +117,7 @@ test("refetch_started 상태는 info role=status 안내와 자동 UpdateBand를 
   const client = mountPanel();
   await waitFor(() => expect(screen.getByText("수정 이력 업데이트를 자동으로 시작했습니다")).toBeTruthy());
   await waitFor(() => expect(screen.getByText(/자동 · 수정 이력 다시 받기/)).toBeTruthy());
-  expect(screen.queryByText(/수집 중 자료가 바뀌었습니다/)).toBeNull();
+  expect(screen.queryByText(/조회 중 자료가 바뀌었습니다/)).toBeNull();
   expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByRole("button", { name: "중지" })).toBeNull();
@@ -147,7 +147,7 @@ test("refetch_in_progress 상태는 진행 중 안내를 보이고 다시 시도
   const client = mountPanel();
 
   await waitFor(() => expect(screen.getByText("수정 이력 업데이트가 진행 중입니다")).toBeTruthy());
-  expect(screen.queryByText(/수집 중 자료가 바뀌었습니다/)).toBeNull();
+  expect(screen.queryByText(/조회 중 자료가 바뀌었습니다/)).toBeNull();
   const retry = screen.getByRole("button", { name: "다시 시도" });
   expect(retry.hasAttribute("disabled")).toBe(true);
   expect(screen.getByText(/수정 이력 다시 받기/)).toBeTruthy();
@@ -223,7 +223,7 @@ test("수동 필요 상태(대량 감지 및 한투 단독)에서는 경고와 �
   const client = mountPanel();
 
   await waitFor(() => expect(screen.getByText("수정 이력 확인이 필요합니다 (25종목)")).toBeTruthy());
-  expect(screen.queryByText(/수집 중 자료가 바뀌었습니다/)).toBeNull();
+  expect(screen.queryByText(/조회 중 자료가 바뀌었습니다/)).toBeNull();
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toContain("확정 이력 확인이 필요합니다");
   const buttons = screen.getAllByRole("button", { name: "지금 업데이트" });

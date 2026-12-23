@@ -75,17 +75,17 @@ impl IntradayKind {
 
     fn days_error_message(self) -> &'static str {
         match self {
-            IntradayKind::Ticks => "체결 수집 날짜 목록을 읽지 못했습니다",
-            IntradayKind::Program => "프로그램 수집 날짜 목록을 읽지 못했습니다",
-            IntradayKind::Brokers => "거래원 수집 날짜 목록을 읽지 못했습니다",
+            IntradayKind::Ticks => "체결 날짜 목록을 읽지 못했습니다",
+            IntradayKind::Program => "프로그램 날짜 목록을 읽지 못했습니다",
+            IntradayKind::Brokers => "거래원 날짜 목록을 읽지 못했습니다",
         }
     }
 
     fn invalid_date_message(self) -> &'static str {
         match self {
-            IntradayKind::Ticks => "체결 수집 날짜 형식이 잘못되었습니다",
-            IntradayKind::Program => "프로그램 수집 날짜 형식이 잘못되었습니다",
-            IntradayKind::Brokers => "거래원 수집 날짜 형식이 잘못되었습니다",
+            IntradayKind::Ticks => "체결 날짜 형식이 잘못되었습니다",
+            IntradayKind::Program => "프로그램 날짜 형식이 잘못되었습니다",
+            IntradayKind::Brokers => "거래원 날짜 형식이 잘못되었습니다",
         }
     }
 }
@@ -254,21 +254,21 @@ async fn day_has_intraday_points<H: CollectedHost>(
             let (_, minutes) = cache
                 .load_tick_minutes(st, paths.clone(), stock, date, &date_str, now)
                 .await
-                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
             Ok(!minutes.is_empty())
         }
         IntradayKind::Program => {
             let (_, minutes) = cache
                 .load_program_minutes(st, paths.clone(), stock, date, &date_str, now)
                 .await
-                .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
             Ok(!minutes.is_empty())
         }
         IntradayKind::Brokers => {
             let (_, minutes) = cache
                 .load_broker_minutes(st, paths.clone(), stock, date, &date_str, now)
                 .await
-                .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("거래원 자료를 읽지 못했습니다", e))?;
             Ok(!minutes.is_empty())
         }
     }
@@ -336,7 +336,7 @@ async fn has_any_collected_day<H: CollectedHost>(
         kind.summary_columns(),
     )
     .await
-    .map_err(|e| internal_error("분 요약 수집 여부를 확인하지 못했습니다", e))?;
+    .map_err(|e| internal_error("분 요약 자료 여부를 확인하지 못했습니다", e))?;
     Ok(found.is_some())
 }
 
@@ -425,7 +425,7 @@ async fn load_tick_series<H: CollectedHost, P>(
                 let (collected, minutes) = cache
                     .load_tick_minutes(st, prep.paths.clone(), query.stock, date, &date_str, prep.now)
                     .await
-                    .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                    .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
                 if collected {
                     any_collected = true;
                     points.extend(rollup(&minutes, query.period, query.from, query.to));
@@ -562,7 +562,7 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
                     let (collected, minutes) = cache
                         .load_broker_minutes(st, prep.paths.clone(), query.stock, date, &date_str, prep.now)
                         .await
-                        .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
+                        .map_err(|e| internal_error("거래원 자료를 읽지 못했습니다", e))?;
                     if collected {
                         any_collected = true;
                         points.extend(rollup_foreign_broker_day(&minutes, query.period, query.from, query.to));
@@ -614,7 +614,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
                     .collected
                     .ticks_days(paths.clone(), stock, now)
                     .await
-                    .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
+                    .map_err(|e| internal_error("체결 날짜 목록을 읽지 못했습니다", e))?;
                 let Some(latest_str) = available.last() else {
                     return Ok(Json(VolumeProfilePage {
                         symbol: symbol_code(stock),
@@ -626,7 +626,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
                     }));
                 };
                 let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
-                    return Err(internal_error("체결 수집 날짜 형식이 잘못되었습니다", latest_str));
+                    return Err(internal_error("체결 날짜 형식이 잘못되었습니다", latest_str));
                 };
                 vec![latest]
             }
@@ -639,7 +639,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
                 .collected
                 .ticks_day(paths.clone(), stock, date, &date_str, None, now)
                 .await
-                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
             if slice.source == BrokerDaySource::None {
                 continue;
             }
@@ -664,7 +664,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
                 .collected
                 .ticks_days(paths, stock, now)
                 .await
-                .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 날짜 목록을 읽지 못했습니다", e))?;
             let state = if available.is_empty() { MicroSeriesState::NotCollected } else { MicroSeriesState::Ready };
             return Ok(Json(VolumeProfilePage {
                 symbol: symbol_code(stock),
@@ -748,13 +748,13 @@ async fn program_series_intraday<H: CollectedHost>(
                 let (collected, program_minutes) = cache
                     .load_program_minutes(st, prep.paths.clone(), query.stock, date, &date_str, prep.now)
                     .await
-                    .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+                    .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
                 if collected {
                     any_collected = true;
                     let (_, tick_minutes) = cache
                         .load_tick_minutes(st, prep.paths.clone(), query.stock, date, &date_str, prep.now)
                         .await
-                        .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                        .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
                     points.extend(rollup_program_day(&program_minutes, &tick_minutes, query.period, query.from, query.to));
                 }
             }

@@ -25,7 +25,7 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
     match Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
         Symbol::Stock(stock) => Ok(stock),
-        Symbol::Index(_) => Err(ApiFailure::bad_request("지수에는 수집 거래원 자료가 없습니다")),
+        Symbol::Index(_) => Err(ApiFailure::bad_request("지수에는 거래원 자료가 없습니다")),
     }
 }
 
@@ -41,7 +41,7 @@ async fn broker_days<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pat
             .collected
             .broker_days(st.collector_paths(), stock, st.clock().now())
             .await
-            .map_err(|e| internal_error("수집 거래원 날짜 목록을 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("거래원 날짜 목록을 읽지 못했습니다", e))?;
         Ok(api::BrokerDays {
             symbol: symbol_code(stock),
             days: result.days,
@@ -73,13 +73,13 @@ async fn broker_day<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path
                 .collected
                 .broker_day_or_latest(st.collector_paths(), stock, date, date_str, after, st.clock().now())
                 .await
-                .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?
+                .map_err(|e| internal_error("거래원 자료를 읽지 못했습니다", e))?
         } else {
             let slice = st.services()
                 .collected
                 .broker_day(st.collector_paths(), stock, date, date_str, after, st.clock().now())
                 .await
-                .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("거래원 자료를 읽지 못했습니다", e))?;
             (date_str.to_owned(), slice)
         };
         Ok(api::BrokerDay {

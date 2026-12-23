@@ -388,7 +388,7 @@ impl Daemon {
                 }
                 finished = &mut task => {
                     if let Err(error) = finished {
-                        self.reporter.alert(AlertKind::StageFailed, format!("장중 수집이 비정상으로 끝났습니다: {error}"));
+                        self.reporter.alert(AlertKind::StageFailed, format!("장중 수신이 비정상으로 끝났습니다: {error}"));
                     }
                     break;
                 }

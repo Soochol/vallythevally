@@ -318,7 +318,7 @@ describe("ChartReplayBar 틱 단계", () => {
     view.unmount();
   });
 
-  test("1분이 안 되는 수집 끊김 안의 시각이면 재생이 꺼지고 끊김을 벗어나면 켜진다", async () => {
+  test("1분이 안 되는 자료 끊김 안의 시각이면 재생이 꺼지고 끊김을 벗어나면 켜진다", async () => {
     stubApis({ gapsMs: [[sec(9, 2, 10) * 1_000, sec(9, 2, 40) * 1_000]] });
     const fake = startTickWithFakeEngine(sec(9, 2, 20));
     const view = renderWithProviders(<ChartReplayBar replayKey={KEY} />);
@@ -346,7 +346,7 @@ describe("ChartReplayBar 틱 단계", () => {
     view.unmount();
   });
 
-  test("탐색 중 타임라인을 가리키면 수집되지 않은 분에서만 수집 끊김을 알린다", async () => {
+  test("탐색 중 타임라인을 가리키면 수집되지 않은 분에서만 자료 끊김을 알린다", async () => {
     stubApis({ gapsMs: [[sec(9, 1, 50) * 1_000, sec(9, 2, 30) * 1_000]] });
     useReplayStore.getState().point(KEY, { symbol: SYMBOL, bar: minuteBar(9, 2), close: null });
     const view = renderWithProviders(<ChartReplayBar replayKey={KEY} />);
@@ -355,9 +355,9 @@ describe("ChartReplayBar 틱 단계", () => {
     const range = { startSec: 540 * 60, endSec: 930 * 60 };
     const ratioOf = (second: number) => (second - range.startSec) / (range.endSec - range.startSec);
     fireEvent.pointerMove(timeline, { clientX: ratioOf(sec(9, 8)) * TIMELINE_WIDTH, pointerId: 1 });
-    await waitFor(() => expect(timeline.textContent).toContain("수집 끊김"));
+    await waitFor(() => expect(timeline.textContent).toContain("자료 끊김"));
     fireEvent.pointerMove(timeline, { clientX: ratioOf(sec(9, 2)) * TIMELINE_WIDTH, pointerId: 1 });
-    await waitFor(() => expect(timeline.textContent).not.toContain("수집 끊김"));
+    await waitFor(() => expect(timeline.textContent).not.toContain("자료 끊김"));
     view.unmount();
   });
 

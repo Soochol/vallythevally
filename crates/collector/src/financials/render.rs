@@ -14,7 +14,7 @@ fn status_name(status: Status) -> (&'static str, &'static str) {
     match status {
         Status::Idle => ("idle", "대기"),
         Status::Planning => ("planning", "계획 중"),
-        Status::Collecting => ("collecting", "수집 중"),
+        Status::Collecting => ("collecting", "받는 중"),
         Status::Pausing => ("pausing", "멈추는 중"),
         Status::Paused => ("paused", "일시정지"),
         Status::Stopped => ("stopped", "중단"),
@@ -70,7 +70,7 @@ pub fn lines(reply: &Reply) -> String {
     }
     match &reply.listing {
         Some(listing) => text.push_str(&format!("종목 목록: {}일자 {}종목\n", listing.date, listing.stocks)),
-        None => text.push_str("종목 목록: 없음 (수집 데이터 폴더의 universe 아래에 읽을 수 있는 파일이 없어 OpenDART를 부르지 않습니다)\n"),
+        None => text.push_str("종목 목록: 없음 (시세 데이터 폴더의 universe 아래에 읽을 수 있는 파일이 없어 OpenDART를 부르지 않습니다)\n"),
     }
     text
 }

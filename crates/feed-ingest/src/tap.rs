@@ -395,7 +395,7 @@ impl Interpreter {
         let mut out = Vec::new();
         for entry in entries {
             let Some(raw_values) = entry.values else {
-                tracing::debug!("수집 탭 프레임 항목에 values가 없어 버린다");
+                tracing::debug!("시세 탭 프레임 항목에 values가 없어 버린다");
                 continue;
             };
             #[cfg(test)]
@@ -425,7 +425,7 @@ impl Interpreter {
                 Ok(RealItem::Vi(alert)) => StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: at },
                 Ok(_) => continue,
                 Err(error) => {
-                    tracing::debug!(%error, "수집 탭 프레임 항목을 읽지 못해 버린다");
+                    tracing::debug!(%error, "시세 탭 프레임 항목을 읽지 못해 버린다");
                     continue;
                 }
             };
@@ -518,7 +518,7 @@ impl KeyTask {
                 continue;
             };
             if let Some((reason, attempts)) = reconnect.take() {
-                tracing::info!(key = %self.name.0, reason = %reason, attempts = attempts + 1, "수집 탭 소켓에 재연결했다");
+                tracing::info!(key = %self.name.0, reason = %reason, attempts = attempts + 1, "시세 탭 소켓에 재연결했다");
             }
             if !self.send(KeyMsg::Socket(true)).await {
                 return;
@@ -566,7 +566,7 @@ impl KeyTask {
                         Ok(count) => count,
                     };
                     let Ok(records) = decoder.push(&buffer[..count]) else {
-                        tracing::warn!(key = %self.name.0, "수집 탭 레코드 형식이 틀려 연결을 다시 맺는다");
+                        tracing::warn!(key = %self.name.0, "시세 탭 레코드 형식이 틀려 연결을 다시 맺는다");
                         return ServeOutcome::Reconnect("corrupt_record");
                     };
                     for record in records {

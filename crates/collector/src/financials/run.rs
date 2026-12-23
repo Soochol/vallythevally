@@ -74,12 +74,12 @@ async fn execute(config: RunConfig) -> ExitCode {
         let alert_state = state_folder.clone();
         tokio::spawn(async move { alert::run(service.clone(), telegram, &alert_state, clock, alert_poll_interval).await });
     }
-    tracing::info!(database = %database.display(), data = %data_dir.display(), "재무 수집 프로세스를 시작했습니다");
+    tracing::info!(database = %database.display(), data = %data_dir.display(), "재무 자료 프로세스를 시작했습니다");
     let (stop, mut stopped) = watch::channel(false);
     tokio::spawn(forward_termination_signals(stop));
     let _ = stopped.wait_for(|stopped| *stopped).await;
     listing_task.abort();
     market_disclosures_task.abort();
-    tracing::info!("재무 수집 프로세스를 끝냅니다");
+    tracing::info!("재무 자료 프로세스를 끝냅니다");
     ExitCode::SUCCESS
 }

@@ -80,7 +80,7 @@ pub async fn vi_from(collected: &Arc<crate::collected::Collected>, paths: crate:
     if from > to || to.days_since_epoch() - from.days_since_epoch() > MAX_RANGE_DAYS {
         return Err(ApiFailure::bad_request(format!("기간은 1년 안이어야 합니다: {from} ~ {to}")));
     }
-    let failed = |e: String| ApiFailure::new(api::ApiErrorCode::Internal, format!("수집 VI 기록을 읽지 못했습니다: {e}"));
+    let failed = |e: String| ApiFailure::new(api::ApiErrorCode::Internal, format!("VI 기록을 읽지 못했습니다: {e}"));
     let listed = collected.vi_days(paths.clone(), stock, now).await.map_err(failed)?;
     let mut covered = Vec::new();
     let mut days = Vec::new();

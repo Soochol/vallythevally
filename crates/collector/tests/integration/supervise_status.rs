@@ -516,7 +516,7 @@ async fn collector_status_prints_the_table_when_the_daemon_is_up() {
     let socket = world.socket.to_str().unwrap().to_owned();
     let (code, stdout, stderr) = tokio::task::spawn_blocking(move || collector_status(&["--socket", &socket])).await.unwrap();
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(stdout.contains("수집 상태 20261118") && stdout.contains("장중 수집"), "{stdout}");
+    assert!(stdout.contains("시세 수신 상태 20261118") && stdout.contains("장중 수신"), "{stdout}");
     assert!(stdout.contains("collect-01") && stdout.contains("spare-01") && stdout.contains("계획 6"), "{stdout}");
     assert!(stdout.contains("경보") && stdout.contains("제외"), "{stdout}");
     for marker in SECRET_MARKERS {
@@ -738,7 +738,7 @@ fn collector_status_still_reads_a_reply_of_its_own_format_version() {
     let (code, stdout, stderr) = collector_status(&["--socket", socket.to_str().unwrap()]);
     daemon.join().unwrap();
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(stdout.contains("수집 상태 20261118"), "{stdout}");
+    assert!(stdout.contains("시세 수신 상태 20261118"), "{stdout}");
 }
 
 #[tokio::test(start_paused = true)]

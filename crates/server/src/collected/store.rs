@@ -81,11 +81,11 @@ fn query_snapshots<K: CollectedKind>(conn: &duckdb::Connection, targets: &[(Stri
             .filter(|fid| active_fids.contains(fid) && columns.contains(&format!("f{fid}_plus")))
             .collect();
         let sql = build_query(fids, &active_fids, &active_plus);
-        let mut stmt = conn.prepare(&sql).map_err(|e| format!("수집 저장소 조회 준비 실패: {e}"))?;
+        let mut stmt = conn.prepare(&sql).map_err(|e| format!("시세 저장소 조회 준비 실패: {e}"))?;
         let mut raw_rows = stmt
             .query(params![path_text, symbol, day_start_ms, day_end_ms])
-            .map_err(|e| format!("수집 저장소 조회 실행 실패({path_text}): {e}"))?;
-        while let Some(row) = raw_rows.next().map_err(|e| format!("수집 저장소 행 읽기 실패({path_text}): {e}"))? {
+            .map_err(|e| format!("시세 저장소 조회 실행 실패({path_text}): {e}"))?;
+        while let Some(row) = raw_rows.next().map_err(|e| format!("시세 저장소 행 읽기 실패({path_text}): {e}"))? {
             let recv_ms = row.get::<_, i64>(0).map_err(|e| format!("recv_ms 읽기 실패({path_text}): {e}"))?;
             let row_number = row.get::<_, i64>(1).map_err(|e| format!("file_row_number 읽기 실패({path_text}): {e}"))?;
             let mut values = Vec::with_capacity(fids.len());
@@ -105,7 +105,7 @@ fn query_snapshots<K: CollectedKind>(conn: &duckdb::Connection, targets: &[(Stri
         ordered.sort_by_key(|(recv_ms, row_number, _)| (*recv_ms, *row_number));
     }
     if skipped > 0 {
-        tracing::warn!(type_code = K::TYPE_CODE, symbol = %stock_code, skipped, "수집 저장소 행을 읽지 못해 건너뛰었습니다");
+        tracing::warn!(type_code = K::TYPE_CODE, symbol = %stock_code, skipped, "시세 저장소 행을 읽지 못해 건너뛰었습니다");
     }
     Ok(ordered.into_iter().map(|(_, _, view)| view).collect())
 }

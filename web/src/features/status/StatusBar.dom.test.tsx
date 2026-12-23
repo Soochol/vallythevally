@@ -241,7 +241,7 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   );
   expect(footer().textContent).not.toContain("저장됨");
   expect(footer().dataset.saveState).toBe("saved");
-  expect(within(footer()).getByLabelText("재무 수집 상태")).toBeTruthy();
+  expect(within(footer()).getByLabelText("재무자료 상태")).toBeTruthy();
 
   unmount();
   keylessRelay.value = true;

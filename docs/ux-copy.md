@@ -22,6 +22,10 @@
 - 계정 한도 문구는 모든 창이 같고 [`web/src/api/outage/upstreamOutage.ts`](../web/src/api/outage/upstreamOutage.ts) 한 곳에서 정한다. 기다릴 초를 적지 않는다. 숫자는 그린 때 값으로 굳기 때문이다.
 - 가입·로그인 거절 문구는 [`web/src/lib/loginFailure.ts`](../web/src/lib/loginFailure.ts)에서 정한다.
 
+## 쓰지 않는 말
+
+화면과 서버 답변에 "수집기"와 "수집"을 쓰지 않는다. 사용자가 모르는 내부 구조와 그 동작의 이름이기 때문이다. 자료의 상태로 바꿔 적는다(`업데이트 멈춤`, `자료 끊김`, `시세 수신 현황판`, `종목 사전이 아직 준비되지 않았습니다`). 개인정보처리방침의 개인정보 수집만 예외다. 금지어는 [`web/src/lib/forbiddenPublicCopy.json`](../web/src/lib/forbiddenPublicCopy.json)에 둔다.
+
 ## 비어 있는 화면의 머리·바닥
 
 본문이 비어 있으면 머리·바닥의 범위, 끝 표시, 시세 신선도처럼 본문이 있어야 뜻이 있는 문구를 숨긴다. 출처처럼 본문과 무관한 정보만 남긴다.

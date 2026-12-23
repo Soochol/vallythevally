@@ -90,7 +90,7 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
   await searchBox.fill("000660");
   await page.getByRole("dialog").getByRole("option").filter({ hasText: "000660" }).first().click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(totalsRow).toContainText("수집하지 않는 종목");
+  await expect(totalsRow).toContainText("자료를 받지 않는 종목");
 });
 
 test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례가 즉시 바뀐다", async ({ page, scenario }) => {
@@ -205,7 +205,7 @@ test("호가비 스위치를 끄면 마우스를 올린 봉의 호가비만 사�
   await expect(values).toHaveText(NET_SHARES);
 });
 
-test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내를 보인다", async ({ page, scenario }) => {
+test("서버에 호가 자료 폴더가 없으면 자료 폴더 미설정 안내를 보인다", async ({ page, scenario }) => {
   scenario.on(
     (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
     (request) => {
@@ -225,7 +225,7 @@ test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내
 
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
-  await expect(totalsRow).toContainText("수집 폴더 미설정");
+  await expect(totalsRow).toContainText("자료 폴더 미설정");
 });
 
 const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)"] as const;

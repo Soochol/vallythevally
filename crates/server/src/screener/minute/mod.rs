@@ -858,7 +858,7 @@ pub(crate) fn check_quote_cell_freshness(
     let Some(wm) = watermark else {
         return Err(ApiFailure::screener_not_ready(
             ApiErrorReason::StaleData,
-            "호가 요약 수집 자료가 아직 들어오지 않았습니다. 수집 데몬이 실행 중인지 확인하세요",
+            "호가 요약 자료가 아직 들어오지 않았습니다. 서버 상태를 확인하세요",
         ));
     };
     let watermark_sec = u32::from(wm) * 60;
@@ -866,7 +866,7 @@ pub(crate) fn check_quote_cell_freshness(
     if age > QUOTE_CELL_STALE_LIMIT_SECS {
         return Err(ApiFailure::screener_not_ready(
             ApiErrorReason::StaleData,
-            format!("호가 요약 수집이 멈춘 것 같습니다. 마지막 호가 요약이 {age}초 전이라 한도 {QUOTE_CELL_STALE_LIMIT_SECS}초를 넘었습니다. 수집 데몬을 확인하세요"),
+            format!("호가 요약이 멈춘 것 같습니다. 마지막 호가 요약이 {age}초 전이라 한도 {QUOTE_CELL_STALE_LIMIT_SECS}초를 넘었습니다. 서버 상태를 확인하세요"),
         ));
     }
     Ok(())
@@ -884,14 +884,14 @@ pub(crate) fn check_minute_freshness(session: MinuteSession, today: KstDate, liv
     let Some(last_sec) = latest_sec else {
         return Err(ApiFailure::screener_not_ready(
             ApiErrorReason::StaleData,
-            "분봉 수집 자료가 아직 들어오지 않았습니다. 수집 데몬이 실행 중인지 확인하세요",
+            "분봉 자료가 아직 들어오지 않았습니다. 서버 상태를 확인하세요",
         ));
     };
     let age = i64::from(now_sec) - i64::from(last_sec);
     if age > MINUTE_STALE_LIMIT_SECS {
         return Err(ApiFailure::screener_not_ready(
             ApiErrorReason::StaleData,
-            format!("분봉 수집이 멈춘 것 같습니다. 마지막 체결이 {age}초 전이라 한도 {MINUTE_STALE_LIMIT_SECS}초를 넘었습니다. 수집 데몬을 확인하세요"),
+            format!("분봉이 멈춘 것 같습니다. 마지막 체결이 {age}초 전이라 한도 {MINUTE_STALE_LIMIT_SECS}초를 넘었습니다. 서버 상태를 확인하세요"),
         ));
     }
     Ok(())

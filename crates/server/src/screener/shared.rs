@@ -278,7 +278,7 @@ impl SharedQuotes {
         if age <= self.stale_limit.as_secs() as i64 {
             return Ok(());
         }
-        Err(ApiFailure::screener_not_ready(ApiErrorReason::StaleData, format!("공용 시세 스냅샷이 {age}초 전 자료라 한도 {}초를 넘었습니다. 수집 데몬이 멈췄는지 확인하세요", self.stale_limit.as_secs())))
+        Err(ApiFailure::screener_not_ready(ApiErrorReason::StaleData, format!("공용 시세 스냅샷이 {age}초 전 자료라 한도 {}초를 넘었습니다. 서버 상태를 확인하세요", self.stale_limit.as_secs())))
     }
 
     pub(super) fn slot(&self, key: ResultKey) -> Slot {

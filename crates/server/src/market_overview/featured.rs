@@ -136,7 +136,7 @@ async fn shared_featured_card<H: OverviewHost + ?Sized>(host: &H) -> Option<Mark
 }
 
 pub async fn featured<H: OverviewHost>(State(host): State<Arc<H>>) -> Result<Json<MarketFeatured>, ApiFailure> {
-    let shared = shared_featured_card(host.as_ref()).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 특징 종목 목록을 만들지 않았습니다"));
+    let shared = shared_featured_card(host.as_ref()).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "특징 종목 목록이 아직 준비되지 않았습니다"));
     let st = match shared_or_broker(host.as_ref(), shared)? {
         Answer::Shared(card) => return Ok(Json(card)),
         Answer::AskBroker(st) => st,

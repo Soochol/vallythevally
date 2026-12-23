@@ -43,7 +43,7 @@ export function sessionPillFor(
   ended = false,
 ): SessionPillSpec {
   if (ended) return { kind: "ended", tone: "neutral", label: "끝" };
-  if (inGap) return { kind: "gap", tone: "danger", label: "수집 끊김" };
+  if (inGap) return { kind: "gap", tone: "danger", label: "자료 끊김" };
   if (singlePrice) return { kind: "vi", tone: "warning", label: "단일가" };
   if (cursorSec < REGULAR_START_MIN * 60) return { kind: "extended", tone: "neutral", label: "장전" };
   if (cursorSec >= REGULAR_END_MIN * 60) return { kind: "extended", tone: "neutral", label: "장후" };

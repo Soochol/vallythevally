@@ -413,7 +413,7 @@ async fn status_without_a_running_process_says_it_is_off_and_fails() {
     for arguments in [&["status"][..], &["status", "--json"], &["pause"]] {
         let (status, stdout, stderr) = financials(arguments, &workspace).await;
         assert!(!status.success());
-        assert!(format!("{stdout}{stderr}").contains("재무 수집 프로세스가 꺼져 있습니다"), "{stdout}{stderr}");
+        assert!(format!("{stdout}{stderr}").contains("재무 자료 프로세스가 꺼져 있습니다"), "{stdout}{stderr}");
     }
 }
 

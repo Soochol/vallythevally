@@ -334,9 +334,9 @@ describe("useReplayStore 그룹별 복기", () => {
       expect(listener).toHaveBeenCalledTimes(1);
       expect(replayOf(GROUP_A)).toBe(afterEmpty);
 
-      store().setLoad(GROUP_A, runId, { kind: "error", message: "수집 호가를 불러오지 못했습니다" });
+      store().setLoad(GROUP_A, runId, { kind: "error", message: "복기 호가를 불러오지 못했습니다" });
       expect(listener).toHaveBeenCalledTimes(2);
-      store().setLoad(GROUP_A, runId, { kind: "error", message: "수집 호가를 불러오지 못했습니다" });
+      store().setLoad(GROUP_A, runId, { kind: "error", message: "복기 호가를 불러오지 못했습니다" });
       expect(listener).toHaveBeenCalledTimes(2);
 
       const unknownA = { kind: "future", version: 1 } as unknown as TickReplayLoadState;

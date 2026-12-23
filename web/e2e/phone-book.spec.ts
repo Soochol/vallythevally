@@ -363,7 +363,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
   await page.getByRole("tablist", { name: "종목 하단 메뉴" }).getByRole("tab", { name: "호가", exact: true }).click();
   const bookBody = page.getByTestId("phone-book-body");
   await expect(bookBody).toHaveAttribute("data-replay", "past");
-  await expect(bookBody.getByTestId("replay-strip")).toContainText("수집 호가 · 11/09 09:04:59");
+  await expect(bookBody.getByTestId("replay-strip")).toContainText("복기 호가 · 11/09 09:04:59");
   await expect(bookBody.getByTestId("phone-book-ladder")).toContainText("71,200");
   await expect(bookBody.getByTestId("phone-book-totals")).toContainText("1,200");
   await expect(bookBody.getByTestId("phone-book-totals")).toContainText("2,400");
@@ -371,7 +371,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
 
   await page.getByTestId("phone-book-all-trades").click();
   await expect(page.getByTestId("phone-book-trades")).toContainText("71,200");
-  await expect(page.getByTestId("replay-strip")).toContainText("수집 체결 · 11/09 09:04:59");
+  await expect(page.getByTestId("replay-strip")).toContainText("복기 체결 · 11/09 09:04:59");
 });
 
 test.describe("모바일 정규장 마감 호가", () => {

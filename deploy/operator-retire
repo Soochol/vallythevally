@@ -29,7 +29,7 @@ REQUIRED_STAGE_A_ATTESTS = (
     ("parity-e2e", "동등성 e2e 통과"),
     ("migration", "자료 이전 대조 JSON"),
     ("themes-cli", "테마 CLI --dry-run"),
-    ("alert-test", "수집기 알림 시험 발송"),
+    ("alert-test", "시세 수신 알림 시험 발송"),
 )
 
 STAGE_B_PATH_UNITS = (
@@ -489,10 +489,10 @@ def check_stage_b(arguments, out=sys.stdout):
     rows = [
         ("단계", "B (운영자 서버 정지)"),
         ("tailscale serve 443 -> 8080 없음", "충족" if serve_443_gone else "남아 있음"),
-        ("스크리너 수집 유닛 활성", "활성" if screener_active else "비활성"),
-        ("ETF 수집 유닛 활성", "활성" if etf_active else "비활성"),
-        ("운영자 서버 사본 모드·ETF 수집 끔", "충족" if (server_copy_mode and server_etf_off) else "미설정"),
-        ("정문 읽기 경로 수집기 갱신 확인", f"충족({checked_paths}개 경로)" if path_checks_ok else "미충족"),
+        ("스크리너 자료 유닛 활성", "활성" if screener_active else "비활성"),
+        ("ETF 자료 받기 유닛 활성", "활성" if etf_active else "비활성"),
+        ("운영자 서버 사본 모드·ETF 자료 받기 끔", "충족" if (server_copy_mode and server_etf_off) else "미설정"),
+        ("정문 읽기 경로 시세 수신 갱신 확인", f"충족({checked_paths}개 경로)" if path_checks_ok else "미충족"),
         ("단계 A 이후 경과 거래일", f"{elapsed_days}/{arguments.days}거래일"),
         ("백업 파일 존재", "충족" if backup_ok else "없음"),
         ("판정", "단계 B 진행 가능" if all_ok else "아직 아님"),

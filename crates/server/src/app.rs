@@ -455,7 +455,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         let telegram = match telegram_path.map(|path| crate::collector::telegram::Telegram::load(&path)).transpose() {
             Ok(telegram) => telegram.flatten().map(Arc::new),
             Err(e) => {
-                tracing::error!(error = %e, "수집 경보 텔레그램 설정 파일을 쓸 수 없습니다");
+                tracing::error!(error = %e, "시세 수신 경보 텔레그램 설정 파일을 쓸 수 없습니다");
                 return Err(StartFailure);
             }
         };
@@ -492,16 +492,16 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     state.shared_data.start(config.shared_data.as_ref());
     let collector_paths = config.collector_paths();
     if let Some(dir) = collector_paths.hoga_dir() {
-        tracing::info!(path = %dir.display(), "수집 호가 데이터 폴더를 연결했습니다");
+        tracing::info!(path = %dir.display(), "호가 데이터 폴더를 연결했습니다");
     } else if collector_paths.shared_dir().is_none() {
-        tracing::info!("VALLY_HOGA_DATA_DIR과 VALLY_SHARED_DATA_DIR이 없어 분 호가·호가 복기·수집 거래원을 끕니다");
+        tracing::info!("VALLY_HOGA_DATA_DIR과 VALLY_SHARED_DATA_DIR이 없어 분 호가·호가 복기·거래원을 끕니다");
     }
     state.collector_paths.configure(collector_paths);
     if config.shared_data.is_none()
         && let Some(shared_dir) = state.collector_paths.shared_dir()
     {
         state.shared_data.start_passive(shared_dir.to_path_buf(), crate::shared_data::DEFAULT_POLL);
-        tracing::info!(path = %shared_dir.display(), "수집 호가 공용 폴더를 보조 읽기로 연결했습니다");
+        tracing::info!(path = %shared_dir.display(), "호가 공용 폴더를 보조 읽기로 연결했습니다");
     }
     if let Some(telegram) = alert_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));

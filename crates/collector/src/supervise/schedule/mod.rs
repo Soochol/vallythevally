@@ -155,7 +155,7 @@ impl Daemon {
                 Ok(socket) => Some(socket),
                 Err(error) if required || error.kind() == std::io::ErrorKind::AddrInUse => return Err(DaemonStartError::StatusSocket { path, error }),
                 Err(error) => {
-                    tracing::error!(path = %path.display(), %error, "상태 소켓을 열 수 없어 상태 API 없이 수집을 이어 갑니다");
+                    tracing::error!(path = %path.display(), %error, "상태 소켓을 열 수 없어 상태 API 없이 수신을 이어 갑니다");
                     None
                 }
             },
@@ -242,7 +242,7 @@ impl Daemon {
         let (query_stop, query_shutdown) = watch::channel(false);
         let lanes = if self.query_pool { self.query_lanes() } else { Vec::new() };
         if self.query_pool && lanes.is_empty() {
-            tracing::warn!("조회 풀을 켰지만 키움 수집 키가 없어 띄우지 않습니다");
+            tracing::warn!("조회 풀을 켰지만 키움 수신 키가 없어 띄우지 않습니다");
         }
         let query = (!lanes.is_empty()).then(|| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
         let query_status = query.as_ref().map(|query| self.reporter.follow_query_pool(query.report()));

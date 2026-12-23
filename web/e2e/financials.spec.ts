@@ -199,11 +199,11 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }
     await page.goto(phone ? "/?screen=stock&code=005930" : "/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await expect(row(page, "revenue")).toContainText("미수집");
+    await expect(row(page, "revenue")).toContainText("받지 않음");
     await choosePeriod(page, phone, "분기");
     await expect(row(page, "dps")).toContainText("연간 전용");
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value === 100))).toBe(true);
-    await expect(row(page, "revenue")).toContainText("미수집");
+    await expect(row(page, "revenue")).toContainText("받지 않음");
     release();
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("일부 조회 실패");
@@ -341,10 +341,10 @@ test("서버에 재무자료가 없어도 가격과 기술지표를 사용하고
   await expect(row(page, "revenue")).toContainText("이 서버에 재무자료가 없습니다");
 });
 
-test("재무지표를 켜면 재무 수집 상태가 보이고 끄면 함께 사라진다", async ({ page, scenario }) => {
+test("재무지표를 켜면 재무자료 상태가 보이고 끄면 함께 사라진다", async ({ page, scenario }) => {
   await page.goto("/?symbol=005930&period=Q");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const status = page.getByLabel("재무 수집 상태");
+  const status = page.getByLabel("재무자료 상태");
   const revenueRow = page.locator("[data-indicator-row]").filter({ hasText: "매출액" });
   const kinds = () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.map((i) => i.spec.kind);
   await expect(status).toHaveCount(0);

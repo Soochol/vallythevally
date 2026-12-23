@@ -64,7 +64,7 @@ export function savedBadgeText(saved: SavedInfo | null): string {
 }
 
 export function savedDetailLines(source: ChartSource, now: UnixSeconds): string[] {
-  const lines = ["수집 서버에 저장해 둔 자료입니다. 실시간이 아닙니다.", "오늘 진행 중인 봉은 없습니다."];
+  const lines = ["서버에 저장해 둔 자료입니다. 실시간이 아닙니다.", "오늘 진행 중인 봉은 없습니다."];
   const saved = source.saved;
   if (saved?.asOf !== null && saved?.asOf !== undefined) lines.push(`저장 시각 ${formatKstClock(saved.asOf)}`);
   if (saved?.coverageFrom !== null && saved?.coverageFrom !== undefined) lines.push("저장된 범위보다 이전 봉은 시세가 복구된 뒤에 받습니다.");

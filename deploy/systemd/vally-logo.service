@@ -1,5 +1,5 @@
 [Unit]
-Description=Vally 종목 로고 수집 (collector logo run)
+Description=Vally 종목 로고 받기 (collector logo run)
 PartOf=vally-collector.service
 After=vally-collector.service network-online.target
 Wants=network-online.target

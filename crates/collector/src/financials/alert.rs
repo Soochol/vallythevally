@@ -50,31 +50,31 @@ pub fn alert_kind(page: &FinancialUpdatePage) -> Option<AlertKind> {
 
 fn message(kind: AlertKind, page: &FinancialUpdatePage) -> String {
     match kind {
-        AlertKind::Authentication => "재무 수집이 멈췄습니다: OpenDART 인증이 거절됐습니다. 키 파일을 확인한 뒤 collector financials resume을 실행하세요.".to_owned(),
+        AlertKind::Authentication => "재무 자료 받기가 멈췄습니다: OpenDART 인증이 거절됐습니다. 키 파일을 확인한 뒤 collector financials resume을 실행하세요.".to_owned(),
         AlertKind::RateLimited => match page.next_check_at {
-            Some(at) => format!("재무 수집이 멈췄습니다: OpenDART 호출 한도를 넘었습니다. 다음 확인은 {}입니다.", kst_text(at.0)),
-            None => "재무 수집이 멈췄습니다: OpenDART 호출 한도를 넘었습니다.".to_owned(),
+            Some(at) => format!("재무 자료 받기가 멈췄습니다: OpenDART 호출 한도를 넘었습니다. 다음 확인은 {}입니다.", kst_text(at.0)),
+            None => "재무 자료 받기가 멈췄습니다: OpenDART 호출 한도를 넘었습니다.".to_owned(),
         },
-        AlertKind::Storage => "재무 수집이 멈췄습니다: 재무 저장소에 쓰지 못했습니다. 디스크와 파일을 확인한 뒤 collector financials resume을 실행하세요.".to_owned(),
+        AlertKind::Storage => "재무 자료 받기가 멈췄습니다: 재무 저장소에 쓰지 못했습니다. 디스크와 파일을 확인한 뒤 collector financials resume을 실행하세요.".to_owned(),
     }
 }
 
 fn active_event(kind: AlertKind, page: &FinancialUpdatePage) -> AlertEvent {
     let summary = message(kind, page);
     match kind {
-        AlertKind::Authentication => AlertEvent::active(AlertSource::Financials, kind.code(), kind.target(), "OpenDART 인증 거절 — 재무 수집 중단", summary)
+        AlertKind::Authentication => AlertEvent::active(AlertSource::Financials, kind.code(), kind.target(), "OpenDART 인증 거절 — 재무 자료 받기 중단", summary)
             .with_impact("재무자료 자동 갱신이 멈췄습니다")
             .with_action("~/.config/vally/opendart-key 확인 후 collector financials resume"),
         AlertKind::RateLimited => AlertEvent::active(AlertSource::Financials, kind.code(), kind.target(), "OpenDART 일일 호출 한도 도달", summary)
             .with_impact("다음 확인 시각까지 대기 후 자동 재개됩니다"),
-        AlertKind::Storage => AlertEvent::active(AlertSource::Financials, kind.code(), kind.target(), "재무 저장소 쓰기 실패 — 재무 수집 중단", summary)
-            .with_impact("재무 SQLite DB에 기록하지 못해 수집이 멈췄습니다")
+        AlertKind::Storage => AlertEvent::active(AlertSource::Financials, kind.code(), kind.target(), "재무 저장소 쓰기 실패 — 재무 자료 받기 중단", summary)
+            .with_impact("재무 SQLite DB에 기록하지 못해 자료 받기가 멈췄습니다")
             .with_action("디스크·파일 권한 확인 후 collector financials resume"),
     }
 }
 
 fn resolved_event(kind: AlertKind) -> AlertEvent {
-    AlertEvent::resolved(AlertSource::Financials, kind.code(), kind.target(), "재무 수집 정상 재개", "중단 상태가 해소되어 재무자료 수집이 재개됐습니다")
+    AlertEvent::resolved(AlertSource::Financials, kind.code(), kind.target(), "재무 자료 받기 정상 재개", "중단 상태가 해소되어 재무자료 받기가 재개됐습니다")
 }
 
 #[derive(Default)]
@@ -138,8 +138,8 @@ pub fn poll_once(pipeline: &AlertPipeline, page: &FinancialUpdatePage, clock: &C
                 AlertSource::Financials,
                 fp.code,
                 fp.target,
-                "재무 수집 정상 재개",
-                "중단 상태가 해소되어 재무자료 수집이 재개됐습니다",
+                "재무 자료 받기 정상 재개",
+                "중단 상태가 해소되어 재무자료 받기가 재개됐습니다",
             );
             pipeline.emit(resolved, ctx);
         }
@@ -154,7 +154,7 @@ pub fn poll_once(pipeline: &AlertPipeline, page: &FinancialUpdatePage, clock: &C
             AlertSource::Financials,
             AlertCode::MorningBrief,
             format!("financials-deferred:{}", ctx.date),
-            format!("{} 재무 수집 야간·휴장일 지연 경고 요약", ctx.date),
+            format!("{} 재무 자료 야간·휴장일 지연 경고 요약", ctx.date),
             items.join("\n"),
         )
         .with_metric("지연 경고", format!("{}건", deferred.len()));

@@ -104,7 +104,7 @@ async fn shared_net_leaders_for<H: OverviewHost + ?Sized>(host: &H, investor: Ra
 
 pub async fn net_leaders<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
     let investor = parse_investor(&query)?;
-    let shared = shared_net_leaders_for(host.as_ref(), investor).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 순매수 상위 종목을 만들지 않았습니다"));
+    let shared = shared_net_leaders_for(host.as_ref(), investor).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "순매수 상위 종목이 아직 준비되지 않았습니다"));
     let st = match shared_or_broker(host.as_ref(), shared)? {
         Answer::Shared(card) => return Ok(Json(card)),
         Answer::AskBroker(st) => st,

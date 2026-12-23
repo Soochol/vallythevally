@@ -16,7 +16,7 @@ const STATUS: CollectorStatus = {
   phase: "collecting",
   today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 1, disconnected_stocks: 190, handed_off_stocks: 30, excluded_stocks: 12 },
   keys: [
-    { name: "수집-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
+    { name: "수신-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
   ],
   universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
   observation_day: { verdict: "observed", reasons: ["평일이고 공휴일이 아니다"] },
@@ -77,23 +77,23 @@ test.describe("360px 폭", () => {
   });
 });
 
-test("F5: 수집 현황판 계정 메뉴의 키 등록 시작은 시스템 설정의 증권사 · 계좌를 연다", async ({ page: p, scenario }) => {
+test("F5: 시세 수신 현황판 계정 메뉴의 키 등록 시작은 시스템 설정의 증권사 · 계좌를 연다", async ({ page: p, scenario }) => {
   scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "noKey" };
   serve(scenario, "allowed");
   await p.goto("/collector");
-  await expect(p.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "시세 수신 현황판" })).toBeVisible();
 
   const settings = await openKeyStartFromMenu(p);
   await settings.getByRole("button", { name: "닫기" }).first().click();
   await expect(settings).toBeHidden();
 });
 
-test("공개 모드 운영자는 /ops 수집 현황판 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
+test("공개 모드 운영자는 /ops 시세 수신 현황판 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await p.goto("/ops");
 
   const main = p.getByRole("main", { name: "운영" });
-  await main.getByRole("tab", { name: "수집 현황판" }).click();
+  await main.getByRole("tab", { name: "시세 수신 현황판" }).click();
   await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
   await expect(main.getByRole("region", { name: "디스크 사용량" })).toContainText("800 GB");
 

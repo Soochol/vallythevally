@@ -90,7 +90,7 @@ impl CollectedStore {
     }
 
     fn shared_connection(&self) -> Result<Connection, String> {
-        let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
+        let mut guard = self.db.lock().expect("시세 저장소 DuckDB 잠금");
         if let Some(Ok(connection)) = guard.as_ref().map(Connection::try_clone) {
             return Ok(connection);
         }
@@ -101,9 +101,9 @@ impl CollectedStore {
     }
 
     fn discard_invalidated(&self) {
-        let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
+        let mut guard = self.db.lock().expect("시세 저장소 DuckDB 잠금");
         if let Some(Err(error)) = guard.as_ref().map(|db| db.execute_batch("SELECT 1")) {
-            tracing::warn!(%error, "수집 저장소 DuckDB가 쓸 수 없게 되어 새로 엽니다");
+            tracing::warn!(%error, "시세 저장소 DuckDB가 쓸 수 없게 되어 새로 엽니다");
             *guard = None;
         }
     }

@@ -706,7 +706,7 @@ test("결과의 계열 배지를 상태 줄 아래에 종류와 설명으로 보
   await page.goto("/backtest");
   await expect(page.getByRole("group", { name: "실행 설정" })).toContainText("일부 자료는 어림값이거나 최근 것만 있습니다");
   const badges = (await openConditions(page)).getByRole("list", { name: "계열 배지" }).getByRole("listitem");
-  await expect(badges).toHaveText([/^근사 /, /^범위 .*수집을 시작한 2025-06-02부터/]);
+  await expect(badges).toHaveText([/^근사 /, /^범위 .*자료가 시작된 2025-06-02부터/]);
 });
 
 function minuteBars(code: string, request: Request) {

@@ -303,7 +303,7 @@ impl Reads {
     }
 
     pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
-        self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
+        self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("종목 사전이 아직 준비되지 않았습니다"))
     }
 
     pub fn router(self: &Arc<Self>, documents: Option<Arc<dyn AccountDocuments>>) -> Router {
@@ -392,7 +392,7 @@ impl Reads {
             );
         }
         if let Some(financials) = &self.financials {
-            router = router.merge(server::financials::routes_with(financials.clone(), self.symbols.clone(), || reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다")));
+            router = router.merge(server::financials::routes_with(financials.clone(), self.symbols.clone(), || reads::not_prepared("종목 사전이 아직 준비되지 않았습니다")));
         }
         router
     }
@@ -434,7 +434,7 @@ async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
     let now = r.clock.now();
     let found = match reads::find_ranking(&r.shared, &request, true, now) {
         Ok(Some(found)) => found,
-        Ok(None) => return reads::not_prepared("수집기가 미리 만들지 않은 순위 조건입니다").into_response(),
+        Ok(None) => return reads::not_prepared("미리 준비하지 않은 순위 조건입니다").into_response(),
         Err(failure) => return failure.into_response(),
     };
     match r.directory().and_then(|directory| found.present(&directory, now)) {

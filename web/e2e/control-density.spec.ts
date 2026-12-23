@@ -716,7 +716,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
   expect(Math.round((await ipChip.boundingBox())!.height)).toBe(Math.round((await copyBtn.boundingBox())!.height));
 });
 
-test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
+test("최대 밀집에서 시스템 설정의 시세 수신 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
@@ -748,7 +748,7 @@ test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 
   }));
   expect(dataCard).toEqual({ padTop: 10, headingFs: 14 });
 
-  await settingsDialog(page).getByRole("tab", { name: /^수집 현황판/ }).click();
+  await settingsDialog(page).getByRole("tab", { name: /^시세 수신 현황판/ }).click();
   const todaySection = settingsDialog(page).locator('section[aria-labelledby="collector-today"]');
   await expect(todaySection).toBeVisible();
   const collectorCards = await settingsDialog(page).evaluate(() => {

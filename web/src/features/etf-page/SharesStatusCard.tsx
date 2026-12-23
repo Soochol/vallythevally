@@ -17,9 +17,9 @@ export function SharesNotConfiguredCard({ onOpenAccumulation }: { onOpenAccumula
     <section className="etf-shares-setup etf-card-wide" aria-label="KRX Open API 설정 안내">
       <div className="etf-shares-setup-copy">
         <Badge tone="warning">KRX Open API 미설정</Badge>
-        <h3 className="page-section-title">ETF 상장좌수 · 자금 유출입 수집이 꺼져 있습니다</h3>
+        <h3 className="page-section-title">ETF 상장좌수 · 자금 유출입 자료 받기가 꺼져 있습니다</h3>
         <p>
-          상장좌수(LIST_SHRS)와 순자산총액(INVSTASST_NETASST_TOTAMT)은 한국거래소 공식 Open API(etf_bydd_trd)에서 수집합니다.
+          상장좌수(LIST_SHRS)와 순자산총액(INVSTASST_NETASST_TOTAMT)은 한국거래소 공식 Open API(etf_bydd_trd)에서 받습니다.
           인증키가 없으면 이 탭만 안내 상태로 표시되며 기존 ETF 기능은 정상 동작합니다.
         </p>
         <ol className="etf-shares-steps">
@@ -41,7 +41,7 @@ export function SharesNotConfiguredCard({ onOpenAccumulation }: { onOpenAccumula
             <span className="etf-shares-step-num">3</span>
             <div>
               <strong>서버 재시작 시 최근 60영업일 자동 소급 백필</strong>
-              <span>최신 영업일부터 역순으로 수집해 즉시 반영하고 매일 19:10(KST) 이후 자동 갱신합니다.</span>
+              <span>최신 영업일부터 역순으로 받아 즉시 반영하고 매일 19:10(KST) 이후 자동 갱신합니다.</span>
             </div>
           </li>
         </ol>
@@ -79,7 +79,7 @@ export function SharesStatusBanner({ status }: { status: EtfSharesStatus }) {
       <div className="etf-shares-banner etf-card-wide" data-tone="info" role="status">
         <div className="etf-shares-banner-copy">
           <strong>과거 상장좌수 백필 진행 중</strong>
-          <span>최신 영업일부터 역순으로 수집해 확보된 자료를 먼저 보여 줍니다.</span>
+          <span>최신 영업일부터 역순으로 받아 확보된 자료를 먼저 보여 줍니다.</span>
         </div>
         <div className="etf-shares-progress">
           <span className="etf-shares-progress-track" aria-hidden="true">
@@ -104,7 +104,7 @@ export function SharesStatusBanner({ status }: { status: EtfSharesStatus }) {
         <div className="etf-shares-banner-copy">
           <strong>{title}</strong>
           <span>
-            {status.message ?? "수집을 일시 중단했습니다."}
+            {status.message ?? "자료 받기를 일시 중단했습니다."}
             {status.latestDate !== null ? ` · 마지막 성공 기준일 ${status.latestDate} 자료를 유지합니다.` : ""}
           </span>
         </div>

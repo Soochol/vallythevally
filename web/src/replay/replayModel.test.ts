@@ -66,7 +66,7 @@ describe("replayModel", () => {
     expect(resolvePreviousClose(dailyBars, "20261123")).toBeNull();
   });
 
-  it("직전 델타·호가벽·등락률·단일가 VI·수집 끊김을 정확히 계산한다", () => {
+  it("직전 델타·호가벽·등락률·단일가 VI·자료 끊김을 정확히 계산한다", () => {
     const program: ProgramSeriesPoint[] = [
       { t: MIDNIGHT + 540 * 60, netBuyQty: 500, netBuyAmountMillionWon: 59, buyAmountMillionWon: 80, sellAmountMillionWon: 21, programSharePct: 12 },
       { t: MIDNIGHT + 541 * 60, netBuyQty: 1200, netBuyAmountMillionWon: 141, buyAmountMillionWon: 180, sellAmountMillionWon: 39, programSharePct: 15 },
@@ -135,7 +135,7 @@ describe("replayModel", () => {
     expect(formatReplayClock(32_410.5, true)).toBe("09:00:10.500");
   });
 
-  it("1분이 안 되는 수집 끊김도 세션 끊김 창에 들어가고 분 단위 끊김과 이어지면 합쳐진다", () => {
+  it("1분이 안 되는 자료 끊김도 세션 끊김 창에 들어가고 분 단위 끊김과 이어지면 합쳐진다", () => {
     const meta: BookReplayMeta = {
       symbol: "005930",
       date: DATE,

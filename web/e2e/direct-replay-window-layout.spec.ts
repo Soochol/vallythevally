@@ -120,7 +120,7 @@ for (const density of ["nano", "compact", "normal", "spacious"]) {
   });
 }
 
-test("수집이 끊긴 구간에서는 바닥 시계에 시각과 경고 표시가 남고 앞뒤 보기 단추가 그 분으로 옮긴다", async ({ page, scenario }) => {
+test("자료가 끊긴 구간에서는 바닥 시계에 시각과 경고 표시가 남고 앞뒤 보기 단추가 그 분으로 옮긴다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 1500 });
   await open(page, scenario, "compact");
   await replayToggle(page).click();

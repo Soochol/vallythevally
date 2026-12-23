@@ -296,7 +296,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await expect(bookWin(page).getByTestId("price-ladder")).toContainText("71,200");
 
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(tradesWin(page).getByTestId("replay-strip")).toContainText("수집 체결 · 11/23 09:04:59");
+  await expect(tradesWin(page).getByTestId("replay-strip")).toContainText("복기 체결 · 11/23 09:04:59");
   await expect(tradesWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(tradesWin(page).getByTestId("trade-strength")).toHaveText("250.00%");
   await tradesWin(page).getByTestId("trade-figure-toggle").click();
@@ -305,7 +305,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await expect(tradesWin(page).getByTestId("trade-row").first()).toContainText("09:04:20");
 
   await expect(programWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(programWin(page).getByTestId("replay-strip")).toContainText("수집 프로그램 · 11/23 09:04:59");
+  await expect(programWin(page).getByTestId("replay-strip")).toContainText("복기 프로그램 · 11/23 09:04:59");
   await expect(programWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(programWin(page).getByTestId("program-net-qty")).toHaveText("+2,000");
   await expect(programWin(page).getByTestId("program-buy-qty")).toHaveText("2,500");
@@ -314,7 +314,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await expect(programWin(page).getByTestId("program-trend").locator("polyline")).toBeVisible();
 
   await expect(brokersWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(brokersWin(page).getByTestId("replay-strip")).toContainText("수집 거래원 · 11/23 09:04:59");
+  await expect(brokersWin(page).getByTestId("replay-strip")).toContainText("복기 거래원 · 11/23 09:04:59");
   const kiwoomCard = brokersWin(page).getByTestId("broker-card").and(page.locator('[data-broker="키움"]'));
   await expect(kiwoomCard.getByTestId("broker-cumulative")).toHaveText("+500");
 
@@ -425,7 +425,7 @@ test("호가 복기를 끄면 4창의 실시간 WS가 복원되고 새 라이브
   await expect(brokersWin(page).getByTestId("broker-card").and(page.locator('[data-broker="키움"]')).getByTestId("broker-cumulative")).toHaveText("+2,200");
 });
 
-test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일관된 사유를 보이고 라이브 WS를 새지 않는다", async ({ page, scenario }) => {
+test("진행 중 봉, 자료 끊김, 미수집 종목 상태에서 4창이 일관된 사유를 보이고 라이브 WS를 새지 않는다", async ({ page, scenario }) => {
   seedFourWindowLayout(scenario);
   const uncollectedState = { active: false };
   seedBaseMarket(scenario, {
@@ -510,11 +510,11 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
   }
-  await expect(bookWin(page).locator(".ui-state-title")).toHaveText("호가 수집이 끊긴 구간입니다");
+  await expect(bookWin(page).locator(".ui-state-title")).toHaveText("호가 자료가 끊긴 구간입니다");
   await expect(bookWin(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
   await expect(bookWin(page).getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
   for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
-    await expect(win.getByTestId("replay-strip")).toHaveText("수집이 끊긴 시각입니다");
+    await expect(win.getByTestId("replay-strip")).toHaveText("자료가 끊긴 시각입니다");
   }
   await expect(brokersWin(page).getByTestId("broker-card")).toHaveCount(0);
   await pollSaved(() => activeFeedSubs(scenario, "brokers")).toHaveLength(0);

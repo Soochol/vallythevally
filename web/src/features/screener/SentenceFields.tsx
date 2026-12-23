@@ -120,7 +120,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
       })}
     </ol>}
     <AddCondition disabled={full} onAdd={(kind) => onChange((d) => { const added = addCondition(d, nextPeriod); const line = added.conditions.at(-1); return line ? changeKind(added, line.key, kind) : added; })} />
-    {hasUncoveredKind && <p className="text-xs text-text-3">분봉 미수집 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
+    {hasUncoveredKind && <p className="text-xs text-text-3">분봉이 없는 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
     {full && <p className="text-xs text-text-2">조건은 {MAX_CONDITIONS}개까지 넣을 수 있습니다.</p>}
     <p className="text-xs text-text-2">{CONDITIONS_NOTE}</p>
   </div>;

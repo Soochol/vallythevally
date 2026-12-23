@@ -43,8 +43,8 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
     : targetChart === null || stockSymbol === null
       ? "분봉 종목 차트에서만 틱 재생할 수 있습니다"
       : daysQuery.isPending
-        ? "수집 여부 확인 중"
-        : "수집 데이터 없음";
+        ? "자료 확인 중"
+        : "데이터 없음";
 
   const startTick = useCallback(() => {
     if (!canStartTick || sourcePoint === null || targetDate === null) return;
@@ -59,7 +59,7 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
   const barSec = sourcePoint !== null ? secondOfDay(sourcePoint.bar.start) : null;
   const dateText = targetDate !== null ? formatShortDay(targetDate) : null;
   const statusNote = sourcePoint !== null && targetChart !== null && stockSymbol !== null && !daysQuery.isPending && !hasCollectedDay
-    ? "수집 없음"
+    ? "자료 없음"
     : undefined;
 
   return {

@@ -19,7 +19,7 @@ use super::rules::{AlertThresholds, DEFAULT_HALT_RATIO, DEFAULT_HALT_SECS, OpsAl
 const RUNTIME_STOP_LIMIT: Duration = Duration::from_secs(5);
 const MIN_TICK_SECS: u64 = 10;
 const DEFAULT_TICK_SECS: u64 = 15;
-const DEFAULT_TEST_MESSAGE: &str = "[수집기] 운영 알림 시험 발송입니다";
+const DEFAULT_TEST_MESSAGE: &str = "[시세 수신] 운영 알림 시험 발송입니다";
 
 pub const TEST_SPEC: ArgSpec = ArgSpec {
     value_options: &["sender", "telegram", "telegram-api", "message"],

@@ -87,7 +87,7 @@ pub fn build_plan(input: &PlanInput) -> Result<PlanFile, PlanError> {
         } else {
             shares.iter_mut().filter(has_room).min_by_key(|share| (share.stocks.len(), share.load))
         }
-        .expect("종목 수가 수집 키의 몫 합계 이하라 빈 자리가 있다");
+        .expect("종목 수가 수신 키의 몫 합계 이하라 빈 자리가 있다");
         share.stocks.push(stock.code.to_owned());
         share.load = share.load.saturating_add(stock.load);
     }
@@ -158,16 +158,16 @@ fn alerts(
     if let (Some(first), Some(last)) = (excluded.first(), excluded.last()) {
         let needed = (registrable + total_sectors).div_ceil(KEY_CAPACITY);
         let message = if by_turnover {
-            format!("등록할 종목 {registrable}개가 수집 키 {collecting}개의 몫 {stock_capacity}개를 넘어 거래대금 순서로 {}개를 제외했습니다. 수집 키가 {needed}개 필요합니다", excluded.len())
+            format!("등록할 종목 {registrable}개가 수신 키 {collecting}개의 몫 {stock_capacity}개를 넘어 거래대금 순서로 {}개를 제외했습니다. 수신 키가 {needed}개 필요합니다", excluded.len())
         } else {
-            format!("등록할 종목 {registrable}개가 수집 키 {collecting}개의 몫 {stock_capacity}개를 넘어 종목코드 순서로 {}개({first}~{last})를 제외했습니다. 수집 키가 {needed}개 필요합니다", excluded.len())
+            format!("등록할 종목 {registrable}개가 수신 키 {collecting}개의 몫 {stock_capacity}개를 넘어 종목코드 순서로 {}개({first}~{last})를 제외했습니다. 수신 키가 {needed}개 필요합니다", excluded.len())
         };
         alerts.push(message);
     }
     if let (Some(first), Some(last)) = (excluded_sectors.first(), excluded_sectors.last()) {
         let needed = (registrable + total_sectors).div_ceil(KEY_CAPACITY);
         alerts.push(format!(
-            "업종 코드 {total_sectors}개가 수집 키 {collecting}개의 몫 {capacity}개를 넘어 {}개({first}~{last})를 제외했습니다. 수집 키가 {needed}개 필요합니다",
+            "업종 코드 {total_sectors}개가 수신 키 {collecting}개의 몫 {capacity}개를 넘어 {}개({first}~{last})를 제외했습니다. 수신 키가 {needed}개 필요합니다",
             excluded_sectors.len()
         ));
     }

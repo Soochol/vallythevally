@@ -93,7 +93,7 @@ resetDomAfterEach();
 
 const writerState = () => document.querySelector("[data-writer-state]");
 
-test("사본 모드에서 자료가 정상이면 수집기 줄이 없고 이름 메뉴에는 조건식 일만 있다", async () => {
+test("사본 모드에서 자료가 정상이면 상태 줄이 없고 이름 메뉴에는 조건식 일만 있다", async () => {
   const updateCalls = stubApi(() => BASE_COPY_STATUS);
   const client = mountPanel();
 
@@ -113,8 +113,8 @@ test("사본 모드에서 자료가 정상이면 수집기 줄이 없고 이름 
 test.each<{ state: "updating" | "stale" | "failed" | "not_running"; lastDay: string; label: string }>([
   { state: "updating", lastDay: "2026-11-05", label: "자료 업데이트 중" },
   { state: "stale", lastDay: "2026-11-05", label: "자료 늦음" },
-  { state: "failed", lastDay: "2026-11-06", label: "수집기 멈춤" },
-  { state: "not_running", lastDay: "2026-11-06", label: "수집기 응답 없음" },
+  { state: "failed", lastDay: "2026-11-06", label: "업데이트 멈춤" },
+  { state: "not_running", lastDay: "2026-11-06", label: "업데이트 응답 없음" },
 ])("사본 모드에서 결과가 없으면 $state 상태를 단추 없이 목록 자리에 보인다", async ({ state, lastDay, label }) => {
   const updateCalls = stubApi(() => ({ ...BASE_COPY_STATUS, lastDay, writer: { state, at: 1_762_420_000 } }));
   const client = mountPanel();
@@ -136,7 +136,7 @@ test("사본 모드에서 refetch_required 실패가 나와도 지금 업데이�
           error: {
             code: "screener_not_ready",
             reason: "refetch_required",
-            message: "수집기 데몬이 수정 이력을 확인해야 합니다",
+            message: "수정 이력을 확인해야 합니다",
             retryAt: null,
             manualActionRequired: false,
           },

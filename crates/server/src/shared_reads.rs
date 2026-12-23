@@ -242,7 +242,7 @@ pub(crate) fn collected_minutes(shared: &SharedData, now: domain::KstTime, key: 
     let mut rows: Vec<crate::market_source::PeriodBar> = Vec::new();
     for bar in minutes {
         let Some(row) = period_bar_of(&bar, base, key.period) else {
-            tracing::warn!(symbol = %bar.symbol, minute = bar.minute, "수집기 분봉 값이 봉 불변식을 어겨 오늘 분봉을 증권사에서 받습니다");
+            tracing::warn!(symbol = %bar.symbol, minute = bar.minute, "공용 분봉 값이 봉 불변식을 어겨 오늘 분봉을 증권사에서 받습니다");
             return None;
         };
         match rows.last_mut().filter(|last| last.bucket == row.bucket) {

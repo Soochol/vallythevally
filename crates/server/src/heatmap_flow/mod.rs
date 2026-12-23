@@ -192,7 +192,7 @@ pub fn flow_from(data: &crate::shared_data::SharedData, now: domain::KstTime, di
     let requested_symbols = parse_symbols(q)?;
     let requested = venue_param(q)?.unwrap_or(Venue::Combined);
     if requested == Venue::Nxt && directory.is_none() {
-        return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다"));
+        return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "종목 사전이 아직 준비되지 않았습니다"));
     }
     let (mut symbols, not_in_themes): (Vec<Symbol>, Vec<Symbol>) = requested_symbols.into_iter().partition(|symbol| allowed.contains(symbol));
     let over_limit = symbols.split_off(symbols.len().min(MAX_SYMBOLS));

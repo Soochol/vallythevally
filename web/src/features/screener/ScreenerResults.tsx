@@ -116,7 +116,7 @@ export function Results({
   const failure = run?.kind === "failed" && !queued ? run : null;
   const reason = failure?.error.reason ?? null;
   const message = reason === "data_changed"
-    ? `수집 중 자료가 바뀌었습니다. ${failure?.error.message ?? ""}`
+    ? `조회 중 자료가 바뀌었습니다. ${failure?.error.message ?? ""}`
     : failure?.error.message;
   const cannotManualUpdate = offline || needsKiwoom || publicMode;
   const manualUpdateTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
@@ -137,7 +137,7 @@ export function Results({
       return (
         <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
-            <span className="block font-[500] text-warning">분봉 수집이 지연되고 있습니다</span>
+            <span className="block font-[500] text-warning">분봉 자료가 지연되고 있습니다</span>
             <span className="block text-xs text-text-3">{message} {KEPT_RESULT}</span>
           </span>
           <RetryButton disabled={block !== null} onClick={onRun} />
@@ -236,7 +236,7 @@ export function Results({
     if (reason === "stale_data" && hasMinuteConditions(screen)) {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <StatePanel title="분봉 수집이 지연되고 있습니다" tone="warning" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
+          <StatePanel title="분봉 자료가 지연되고 있습니다" tone="warning" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
             {message}
           </StatePanel>
         </div>
@@ -296,7 +296,7 @@ export function Results({
   if (run?.kind === "running" || queued) return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} queued={queued} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
   const copyModeBody = copyMode && (block === "empty" || block === "missing_day" || block === "refetch_pending")
-    ? "수집기 데몬이 자료를 갱신하면 저절로 찾습니다."
+    ? "자료가 업데이트되면 저절로 찾습니다."
     : body;
   return <div className="min-h-0 flex-1 overflow-y-auto"><StatePanel title={title}>{copyModeBody}</StatePanel></div>;
 }
@@ -395,7 +395,7 @@ function ResultList({
             </span>
           )}
           {minuteUncovered > 0 && (
-            <span className="text-text-3">분봉 미수집 {count(minuteUncovered)}종목</span>
+            <span className="text-text-3">분봉 없음 {count(minuteUncovered)}종목</span>
           )}
           <div role="group" aria-label="결과 분봉 기준" className="ml-auto flex items-center gap-1">
             <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip phone:h-auto phone:min-h-11 phone:min-w-11">확정 봉</button>
@@ -439,7 +439,7 @@ function ResultList({
               ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
               : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
             {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
-            {minuteUncovered > 0 && ` 분봉 미수집 ${count(minuteUncovered)}종목은 판정에서 빠졌습니다.`}
+            {minuteUncovered > 0 && ` 분봉이 없는 ${count(minuteUncovered)}종목은 판정에서 빠졌습니다.`}
           </StatePanel>
         </div>
       ) : filteredRows.length === 0 ? (

@@ -7,5 +7,8 @@
   { "term": "1904", "neutral": "(코드 생략)" },
   { "term": "점검", "neutral": "일시 중단" },
   { "term": "장애", "neutral": "이상" },
-  { "term": "게이트웨이", "neutral": "중계" }
+  { "term": "게이트웨이", "neutral": "중계" },
+  { "term": "수집 감독 데몬", "neutral": "감독 데몬" },
+  { "term": "수집기", "neutral": "시세 수신" },
+  { "term": "수집", "neutral": "수신" }
 ]

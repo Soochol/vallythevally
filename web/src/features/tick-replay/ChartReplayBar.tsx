@@ -84,7 +84,7 @@ function ReplayClock({ model }: { readonly model: ChartReplayModel }) {
       className="chart-replay-time"
       data-editable={mode === "tick" && engine !== null ? "true" : undefined}
       data-gap={model.gap !== null ? "true" : undefined}
-      title={model.gap !== null ? "수집이 끊긴 시각입니다" : "가리킨 봉이 끝난 순간의 호가"}
+      title={model.gap !== null ? "자료가 끊긴 시각입니다" : "가리킨 봉이 끝난 순간의 호가"}
       onClick={openJump}
     >
       {hint !== null ? (
@@ -112,11 +112,11 @@ function ReplayClock({ model }: { readonly model: ChartReplayModel }) {
 function playTitle(model: ChartReplayModel): string {
   if (model.mode === "tick") {
     if (model.playing) return "멈춤 (Space)";
-    return model.gap !== null ? "수집이 끊긴 시각입니다" : "재생 (Space)";
+    return model.gap !== null ? "자료가 끊긴 시각입니다" : "재생 (Space)";
   }
   if (model.currentSec === null) return "차트의 봉이나 시간 막대를 먼저 고르세요";
-  if (model.gap !== null) return "수집이 끊긴 시각입니다";
-  return model.canPlay ? "여기서 틱 재생 (Space)" : "수집 데이터 없음";
+  if (model.gap !== null) return "자료가 끊긴 시각입니다";
+  return model.canPlay ? "여기서 틱 재생 (Space)" : "데이터 없음";
 }
 
 export function ChartReplayBar({ replayKey }: { readonly replayKey: ReplayScopeKey }) {

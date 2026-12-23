@@ -499,7 +499,7 @@ impl Config {
             .filter(|k| k.starts_with("VALLY_") && !KNOWN_KEYS.contains(&k.as_str()) && !RETIRED_FINANCIAL_KEYS.contains(&k.as_str()) && !RETIRED_ACCOUNT_KEYS.contains(&k.as_str()))
             .map(|k| format!("모르는 설정 키 {k}가 있습니다. 오타인지 확인하세요"))
             .chain(retired_keys_warning(&vars, RETIRED_ACCOUNT_KEYS, "계정 서버·공개 리스너가 퇴역했습니다"))
-            .chain(retired_keys_warning(&vars, RETIRED_FINANCIAL_KEYS, "재무 수집은 collector financials가 합니다"))
+            .chain(retired_keys_warning(&vars, RETIRED_FINANCIAL_KEYS, "재무 자료 받기는 collector financials가 합니다"))
             .collect();
         let present = |k: &str| vars.get(k).filter(|v| !v.is_empty()).cloned();
         let url = |k: &str| vars.get(k).filter(|v| !v.is_empty()).map(|s| s.trim_end_matches('/').to_owned());

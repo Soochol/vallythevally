@@ -19,10 +19,10 @@ class CollectorRestartTest(FakeCollectorHost):
         return subprocess.run([str(self.root / "deploy/collector-restart"), *arguments], cwd="/", env=full, capture_output=True, text=True, timeout=60)
 
     def test_outside_collection_hours_restarts_now_and_watches_the_daemon(self):
-        self.say("now\t지금은 수집 시간(07:20~22:05) 밖이다")
+        self.say("now\t지금은 수신 시간(07:20~22:05) 밖이다")
         result = self.restart()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("재시작: 지금은 수집 시간(07:20~22:05) 밖이다", result.stdout)
+        self.assertIn("재시작: 지금은 수신 시간(07:20~22:05) 밖이다", result.stdout)
         calls = self.recorded()
         self.assertIn("systemctl --user restart vally-collector.service", calls)
         self.assertEqual(sum(call.startswith("systemctl --user is-active --quiet vally-collector.service") for call in calls), 3)
@@ -34,7 +34,7 @@ class CollectorRestartTest(FakeCollectorHost):
         self.assertEqual(self.recorded()[0], "collector restart-window --data /data/hoga --finalize-allowance-minutes 45 --close-at 18:00")
 
     def test_inside_collection_hours_does_not_restart_and_reserves_once(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         for _ in range(2):
             result = self.restart()
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -47,7 +47,7 @@ class CollectorRestartTest(FakeCollectorHost):
         self.assertIn(f"{self.root.resolve()}/deploy/collector-restart --scheduled", reservation)
 
     def test_the_reservation_carries_the_service_and_watch_seconds_to_the_scheduled_run(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.restart(VALLY_COLLECTOR_SERVICE="demo.service", VALLY_COLLECTOR_STABLE_SECONDS="7")
         self.assertEqual(result.returncode, 0, result.stderr)
         reservation = (self.state / "vally-collector-restart.timer").read_text()
@@ -145,14 +145,14 @@ class CollectorRestartTest(FakeCollectorHost):
     def test_the_window_is_judged_by_the_pending_new_build_when_the_installed_one_cannot(self):
         write_stub(self.stubs, "collector", "echo '사용법: collector <collect|supervise>' >&2\nexit 2\n")
         write_stub(self.stubs, "collector.next", f'echo "next $*" >> "{self.calls}"\ncat "{self.verdict}"\n')
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.restart()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.reservations(), ["vally-collector-restart.timer"])
         self.assertTrue(self.recorded()[0].startswith("next restart-window"))
 
     def test_waiting_leaves_pending_files_where_they_are(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         (self.stubs / "collector.next").write_text("#!/bin/sh\n# next\n")
         result = self.restart()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -258,7 +258,7 @@ class CollectorRestartTest(FakeCollectorHost):
         units = self.home_units()
         verdict = units / ".vally-collector-install-verdict"
         verdict.write_text("now\n")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.restart()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("systemctl --user restart vally-collector.service", self.recorded())
@@ -271,7 +271,7 @@ class CollectorRestartTest(FakeCollectorHost):
         verdict.write_text("now\n")
         long_ago = time.time() - 3 * 3600
         os.utime(verdict, (long_ago, long_ago))
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.restart()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(" restart " in call for call in self.recorded()))
@@ -320,7 +320,7 @@ class CollectorRestartTest(FakeCollectorHost):
         (self.stubs / "collector.next").write_text("#!/bin/sh\n# next\n")
         (units / "vally-collector.service").write_text("old")
         (units / "vally-collector.service.next").write_text("new")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.restart("--before-start")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.stubs / "collector").read_text(), "#!/bin/sh\n# next\n")

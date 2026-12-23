@@ -711,7 +711,7 @@ async fn the_browser_notice_reaches_connected_browsers() {
     fixture.reached(DaemonJudgment::Healthy).await;
     daemon.stop().await;
     fixture.reached(DaemonJudgment::Down).await;
-    let notice = next_message_of_type(&mut browser, "collector_daemon", WAIT).await.expect("수집 데몬 장애를 브라우저에 알린다");
+    let notice = next_message_of_type(&mut browser, "collector_daemon", WAIT).await.expect("감독 데몬 장애를 브라우저에 알린다");
     assert_eq!(notice["judgment"], "down");
     assert!(notice["at"].as_i64().unwrap() > 1_700_000_000);
 
@@ -775,7 +775,7 @@ async fn a_telegram_that_fails_leaves_the_judgment_alone_and_its_token_out_of_th
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(fixture.judgment(), DaemonJudgment::Down);
     let logs = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
-    assert!(logs.contains("수집 경보를 텔레그램으로 보내지 못했습니다"), "{logs}");
+    assert!(logs.contains("시세 수신 경보를 텔레그램으로 보내지 못했습니다"), "{logs}");
     for hidden in [TELEGRAM_SECRET, "/bot123456"] {
         assert!(!logs.contains(hidden), "{hidden}가 로그에 나온다: {logs}");
     }

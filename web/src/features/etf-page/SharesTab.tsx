@@ -465,7 +465,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     const missing = series.error instanceof ApiRequestError && series.error.code === "not_found";
     return missing ? (
       <Notice title="상장좌수 자료가 없는 ETF입니다" role="alert">
-        {code} 코드의 KRX 상장좌수 수집본을 찾지 못했습니다.
+        {code} 코드의 KRX 상장좌수 자료를 찾지 못했습니다.
       </Notice>
     ) : (
       <Failure what="상장좌수·자금 흐름" retry={() => void series.refetch()} />
@@ -482,8 +482,8 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     return (
       <>
         <SharesStatusBanner status={status} />
-        <Notice title="수집된 상장좌수 시계열이 아직 없습니다">
-          KRX 일별매매정보가 수집되면 날짜별 상장좌수와 순자금 유출입이 여기에 표시됩니다.
+        <Notice title="상장좌수 시계열이 아직 없습니다">
+          KRX 일별매매정보를 받으면 날짜별 상장좌수와 순자금 유출입이 여기에 표시됩니다.
         </Notice>
       </>
     );

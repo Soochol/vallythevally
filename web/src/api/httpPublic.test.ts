@@ -39,7 +39,7 @@ describe("공개 모드의 요청", () => {
   });
 
   test("운영 경로의 평탄한 오류는 준비 전 404를 거절과 구분하고 다시 보낼 시각을 읽는다", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(404, { code: "not_prepared", message: "수집 현황이 아직 준비되지 않았습니다" })));
+    vi.stubGlobal("fetch", vi.fn(async () => json(404, { code: "not_prepared", message: "시세 수신 현황이 아직 준비되지 않았습니다" })));
     await expect(getJson("/v1/ops/collector/status")).rejects.toMatchObject({ code: "not_prepared" });
     vi.stubGlobal("fetch", vi.fn(async () => json(503, { code: "collector_unavailable", message: "실패", retryAt: 1_794_182_430 })));
     await expect(getJson("/v1/ops/collector/status")).rejects.toMatchObject({ code: "collector_unavailable", retryAt: 1_794_182_430 });

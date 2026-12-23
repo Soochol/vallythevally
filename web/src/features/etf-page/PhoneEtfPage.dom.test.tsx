@@ -123,6 +123,6 @@ test("바뀐 종목은 실패하면 다시 받고, CU 배율 보정과 날짜 �
 
 test("수집일이 하루뿐인 ETF는 첫 수집일을 알린다", async () => {
   const { client } = renderPhoneEtf("/etf?code=091160&tab=history");
-  expect(await screen.findByText(/첫 수집일 2026-11-18/)).toBeTruthy();
+  expect(await screen.findByText(/자료 시작일 2026-11-18/)).toBeTruthy();
   client.clear();
 });

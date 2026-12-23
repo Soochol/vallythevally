@@ -32,8 +32,8 @@ function BoardContent({ onDenied }: { readonly onDenied?: () => void }) {
     if (denied) onDenied?.();
   }, [denied, onDenied]);
   if (denied) return null;
-  if (status.isPending) return <Skeleton label="수집 현황판을 불러오는 중" />;
-  if (status.isError) return <ErrorState message="수집 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
+  if (status.isPending) return <Skeleton label="시세 수신 현황판을 불러오는 중" />;
+  if (status.isError) return <ErrorState message="시세 수신 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
   const page = status.data;
   return (
     <div className="sys-stack">

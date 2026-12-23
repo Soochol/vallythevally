@@ -171,7 +171,7 @@ pub fn spawn(setting: HubTapSetting, key: &KeyName) -> Option<(HubFeed, HubWorke
     let listener = match bind(&path) {
         Ok(listener) => listener,
         Err(error) => {
-            tracing::warn!(%error, path = %path.display(), "허브 탭 소켓을 열지 못해 허브 탭 없이 수집합니다");
+            tracing::warn!(%error, path = %path.display(), "허브 탭 소켓을 열지 못해 허브 탭 없이 수신합니다");
             return None;
         }
     };

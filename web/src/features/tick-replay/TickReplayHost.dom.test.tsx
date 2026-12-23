@@ -560,7 +560,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
         });
         useReplayStore.getState().setLoad(fake.key, fake.runId, {
           kind: "error",
-          message: "수집 호가를 불러오지 못했습니다",
+          message: "복기 호가를 불러오지 못했습니다",
         });
       });
       expect(onRender.mock.calls.length).toBe(rendersAfterMount);
@@ -821,7 +821,7 @@ describe("TickReplayHost 스페이스 규칙", () => {
     });
   }
 
-  test("틱 복기가 멈춘 채 수집 끊김 시각이면 Space가 재생을 시작하지 않고 재생 중이면 멈춘다", async () => {
+  test("틱 복기가 멈춘 채 자료 끊김 시각이면 Space가 재생을 시작하지 않고 재생 중이면 멈춘다", async () => {
     stubReplayApis([[540, 544], [550, 560]], false);
     const chart = prepareWorkspaceLayout();
     const fake = startActiveReplayWithFakeEngine(chart.id);

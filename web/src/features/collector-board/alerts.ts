@@ -11,7 +11,7 @@ export const notificationAccess = (): NotificationAccess => (typeof Notification
 function showBrowserNotification(text: string): void {
   if (notificationAccess() !== "granted") return;
   try {
-    new Notification("수집 현황판", { body: text, tag: "collector-daemon" });
+    new Notification("시세 수신 현황판", { body: text, tag: "collector-daemon" });
   } catch {
     return;
   }

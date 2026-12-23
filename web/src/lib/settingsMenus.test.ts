@@ -22,7 +22,7 @@ describe("세로 탭 키보드", () => {
     expect(menuAfterKey("data", "Enter")).toBeNull();
   });
 
-  test("수집 현황판은 권한이 허용일 때만 메뉴에 들고 키보드 이동에 낀다", () => {
+  test("시세 수신 현황판은 권한이 허용일 때만 메뉴에 들고 키보드 이동에 낀다", () => {
     expect(visibleMenus(false).map((m) => m.id)).not.toContain("collector");
     expect(visibleMenus(true).map((m) => m.id)).toContain("collector");
     expect(menuAfterKey("data", "ArrowDown")).toBe("about");
@@ -41,7 +41,7 @@ describe("메뉴 묶음", () => {
     ]);
   });
 
-  test("수집 현황판이 빠지면 그 묶음에서만 빠진다", () => {
+  test("시세 수신 현황판이 빠지면 그 묶음에서만 빠진다", () => {
     expect(groupedMenus(visibleMenus(false)).flatMap((entry) => entry.menus.map((m) => m.id))).not.toContain("collector");
   });
 });

@@ -1103,7 +1103,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn logs_captured_on_this_thread() -> String {
-        CAPTURED_LOGS.with(|logs| String::from_utf8(logs.borrow().clone().expect("로그 수집이 시작되지 않았다")).unwrap())
+        CAPTURED_LOGS.with(|logs| String::from_utf8(logs.borrow().clone().expect("로그 기록이 시작되지 않았다")).unwrap())
     }
 
     fn samsung() -> Symbol {

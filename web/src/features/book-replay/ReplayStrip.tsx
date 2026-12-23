@@ -12,8 +12,8 @@ export type ReplayStripView =
   | { readonly kind: "past"; readonly at: UnixSeconds; readonly venueScope?: ReplayVenueScope };
 
 export const REPLAY_LIVE_TEXT = "실시간 · 차트를 가리키면 그 시각 호가";
-export const REPLAY_VENUE_TITLE = "수집 호가는 통합 시세입니다";
-export const REPLAY_ARCHIVE_TITLE = "KRX 단독 아카이브 수집본(비수정주가)입니다. NXT 거래분은 포함되지 않습니다";
+export const REPLAY_VENUE_TITLE = "복기 호가는 통합 시세입니다";
+export const REPLAY_ARCHIVE_TITLE = "KRX 단독 아카이브 자료(비수정주가)입니다. NXT 거래분은 포함되지 않습니다";
 
 export function formatReplayAt(at: UnixSeconds): string {
   const date = new Date(toChartTime(at) * 1000);
@@ -43,7 +43,7 @@ function PastReplayStrip({
       data-kind="past"
       data-venue-scope={isArchive ? "krx_archive" : undefined}
     >
-      <span>{`수집 ${subject} · ${formatReplayAt(at)}`}</span>
+      <span>{`복기 ${subject} · ${formatReplayAt(at)}`}</span>
       {isArchive ? (
         <span className="mw-replay-archive" data-testid="replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
           KRX 단독

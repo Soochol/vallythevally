@@ -498,7 +498,7 @@ fn crowded_keys_split_sector_codes_across_connections_within_key_capacity_and_ha
             }
         }
     }
-    assert!(sector_holders >= 2, "한 키에 못 들어가면 여러 수집 키로 나눠야 한다");
+    assert!(sector_holders >= 2, "한 키에 못 들어가면 여러 수신 키로 나눠야 한다");
     assert_eq!(seen_sectors.into_iter().collect::<Vec<_>>(), sectors);
     assert_eq!(total_stocks, 4 * KEY_CAPACITY - sectors.len());
     assert_eq!(plan.excluded.len(), 800 - total_stocks);

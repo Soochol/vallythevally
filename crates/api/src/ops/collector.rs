@@ -88,7 +88,7 @@ fn socket_of(state: &AppState) -> Option<PathBuf> {
 }
 
 fn without_socket() -> Response {
-    ApiError::not_prepared("수집 현황이 아직 준비되지 않았습니다").into_response()
+    ApiError::not_prepared("시세 수신 현황이 아직 준비되지 않았습니다").into_response()
 }
 
 fn answered<T: serde::Serialize>(state: &AppState, answer: Result<T, Unavailable>) -> Response {

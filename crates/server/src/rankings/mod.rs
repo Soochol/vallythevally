@@ -83,7 +83,7 @@ fn managed_stocks(directory: &Directory) -> HashSet<StockCode> {
 
 pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: bool, now: KstTime) -> Result<Option<SharedRanking>, ApiFailure> {
     let not_prepared = || match public {
-        true => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 미리 만들지 않은 순위 조건입니다")),
+        true => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "미리 준비하지 않은 순위 조건입니다")),
         false => Ok(None),
     };
     let wanted = u8::from(request.pages);
@@ -97,9 +97,9 @@ pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: b
         (ConditionState::Unavailable, _) => Err(Lookup::Rankings.failure(BarError::Source(Unsupported::Kind(RankingKind::of(&request.ranking)).into_failure()), now)),
         (_, true) => Ok(Some(SharedRanking { merged: merged.clone(), ranking, wanted, hides_managed })),
         (ConditionState::Failed { message, .. }, false) => {
-            tracing::warn!(condition = %condition_key(&request.ranking), %message, "수집기가 이 순위 조건을 받지 못했고 이전 값도 없습니다");
+            tracing::warn!(condition = %condition_key(&request.ranking), %message, "이 순위 조건을 받지 못했고 이전 값도 없습니다");
             match public {
-                true => Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "수집기가 이 순위를 받지 못했습니다")),
+                true => Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "이 순위를 받지 못했습니다")),
                 false => Ok(None),
             }
         }

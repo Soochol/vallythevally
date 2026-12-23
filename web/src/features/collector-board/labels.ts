@@ -33,7 +33,7 @@ export const bannerOf = (judgment: DaemonJudgment): Banner => ownEntry(BANNERS, 
 export const PHASE_LABEL: Record<CollectorPhase, string> = {
   off_hours: "장 밖 대기",
   morning_prep: "아침 준비",
-  collecting: "장중 수집",
+  collecting: "장중 수신",
   after_close: "마감 뒤 처리",
   finalizing: "정리 중",
   unknown: "알 수 없음",
@@ -49,7 +49,7 @@ export const KEY_STATE: Record<CollectorKeyState, { label: string; tone: Tone }>
   unknown: { label: "알 수 없음", tone: "idle" },
 };
 
-export const KEY_ROLE: Record<CollectorKeyRole, string> = { collecting: "수집 키", spare: "예비 키", rest: "공용 키", unknown: "알 수 없음" };
+export const KEY_ROLE: Record<CollectorKeyRole, string> = { collecting: "수신 키", spare: "예비 키", rest: "공용 키", unknown: "알 수 없음" };
 
 export const VERDICT: Record<CollectorVerdict, { label: string; tone: Tone }> = {
   observed: { label: "관측일", tone: "ok" },
@@ -121,4 +121,4 @@ export const coverageRatio = (day: CollectorCoverageDay): string =>
   day.planned_stocks === null || day.received_stocks === null ? "—" : `${day.received_stocks.toLocaleString("ko-KR")} / ${day.planned_stocks.toLocaleString("ko-KR")}`;
 
 export const daemonAlertText = (judgment: DaemonJudgment): string | null =>
-  judgment === "down" ? "수집 감독 데몬이 꺼졌습니다" : judgment === "unresponsive" ? "수집 감독 데몬이 응답하지 않습니다" : null;
+  judgment === "down" ? "감독 데몬이 꺼졌습니다" : judgment === "unresponsive" ? "감독 데몬이 응답하지 않습니다" : null;

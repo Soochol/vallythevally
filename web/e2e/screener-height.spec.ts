@@ -209,7 +209,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     await rerun(page);
     await expect(rows(page)).toHaveCount(10);
     const original = await resultSummary(page).textContent();
-    const message = `${runError().error.message} ${"자료를 수집하지 못했습니다. 원인을 확인한 뒤 다시 실행해 주세요. ".repeat(18)}오류 설명 끝`;
+    const message = `${runError().error.message} ${"자료를 받지 못했습니다. 원인을 확인한 뒤 다시 실행해 주세요. ".repeat(18)}오류 설명 끝`;
     screener.failRun(runError(message));
     await rerun(page);
     const alert = panel(page).getByRole("alert");

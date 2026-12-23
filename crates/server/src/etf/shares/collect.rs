@@ -331,7 +331,7 @@ pub(in crate::etf) fn start_with_spacing(state: Arc<AppState>, dir: PathBuf, bas
         let (days, saved_state) = load_from_disk(&dir).await;
         state.etf.shares().restore(days, saved_state);
         let Some(key) = api_key else {
-            tracing::info!("VALLY_KRX_API_KEY가 없어 ETF 상장좌수 수집을 끕니다");
+            tracing::info!("VALLY_KRX_API_KEY가 없어 ETF 상장좌수 받기를 끕니다");
             return;
         };
         match KrxClient::new(base_url, key) {
@@ -464,19 +464,19 @@ pub(super) async fn persist_day_outcome<H: SharesCollectHost>(host: &H, dir: &Pa
             StepOutcome::Stored
         }
         Err(FetchError::AuthFailed(message)) => {
-            tracing::warn!(date = %day, %message, "KRX Open API 인증 오류로 ETF 상장좌수 수집을 멈춥니다");
+            tracing::warn!(date = %day, %message, "KRX Open API 인증 오류로 ETF 상장좌수 받기를 멈춥니다");
             let state = host.shares().record_error(StoredErrorKind::AuthFailed, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop
         }
         Err(FetchError::RateLimited(message)) => {
-            tracing::warn!(date = %day, %message, "KRX Open API 호출 한도로 ETF 상장좌수 수집을 멈춥니다");
+            tracing::warn!(date = %day, %message, "KRX Open API 호출 한도로 ETF 상장좌수 받기를 멈춥니다");
             let state = host.shares().record_error(StoredErrorKind::RateLimited, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop
         }
         Err(FetchError::Other(message)) => {
-            tracing::warn!(date = %day, %message, "ETF 상장좌수 일별 수집에 실패했습니다");
+            tracing::warn!(date = %day, %message, "ETF 상장좌수 일별 자료 받기에 실패했습니다");
             let state = host.shares().record_error(StoredErrorKind::Error, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop

@@ -49,7 +49,7 @@ const whaleSubscribes = (hub: FakeFeedHub) =>
     .messages()
     .filter((m): m is Extract<FeedClientMessage, { type: "subscribe" }> => m.type === "subscribe" && m.channel === "whales" && m.venue === "combined" && m.symbol === WHALE_STREAM_SYMBOL);
 
-test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연결 resumeAfter·수집 끊김 배지를 반영한다", async ({ page, scenario, hub }) => {
+test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연결 resumeAfter·자료 끊김 배지를 반영한다", async ({ page, scenario, hub }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   whaleLayout(scenario);
 
@@ -101,7 +101,7 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
   await expect(rows.nth(0)).toHaveAttribute("data-symbol", "000660");
 
   hub.open()[0]!.close(1006, "");
-  await expect(win.getByTestId("whale-status-badge")).toContainText("수집 끊김");
+  await expect(win.getByTestId("whale-status-badge")).toContainText("자료 끊김");
   await expect(rows).toHaveCount(4);
 
   await expect.poll(() => whaleSubscribes(hub).length).toBe(2);
@@ -111,7 +111,7 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
 
   const whaleSymbolId = hub.symbolId(WHALE_STREAM_SYMBOL);
   hub.open()[0]!.sendText({ type: "source", channel: "whales", venue: "combined", symbolId: whaleSymbolId, state: "interrupted" });
-  await expect(win.getByTestId("whale-status-badge")).toContainText("수집 끊김");
+  await expect(win.getByTestId("whale-status-badge")).toContainText("자료 끊김");
   await win.evaluate((element) => {
     element.style.width = "340px";
   });

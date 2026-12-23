@@ -61,9 +61,9 @@ describe("JournalPatternSection", () => {
     expect(screen.queryByTestId("journal-pattern-axis-daily")).toBeNull();
     expect(screen.getByTestId("journal-pattern-coverage-intra").textContent).toContain("분봉 보관 기간 밖 2건");
     openAxis("flow");
-    expect(screen.getByTestId("journal-pattern-coverage-flow").textContent).toContain("수집 전 2건");
+    expect(screen.getByTestId("journal-pattern-coverage-flow").textContent).toContain("자료 받기 전 2건");
     openAxis("book");
-    expect(screen.getByTestId("journal-pattern-coverage-book").textContent).toContain("수집 대상 아님 2건");
+    expect(screen.getByTestId("journal-pattern-coverage-book").textContent).toContain("자료 받는 대상 아님 2건");
     openAxis("size");
     fireEvent.click(screen.getByTestId("journal-pattern-row-board-1"));
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
@@ -99,7 +99,7 @@ describe("JournalPatternSection", () => {
     );
     expect(screen.getByTestId("journal-entry-request")).toBeTruthy();
     rerender(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested afterCost activeKey="board|코스닥" onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
-    expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("수집 대상 아님 · 이 매매는 이 축의 집계에서 뺐습니다");
+    expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("자료 받는 대상 아님 · 이 매매는 이 축의 집계에서 뺐습니다");
     expect(screen.getByTestId("journal-entry-axis-intra").textContent).toContain("당일 고저 대비 위치 자료 없음");
     const tag = screen.getByTestId("journal-entry-tag-board");
     expect(tag.getAttribute("aria-pressed")).toBe("true");

@@ -14,7 +14,7 @@ pub const PROGRAM_DIAGNOSIS_THRESHOLD_MILLION: f64 = 100.0;
 pub const SPOOF_CANCEL_RATE_THRESHOLD_PCT: f64 = 70.0;
 pub const FAVORABLE_MFE_THRESHOLD_PCT: f64 = 0.3;
 pub const ADVERSE_MAE_THRESHOLD_PCT: f64 = -0.3;
-pub const UNCOLLECTED_SUMMARY: &str = "수집 데이터가 없어 체결 해부를 표시할 수 없습니다";
+pub const UNCOLLECTED_SUMMARY: &str = "시세 자료가 없어 체결 해부를 표시할 수 없습니다";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

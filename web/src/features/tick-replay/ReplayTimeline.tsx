@@ -169,7 +169,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
   const tipText = hoverSec === null
     ? ""
     : hoverGap !== null
-      ? `${formatReplayClock(hoverSec, false).slice(0, 5)} · 수집 끊김`
+      ? `${formatReplayClock(hoverSec, false).slice(0, 5)} · 자료 끊김`
       : hoverVolume !== null
         ? `${formatReplayClock(hoverSec, false).slice(0, 5)} · 거래량 ${hoverVolume.toLocaleString("ko-KR")}`
         : formatReplayClock(hoverSec, false).slice(0, 5);

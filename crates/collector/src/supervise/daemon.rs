@@ -308,7 +308,7 @@ impl Supervisor {
                 Ok(socket) => Some(socket),
                 Err(error) if *required || error.kind() == io::ErrorKind::AddrInUse => return Err(StartError::StatusSocket { path: path.clone(), error }),
                 Err(error) => {
-                    tracing::error!(path = %path.display(), %error, "상태 소켓을 열 수 없어 상태 API 없이 수집을 이어 갑니다");
+                    tracing::error!(path = %path.display(), %error, "상태 소켓을 열 수 없어 상태 API 없이 수신을 이어 갑니다");
                     None
                 }
             },
@@ -597,7 +597,7 @@ impl Supervisor {
         }
         if let Some(first) = self.handed {
             let first = self.name(first);
-            return skip(self, format!("예비 키가 이미 {first}의 몫을 받았습니다. 이 키의 몫은 수집이 끊긴 채로 남습니다"));
+            return skip(self, format!("예비 키가 이미 {first}의 몫을 받았습니다. 이 키의 몫은 수신이 끊긴 채로 남습니다"));
         }
         let Some(to) = self.keys.iter().position(|runtime| runtime.role == KeyRole::Spare && runtime.slot.can_accept_work()) else {
             return skip(self, "받을 수 있는 예비 키가 없습니다".to_owned());
@@ -830,7 +830,7 @@ impl Supervisor {
 
 fn plan_alerts(plan: &PlanFile) -> Vec<Alert> {
     let at = plan.created_at.clone();
-    let excluded = (!plan.excluded.is_empty()).then(|| Alert { at: at.clone(), kind: AlertKind::Excluded, message: format!("키 용량이 모자라 {}종목을 수집에서 제외했습니다", plan.excluded.len()) });
+    let excluded = (!plan.excluded.is_empty()).then(|| Alert { at: at.clone(), kind: AlertKind::Excluded, message: format!("키 용량이 모자라 {}종목을 수신에서 제외했습니다", plan.excluded.len()) });
     let notes = plan.alerts.iter().map(|note| Alert { at: at.clone(), kind: AlertKind::PlanNote, message: note.clone() });
     excluded.into_iter().chain(notes).collect()
 }

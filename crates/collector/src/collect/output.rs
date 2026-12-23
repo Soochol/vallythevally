@@ -322,7 +322,7 @@ impl Output {
 
     pub fn report(&mut self) {
         let minute = std::mem::take(&mut self.since_report);
-        tracing::info!(frames = minute.frames, bytes = minute.bytes, total_frames = self.total.frames, total_bytes = self.total.bytes, "1분 수집 현황");
+        tracing::info!(frames = minute.frames, bytes = minute.bytes, total_frames = self.total.frames, total_bytes = self.total.bytes, "1분 수신 현황");
     }
 
     pub fn close(&mut self) -> io::Result<()> {

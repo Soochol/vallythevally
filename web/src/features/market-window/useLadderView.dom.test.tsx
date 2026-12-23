@@ -229,7 +229,7 @@ test("과거 시각의 사다리는 잔상 창 안의 체결만 보이고 누적
   rendered.client.clear();
 });
 
-test("수집이 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 사다리 체결은 비우되 누적 요약은 남긴다", async () => {
+test("자료가 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 사다리 체결은 비우되 누적 요약은 남긴다", async () => {
   setup("16:00:00");
   fillDays.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:01:00") }];
   const rendered = renderWithProviders(<Probe />);

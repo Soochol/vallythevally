@@ -108,7 +108,7 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 
   await expect(win(page).getByTestId("footer-ratio")).toHaveCount(0);
   await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
   await expect(win(page).getByTestId("footer-clock")).toHaveText("09:04:59");
-  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("title", "수집 호가 11/23 09:04:59 · 매도/매수 0.53");
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("title", "복기 호가 11/23 09:04:59 · 매도/매수 0.53");
   await expect(lockRow(page)).toBeVisible();
   const ladderDuring = (await win(page).getByTestId("order-ladder").boundingBox())!;
   expect(Math.abs(ladderDuring.y - ladderBefore.y)).toBeLessThanOrEqual(1);

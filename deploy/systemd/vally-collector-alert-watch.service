@@ -1,5 +1,5 @@
 [Unit]
-Description=Vally 수집기 운영 알림 감시 (collector alert watch)
+Description=Vally 시세 수신 운영 알림 감시 (collector alert watch)
 PartOf=vally-collector.service
 After=vally-collector.service
 StartLimitIntervalSec=1h

@@ -58,7 +58,7 @@ mod tests {
         for forbidden in ["키움", "한투", "한국투자", "점검", "kiwoom", "kis", "bot_token", "auth_key"] {
             assert!(!lower.contains(forbidden), "금지어 '{forbidden}'가 알림 본문에 포함됨: {text}");
         }
-        assert!(text.starts_with("[수집기]"), "출처 머리표시 누락: {text}");
+        assert!(text.starts_with("[시세 수신]"), "출처 머리표시 누락: {text}");
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
         let (stop_tx, stop_rx) = watch::channel(false);
 
         let started = Instant::now();
-        let handle = spawn_delivery(deliverer.clone(), "[수집기] 테스트".to_owned(), DELIVERY_TIMEOUT);
+        let handle = spawn_delivery(deliverer.clone(), "[시세 수신] 테스트".to_owned(), DELIVERY_TIMEOUT);
         assert!(started.elapsed() < Duration::from_millis(50));
 
         tokio::time::advance(Duration::from_secs(6)).await;

@@ -13,7 +13,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel } from "./derivedFormat";
 
-const NOT_PREPARED_HINT = "수집기가 장중(평일 08:00–20:00)에 자료를 채우면 1분마다 자동으로 갱신됩니다";
+const NOT_PREPARED_HINT = "장중(평일 08:00–20:00)에 자료가 들어오면 1분마다 자동으로 갱신됩니다";
 
 export function FeedMark({ received }: { received: Broker | undefined }) {
   const source = useMarketSource();

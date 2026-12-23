@@ -75,7 +75,7 @@ impl EtfBook {
 
     fn publish(&self) {
         let merged = {
-            let state = self.state.lock().expect("ETF 수집 잠금");
+            let state = self.state.lock().expect("ETF 자료 잠금");
             Arc::new(self.base.overlaid(&state.funds, &state.attempts))
         };
         *self.current.write().expect("ETF 목록 잠금") = merged;
@@ -83,15 +83,15 @@ impl EtfBook {
     }
 
     fn latest_as_of(&self, code: StockCode) -> Option<KstDate> {
-        self.state.lock().expect("ETF 수집 잠금").funds.get(&code).map(|fund| fund.as_of)
+        self.state.lock().expect("ETF 자료 잠금").funds.get(&code).map(|fund| fund.as_of)
     }
 
     fn attempted_on(&self, code: StockCode, day: KstDate) -> bool {
-        self.state.lock().expect("ETF 수집 잠금").attempts.get(&code).is_some_and(|attempt| attempt.day == day)
+        self.state.lock().expect("ETF 자료 잠금").attempts.get(&code).is_some_and(|attempt| attempt.day == day)
     }
 
     fn record(&self, code: StockCode, attempt: Attempt, fund: Option<CollectedFund>) -> HashMap<StockCode, Attempt> {
-        let mut state = self.state.lock().expect("ETF 수집 잠금");
+        let mut state = self.state.lock().expect("ETF 자료 잠금");
         state.attempts.insert(code, attempt);
         if let Some(fund) = fund {
             state.funds.insert(code, fund);
@@ -111,7 +111,7 @@ impl EtfBook {
     }
 
     fn restore(&self, loaded: Collected) {
-        *self.state.lock().expect("ETF 수집 잠금") = loaded;
+        *self.state.lock().expect("ETF 자료 잠금") = loaded;
     }
 }
 
@@ -368,7 +368,7 @@ async fn load(dir: &Path) -> Collected {
                     }
                 }
             }
-            Err(e) => tracing::warn!(error = %e, "ETF 수집 시도 기록을 읽지 못했습니다. 비어 있는 것으로 봅니다"),
+            Err(e) => tracing::warn!(error = %e, "ETF 자료 시도 기록을 읽지 못했습니다. 비어 있는 것으로 봅니다"),
         }
     }
     let Ok(mut days) = tokio::fs::read_dir(dir.join(PDF_DIR)).await else {
@@ -422,7 +422,7 @@ pub(super) fn start_with_spacing(state: Arc<AppState>, dir: PathBuf, base_url: S
                 let schedule = PdfSchedule { spacing, ..PdfSchedule::server_default() };
                 run_loop(state, dir, naver, schedule, stop).await;
             }
-            Err(e) => tracing::error!(error = %e, "ETF 구성내역 수집용 HTTP 클라이언트를 만들 수 없습니다"),
+            Err(e) => tracing::error!(error = %e, "ETF 구성내역용 HTTP 클라이언트를 만들 수 없습니다"),
         }
     })
 }
@@ -508,11 +508,11 @@ pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, 
         let attempt = Attempt { at: UnixSeconds(host.clock().now().unix()), day: today, failed: failure.is_some() };
         let attempts = host.book().record(code, attempt, outcome.ok());
         if let Err(e) = save_attempts(dir, &attempts).await {
-            tracing::warn!(error = %e, "ETF 수집 시도 기록을 저장하지 못했습니다");
+            tracing::warn!(error = %e, "ETF 자료 시도 기록을 저장하지 못했습니다");
         }
         host.publish_catalog();
     }
-    tracing::info!(date = %today, failed, "ETF 구성내역 수집을 마쳤습니다");
+    tracing::info!(date = %today, failed, "ETF 구성내역 받기를 마쳤습니다");
     failed
 }
 

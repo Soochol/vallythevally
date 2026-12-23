@@ -323,14 +323,14 @@ fn tap_socket_reconnect_logs_once_per_reconnect() {
 
         let (first, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        assert!(matching_lines(&captured.text(), "수집 탭 소켓에 재연결했다").is_empty(), "{}", captured.text());
+        assert!(matching_lines(&captured.text(), "시세 탭 소켓에 재연결했다").is_empty(), "{}", captured.text());
 
         drop(first);
         let (_second, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
-        let _ = wait_log(&captured, |text| text.contains("수집 탭 소켓에 재연결했다")).await;
+        let _ = wait_log(&captured, |text| text.contains("시세 탭 소켓에 재연결했다")).await;
     });
 
-    let lines = matching_lines(&logs, "수집 탭 소켓에 재연결했다");
+    let lines = matching_lines(&logs, "시세 탭 소켓에 재연결했다");
     assert_eq!(lines.len(), 1, "{logs}");
     assert!(lines[0].contains("INFO") && lines[0].contains("key=live-1") && lines[0].contains("reason=eof") && lines[0].contains("attempts=1"), "{}", lines[0]);
 }
