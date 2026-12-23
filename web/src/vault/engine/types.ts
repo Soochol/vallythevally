@@ -1,4 +1,4 @@
-import type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome } from "../../api/directMarketRoute";
+import type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome } from "../../api/marketQuery";
 import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnostic";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AfterHoursState } from "../../api/generated/contract/AfterHoursState";
@@ -17,6 +17,7 @@ import type { IndexState } from "../../api/generated/contract/IndexState";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
 import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
+import type { EngineAccountQuery } from "../accountQuery";
 import type { VenueBookWant } from "../protocol";
 
 export type EngineMarketData =
@@ -73,17 +74,6 @@ export type EngineOutput =
   | { readonly type: "ws_close"; readonly value: { readonly key: string } }
   | { readonly type: "event"; readonly value: EngineEvent };
 
-export type EngineAccountQuery =
-  | { readonly type: "balance" }
-  | { readonly type: "holdings" }
-  | { readonly type: "open_orders" }
-  | { readonly type: "fills" }
-  | { readonly type: "funds" }
-  | { readonly type: "fills_range"; readonly from: string; readonly to: string }
-  | { readonly type: "order_events"; readonly day: string }
-  | { readonly type: "buying_power"; readonly symbol: string; readonly price: number }
-  | { readonly type: "credit_buying_power"; readonly symbol: string; readonly price: number };
-
 export interface EngineAccountTarget {
   readonly broker: string;
   readonly brokerAccount: string;
@@ -114,7 +104,7 @@ export type DeskEvent =
   | { readonly type: "order_closed"; readonly key: string; readonly result: OrderAuditResult }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
-export type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome };
+export type { EngineAccountQuery, EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome };
 
 export type EngineMarketWire =
   | { readonly type: "query_market"; readonly request: number; readonly query: EngineMarketQuery }

@@ -1,6 +1,6 @@
-import { classifyMarketRequest, type EngineMarketQuery } from "../../api/directMarketRoute";
+import { classifyMarketRequest } from "../../api/directMarketRoute";
 import type { MarketRoute } from "../../api/http";
-import type { EngineMarketQueryError, EngineMarketQueryOutcome } from "../../vault/engine/types";
+import type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome } from "../../api/marketQuery";
 import type { EnginePort, EngineReply, EngineState } from "../enginePort";
 
 export const MARKET_QUERY_TIMEOUT_MS = 25_000;

@@ -8,7 +8,7 @@ import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker, isBrokerAccount } from "./brokerKeys";
 import { parseKisBridgeConfig } from "./engine/kisBridge";
 import { parseTossBridgeConfig } from "./engine/tossBridge";
-import type { EngineAccountQuery, EngineAccountTarget } from "./engine/types";
+import type { EngineAccountTarget } from "./engine/types";
 
 export type VaultBroker = Broker;
 
@@ -208,29 +208,6 @@ export function parseAccountTarget(value: unknown): EngineAccountTarget | null {
   if (!isRecord(value)) return null;
   const { broker, brokerAccount } = value;
   return isBroker(broker) && isBrokerAccount(brokerAccount) ? { broker, brokerAccount } : null;
-}
-
-const isCompactDay = (value: unknown): value is string => typeof value === "string" && /^\d{8}$/.test(value);
-
-export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
-  if (!isRecord(value)) return null;
-  switch (value.type) {
-    case "balance":
-    case "holdings":
-    case "open_orders":
-    case "fills":
-    case "funds":
-      return { type: value.type };
-    case "fills_range":
-      return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;
-    case "order_events":
-      return isCompactDay(value.day) ? { type: "order_events", day: value.day } : null;
-    case "buying_power":
-    case "credit_buying_power":
-      return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: value.type, symbol: value.symbol, price: value.price } : null;
-    default:
-      return null;
-  }
 }
 
 function signedFields(value: Record<string, unknown>): { deviceKey: string; signedAtMs: number; signature: string } | null {

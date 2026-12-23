@@ -127,6 +127,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<RecentBars>(),
         generated::<BarsPage>(),
         generated::<JumpBarsPage>(),
+        generated::<MarketQuery>(),
         generated::<BollingerBand>(),
         generated::<BollingerTest>(),
         generated::<Bound>(),

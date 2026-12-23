@@ -7,6 +7,7 @@ import type { NotedCommand } from "./order/notedCommand";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "./order/orderCapabilities";
 import { isBroker } from "../lib/brokers";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { isAccountCall } from "../vault/accountQuery";
 import { isBrokerAccount, userAccountTail } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
@@ -315,8 +316,6 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
   return `batch-${base64url(digest)}`;
 }
 
-const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "credit_buying_power", "funds", "fills", "fills_range", "order_events"]);
-
 const queryNoteKey = (call: GatewayCall): string | null =>
   "target" in call ? `${accountRefOf(call.target)}|${call.type}` : null;
 
@@ -336,7 +335,7 @@ export class DirectOrders {
     const noteKey = queryNoteKey(call);
     const note = noteKey === null ? undefined : this.deps.queryNoteOf?.(noteKey);
     if (outcome.status === "err") throw new OrderRefused(outcome.error, note);
-    if (SERVED_CALLS.has(call.type)) useOutageStore.getState().noteServed();
+    if (call.type === "order" || isAccountCall(call)) useOutageStore.getState().noteServed();
     return outcome.reply;
   }
 
