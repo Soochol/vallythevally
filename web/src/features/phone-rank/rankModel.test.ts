@@ -8,11 +8,11 @@ import {
   buildRankQuery,
   buildWhaleRankingRows,
   formatRankingFreshness,
-  formatRankRowSubtext,
-  formatWhaleRowSubtext,
   marketForRankSlice,
   RANK_SLICES,
+  rankFigureOf,
   selectRankQuoteCodes,
+  whaleFigureOf,
 } from "./rankModel";
 
 const sampleRow = (
@@ -105,10 +105,10 @@ describe("phone-rank domain model", () => {
 
   it("formats subtext per ranking slice cleanly", () => {
     const tradeRow = sampleRow(1, "005930", "삼성전자", 193_500, -2.03, 980_000_000_000);
-    expect(formatRankRowSubtext("tradeAmount", tradeRow)).toBe("9,800억");
+    expect(rankFigureOf("tradeAmount", tradeRow)).toEqual({ text: "9,800억", direction: null });
     expect(
-      formatRankRowSubtext("tradeAmount", tradeRow, makeLiveQuote("005930", 1_000_000)),
-    ).toBe("1.0조");
+      rankFigureOf("tradeAmount", tradeRow, makeLiveQuote("005930", 1_000_000)),
+    ).toEqual({ text: "1.0조", direction: null });
 
     const moverRow: RankingRow = {
       rank: 1,
@@ -119,10 +119,10 @@ describe("phone-rank domain model", () => {
       changeRate: 3.12,
       figures: { kind: "movers", priceChange: 6_500, volume: 4_000_000 },
     };
-    expect(formatRankRowSubtext("gainers", moverRow)).toBe("전일대비 +6,500");
+    expect(rankFigureOf("gainers", moverRow)).toBe("changeRate");
     expect(
-      formatRankRowSubtext("gainers", moverRow, makeLiveQuote("000660", 864_000)),
-    ).toBe("8,640억");
+      rankFigureOf("gainers", moverRow, makeLiveQuote("000660", 864_000)),
+    ).toBe("changeRate");
 
     const progAmountRow: RankingRow = {
       rank: 1,
@@ -133,7 +133,7 @@ describe("phone-rank domain model", () => {
       changeRate: 3.12,
       figures: { kind: "netAmounts", net: 1_500_000_000, buy: 2_000_000_000, sell: 500_000_000 },
     };
-    expect(formatRankRowSubtext("program", progAmountRow)).toBe("순매수 +15.00억");
+    expect(rankFigureOf("program", progAmountRow)).toEqual({ text: "+15.00억", direction: "up" });
 
     const progSellRow: RankingRow = {
       rank: 2,
@@ -144,7 +144,7 @@ describe("phone-rank domain model", () => {
       changeRate: -0.75,
       figures: { kind: "netAmounts", net: -950_000_000, buy: 200_000_000, sell: 1_150_000_000 },
     };
-    expect(formatRankRowSubtext("program", progSellRow)).toBe("순매도 −9.50억");
+    expect(rankFigureOf("program", progSellRow)).toEqual({ text: "−9.50억", direction: "down" });
 
     const progQtyRow: RankingRow = {
       rank: 3,
@@ -155,7 +155,7 @@ describe("phone-rank domain model", () => {
       changeRate: -2.03,
       figures: { kind: "netQuantities", net: -12_500, buy: 10_000, sell: 22_500 },
     };
-    expect(formatRankRowSubtext("program", progQtyRow)).toBe("순매도 12,500주");
+    expect(rankFigureOf("program", progQtyRow)).toEqual({ text: "−12,500주", direction: "down" });
   });
 
   it("builds whale ranking rows ordered by net amount and formats whale subtext", () => {
@@ -204,8 +204,8 @@ describe("phone-rank domain model", () => {
       [1, "000660", "SK하이닉스"],
       [2, "005930", "삼성전자"],
     ]);
-    expect(formatWhaleRowSubtext(rows[0]!)).toBe("순매수 +7.00억");
-    expect(formatWhaleRowSubtext(rows[1]!)).toBe("순매도 −3.00억");
+    expect(whaleFigureOf(rows[0]!)).toEqual({ text: "+7.00억", direction: "up" });
+    expect(whaleFigureOf(rows[1]!)).toEqual({ text: "−3.00억", direction: "down" });
   });
 
   it("formats neutral data age labels", () => {

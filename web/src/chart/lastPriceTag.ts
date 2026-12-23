@@ -14,6 +14,9 @@ import type { Quote } from "../api/generated/Quote";
 import type { ThemeTokens } from "./theme";
 
 export const LAST_PRICE_LINE_OPACITY = 0.55;
+const GLOW_DOT_RADIUS = 3.5;
+const GLOW_HALO_RADIUS = 11;
+const GLOW_HALO_OPACITY = 0.28;
 
 export function lastPriceColor(seriesColor: string, tokens: Pick<ThemeTokens, "up" | "down" | "candleUp" | "candleDown">): string {
   if (seriesColor === tokens.candleUp) return tokens.up;
@@ -41,10 +44,12 @@ export interface LastPriceHost {
   color(seriesColor: string): string;
   hidden?(): boolean;
   override?(): LastPriceOverride | null;
+  glow?(): boolean;
 }
 
 interface Placed {
   y: number;
+  lastBarX: number | null;
   text: string;
   color: string;
 }
@@ -110,30 +115,55 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
     return this.lineViews;
   }
 
+  private lastBarX(series: ISeriesApi<SeriesType, Time>): number | null {
+    if (!this.host.glow?.() || !this.chart) return null;
+    const last = lastDataOf(series);
+    return last === null ? null : this.chart.timeScale().timeToCoordinate(last.time);
+  }
+
   private locate(): Placed | null {
     const series = this.series;
     if (!series || this.host.hidden?.()) return null;
+    const lastBarX = this.lastBarX(series);
     const override = this.host.override?.();
     if (override) {
       const y = series.priceToCoordinate(override.price);
       const text = override.expected ? `${this.host.text(override.price)}*` : this.host.text(override.price);
-      return y === null ? null : { y, text, color: this.host.color(override.color) };
+      return y === null ? null : { y, lastBarX, text, color: this.host.color(override.color) };
     }
     const last = series.lastValueData(false);
     if (last.noData) return null;
     const y = series.priceToCoordinate(last.price);
-    return y === null ? null : { y, text: this.host.text(last.price), color: this.host.color(last.color) };
+    return y === null ? null : { y, lastBarX, text: this.host.text(last.price), color: this.host.color(last.color) };
   }
 
   private drawLine(target: DrawTarget): void {
     const placed = this.placed;
     if (!placed) return;
-    target.useBitmapCoordinateSpace(({ context, bitmapSize, verticalPixelRatio }) => {
+    target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
       const thickness = Math.max(1, Math.round(verticalPixelRatio));
       const top = Math.round(placed.y * verticalPixelRatio - thickness / 2);
+      const glow = this.host.glow?.() ?? false;
       context.globalAlpha = LAST_PRICE_LINE_OPACITY;
       context.fillStyle = placed.color;
+      if (glow) {
+        const fade = context.createLinearGradient(0, 0, bitmapSize.width, 0);
+        fade.addColorStop(0, "transparent");
+        fade.addColorStop(1, placed.color);
+        context.fillStyle = fade;
+      }
       context.fillRect(0, top, bitmapSize.width, thickness);
+      if (glow && placed.lastBarX !== null) {
+        const x = placed.lastBarX * horizontalPixelRatio;
+        const y = placed.y * verticalPixelRatio;
+        context.fillStyle = placed.color;
+        for (const [radius, opacity] of [[GLOW_HALO_RADIUS, GLOW_HALO_OPACITY], [GLOW_DOT_RADIUS, 1]] as const) {
+          context.globalAlpha = opacity;
+          context.beginPath();
+          context.arc(x, y, radius * verticalPixelRatio, 0, 2 * Math.PI);
+          context.fill();
+        }
+      }
       context.globalAlpha = 1;
     });
   }

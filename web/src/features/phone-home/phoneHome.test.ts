@@ -1,20 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewBrokerBook } from "../../api/generated/MarketOverviewBrokerBook";
-import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
-import type { MarketOverviewSectorsCard } from "../../api/generated/MarketOverviewSectorsCard";
 import type { Quote } from "../../api/generated/Quote";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
 import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
 import { parseHomeSnapshot } from "./cache";
 import {
   buildIndexCards,
-  buildSectorTiles,
-  buildSubjectFlowRows,
   formatIndexRate,
   resolveConnectionBadge,
-  resolveMarketContext,
-  sampleSparkline,
 } from "./model";
 import { formatMoverSignalBadge, rankHomeMovers } from "./movers";
 import type { HomeSnapshot } from "./types";
@@ -50,54 +44,6 @@ const SAMPLE_KOSPI_CARD: MarketOverviewIndexCard = {
   },
 };
 
-const SAMPLE_KOSDAQ_CARD: MarketOverviewIndexCard = {
-  context: { ...BASE_CONTEXT, market: "kosdaq" },
-  index: {
-    status: "ok",
-    value: {
-      code: "101",
-      name: "코스닥",
-      level: 850.5,
-      changeRate: -0.3,
-      breadth: { rising: 800, flat: 80, falling: 900, upperLimit: 5, lowerLimit: 2 },
-      tradeValueEok: 60_000,
-      volatility: null,
-    },
-  },
-};
-
-const SAMPLE_FLOW_CARD: MarketOverviewFlowCard = {
-  context: BASE_CONTEXT,
-  period: "5",
-  investors: {
-    status: "ok",
-    value: [
-      { date: "2026-11-06", individualEok: -100n, foreignEok: 600n, institutionEok: -500n },
-      { date: "2026-11-09", individualEok: -400n, foreignEok: 100n, institutionEok: 300n },
-    ],
-  },
-  program: {
-    status: "ok",
-    value: [
-      { date: "2026-11-06", arbitrageEok: 10, nonArbitrageEok: 90, totalEok: 100 },
-      { date: "2026-11-09", arbitrageEok: -20, nonArbitrageEok: 150, totalEok: 130 },
-    ],
-  },
-};
-
-const SAMPLE_SECTORS_CARD: MarketOverviewSectorsCard = {
-  context: BASE_CONTEXT,
-  sectors: {
-    status: "ok",
-    value: [
-      { code: "013", name: "전기전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
-      { code: "021", name: "금융업", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
-      { code: "009", name: "의약품", level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
-    ],
-  },
-  flows: { status: "ok", value: [] },
-};
-
 function makeQuote(symbol: string, price: number, changeRate: number): Quote {
   return {
     symbol,
@@ -124,15 +70,9 @@ describe("phone-home cache boundary parser", () => {
           level: 2650.12,
           changeRate: 0.85,
           direction: "up",
-          spark: [2628, 2635, 2650.12],
-          prevClose: 2627.8,
         },
       ],
-      receivedAt: 1_794_186_000,
       phase: "regular",
-      subjects: [
-        { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
-      ],
       movers: [
         {
           symbol: "000660",
@@ -150,16 +90,6 @@ describe("phone-home cache boundary parser", () => {
           crossConfirmed: true,
         },
       ],
-      sectorTiles: [
-        {
-          id: "013",
-          label: "전기전자",
-          sublabel: "+2.10%",
-          weight: 30_000,
-          changeRate: 2.1,
-          direction: "up",
-        },
-      ],
     };
 
     expect(parseHomeSnapshot(valid)).toEqual(valid);
@@ -168,7 +98,7 @@ describe("phone-home cache boundary parser", () => {
     expect(parseHomeSnapshot({ ...valid, indices: [] })).toBeNull();
     expect(parseHomeSnapshot({ ...valid, movers: [...valid.movers, ...valid.movers, ...valid.movers, ...valid.movers] })).toBeNull();
     expect(parseHomeSnapshot({ ...valid, phase: "after" })).toBeNull();
-    expect(parseHomeSnapshot({ ...valid, indices: [{ ...valid.indices[0], spark: [NaN] }] })).toBeNull();
+    expect(parseHomeSnapshot({ ...valid, indices: [{ ...valid.indices[0], id: "kospi200" }] })).toBeNull();
   });
 });
 
@@ -282,82 +212,28 @@ describe("phone-home movers multi-axis ranking", () => {
 });
 
 describe("phone-home model builders", () => {
-  it("samples sparklines to at most 24 points keeping endpoints", () => {
-    const dense = Array.from({ length: 120 }, (_, i) => 2600 + i);
-    const sampled = sampleSparkline(dense, 24);
-    expect(sampled).toHaveLength(24);
-    expect(sampled[0]).toBe(2600);
-    expect(sampled[sampled.length - 1]).toBe(2719);
-  });
+  it("코스피와 코스닥 지수를 개요, 분봉, 저장본 순으로 채운다", () => {
+    const saved = [{ id: "kosdaq", symbol: "IDX:101", name: "코스닥", level: 840, changeRate: 0, direction: "flat" }] as const;
+    const live = buildIndexCards({ kospiCard: SAMPLE_KOSPI_CARD, kosdaqCard: undefined, intradaySeries: {}, cached: saved });
+    expect(live.map((card) => [card.id, card.symbol, card.level, card.direction])).toEqual([
+      ["kospi", "IDX:001", 2650.12, "up"],
+      ["kosdaq", "IDX:101", 840, "flat"],
+    ]);
 
-  it("builds 4 index cards, market context, fixed-order subject flows, and sector tiles", () => {
-    const indices = buildIndexCards({
-      kospiCard: SAMPLE_KOSPI_CARD,
-      kosdaqCard: SAMPLE_KOSDAQ_CARD,
+    const [, kosdaq] = buildIndexCards({
+      kospiCard: undefined,
+      kosdaqCard: undefined,
       intradaySeries: {
-        kospi200: {
-          id: "kospi200",
+        kosdaq: {
+          id: "kosdaq",
           loading: false,
           error: null,
-          data: {
-            day: 20_766,
-            dayLabel: "11-09",
-            base: 378,
-            points: [
-              { minute: 540, close: 379, change: 1, pct: 0.26 },
-              { minute: 600, close: 381.52, change: 3.52, pct: 0.93 },
-            ],
-            lastPrice: 381.52,
-            lastChange: 3.52,
-            lastPct: 0.93,
-            latestMinute: 600,
-          },
+          data: { day: 20_766, dayLabel: "11-09", base: 850, points: [], lastPrice: 846, lastChange: -4, lastPct: -0.47, latestMinute: 600 },
         },
       },
-      cached: undefined,
+      cached: saved,
     });
-
-    expect(indices.map((card) => card.id)).toEqual(["kospi", "kosdaq", "kospi200", "vkospi"]);
-    expect(indices[0]!.symbol).toBe("IDX:001");
-    expect(indices[0]!.level).toBe(2650.12);
-    expect(indices[2]!.level).toBe(381.52);
-    expect(indices[3]!.symbol).toBeNull();
-    expect(indices[3]!.level).toBe(18.4);
-    expect(indices[3]!.direction).toBe("down");
-
-    const marketContext = resolveMarketContext(SAMPLE_KOSPI_CARD, SAMPLE_FLOW_CARD, undefined);
-    expect(marketContext).toEqual({ receivedAt: 1_794_186_000, phase: "regular" });
-    expect(resolveMarketContext(undefined, SAMPLE_FLOW_CARD, undefined)).toEqual({
-      receivedAt: 1_794_186_000,
-      phase: "regular",
-    });
-
-    const subjects = buildSubjectFlowRows(SAMPLE_KOSPI_CARD, SAMPLE_FLOW_CARD, undefined);
-    expect(subjects.map((row) => row.subject)).toEqual(["foreign", "institution", "individual", "program"]);
-    expect(subjects[0]!.valueEok).toBe(12_480);
-    expect(subjects[3]!.valueEok).toBe(130);
-
-    const tiles = buildSectorTiles(SAMPLE_SECTORS_CARD, undefined);
-    expect(tiles.map((tile) => tile.label)).toEqual(["전기전자", "금융업", "의약품"]);
-    expect(tiles[0]!.sublabel).toBe("+2.10%");
-  });
-
-  it("excludes sub-sectors with partOf from sector minimap tiles to avoid double counting parent turnover", () => {
-    const withSubSectors: MarketOverviewSectorsCard = {
-      context: BASE_CONTEXT,
-      sectors: {
-        status: "ok",
-        value: [
-          { code: "013", name: "전기/전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
-          { code: "021", name: "금융", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
-          { code: "024", name: "증권", level: 500.0, changeRate: 1.5, tradeValueEok: 6_000, partOf: "021" },
-          { code: "025", name: "보험", level: 480.0, changeRate: -0.4, tradeValueEok: 4_000, partOf: "021" },
-        ],
-      },
-      flows: { status: "ok", value: [] },
-    };
-    const tiles = buildSectorTiles(withSubSectors, undefined);
-    expect(tiles.map((tile) => tile.id)).toEqual(["013", "021"]);
+    expect([kosdaq!.level, kosdaq!.direction]).toEqual([846, "down"]);
   });
 
   it("produces strictly neutral connection badges with no broker or outage wording", () => {

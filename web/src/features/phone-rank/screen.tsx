@@ -13,7 +13,6 @@ import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingMarket } from "../../api/generated/RankingMarket";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { SymbolKind } from "../../api/generated/SymbolKind";
 import { useSymbolInfos } from "../../api/queries";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { liveQuoteOf, liveTradedQuoteOf } from "../../stores/quoteBook";
@@ -41,7 +40,7 @@ import {
   EmptyState,
   ErrorState,
   panelDomId,
-  PhoneStockRow,
+  PhoneRankRow,
   Skeleton,
   tabDomId,
 } from "../phone-ui";
@@ -52,16 +51,16 @@ import {
   buildRankQuery,
   buildWhaleRankingRows,
   formatRankingFreshness,
-  formatRankRowSubtext,
-  formatWhaleRowSubtext,
   isRankSlice,
   marketForRankSlice,
   RANK_LIST_LIMIT,
   RANK_NOT_PREPARED_TEXT,
   RANK_UNLISTED_TEXT,
+  rankFigureOf,
   type RankSliceId,
   type RankWhaleRow,
   selectRankQuoteCodes,
+  whaleFigureOf,
 } from "./rankModel";
 import "./phoneRank.css";
 
@@ -115,24 +114,20 @@ function useLiveQuote(code: SymbolCode) {
 function RankStandardRow({
   slice,
   row,
-  kind,
   onSelect,
 }: {
   readonly slice: Exclude<RankSliceId, "whale">;
   readonly row: RankingRow;
-  readonly kind?: SymbolKind;
   readonly onSelect: (row: RankingRow) => void;
 }) {
   const liveQuote = useLiveQuote(row.code);
-  const subText = formatRankRowSubtext(slice, row, liveQuote);
 
   return (
-    <PhoneStockRow
+    <PhoneRankRow
       rank={row.rank}
       code={row.code}
       name={row.name}
-      kind={kind}
-      subText={subText}
+      figure={rankFigureOf(slice, row, liveQuote)}
       quote={liveQuote}
       saved={row}
       data-rank-symbol={row.code}
@@ -143,22 +138,19 @@ function RankStandardRow({
 
 function RankWhaleStockRow({
   row,
-  kind,
   onSelect,
 }: {
   readonly row: RankWhaleRow;
-  readonly kind?: SymbolKind;
   readonly onSelect: (row: RankWhaleRow) => void;
 }) {
   const liveQuote = useLiveQuote(row.code);
 
   return (
-    <PhoneStockRow
+    <PhoneRankRow
       rank={row.rank}
       code={row.code}
       name={row.name}
-      kind={kind}
-      subText={formatWhaleRowSubtext(row)}
+      figure={whaleFigureOf(row)}
       quote={liveQuote}
       saved={{ price: row.price }}
       data-rank-symbol={row.code}
@@ -356,19 +348,8 @@ export default function PhoneRankScreen({
     [feed.page?.rows],
   );
 
-  const infoCodes = useMemo<readonly SymbolCode[]>(() => {
-    if (isWhale) return whaleSymbolCodes;
-    return shownRankingRows.map((row) => row.code);
-  }, [isWhale, whaleSymbolCodes, shownRankingRows]);
-
-  const symbolInfos = useSymbolInfos(infoCodes);
-  const symbolInfoMap = useMemo(() => {
-    const map = new Map<SymbolCode, { readonly name: string; readonly kind: SymbolKind }>();
-    for (const info of symbolInfos) {
-      map.set(info.code, { name: info.name, kind: info.kind });
-    }
-    return map;
-  }, [symbolInfos]);
+  const whaleInfos = useSymbolInfos(whaleSymbolCodes);
+  const whaleNames = useMemo(() => new Map(whaleInfos.map((info) => [info.code, info.name] as const)), [whaleInfos]);
 
   const shownWhaleRows = useMemo(
     () =>
@@ -376,10 +357,10 @@ export default function PhoneRankScreen({
         ? buildWhaleRankingRows(
             whaleSnapshot.events,
             whaleSnapshot.summaries,
-            (code) => symbolInfoMap.get(code)?.name ?? code,
+            (code) => whaleNames.get(code) ?? code,
           ).slice(0, RANK_LIST_LIMIT)
         : [],
-    [isWhale, whaleSnapshot.events, whaleSnapshot.summaries, symbolInfoMap],
+    [isWhale, whaleSnapshot.events, whaleSnapshot.summaries, whaleNames],
   );
 
   const quoteCodes = useMemo(
@@ -465,7 +446,6 @@ export default function PhoneRankScreen({
         <RankWhaleStockRow
           key={row.code}
           row={row}
-          kind={symbolInfoMap.get(row.code)?.kind}
           onSelect={handleWhaleRowClick}
         />
       ));
@@ -496,7 +476,6 @@ export default function PhoneRankScreen({
         key={`${row.rank}-${row.code}`}
         slice={activeSlice}
         row={row}
-        kind={symbolInfoMap.get(row.code)?.kind}
         onSelect={handleRankingRowClick}
       />
     ));

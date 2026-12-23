@@ -17,6 +17,7 @@ import { PhoneStockRow } from "../phone-ui";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { removeWatchRow } from "../watch/watchlistEdits";
 import { WatchViBadge } from "../watch/WatchViBadge";
+import { WatchReasonTag } from "./WatchReasonTag";
 import { deriveWatchConsensus, formatWatchConsensusSignal } from "./model";
 import { LONG_PRESS_MOVE_PX, LONG_PRESS_MS } from "./useLongPress";
 
@@ -340,6 +341,7 @@ function PhoneWatchRowFrame({
             <>
               <WatchViBadge id={kviId} code={code} market="krx" />
               <WatchViBadge id={nviId} code={code} market="nxt" />
+              <WatchReasonTag code={code} enabled={!editing && !unknown} />
             </>
           }
           unknown={unknown}

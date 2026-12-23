@@ -32,8 +32,6 @@ const CACHED_SNAPSHOT: HomeSnapshot = {
       level: 2650.12,
       changeRate: 0.85,
       direction: "up",
-      spark: [2630, 2640, 2650.12],
-      prevClose: 2627.8,
     },
     {
       id: "kosdaq",
@@ -42,38 +40,9 @@ const CACHED_SNAPSHOT: HomeSnapshot = {
       level: 850.5,
       changeRate: -0.3,
       direction: "down",
-      spark: [854, 852, 850.5],
-      prevClose: 853.1,
-    },
-    {
-      id: "kospi200",
-      symbol: "IDX:201",
-      name: "코스피200",
-      level: 381.52,
-      changeRate: 0.92,
-      direction: "up",
-      spark: [378, 380, 381.52],
-      prevClose: 378.0,
-    },
-    {
-      id: "vkospi",
-      symbol: null,
-      name: "VKOSPI",
-      level: 18.4,
-      changeRate: -1.2,
-      direction: "down",
-      spark: [18.62, 18.4],
-      prevClose: 18.62,
     },
   ],
-  receivedAt: 1_794_186_000,
   phase: "regular",
-  subjects: [
-    { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
-    { subject: "institution", label: "기관", valueEok: 3_120, direction: "up" },
-    { subject: "individual", label: "개인", valueEok: -15_600, direction: "down" },
-    { subject: "program", label: "프로그램", valueEok: 1_930, direction: "up" },
-  ],
   movers: [
     {
       symbol: "000660",
@@ -92,16 +61,6 @@ const CACHED_SNAPSHOT: HomeSnapshot = {
       consensusSummary: "5축 중 5 매수 · 비용 높음",
       costTier: "high",
       crossConfirmed: true,
-    },
-  ],
-  sectorTiles: [
-    {
-      id: "013",
-      label: "전기전자",
-      sublabel: "+2.10%",
-      weight: 30_000,
-      changeRate: 2.1,
-      direction: "up",
     },
   ],
 };
@@ -126,26 +85,6 @@ const SAMPLE_RANK_PAGE: RankingPage = {
   limited: false,
   hidden: 0,
   fetchedAt: Math.floor(Date.now() / 1000) - 5,
-  source: "kiwoom",
-};
-
-const SAMPLE_GAINERS_PAGE: RankingPage = {
-  rows: [
-    {
-      rank: 1,
-      code: "009540",
-      name: "HD한국조선해양",
-      listed: true,
-      price: 402_000,
-      changeRate: 3.21,
-      figures: { kind: "movers", priceChange: 12_500, volume: 300_000 },
-    },
-  ],
-  pages: 1,
-  end: true,
-  limited: false,
-  hidden: 0,
-  fetchedAt: Math.floor(Date.now() / 1000) - 3,
   source: "kiwoom",
 };
 
@@ -198,8 +137,6 @@ function homeElement(
               </PhoneHeaderSlotsProvider>
             }
           />
-          <Route path="/market" element={<div data-testid="market-route">시장 종합 페이지</div>} />
-          <Route path="/heatmap" element={<div data-testid="heatmap-route">히트맵 페이지</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -240,10 +177,7 @@ beforeEach(() => {
     loadedRevision: 0,
   });
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
-  vi.spyOn(rankingsApi, "fetchRanking").mockImplementation(async (ranking) => {
-    if (ranking.kind === "gainers") return SAMPLE_GAINERS_PAGE;
-    return SAMPLE_RANK_PAGE;
-  });
+  vi.spyOn(rankingsApi, "fetchRanking").mockResolvedValue(SAMPLE_RANK_PAGE);
 });
 
 resetDomAfterEach();
@@ -294,23 +228,23 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const root = container.querySelector(".ph-home")!;
     expect(root.getAttribute("data-phone-home-hydrated")).toBe("cache");
     expect(Number(root.getAttribute("data-phone-home-subs"))).toBeLessThanOrEqual(12);
-    expect(Number(root.getAttribute("data-phone-home-subs"))).toBe(4);
+    expect(Number(root.getAttribute("data-phone-home-subs"))).toBe(3);
 
     const cards = [...container.querySelectorAll<HTMLElement>("[data-home-card]")].map(
       (node) => node.getAttribute("data-home-card"),
     );
-    expect(cards).toEqual(["indices", "watch", "flow", "sectors", "ranking"]);
+    expect(cards).toEqual(["river", "watch", "ranking"]);
     expect(container.querySelector("[data-home-card='movers']")).toBeNull();
 
     expect(screen.getByTestId("home-connection-badge").textContent).toBe("정규장");
     expect(root.textContent).not.toMatch(/키움|한투|점검|장애/);
 
-    const indicesSection = container.querySelector<HTMLElement>("[data-home-card='indices']")!;
-    const kospiBtn = within(indicesSection).getByRole("button", { name: /코스피/ });
-    const kosdaqBtn = within(indicesSection).getByRole("button", { name: /코스닥/ });
+    const indexTabs = screen.getByRole("group", { name: "지수 선택" });
+    const kospiBtn = within(indexTabs).getByRole("button", { name: "코스피" });
+    const kosdaqBtn = within(indexTabs).getByRole("button", { name: "코스닥" });
     expect(kospiBtn.getAttribute("aria-pressed")).toBe("true");
     expect(kosdaqBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(kospiBtn.textContent).toContain("2,650.12");
+    expect(screen.getByTestId("home-index-chart").textContent).toContain("2,650.12");
 
     const watchSection = container.querySelector<HTMLElement>("[data-home-card='watch']")!;
     const watchRow = watchSection.querySelector<HTMLElement>("[data-watch-symbol='000660']")!;
@@ -327,11 +261,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
       }),
     );
 
-    const flowSection = container.querySelector<HTMLElement>("[data-home-card='flow']")!;
-    expect(within(flowSection).getByRole("heading", { name: "코스피" })).toBeTruthy();
-    expect(flowSection.querySelector("[data-index-id='kospi200']")?.textContent).toContain("381.52");
-    expect(flowSection.querySelector("[data-index-id='vkospi']")?.textContent).toContain("18.40");
-
     fireEvent.click(screen.getByTestId("home-index-chart"));
     expect(props.onOpenStock).toHaveBeenCalledWith(
       "IDX:001",
@@ -343,7 +272,8 @@ describe("PhoneHomeScreen DOM behavior", () => {
     fireEvent.click(kosdaqBtn);
     expect(kosdaqBtn.getAttribute("aria-pressed")).toBe("true");
     expect(kospiBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(within(flowSection).getByRole("heading", { name: "코스닥" })).toBeTruthy();
+    expect(container.querySelector("[data-home-card='river']")?.getAttribute("aria-label")).toBe("코스닥 돈의 흐름");
+    expect(screen.getByTestId("home-index-chart").textContent).toContain("850.50");
 
     fireEvent.click(screen.getByTestId("home-index-chart"));
     expect(props.onOpenStock).toHaveBeenCalledWith(
@@ -353,36 +283,22 @@ describe("PhoneHomeScreen DOM behavior", () => {
       }),
     );
 
-    fireEvent.click(within(flowSection).getByRole("button", { name: "시장 수급 보기" }));
-    expect(props.onOpenFlow).toHaveBeenCalledTimes(1);
-
     const rankingSection = container.querySelector<HTMLElement>("[data-home-card='ranking']")!;
     await waitFor(() => {
       expect(rankingSection.querySelectorAll("[data-home-rank-symbol]")).toHaveLength(5);
     });
     const firstRankRow = rankingSection.querySelector<HTMLElement>("[data-home-rank-symbol='005930']")!;
-    expect(firstRankRow.className).toContain("phone-stock-row");
+    expect(firstRankRow.className).toContain("phone-rank-row");
     expect(firstRankRow.textContent).toContain("1,000억");
-
-    const rankSeg = within(rankingSection).getByRole("radiogroup", { name: "홈 순위 종류" });
-    fireEvent.click(within(rankSeg).getByRole("radio", { name: "상승" }));
-    await waitFor(() => {
-      expect(within(rankingSection).getByText("HD한국조선해양")).toBeTruthy();
-      expect(within(rankingSection).getByText("전일대비 +12,500")).toBeTruthy();
-    });
 
     fireEvent.click(within(watchSection).getByRole("button", { name: "내 관심 모두 보기" }));
     expect(props.onOpenScreen).toHaveBeenLastCalledWith("watch");
 
     fireEvent.click(within(rankingSection).getByRole("button", { name: "모두 보기 ›" }));
     expect(props.onOpenScreen).toHaveBeenLastCalledWith("rank");
-
-    const sectorsSection = container.querySelector<HTMLElement>("[data-home-card='sectors']")!;
-    fireEvent.click(within(sectorsSection).getByRole("button", { name: "모두 보기 ›" }));
-    expect(screen.getByTestId("heatmap-route")).toBeTruthy();
   });
 
-  it("시장 종합 ›는 /market으로 이동하고, 내 관심은 5종목으로 제한하며 로그아웃 시 숨긴다", () => {
+  it("내 관심은 5종목으로 제한하며 로그아웃 시 숨긴다", () => {
     const sevenSymbols = ["005930", "000660", "035420", "051910", "028260", "005380", "000270"];
     useWatchlistStore.setState({
       lists: [
@@ -403,9 +319,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(watchSection.querySelectorAll("[data-watch-symbol]")).toHaveLength(5);
     expect(within(watchSection).getByRole("button", { name: "내 관심 모두 보기" }).textContent).toBe("7종목 ›");
 
-    const flowSection = container.querySelector<HTMLElement>("[data-home-card='flow']")!;
-    fireEvent.click(within(flowSection).getByRole("button", { name: "시장 종합 ›" }));
-    expect(screen.getByTestId("market-route")).toBeTruthy();
     unmount();
 
     useAccountStore.setState({ status: { state: "signed_out" }, pushes: 1, loginFailure: null });
@@ -413,7 +326,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const cards = [...signedOutView.container.querySelectorAll<HTMLElement>("[data-home-card]")].map(
       (node) => node.getAttribute("data-home-card"),
     );
-    expect(cards).toEqual(["indices", "flow", "sectors", "ranking"]);
+    expect(cards).toEqual(["river", "ranking"]);
   });
 
   it("shows empty state for an empty watchlist and drops live subscriptions to 0 when hidden", () => {

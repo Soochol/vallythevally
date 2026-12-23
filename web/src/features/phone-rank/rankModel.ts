@@ -10,11 +10,13 @@ import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
 import type { RankingKind } from "../../layout/windows/rankingKinds";
 import { ageLabel } from "../../lib/dataAge";
-import { formatChange, formatEokAmount, formatShares } from "../../lib/format";
+import { direction, formatEokAmount, formatShares } from "../../lib/format";
 import { isPhoneRankTabId, type PhoneRankTabId } from "../phone-shell/routes";
+import type { RankFigure } from "../phone-ui/PhoneRankRow";
 import { formatStockRowTradeAmount } from "../phone-ui/PhoneStockRow";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui/types";
 import { startRanking } from "../ranking/rankingChoices";
+import { withSign } from "../market-window/format";
 import { signedEok } from "../ranking/rankingFormat";
 import {
   buildWhaleDaySummaries,
@@ -144,35 +146,29 @@ export function formatRankingFreshness(
   return ageLabel(age);
 }
 
-export function formatRankRowSubtext(
+export function rankFigureOf(
   slice: Exclude<RankSliceId, "whale">,
   row: RankingRow,
   liveQuote?: Quote | null,
-): string | null {
-  const liveAmount = formatStockRowTradeAmount(liveQuote?.tradedMillionWon);
+): RankFigure | "changeRate" | null {
+  if (slice === "gainers" || slice === "losers") return "changeRate";
   if (slice === "tradeAmount") {
-    if (liveAmount !== null) return liveAmount;
+    const liveAmount = formatStockRowTradeAmount(liveQuote?.tradedMillionWon);
+    if (liveAmount !== null) return { text: liveAmount, direction: null };
     if (row.figures.kind === "tradeAmount" && row.figures.tradeAmount > 0) {
-      return formatEokAmount(row.figures.tradeAmount);
-    }
-    return null;
-  }
-  if (slice === "gainers" || slice === "losers") {
-    if (liveAmount !== null) return liveAmount;
-    if (row.figures.kind === "movers") {
-      return `전일대비 ${formatChange(row.figures.priceChange, false)}`;
+      return { text: formatEokAmount(row.figures.tradeAmount), direction: null };
     }
     return null;
   }
   if (row.figures.kind === "netAmounts") {
-    return `${row.figures.net < 0 ? "순매도" : "순매수"} ${signedEok(row.figures.net)}`;
+    return { text: signedEok(row.figures.net), direction: direction(row.figures.net) };
   }
   if (row.figures.kind === "netQuantities") {
-    return `${row.figures.net < 0 ? "순매도" : "순매수"} ${formatShares(Math.abs(row.figures.net))}`;
+    return { text: withSign(row.figures.net, formatShares(Math.abs(row.figures.net))), direction: direction(row.figures.net) };
   }
   return null;
 }
 
-export function formatWhaleRowSubtext(row: RankWhaleRow): string {
-  return `${row.netWon < 0 ? "순매도" : "순매수"} ${signedEok(row.netWon)}`;
+export function whaleFigureOf(row: RankWhaleRow): RankFigure {
+  return { text: signedEok(row.netWon), direction: direction(row.netWon) };
 }

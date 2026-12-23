@@ -1,22 +1,17 @@
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
-import type { Subject } from "../market-page/cumulativeLines";
-import type { ConsensusAxisKey, ConsensusAxisPoint, MiniMapTile, PhoneDirection } from "../phone-ui/types";
+import type { ConsensusAxisKey, ConsensusAxisPoint, PhoneDirection } from "../phone-ui/types";
 import {
   HOME_MOVER_LIMIT,
-  HOME_SECTOR_TILE_LIMIT,
   type HomeIndexCardModel,
-  type HomeIndexId,
   type HomeMoverCardModel,
+  type HomePrimaryIndexId,
   type HomeSnapshot,
-  type HomeSubjectFlowRow,
   type SpoofingCostTier,
 } from "./types";
 
 export const HOME_SNAPSHOT_KEY = "vally.phone.home.snapshot.v1";
 
-const MAX_SPARK_POINTS = 48;
-const MAX_INDEX_CARDS = 8;
-const MAX_SUBJECT_ROWS = 4;
+const MAX_INDEX_CARDS = 2;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34,16 +29,12 @@ function isPhoneDirection(value: unknown): value is PhoneDirection {
   return value === "up" || value === "down" || value === "flat";
 }
 
-function isHomeIndexId(value: unknown): value is HomeIndexId {
-  return value === "kospi" || value === "kosdaq" || value === "kospi200" || value === "vkospi";
+function isHomeIndexId(value: unknown): value is HomePrimaryIndexId {
+  return value === "kospi" || value === "kosdaq";
 }
 
 function isMarketOverviewPhase(value: unknown): value is MarketOverviewPhase {
   return value === "closed" || value === "preMarket" || value === "regular" || value === "afterMarket";
-}
-
-function isSubject(value: unknown): value is Subject {
-  return value === "individual" || value === "foreign" || value === "institution" || value === "program";
 }
 
 function isSpoofingCostTier(value: unknown): value is SpoofingCostTier {
@@ -57,40 +48,16 @@ function isConsensusAxisKey(value: unknown): value is ConsensusAxisKey {
 function parseIndexCard(raw: unknown): HomeIndexCardModel | null {
   if (!isRecord(raw)) return null;
   if (!isHomeIndexId(raw.id)) return null;
-  if (raw.symbol !== null && typeof raw.symbol !== "string") return null;
+  if (typeof raw.symbol !== "string") return null;
   if (typeof raw.name !== "string" || raw.name.trim() === "") return null;
   if (!isNullableNumber(raw.level) || !isNullableNumber(raw.changeRate)) return null;
   if (!isPhoneDirection(raw.direction)) return null;
-  if (!Array.isArray(raw.spark) || raw.spark.length > MAX_SPARK_POINTS) return null;
-  const spark: number[] = [];
-  for (const point of raw.spark) {
-    if (!isFiniteNumber(point)) return null;
-    spark.push(point);
-  }
-  const prevClose = raw.prevClose === undefined ? undefined : isFiniteNumber(raw.prevClose) ? raw.prevClose : null;
-  if (prevClose === null) return null;
   return {
     id: raw.id,
     symbol: raw.symbol,
     name: raw.name,
     level: raw.level,
     changeRate: raw.changeRate,
-    direction: raw.direction,
-    spark,
-    prevClose,
-  };
-}
-
-function parseSubjectRow(raw: unknown): HomeSubjectFlowRow | null {
-  if (!isRecord(raw)) return null;
-  if (!isSubject(raw.subject)) return null;
-  if (typeof raw.label !== "string" || raw.label.trim() === "") return null;
-  if (!isNullableNumber(raw.valueEok)) return null;
-  if (!isPhoneDirection(raw.direction)) return null;
-  return {
-    subject: raw.subject,
-    label: raw.label,
-    valueEok: raw.valueEok,
     direction: raw.direction,
   };
 }
@@ -140,23 +107,6 @@ function parseMoverCard(raw: unknown): HomeMoverCardModel | null {
   };
 }
 
-function parseMiniMapTile(raw: unknown): MiniMapTile | null {
-  if (!isRecord(raw)) return null;
-  if (typeof raw.id !== "string" || raw.id === "") return null;
-  if (typeof raw.label !== "string" || raw.label === "") return null;
-  if (raw.sublabel !== undefined && typeof raw.sublabel !== "string") return null;
-  if (!isFiniteNumber(raw.weight) || !isFiniteNumber(raw.changeRate)) return null;
-  if (raw.direction !== undefined && !isPhoneDirection(raw.direction)) return null;
-  return {
-    id: raw.id,
-    label: raw.label,
-    ...(raw.sublabel === undefined ? {} : { sublabel: raw.sublabel }),
-    weight: raw.weight,
-    changeRate: raw.changeRate,
-    ...(raw.direction === undefined ? {} : { direction: raw.direction }),
-  };
-}
-
 export function parseHomeSnapshot(raw: unknown): HomeSnapshot | null {
   if (!isRecord(raw)) return null;
   if (raw.version !== 1 || !isFiniteNumber(raw.savedAt)) return null;
@@ -168,16 +118,7 @@ export function parseHomeSnapshot(raw: unknown): HomeSnapshot | null {
     indices.push(parsed);
   }
 
-  if (!isNullableNumber(raw.receivedAt)) return null;
   if (raw.phase !== null && !isMarketOverviewPhase(raw.phase)) return null;
-
-  if (!Array.isArray(raw.subjects) || raw.subjects.length > MAX_SUBJECT_ROWS) return null;
-  const subjects: HomeSubjectFlowRow[] = [];
-  for (const item of raw.subjects) {
-    const parsed = parseSubjectRow(item);
-    if (parsed === null) return null;
-    subjects.push(parsed);
-  }
 
   if (!Array.isArray(raw.movers) || raw.movers.length > HOME_MOVER_LIMIT) return null;
   const movers: HomeMoverCardModel[] = [];
@@ -187,23 +128,12 @@ export function parseHomeSnapshot(raw: unknown): HomeSnapshot | null {
     movers.push(parsed);
   }
 
-  if (!Array.isArray(raw.sectorTiles) || raw.sectorTiles.length > HOME_SECTOR_TILE_LIMIT) return null;
-  const sectorTiles: MiniMapTile[] = [];
-  for (const item of raw.sectorTiles) {
-    const parsed = parseMiniMapTile(item);
-    if (parsed === null) return null;
-    sectorTiles.push(parsed);
-  }
-
   return {
     version: 1,
     savedAt: raw.savedAt,
     indices,
-    receivedAt: raw.receivedAt,
     phase: raw.phase,
-    subjects,
     movers,
-    sectorTiles,
   };
 }
 

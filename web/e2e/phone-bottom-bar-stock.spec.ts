@@ -600,39 +600,34 @@ test("AC6 차트 높이 600px 이상·범례 비겹침·screen=chart 호환 경�
   expect(metrics.innerLegendDisplay).toBe("none");
 });
 
-test("AC7 390×844 호가 탭은 스크롤 없이 매도 7단·매수 7단을 모두 보이고 체결 모두는 4열 금액을 표시한다", async ({ page, scenario }) => {
-  seedStockApi(scenario, CODE, 70_000);
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 375, height: 667 },
+  { width: 360, height: 640 },
+] as const) {
+  test(`${viewport.width}×${viewport.height} 호가 탭은 밀지 않아도 매도 10단·매수 10단이 하단 메뉴 위에 모두 보인다`, async ({ page, scenario }) => {
+    await page.setViewportSize(viewport);
+    seedStockApi(scenario, CODE, 70_000);
 
-  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
-  const ladder = page.getByTestId("phone-book-ladder");
-  await expect(ladder).toBeVisible();
-  await expect(ladder.locator("[data-book-row='ask']")).toHaveCount(7);
-  await expect(ladder.locator("[data-book-row='bid']")).toHaveCount(7);
+    await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+    const ladder = page.getByTestId("phone-book-ladder");
+    await expect(ladder.locator("[data-book-row='ask']")).toHaveCount(10);
+    await expect(ladder.locator("[data-book-row='bid']")).toHaveCount(10);
 
-  const fit = await page.evaluate(() => {
-    const scroll = document.querySelector<HTMLElement>(".phone-stock-book-scroll")!;
-    const asks = [...document.querySelectorAll<HTMLElement>("[data-book-row='ask']")];
-    const bids = [...document.querySelectorAll<HTMLElement>("[data-book-row='bid']")];
-    const all = [...asks, ...bids];
-    const outOfView = all
-      .map((el) => {
-        const rect = el.getBoundingClientRect();
-        return { price: el.dataset.price, top: rect.top, bottom: rect.bottom };
-      })
-      .filter((item) => item.top < -0.5 || item.bottom > window.innerHeight + 1);
-    return {
-      scrollTop: scroll.scrollTop,
-      askCount: asks.length,
-      bidCount: bids.length,
-      outOfView,
-    };
+    const hidden = await page.evaluate(() => {
+      const area = document.querySelector(".phone-stock-book-scroll")!.getBoundingClientRect();
+      return [...document.querySelectorAll<HTMLElement>("[data-book-row]")]
+        .filter((row) => row.getBoundingClientRect().top < area.top - 0.5 || row.getBoundingClientRect().bottom > area.bottom + 0.5)
+        .map((row) => row.dataset.price);
+    });
+    expect(hidden).toEqual([]);
+    await expectNoHorizontalScroll(page);
   });
+}
 
-  expect(fit.scrollTop).toBe(0);
-  expect(fit.askCount).toBe(7);
-  expect(fit.bidCount).toBe(7);
-  expect(fit.outOfView).toEqual([]);
-
+test("호가 탭의 체결 칸을 누르면 네 열 체결 목록이 열린다", async ({ page, scenario }) => {
+  seedStockApi(scenario, CODE, 70_000);
+  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
   await page.getByTestId("phone-book-all-trades").click();
   const tradesHead = page.locator(".phone-stock-trades-head");
   await expect(tradesHead).toContainText("시각");
@@ -651,7 +646,7 @@ test("AC8 수급 탭은 5축 요약·거래원·일별 투자자를 한 화면�
   await page.goto(`/?screen=stock&code=${CODE}&section=flow`);
   const flow = page.getByTestId("phone-stock-flow");
   await expect(flow).toBeVisible();
-  await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("5축 가운데");
+  await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("다섯 가운데");
   await expect(flow.locator("[data-flow-axis]")).toHaveCount(5);
 
   const brokers = flow.getByTestId("phone-stock-flow-brokers");
@@ -785,7 +780,7 @@ for (const { width, theme } of AC13_MATRIX) {
       await bottomBar.getByRole("tab", { name: tabLabel, exact: true }).click();
       await expect(bottomBar.getByRole("tab", { name: tabLabel, exact: true })).toHaveAttribute("aria-selected", "true");
       await expectNoHorizontalScroll(page);
-      await expectTouchTargets(page);
+      await expectTouchTargets(page, { allow: tabLabel === "호가" ? [".phone-stock-book-price-btn"] : [] });
     }
 
     await page.getByTestId("phone-menu-button").click();

@@ -148,8 +148,8 @@ export function useChartCellRuntime({
   }, [expected, ctl]);
 
   useEffect(() => {
-    ctl.current?.setTheme(readThemeTokens());
-  }, [theme, ctl]);
+    ctl.current?.setTheme(readThemeTokens(sectionEl.current ?? undefined));
+  }, [theme, ctl, sectionEl]);
 
   const link = useKiwoomLinkStore((s) => s.status);
   const guide = useBeforeConnect();

@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { Fundamentals } from "../../api/generated/Fundamentals";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradeRow } from "../../feed/tradeTape";
 import type { WindowId } from "../../layout/kinds";
-import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import { useVenue } from "../../stores/ui";
 import type { ViViewState } from "../../stores/viSession";
-import { ChevronRightIcon } from "../../ui/icons";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { visibleAfterHours } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
@@ -35,7 +34,8 @@ import { StockTradesSection } from "./StockTradesSection";
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_PX = 10;
-const MINI_TRADE_LIMIT = 12;
+const BOOK_DEPTH = 10;
+const MINI_TRADE_LIMIT = BOOK_DEPTH;
 
 function formatTradeValueCompact(won: number | null | undefined): string {
   if (won === null || won === undefined || !Number.isFinite(won) || won <= 0) return "—";
@@ -76,12 +76,10 @@ export function StockBookSection({
   onLivePrice,
   onSelectAlertPrice,
 }: StockBookSectionProps) {
-  const [depth, setDepth] = useState<7 | 10>(7);
   const [showAllTrades, setShowAllTrades] = useState(initialShowAllTrades);
 
   useEffect(() => {
     setShowAllTrades(initialShowAllTrades);
-    setDepth(7);
   }, [code, initialShowAllTrades]);
 
   if (showAllTrades) {
@@ -106,9 +104,7 @@ export function StockBookSection({
       code={code}
       info={info}
       liveActive={liveActive}
-      depth={depth}
       daySummary={daySummary}
-      onToggleDepth={() => setDepth((prev) => (prev === 10 ? 7 : 10))}
       onOpenAllTrades={() => setShowAllTrades(true)}
       onLivePrice={onLivePrice}
       onSelectAlertPrice={onSelectAlertPrice}
@@ -121,9 +117,7 @@ function StockBookGate({
   code,
   info,
   liveActive,
-  depth,
   daySummary,
-  onToggleDepth,
   onOpenAllTrades,
   onLivePrice,
   onSelectAlertPrice,
@@ -132,9 +126,7 @@ function StockBookGate({
   readonly code: SymbolCode;
   readonly info: SymbolInfo | undefined;
   readonly liveActive: boolean;
-  readonly depth: 7 | 10;
   readonly daySummary: SymbolDaySummary | undefined;
-  readonly onToggleDepth: () => void;
   readonly onOpenAllTrades: () => void;
   readonly onLivePrice?: (price: number, previousClose: number | null) => void;
   readonly onSelectAlertPrice?: (price: number) => void;
@@ -168,10 +160,8 @@ function StockBookGate({
       code={code}
       info={info}
       liveActive={liveActive}
-      depth={depth}
       replay={replay}
       daySummary={daySummary}
-      onToggleDepth={onToggleDepth}
       onOpenAllTrades={onOpenAllTrades}
       onLivePrice={onLivePrice}
       onSelectAlertPrice={onSelectAlertPrice}
@@ -184,10 +174,8 @@ function StockBookContent({
   code,
   info,
   liveActive,
-  depth,
   replay,
   daySummary,
-  onToggleDepth,
   onOpenAllTrades,
   onLivePrice,
   onSelectAlertPrice,
@@ -196,10 +184,8 @@ function StockBookContent({
   readonly code: SymbolCode;
   readonly info: SymbolInfo | undefined;
   readonly liveActive: boolean;
-  readonly depth: 7 | 10;
   readonly replay: ReturnType<typeof useBookReplay>;
   readonly daySummary: SymbolDaySummary | undefined;
-  readonly onToggleDepth: () => void;
   readonly onOpenAllTrades: () => void;
   readonly onLivePrice?: (price: number, previousClose: number | null) => void;
   readonly onSelectAlertPrice?: (price: number) => void;
@@ -256,13 +242,11 @@ function StockBookContent({
         daySummary={daySummary}
         fundamentals={fundamentals}
         miniTrades={miniTrades}
-        depth={depth}
-        showVenueFallback={venue !== appVenue && replay.kind === "live"}
+          showVenueFallback={venue !== appVenue && replay.kind === "live"}
         failed={feed.snapshotFailed}
         replayReason={replay.kind === "none" ? replay.reason : null}
         onRetry={feed.retry}
-        onToggleDepth={onToggleDepth}
-        onOpenAllTrades={onOpenAllTrades}
+          onOpenAllTrades={onOpenAllTrades}
         onSelectAlertPrice={onSelectAlertPrice}
         viState={viState}
         auctionState={auctionState}
@@ -290,12 +274,10 @@ function StockBookLadder({
   daySummary,
   fundamentals,
   miniTrades,
-  depth,
   showVenueFallback,
   failed,
   replayReason,
   onRetry,
-  onToggleDepth,
   onOpenAllTrades,
   onSelectAlertPrice,
   viState,
@@ -308,12 +290,10 @@ function StockBookLadder({
   readonly daySummary: SymbolDaySummary | undefined;
   readonly fundamentals: Fundamentals | undefined;
   readonly miniTrades: readonly TradeRow[];
-  readonly depth: 7 | 10;
   readonly showVenueFallback: boolean;
   readonly failed: boolean;
   readonly replayReason: string | null;
   readonly onRetry: () => void;
-  readonly onToggleDepth: () => void;
   readonly onOpenAllTrades: () => void;
   readonly onSelectAlertPrice?: (price: number) => void;
   readonly viState: ViViewState;
@@ -338,9 +318,11 @@ function StockBookLadder({
     );
   }
 
-  const asks = [...view.asks.slice(0, depth)].reverse();
-  const bids = view.bids.slice(0, depth);
-  const maxQty = Math.max(1, ...asks.map((l) => l.quantity), ...bids.map((l) => l.quantity));
+  const asks = [...view.asks.slice(0, BOOK_DEPTH)].reverse();
+  const bids = view.bids.slice(0, BOOK_DEPTH);
+  const askPeak = Math.max(1, ...asks.map((l) => l.quantity));
+  const bidPeak = Math.max(1, ...bids.map((l) => l.quantity));
+  const maxQty = Math.max(askPeak, bidPeak);
   const totals = stripTotals({ ask: view.totalAsk, bid: view.totalBid }, afterHours ? { t: 0, ...afterHours } : null);
   const expectedActive = viState.kind === "active" || auctionState.kind === "active";
   const askTotal = totals.ask ?? 0;
@@ -377,10 +359,12 @@ function StockBookLadder({
         <div className="phone-stock-ladder num" data-testid="phone-book-ladder">
           <div className="phone-stock-book-half">
             <div className="phone-stock-book-levels phone-stock-book-levels-asks">
-              {asks.map((level) => (
+              {asks.map((level, index) => (
                 <AskLevelCells
                   key={`ask-${level.price}`}
                   level={level}
+                  gridRow={BOOK_DEPTH - asks.length + index + 1}
+                  peak={level.quantity === askPeak}
                   maxQty={maxQty}
                   lastPrice={lastPrice}
                   previousClose={previousClose}
@@ -418,34 +402,33 @@ function StockBookLadder({
           </div>
 
           <div className="phone-stock-book-half">
-            <div className="phone-stock-book-side phone-stock-book-side-trades">
-              <button
-                type="button"
-                data-testid="phone-book-all-trades"
-                className="phone-stock-book-all-trades"
-                onClick={onOpenAllTrades}
-              >
-                <span>체결 모두</span>
-                <ChevronRightIcon size={14} />
-              </button>
-              <div className="phone-stock-book-mini-trades" data-testid="phone-book-mini-trades">
+            <button
+              type="button"
+              data-testid="phone-book-all-trades"
+              aria-label="체결 모두 보기"
+              className="phone-stock-book-side phone-stock-book-side-trades"
+              onClick={onOpenAllTrades}
+            >
+              <span className="phone-stock-book-mini-trades" data-testid="phone-book-mini-trades">
                 {miniTrades.map((trade) => {
                   const sideClass =
                     trade.side === "buy" ? "text-up" : trade.side === "sell" ? "text-down" : "text-text-2";
                   return (
-                    <div key={trade.key} className={`phone-stock-book-mini-row ${sideClass}`}>
-                      <span>{formatPrice(trade.price, false)}</span>
-                      <span>{formatQuantity(trade.quantity)}</span>
-                    </div>
+                    <span key={trade.key} className="phone-stock-book-mini-row">
+                      <span className="text-text-2">{formatPrice(trade.price, false)}</span>
+                      <span className={sideClass}>{formatQuantity(trade.quantity)}</span>
+                    </span>
                   );
                 })}
-              </div>
-            </div>
+              </span>
+            </button>
             <div className="phone-stock-book-levels phone-stock-book-levels-bids">
-              {bids.map((level) => (
+              {bids.map((level, index) => (
                 <BidLevelCells
                   key={`bid-${level.price}`}
                   level={level}
+                  gridRow={index + 1}
+                  peak={level.quantity === bidPeak}
                   maxQty={maxQty}
                   lastPrice={lastPrice}
                   previousClose={previousClose}
@@ -455,18 +438,6 @@ function StockBookLadder({
             </div>
           </div>
         </div>
-
-        <div className="phone-stock-book-depth-row">
-          <button
-            type="button"
-            data-testid="phone-book-depth-toggle"
-            className="phone-stock-depth-toggle"
-            aria-pressed={depth === 10}
-            onClick={onToggleDepth}
-          >
-            {depth === 10 ? "화면에 맞추기" : "10단 모두 보기"}
-          </button>
-        </div>
       </div>
     </>
   );
@@ -474,11 +445,13 @@ function StockBookLadder({
 
 function BookPriceButton({
   price,
+  gridRow,
   lastPrice,
   previousClose,
   onSelectAlertPrice,
 }: {
   readonly price: number;
+  readonly gridRow: number;
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
   readonly onSelectAlertPrice?: (price: number) => void;
@@ -508,6 +481,7 @@ function BookPriceButton({
     <button
       type="button"
       data-price={price}
+      style={{ gridRow }}
       className={isLast ? "phone-stock-book-price-btn phone-stock-book-price-now" : "phone-stock-book-price-btn"}
       onPointerDown={(event) => {
         longPressed.current = false;
@@ -544,26 +518,29 @@ function BookPriceButton({
         onSelectAlertPrice?.(price);
       }}
     >
-      <strong className={`text-m font-[600] leading-tight ${DIR_CLASS[priceDir]}`}>
+      <strong className={`phone-stock-book-price-value ${DIR_CLASS[priceDir]}`}>
         {formatPrice(price, false)}
       </strong>
-      {rate !== null && (
-        <small className={`text-xs leading-tight ${DIR_CLASS[priceDir]}`}>
-          {formatPercent(rate)}
-        </small>
-      )}
     </button>
   );
 }
 
+function barStyle(ratio: number): CSSProperties {
+  return { width: `${ratio}%`, "--book-bar-ink": `${Math.round(18 + ratio * 0.34)}%` } as CSSProperties;
+}
+
 function AskLevelCells({
   level,
+  gridRow,
+  peak,
   maxQty,
   lastPrice,
   previousClose,
   onSelectAlertPrice,
 }: {
   readonly level: BookLevel;
+  readonly gridRow: number;
+  readonly peak: boolean;
   readonly maxQty: number;
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
@@ -575,17 +552,20 @@ function AskLevelCells({
       <div
         data-book-row="ask"
         data-price={level.price}
+        data-peak={peak || undefined}
+        style={{ gridRow }}
         className="phone-stock-book-cell phone-stock-book-ask"
       >
         <span
           aria-hidden="true"
           className="phone-stock-book-bar phone-stock-book-bar-ask"
-          style={{ width: `${ratio}%` }}
+          style={barStyle(ratio)}
         />
         <span className="phone-stock-book-qty">{formatQuantity(level.quantity)}</span>
       </div>
       <BookPriceButton
         price={level.price}
+        gridRow={gridRow}
         lastPrice={lastPrice}
         previousClose={previousClose}
         onSelectAlertPrice={onSelectAlertPrice}
@@ -596,12 +576,16 @@ function AskLevelCells({
 
 function BidLevelCells({
   level,
+  gridRow,
+  peak,
   maxQty,
   lastPrice,
   previousClose,
   onSelectAlertPrice,
 }: {
   readonly level: BookLevel;
+  readonly gridRow: number;
+  readonly peak: boolean;
   readonly maxQty: number;
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
@@ -612,6 +596,7 @@ function BidLevelCells({
     <>
       <BookPriceButton
         price={level.price}
+        gridRow={gridRow}
         lastPrice={lastPrice}
         previousClose={previousClose}
         onSelectAlertPrice={onSelectAlertPrice}
@@ -619,12 +604,14 @@ function BidLevelCells({
       <div
         data-book-row="bid"
         data-price={level.price}
+        data-peak={peak || undefined}
+        style={{ gridRow }}
         className="phone-stock-book-cell phone-stock-book-bid"
       >
         <span
           aria-hidden="true"
           className="phone-stock-book-bar phone-stock-book-bar-bid"
-          style={{ width: `${ratio}%` }}
+          style={barStyle(ratio)}
         />
         <span className="phone-stock-book-qty">{formatQuantity(level.quantity)}</span>
       </div>

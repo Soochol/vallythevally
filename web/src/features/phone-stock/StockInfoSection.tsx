@@ -16,6 +16,7 @@ import { type SafeNewsNode, sanitizeNewsHtml } from "../news/sanitizeNewsHtml";
 import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
+import { yearRangeStoryOf } from "./flowStory";
 
 function formatCapWon(won: number | null): string {
   if (won === null || !Number.isFinite(won)) return "—";
@@ -28,36 +29,6 @@ function formatCapWon(won: number | null): string {
 function formatRatio(value: number | null, suffix = ""): string {
   if (value === null || !Number.isFinite(value)) return "—";
   return `${value.toFixed(2)}${suffix}`;
-}
-
-function compute52wPercent(
-  high52w: number | null,
-  low52w: number | null,
-  currentPrice: number | null,
-): number | null {
-  if (
-    high52w === null ||
-    low52w === null ||
-    currentPrice === null ||
-    !Number.isFinite(currentPrice) ||
-    high52w <= low52w
-  ) {
-    return null;
-  }
-  return Math.max(0, Math.min(100, Math.round(((currentPrice - low52w) / (high52w - low52w)) * 100)));
-}
-
-function formatRange52w(
-  high52w: number | null,
-  low52w: number | null,
-  currentPrice: number | null,
-): string {
-  if (high52w === null || low52w === null || high52w <= low52w) return "—";
-  const pct = compute52wPercent(high52w, low52w, currentPrice);
-  if (pct === null) {
-    return `${formatPrice(low52w, false)} ~ ${formatPrice(high52w, false)}`;
-  }
-  return `하단 ${pct}%`;
 }
 
 function renderSafeNode(node: SafeNewsNode, key: number): ReactNode {
@@ -173,7 +144,7 @@ function StockInfoContent({
 
   const high52w = fundamentals.data?.high52w ?? null;
   const low52w = fundamentals.data?.low52w ?? null;
-  const rangePct = compute52wPercent(high52w, low52w, currentPrice);
+  const yearRange = yearRangeStoryOf(high52w, low52w, currentPrice);
 
   return (
     <div className="phone-stock-info-scroll" data-testid="phone-stock-info">
@@ -182,22 +153,17 @@ function StockInfoContent({
           <Skeleton label="핵심 재무 불러오는 중" shape="row" rows={4} />
         ) : (
           <>
+            {yearRange !== null && <h2 className="phone-lead">{yearRange.lead}</h2>}
             <div className="phone-stock-52w" data-testid="phone-stock-52w-bar">
+              <div className="phone-stock-52w-track" aria-hidden="true">
+                {yearRange !== null && <span className="phone-stock-52w-marker" style={{ left: `${yearRange.percent}%` }} />}
+              </div>
               <div className="phone-stock-52w-labels num">
                 <span>{low52w !== null ? `52주 최저 ${formatPrice(low52w, false)}` : "52주 최저 —"}</span>
                 <span>{high52w !== null ? `최고 ${formatPrice(high52w, false)}` : "최고 —"}</span>
               </div>
-              <div className="phone-stock-52w-track" aria-hidden="true">
-                <span className="phone-stock-52w-line" />
-                {rangePct !== null && (
-                  <span
-                    className="phone-stock-52w-marker"
-                    style={{ left: `${rangePct}%` }}
-                  />
-                )}
-              </div>
             </div>
-            <FundamentalsGrid data={fundamentals.data} currentPrice={currentPrice} />
+            <FundamentalsGrid data={fundamentals.data} />
           </>
         )}
       </section>
@@ -309,20 +275,13 @@ function NewsArticleDialog({
   );
 }
 
-function FundamentalsGrid({
-  data,
-  currentPrice,
-}: {
-  readonly data: Fundamentals | undefined;
-  readonly currentPrice: number | null;
-}) {
+function FundamentalsGrid({ data }: { readonly data: Fundamentals | undefined }) {
   const items: readonly { readonly label: string; readonly value: string }[] = [
     { label: "시가총액", value: formatCapWon(data?.marketCap ?? null) },
     { label: "외국인 보유", value: formatRatio(data?.foreignExhaustionRate ?? null, "%") },
     { label: "PER", value: formatRatio(data?.per ?? null, "배") },
     { label: "PBR", value: formatRatio(data?.pbr ?? null, "배") },
     { label: "ROE", value: formatRatio(data?.roe ?? null, "%") },
-    { label: "52주 위치", value: formatRange52w(data?.high52w ?? null, data?.low52w ?? null, currentPrice) },
     { label: "EPS", value: data?.eps != null ? `${formatPrice(data.eps, false)}원` : "—" },
     { label: "BPS", value: data?.bps != null ? `${formatPrice(data.bps, false)}원` : "—" },
   ];

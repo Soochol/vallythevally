@@ -285,7 +285,45 @@
   cursor: pointer;
 }
 
+.phone-watch-table-tint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--tint-ink), transparent);
+  pointer-events: none;
+}
+
+.phone-watch-table-tint[data-direction="up"] {
+  --tint-ink: var(--up);
+}
+
+.phone-watch-table-tint[data-direction="down"] {
+  --tint-ink: var(--down);
+}
+
+.phone-watch-table-name {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.phone-watch-reason {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.phone-watch-reason[data-direction="up"] {
+  color: var(--up);
+}
+
+.phone-watch-reason[data-direction="down"] {
+  color: var(--down);
+}
+
 .phone-watch-table-host {
+  --strip-cover: var(--bg);
+
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -365,4 +403,55 @@
   .phone-watch-surface[data-animated="true"] {
     transition: none;
   }
+}
+
+.phone-watch-pulse {
+  padding: var(--s2) var(--s3) var(--s3);
+}
+
+.phone-watch-pulse-field {
+  position: relative;
+  height: 148px;
+  margin-top: var(--s2);
+}
+
+.phone-watch-pulse-field::before {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: linear-gradient(to right, var(--down), var(--line) 50%, var(--up));
+  content: "";
+}
+
+.phone-watch-pulse-dot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-round);
+  background: var(--raised);
+  color: var(--tile-ink-strong);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.phone-watch-pulse-dot[data-direction="up"] {
+  background: var(--tile-up);
+}
+
+.phone-watch-pulse-dot[data-direction="down"] {
+  background: var(--tile-down);
+}
+
+.phone-watch-pulse-dot[data-direction="flat"] {
+  color: var(--text);
+}
+
+.phone-watch-pulse-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }

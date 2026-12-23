@@ -22,7 +22,7 @@ import { DIRECTION_TEXT, PriceText, RateBadge, SymbolName } from "../list/listRo
 import type { PhoneStockContext } from "../phone-shell";
 import { ExpectedMark, type PhoneDensity, PhoneTable, type PhoneTableColumn, type PhoneTableSort } from "../phone-ui";
 import { WATCH_FIRST_PAINT_HEIGHT } from "../watch/watchVirtual";
-import type { PhoneWatchSortState } from "./model";
+import { type PhoneWatchSortState, tableTintStrength } from "./model";
 
 type TableSortKey = "name" | WatchColumn;
 
@@ -40,7 +40,18 @@ const MISSING = <span aria-hidden="true">—</span>;
 
 const TableSymbolCell = memo(function TableSymbolCell({ code }: { readonly code: SymbolCode }) {
   const info = useSymbolInfo(code).data;
-  return <SymbolName name={info?.name ?? code} />;
+  const rate = useWatchQuote(code).quote?.changeRate;
+  const strength = rate === undefined ? 0 : tableTintStrength(rate);
+  return (
+    <>
+      {rate !== undefined && strength > 0 && (
+        <span aria-hidden="true" className="phone-watch-table-tint" data-direction={direction(rate)} style={{ opacity: strength }} />
+      )}
+      <span className="phone-watch-table-name">
+        <SymbolName name={info?.name ?? code} />
+      </span>
+    </>
+  );
 });
 
 const TableMetricCell = memo(function TableMetricCell({

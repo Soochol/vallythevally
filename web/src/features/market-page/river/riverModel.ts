@@ -144,14 +144,27 @@ const SOLVER_STEPS = 50;
 const MAX_SLOT_SHARE = 0.75;
 const MIN_BLOCKS = 2;
 
-const maxBlocksIn = (height: number): number => Math.max(MIN_BLOCKS, Math.floor(((height - BLOCK_INSET * 2) * MAX_SLOT_SHARE) / (BLOCK_MIN_SLOT + BLOCK_GAP)));
+export interface RiverShape {
+  readonly labelWidth: number;
+  readonly bankWidth: number;
+  readonly blockWidth: number;
+  readonly blockMinSlot: number;
+  readonly bankMinSlot: number;
+}
+
+const maxBlocksIn = (height: number, shape: RiverShape): number => Math.max(MIN_BLOCKS, Math.floor(((height - BLOCK_INSET * 2) * MAX_SLOT_SHARE) / (shape.blockMinSlot + BLOCK_GAP)));
 
 const clamp = (min: number, value: number, max: number): number => Math.max(min, Math.min(max, value));
 
-function columnsOf(width: number): RiverColumns {
-  const labelWidth = clamp(118, width * 0.095, 168);
-  const bankWidth = 12;
-  const blockWidth = clamp(210, width * 0.19, 320);
+const wideShape = (width: number): RiverShape => ({
+  labelWidth: clamp(118, width * 0.095, 168),
+  bankWidth: 12,
+  blockWidth: clamp(210, width * 0.19, 320),
+  blockMinSlot: BLOCK_MIN_SLOT,
+  bankMinSlot: BANK_MIN_SLOT,
+});
+
+function columnsOf(width: number, { labelWidth, bankWidth, blockWidth }: RiverShape): RiverColumns {
   return {
     labelWidth,
     bankWidth,
@@ -162,16 +175,16 @@ function columnsOf(width: number): RiverColumns {
   };
 }
 
-const bankSlot = (amountEok: number, scale: number): number => Math.max(BANK_MIN_SLOT, amountEok * scale + BANK_PAD);
+const bankSlot = (amountEok: number, scale: number, shape: RiverShape): number => Math.max(shape.bankMinSlot, amountEok * scale + BANK_PAD);
 
-function solveScale(sectors: readonly RiverSector[], height: number): number {
+function solveScale(sectors: readonly RiverSector[], height: number, shape: RiverShape): number {
   const turnovers = sectors.map((sector) => turnoverOf(sector.net));
   const bankAmounts = RIVER_SIDES.map((side) =>
     RIVER_INVESTORS.map((investor) => sectors.reduce((sum, sector) => sum + amountOn(sector.net, investor, side), 0)).filter((amount) => amount > 0),
   );
   const fits = (scale: number) =>
-    turnovers.reduce((sum, eok) => sum + Math.max(BLOCK_MIN_SLOT, eok * scale) + BLOCK_GAP, -BLOCK_GAP) <= height - BLOCK_INSET * 2 &&
-    bankAmounts.every((amounts) => amounts.reduce((sum, amount) => sum + bankSlot(amount, scale), 0) <= height);
+    turnovers.reduce((sum, eok) => sum + Math.max(shape.blockMinSlot, eok * scale) + BLOCK_GAP, -BLOCK_GAP) <= height - BLOCK_INSET * 2 &&
+    bankAmounts.every((amounts) => amounts.reduce((sum, amount) => sum + bankSlot(amount, scale, shape), 0) <= height);
   let low = 0;
   let high = 1;
   while (fits(high) && high < 1_000) high *= 2;
@@ -183,11 +196,11 @@ function solveScale(sectors: readonly RiverSector[], height: number): number {
   return low;
 }
 
-function placeBlocks(sectors: readonly RiverSector[], scale: number): RiverBlock[] {
+function placeBlocks(sectors: readonly RiverSector[], scale: number, shape: RiverShape): RiverBlock[] {
   let cursor = BLOCK_INSET;
   return sectors.map((sector) => {
     const height = turnoverOf(sector.net) * scale;
-    const slot = Math.max(BLOCK_MIN_SLOT, height);
+    const slot = Math.max(shape.blockMinSlot, height);
     const block: RiverBlock = { sector, height, top: cursor + (slot - height) / 2, center: cursor + slot / 2 };
     cursor += slot + BLOCK_GAP;
     return block;
@@ -207,12 +220,12 @@ function settleSlots(slots: { start: number; size: number }[], height: number): 
   }
 }
 
-function placeBanks(blocks: readonly RiverBlock[], side: RiverSide, scale: number, height: number): RiverBank[] {
+function placeBanks(blocks: readonly RiverBlock[], side: RiverSide, scale: number, height: number, shape: RiverShape): RiverBank[] {
   const weighted = RIVER_INVESTORS.flatMap((investor) => {
     const amountEok = blocks.reduce((sum, block) => sum + amountOn(block.sector.net, investor, side), 0);
     if (amountEok === 0) return [];
     const center = blocks.reduce((sum, block) => sum + amountOn(block.sector.net, investor, side) * block.center, 0) / amountEok;
-    const size = bankSlot(amountEok, scale);
+    const size = bankSlot(amountEok, scale, shape);
     return [{ investor, amountEok, center, size, start: center - size / 2 }];
   }).toSorted((a, b) => a.center - b.center);
   settleSlots(weighted, height);
@@ -239,13 +252,13 @@ function placeStreams(blocks: readonly RiverBlock[], banks: readonly RiverBank[]
   });
 }
 
-export function layoutRiver(sectors: readonly RiverSector[], width: number, height: number): RiverLayout | null {
-  const folded = foldSmallSectors(sectors, maxBlocksIn(height));
+export function layoutRiver(sectors: readonly RiverSector[], width: number, height: number, shape: RiverShape = wideShape(width)): RiverLayout | null {
+  const folded = foldSmallSectors(sectors, maxBlocksIn(height, shape));
   if (folded.length === 0 || width <= 0 || height <= 0) return null;
-  const pxPerEok = solveScale(folded, height);
-  const blocks = placeBlocks(folded, pxPerEok);
-  const banks = [...placeBanks(blocks, "sell", pxPerEok, height), ...placeBanks(blocks, "buy", pxPerEok, height)];
-  return { width, height, pxPerEok, columns: columnsOf(width), blocks, banks, streams: placeStreams(blocks, banks, pxPerEok) };
+  const pxPerEok = solveScale(folded, height, shape);
+  const blocks = placeBlocks(folded, pxPerEok, shape);
+  const banks = [...placeBanks(blocks, "sell", pxPerEok, height, shape), ...placeBanks(blocks, "buy", pxPerEok, height, shape)];
+  return { width, height, pxPerEok, columns: columnsOf(width, shape), blocks, banks, streams: placeStreams(blocks, banks, pxPerEok) };
 }
 
 export interface RiverDrop {

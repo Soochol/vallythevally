@@ -483,3 +483,12 @@ export function planPhoneWatchTable(input: PhoneWatchTablePlanInput): PhoneWatch
     renderedRowCount: end - start,
   };
 }
+
+const TINT_FLOOR = 0.08;
+const TINT_CEILING = 0.45;
+const TINT_FULL_RATE = 10;
+
+export function tableTintStrength(changeRate: number): number {
+  if (!Number.isFinite(changeRate) || changeRate === 0) return 0;
+  return TINT_FLOOR + (TINT_CEILING - TINT_FLOOR) * Math.min(1, Math.abs(changeRate) / TINT_FULL_RATE);
+}

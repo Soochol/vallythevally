@@ -85,7 +85,7 @@ async function openWatchTab(page: Page): Promise<Locator> {
   return section;
 }
 
-test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보기 설정(밀도·열)과 첫 줄 y 100px 이하를 지킨다", async ({
+test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보기 설정(밀도·열)과 등락 그림·첫 줄의 자리를 지킨다", async ({
   page,
   scenario,
 }) => {
@@ -108,7 +108,10 @@ test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보�
   await expect(firstRow.locator("svg.phone-hcandle")).toHaveCount(1);
 
   const firstRowBox = (await firstRow.locator(".phone-stock-row").boundingBox())!;
-  expect(firstRowBox.y).toBeLessThanOrEqual(100);
+  const pulse = watch.getByTestId("phone-watch-pulse");
+  await expect(pulse).toContainText(/종목/);
+  expect((await pulse.boundingBox())!.y).toBeLessThanOrEqual(100);
+  expect(firstRowBox.y).toBeLessThanOrEqual(PHONE.viewport.height / 2);
   expect(Math.round((await firstRow.boundingBox())!.height)).toBe(52);
 
   const bottomBar = watch.getByRole("tablist", { name: "관심종목 하단 메뉴" });

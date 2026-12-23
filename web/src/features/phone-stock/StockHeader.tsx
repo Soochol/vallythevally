@@ -16,6 +16,7 @@ import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneRep
 import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
+import { MoveReasonBadge } from "../move-reason/MoveReasonBadge";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
@@ -320,6 +321,13 @@ export function StockHeader({
               )}
             </span>
           </button>
+        }
+        statusSlot={
+          !isIndex && (
+            <span className="phone-stock-reason">
+              <MoveReasonBadge symbol={symbol} />
+            </span>
+          )
         }
         actions={
           <button

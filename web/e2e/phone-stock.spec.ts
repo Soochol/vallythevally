@@ -101,7 +101,7 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   await expectNoHorizontalScroll(page);
 });
 
-test("차트 탭은 600px 이상 차트를 그리고 호가 탭은 7단 기본과 10단 확장을 전환한다", async ({ page }) => {
+test("차트 탭은 600px 이상 차트를 그리고 호가 탭은 매도 10단과 매수 10단을 그린다", async ({ page }) => {
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
@@ -110,14 +110,8 @@ test("차트 탭은 600px 이상 차트를 그리고 호가 탭은 7단 기본�
 
   const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await tabs.getByRole("tab", { name: "호가", exact: true }).click();
-  await expect(page.locator("[data-book-row]")).toHaveCount(14);
-
-  const depthToggle = page.getByTestId("phone-book-depth-toggle");
-  await depthToggle.click();
-  await expect(page.locator("[data-book-row]")).toHaveCount(20);
-
-  await depthToggle.click();
-  await expect(page.locator("[data-book-row]")).toHaveCount(14);
+  await expect(page.locator("[data-book-row='ask']")).toHaveCount(10);
+  await expect(page.locator("[data-book-row='bid']")).toHaveCount(10);
 });
 
 test("하단 탭 전환에서 보이는 탭만 실시간 구독하고 차트 위 밀기는 탭을 바꾸지 않는다", async ({ page, scenario }) => {
@@ -281,4 +275,18 @@ test("screen=chart 호환 경로는 종목 차트 탭을 열고 탭 전환 뒤 �
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
   const kept = await page.evaluate(() => (document.querySelector("[data-bar-count]") as HTMLElement | null)?.dataset.chartKeep ?? null);
   expect(kept).toBe("1");
+});
+
+test("종목 이름 옆 왜 올랐지 뱃지를 누르면 이유가 열리고 터치 대상 크기를 지킨다", async ({ page, scenario }) => {
+  const since = Date.parse("2026-11-09T09:41:00+09:00") / 1000;
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, {
+    body: { symbol: CODE, direction: "up", items: [{ since, detail: { kind: "news", reason: "HBM 공급 계약", press: "이데일리", articleTime: "09:40:00", title: "HBM 공급 계약" } }] },
+  });
+  await page.goto(`/?screen=stock&code=${CODE}&section=chart`);
+  const badge = page.getByTestId("phone-stock-header").getByTestId("move-reason-badge");
+  await expect(badge).toHaveText("왜 올랐지?");
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+  await badge.click();
+  await expect(page.getByRole("dialog", { name: "오른 이유" })).toContainText("HBM 공급 계약");
 });

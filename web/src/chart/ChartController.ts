@@ -230,6 +230,7 @@ export class ChartController {
       indicators: () => this.indicators,
       savedModeActive: () => this.savedMode?.active ?? false,
       lastPriceOverride: () => this.lastPriceOverride(),
+      lastPriceGlow: deps.lastPriceGlow,
       view: () => this.view,
       tokens: () => this.tokens,
       period: () => this.period(),
