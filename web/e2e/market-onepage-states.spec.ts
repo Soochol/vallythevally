@@ -13,8 +13,8 @@ test("프로 인텔리전스 경로가 503으로 실패해도 나머지 구획�
   scenario.on((url) => url.pathname === "/api/market-overview/pro", () => ({ status: 503, body: { error: { code: "not_prepared", message: "프로 지표 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await loadedPage(page);
   await expect(section(page, "breadth").locator(".wl-buckets li")).toHaveCount(9);
-  await expect(section(page, "sectors").getByRole("alert")).toContainText("프로 지표 자료가 아직 준비되지 않았습니다");
-  await expect(section(page, "disclosures").getByRole("alert")).toContainText("프로 지표 자료가 아직 준비되지 않았습니다");
+  await expect(section(page, "sectors").locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
+  await expect(section(page, "disclosures").locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
 });
 
 test("공시 구역만 실패해도 순환 지도는 궤적을 그린다", async ({ page, scenario }) => {
@@ -24,9 +24,8 @@ test("공시 구역만 실패해도 순환 지도는 궤적을 그린다", async
   });
   await loadedPage(page);
   const disc = section(page, "disclosures");
-  await expect(disc.getByRole("alert")).toContainText("공시 자료가 비어 있습니다");
-  await expect(disc.locator('[data-kind="not-prepared"]')).toBeVisible();
-  await expect(disc.getByRole("button", { name: "다시 확인" })).toBeVisible();
+  await expect(disc.locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
+  await expect(disc.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
   await expect(rotationMap(page).locator(".rt-mark[data-code]")).toHaveCount(4);
 });
 
@@ -48,7 +47,7 @@ test("한 경로(거래대금)가 오류로 답하면 그 칸만 오류이고 �
 test("파생 경로가 503으로 실패해도 등락 분포만 안내를 보이고 나머지는 그대로다", async ({ page, scenario }) => {
   scenario.on((url) => url.pathname === "/api/market-overview/derived", () => ({ status: 503, body: { error: { code: "not_prepared", message: "파생 표본이 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await loadedPage(page);
-  await expect(section(page, "breadth").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
+  await expect(section(page, "breadth").locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
   await section(page, "breadth").scrollIntoViewIfNeeded();
   await expect(featuredRows(page).first()).toBeVisible();
   await expect((await revealCard(page, "거래대금 추이")).locator(".mk-turnover li").first()).toBeVisible();
