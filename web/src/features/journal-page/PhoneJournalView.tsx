@@ -1,3 +1,4 @@
+import { scrollBehavior } from "../../lib/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { ChevronIcon, FunnelIcon, ListIcon, RankingIcon } from "../../ui/icons";
@@ -339,7 +340,7 @@ export function PhoneJournalView({
 
   const noop = () => {};
   const scrollTop = () => {
-    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
 
   const handleOpenTrade = (tradeId: string) => {

@@ -1,10 +1,10 @@
 .jrn-root .jrn-list-col { contain: size; min-height: 44em; }
 .jrn-root .jrn-studio .jrn-chart-box { flex: none; height: clamp(22em, 46vh, 36em); }
 
-.jrn-tabs { display: inline-flex; align-items: center; gap: var(--s3); margin-left: var(--s2); }
-.jrn-tabs button { min-height: var(--ctl-s); padding: 0 var(--s1); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-3); font-size: var(--fs-m); font-weight: 500; cursor: pointer; }
+.jrn-tabs { display: inline-flex; align-items: center; gap: var(--s1); margin-left: var(--s2); }
+.jrn-tabs button { min-height: var(--ctl-s); padding: 0 var(--s3); border: 0; border-radius: var(--r-m); background: none; color: var(--text-3); font-size: var(--fs-m); font-weight: 500; cursor: pointer; }
 .jrn-tabs button:hover { color: var(--text-2); }
-.jrn-tabs button[aria-current="page"] { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
+.jrn-tabs button[aria-current="page"] { background: var(--raised); color: var(--text); font-weight: 600; }
 
 .jrn-progress { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-s); color: var(--text-2); white-space: nowrap; flex: none; }
 .jrn-progress progress { width: 6em; height: var(--s1); border: 0; border-radius: var(--r-s); background: var(--raised); overflow: hidden; appearance: none; }

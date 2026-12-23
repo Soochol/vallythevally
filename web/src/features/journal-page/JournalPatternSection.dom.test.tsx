@@ -54,11 +54,17 @@ resetDomAfterEach();
 describe("JournalPatternSection", () => {
   it("잰 매매가 없는 축은 비었다고 적고, 구간 줄을 누르면 거르기에 조건 구간을 건다", () => {
     render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    const openAxis = (id: string) => fireEvent.click(screen.getByTestId(`journal-pattern-tab-${id}`));
     expect(screen.getByTestId("journal-pattern-coverage-daily").textContent).toContain("측정 0 / 2건");
     expect(screen.getByTestId("journal-pattern-axis-daily").textContent).toContain("이 기간에 잰 매매가 없습니다");
+    openAxis("intra");
+    expect(screen.queryByTestId("journal-pattern-axis-daily")).toBeNull();
     expect(screen.getByTestId("journal-pattern-coverage-intra").textContent).toContain("분봉 보관 기간 밖 2건");
+    openAxis("flow");
     expect(screen.getByTestId("journal-pattern-coverage-flow").textContent).toContain("수집 전 2건");
+    openAxis("book");
     expect(screen.getByTestId("journal-pattern-coverage-book").textContent).toContain("수집 대상 아님 2건");
+    openAxis("size");
     fireEvent.click(screen.getByTestId("journal-pattern-row-board-1"));
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");

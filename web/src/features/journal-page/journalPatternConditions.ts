@@ -12,19 +12,18 @@ export interface PatternCondition {
 
 export interface PatternAxis {
   readonly id: PatternAxisId;
-  readonly no: string;
   readonly name: string;
   readonly question: string;
 }
 
 export const PATTERN_AXES: readonly PatternAxis[] = [
-  { id: "daily", no: "04", name: "일봉 구조", question: "어떤 일봉 자리에서 벌고 잃나" },
-  { id: "intra", no: "05", name: "당일 분차트 위치", question: "당일 어느 위치에서 살 때 벌고 잃나" },
-  { id: "flow", no: "06", name: "당일 수급", question: "수급이 어떨 때 벌고 잃나" },
-  { id: "book", no: "07", name: "진입 순간 호가창", question: "호가창이 어떨 때 벌고 잃나" },
-  { id: "size", no: "08", name: "종목 체급", question: "어떤 체급의 종목에서 벌고 잃나" },
-  { id: "volume", no: "09", name: "거래량 열기", question: "거래량이 얼마나 붙었을 때 벌고 잃나" },
-  { id: "market", no: "10", name: "시장 국면", question: "시장이 어떨 때 벌고 잃나" },
+  { id: "daily", name: "일봉 구조", question: "어떤 일봉 자리에서 벌고 잃나" },
+  { id: "intra", name: "당일 분차트 위치", question: "당일 어느 위치에서 살 때 벌고 잃나" },
+  { id: "flow", name: "당일 수급", question: "수급이 어떨 때 벌고 잃나" },
+  { id: "book", name: "진입 순간 호가창", question: "호가창이 어떨 때 벌고 잃나" },
+  { id: "size", name: "종목 체급", question: "어떤 체급의 종목에서 벌고 잃나" },
+  { id: "volume", name: "거래량 열기", question: "거래량이 얼마나 붙었을 때 벌고 잃나" },
+  { id: "market", name: "시장 국면", question: "시장이 어떨 때 벌고 잃나" },
 ];
 
 export const PATTERN_CONDITIONS: readonly PatternCondition[] = [

@@ -48,7 +48,7 @@ function RuleRow({ rule, result, choices, onChange, onToggle, onRemove }: {
           {!sellUnloaded ? ruleBasis(rule, result.changedCount) : rule.on ? "분봉을 받아 계산하고 있습니다" : "켜면 분봉을 받아 계산합니다"}
         </p>
       </div>
-      <b className={`jrn-rule-effect ${sellUnloaded ? "" : toneClass(result.difference)}`} data-testid="journal-rule-effect">
+      <b className={`jrn-rule-effect${sellUnloaded || toneClass(result.difference) === "" ? "" : ` jrn-${toneClass(result.difference)}`}`} data-testid="journal-rule-effect">
         {sellUnloaded ? "—" : result.changedCount > 0 ? effectText(result.difference) : ""}
       </b>
       <button type="button" className="btn btn-ghost btn-sm jrn-rule-remove" aria-label={`${name} 규칙 지우기`} onClick={onRemove}>✕</button>
@@ -78,6 +78,7 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
   const symbolName = (code: string) => choices.symbols.find(([symbol]) => symbol === code)?.[1] ?? code;
   const combined = useMemo(() => run(active), [run, active]);
   const singles = useMemo(() => new Map(rules.map((rule) => [rule.id, run([rule])])), [rules, run]);
+  const suggestions = useMemo(() => (menuOpen ? suggestRules(trades, tagsOf, afterCost) : []), [menuOpen, trades, tagsOf, afterCost]);
   const computing = combined.pendingCount > 0;
   const headline = resultHeadline(active.length, combined.difference);
   const points = useMemo<readonly CurvePoint[]>(
@@ -114,7 +115,7 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
               <span>계산 중입니다</span>
             ) : (
               <>
-                {headline.amount !== null && <b className={toneClass(combined.difference)}>{headline.amount}</b>}
+                {headline.amount !== null && <b className={`jrn-${toneClass(combined.difference) || "flat"}`}>{headline.amount}</b>}
                 <span>{headline.rest}</span>
               </>
             )}
@@ -175,7 +176,7 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
             </p>
           )}
           <RuleAddMenu
-            groups={menuOpen ? suggestRules(trades, tagsOf, afterCost) : []}
+            groups={suggestions}
             run={run}
             symbolName={symbolName}
             open={menuOpen}

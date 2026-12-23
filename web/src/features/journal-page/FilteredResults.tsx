@@ -1,3 +1,4 @@
+import { scrollBehavior } from "../../lib/motion";
 import { useMemo } from "react";
 import { dayShortLabel, formatWon, toneClass, tradePnl } from "./journalEngine";
 import type { PatternIndex } from "./journalPatternConditions";
@@ -51,7 +52,7 @@ export function FilteredResults({ periodTrades, filteredTrades, notes, patterns,
   if (!SECTION_KEYS.some((key) => filters[key] !== null)) return null;
   const total = filteredTrades.reduce((sum, trade) => sum + tradePnl(trade, afterCost), 0);
   const existing = offered === null ? undefined : rules.find((rule) => sameSpec(rule, offered.spec));
-  const showRules = () => document.getElementById(RULES_SECTION_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const showRules = () => document.getElementById(RULES_SECTION_ID)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   return (
     <aside className="jrn-hit" aria-label="고른 매매" data-testid="journal-filtered-results">
       <div className="jrn-hit-head">

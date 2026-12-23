@@ -1,5 +1,5 @@
 .jrn-rules {
-  padding-top: var(--s5);
+  padding: var(--s5) 0 var(--s6);
   border-top: 1px solid var(--line);
 }
 
@@ -97,6 +97,13 @@
   min-height: var(--ctl-s);
   padding-block: 0;
   text-align: center;
+  appearance: textfield;
+}
+
+.jrn-rules .jrn-rule-number::-webkit-inner-spin-button,
+.jrn-rules .jrn-rule-number::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
 .jrn-rule-effect {

@@ -1,3 +1,4 @@
+import { scrollBehavior } from "../../lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { FilteredResults } from "./FilteredResults";
@@ -97,7 +98,7 @@ export function JournalStudioView({
 }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollTop = () => {
-    rootRef.current?.closest(".page-stage")?.scrollTo({ top: 0, behavior: "smooth" });
+    rootRef.current?.closest(".page-stage")?.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
 
   const period = useJournalStore((s) => s.period);

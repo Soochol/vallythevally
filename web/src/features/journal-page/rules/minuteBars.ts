@@ -4,7 +4,6 @@ import { withReadRetry } from "../../../api/retry";
 import type { BarsPage } from "../../../api/generated/BarsPage";
 import type { Venue } from "../../../api/generated/Venue";
 import { toJournalBars } from "../journalBars";
-import { formatUtcMsToDay, parseDayUtcMs } from "../journalEngine";
 import type { JournalBar, JournalTrade } from "../journalTypes";
 import { minuteStamp } from "./ruleEngine";
 
@@ -19,6 +18,7 @@ export interface BarRequest {
   readonly venue: Venue;
   readonly exitDay: string;
   readonly from: number;
+  readonly to: number;
 }
 
 export interface BarPlan {
@@ -33,6 +33,7 @@ export function planBarRequests(trades: readonly JournalTrade[], maxGroups: numb
   for (const trade of trades) {
     const key = barKeyOf(trade);
     const from = minuteStamp(trade.entryDay, trade.entryMin);
+    const to = minuteStamp(trade.exitDay, trade.exitMin);
     const held = groups.get(key);
     groups.set(key, {
       key,
@@ -40,6 +41,7 @@ export function planBarRequests(trades: readonly JournalTrade[], maxGroups: numb
       venue: trade.venue,
       exitDay: trade.exitDay,
       from: held === undefined ? from : Math.min(held.from, from),
+      to: held === undefined ? to : Math.max(held.to, to),
       count: (held?.count ?? 0) + 1,
     });
   }
@@ -57,6 +59,10 @@ export interface BarPorts {
 
 const PORTS: BarPorts = { latest: fetchBarsPage, jump: fetchJumpPage };
 
+const KST_OFFSET_SECONDS = 9 * 60 * 60;
+
+const cursorAfter = (stamp: number): number => (stamp + 1) * 60 - KST_OFFSET_SECONDS;
+
 const firstStamp = (bars: readonly JournalBar[]) => (bars[0] === undefined ? null : minuteStamp(bars[0].day, bars[0].minutes));
 
 export async function fetchTradeBars(
@@ -66,16 +72,16 @@ export async function fetchTradeBars(
   ports: BarPorts = PORTS,
 ): Promise<readonly JournalBar[]> {
   const query = { symbol: request.code, venue: request.venue, period: "1m" as const, limit: BAR_PAGE_LIMIT };
-  const date = request.exitDay < today ? request.exitDay : formatUtcMsToDay(parseDayUtcMs(today));
+  const past = request.exitDay < today;
   const read = (before?: number) =>
     withReadRetry<Pick<BarsPage, "bars" | "nextBefore">>(
       (attempt) => {
         const page = before === undefined ? query : { ...query, before };
-        return request.exitDay < today ? ports.jump({ ...page, date }, attempt) : ports.latest(page, attempt);
+        return past ? ports.jump({ ...page, date: request.exitDay }, attempt) : ports.latest(page, attempt);
       },
       signal,
     );
-  let page = await read();
+  let page = await read(past ? cursorAfter(request.to) : undefined);
   let bars = toJournalBars(page.bars);
   for (let count = 1; count < MAX_BAR_PAGES; count += 1) {
     const oldest = firstStamp(bars);

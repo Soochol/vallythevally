@@ -83,7 +83,7 @@ export function readRules(stored: readonly StoredJournalRule[]): readonly Journa
   });
 }
 
-export function sameSpec(a: RuleSpec, b: RuleSpec): boolean {
-  const fields = (spec: RuleSpec) => JSON.stringify(Object.entries(spec).filter(([key]) => key !== "id" && key !== "on").sort());
-  return fields(a) === fields(b);
-}
+export const specKey = (spec: RuleSpec): string =>
+  JSON.stringify(Object.entries(spec).filter(([key]) => key !== "id" && key !== "on").sort());
+
+export const sameSpec = (a: RuleSpec, b: RuleSpec): boolean => specKey(a) === specKey(b);

@@ -308,7 +308,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
           return (
             <div key={axis.id} className="jrn-ec-blk" data-testid={`journal-entry-axis-${axis.id}`}>
               <h4>
-                {`${axis.no} ${axis.name}`}
+                {axis.name}
                 {note !== null && <small>{NOTE_LABELS[note]}</small>}
               </h4>
               {measured ? axisBody(axis.id, ctx) : <div className="jrn-ec-na">{`${note === null ? "자료 없음" : NOTE_LABELS[note]} · 이 매매는 이 축의 집계에서 뺐습니다.`}</div>}

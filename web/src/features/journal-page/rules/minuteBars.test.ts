@@ -5,12 +5,20 @@ import type { JournalTrade } from "../journalTypes";
 import { barsUnavailable, fetchTradeBars, planBarRequests, runBarQueue, type BarPorts, type BarRequest } from "./minuteBars";
 import { minuteStamp } from "./ruleEngine";
 
-const trade = (code: string, entryDay: string, exitDay: string, entryMin = 540) =>
-  ({ code, venue: "krx", entryDay, exitDay, entryMin }) as JournalTrade;
+const trade = (code: string, entryDay: string, exitDay: string, entryMin = 540, exitMin = 930) =>
+  ({ code, venue: "krx", entryDay, exitDay, entryMin, exitMin }) as JournalTrade;
 
 const bar = (iso: string): Bar => ({ t: Date.parse(iso) / 1000, o: 1, h: 1, l: 1, c: 1, v: 1 }) as Bar;
 
-const request = (exitDay: string, from: number): BarRequest => ({ key: "k", code: "005930", venue: "krx", exitDay, from });
+const request = (exitDay: string, from: number, to = minuteStamp(exitDay, 930)): BarRequest => ({ key: "k", code: "005930", venue: "krx", exitDay, from, to });
+
+const combinedSession = (day: string): Bar[] => Array.from({ length: 720 }, (_, index) => bar(new Date(Date.parse(`${day}T08:00:00+09:00`) + index * 60_000).toISOString()));
+
+const serverPage = (held: readonly Bar[]) => vi.fn(async (query: { limit?: number; before?: number }) => {
+  const older = held.filter((item) => query.before === undefined || item.t < query.before);
+  const bars = older.slice(-(query.limit ?? 500));
+  return { bars, nextBefore: older.length > bars.length ? bars[0]!.t : null };
+});
 
 describe("봉 받기 계획", () => {
   it("같은 종목의 같은 날 매매는 한 번만 받고, 가장 이른 산 시각까지 받는다", () => {
@@ -35,7 +43,7 @@ describe("봉 받기 계획", () => {
     const latest = vi.fn();
     const bars = await fetchTradeBars(request("2026-07-21", minuteStamp("2026-07-20", 540)), "2026-07-25", new AbortController().signal, { jump, latest } as unknown as BarPorts);
     expect(bars.map((item) => [item.day, item.minutes])).toEqual([["2026-07-20", 540], ["2026-07-21", 540]]);
-    expect(jump.mock.calls.map(([query]) => [query.date, query.before])).toEqual([["2026-07-21", undefined], ["2026-07-21", 77]]);
+    expect(jump.mock.calls.map(([query]) => [query.date, query.before])).toEqual([["2026-07-21", Date.parse("2026-07-21T15:31:00+09:00") / 1000], ["2026-07-21", 77]]);
     expect(latest).not.toHaveBeenCalled();
   });
 
@@ -45,6 +53,30 @@ describe("봉 받기 계획", () => {
     await fetchTradeBars(request("2026-07-25", 0), "2026-07-25", new AbortController().signal, { jump, latest } as unknown as BarPorts);
     expect(latest).toHaveBeenCalledOnce();
     expect(jump).not.toHaveBeenCalled();
+  });
+});
+
+describe("실제 길이의 분봉", () => {
+  const held = [...combinedSession("2026-07-17"), ...combinedSession("2026-07-20"), ...combinedSession("2026-07-21")];
+  const read = async (trades: readonly JournalTrade[]) => {
+    const jump = serverPage(held);
+    const [planned] = planBarRequests(trades).requests;
+    const bars = await fetchTradeBars(planned!, "2026-07-25", new AbortController().signal, { jump, latest: vi.fn() } as unknown as BarPorts);
+    return { bars, calls: jump.mock.calls.length };
+  };
+  const at = (day: string, minutes: number) => ({ day, minutes });
+
+  it("당일 매매는 산 시각부터 판 시각까지 한 번에 받는다", async () => {
+    const { bars, calls } = await read([trade("005930", "2026-07-20", "2026-07-20", 545, 920)]);
+    expect(calls).toBe(1);
+    expect(bars.at(-1)).toMatchObject(at("2026-07-20", 920));
+    expect(bars.some((item) => item.day === "2026-07-20" && item.minutes === 545)).toBe(true);
+  });
+
+  it("전날 산 매매도 한 번에 받는다", async () => {
+    const { bars, calls } = await read([trade("005930", "2026-07-20", "2026-07-21", 900, 600)]);
+    expect(calls).toBe(1);
+    expect(minuteStamp(bars[0]!.day, bars[0]!.minutes)).toBeLessThanOrEqual(minuteStamp("2026-07-20", 900));
   });
 });
 

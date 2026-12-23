@@ -26,7 +26,8 @@ import {
 import { useJournalStore } from "./journalStore";
 import type { JournalPeriod, JournalSummary, JournalTrade } from "./journalTypes";
 import { PeriodPnlSection } from "./PeriodPnlSection";
-import { TableHead } from "../ui/ColHead";
+import { AnalyticsDayGrid, AnalyticsMonthGrid } from "./AnalyticsCalendar";
+import { AnalyticsSymbolTable } from "./AnalyticsSymbolTable";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -435,12 +436,7 @@ export function JournalAnalyticsView({
                 <b>{`${formatWon(summary.buyAmt, false)}원`}</b>
               </div>
               <div className="jrn-ledger-row">
-                <Switch
-                  size="sm"
-                  checked={afterCost}
-                  label={<span className="text-s text-text-2">수수료·세금 반영</span>}
-                  onChange={toggleAfterCost}
-                />
+                <span>수수료와 세금</span>
                 <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${formatWon(summary.cost, false)}원`}</b>
               </div>
               <dl className="jrn-ledger-facts">
@@ -564,7 +560,7 @@ export function JournalAnalyticsView({
                       </defs>
                       <text x="0" y="10">누적</text>
                       <text x="0" y={flowModel.top + flowModel.lineH + flowModel.gap - 4}>
-                        {flowModel.single ? "거래별 (클릭 시 차트 복기)" : "일별 (클릭 시 해당 날 복기로 이동)"}
+                        {flowModel.single ? "거래마다, 누르면 차트로 복기합니다" : "날마다, 누르면 그날 매매를 복기합니다"}
                       </text>
                       <line className="jrn-z-dash" x1="0" x2={flowModel.W} y1={flowModel.y0} y2={flowModel.y0} />
                       <line className="jrn-z-line" x1="0" x2={flowModel.W} y1={flowModel.by0} y2={flowModel.by0} />
@@ -621,94 +617,9 @@ export function JournalAnalyticsView({
 
               {view === "cal" && (
                 period.type === "year" || period.type === "all" ? (
-                  <div className="jrn-cal jrn-cal-m">
-                    <div className="jrn-cal-grid jrn-cal-months">
-                      {yearMonths.map((mo) => {
-                        const maxM = Math.max(1, ...yearMonths.map((x) => Math.abs(x.pnl)));
-                        const mTone = toneClass(mo.pnl);
-                        const [, mStr] = mo.ym.split("-");
-                        const mNum = Number(mStr);
-                        return (
-                          <button
-                            key={mo.ym}
-                            type="button"
-                            className={`jrn-cal-c${mo.count > 0 ? (mo.pnl > 0 ? " jrn-cal-up" : mo.pnl < 0 ? " jrn-cal-dn" : "") : ""}`}
-                            onClick={() => jumpToMonth(mo.firstDay)}
-                          >
-                            <div className="jrn-cal-top">
-                              <b>{period.type === "all" || mNum === 1 ? mo.ym.replace("-", ".") : `${mNum}월`}</b>
-                              <span>{mo.count > 0 ? `${mo.count}건` : ""}</span>
-                            </div>
-                            <div className={`jrn-cal-val${mTone ? ` jrn-${mTone}` : ""}`}>
-                              {mo.count > 0 ? formatCompactWon(mo.pnl) : "—"}
-                            </div>
-                            {mo.count > 0 && (
-                              <i
-                                className={`jrn-cal-bar${mTone ? ` jrn-${mTone}` : ""}`}
-                                style={{ width: `${Math.max(12, (Math.abs(mo.pnl) / maxM) * 100).toFixed(1)}%` }}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <AnalyticsMonthGrid months={yearMonths} showYear={period.type === "all"} onPick={jumpToMonth} />
                 ) : (
-                  <div className="jrn-cal jrn-cal-daily">
-                    <div className="jrn-cal-dow">
-                      {["월", "화", "수", "목", "금", "주간"].map((d) => (
-                        <span key={d}>{d}</span>
-                      ))}
-                    </div>
-                    <div
-                      className="jrn-cal-grid jrn-cal-has-wk"
-                      style={{ gridTemplateRows: `repeat(${Math.max(1, calendarMonth.weeks.length)}, minmax(0, 1fr))` }}
-                    >
-                      {calendarMonth.weeks.map((wk, wi) => {
-                        const wkTone = toneClass(wk.weekPnl);
-                        return (
-                          <div key={wi} className="jrn-cal-week-row">
-                            {wk.cells.map((c, ci) => {
-                              if (c === null) return <span key={ci} className="jrn-cal-c jrn-cal-empty" />;
-                              const cTone = toneClass(c.pnl);
-                              return (
-                                <button
-                                  key={c.day}
-                                  type="button"
-                                  data-testid={`analytics-cal-day-${c.day}`}
-                                  className={`jrn-cal-c${c.inRange ? "" : " jrn-cal-out"}${c.count > 0 ? (c.pnl > 0 ? " jrn-cal-up" : c.pnl < 0 ? " jrn-cal-dn" : "") : ""}`}
-                                  aria-pressed={period.type === "day" && range[0] === c.day}
-                                  onClick={() => jumpToDay(c.day)}
-                                >
-                                  <div className="jrn-cal-top">
-                                    <b>{c.dayNum}</b>
-                                    <span>{c.count > 0 ? `${c.count}건` : ""}</span>
-                                  </div>
-                                  <div className={`jrn-cal-val${cTone ? ` jrn-${cTone}` : ""}`}>
-                                    {c.count > 0 ? formatCompactWon(c.pnl) : ""}
-                                  </div>
-                                  {c.count > 0 && (
-                                    <i
-                                      className={`jrn-cal-bar${cTone ? ` jrn-${cTone}` : ""}`}
-                                      style={{ width: `${Math.max(14, (Math.abs(c.pnl) / calendarMonth.maxAbs) * 100).toFixed(1)}%` }}
-                                    />
-                                  )}
-                                </button>
-                              );
-                            })}
-                            <div className="jrn-cal-c jrn-cal-wk">
-                              <div className="jrn-cal-top">
-                                <span>{wk.weekCount > 0 ? `${wk.weekCount}건` : ""}</span>
-                              </div>
-                              <div className={`jrn-cal-val${wk.weekCount > 0 && wkTone ? ` jrn-${wkTone}` : " jrn-mute"}`}>
-                                {wk.weekCount > 0 ? formatCompactWon(wk.weekPnl) : "—"}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <AnalyticsDayGrid weeks={calendarMonth.weeks} widest={calendarMonth.maxAbs} period={period} firstDay={range[0]} onPick={jumpToDay} />
                 )
               )}
 
@@ -716,65 +627,7 @@ export function JournalAnalyticsView({
                 symbolRows.length === 0 ? (
                   <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
                 ) : (
-                  <div className="jrn-tbl">
-                    <table>
-                      <TableHead data-surface="page">
-                        <tr>
-                          <th>종목</th>
-                          <th>거래</th>
-                          <th>승률</th>
-                          <th>매입</th>
-                          <th>매도</th>
-                          <th>수수료·세금</th>
-                          <th>순손익</th>
-                          <th>수익률</th>
-                          <th />
-                        </tr>
-                      </TableHead>
-                      <tbody>
-                        {symbolRows.map((row) => {
-                          const pTone = toneClass(row.summary.net);
-                          const rTone = toneClass(row.summary.retPct);
-                          return (
-                            <tr
-                              key={row.code}
-                              tabIndex={0}
-                              data-testid={`analytics-table-row-${row.code}`}
-                              onClick={() => jumpToSymbol(row.code)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") jumpToSymbol(row.code);
-                              }}
-                            >
-                              <td>{row.name}</td>
-                              <td>{`${row.summary.count}건`}</td>
-                              <td className="jrn-sub">{row.summary.count > 0 ? `${row.summary.winRate.toFixed(0)}%` : "—"}</td>
-                              <td className="jrn-sub">{formatWon(row.summary.buyAmt, false)}</td>
-                              <td className="jrn-sub">{formatWon(row.summary.sellAmt, false)}</td>
-                              <td className="jrn-sub">{afterCost ? formatWon(row.summary.cost, false) : "제외"}</td>
-                              <td className={pTone ? `jrn-${pTone}` : ""}><b>{formatWon(row.summary.net)}</b></td>
-                              <td className={rTone ? `jrn-${rTone}` : ""}>{formatPct(row.summary.retPct)}</td>
-                              <td>
-                                <span className="jrn-row-jump">복기 ↗</span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td>합계</td>
-                          <td>{`${summary.count}건`}</td>
-                          <td className="jrn-sub">{summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</td>
-                          <td className="jrn-sub">{formatWon(summary.buyAmt, false)}</td>
-                          <td className="jrn-sub">{formatWon(summary.sellAmt, false)}</td>
-                          <td className="jrn-sub">{afterCost ? formatWon(summary.cost, false) : "제외"}</td>
-                          <td className={netTone ? `jrn-${netTone}` : ""}><b>{formatWon(summary.net)}</b></td>
-                          <td className={retTone ? `jrn-${retTone}` : ""}>{formatPct(summary.retPct)}</td>
-                          <td />
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
+                  <AnalyticsSymbolTable rows={symbolRows} summary={summary} afterCost={afterCost} onPick={jumpToSymbol} />
                 )
               )}
             </div>

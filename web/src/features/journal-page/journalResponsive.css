@@ -18,8 +18,8 @@
   .jrn-v2-card-hd { padding: var(--s4) var(--s4) var(--s3); }
   .jrn-v2-card-body { padding: var(--s3) var(--s4) var(--s4); }
   .jrn-v2-stats { grid-template-columns: 1fr; }
-  .jrn-pt-sum { grid-template-columns: 1fr; padding: var(--s4); gap: var(--s4); }
-  .jrn-pt-sum-foot { padding: var(--s2) var(--s4) var(--s3); }
+  .jrn-pt-sum-cols, .jrn-pt-sum-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5.5em; }
+  .jrn-pt-sum-cols span:nth-child(4), .jrn-pt-sum-row .jrn-sbar { display: none; }
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
   .jrn-pt-cols, .jrn-pt-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 0.8fr) 24px 36px minmax(60px, 1fr); gap: var(--s1); }
   .jrn-pt-pv i { display: none; }
@@ -63,6 +63,7 @@
   .jrn-rt-tab,
   .jrn-row-jump,
   .jrn-v2-card .ui-seg-item,
+  .jrn-pt-tabs .ui-seg-item,
   .jrn-tag-chip,
   .jrn-m-tag,
   .jrn-root .ui-switch,

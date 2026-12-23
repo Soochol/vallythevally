@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendToMemo, isReviewed, nextUnreviewed, pnlBuckets } from "./review";
+import { appendToMemo, isReviewed, nextUnreviewed, observations, pnlBuckets } from "./review";
 import type { JournalTrade } from "./journalTypes";
 
 const trade = (id: string, exitDay: string, exitMin: number, net: number) =>
@@ -27,6 +27,11 @@ describe("복기 보조", () => {
     expect(appendToMemo("", "한 줄")).toBe("한 줄");
     expect(appendToMemo("적던 글\n", "한 줄")).toBe("적던 글\n한 줄");
     expect(appendToMemo("적던 글\n한 줄", "한 줄")).toBe("적던 글\n한 줄");
+  });
+
+  it("가격으로 잰 팔 때의 수익률은 비용을 빼기 전이라고 적는다", () => {
+    const held = { code: "005930", buys: [], sells: [], avgBuy: 100, avgSell: 101, measuredExcursion: true, mfe: 4, exitRet: 1 } as unknown as JournalTrade;
+    expect(observations(held, [], [], "1", "7월", true)).toEqual(["수수료·세금을 빼기 전 값으로, 들고 있는 동안 +4.00%까지 올랐다가 +1.00%에 팔았습니다"]);
   });
 
   it("다음 복기 안 한 매매는 지금 자리 뒤부터 돌아서 찾는다", () => {

@@ -127,7 +127,7 @@ export function observations(
 ): readonly string[] {
   const out: (string | null)[] = [afterSale(trade, bars, tf), averaging(trade)];
   if (trade.measuredExcursion && trade.mfe >= 1 && trade.mfe - trade.exitRet >= 1) {
-    out.push(`들고 있는 동안 ${formatPct(trade.mfe)}까지 올랐다가 ${formatPct(trade.exitRet)}에 팔았습니다`);
+    out.push(`수수료·세금을 빼기 전 값으로, 들고 있는 동안 ${formatPct(trade.mfe)}까지 올랐다가 ${formatPct(trade.exitRet)}에 팔았습니다`);
   }
   const same = periodTrades.filter((other) => other.code === trade.code);
   if (same.length > 1) {

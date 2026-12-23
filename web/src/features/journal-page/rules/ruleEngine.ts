@@ -231,16 +231,17 @@ export function simulateRules(trades: readonly JournalTrade[], rules: readonly R
   const countLimit = smallest(rules.flatMap((rule) => (rule.kind === "daily_count" ? [rule.count] : [])));
   const lossLimit = smallest(rules.flatMap((rule) => (rule.kind === "daily_loss" ? [rule.manwon * 10_000] : [])));
   const results: SimulatedTrade[] = [];
-  const kept: { readonly entryDay: string; readonly exit: Exit; readonly pnl: number }[] = [];
+  const boughtByDay = new Map<string, number>();
+  const exitsByDay = new Map<string, { readonly minutes: number; readonly pnl: number }[]>();
   let missingCount = 0;
   let pendingCount = 0;
   let sellJudgedCount = 0;
 
   for (const trade of ordered) {
-    const bought = kept.filter((other) => other.entryDay === trade.entryDay).length;
-    const lost = kept
-      .filter((other) => other.exit.day === trade.entryDay && other.exit.minutes <= trade.entryMin)
-      .reduce((sum, other) => sum + other.pnl, 0);
+    const bought = boughtByDay.get(trade.entryDay) ?? 0;
+    const lost = lossLimit === null
+      ? 0
+      : (exitsByDay.get(trade.entryDay) ?? []).reduce((sum, exit) => (exit.minutes <= trade.entryMin ? sum + exit.pnl : sum), 0);
     const skipped =
       rules.some((rule) => skips(rule, trade, context))
       || (countLimit !== null && bought >= countLimit)
@@ -263,7 +264,10 @@ export function simulateRules(trades: readonly JournalTrade[], rules: readonly R
         }
       }
     }
-    kept.push({ entryDay: trade.entryDay, exit: outcome.exit, pnl: outcome.pnl });
+    boughtByDay.set(trade.entryDay, bought + 1);
+    const exits = exitsByDay.get(outcome.exit.day);
+    if (exits === undefined) exitsByDay.set(outcome.exit.day, [{ minutes: outcome.exit.minutes, pnl: outcome.pnl }]);
+    else exits.push({ minutes: outcome.exit.minutes, pnl: outcome.pnl });
     results.push({ trade, pnl: outcome.pnl, skipped: false, changed: outcome.changed });
   }
 

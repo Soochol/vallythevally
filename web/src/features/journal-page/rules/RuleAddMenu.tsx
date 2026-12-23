@@ -18,7 +18,7 @@ interface Props {
 
 function Preview({ result }: { result: RuleRun }) {
   if (result.pendingCount > 0) return <span className="jrn-rule-preview">계산 중</span>;
-  return <b className={`jrn-rule-preview ${toneClass(result.difference)}`}>{effectText(result.difference)}</b>;
+  return <b className={`jrn-rule-preview jrn-${toneClass(result.difference) || "flat"}`}>{effectText(result.difference)}</b>;
 }
 
 export function RuleAddMenu({ groups, run, symbolName, open, disabled, onOpenChange, onAdd }: Props) {

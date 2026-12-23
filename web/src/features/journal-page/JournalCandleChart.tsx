@@ -1,3 +1,4 @@
+import { computeTradeFocusRange, RIGHT_OFFSET_BARS } from "./journalFocusRange";
 import { synthesizeDemoBars } from "./demoBars";
 import {
   CandlestickSeries,
@@ -41,7 +42,7 @@ import { toJournalBars } from "./journalBars";
 import { JOURNAL_TFS, TF_TO_PERIOD, type JournalBar, type JournalFill, type JournalTf, type JournalTrade } from "./journalTypes";
 
 const MAX_INITIAL_OLDER_PAGES = 10;
-const RIGHT_OFFSET_BARS = 12;
+
 export const JOURNAL_MARKER_HIT_RADIUS_PX = 44;
 
 export interface ClusterScreenPoint {
@@ -193,47 +194,6 @@ function chartOptionsOf(tokens: ThemeTokens, period: Period) {
 interface ChartNotice {
   readonly kind: "empty" | "error";
   readonly message: string;
-}
-
-function computeTradeFocusRange(
-  bars: readonly JournalBar[],
-  trades: readonly JournalTrade[],
-  tf: JournalTf,
-): { from: number; to: number } {
-  const n = bars.length;
-  if (n === 0 || trades.length === 0) return { from: 0, to: 1 };
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const trade of trades) {
-    const firstBuy = trade.buys[0];
-    const lastSell = trade.sells[trade.sells.length - 1];
-    const rawEntry = firstBuy ? findBarIndexForFill(bars, firstBuy, tf) : -1;
-    const rawExit = lastSell ? findBarIndexForFill(bars, lastSell, tf) : -1;
-    if (rawEntry >= 0) {
-      if (rawEntry < lo) lo = rawEntry;
-      if (rawEntry > hi) hi = rawEntry;
-    }
-    if (rawExit >= 0) {
-      if (rawExit < lo) lo = rawExit;
-      if (rawExit > hi) hi = rawExit;
-    }
-  }
-  const safeLo = Number.isFinite(lo) ? Math.max(0, lo) : 0;
-  const safeHi = Number.isFinite(hi) ? Math.max(safeLo, hi) : n - 1;
-  if (tf === "D") {
-    const pad = Math.max(18, Math.round((safeHi - safeLo) * 0.8));
-    return { from: safeLo - pad, to: safeHi + Math.max(10, Math.round(pad * 0.4)) };
-  }
-  const span = safeHi - safeLo;
-  const pad = Math.max(20, Math.round(span * 0.6));
-  let from = safeLo - pad;
-  let to = safeHi + pad + 1;
-  if (to - from < 60) {
-    const mid = (from + to) / 2;
-    from = mid - 30;
-    to = mid + 30;
-  }
-  return { from, to };
 }
 
 function defaultLegendIndex(bars: readonly JournalBar[], trades: readonly JournalTrade[], tf: JournalTf): number {
@@ -433,7 +393,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     }
 
     if (shiftLogicalBy === null && bars.length > 0) {
-      const focus = computeTradeFocusRange(bars, curTrades, curTf);
+      const focus = computeTradeFocusRange(bars, curTrades, curTf, hasOlderRef.current);
       chart.timeScale().setVisibleLogicalRange(focus);
       updateLegendForIndex(defaultLegendIndex(bars, curTrades, curTf));
     }
@@ -615,7 +575,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         reachingEntryRef.current = false;
         if (chartRef.current && barsRef.current.length > 0) {
           chartRef.current.timeScale().setVisibleLogicalRange(
-            computeTradeFocusRange(barsRef.current, propsRef.current.trades, propsRef.current.tf),
+            computeTradeFocusRange(barsRef.current, propsRef.current.trades, propsRef.current.tf, hasOlderRef.current),
           );
           requestAnimationFrame(() => {
             if (!disposed) ensureOlderCover();
@@ -778,7 +738,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
   useEffect(() => {
     if (resetTick === 0 || !chartRef.current || barsRef.current.length === 0) return;
-    chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf));
+    chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf, hasOlderRef.current));
   }, [resetTick, trades, tf]);
 
   const tfName = JOURNAL_TFS.find((entry) => entry.tf === tf)?.label ?? tf;
@@ -794,7 +754,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       data-marker-mode="minimal"
       onDoubleClick={() => {
         if (!chartRef.current || barsRef.current.length === 0) return;
-        chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf));
+        chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf, hasOlderRef.current));
       }}
     >
       <div ref={hostRef} className="jrn-chart-host" />
