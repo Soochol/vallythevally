@@ -94,7 +94,7 @@ export function BacktestPage() {
     setSource(next.source);
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
-  const stale = run.phase === "invalid" && run.result !== null && (minute || !server.pending);
+  const stale = run.result !== null && run.resultSource !== source && (diagnostics.length > 0 || (run.phase === "invalid" && (minute || !server.pending)));
   const runStore = useMemo(() => getRunStore(), []);
   const [compareSession] = useState(newId);
   const [runs, setRuns] = useState<ExperimentRun[]>([]);

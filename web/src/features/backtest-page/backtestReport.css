@@ -782,3 +782,44 @@ li[data-tone="bad"] .bt-trust-mark {
 .bt-limits[open] > summary::after {
   content: " ▴";
 }
+
+.bt-rules li {
+  display: inline;
+  margin-inline-end: var(--s3);
+}
+
+.bt-hero .bt-speech {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+.bt-hero .bt-speech > * {
+  flex: 0 0 100%;
+}
+
+.bt-hero .bt-speech > .bt-speech-row {
+  flex: 1 1 24rem;
+  max-width: 36rem;
+  flex-wrap: nowrap;
+}
+
+.bt-hero .bt-speech-row .bt-speech-input {
+  flex: 1 1 auto;
+}
+
+.bt-hero .bt-speech > .bt-examples {
+  flex: 0 1 auto;
+}
+
+.bt-hero .bt-speech > :is(.bt-ai-usage, .bt-ai-note) {
+  order: 1;
+  flex: 0 1 auto;
+}
+
+.bt-body .bt-code-pane .bt-status-line[data-error] {
+  padding-inline: var(--s2);
+}
+
+.bt-rule-name {
+  white-space: nowrap;
+}
