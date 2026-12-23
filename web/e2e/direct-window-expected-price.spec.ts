@@ -2,8 +2,9 @@ import type { Page } from "@playwright/test";
 import { installAxisProbe } from "./axis-probe";
 import { installChartProbe } from "./chart-probe";
 import { chartPriceRow } from "./chart-head";
+import { headWords } from "./fixtures/head-words";
 import { test, tradingMs, tradingStamp } from "./fixtures/direct-app";
-import { captureOpening, ETF, expectFilledLadders, hubDayBar, hubExpected, hubTrade, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
+import { captureOpening, ETF, expectFilledLadders, hubDayBar, hubExpected, hubTrade, type OpeningApp, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
 import { cell, chartOf, expect } from "./harness";
 import { PHONE } from "./phone";
 
@@ -40,6 +41,17 @@ async function expectPhoneHead(page: Page, price: string, changeRate: string, ch
   await expect(page.getByTestId("phone-stock-price")).toHaveText(price);
   await expect(page.getByTestId("phone-stock-change")).toContainText(changeRate);
   await expect(page.getByTestId("phone-stock-change")).toContainText(change);
+}
+
+async function expectTitleWords(app: OpeningApp, visible: readonly string[], capture: string) {
+  const row = chartPriceRow(app.page);
+  await expect.poll(async () => {
+    const words = await headWords(row);
+    return { cut: words.cut, visible: words.visible };
+  }).toEqual({ cut: [], visible });
+  const { frameWidth, rowWidth, nameWidth, widths } = await headWords(row);
+  console.log(capture, JSON.stringify({ frameWidth, rowWidth, nameWidth, widths }));
+  await captureOpening(app, capture);
 }
 
 const tagBox = (page: Page, text: string) => page.evaluate((wanted) => {
@@ -87,6 +99,21 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await expectTape(page, 0, "35,650", "+1.86%");
     await expect.poll(async () => (await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
     await captureOpening(app, "window-expected-grid-first-trade");
+  });
+
+  test("354px 차트 창의 제목은 자리가 모자라면 등락폭을 통째로 숨기고 가격과 등락률을 끝까지 보인다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
+    sendBook(app, "08:55:01", 35_700, 35_700);
+    await expectChartTitle(page, "35,700*", "+700 +2.00%");
+    await expectTitleWords(app, ["35,700", "*", "+2.00%"], "window-title-narrow-expected");
+    sendBook(app, "08:55:02", 1_200_000, 1_200_000);
+    await expectChartTitle(page, "1,200,000*", "+1,165,000 +3,328.57%");
+    await expectTitleWords(app, ["1,200,000", "*", "+3,328.57%"], "window-title-narrow-expected-long");
+    sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
+    await expectChartTitle(page, "35,650", "+250 +0.71%");
+    await expectTitleWords(app, ["35,650", "+0.71%"], "window-title-narrow-trade");
+    await page.setViewportSize({ width: 2150, height: 1000 });
+    await expectTitleWords(app, ["35,650", "+250", "+0.71%"], "window-title-wide-trade");
   });
 
   test("10호가 창 머리에는 가격이 없고 주문 창은 예상체결가를 가격 칸에 넣지 않는다", async ({ page, scenario, kiwoom, hub }) => {
