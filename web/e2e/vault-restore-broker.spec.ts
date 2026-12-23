@@ -47,6 +47,23 @@ test("키가 없는 기기는 서버에 저장해 둔 키를 증권사 · 계좌
   await expect(saved).toHaveCount(0);
 });
 
+test("불러오기 화면을 연 사이 다른 기기가 저장을 지워도 초기화가 끝나고 첫 화면으로 돌아온다", async ({ page, context, gateway }) => {
+  await showDirectMeta(context, gateway);
+  await keepKeysOnServer(gateway);
+  const settings = await openEmptyDevice(page);
+  await settings.getByTestId("saved-keys").getByRole("button", { name: "불러오기" }).click();
+  const frame = await waitVaultFrame(settings, "sync");
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill("합성-틀린-비밀번호-구름");
+  await clickVaultButton(settings, "sync", "풀어서 되살리기", { waitHidden: true });
+  gateway.blob = null;
+  await settings.getByRole("button", { name: "서버 저장 초기화" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
+  await confirm.getByRole("button", { name: "초기화", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(newAccountButton(settings)).toBeVisible();
+  await expect(settings.getByTestId("saved-keys")).toHaveCount(0);
+});
+
 test("서버에 저장해 둔 키가 없으면 불러오기 단추 없이 증권사 고르기와 다른 기기 안내만 보인다", async ({ page, context, gateway }) => {
   await showDirectMeta(context, gateway);
   const settings = await openEmptyDevice(page);

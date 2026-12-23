@@ -64,8 +64,8 @@ test.each([true, false])("불러온 비밀번호가 강한지(%s) 이 기기에 
   expect(hasStrongPassword("acct-a", 4)).toBe(strongPassword);
 });
 
-test("비밀번호가 틀리면 이유를 알리고 다시 넣게 한다", async () => {
-  stubServer(true);
+test("비밀번호가 틀리면 이유를 알리고 받아 둔 묶음으로 다시 넣게 한다", async () => {
+  const api = stubServer(true);
   const request = renderRestore({ type: "failed", id: 1, code: "wrong_password", status: STATUS }, { type: "result", id: 2, status: STATUS });
   expect((await screen.findByRole("alert")).textContent).toContain("비밀번호가 맞지 않습니다");
   expect(onRestored).not.toHaveBeenCalled();
@@ -73,6 +73,19 @@ test("비밀번호가 틀리면 이유를 알리고 다시 넣게 한다", async
   fireEvent.click(screen.getByRole("button", { name: "비밀번호 다시 넣기" }));
   await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
   expect(request).toHaveBeenCalledTimes(2);
+  expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(1);
+});
+
+test("다른 기기가 저장을 이미 지웠으면 초기화를 끝낸 것으로 본다", async () => {
+  stubFetch((call) => {
+    if (call.pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "acct-a" } };
+    if (call.pathname !== "/v1/vault-blob") return undefined;
+    return call.method === "DELETE" ? { status: 409, body: { code: "version_conflict", latest: null } } : { body: SAVED };
+  });
+  renderRestore({ type: "failed", id: 1, code: "reset_requested", status: STATUS });
+  const dialog = await screen.findByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "초기화" }));
+  await waitFor(() => expect(onReset).toHaveBeenCalledTimes(1));
 });
 
 test("금고에서 초기화를 부탁하면 확인창을 거쳐 서버 저장을 지운다", async () => {

@@ -216,7 +216,7 @@ export class SyntheticGateway {
     const current = this.blob?.blob.version ?? 0;
     if (request.method() === "GET") return this.blob === null ? json(route, 404, { code: "not_found", message: "" }) : json(route, 200, this.blob);
     const sent = JSON.parse(body) as { readVersion: number; blob?: { version: number } };
-    if (sent.readVersion !== current) return json(route, 409, { code: "version_conflict", latest: this.blob });
+    if (sent.readVersion !== current || (request.method() === "DELETE" && this.blob === null)) return json(route, 409, { code: "version_conflict", latest: this.blob });
     if (request.method() === "DELETE") {
       this.blob = null;
       return route.fulfill({ status: 204 });

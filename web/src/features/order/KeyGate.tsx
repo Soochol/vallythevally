@@ -22,7 +22,7 @@ export function useOrderKeyMissing(): boolean {
 }
 
 export function KeyGate({ nudged = false }: { readonly nudged?: boolean }) {
-  const saved = useSavedKeys() === "saved";
+  const saved = useSavedKeys().state === "saved";
   return (
     <section aria-label={KEY_GATE_TITLE} data-testid="key-gate" className="od-key" data-nudged={nudged ? "" : undefined}>
       <span className="od-key-text">{KEY_GATE_TITLE}</span>

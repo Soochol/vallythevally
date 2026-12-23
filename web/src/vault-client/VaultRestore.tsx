@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
 import type { DeviceSigner } from "../feed/ticket";
 import type { VaultStatus } from "../vault/protocol";
 import type { VaultClient } from "./client";
 import { KEY_RESTORE_GUIDE, KEY_RESTORE_RETRY_ACTION, LOADING_TEXT, NO_SAVED_KEYS_TEXT, SAVED_KEYS_RESET_ACTION } from "./directFeedCopy";
 import { FAILURE_TEXT } from "./failures";
-import { savedKeysQueryKey } from "./savedKeys";
+import { type SavedKeysAnswer, savedKeysQueryKey } from "./savedKeys";
 import { SyncResetDialog } from "./SyncResetDialog";
 import { fetchBlob, rememberStrongPassword, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "./sync";
 import { useSyncAccount } from "./useSyncAccount";
@@ -32,13 +33,14 @@ export function VaultRestore({ client, signer, ready, prompting, onStatus, onRes
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const startedFor = useRef<string | null>(null);
+  const received = useRef<{ readonly owner: string; readonly view: VaultBlobView } | null>(null);
   const latest = useRef({ onStatus, onRestored, onReset });
   latest.current = { onStatus, onRestored, onReset };
 
   const remember = useCallback(
     (owner: string, version: number | null) => {
       rememberVersion(owner, version);
-      queryClient.setQueryData(savedKeysQueryKey(owner), version !== null);
+      queryClient.setQueryData<SavedKeysAnswer>(savedKeysQueryKey(owner), version === null ? "none" : "saved");
     },
     [queryClient],
   );
@@ -52,7 +54,8 @@ export function VaultRestore({ client, signer, ready, prompting, onStatus, onRes
     async (owner: string) => {
       setStage(OPENING);
       try {
-        const view = await fetchBlob(signer);
+        const view = received.current?.owner === owner ? received.current.view : await fetchBlob(signer);
+        received.current = view === null ? null : { owner, view };
         if (view === null) {
           remember(owner, null);
           return setStage({ kind: "stopped", problem: NO_SAVED_KEYS_TEXT, savedOnServer: false });
@@ -85,7 +88,7 @@ export function VaultRestore({ client, signer, ready, prompting, onStatus, onRes
     setResetError(null);
     try {
       const written = await resetSyncBlob(signer, null);
-      if (!written.ok) return setResetError("다른 기기가 방금 저장해 초기화하지 못했습니다. 다시 눌러 주세요.");
+      if (!written.ok && written.latestVersion !== null) return setResetError("다른 기기가 방금 저장해 초기화하지 못했습니다. 다시 눌러 주세요.");
       remember(owner, null);
       queryClient.removeQueries({ queryKey: [...VAULT_SYNC_AUDIT_KEY, owner] });
       latest.current.onReset();

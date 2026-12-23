@@ -14,8 +14,8 @@ import { useCheckedIp } from "./checkedIp";
 import { DirectKeysHeadActions, DirectKeysPanel } from "./DirectKeysPanel";
 
 const enabled = vi.hoisted(() => ({ value: true }));
-const savedKeys = vi.hoisted(() => ({ value: "none" as SavedKeys }));
-vi.mock("../../vault-client/savedKeys", () => ({ useSavedKeys: () => savedKeys.value }));
+const savedKeys = vi.hoisted(() => ({ value: "none" as SavedKeys["state"] }));
+vi.mock("../../vault-client/savedKeys", () => ({ useSavedKeys: (): SavedKeys => ({ state: savedKeys.value, rechecking: false, recheck: () => {} }) }));
 vi.mock("../../feed/direct/config", () => ({ readDirectEnabled: () => enabled.value }));
 
 resetDomAfterEach();

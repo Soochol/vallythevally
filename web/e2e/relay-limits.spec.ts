@@ -8,8 +8,10 @@ import type { StreamRef } from "../src/feed/protocol";
 import { toChartTime } from "../src/lib/time";
 import { chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { installChartProbe } from "./chart-probe";
+import { APP_ORIGIN, showDirectMeta } from "./fixtures/direct-app";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
+import { SyntheticGateway } from "./fixtures/vault";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, openChart, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
 
 const CODE = "005930";
@@ -81,9 +83,12 @@ const chip = (page: Page) => page.getByTestId("relay-limit-chip");
 test.describe("키 없는 사용자의 실시간 한도 화면", () => {
   test.use({ clockStart: "20261109100000" });
 
-  test("상태 줄 칩이 한도를 알리고 누르면 설명과 키 등록 단추를 연다", async ({ page, scenario, hub }) => {
+  test("상태 줄 칩이 한도를 알리고 누르면 설명과 키 등록 단추를 연다", async ({ page, context, scenario, hub }) => {
     expect(hub.url).toContain("/v1/feed");
     scenario.publicMode.enable(PUBLIC_SESSION);
+    scenario.on("/v1/orders/ledger", () => ({ body: { version: 0, open: [], claimed: [], results: [] } }));
+    await showDirectMeta(context, await SyntheticGateway.install(context, APP_ORIGIN));
+    await hub.routeApi(context);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(chip(page)).toHaveText("실시간 200종목까지");
@@ -98,7 +103,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect(explanation).toContainText("증권사 키를 등록하면 모든 종목을 실시간으로 볼 수 있습니다");
     await explanation.getByRole("button", { name: "키 등록" }).click();
     await expect(explanation).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: /^증권사 · 계좌/ })).toHaveAttribute("aria-selected", "true");
   });
 
   test("로컬 모드에서는 칩이 보이지 않는다", async ({ page }) => {

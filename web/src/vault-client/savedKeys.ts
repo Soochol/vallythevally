@@ -5,27 +5,43 @@ import { useKeyPresenceStore } from "../stores/keyPresence";
 import { brokerMenuAvailable } from "./config";
 import { fetchBlob } from "./sync";
 
-const SAVED_KEYS_STALE_MS = 10 * 60_000;
+const SAVED_KEYS_CACHE_MS = 10 * 60_000;
 
 export const savedKeysQueryKey = (account: string) => ["vault-sync", "saved", account] as const;
 
-export type SavedKeys = "checking" | "none" | "saved";
+export type SavedKeysAnswer = "none" | "saved" | "failed";
+
+export interface SavedKeys {
+  readonly state: "checking" | SavedKeysAnswer;
+  readonly rechecking: boolean;
+  readonly recheck: () => void;
+}
+
+async function askSavedKeys(): Promise<SavedKeysAnswer> {
+  try {
+    return (await fetchBlob(browserDeviceSigner())) === null ? "none" : "saved";
+  } catch {
+    return "failed";
+  }
+}
 
 export function useSavedKeys(): SavedKeys {
   const account = useAccountStore((state) => (state.status?.state === "signed_in" && state.status.accountId !== "" ? state.status.accountId : null));
   const vaultEmpty = useKeyPresenceStore((state) => state.vault.type === "keys" && state.vault.count === 0);
   const enabled = account !== null && vaultEmpty && brokerMenuAvailable();
-  const { data, isLoading } = useQuery({
+  const { data, isFetching, refetch } = useQuery({
     queryKey: savedKeysQueryKey(account ?? ""),
-    queryFn: async () => (await fetchBlob(browserDeviceSigner())) !== null,
+    queryFn: askSavedKeys,
     enabled,
-    staleTime: SAVED_KEYS_STALE_MS,
-    gcTime: SAVED_KEYS_STALE_MS,
+    staleTime: (query) => (query.state.data === "none" ? 0 : SAVED_KEYS_CACHE_MS),
+    gcTime: SAVED_KEYS_CACHE_MS,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  if (!enabled) return "none";
-  if (isLoading) return "checking";
-  return data === true ? "saved" : "none";
+  return {
+    state: enabled ? (data ?? "checking") : "none",
+    rechecking: isFetching,
+    recheck: () => void refetch(),
+  };
 }

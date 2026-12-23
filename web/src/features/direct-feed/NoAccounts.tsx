@@ -7,7 +7,10 @@ import {
   NO_ACCOUNT_DESC,
   NO_ACCOUNT_RESTORE_HINT,
   SAVED_KEYS_DESC,
+  SAVED_KEYS_RECHECK_ACTION,
   SAVED_KEYS_TITLE,
+  SAVED_KEYS_UNCHECKED_DESC,
+  SAVED_KEYS_UNCHECKED_TITLE,
 } from "../../vault-client/directFeedCopy";
 import { useSavedKeys } from "../../vault-client/savedKeys";
 import { openSystemSettings } from "../system-settings/open";
@@ -27,12 +30,27 @@ function SavedKeysCard() {
   );
 }
 
+function SavedKeysUnchecked({ busy, onRecheck }: { readonly busy: boolean; readonly onRecheck: () => void }) {
+  return (
+    <div className="bk-grp bk-saved" data-testid="saved-keys-unchecked">
+      <div className="bk-row-text">
+        <b>{SAVED_KEYS_UNCHECKED_TITLE}</b>
+        <small>{SAVED_KEYS_UNCHECKED_DESC}</small>
+      </div>
+      <button type="button" className="btn-ghost" disabled={busy} onClick={onRecheck}>
+        {SAVED_KEYS_RECHECK_ACTION}
+      </button>
+    </div>
+  );
+}
+
 export function NoAccounts() {
-  const savedKeys = useSavedKeys();
-  const saved = savedKeys === "saved";
+  const { state, rechecking, recheck } = useSavedKeys();
+  const saved = state === "saved";
   return (
     <>
       {saved && <SavedKeysCard />}
+      {state === "failed" && <SavedKeysUnchecked busy={rechecking} onRecheck={recheck} />}
       <div className="bk-grp bk-empty">
         <b>{saved ? NEW_ACCOUNT_TITLE : ADD_PICK_BROKER_HINT}</b>
         <p>{NO_ACCOUNT_DESC}</p>
@@ -50,7 +68,7 @@ export function NoAccounts() {
           ))}
         </div>
       </div>
-      {savedKeys === "none" && <p className="bk-note">{NO_ACCOUNT_RESTORE_HINT}</p>}
+      {state === "none" && <p className="bk-note">{NO_ACCOUNT_RESTORE_HINT}</p>}
     </>
   );
 }
