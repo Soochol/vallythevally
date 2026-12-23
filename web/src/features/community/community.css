@@ -1,4 +1,5 @@
 .comm-sheet {
+  --page-well: color-mix(in srgb, var(--text) 5%, var(--surface));
   position: relative;
   display: flex;
   flex: none;
