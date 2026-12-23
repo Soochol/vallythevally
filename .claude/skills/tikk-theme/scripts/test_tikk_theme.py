@@ -222,10 +222,9 @@ class PublishFlowTest(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
         self.reviews = self.root / "reviews"
-        self.theme_words = self.root / "theme-words.json"
-        self.theme_words.write_text(json.dumps({"themes": {"AI 반도체": ["AI반도체"]}, "watch": {}}, ensure_ascii=False), encoding="utf-8")
         day = self.reviews / "2026-12-21-tikk-theme"
         day.mkdir(parents=True)
+        (day / "theme-words.json").write_text(json.dumps({"themes": {"AI 반도체": ["AI반도체"]}, "watch": {}}, ensure_ascii=False), encoding="utf-8")
         (day / "candidates.json").write_text(
             json.dumps(
                 {
@@ -267,7 +266,6 @@ class PublishFlowTest(unittest.TestCase):
     def test_propose_writes_reasons_without_opening_server_or_cli(self):
         with (
             mock.patch.object(review, "REVIEWS", self.reviews),
-            mock.patch.object(review, "THEME_WORDS", self.theme_words),
             mock.patch.object(review, "forwarded_env", side_effect=AssertionError("server opened")) as forwarded,
             mock.patch.object(review, "themes_json", side_effect=AssertionError("cli called")) as cli,
             mock.patch("builtins.print"),
@@ -302,7 +300,6 @@ class PublishFlowTest(unittest.TestCase):
 
         with (
             mock.patch.object(review, "REVIEWS", self.reviews),
-            mock.patch.object(review, "THEME_WORDS", self.theme_words),
             mock.patch.object(review, "forwarded_env", self.env_context),
             mock.patch.object(review, "themes_json", side_effect=run_real_cli),
             mock.patch.object(review, "server_takes_reasons", return_value=True),
@@ -386,6 +383,82 @@ class StaleTest(unittest.TestCase):
         history = {"symbols": symbols, "days": {"20261221": {"tradeAmount": rows, "gainers": rows}}}
         themes = [{"name": "산것", "symbols": ["000010"]}, {"name": "식은것", "symbols": ["000020"]}, {"name": "새것", "symbols": ["000020"]}]
         self.assertEqual([theme["name"] for theme in review.stale_themes(themes, history, {"새것"})], ["식은것"])
+
+
+class WordsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.path = self.home / "vally-data/tikk-theme/theme-words.json"
+        for patch in (
+            mock.patch.object(review, "server_host", return_value="server"),
+            mock.patch.object(review, "ssh", side_effect=lambda host, *command: ["env", f"HOME={self.home}", *command]),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_words(self, *args):
+        with mock.patch("builtins.print") as printed:
+            parsed = review.parser().parse_args(["words", *args])
+            parsed.run(parsed)
+        return "\n".join(str(call.args[0]) for call in printed.call_args_list)
+
+    def held(self):
+        return json.loads(self.path.read_text())
+
+    def test_a_missing_list_stops_instead_of_starting_empty(self):
+        with self.assertRaisesRegex(review.Refused, "없습니다"):
+            self.run_words("add", "원전", "SMR")
+        self.assertFalse(self.path.exists())
+
+    def test_words_are_added_removed_and_undone_on_the_server(self):
+        review.save_words("", review.words_text(WORDS))
+        self.assertEqual(self.held(), WORDS)
+        self.run_words("add", "원전", "SMR", "원전")
+        self.assertEqual(self.held()["themes"]["원전"], ["원전", "SMR"])
+        self.run_words("remove", "원전", "SMR")
+        self.assertEqual(self.held(), WORDS)
+        self.run_words("undo")
+        self.assertEqual(self.held()["themes"]["원전"], ["원전", "SMR"])
+
+    def test_a_watched_theme_moves_with_its_words_once_it_is_ours(self):
+        review.save_words("", review.words_text(WORDS))
+        self.run_words("add", "초전도체", "LK-99")
+        self.assertEqual(self.held()["themes"]["초전도체"], ["초전도체", "LK-99"])
+        self.assertEqual(self.held()["watch"], {})
+
+    def test_removing_without_words_or_the_last_word_drops_the_theme(self):
+        review.save_words("", review.words_text(WORDS))
+        self.run_words("remove", "원전")
+        self.run_words("remove", "초전도체", "초전도체")
+        self.assertNotIn("원전", self.held()["themes"])
+        self.assertEqual(self.held()["watch"], {})
+
+    def test_unknown_words_and_unchanged_lists_write_nothing(self):
+        review.save_words("", review.words_text(WORDS))
+        for args in (("remove", "원전", "SMR"), ("remove", "없는테마"), ("add", "새테마")):
+            with self.assertRaises(review.Refused):
+                self.run_words(*args)
+        self.run_words("add", "원전", "원전")
+        self.assertEqual(list((self.path.parent / "backups").iterdir()), [])
+
+    def test_a_list_changed_in_between_is_not_overwritten(self):
+        review.save_words("", review.words_text(WORDS))
+        before = self.path.read_text()
+        self.run_words("add", "원전", "SMR")
+        with self.assertRaisesRegex(review.Refused, "바뀌었습니다"):
+            review.save_words(before, review.words_text(WORDS))
+        self.assertIn("SMR", self.held()["themes"]["원전"])
+
+    def test_broken_lists_are_refused(self):
+        for text in ("{", "[]", '{"themes": {}}', '{"themes": {"원전": []}, "watch": {}}', '{"themes": {"원전": [""]}, "watch": {}}'):
+            with self.assertRaises(review.Refused):
+                review.parse_words(text)
+
+    def test_words_shared_by_themes_are_shown(self):
+        review.save_words("", review.words_text(WORDS))
+        self.assertIn("로봇: 로봇 | 로봇-대형주", self.run_words("show", "로봇"))
 
 
 if __name__ == "__main__":

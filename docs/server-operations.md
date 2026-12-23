@@ -204,6 +204,7 @@ systemctl --user enable --now vally-recommended-themes.timer
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |
 | `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다. 새 서버 PC에는 이 파일이 없어 첫 배포가 `backup` 단계에서 멈춘다 | 없음 |
+| `~/vally-data/tikk-theme/` | 뉴스 제목으로 테마를 고르는 단어 목록과 고치기 전 사본(`backups/`) | `tikk-theme` 스킬의 `words` 명령 |
 | `~/vally-data/backups/` | 백업 | `deploy/backup` |
 | `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`, `tikk-ops.env`, `tikk-offsite`, `cloudflare-dns.env`, `warm.env`, `warm-r2`, `warm-r2-read`, `recommended-themes.env`)과 수집 키 파일(`collector-keys.json`의 `secret_file`이 가리키는 `collect-01.env` 등) | 사람 |
 | `~/.local/state/vallythevally/collector/` | 수집기 상태 | `vally-collector` |
