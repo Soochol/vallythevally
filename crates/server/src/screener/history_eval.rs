@@ -5,7 +5,7 @@ use indicators::{Folded, Memory};
 
 use super::super::engine::Cells;
 use super::super::exact::Exact;
-use super::super::line::{Cell, Kind, Line, PivotBreakoutState, extreme_field, near, stored_exponent, within};
+use super::super::line::{Cell, Kind, Line, PivotWindow, extreme_field, near, stored_exponent, surges, within};
 use super::super::memory::PeriodBars;
 use super::super::memory::fold::{ActiveBar, PreviewBuf, build_bar_input, max_positive_shift};
 use crate::api::{BarField, Extreme};
@@ -289,8 +289,7 @@ pub(super) fn apply_line(
                         before = before + col.at(range.start + w - 1) - col.at(range.start + w - 1 - n);
                     }
                     cursor.eval_bar(w, bars, range.start, |bar| {
-                        let val = bar.field(field);
-                        val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before)
+                        surges(bar.field(field), n, before, times)
                     });
                 }
             }
@@ -371,29 +370,14 @@ pub(super) fn apply_line(
         Kind::VolumePivotBreakout(options) => {
             let volume_col = bars.column(BarField::Volume);
             let high_col = bars.column(BarField::High);
-            let close_col = bars.column(BarField::Close);
-            let n = options.n as usize;
-            window.clear();
-            let mut state = PivotBreakoutState::default();
-            for w in 0..=last_bar {
-                cursor.eval_active_bucket(w, |active| {
-                    state.preview_matches(&options, w, active.field(BarField::High), active.field(BarField::Close))
+            let mut pivots = PivotWindow::default();
+            for w in cursor.hit_start.saturating_sub(options.n as usize - 1)..=last_bar {
+                pivots.slide_to(&options, w, |j| volume_col.at(range.start + j));
+                let pivot = pivots.pivot_for(&options, w);
+                cursor.eval_bar(w, bars, range.start, |bar| {
+                    let high_at = |j: usize| if j == w { bar.field(BarField::High) } else { high_col.at(range.start + j) };
+                    pivot.is_some_and(|p| options.breaks_out(w, p, high_at, bar.field(BarField::Close)))
                 });
-                if cursor.needs_closed_step(w) {
-                    let vol = volume_col.at(range.start + w);
-                    while window.back().is_some_and(|&(_, prev)| prev <= vol) {
-                        window.pop_back();
-                    }
-                    window.push_back((w, vol));
-                    while window.front().is_some_and(|&(j, _)| w - j >= n) {
-                        window.pop_front();
-                    }
-                    let is_new_vol_high = w + 1 >= n && window[0].0 == w;
-                    let high = high_col.at(range.start + w);
-                    let close = close_col.at(range.start + w);
-                    let hit = state.step(&options, w, high, close, is_new_vol_high);
-                    cursor.record_closed_step(w, hit);
-                }
             }
         }
         Kind::Indicator(ref ind) => {

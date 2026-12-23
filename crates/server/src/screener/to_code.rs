@@ -158,7 +158,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
             return Err(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다"));
         }
         Condition::VolumePivotBreakout { .. } => {
-            return Err(format!("{name} 조건은 직전 신고거래량 봉의 고가를 이어 가는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
+            return Err(format!("{name} 조건은 앞 봉들 중 거래량이 가장 많은 봉의 고가를 가리키는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
         }
         _ => {}
     }
@@ -182,7 +182,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
                 SurgeField::Volume => "volume",
                 SurgeField::TradedValue => "value",
             };
-            format!("{f} > 0 and {f} * {n} >= {} * shift(sum({f}, {n}), 1)", number(*times))
+            format!("shift(sum({f}, {n}), 1) > 0 and {f} * {n} >= {} * shift(sum({f}, {n}), 1)", number(*times))
         }
         Condition::VolumePercent { min_pct, .. } => format!("shift(volume, 1) > 0 and volume * 100 >= {} * shift(volume, 1)", number(*min_pct)),
         Condition::MaPosition { field, method, length, side, .. } => compare(price_field(*field), *side, &ma(*method, "close", *length)),

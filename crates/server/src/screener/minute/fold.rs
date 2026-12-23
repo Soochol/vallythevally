@@ -7,7 +7,7 @@ use indicators::{Folded, Memory};
 use crate::api::{BarField, Extreme, MinuteBarMode, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::Indicator;
-use crate::screener::line::{Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, extreme_field, near, stored_exponent, within};
+use crate::screener::line::{Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, extreme_field, near, stored_exponent, surges, within};
 use crate::screener::quote::{
     QuoteRatioSpec, QuoteRatioState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, kst_day_index, quote_ratio_bar, quote_wall_matches,
     totals_state,
@@ -289,7 +289,7 @@ enum StockKindState {
     Plain,
     Extreme(VecDeque<usize>),
     Surge(u128),
-    Pivot { window: VecDeque<usize>, state: PivotBreakoutState },
+    Pivot(PivotWindow),
     Indicator(Vec<Folded>),
     QuoteTotals(QuoteTotalsState),
     QuoteRatio(QuoteRatioState),
@@ -299,7 +299,8 @@ impl StockKindState {
     fn heap_bytes(&self) -> usize {
         match self {
             StockKindState::Plain | StockKindState::Surge(_) | StockKindState::QuoteTotals(_) | StockKindState::QuoteRatio(_) => 0,
-            StockKindState::Extreme(window) | StockKindState::Pivot { window, .. } => window.capacity() * size_of::<usize>(),
+            StockKindState::Extreme(window) => window.capacity() * size_of::<usize>(),
+            StockKindState::Pivot(window) => window.heap_bytes(),
             StockKindState::Indicator(folded) => {
                 folded.iter().map(Folded::bytes).sum::<usize>()
                     + (folded.capacity() - folded.len()) * size_of::<Folded>()
@@ -464,7 +465,7 @@ impl StockMinuteFold {
                 for i in old_len..new_len {
                     let val = view.field_at(i, *field);
                     if i >= n {
-                        if val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(*tail_sum) {
+                        if surges(val, n, *tail_sum, *times) {
                             self.last_hit = Some((i as u32, view.cell_at(i)));
                         }
                         *tail_sum = *tail_sum + val - view.field_at(i - n, *field);
@@ -473,14 +474,12 @@ impl StockMinuteFold {
                     }
                 }
             }
-            (Kind::VolumePivotBreakout(options), StockKindState::Pivot { window, state }) => {
-                let n = options.n as usize;
+            (Kind::VolumePivotBreakout(options), StockKindState::Pivot(window)) => {
                 for i in old_len..new_len {
-                    push_extreme_window(window, &view, i, BarField::Volume, Extreme::High, n);
-                    let is_new_vol_high = i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume);
-                    if state.step(options, i, view.field_at(i, BarField::High), view.field_at(i, BarField::Close), is_new_vol_high) {
+                    if pivot_breakout_at(&view, options, window, i) {
                         self.last_hit = Some((i as u32, view.cell_at(i)));
                     }
+                    window.slide_to(options, i + 1, |j| view.field_at(j, BarField::Volume));
                 }
             }
             (Kind::ValueRange { field, min, max }, StockKindState::Plain) => {
@@ -667,7 +666,7 @@ impl StockMinuteFold {
                 for i in confirmed_len..confirmed_len + unconfirmed_len {
                     let val = full.field_at(i, *field);
                     if i >= n {
-                        if i >= recent && val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(sum) {
+                        if i >= recent && surges(val, n, sum, *times) {
                             hit = Some(full.cell_at(i));
                         }
                         sum = sum + val - full.field_at(i - n, *field);
@@ -677,23 +676,17 @@ impl StockMinuteFold {
                 }
                 hit
             }
-            (Kind::VolumePivotBreakout(options), StockKindState::Pivot { window, state }) => {
+            (Kind::VolumePivotBreakout(options), StockKindState::Pivot(window)) => {
                 if unconfirmed_len == 1 {
-                    let i = confirmed_len;
-                    return state
-                        .preview_matches(options, i, full.field_at(i, BarField::High), full.field_at(i, BarField::Close))
-                        .then(|| full.cell_at(i));
+                    return pivot_breakout_at(full, options, window, confirmed_len).then(|| full.cell_at(confirmed_len));
                 }
-                let n = options.n as usize;
                 let mut tmp = window.clone();
-                let mut tmp_state = *state;
                 let mut hit = None;
                 for i in confirmed_len..confirmed_len + unconfirmed_len {
-                    push_extreme_window(&mut tmp, full, i, BarField::Volume, Extreme::High, n);
-                    let is_new_vol_high = i + 1 >= n && full.field_at(i, BarField::Volume) == full.field_at(tmp[0], BarField::Volume);
-                    if tmp_state.step(options, i, full.field_at(i, BarField::High), full.field_at(i, BarField::Close), is_new_vol_high) && i >= recent {
+                    if i >= recent && pivot_breakout_at(full, options, &tmp, i) {
                         hit = Some(full.cell_at(i));
                     }
+                    tmp.slide_to(options, i + 1, |j| full.field_at(j, BarField::Volume));
                 }
                 hit
             }
@@ -987,7 +980,7 @@ fn build_surge(
                 before = before + view.field_at(i - 1, field) - view.field_at(i - 1 - n, field);
             }
             let val = view.field_at(i, field);
-            if val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before) {
+            if surges(val, n, before, times) {
                 last = Some((i as u32, view.cell_at(i)));
             }
         }
@@ -999,25 +992,28 @@ fn build_surge(
     }
 }
 
+fn pivot_breakout_at(view: &MinuteBarsView<'_>, options: &PivotBreakoutOptions, window: &PivotWindow, bar: usize) -> bool {
+    window
+        .pivot_for(options, bar)
+        .is_some_and(|pivot| options.breaks_out(bar, pivot, |i| view.field_at(i, BarField::High), view.field_at(bar, BarField::Close)))
+}
+
 fn build_volume_pivot_breakout(
     view: &MinuteBarsView<'_>,
     len: usize,
     options: &PivotBreakoutOptions,
     recent_bars: usize,
 ) -> (Option<(u32, Cell)>, StockKindState) {
-    let n = options.n as usize;
-    let mut window = VecDeque::new();
-    let mut state = PivotBreakoutState::default();
+    let mut window = PivotWindow::default();
     let mut last = None;
     let recent = len.saturating_sub(recent_bars);
     for i in 0..len {
-        push_extreme_window(&mut window, view, i, BarField::Volume, Extreme::High, n);
-        let is_new_vol_high = i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume);
-        if state.step(options, i, view.field_at(i, BarField::High), view.field_at(i, BarField::Close), is_new_vol_high) && i >= recent {
+        if i >= recent && pivot_breakout_at(view, options, &window, i) {
             last = Some((i as u32, view.cell_at(i)));
         }
+        window.slide_to(options, i + 1, |j| view.field_at(j, BarField::Volume));
     }
-    (last, StockKindState::Pivot { window, state })
+    (last, StockKindState::Pivot(window))
 }
 
 fn build_indicator(
