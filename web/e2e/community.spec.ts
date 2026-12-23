@@ -7,7 +7,7 @@ import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 
@@ -1172,14 +1172,6 @@ test.describe("휴대폰 커뮤니티", () => {
           voteCount: 31,
           commentCount: 8,
         }),
-        makeSamplePost({
-          id: "note-phone-samsung",
-          kind: "symbol_note",
-          category: "symbol_note",
-          title: "",
-          body: "모바일 삼성전자 종목 메모입니다",
-          symbols: ["005930"],
-        }),
       ],
     });
 
@@ -1211,15 +1203,9 @@ test.describe("휴대폰 커뮤니티", () => {
     await expect(page).toHaveURL(/\/board$/);
     await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
 
-    await page.goto("/?screen=stock&code=005930");
+    await page.goto("/?screen=stock&code=005930&section=talk");
     const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
-    const communityTab = tabs.getByRole("tab", { name: "의견", exact: true });
-    await expect(communityTab).toBeVisible();
-    await communityTab.click();
-    await expect(communityTab).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("모바일 삼성전자 종목 메모입니다")).toBeVisible();
-    await expectInputsReadable(page);
-    await expectNoHorizontalScroll(page);
-    await saveEvidence(page, "phone-stock-community.png");
+    await expect(tabs.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("tab", { name: "의견", exact: true })).toHaveCount(0);
   });
 });

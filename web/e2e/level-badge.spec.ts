@@ -436,7 +436,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
 
     await levelCard.getByText("점수 기준").click();
     await expect(levelCard).toContainText("하루 한 번 접속 1점");
-    await expect(levelCard).toContainText("글 2점, 댓글·종목 의견 1점 (하루 3점까지)");
+    await expect(levelCard).toContainText("글 2점, 댓글 1점 (하루 3점까지)");
     await expect(levelCard).toContainText("채팅은 점수가 없습니다");
     await expect(levelCard).toContainText("지운 글과 가려진 글의 점수는 뺍니다");
 

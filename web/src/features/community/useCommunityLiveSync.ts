@@ -81,9 +81,6 @@ export function useCommunityLiveSync() {
                 patchChatVote(prev, event.id, event.voteCount),
               );
               break;
-            case "symbol_note":
-              void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes"] });
-              break;
             default:
               break;
           }

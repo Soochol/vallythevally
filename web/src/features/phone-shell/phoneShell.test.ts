@@ -134,10 +134,11 @@ describe("폰 주소 파싱과 직렬화", () => {
   it("종목 하단 탭 식별자를 검증하고 옛 section 이름을 정규화한다", () => {
     expect(DEFAULT_STOCK_SECTION).toBe("chart");
     expect(isPhoneStockSectionId("chart")).toBe(true);
-    expect(isPhoneStockSectionId("talk")).toBe(true);
+    expect(isPhoneStockSectionId("talk")).toBe(false);
     expect(isPhoneStockSectionId("trades")).toBe(false);
     expect(normalizeStockSection("flow")).toBe("flow");
-    expect(normalizeStockSection("community")).toBe("talk");
+    expect(normalizeStockSection("community")).toBe("chart");
+    expect(normalizeStockSection("talk")).toBe("chart");
     expect(normalizeStockSection("trades")).toBe("book");
     expect(normalizeStockSection("unknown")).toBe("chart");
     expect(normalizeStockSection(null)).toBe("chart");

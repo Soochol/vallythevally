@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useSymbolInfo } from "../../api/queries";
 import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
@@ -13,13 +13,11 @@ import { useUiStore, useVenue } from "../../stores/ui";
 import {
   BookIcon,
   ChartIcon,
-  ChatIcon,
   CollapseIcon,
   InfoIcon,
   PenIcon,
   ProgramIcon,
 } from "../../ui/icons";
-import { Skeleton } from "../overlay/State";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
@@ -42,10 +40,6 @@ import { normalizeStockSection, type StockSectionId, usePhoneStockStore } from "
 import "./phoneStock.css";
 import "./phoneStockSections.css";
 
-const LazySymbolNotesSection = lazy(() =>
-  import("../community/SymbolNotesSection").then((module) => ({ default: module.SymbolNotesSection })),
-);
-
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STOCK_TAB_ID_PREFIX = "phone-stock-tab";
 
@@ -54,7 +48,6 @@ const STOCK_BOTTOM_ITEMS: PhoneBottomBarItems<StockSectionId> = [
   { id: "book", label: "호가", icon: <BookIcon size={18} /> },
   { id: "flow", label: "수급", icon: <ProgramIcon size={18} /> },
   { id: "info", label: "정보", icon: <InfoIcon size={18} /> },
-  { id: "talk", label: "의견", icon: <ChatIcon size={18} /> },
 ];
 
 export default function PhoneStockScreen({
@@ -501,14 +494,6 @@ export default function PhoneStockScreen({
               liveActive={liveActive}
               currentPrice={currentPrice}
             />
-          )}
-          {activeSection === "talk" && (
-            <Suspense fallback={<Skeleton label="종목 글을 불러오는 중" shape="card" rows={3} />}>
-              <LazySymbolNotesSection
-                key={`talk-${symbol}`}
-                symbol={symbol}
-              />
-            </Suspense>
           )}
         </div>
       )}

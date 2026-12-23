@@ -12,7 +12,7 @@ export const PHONE_SCREEN_NAMES = ["home", "watch", "rank", "me", "chat", "stock
 
 export type PhoneScreenName = (typeof PHONE_SCREEN_NAMES)[number];
 
-export const PHONE_STOCK_SECTIONS = ["chart", "book", "flow", "info", "talk"] as const;
+export const PHONE_STOCK_SECTIONS = ["chart", "book", "flow", "info"] as const;
 
 export type PhoneStockSectionId = (typeof PHONE_STOCK_SECTIONS)[number];
 
@@ -30,7 +30,6 @@ export function isPhoneStockSectionId(
 
 export function normalizeStockSection(value: string | null | undefined): PhoneStockSectionId {
   if (isPhoneStockSectionId(value)) return value;
-  if (value === "community") return "talk";
   if (value === "trades") return "book";
   return DEFAULT_STOCK_SECTION;
 }

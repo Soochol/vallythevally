@@ -438,10 +438,6 @@ export function dismissBroadcast(id: string): Promise<void> {
   return sendNoContent("POST", `/v1/community/broadcasts/${encodeURIComponent(id)}/dismiss`, "{}");
 }
 
-export function sendLiveFocus(connectionId: string, symbol: string | null): Promise<void> {
-  return sendNoContent("POST", "/v1/live/focus", JSON.stringify({ connectionId, symbol }));
-}
-
 export function fetchOpsBroadcasts(signal?: AbortSignal): Promise<{ broadcasts: readonly OpsBroadcastItem[] }> {
   return getJson<{ broadcasts: readonly OpsBroadcastItem[] }>("/v1/ops/broadcasts", signal);
 }
