@@ -5,9 +5,9 @@ description: Launch and drive the real vally app (Rust `vally-server` serving th
 
 # verify-vally
 
-Primary surface: the browser UI in `web/` (search, chart, watchlists, screener, window layouts) served by `crates/server` (`vally-server`). Secondary surfaces `crates/collector` and the hoga replay screen do not exist yet. When they land, add a `features/` file for each.
+Primary surface: the browser UI in `web/` (search, chart, watchlists, screener, window layouts) served by `crates/server` (`vally-server`). Secondary surfaces are `crates/collector` and the book replay screen (`web/src/features/book-replay`). Neither has a `features/` file or a journey yet; add them when you verify one.
 
-Hard rules (AGENTS.md and the task that created this skill):
+Hard rules:
 - Never contact real Kiwoom or real DART. The sandbox server gets `VALLY_KIWOOM_BASE_URL`/`VALLY_KIWOOM_WS_URL` on loopback only (the server refuses `VALLY_CLOCK_START` with real Kiwoom, and Doctor fails if a non-loopback address appears). No `OPENDART_API_KEY`, no `VALLY_ENV_FILE` of the user.
 - Never touch the user's long-running server (`127.0.0.1:8080`, `/home/dev/code/vallythevally/data/`, `~/.local/state/vallythevally/token.json` and the lock). Every run uses a free port, a fresh data dir under `target/verify-vally/runs/<run-id>/`, and its own token and lock paths.
 - Kill only processes this skill started (pids in the run's `state.json`), never by name.
@@ -24,7 +24,7 @@ python3 scripts/dev.py build                                   # target/dev/bin/
 python3 .claude/skills/verify-vally/scripts/build_ui.py target/verify-vally/ui   # frozen pnpm install, WASM, tsc, vite build; can wait a long time on the shared cargo compile lock when other sessions build
 ```
 
-Start one sandbox (prints a JSON state line with `base_url`, `dir`, pids; ready means `GET /` answers 200). The server does not contact Kiwoom when it starts (ADR 0021), so `up` connects it: after `GET /` answers 200 it posts `/api/system/kiwoom/connect` (`{"acknowledged": false}`, JSON, loopback Host) against the loopback fake, requires the answer `connected`, and waits until `/api/symbols/005930` returns the symbol. The printed state therefore describes a connected sandbox. The sandbox key file lives in `run/kiwoom-key.json` of the run folder, never in the user's state folder.
+Start one sandbox (prints a JSON state line with `base_url`, `dir`, pids; ready means `GET /` answers 200). The server connects to Kiwoom by itself at start when it has a key (ADR 0027), and the sandbox env file holds a fake key, so it connects to the loopback fake. After `GET /` answers 200, `up` also posts `/api/system/kiwoom/connect` (`{"acknowledged": false}`, JSON, loopback Host), requires the answer `connected`, and waits until `/api/symbols/005930` returns the symbol. The printed state therefore describes a connected sandbox. The sandbox key file lives in `run/kiwoom-key.json` of the run folder, never in the user's state folder.
 
 ```sh
 python3 .claude/skills/verify-vally/scripts/vv.py up

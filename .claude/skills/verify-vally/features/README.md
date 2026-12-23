@@ -8,4 +8,4 @@
 | Window layouts and docking | [layouts.md](layouts.md) | not yet |
 | Indicators and chart settings | [indicators.md](indicators.md) | not yet |
 
-Not here yet (no surface to drive): `crates/collector` and the hoga replay screen. Add a file when they land. Financials (DART) need real or `dart-smoke` data and are out of this sandbox (see `docs/web-checks.md`, `web.py live`).
+Not covered yet: `crates/collector` and the book replay screen (`web/src/features/book-replay`). Add a file when you verify one. Financials (DART) need real or `dart-smoke` data and are out of this sandbox (see `docs/web-checks.md`, `web.py live`).
