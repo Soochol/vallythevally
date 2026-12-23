@@ -51,6 +51,10 @@ interface QuoteBookDeps {
   readonly tradingHours?: () => TradingHoursByDate;
 }
 
+interface ReceivedExpectedPrice extends ExpectedPrice {
+  readonly stale: boolean;
+}
+
 const sameShown = (a: WatchQuote, b: WatchQuote): boolean =>
   a.stale === b.stale && a.quote?.price === b.quote?.price && a.quote?.change === b.quote?.change && a.quote?.source === b.quote?.source;
 
@@ -142,10 +146,6 @@ function backfillFromPolled(existing: Quote, polled: Quote, missingPreviousClose
  * 보이는 관심종목 목록들의 현재가. 값은 실시간 `quotes`로 바뀌고, REST는 종목이 목록에 처음 들어올 때나 거래소가 바뀔 때 부른다.
  * 줄마다 같은 상태면 같은 객체를 돌려준다(`useSyncExternalStore`).
  */
-interface ReceivedExpectedPrice extends ExpectedPrice {
-  readonly stale: boolean;
-}
-
 export class QuoteBook {
   private readonly leases = new Set<Lease>();
   private venue: Venue = "combined";

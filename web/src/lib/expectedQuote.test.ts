@@ -78,6 +78,13 @@ describe("전일 종가", () => {
     expect(changeFrom(afterMarket, { venue: "krx" })).toBe(300);
   });
 
+  test("KRX에서만 거래되면 정규장 전에 받은 시각이 당일이어도 들고 있던 가격이고, 정규장 체결 뒤에는 전일대비를 뺀 값이다", () => {
+    const heldWithSnapshotTime = tradedAt(at("08:54:30"), { source: "polled" });
+    expect(changeFrom(heldWithSnapshotTime, { nxtEnabled: false })).toBe(300);
+    expect(changeFrom(heldWithSnapshotTime, { venue: "krx" })).toBe(300);
+    expect(quoteAtExpected(tradedAt(at("15:19:58")), { price: 35_700, t: at("15:25:00") }, context({ nxtEnabled: false }))?.change).toBe(700);
+  });
+
   test("0 이하이면 쓰지 않는다", () => {
     expect(changeFrom({ ...PRE_MARKET_TRADE, price: 400 })).toBeUndefined();
     expect(changeFrom(tradedAt(at("15:30:00", YESTERDAY), { price: 0 }))).toBeUndefined();
