@@ -770,8 +770,8 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await speedTrigger.click();
   const settingsPopover = page.getByTestId("tick-replay-settings-popover");
   await expect(settingsPopover).toBeVisible();
-  await settingsPopover.getByRole("button", { name: "30x", exact: true }).click();
-  await expect(speedValue).toHaveText("30x");
+  await settingsPopover.getByRole("button", { name: "20x", exact: true }).click();
+  await expect(speedValue).toHaveText("20x");
 
   await settingsPopover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
   await expect(speedValue).toHaveText("5틱/s");
@@ -843,7 +843,7 @@ test("아카이브 날짜에서 틱 복기를 시작하면 전일 종가가 맞�
 
   await expect(replayToolbar(page)).toBeVisible();
   await expect(replayToolbar(page)).toHaveAttribute("data-mode", "tick");
-  await expect(replayToolbar(page).getByTestId("tick-replay-archive-badge")).toHaveText("KRX 단독");
+  await expect(replayToolbar(page).getByTestId("tick-replay-archive-badge")).toHaveCount(0);
   await expect(bookWin(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
   await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveText("KRX 단독");
   await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveAttribute("data-archive-basis", "matched");

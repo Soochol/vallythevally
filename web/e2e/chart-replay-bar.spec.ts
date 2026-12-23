@@ -27,7 +27,7 @@ const controlsOutsideBar = (bar: Locator) =>
   bar.evaluate((toolbar) => {
     const box = toolbar.getBoundingClientRect();
     const offenders: string[] = [];
-    for (const node of toolbar.querySelectorAll<HTMLElement>("button, [role='slider'], output, .chart-replay-time, .chart-replay-archive")) {
+    for (const node of toolbar.querySelectorAll<HTMLElement>("button, [role='slider'], output, .chart-replay-time")) {
       const style = getComputedStyle(node);
       if (style.display === "none" || style.visibility === "hidden") continue;
       const rect = node.getBoundingClientRect();
@@ -212,43 +212,29 @@ for (const width of [1920, 1280, 1024, 768]) {
   });
 }
 
-for (const width of [1280, 768]) {
-  test(`KRX 단독 수집본은 ${width}px 폭의 막대에서 배지와 15틱/s 설정이 시각 칸·타임라인과 겹치지 않는다`, async ({ page, scenario }) => {
-    seedReplayScenario(scenario, { archive: true });
-    await page.setViewportSize({ width, height: 900 });
-    const bar = await openBar(page);
-    await startTick(page, bar);
+test("시간 막대가 왼쪽 끝에서 시작하고 시각·재생·배속이 오른쪽에 모이며 양 끝 말풍선이 시간 막대 안에 있다", async ({ page, scenario }) => {
+  seedReplayScenario(scenario);
+  const bar = await openBar(page);
+  await startTick(page, bar);
 
-    const badge = bar.getByTestId("tick-replay-archive-badge");
-    await expect(badge).toHaveText("KRX 단독");
-    await speedTrigger(bar).click();
-    const popover = popoverOf(page);
-    await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
-    await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
-    await expect(speedValue(bar)).toHaveText("15틱/s");
-    await page.keyboard.press("Escape");
-    await expect(popover).toHaveCount(0);
+  const box = async (testId: string) => (await bar.getByTestId(testId).boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
+  const timeline = await box("tick-replay-scrubber");
+  const clock = await box("tick-replay-clock");
+  const play = await box("tick-replay-play");
+  const speed = await box("tick-replay-speed-trigger");
+  expect(timeline.x - barBox.x).toBeLessThanOrEqual(8.5);
+  expect(clock.x).toBeGreaterThanOrEqual(timeline.x + timeline.width);
+  expect(play.x).toBeGreaterThanOrEqual(clock.x + clock.width);
+  expect(speed.x).toBeGreaterThanOrEqual(play.x + play.width);
 
-    const layout = await bar.evaluate((toolbar) => {
-      const rect = (selector: string) => toolbar.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
-      const archive = rect('[data-testid="tick-replay-archive-badge"]');
-      const time = rect(".chart-replay-time");
-      const timeline = rect('[data-testid="tick-replay-scrubber"]');
-      const trigger = rect('[data-testid="tick-replay-speed-trigger"]');
-      return {
-        badgeAfterTime: archive.left - time.right,
-        badgeBeforeTimeline: timeline.left - archive.right,
-        timelineBeforeTrigger: trigger.left - timeline.right,
-        overflow: toolbar.scrollWidth - toolbar.clientWidth,
-      };
-    });
-    expect(layout.badgeAfterTime).toBeGreaterThanOrEqual(-0.5);
-    expect(layout.badgeBeforeTimeline).toBeGreaterThanOrEqual(-0.5);
-    expect(layout.timelineBeforeTrigger).toBeGreaterThanOrEqual(-0.5);
-    expect(layout.overflow).toBeLessThanOrEqual(0);
-    expect(await controlsOutsideBar(bar)).toEqual([]);
-  });
-}
+  for (const x of [timeline.x + 1, timeline.x + timeline.width - 2]) {
+    await page.mouse.move(x, timeline.y + timeline.height / 2);
+    const tip = await box("chart-replay-tip");
+    expect(tip.x).toBeGreaterThanOrEqual(timeline.x - 0.5);
+    expect(tip.x + tip.width).toBeLessThanOrEqual(timeline.x + timeline.width + 0.5);
+  }
+});
 
 test("재생 설정 팝오버는 배속 라벨 폭이 바뀐 뒤에도 트리거 앵커에 정렬된다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);

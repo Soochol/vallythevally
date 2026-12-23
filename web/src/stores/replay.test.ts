@@ -351,7 +351,7 @@ describe("useReplayStore 그룹별 복기", () => {
 });
 
 describe("재생 설정 도우미", () => {
-  test("배속은 0.5x~30x와 1~60 틱으로 단계를 오가고 모드에서 설정을 되읽는다", () => {
+  test("배속은 0.5x~20x와 1~60 틱으로 단계를 오가고 모드에서 설정을 되읽는다", () => {
     expect(playbackModeFromPrefs(DEFAULT_PLAYBACK_PREFS)).toEqual({ kind: "time", speed: 1, skipIdleMs: null });
     expect(canStepPlaybackSpeed(DEFAULT_PLAYBACK_PREFS, -1)).toBe(true);
     expect(canStepPlaybackSpeed(DEFAULT_PLAYBACK_PREFS, 1)).toBe(true);
@@ -363,7 +363,7 @@ describe("재생 설정 도우미", () => {
 
     let fastest = slowed;
     for (let i = 0; i < 6; i++) fastest = stepPlaybackSpeed(fastest, 1);
-    expect(fastest.timeSpeed).toBe(30);
+    expect(fastest.timeSpeed).toBe(20);
     expect(canStepPlaybackSpeed(fastest, 1)).toBe(false);
 
     const tickPrefs = { ...DEFAULT_PLAYBACK_PREFS, kind: "tick" as const, tickRateHz: 1 as const };

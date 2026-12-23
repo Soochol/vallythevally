@@ -12,7 +12,6 @@ import { CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon 
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { parseJumpClockSec } from "../book-replay/replayControls";
 import { ReplaySettingsControl } from "../book-replay/ReplaySettingsControl";
-import { REPLAY_ARCHIVE_TITLE } from "../book-replay/ReplayStrip";
 import { ReplayTimeline } from "./ReplayTimeline";
 import { type ChartReplayModel, useChartReplayModel } from "./useChartReplayModel";
 
@@ -127,7 +126,6 @@ export function ChartReplayBar({ replayKey }: { readonly replayKey: ReplayScopeK
   if (model === null) return null;
   const { mode, engine, playing } = model;
   const isTick = mode === "tick";
-  const isArchive = model.replay.phase.kind === "tick" && model.replay.phase.isArchive;
 
   return (
     <div
@@ -140,6 +138,8 @@ export function ChartReplayBar({ replayKey }: { readonly replayKey: ReplayScopeK
       data-symbol={symbolName}
       onPointerDownCapture={() => useReplayStore.getState().touch(replayKey)}
     >
+      <ReplayTimeline model={model} />
+      <ReplayClock model={model} />
       <span className="chart-replay-transport">
         <button
           type="button"
@@ -176,13 +176,6 @@ export function ChartReplayBar({ replayKey }: { readonly replayKey: ReplayScopeK
           <StepNextIcon size={10} />
         </button>
       </span>
-      <ReplayClock model={model} />
-      {isArchive && (
-        <span className="chart-replay-archive" data-testid="tick-replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
-          KRX 단독
-        </span>
-      )}
-      <ReplayTimeline model={model} />
       <ReplaySettingsControl replayKey={replayKey} />
       <button
         type="button"
