@@ -74,6 +74,7 @@ export function DockFloats({ dock, windows, refs, area, interaction }: { dock: D
           surface="dock-float"
           floatId={float.id}
           leaving={interaction.leavingFloat === float.id}
+          dragging={interaction.movingFloat === float.id}
           id={window.id}
           name={name}
           rect={boxes[float.id]!}

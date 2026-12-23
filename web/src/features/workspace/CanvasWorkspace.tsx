@@ -37,6 +37,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               front={interaction.shown.order.at(-1) === window.id}
               alwaysOnTop={alwaysOnTop}
               edged={edged.has(window.id)}
+              dragging={interaction.movingWindow === window.id}
               active={window.kind === "chart" && active === window.id}
               activeResizeHandle={interaction.activeResize?.window === window.id ? interaction.activeResize.handle : null}
               header={
