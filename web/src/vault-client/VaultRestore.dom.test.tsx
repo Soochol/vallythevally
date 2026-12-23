@@ -80,7 +80,7 @@ test("다른 기기가 저장을 이미 지웠으면 초기화를 끝낸 것으�
   stubFetch((call) => {
     if (call.pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "acct-a" } };
     if (call.pathname !== "/v1/vault-blob") return undefined;
-    return call.method === "DELETE" ? { status: 409, body: { code: "version_conflict", latest: null } } : { body: SAVED };
+    return call.method === "DELETE" ? { status: 409, body: { code: "version_conflict", latestVersion: null } } : { body: SAVED };
   });
   renderRestore({ type: "failed", id: 1, code: "reset_requested", status: STATUS });
   const dialog = await screen.findByRole("alertdialog", { name: "서버 저장을 초기화할까요?" });

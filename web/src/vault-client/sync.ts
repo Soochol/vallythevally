@@ -22,7 +22,7 @@ export function vaultSyncProblemText(error: unknown): string {
   return "키 암호화 서버 저장 요청이 실패했습니다.";
 }
 
-export type BlobWrite = { readonly ok: true; readonly view: VaultBlobView | null } | { readonly ok: false; readonly latest: VaultBlobView | null };
+export type BlobWrite = { readonly ok: true; readonly view: VaultBlobView | null } | { readonly ok: false; readonly latestVersion: number | null };
 
 export class VaultSyncError extends Error {
   constructor(
@@ -62,8 +62,8 @@ function errorCodeOf(body: unknown): string | null {
   return null;
 }
 
-function conflictLatest(body: unknown): VaultBlobView | null {
-  if (body !== null && typeof body === "object" && "latest" in body) return (body as VaultBlobConflict).latest;
+function conflictVersion(body: unknown): number | null {
+  if (body !== null && typeof body === "object" && "latestVersion" in body) return (body as VaultBlobConflict).latestVersion;
   return null;
 }
 
@@ -137,7 +137,7 @@ export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fe
 export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
   const result = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ readVersion, blob, signedAtMs, signature: base64url(await signer.sign(await putSigningInput(readVersion, blob, signedAtMs))) }) }), fetcher, now);
   if (!result.ok) {
-    if (result.status === 409) return { ok: false, latest: conflictLatest(result.body) };
+    if (result.status === 409) return { ok: false, latestVersion: conflictVersion(result.body) };
     throw new VaultSyncError(result.status, result.code);
   }
   return { ok: true, view: (await result.response.json()) as VaultBlobView };
@@ -146,7 +146,7 @@ export async function putBlob(signer: DeviceSigner, readVersion: number, blob: V
 export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
   const result = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "DELETE", credentials: "include", headers: json, body: JSON.stringify({ readVersion, signedAtMs, signature: base64url(await signer.sign(deleteSigningInput(readVersion, signedAtMs))) }) }), fetcher, now);
   if (!result.ok) {
-    if (result.status === 409) return { ok: false, latest: conflictLatest(result.body) };
+    if (result.status === 409) return { ok: false, latestVersion: conflictVersion(result.body) };
     throw new VaultSyncError(result.status, result.code);
   }
   return { ok: true, view: null };
@@ -159,11 +159,10 @@ export async function resetSyncBlob(
   now: () => number = Date.now,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly latestVersion: number | null }> {
   let written = await deleteBlob(signer, knownVersion ?? 0, fetcher, now);
-  if (!written.ok && written.latest !== null) {
-    written = await deleteBlob(signer, written.latest.blob.version, fetcher, now);
+  if (!written.ok && written.latestVersion !== null) {
+    written = await deleteBlob(signer, written.latestVersion, fetcher, now);
   }
-  if (!written.ok) return { ok: false, latestVersion: written.latest?.blob.version ?? null };
-  return { ok: true };
+  return written.ok ? { ok: true } : written;
 }
 
 export function rememberedVersion(account: string): number | null {

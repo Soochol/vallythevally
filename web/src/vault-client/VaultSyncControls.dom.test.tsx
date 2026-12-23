@@ -56,7 +56,7 @@ test("초기화가 두 번 충돌하면 최신 버전을 기억하고, 초기화
     if (call.pathname === "/v1/vault-blob" && call.method === "DELETE") {
       const { readVersion } = call.json() as { readVersion: number };
       deletes.push(readVersion);
-      return readVersion === 9 ? { status: 204, body: null } : { status: 409, body: { latest: blob(readVersion + 4) } };
+      return readVersion === 9 ? { status: 204, body: null } : { status: 409, body: { latestVersion: readVersion + 4 } };
     }
     return undefined;
   });

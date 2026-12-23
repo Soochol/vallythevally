@@ -2,6 +2,7 @@ use std::path::Path;
 use std::process::Command;
 
 use contract::audit::*;
+use contract::client_device::{ClientApp, ClientDevice, ClientOs};
 use contract::broker_profile::*;
 use contract::documents::*;
 use contract::envelope::*;
@@ -146,6 +147,9 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<JournalEntry>(),
         generated::<JournalMonth>(),
         generated::<VaultSyncAction>(),
+        generated::<ClientOs>(),
+        generated::<ClientApp>(),
+        generated::<ClientDevice>(),
         generated::<OrderAuditResult>(),
         generated::<OrderResolvedBy>(),
         generated::<AuditTicketAudience>(),

@@ -57,6 +57,52 @@ async fn a_user_reads_their_own_audit_chain_and_it_verifies() {
 }
 
 #[tokio::test]
+async fn logging_out_other_devices_keeps_this_session_and_other_accounts() {
+    let harness = Harness::start().await;
+    let session = format!("{}/v1/session", harness.base);
+    let mut laptop = harness.login("google", "owner").await;
+    let mut stolen = harness.login("google", "owner").await;
+    let mut stranger = harness.login("naver", "someone-else").await;
+    assert_eq!(stolen.get(&session).await.status(), 200);
+    assert_eq!(laptop.post("/v1/session/logout-others", "{}").await.status(), 204);
+    assert_eq!(stolen.get(&session).await.status(), 401);
+    assert_eq!(laptop.get(&session).await.status(), 200);
+    assert_eq!(stranger.get(&session).await.status(), 200);
+    assert_eq!(stolen.post("/v1/session/logout-others", "{}").await.status(), 401);
+    let all = page(&mut laptop, "").await;
+    assert_eq!(all.records.last().unwrap().entry().unwrap().event, AuditEvent::OtherSessionsRevoked);
+    verify_chain(AuditHash::GENESIS, 0, &all.records).unwrap();
+}
+
+#[tokio::test]
+async fn only_one_of_two_devices_logging_each_other_out_wins() {
+    let harness = Harness::start().await;
+    let session = format!("{}/v1/session", harness.base);
+    let mut one = harness.login("google", "race").await;
+    let mut two = harness.login("google", "race").await;
+    assert_eq!((one.get(&session).await.status(), two.get(&session).await.status()), (reqwest::StatusCode::OK, reqwest::StatusCode::OK));
+    let (first, second) = tokio::join!(one.post("/v1/session/logout-others", "{}"), two.post("/v1/session/logout-others", "{}"));
+    let mut answers = [first.status().as_u16(), second.status().as_u16()];
+    let mut alive = [one.get(&session).await.status().as_u16(), two.get(&session).await.status().as_u16()];
+    assert_eq!(answers.map(|status| status == 204), alive.map(|status| status == 200));
+    answers.sort_unstable();
+    alive.sort_unstable();
+    assert_eq!((answers, alive), ([204, 401], [200, 401]));
+}
+
+#[tokio::test]
+async fn a_thief_cannot_use_up_the_owners_logout_others() {
+    let harness = Harness::start_with(common::Options { guard: Some(api::admission::GuardSettings::default()), ..common::Options::default() }).await;
+    let mut thief = harness.login("google", "owner").await;
+    for _ in 0..12 {
+        assert_eq!(thief.post("/v1/session/logout-others", "{}").await.status(), 204);
+    }
+    let mut owner = harness.login("google", "owner").await;
+    assert_eq!(owner.post("/v1/session/logout-others", "{}").await.status(), 204);
+    assert_eq!(thief.get(&format!("{}/v1/session", harness.base)).await.status(), 401);
+}
+
+#[tokio::test]
 async fn the_audit_log_needs_a_session() {
     let harness = Harness::start().await;
     let mut anonymous = harness.browser();

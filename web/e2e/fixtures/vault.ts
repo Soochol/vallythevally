@@ -165,6 +165,10 @@ export class SyntheticGateway {
     });
     await context.route(/\/v1\/(device-key|tickets)$/, (route) => gateway.serveTickets(route));
     await context.route(`${appOrigin}/v1/session`, (route) => gateway.serveSession(route));
+    await context.route(`${appOrigin}/v1/session/logout-others`, (route) => {
+      gateway.otherLogouts += 1;
+      return route.fulfill({ status: 204 });
+    });
     await context.route(`${appOrigin}/v1/vault-blob`, (route) => gateway.serveVaultBlob(route));
     await context.route(new RegExp(`^${appOrigin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/v1/audit(\\?.*)?$`), (route) => gateway.serveAudit(route));
     return gateway;
@@ -202,11 +206,14 @@ export class SyntheticGateway {
   }
 
   otherDeviceDownloadAtMs: number | null = null;
+  otherDeviceKeys: readonly string[] = ["OTHER-DEVICE-FINGERPRINT"];
+  otherLogouts = 0;
 
   private async serveAudit(route: Route): Promise<void> {
-    const entries = this.otherDeviceDownloadAtMs === null ? [] : [{ seq: 1, atMs: this.otherDeviceDownloadAtMs, deviceKey: "OTHER-DEVICE-FINGERPRINT", event: { type: "vault_sync", action: "downloaded" } }];
+    const atMs = this.otherDeviceDownloadAtMs;
+    const entries = atMs === null ? [] : this.otherDeviceKeys.map((deviceKey, index) => ({ seq: index + 1, atMs, deviceKey, event: { type: "vault_sync", action: "downloaded", device: { os: "windows", app: "chrome" } } }));
     const records = entries.map((entry) => ({ seq: entry.seq, prevHash: "", hash: "", entry: JSON.stringify(entry) }));
-    return json(route, 200, { records, cursor: records.length, more: false, headSeq: records.length, headHash: "" });
+    return json(route, 200, { account: toBase64url(new Uint8Array(16).fill(1)), records, cursor: records.length, more: false, headSeq: records.length, headHash: "" });
   }
 
   private async serveVaultBlob(route: Route): Promise<void> {
@@ -216,7 +223,7 @@ export class SyntheticGateway {
     const current = this.blob?.blob.version ?? 0;
     if (request.method() === "GET") return this.blob === null ? json(route, 404, { code: "not_found", message: "" }) : json(route, 200, this.blob);
     const sent = JSON.parse(body) as { readVersion: number; blob?: { version: number } };
-    if (sent.readVersion !== current || (request.method() === "DELETE" && this.blob === null)) return json(route, 409, { code: "version_conflict", latest: this.blob });
+    if (sent.readVersion !== current || (request.method() === "DELETE" && this.blob === null)) return json(route, 409, { code: "version_conflict", latestVersion: this.blob?.blob.version ?? null });
     if (request.method() === "DELETE") {
       this.blob = null;
       return route.fulfill({ status: 204 });

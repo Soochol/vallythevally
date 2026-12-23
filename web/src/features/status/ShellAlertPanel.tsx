@@ -4,6 +4,7 @@ import { formatKstClockSeconds } from "../../lib/time";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { IpRegisterSteps } from "../direct-feed/IpRegisterSteps";
 import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
+import { NewDeviceBody } from "./NewDeviceBody";
 import type { ShellAlert, ShellAlertAction, ShellAlertSymbols } from "./shellAlerts";
 
 const SHOWN_ALERT_SYMBOLS = 8;
@@ -47,7 +48,8 @@ function ActionButton({ action, onRun }: { readonly action: ShellAlertAction; re
   );
 }
 
-function AlertBody({ alert }: { readonly alert: ShellAlert }) {
+function AlertBody({ alert, onClose }: { readonly alert: ShellAlert; readonly onClose: () => void }) {
+  if (alert.id === "device") return <NewDeviceBody onClose={onClose} />;
   return (
     <>
       <p className="shell-alert-text">{alert.text}</p>
@@ -78,15 +80,15 @@ export function ShellAlertPanel({ alerts, onClose }: { readonly alerts: readonly
   return (
     <PopoverFrame head={{ title: only?.title ?? `문제 ${alerts.length}건`, onClose }} footer={footer}>
       {only !== null ? (
-        <AlertBody alert={only} />
+        <AlertBody alert={only} onClose={onClose} />
       ) : (
         alerts.map((alert) => (
           <section key={alert.id} className="shell-alert-section" data-alert={alert.id} aria-label={alert.label}>
             <div className="shell-alert-section-head">
-              <strong>{alert.label}</strong>
+              <strong>{alert.id === "device" ? alert.title : alert.label}</strong>
               {alert.action !== null && <ActionButton action={alert.action} onRun={() => runAction(alert.action!)} />}
             </div>
-            <AlertBody alert={alert} />
+            <AlertBody alert={alert} onClose={onClose} />
           </section>
         ))
       )}

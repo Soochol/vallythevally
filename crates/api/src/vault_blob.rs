@@ -3,11 +3,12 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header::USER_AGENT};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use contract::audit::{AuditEvent, VaultSyncAction};
+use contract::client_device::ClientDevice;
 use contract::device::{DevicePublicKey, DeviceSignature, check_signed_at};
 use contract::ticket::AccountId;
 use contract::vault_blob::{MAX_VAULT_BLOB_BODY_BYTES, VAULT_BLOB_READS_PER_HOUR, VAULT_BLOB_SIGNATURE_HEADER, VAULT_BLOB_SIGNED_AT_HEADER, VaultBlobConflict, VaultBlobDelete, VaultBlobPut, VaultBlobView, vault_blob_read_signing_input};
@@ -53,8 +54,13 @@ async fn signed(state: &AppState, token: &str, record: &SessionRecord, signed_at
     Ok(device_key)
 }
 
+fn client_device(headers: &HeaderMap) -> Option<ClientDevice> {
+    headers.get(USER_AGENT).and_then(|value| value.to_str().ok()).map(ClientDevice::from_user_agent)
+}
+
 fn conflict(latest: Option<VaultBlobView>) -> Response {
-    (StatusCode::CONFLICT, Json(VaultBlobConflict { code: "version_conflict".to_owned(), latest })).into_response()
+    let latest_version = latest.map(|view| view.blob.version);
+    (StatusCode::CONFLICT, Json(VaultBlobConflict { code: "version_conflict".to_owned(), latest_version })).into_response()
 }
 
 async fn read(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
@@ -68,7 +74,7 @@ async fn read(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiE
     if !state.vault_reads.admit(record.account, now_ms) {
         return Err(ApiError::vault_reads_exhausted());
     }
-    state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::VaultSync { action: VaultSyncAction::Downloaded }).await?;
+    state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::VaultSync { action: VaultSyncAction::Downloaded, device: client_device(&headers) }).await?;
     Ok(Json(view).into_response())
 }
 
@@ -83,7 +89,7 @@ async fn write(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<
     match state.store.put_vault_blob(record.account, put.read_version, put.blob.clone(), now_ms).await? {
         VaultBlobWrite::Written => {
             let action = if put.read_version == 0 { VaultSyncAction::Enabled } else { VaultSyncAction::Uploaded };
-            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::VaultSync { action }).await?;
+            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::VaultSync { action, device: None }).await?;
             Ok(Json(VaultBlobView { blob: put.blob, updated_at_ms: now_ms }).into_response())
         }
         VaultBlobWrite::Conflict(latest) => Ok(conflict(latest)),
@@ -99,7 +105,7 @@ async fn remove(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let device_key = signed(&state, &token, &record, delete.signed_at_ms, &delete.signature, &VaultBlobDelete::signing_input(delete.read_version, delete.signed_at_ms)).await?;
     match state.store.delete_vault_blob(record.account, delete.read_version).await? {
         VaultBlobWrite::Written => {
-            state.store.append_audit(record.account, state.clock.now_ms(), Some(device_key.fingerprint()), AuditEvent::VaultSync { action: VaultSyncAction::Disabled }).await?;
+            state.store.append_audit(record.account, state.clock.now_ms(), Some(device_key.fingerprint()), AuditEvent::VaultSync { action: VaultSyncAction::Disabled, device: None }).await?;
             Ok(StatusCode::NO_CONTENT.into_response())
         }
         VaultBlobWrite::Conflict(latest) => Ok(conflict(latest)),
