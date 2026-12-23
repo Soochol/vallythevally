@@ -56,16 +56,16 @@ async function prepareBase(page: Page, scenario: Scenario): Promise<void> {
 
 const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   {
-    group: "시장 종합",
+    group: "홈",
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       serveMarketData(scenario);
       serveMarketRankings(scenario);
     },
     views: [
-      { name: "market-flow", open: openUrl("/market?view=flow") },
-      { name: "market-rotation", open: openUrl("/market?view=rotation") },
-      { name: "market-breadth", open: openUrl("/market?view=breadth") },
+      { name: "market-flow", open: openUrl("/home?view=flow") },
+      { name: "market-rotation", open: openUrl("/home?view=rotation") },
+      { name: "market-breadth", open: openUrl("/home?view=breadth") },
     ],
   },
   {

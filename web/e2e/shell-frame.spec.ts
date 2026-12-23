@@ -47,7 +47,7 @@ test("옆 막대는 선 없이 44px 항목을 쌓고 누른 소통 판 항목만
   await openWorkspace(page);
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   expect(await paint(rail)).toMatchObject({ left: "0px", top: "0px" });
-  const resting = await paint(rail.getByRole("link", { name: "시장 종합", exact: true }));
+  const resting = await paint(rail.getByRole("link", { name: "홈", exact: true }));
   const panelBtn = rail.getByRole("button", { name: "이 종목", exact: true });
   await panelBtn.click();
   const active = await paint(panelBtn);

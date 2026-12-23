@@ -474,6 +474,10 @@
   min-width: 0;
 }
 
+.board-comments-title .num {
+  font-weight: 500;
+}
+
 .board-comments-title {
   margin: 0;
   font-size: var(--fs-m);
