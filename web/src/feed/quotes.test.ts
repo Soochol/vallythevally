@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Venue } from "../api/generated/Venue";
 import { useRelayLimitsStore } from "../stores/relayLimits";
 import { MarketSocket, type QuoteEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
@@ -53,7 +54,11 @@ function fakeFeed() {
 
 function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
   const clock = new FakeClock();
-  const { feed, subs } = fakeFeed();
+  const { feed: quoteFeed, subs } = fakeFeed();
+  const { feed: bookFeed, subs: books } = fakeFeed();
+  const feed: Pick<HubFeed, "subscribe"> = {
+    subscribe: (ref, handler, options) => (ref.channel === "book" ? bookFeed : quoteFeed).subscribe(ref, handler, options),
+  };
   let seats = new Set<string>(initialSeats);
   const listeners = new Set<() => void>();
   const sentWants: (readonly string[])[] = [];
@@ -90,7 +95,7 @@ function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
     timer = null;
     run?.();
   };
-  return { clock, engine, subs, listeners, sentWants, setSeats, flushWants };
+  return { clock, engine, subs, books, listeners, sentWants, setSeats, flushWants };
 }
 
 const sampleQuoteState = (overrides: Partial<QuoteState> = {}): QuoteState => ({
@@ -652,6 +657,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     expect(direct.engine.wants.list()).toEqual([]);
     expect(direct.subs).toEqual([]);
+    expect(direct.books).toEqual([]);
     const subscribed = h.sent().filter((m) => m.type === "subscribe");
     expect(subscribed).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
     const limited = emitted.filter((e) => e.type === "watch_limited").at(-1);
@@ -755,6 +761,58 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(direct.subs[1]!.ref).toEqual({ channel: "quote", venue: "nxt", symbol: "005930" });
     expect(direct.subs[1]!.live).toBe(true);
     expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+  });
+
+  const bookFrame = (sub: ReturnType<typeof fakeDirect>["books"][number], atMs: number, expectedPrice: number | null): void =>
+    sub.handler({
+      type: "frame",
+      stream: sub.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "book", data: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: expectedPrice === null ? null : { price: expectedPrice, quantity: 10 } } } },
+    });
+  const liveBooks = (direct: ReturnType<typeof fakeDirect>): StreamRef[] => direct.books.filter((sub) => sub.live).map((sub) => sub.ref);
+  const bookOf = (symbol: SymbolCode): StreamRef => ({ channel: "book", venue: "combined", symbol });
+
+  test("직결 통합 호가에 0보다 큰 예상체결가가 실릴 때만 앱 거래소의 예상체결가로 내보낸다", () => {
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
+    route.watch(["005930"], "krx", (event) => emitted.push(event));
+    bookFrame(direct.books[0]!, 1_795_000_001_900, null);
+    bookFrame(direct.books[0]!, 1_795_000_002_900, 0);
+    bookFrame(direct.books[0]!, 1_795_000_003_900, 71_900);
+    expect(emitted).toEqual([{ type: "expected_price", venue: "krx", symbol: "005930", price: 71_900, t: 1_795_000_003 }]);
+  });
+
+  test("호가 구독은 시세 구독과 함께 열리고 닫히며 히트맵 단계·NXT·지수에는 열지 않는다", () => {
+    const direct = fakeDirect(["005930", "000660"]);
+    const route = publicWatchRoute({ hub: fakeFeed().feed, direct: direct.engine, deps: direct.clock.deps });
+    const watch = (symbols: SymbolCode[], venue: Venue, heatmap: SymbolCode[] = []) => route.watch(symbols, venue, () => {}, new Map<SymbolCode, QuoteTier>(heatmap.map((code) => [code, "heatmap"])));
+
+    watch(["005930", "000660", "IDX:001"], "combined", ["000660"]);
+    expect(liveBooks(direct)).toEqual([bookOf("005930")]);
+    watch(["005930", "000660"], "combined");
+    expect(liveBooks(direct)).toEqual([bookOf("005930"), bookOf("000660")]);
+    watch(["005930"], "combined");
+    expect(liveBooks(direct)).toEqual([bookOf("005930")]);
+    watch(["005930"], "nxt");
+    expect(liveBooks(direct)).toEqual([]);
+    watch(["005930"], "krx");
+    expect(liveBooks(direct)).toEqual([bookOf("005930")]);
+    route.stop();
+    expect(liveBooks(direct)).toEqual([]);
+  });
+
+  test("예상체결가를 받아도 키움 실시간 자리 요청은 시세 구독 한 번씩 그대로다", () => {
+    const direct = fakeDirect(["005930", "000660"]);
+    const add = vi.spyOn(direct.engine.wants, "add");
+    const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
+    route.watch(["005930", "000660"], "combined", () => {});
+    const requested = [...add.mock.calls];
+    expect(requested.map(([symbol]) => symbol)).toEqual(["005930", "000660"]);
+    for (const book of direct.books) bookFrame(book, 1_795_000_001_000, 71_900);
+    direct.flushWants();
+    expect(add.mock.calls).toEqual(requested);
+    expect(direct.sentWants).toEqual([["005930", "000660"]]);
   });
 
   const indexRef: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };

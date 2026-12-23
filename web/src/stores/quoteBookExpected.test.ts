@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Quote } from "../api/generated/Quote";
 import type { QuoteEvent } from "../feed/marketSocket";
 import { QuoteBook } from "./quoteBook";
@@ -69,4 +69,149 @@ test("거래량·거래대금만 채우는 조회 응답은 가격을 받은 시
   expect(book.priceReceivedAt(CODE)).toBe(1_000);
   emit({ type: "quotes", venue: "combined", quotes: [quote(177_600, 100, 1_100, "realtime")] });
   expect(book.priceReceivedAt(CODE)).toBe(1_005);
+});
+
+describe("동시호가 예상체결가", () => {
+  const at = (clock: string, date = "2026-11-10"): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
+  const traded = (clock: string, price: number, patch: Partial<Quote> = {}): Quote => ({ ...quote(price, price - 35_000, 1_000, "realtime"), t: at(clock), tradedMillionWon: 35, ...patch });
+
+  async function openBook(nxtEnabled: boolean | undefined = true) {
+    let emit: (e: QuoteEvent) => void = () => {};
+    let answer: (quotes: Quote[]) => void = () => {};
+    const book = new QuoteBook({
+      socket: {
+        setWatch: () => {},
+        onQuotes: (handler) => {
+          emit = handler;
+          return () => {};
+        },
+      },
+      fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise((resolve) => (answer = resolve)) }],
+      nxtEnabled: () => nxtEnabled,
+      tradingHours: () => ({}),
+    });
+    const release = book.lease([CODE]);
+    await vi.advanceTimersByTimeAsync(0);
+    const heard = vi.fn();
+    book.subscribe(CODE, heard);
+    return {
+      book,
+      heard,
+      release,
+      resync: () => emit({ type: "resync" }),
+      limit: (symbols: string[]) => emit({ type: "watch_limited", symbols }),
+      poll: async (polled: Quote) => {
+        answer([polled]);
+        await vi.advanceTimersByTimeAsync(0);
+      },
+      trade: (q: Quote, withoutPreviousClose = false) => emit({ type: "quotes", venue: "combined", quotes: [q], ...(withoutPreviousClose && { withoutPreviousClose: [CODE] }) }),
+      expected: (clock: string, price: number, venue: "combined" | "krx" = "combined") => emit({ type: "expected_price", venue, symbol: CODE, price, t: at(clock) }),
+    };
+  }
+
+  test("첫 조회 응답보다 먼저 온 예상체결가는 응답이 오면 바로 보인다", async () => {
+    const { book, expected, poll } = await openBook();
+    expected("08:55:01", 35_700);
+    expect(book.get(CODE).quote).toBeUndefined();
+    const polled = traded("08:49:59", 35_400, { source: "polled" });
+    await poll(polled);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, change: 700, source: "expected", volume: 1_000, tradedMillionWon: 35 }, lastTrade: polled });
+  });
+
+  test("같은 상태면 같은 객체를 주고, 가격이 같은 예상체결가는 알리지 않으며, 받은 시각을 바꾸지 않는다", async () => {
+    vi.setSystemTime(at("08:55:00") * 1000);
+    const { book, heard, expected, trade } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    vi.setSystemTime(at("08:55:30") * 1000);
+    expected("08:55:01", 35_700);
+    const shown = book.get(CODE);
+    expect(book.get(CODE)).toBe(shown);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expected("08:55:02", 35_700);
+    expect(book.get(CODE)).toBe(shown);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expected("08:55:03", 35_350);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_350, change: 350 });
+    expect(heard).toHaveBeenCalledTimes(3);
+    expect(book.priceReceivedAt(CODE)).toBe(at("08:55:00"));
+  });
+
+  test("첫 체결이 오면 체결가로 돌아가고 마지막 체결을 따로 두지 않으며, 뒤늦은 예상체결가는 무시한다", async () => {
+    const { book, expected, trade } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    expected("08:59:58", 35_700);
+    const first = traded("09:00:20", 35_650);
+    trade(first);
+    expect(book.get(CODE)).toEqual({ quote: first, limited: false, stale: false });
+    expected("09:00:19", 35_800);
+    expected("09:02:00", 36_000);
+    expect(book.get(CODE).quote).toBe(first);
+  });
+
+  test("전일 종가를 모르는 동안은 예상체결가를 보이지 않고, 조회 응답으로 알게 되면 보인다", async () => {
+    const { book, expected, trade, poll } = await openBook();
+    trade(traded("08:49:59", 35_000), true);
+    expected("08:55:01", 35_700);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_000, source: "realtime" });
+    await poll(traded("08:49:58", 35_000, { source: "polled" }));
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_700, change: 700, source: "expected" });
+  });
+
+  test("자리를 받기 전에 조회한 옛 시세 위에도 예상체결가는 살아 있는 값으로 보이고, 옛 시세를 마지막 체결로 주지 않는다", async () => {
+    const { book, limit, expected, poll } = await openBook();
+    limit([CODE]);
+    await poll(traded("08:49:59", 35_400, { source: "polled" }));
+    limit([]);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400 }, stale: true });
+    expected("08:55:01", 35_700);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, limited: false, stale: false });
+    expect(book.get(CODE).lastTrade).toBeUndefined();
+    limit([CODE]);
+    expect(book.get(CODE)).toMatchObject({ limited: true, stale: true });
+  });
+
+  test("시세 흐름이 다시 시작되면 먼저 받은 예상체결가는 옛 값이 되고 새 예상체결가가 오면 살아난다", async () => {
+    const { book, resync, expected, trade } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    expected("08:55:01", 35_700);
+    resync();
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: true });
+    expect(book.get(CODE).lastTrade).toBeUndefined();
+    expected("08:55:02", 35_700);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: false });
+  });
+
+  test("목록에서 빠진 종목의 예상체결가는 옛 값으로 남는다", async () => {
+    const { book, release, expected, trade } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    expected("08:55:01", 35_700);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: true });
+    expected("08:55:02", 35_800);
+    expect(book.get(CODE).quote?.price).toBe(35_700);
+  });
+
+  test("다른 거래소의 예상체결가는 버리고, 거래소를 바꾸면 받은 예상체결가를 지운다", async () => {
+    const { book, expected, trade, poll } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    expected("08:55:01", 35_700, "krx");
+    expect(book.get(CODE).quote?.source).toBe("realtime");
+    expected("08:55:01", 35_700);
+    expect(book.get(CODE).quote?.source).toBe("expected");
+    book.setVenue("krx");
+    expect(book.get(CODE).quote).toBeUndefined();
+    await poll(traded("08:49:59", 35_400, { source: "polled", venue: "krx" }));
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_400, source: "polled" });
+    expected("08:55:02", 35_800, "krx");
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_800, source: "expected" });
+  });
+
+  test("서버가 예상체결가를 시세로 보내는 로컬 모드도 마지막 체결을 함께 준다", async () => {
+    const { book, trade } = await openBook();
+    const last = traded("08:49:59", 35_400);
+    trade(last);
+    trade(traded("08:55:01", 35_700, { source: "expected", volume: 0 }));
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, change: 700, source: "expected", volume: 1_000 }, lastTrade: last });
+  });
 });
