@@ -154,7 +154,7 @@ test("게시판을 옆 판으로 연 채 게시판 페이지로 가면 판이 �
   const board = rail(page).getByRole("button", { name: /^게시판/ });
   await board.click();
   await expect(board).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/\/market$/);
+  await expect(page).toHaveURL(/\/home$/);
   const panel = page.getByTestId("comm-panel");
   await expect(panel).toBeVisible();
 
