@@ -206,18 +206,12 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
     vi.useRealTimers();
   });
 
-  test.each([
-    ["구독 중인", fromStream, keepLease],
-    ["구독이 풀린", fromStream, releaseLease],
-    ["연결이 끊긴", fromStream, loseConnection],
-    ["로컬 서버가 예상 시세를 준 뒤 구독이 풀린", fromLocalServer, releaseLease],
-    ["로컬 서버가 예상 시세를 준 뒤 연결이 끊긴", fromLocalServer, loseConnection],
-  ] as const)("%s 종목은 예상체결가가 아니라 마지막 체결로 센다", async (_name, expected, interrupt) => {
+  async function addDuringAuction(traded: QuoteEvent, expected: QuoteEvent, interrupt: (release: () => void) => void) {
     let emit: (event: QuoteEvent) => void = () => {};
     marketSocket.routeWatch({ watch: (_symbols, _venue, send) => { emit = send; }, stop: () => {} });
     const release = quoteBook.lease([ADDED]);
     await act(async () => {});
-    emit({ type: "quotes", venue: "combined", quotes: [lastTrade] });
+    emit(traded);
     emit(expected);
     expect(quoteBook.get(ADDED).quote).toMatchObject({ price: 108_000, source: "expected" });
     interrupt(release);
@@ -231,8 +225,30 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
     fireEvent.change(within(chips).getByRole("searchbox", { name: "반도체 종목 검색" }), { target: { value: "에코프로" } });
     fireEvent.click(await within(chips).findByRole("button", { name: /에코프로/ }));
     await waitFor(() => expect(chips.querySelector(`.hm-list-row[data-code="${ADDED}"]`)).not.toBeNull());
+    return { chips, client };
+  }
+
+  test.each([
+    ["구독 중인", fromStream, keepLease],
+    ["구독이 풀린", fromStream, releaseLease],
+    ["연결이 끊긴", fromStream, loseConnection],
+    ["로컬 서버가 예상 시세를 준 뒤 구독이 풀린", fromLocalServer, releaseLease],
+    ["로컬 서버가 예상 시세를 준 뒤 연결이 끊긴", fromLocalServer, loseConnection],
+  ] as const)("%s 종목은 예상체결가가 아니라 마지막 체결로 센다", async (_name, expected, interrupt) => {
+    const { chips, client } = await addDuringAuction({ type: "quotes", venue: "combined", quotes: [lastTrade] }, expected, interrupt);
     expect(within(chips).getByLabelText("상승 2 · 하락 1")).toBeTruthy();
     expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+1.00%");
+    client.clear();
+  });
+
+  test.each([
+    ["구독 중인", keepLease],
+    ["구독이 풀린", releaseLease],
+  ] as const)("%s 종목의 전일 종가를 모르면 등락률을 0으로 치지 않고 요약에서 뺀다", async (_name, interrupt) => {
+    const unknownRate: QuoteEvent = { type: "quotes", venue: "combined", quotes: [{ ...lastTrade, change: 0, changeRate: 0 }], withoutPreviousClose: [ADDED] };
+    const { chips, client } = await addDuringAuction(unknownRate, fromStream, interrupt);
+    expect(within(chips).getByLabelText("상승 2 · 하락 0")).toBeTruthy();
+    expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+2.00%");
     client.clear();
   });
 });
