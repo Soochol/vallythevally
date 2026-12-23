@@ -68,3 +68,43 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
     await expect(page.getByTestId(syncId)).toHaveCount(0);
   });
 }
+
+test("받는 중에 쓴 메모는 앞날의 매수가 도착해 첫 매수가 바뀐 뒤와 새로고침 뒤에도 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  const sample = await prepare(page, context, scenario, gateway, false);
+  const [sampleBuy, sampleSell] = sample.fillDays[0]!.items;
+  const dayMs = 24 * 3_600_000;
+  const answer = kiwoomFillsOf([
+    { day: YESTERDAY, items: [{ ...sampleBuy!, quantity: 10, price: 69_000 }] },
+    {
+      day: TODAY,
+      items: [
+        { ...sampleBuy!, quantity: 10, filledAtMs: sampleBuy!.filledAtMs + dayMs },
+        { ...sampleSell!, filledAtMs: sampleSell!.filledAtMs + dayMs },
+      ],
+    },
+  ]);
+  const release = holdDay(kiwoom, answer, YESTERDAY);
+  await openDirectJournal(page, kiwoom);
+
+  const row = page.getByTestId("journal-trade-row-005930");
+  const memo = page.getByTestId("journal-memo-input");
+  const fills = page.locator(".jrn-fills");
+  await row.click();
+  await expect(fills).toContainText("70,000");
+  await expect(fills).not.toContainText("69,000");
+  const saved = page.waitForResponse((res) => res.request().method() === "PUT" && new URL(res.url()).pathname === `/v1/documents/journal/${sample.pastMonth}` && res.ok());
+  await memo.fill("받는 중에 쓴 메모");
+  await memo.blur();
+  await saved;
+
+  release();
+  await expect(page.getByTestId("journal-sync-status")).toHaveCount(0);
+  await row.click();
+  await expect(fills).toContainText("69,000");
+  await expect(memo).toHaveValue("받는 중에 쓴 메모");
+
+  await page.reload();
+  await row.click();
+  await expect(fills).toContainText("69,000");
+  await expect(memo).toHaveValue("받는 중에 쓴 메모");
+});
