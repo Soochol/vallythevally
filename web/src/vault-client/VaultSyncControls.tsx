@@ -11,6 +11,7 @@ import { useKeyPresenceStore } from "../stores/keyPresence";
 import { Icon } from "../ui/icons";
 import "./broker-figures.css";
 import type { VaultStatus } from "../vault/protocol";
+import { fetchAuditPage, MAX_AUDIT_PAGE } from "./audit";
 import type { VaultClient } from "./client";
 import { LANE_APP_LABEL, LANE_BROWSER_LABEL } from "./directFeedCopy";
 import { FAILURE_TEXT } from "./failures";
@@ -19,18 +20,10 @@ import { fetchBlob, hasStrongPassword, putBlob, rememberedVersion, rememberStron
 
 export { VAULT_SYNC_AUDIT_KEY };
 const VAULT_SYNC_SESSION_KEY = ["vault-sync", "session"] as const;
-export const MAX_AUDIT_PAGE = 500;
 
 const timeText = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
-async function auditPage(after: number | null, limit: number): Promise<AuditPage | null> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (after !== null) query.set("after", String(after));
-  const response = await fetch(`/v1/audit?${query}`, { credentials: "include" });
-  return response.ok ? ((await response.json()) as AuditPage) : null;
-}
-
-export async function otherDeviceDownload(signer: DeviceSigner, page: (after: number | null, limit: number) => Promise<AuditPage | null> = auditPage): Promise<AuditEntry | null> {
+export async function otherDeviceDownload(signer: DeviceSigner, page: (after: number | null, limit: number) => Promise<AuditPage | null> = fetchAuditPage): Promise<AuditEntry | null> {
   const head = await page(null, 1);
   if (head === null) return null;
   const own = await deviceKeyFingerprint(new Uint8Array(await signer.publicKey()));
@@ -105,7 +98,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
       if (reply.type !== "sync_sealed") return setProblem(FAILURE_TEXT.unsupported);
       const written = await putBlob(signer, readVersion, reply.blob);
       if (!written.ok) {
-        remember(owner, written.latest?.blob.version ?? null);
+        remember(owner, written.latestVersion);
         return setProblem("다른 기기가 먼저 저장했습니다. 다시 누르면 그 버전 위에 저장합니다.");
       }
       rememberStrongPassword(owner, reply.blob.version);

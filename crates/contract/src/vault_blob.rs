@@ -121,7 +121,8 @@ pub struct VaultBlobView {
 #[ts(export, export_to = "contract/")]
 pub struct VaultBlobConflict {
     pub code: String,
-    pub latest: Option<VaultBlobView>,
+    #[ts(type = "number | null")]
+    pub latest_version: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

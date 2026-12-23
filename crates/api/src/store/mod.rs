@@ -407,11 +407,11 @@ fn page(mut changes: Vec<DocumentChange>, after: i64, limit: usize, head: i64) -
     DocumentChanges { changes, cursor, more, head, resync: false }
 }
 
-fn audit_page_of(mut records: Vec<contract::audit::AuditRecord>, after: i64, limit: usize, head_seq: i64, head_hash: contract::audit::AuditHash) -> AuditPage {
+fn audit_page_of(account: AccountId, mut records: Vec<contract::audit::AuditRecord>, after: i64, limit: usize, head_seq: i64, head_hash: contract::audit::AuditHash) -> AuditPage {
     let more = records.len() > limit;
     records.truncate(limit);
     let cursor = records.last().map_or(after.min(head_seq), |record| record.seq);
-    AuditPage { records, cursor, more, head_seq, head_hash }
+    AuditPage { account, records, cursor, more, head_seq, head_hash }
 }
 
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {

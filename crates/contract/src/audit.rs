@@ -6,13 +6,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
+use crate::client_device::ClientDevice;
 use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
 use crate::ops::OpsSurface;
 use crate::session::LoginProvider;
-use crate::ticket::Audience;
+use crate::ticket::{AccountId, Audience};
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
@@ -266,7 +267,13 @@ pub enum AuditEvent {
     UserOrderIntent { origin: OrderAuditOrigin, idempotency_key: IdempotencyKey, command: OrderCommand },
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
     OrderDiagnostic { idempotency_key: IdempotencyKey, diagnostic: crate::order_diagnostic::OrderDiagnostic },
-    VaultSync { action: VaultSyncAction },
+    VaultSync {
+        action: VaultSyncAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        device: Option<ClientDevice>,
+    },
+    OtherSessionsRevoked,
     TicketRefused { audience: AuditTicketAudience },
     HeatmapCatalogPublished {
         #[ts(type = "number")]
@@ -332,6 +339,8 @@ impl AuditRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct AuditPage {
+    #[ts(type = "string")]
+    pub account: AccountId,
     pub records: Vec<AuditRecord>,
     #[ts(type = "number")]
     pub cursor: i64,

@@ -9,6 +9,8 @@ import { useKiwoomStore } from "../../stores/kiwoom";
 import { type ConfirmedStops, expectsDirectFeed, hasStops, useRealtimeStopsStore } from "../../stores/realtimeStops";
 import { CONNECT_ACCOUNT_ACTION, seatOverflowText, seatUsageText } from "../../vault-client/directFeedCopy";
 import { conditionOfKey } from "../../vault-client/keyStates";
+import type { NewDevice } from "../../vault-client/newDevices";
+import { useNewDevice } from "../../vault-client/useNewDevices";
 import { useBrowserOffline } from "../session-moments/useConnectionMoments";
 import { openSystemSettings } from "../system-settings/open";
 import { shortConnectionText, useConnectionView } from "./ConnectionIndicator";
@@ -17,7 +19,7 @@ import { useConnectKiwoom } from "./useConnectKiwoom";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { useServerTime } from "./useServerTime";
 
-export type ShellAlertId = "orders" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "slow" | "save" | "overflow";
+export type ShellAlertId = "orders" | "device" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "slow" | "save" | "overflow";
 
 export type ShellAlertTone = "warning" | "danger";
 
@@ -49,6 +51,7 @@ export const REALTIME_STOPPED_LABEL = "실시간 멈춤";
 export const ORDERS_BLOCKED_LABEL = "새 주문 막힘";
 export const IP_NEEDED_LABEL = "IP 등록 필요";
 export const KEY_CHECK_LABEL = "키 확인 필요";
+export const NEW_DEVICE_LABEL = "새 기기 확인";
 export const SLOW_NOTICE_LABEL = "시세 응답 지연";
 export const SAVE_FAILED_LABEL = "저장 실패";
 
@@ -123,6 +126,15 @@ export function keyAlert(rejectedKeyIds: readonly string[], stopped: readonly Sy
     },
   };
 }
+
+export const deviceAlert = (item: NewDevice): ShellAlert => ({
+  ...QUIET,
+  id: "device",
+  tone: "danger",
+  label: NEW_DEVICE_LABEL,
+  title: item.refusal === null ? "새 기기에서 키를 내려받았습니다" : "지금 할 일",
+  text: "",
+});
 
 export const slowAlert = (notice: string): ShellAlert => ({
   ...QUIET,
@@ -262,7 +274,7 @@ function useOverflowAlert(): ShellAlert | null {
   }, [enabled, usable, keyCount, used, overflowCodes]);
 }
 
-const URGENCY: readonly ShellAlertId[] = ["orders", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "slow", "save", "overflow"];
+const URGENCY: readonly ShellAlertId[] = ["orders", "device", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "slow", "save", "overflow"];
 
 export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
   alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));
@@ -274,5 +286,6 @@ export function useShellAlerts(): readonly ShellAlert[] {
   const slow = useSlowAlert();
   const save = useSaveAlert();
   const overflow = useOverflowAlert();
-  return byUrgency([connection, feed, outage, slow, save, overflow]);
+  const newDevice = useNewDevice();
+  return byUrgency([newDevice === null ? null : deviceAlert(newDevice), connection, feed, outage, slow, save, overflow]);
 }

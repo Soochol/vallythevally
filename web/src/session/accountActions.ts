@@ -1,6 +1,6 @@
 import { sendNoContent } from "../api/http";
 import { CLEAR_KEYS_UNCONNECTED_REASON, installedDirectControls } from "../feed/direct/controls";
-import { ACCOUNT_PATH, LOGOUT_PATH } from "./session";
+import { ACCOUNT_PATH, LOGOUT_OTHERS_PATH, LOGOUT_PATH } from "./session";
 import { markSignedOut } from "./signedOut";
 
 export interface LogoutOptions {
@@ -16,6 +16,8 @@ export async function logoutPublic(options: LogoutOptions = {}): Promise<void> {
   await sendNoContent("POST", LOGOUT_PATH, "{}");
   markSignedOut();
 }
+
+export const logoutOtherDevices = (): Promise<void> => sendNoContent("POST", LOGOUT_OTHERS_PATH, "{}");
 
 export async function deletePublicAccount(): Promise<void> {
   await sendNoContent("DELETE", ACCOUNT_PATH, "{}");

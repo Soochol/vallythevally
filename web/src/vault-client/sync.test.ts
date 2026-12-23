@@ -17,11 +17,11 @@ describe("키 암호화 서버 저장 요청", () => {
     const sent: { url: string; init: RequestInit }[] = [];
     const replies = [
       new Response(JSON.stringify({ code: "replayed_signature" }), { status: 409 }),
-      new Response(JSON.stringify({ code: "version_conflict", latest: { blob: BLOB, updatedAtMs: 1 } }), { status: 409 }),
+      new Response(JSON.stringify({ code: "version_conflict", latestVersion: BLOB.version }), { status: 409 }),
       new Response(null, { status: 404 }),
     ];
     const fetcher = (async (url: string, init: RequestInit) => (sent.push({ url, init }), replies.shift()!)) as unknown as typeof fetch;
-    expect(await putBlob(signer, 0, { ...BLOB, version: 1 }, fetcher, () => 100)).toEqual({ ok: false, latest: { blob: BLOB, updatedAtMs: 1 } });
+    expect(await putBlob(signer, 0, { ...BLOB, version: 1 }, fetcher, () => 100)).toEqual({ ok: false, latestVersion: BLOB.version });
     expect(sent.map((call) => JSON.parse(String(call.init.body)).signedAtMs)).toEqual([100, 101]);
     expect(await fetchBlob(signer, fetcher, () => 200)).toBeNull();
     expect(sent[2]!.init.headers).toMatchObject({ "x-tikk-signed-at": "200" });
@@ -134,21 +134,22 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
   });
 
   test("다른 기기 내려받기는 감사 기록의 마지막 쪽부터 거슬러 처음까지 찾는다", async () => {
-    const { otherDeviceDownload, MAX_AUDIT_PAGE } = await import("./VaultSyncControls");
+    const { otherDeviceDownload } = await import("./VaultSyncControls");
+    const { MAX_AUDIT_PAGE } = await import("./audit");
     const { deviceKeyFingerprint } = await import("../orders/signing");
     const own = await deviceKeyFingerprint(new Uint8Array(65));
     const asked: (number | null)[] = [];
     const entry = (seq: number, deviceKey: string) => ({ seq, prevHash: "", hash: "", entry: JSON.stringify({ seq, atMs: seq, deviceKey, event: { type: "vault_sync", action: "downloaded" } }) });
     const page = async (after: number | null, limit: number) => {
       asked.push(after);
-      if (limit === 1) return { records: [entry(1200, own)], cursor: 1200, more: false, headSeq: 1200, headHash: "" };
+      if (limit === 1) return { account: "account-a", records: [entry(1200, own)], cursor: 1200, more: false, headSeq: 1200, headHash: "" };
       const from = after ?? 0;
       const records = [entry(300, "other-device"), entry(1150, own)].filter((record) => record.seq > from && record.seq <= from + limit);
-      return { records, cursor: from + limit, more: from + limit < 1200, headSeq: 1200, headHash: "" };
+      return { account: "account-a", records, cursor: from + limit, more: from + limit < 1200, headSeq: 1200, headHash: "" };
     };
     const found = await otherDeviceDownload(signer, page);
     expect(asked).toEqual([null, 1200 - MAX_AUDIT_PAGE, 1200 - 2 * MAX_AUDIT_PAGE]);
     expect(found?.seq).toBe(300);
-    expect(await otherDeviceDownload(signer, async (after, limit) => (limit === 1 ? { records: [], cursor: 0, more: false, headSeq: 900, headHash: "" } : { records: [entry(Math.min(900, (after ?? 0) + limit), own)], cursor: 0, more: false, headSeq: 900, headHash: "" }))).toBeNull();
+    expect(await otherDeviceDownload(signer, async (after, limit) => (limit === 1 ? { account: "account-a", records: [], cursor: 0, more: false, headSeq: 900, headHash: "" } : { account: "account-a", records: [entry(Math.min(900, (after ?? 0) + limit), own)], cursor: 0, more: false, headSeq: 900, headHash: "" }))).toBeNull();
   }, 15_000);
 });

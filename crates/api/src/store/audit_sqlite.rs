@@ -115,7 +115,7 @@ impl SqliteStore {
             Some((seq, hash)) => (seq, audit_hash(hash)?),
             None => (0, AuditHash::GENESIS),
         };
-        Ok(audit_page_of(records, after, limit, head_seq, head_hash))
+        Ok(audit_page_of(account, records, after, limit, head_seq, head_hash))
     }
 
     pub async fn heatmap_catalog(&self) -> Result<HeatmapCatalog, sqlx::Error> {

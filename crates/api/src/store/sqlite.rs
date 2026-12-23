@@ -1,5 +1,6 @@
 use super::ai::AiQuotaKey;
 use super::attendance_cache::AttendanceCache;
+use super::audit_sqlite::append_audit_in;
 use super::change_hub::{ChangeHub, ChangeSubscription};
 use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
@@ -7,6 +8,7 @@ use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
 use super::{AccountProfile, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
 use crate::secrets::{Secret, random_bytes, sha256, sha256_bytes};
+use contract::audit::AuditEvent;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
@@ -553,6 +555,22 @@ impl SqliteStore {
             Box::pin(async move {
                 sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(hash.as_slice()).execute(&mut *connection).await?;
                 Ok(Verdict::CommitAndForget((), Forget::Session(hash)))
+            })
+        })
+        .await
+    }
+
+    pub async fn revoke_other_sessions(&self, session: &str, account: AccountId, device_key: Option<DeviceKeyFingerprint>, at_ms: i64) -> Result<bool, sqlx::Error> {
+        let kept = sha256_bytes(session);
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let alive: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = $1)").bind(kept.as_slice()).fetch_one(&mut *connection).await?;
+                if !alive {
+                    return Ok(Verdict::Commit(false));
+                }
+                sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND token_hash <> $2").bind(account.as_bytes().as_slice()).bind(kept.as_slice()).execute(&mut *connection).await?;
+                append_audit_in(connection, account, at_ms, device_key, AuditEvent::OtherSessionsRevoked).await?;
+                Ok(Verdict::CommitAndForget(true, Forget::Account(account)))
             })
         })
         .await

@@ -62,7 +62,7 @@ async fn a_blob_is_one_row_per_account_overwritten_in_place_and_gone_when_turned
     let stale = alice.put(now + 2, 0, blob(1, "c2Vjb25k")).await;
     assert_eq!(stale.status(), 409);
     let stale: serde_json::Value = stale.json().await.unwrap();
-    assert_eq!((stale["code"].as_str(), stale["latest"]["blob"]["version"].as_u64()), (Some("version_conflict"), Some(1)));
+    assert_eq!((stale["code"].as_str(), stale["latestVersion"].as_u64()), (Some("version_conflict"), Some(1)));
 
     assert_eq!(alice.put(now + 3, 1, blob(2, "c2Vjb25k")).await.status(), 200);
     assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 1, "덮어써도 계정당 한 행이다");
@@ -126,6 +126,38 @@ async fn downloads_are_limited_per_account_per_hour_and_rows_go_with_the_account
     assert_eq!(alice.get(harness.now_ms()).await.status(), 200);
     assert_eq!(alice.browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
     assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 0, "계정을 지우면 묶음도 지운다");
+}
+
+#[tokio::test]
+async fn a_version_conflict_never_carries_the_blob() {
+    let harness = Harness::start().await;
+    let mut victim = Signed::new(&harness, "google", "alice").await;
+    let now = harness.now_ms();
+    assert_eq!(victim.put(now, 0, blob(1, "c2VjcmV0")).await.status(), 200);
+    let mut thief = Signed::new(&harness, "google", "alice").await;
+    for reply in [thief.put(now + 1, 999, blob(1000, "eA")).await, thief.delete(now + 2, 999).await] {
+        assert_eq!(reply.status(), 409);
+        let body: serde_json::Value = reply.json().await.unwrap();
+        assert_eq!(body, serde_json::json!({ "code": "version_conflict", "latestVersion": 1 }));
+    }
+}
+
+#[tokio::test]
+async fn a_download_records_only_the_kind_of_device_that_made_it() {
+    let harness = Harness::start().await;
+    let mut alice = Signed::new(&harness, "google", "alice").await;
+    let now = harness.now_ms();
+    assert_eq!(alice.put(now, 0, blob(1, "eA")).await.status(), 200);
+    let at_ms = now + 1;
+    let user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+    let signature = alice.device.sign(&vault_blob_read_signing_input(at_ms)).to_base64url();
+    let headers = [(VAULT_BLOB_SIGNED_AT_HEADER, at_ms.to_string()), (VAULT_BLOB_SIGNATURE_HEADER, signature), ("user-agent", user_agent.to_owned())];
+    assert_eq!(alice.browser.get_signed("/v1/vault-blob", &headers).await.status(), 200);
+    let page: serde_json::Value = alice.browser.get(&format!("{}/v1/audit", harness.base)).await.json().await.unwrap();
+    let text = page["records"].as_array().unwrap().last().unwrap()["entry"].as_str().unwrap().to_owned();
+    let entry: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(entry["event"], serde_json::json!({ "type": "vault_sync", "action": "downloaded", "device": { "os": "windows", "app": "chrome" } }));
+    assert!(!text.contains("158"), "판 번호는 남기지 않는다");
 }
 
 #[test]

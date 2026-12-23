@@ -185,6 +185,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .route("/v1/session", get(current_session))
         .route("/v1/session/connector", post(connector_session))
         .route("/v1/session/logout", post(logout))
+        .route("/v1/session/logout-others", post(logout_others))
         .route("/v1/account", delete(delete_account))
         .route("/v1/device-key", post(bind_device_key))
         .route("/v1/tickets", post(issue_ticket))
@@ -682,6 +683,13 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
         }
     }
     Ok(clearing(&state))
+}
+
+async fn logout_others(State(state): Shared, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (token, record) = state.session(&headers).await?;
+    let revoked = state.store.revoke_other_sessions(&token, record.account, record.device_key.map(|key| key.fingerprint()), state.clock.now_ms()).await?;
+    if revoked { Ok(StatusCode::NO_CONTENT) } else { Err(ApiError::unauthorized()) }
 }
 
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {

@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod client_device;
 pub mod broker_profile;
 pub mod device;
 pub mod documents;

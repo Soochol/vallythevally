@@ -10,6 +10,7 @@ import { isPublicMode, usePublicMode } from "../api/serverMode";
 
 export const SESSION_PATH = "/v1/session";
 export const LOGOUT_PATH = "/v1/session/logout";
+export const LOGOUT_OTHERS_PATH = "/v1/session/logout-others";
 export const ACCOUNT_PATH = "/v1/account";
 export const APP_LOGIN_FINISH_PATH = "/v1/app-login/finish";
 

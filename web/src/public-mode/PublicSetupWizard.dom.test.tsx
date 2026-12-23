@@ -206,7 +206,7 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
       if (pathname === "/v1/vault-blob" && method === "DELETE") {
         deleteVersions.push((JSON.parse(rawBody ?? "{}") as { readVersion: number }).readVersion);
         deleteAttempt += 1;
-        if (deleteAttempt <= 2) return { status: 409, body: { code: "version_conflict", latest: SAMPLE_VIEW(5) } };
+        if (deleteAttempt <= 2) return { status: 409, body: { code: "version_conflict", latestVersion: 5 } };
         return { status: 204, body: "" };
       }
       return { body: {} };
