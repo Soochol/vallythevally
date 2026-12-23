@@ -6,12 +6,16 @@ import shlex
 import subprocess
 import re
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import e2e_select
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "Soochol/vallythevally"
@@ -20,6 +24,8 @@ E2E_RUNS = ROOT / "target/web-runs"
 LOGS = ROOT / "target/deploy-logs"
 SUBSET_FLAGS = ("--quick", "--changed", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
 VALUE_OPTIONS = ("--workers", "-j")
+E2E_FOLDER = "web/e2e/"
+SPEC_ARGUMENT = re.compile(r"^e2e/[^:/]+\.spec\.ts$")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 CHECK_WAIT_SECONDS = 30
 EXIT_STOPPED = 1
@@ -46,6 +52,13 @@ class Step:
     name: str
     argv: tuple
     timeout: int
+
+
+@dataclass(frozen=True)
+class SpecRerun:
+    base: str
+    run: str
+    specs: tuple
 
 
 class DeployStopped(Exception):
@@ -139,7 +152,7 @@ def run_captured(argv, timeout):
     return Ran(done.returncode, done.stdout, done.stderr)
 
 
-def full_e2e_pass(runs_dir, sha):
+def clean_e2e_runs(runs_dir):
     for path in sorted(Path(runs_dir).glob("e2e-*/manifest.json"), reverse=True):
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -147,10 +160,108 @@ def full_e2e_pass(runs_dir, sha):
             continue
         command = manifest.get("command") or []
         clean_at = [manifest.get(key) or {} for key in ("source", "source_after")]
-        same_clean_tree = all(source.get("head") == sha and source.get("dirty") is False for source in clean_at)
-        if manifest.get("status") == "passed" and same_clean_tree and command[:2] == ["web.py", "e2e"] and only_tuning_options(command[2:]):
+        head = clean_at[0].get("head")
+        same_clean_tree = head and all(source.get("head") == head and source.get("dirty") is False for source in clean_at)
+        if same_clean_tree and command[:2] == ["web.py", "e2e"]:
+            yield path, manifest, head, command[2:]
+
+
+def full_e2e_pass(runs_dir, sha):
+    for path, manifest, head, options in clean_e2e_runs(runs_dir):
+        if head == sha and manifest.get("status") == "passed" and only_tuning_options(options):
             return path
     return None
+
+
+def failed_specs(path, manifest):
+    if manifest.get("status") == "passed":
+        return set()
+    try:
+        record = json.loads((path.parent / "results/durations.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    ran_to_the_end = record.get("result") == "failed" and record.get("notRun") == 0 and record.get("globalErrors") == 0
+    failed = {test["file"] for test in record.get("tests", []) if test["status"] not in ("passed", "skipped")}
+    return failed if ran_to_the_end and failed else None
+
+
+def changed_e2e_files(repo, base, sha):
+    ran = run_captured(["git", "-C", str(repo), "diff", "--name-status", "--no-renames", "-z", base, sha], 60)
+    if ran.code != 0:
+        return None
+    entries = ran.out.split("\0")[:-1]
+    changes = list(zip(entries[::2], entries[1::2]))
+    only_tests_kept = all(path.startswith(E2E_FOLDER) and status in ("A", "M") for status, path in changes)
+    return [path for _, path in changes] if changes and only_tests_kept else None
+
+
+def specs_using(tree, changed):
+    specs = e2e_select.available_specs(tree)
+    importers = e2e_select.direct_import_importers(tree, specs)
+    config_files = e2e_select.direct_import_importers(tree, ["playwright.config.ts"])
+    chosen = set()
+    for path in changed:
+        spec = path.removeprefix("web/")
+        users = importers.get(path, set()) | ({spec} & set(specs))
+        if path in config_files or not users:
+            return None
+        chosen |= users
+    return chosen
+
+
+def specs_using_at(repo, sha, changed):
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / "web.tar"
+        ran = run_captured(["git", "-C", str(repo), "archive", "--output", str(archive), sha, "web"], 120)
+        if ran.code != 0:
+            return None
+        tree = Path(folder) / "tree"
+        with tarfile.open(archive) as packed:
+            packed.extractall(tree, filter="data")
+        return specs_using(tree, changed)
+
+
+def spec_reruns(runs_dir, sha, repo):
+    reruns = []
+    for path, manifest, head, options in clean_e2e_runs(runs_dir):
+        if head == sha or manifest.get("status") not in ("passed", "failed") or not only_tuning_options(options):
+            continue
+        failed = failed_specs(path, manifest)
+        changed = changed_e2e_files(repo, head, sha) if failed is not None else None
+        using = specs_using_at(repo, sha, changed) if changed else None
+        if using is not None:
+            reruns.append(SpecRerun(base=head, run=path.parent.name, specs=tuple(sorted(using | failed))))
+    return sorted(reruns, key=lambda rerun: len(rerun.specs))
+
+
+def spec_run_pass(runs_dir, sha, specs):
+    for path, manifest, head, options in clean_e2e_runs(runs_dir):
+        given = {option for option in options if SPEC_ARGUMENT.match(option)}
+        rest = [option for option in options if option not in given]
+        if head == sha and manifest.get("status") == "passed" and set(specs) <= given and only_worker_options(rest):
+            return path
+    return None
+
+
+def only_worker_options(options):
+    return only_tuning_options(options) and all(not option.startswith("-") or option.startswith(VALUE_OPTIONS) for option in options)
+
+
+def confirm_e2e(runs_dir, sha, repo, say):
+    full = full_e2e_pass(runs_dir, sha)
+    if full is not None:
+        say(f"확인: 전체 e2e 통과 ({full.parent.name})")
+        return
+    reruns = spec_reruns(runs_dir, sha, repo)
+    for rerun in reruns:
+        passed = spec_run_pass(runs_dir, sha, rerun.specs)
+        if passed is not None:
+            say(f"확인: {rerun.base[:9]}의 전체 e2e({rerun.run}) 뒤로 시험 코드만 바뀌었고, 다시 볼 spec {len(rerun.specs)}개가 통과했습니다 ({passed.parent.name})")
+            return
+    if reruns:
+        rerun = reruns[0]
+        raise DeployStopped(f"{rerun.base[:9]}의 전체 e2e({rerun.run}) 뒤로 시험 코드만 바뀌어 전체를 다시 돌리지 않아도 됩니다. 깨끗한 checkout을 {sha[:9]}에 두고 실패했거나 바뀐 spec만 돌리세요: python3 scripts/web.py e2e {' '.join(rerun.specs)}")
+    raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·--changed·spec 지정 실행은 세지 않습니다)")
 
 
 def only_tuning_options(options):
@@ -274,7 +385,7 @@ def changed_commits(current, sha):
     return [line for line in ran.out.splitlines() if line.strip()]
 
 
-def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs):
+def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs, repo=ROOT):
     config = load_config(arguments.config)
     sha = resolve()
     say(f"배포 대상: origin/main {sha[:9]}")
@@ -286,10 +397,7 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
     if not ci_ok_passed(check_runs(sha)):
         raise DeployStopped(f"{sha[:9]}의 CI(ci-ok)가 초록이 아닙니다. CI가 통과한 커밋만 배포합니다")
     say("확인: CI(ci-ok) 초록")
-    e2e = full_e2e_pass(arguments.e2e_runs, sha)
-    if e2e is None:
-        raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·--changed·spec 지정 실행은 세지 않습니다)")
-    say(f"확인: 전체 e2e 통과 ({e2e.parent.name})")
+    confirm_e2e(arguments.e2e_runs, sha, repo, say)
     current = check_server(config, sha, runner, say)
     commits = changed_commits(current, sha)
     say(f"바뀌는 커밋(main 기준 {len(commits)}건):")
@@ -342,7 +450,7 @@ def failure_guidance(step, code, sha):
 
 
 def parser():
-    top = argparse.ArgumentParser(prog="deploy.py", description="origin/main을 서버 PC에 배포한다. CI 초록과 같은 커밋의 전체 e2e 통과가 조건이다")
+    top = argparse.ArgumentParser(prog="deploy.py", description="origin/main을 서버 PC에 배포한다. CI 초록과 같은 커밋의 전체 e2e 통과가 조건이다. 전체 실행 뒤 시험 코드만 바뀌었으면 실패했거나 바뀐 spec만 통과하면 된다")
     mode = top.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="확인과 계획만 보이고 아무것도 바꾸지 않는다")
     mode.add_argument("--prebuild", action="store_true", help="서버 빌드 폴더에서 빌드만 한다. 전체 e2e와 동시에 돌리며 실서버는 바꾸지 않는다")
