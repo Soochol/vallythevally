@@ -8,7 +8,7 @@ import type { Venue } from "../api/generated/Venue";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
 import type { HubEvent, StreamRef } from "../feed/protocol";
-import { kstDay, kstDayStartOf } from "../lib/kst";
+import { kstDay, kstDayStart, kstDayStartOf } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 
 export const DAY_SUMMARY_REFRESH_MS = 5_000;
@@ -127,6 +127,8 @@ export function overlayQuote(summary: SymbolDaySummary, quote: QuoteState): Symb
     t,
   };
 }
+
+export const withoutQueryTime = (summary: SymbolDaySummary): SymbolDaySummary => (summary.t === null || (summary.volume ?? 0) > 0 ? summary : { ...summary, t: kstDayStart(summary.t) });
 
 interface FetchedSummary {
   readonly data?: SymbolDaySummary;

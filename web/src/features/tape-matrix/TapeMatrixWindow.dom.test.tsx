@@ -63,7 +63,9 @@ const watchQuotes = new Map<string, { quote: Quote | undefined; limited: boolean
 vi.mock("../book/useBookFeed", () => ({
   useBookFeed: (code: string, venue: string, lastTrade: unknown, enabled = true, options?: { summary?: boolean }) => {
     feedCalls.push({ code, venue, lastTrade, enabled, summary: options?.summary });
-    return feeds.get(`${code}:${venue}`) ?? feeds.get(code) ?? idleFeed();
+    const feed = feeds.get(`${code}:${venue}`) ?? feeds.get(code) ?? idleFeed();
+    const trade = lastTrade as { price: number; t: number } | null;
+    return trade !== null && trade.t >= (feed.lastPriceAt ?? 0) ? { ...feed, lastPrice: trade.price, lastPriceAt: trade.t } : feed;
   },
 }));
 
@@ -896,9 +898,9 @@ describe("동시호가의 예상체결가", () => {
   const TRADED_AT = Date.parse("2026-11-27T08:49:59+09:00") / 1000;
   const lastTradeOf = (venue: Venue): Quote => ({ ...quoteOf("005930", 70_000, 1000, 1.45, venue), t: TRADED_AT });
   const open = new Map<(event: HubEvent) => void, StreamRef>();
-  const send = (channel: "quote" | "expected", data: unknown) => act(() => {
+  const send = (channel: "quote" | "expected", data: unknown, venue?: Venue) => act(() => {
     for (const [handler, stream] of [...open]) {
-      if (stream.channel === channel) handler({ type: "frame", stream, frame: { kind: "delta", venue: stream.venue, symbol: 0, sequence: 1, body: { channel, data } } } as HubEvent);
+      if (stream.channel === channel && (venue === undefined || stream.venue === venue)) handler({ type: "frame", stream, frame: { kind: "delta", venue: stream.venue, symbol: 0, sequence: 1, body: { channel, data } } } as HubEvent);
     }
   });
   const currentRow = (index: number) => cellEl(index).querySelector(".tm-lvl[data-current] .tm-px-val")?.textContent;
@@ -928,17 +930,28 @@ describe("동시호가의 예상체결가", () => {
     expect(currentRow(0)).toBe("70,000");
   });
 
-  it("거래소를 정한 KRX 칸은 따로 구독한 예상체결가를 보이고 첫 체결에 체결가로 돌아가며, NXT 칸은 구독하지 않는다", async () => {
+  it("거래소를 정한 KRX 칸은 따로 구독한 예상체결가를 보이고 첫 체결에 체결가로 돌아가며, NXT 칸은 시세만 구독한다", async () => {
     seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "nxt" }] });
     renderWindow();
-    expect([...open.values()].map((ref) => `${ref.channel}:${ref.venue}`).sort()).toEqual(["expected:combined", "quote:krx"]);
-    send("quote", { atMs: TRADED_AT * 1000, price: 70_100, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1000, tradedWon: 0 });
+    expect([...open.values()].map((ref) => `${ref.channel}:${ref.venue}`).sort()).toEqual(["expected:combined", "quote:krx", "quote:nxt"]);
+    send("quote", { atMs: TRADED_AT * 1000, price: 70_100, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1000, tradedWon: 0 }, "krx");
     send("expected", { atMs: AT + 1_000, price: 70_300, previousClose: 0 });
     expect(headOf(0)).toEqual({ venue: "KRX", price: "70,300*", rate: "+0.29%" });
     expect(headOf(1)).toEqual({ venue: "NXT", price: "69,900", rate: "+1.30%" });
     expect(currentRow(0)).toBe("70,100");
     vi.setSystemTime(Date.parse("2026-11-27T09:00:20+09:00"));
-    send("quote", { atMs: Date.now(), price: 70_150, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1001, tradedWon: 0 });
-    expect(headOf(0)).toEqual({ venue: "KRX", price: "70,100", rate: "+1.59%" });
+    send("quote", { atMs: Date.now(), price: 70_200, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1001, tradedWon: 0 }, "krx");
+    expect(headOf(0)).toEqual({ venue: "KRX", price: "70,200", rate: "+1.74%" });
+    expect(currentRow(0)).toBe("70,200");
+    expect(headOf(1)).toEqual({ venue: "NXT", price: "69,900", rate: "+1.30%" });
+  });
+
+  it("거래소를 정한 칸은 그 거래소의 직결 체결로 머리 가격과 그 시세의 전일 종가 기준 등락률을 바꾼다", () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "nxt" }] });
+    renderWindow();
+    const krxBefore = headOf(0);
+    send("quote", { atMs: AT, price: 70_200, previousClose: 68_000, open: 0, high: 0, low: 0, volume: 0, tradedWon: 0 }, "nxt");
+    expect(headOf(1)).toEqual({ venue: "NXT", price: "70,200", rate: "+3.24%" });
+    expect(headOf(0)).toEqual(krxBefore);
   });
 });

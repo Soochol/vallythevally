@@ -11,7 +11,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { tradingHoursForTime } from "../../lib/marketSession";
 import { useFrameFold } from "../../lib/useFrameFold";
-import { useDaySummary } from "../../stores/daySummary";
+import { useDaySummary, withoutQueryTime } from "../../stores/daySummary";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../../feed/tradeTape";
@@ -200,7 +200,7 @@ export function useBookFeed(
   const connected = live.socketOpen && linkLive;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
-  const quoted = summary?.price != null && summary.t != null ? { price: summary.price, t: summary.t } : null;
+  const quoted = summary?.price != null && summary.t != null ? { price: summary.price, t: summary.t, tradedAt: withoutQueryTime(summary).t ?? summary.t } : null;
   const latest = laterPrice(lastTrade, quoted);
   return {
     book,
@@ -220,8 +220,8 @@ export function useBookFeed(
 
 function laterPrice(
   trade: LastTrade | null,
-  quote: { readonly price: number; readonly t: number } | null,
+  quote: { readonly price: number; readonly t: UnixSeconds; readonly tradedAt: UnixSeconds } | null,
 ): { readonly price: number; readonly t: UnixSeconds } | null {
-  if (trade && quote) return trade.t >= quote.t ? trade : quote;
+  if (trade && quote) return trade.t >= quote.tradedAt ? trade : quote;
   return trade ?? quote ?? null;
 }

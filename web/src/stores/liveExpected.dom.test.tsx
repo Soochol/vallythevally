@@ -7,7 +7,7 @@ import type { Venue } from "../api/generated/Venue";
 import { useServerCalendarStore } from "../api/serverMode";
 import type { HubEvent, StreamRef } from "../feed/protocol";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
-import { liveExpected, useExpectedQuote } from "./liveExpected";
+import { liveExpected, useExpectedQuote, useVenueTrade } from "./liveExpected";
 
 const DAY = "2026-11-27";
 const at = (clock: string, date = DAY): number => Date.parse(`${date}T${clock}+09:00`);
@@ -66,6 +66,11 @@ function Shown({ code, venue, enabled = true, id = "shown" }: { readonly code: s
 function Hideable({ code }: { readonly code: string }) {
   const [enabled, setEnabled] = useState(true);
   return <><button type="button" onClick={() => setEnabled(!enabled)}>창 보이기</button><Shown code={code} venue="combined" enabled={enabled} /></>;
+}
+
+function Traded({ code, venue, id }: { readonly code: string; readonly venue: Venue; readonly id: string }) {
+  const trade = useVenueTrade(code, venue, true);
+  return <output data-testid={id}>{trade ? trade.price : "-"}</output>;
 }
 
 const shown = (id = "shown") => screen.getByTestId(id).textContent;
@@ -293,6 +298,27 @@ test("같은 종목·거래소의 창은 구독 한 벌을 함께 쓰고 마지�
   await hub.expected(at("08:55:01"), 35_700);
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["35700|300|0.85|expected", "35700|300|0.85|expected"]);
+  view.unmount();
+  expect(hub.live()).toEqual([]);
+});
+
+test("NXT 체결가는 NXT 시세만 구독해 받는다", async () => {
+  const hub = start("10:00:00");
+  await render(<Traded code={freshCode()} venue="nxt" id="nxt" />);
+  expect(hub.live()).toEqual(["quote:nxt"]);
+  await hub.trade("nxt", { atMs: at("10:00:01"), price: 35_700 });
+  expect(shown("nxt")).toBe("35700");
+});
+
+test("KRX 체결가와 예상체결가는 구독 한 벌을 함께 쓴다", async () => {
+  const hub = start("08:55:00");
+  const code = freshCode();
+  const view = await render(<><Traded code={code} venue="krx" id="traded" /><Shown code={code} venue="krx" id="expected" /></>);
+  expect(hub.opened.map((ref) => `${ref.channel}:${ref.venue}`)).toEqual(["quote:krx", "expected:combined"]);
+  await hub.trade("krx", { atMs: at("08:49:59"), price: 35_400 });
+  await hub.expected(at("08:55:01"), 35_700);
+  await settle();
+  expect([shown("traded"), shown("expected")]).toEqual(["35400", "35700|300|0.85|expected"]);
   view.unmount();
   expect(hub.live()).toEqual([]);
 });

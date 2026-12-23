@@ -572,6 +572,31 @@ test("끊긴 동안 호가를 1초마다 이어받고, 3초 넘게 못 받으면
   client.clear();
 });
 
+test.each([
+  ["거래량이 없는 요약의 조회 시각은 그보다 이른 체결을 이기지 못한다", null, 0, 70_500],
+  ["거래량이 0인 요약의 조회 시각도 그보다 이른 체결을 이기지 못한다", 0, 0, 70_500],
+  ["거래량이 있는 요약의 체결 시각은 그보다 이른 체결을 이긴다", 100, 0, 70_400],
+  ["거래량이 없는 오늘 요약은 어제 체결을 이긴다", null, 86_400, 70_400],
+])("%s", async (_name, volume, tradeAge, expected) => {
+  installMockWebSocket(marketSocket);
+  const summaryAt = Date.parse("2026-11-09T09:01:00+09:00") / 1000;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, venue: "krx", price: 70_400, previousClose: 69_000, open: null, high: null, low: null, volume, t: summaryAt });
+    return undefined;
+  });
+  let latest!: BookFeed;
+  const trade = { price: 70_500, t: summaryAt - 1 - tradeAge };
+  function Probe() {
+    latest = useBookFeed(CODE, "krx", trade, true);
+    return null;
+  }
+  const { unmount } = mountWithQuery(<Probe />);
+  await waitFor(() => expect(latest.previousClose).toBe(69_000));
+  expect(latest.lastPrice).toBe(expected);
+  unmount();
+});
+
 test("고가를 넘는 체결이 오면 하루 요약을 다시 받기 전에도 시고저의 고가가 그 체결가로 바로 오른다", async () => {
   installMockWebSocket(marketSocket);
   const dayAt = 1_766_100_000;
