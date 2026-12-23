@@ -49,6 +49,7 @@
   .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading] { flex:0 99999 auto; min-width:1.5em; max-width:max(50%, calc(var(--ctl-m) * 4)); }
   .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading]:has(.symbol-mark) { min-width:calc(var(--mark-name) + var(--s1) + 1em); }
   @container (width < 660px) {
+    [data-move-reason-verb] { display:none; }
     .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading] { min-width:calc(var(--s5) + var(--s4)); }
     .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading]:has(.symbol-mark) { min-width:calc(var(--mark-name) + var(--s1) + var(--s5) + var(--s4)); }
   }
@@ -57,9 +58,9 @@
   .window-head-slot[data-head-slot=title] [data-legend-change]:not(:empty) { display:flex; flex:0 1 auto; flex-flow:row-reverse wrap; justify-content:flex-end; align-content:flex-start; min-width:0; height:1lh; overflow:hidden; }
   .window-head-slot[data-head-slot=title] [data-legend-change]:not(:empty)::before { content:"\200b"; order:-2; width:0; }
   .window-head-slot[data-head-slot=title] [data-legend-change] > :last-child { order:-1; }
-  .window-head-slot[data-head-slot=title] [data-price-row] > :is([data-move-reason-anchor]:not(:empty), span:not(:first-child, .sr-only, [data-legend-change], [data-legend-time], [hidden])) { display:grid; flex:1 1 0; grid-template-columns:minmax(0, max-content); min-width:0; max-width:max-content; overflow:hidden; }
-  .window-head-slot[data-head-slot=title] :is(button, .truncate) { font-size:var(--fs-m); font-weight:600; }
-  .window-head-slot[data-head-slot=title] :is(button, fieldset button) { border:0; background:none; box-shadow:none; padding-inline:0; }
+  .window-head-slot[data-head-slot=title] [data-price-row] > span:not(:first-child, .sr-only, [data-legend-change], [data-legend-time], [hidden]) { display:grid; flex:1 1 0; grid-template-columns:minmax(0, max-content); min-width:0; max-width:max-content; overflow:hidden; }
+  .window-head-slot[data-head-slot=title] :is(button, .truncate):where(:not([data-move-reason-badge])) { font-size:var(--fs-m); font-weight:600; }
+  .window-head-slot[data-head-slot=title] :is(button, fieldset button):where(:not([data-move-reason-badge])) { border:0; background:none; box-shadow:none; padding-inline:0; }
   .window-head-slot[data-head-slot=inline] { gap:var(--s2); min-width:0; font-size:var(--fs-s); }
   .window-head-slot[data-head-slot=inline] .win-toolbar { height:auto; padding:0; }
   .window-head-slot[data-head-slot=inline] .win-summary { height:auto; padding:0; }

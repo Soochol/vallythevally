@@ -5,9 +5,10 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { moveReasonQuery } from "../../session/moveReasons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { moveReasonCard, type MoveReasonCard } from "./moveReasonModel";
+import { MOVE_REASON_VERB, MOVE_REASON_WHY, moveReasonCard, type MoveReasonCard } from "./moveReasonModel";
 
 const LEAVE_GRACE_MS = 120;
+const TONE: Readonly<Record<MoveReasonCard["direction"], string>> = { up: "bg-up-soft text-up", down: "bg-down-soft text-down" };
 
 export function MoveReasonBadge({ symbol }: { readonly symbol: SymbolCode }) {
   const { data } = useQuery(moveReasonQuery(symbol));
@@ -40,14 +41,16 @@ function MoveReasonChip({ card }: { readonly card: MoveReasonCard }) {
         ref={button}
         type="button"
         data-testid="move-reason-badge"
+        data-move-reason-badge
+        aria-label={MOVE_REASON_WHY[card.direction]}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={`inline-flex h-[var(--win-tag-h)] flex-none items-center self-center rounded-s px-1 text-xs font-medium text-text ${open ? "bg-accent-soft" : "bg-raised hover:bg-hover"}`}
+        className={`h-[var(--win-legend-row-h)] flex-none self-center whitespace-nowrap rounded-s px-1 text-xs leading-[var(--win-legend-row-h)] font-medium ${TONE[card.direction]}`}
         onPointerEnter={enter}
         onPointerLeave={leave}
         onClick={() => setPinned((value) => !value)}
       >
-        {card.badge}
+        왜<span data-move-reason-verb> {MOVE_REASON_VERB[card.direction]}</span>?
       </button>
       {open && createPortal(
         <Popover

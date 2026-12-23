@@ -1,5 +1,5 @@
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
-import { chartHead } from "./chart-head";
+import { chartHead, chartPriceRow } from "./chart-head";
 import { expect, openChart, test } from "./harness";
 
 const NEWS_AT = Date.parse("2026-11-09T09:41:00+09:00") / 1000;
@@ -16,7 +16,7 @@ const rising = (symbol: string): MoveReasons => ({
   ],
 });
 
-test("차트 등락률 옆 뱃지에 올리면 오른 이유 카드가 뜨고 누르면 고정된다", async ({ page, scenario }) => {
+test("차트 종목명 옆 뱃지에 올리면 오른 이유 카드가 뜨고 누르면 고정된다", async ({ page, scenario }) => {
   scenario.on(isMoveReason, (request) => ({ body: rising(decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "")) }));
   await openChart(page, "/?symbol=005930");
   const badge = chartHead(page).getByTestId("move-reason-badge");
@@ -43,7 +43,7 @@ test("차트 등락률 옆 뱃지에 올리면 오른 이유 카드가 뜨고 �
   await expect(card).toHaveCount(0);
 });
 
-test("테마만 함께 움직이면 테마 이름으로 동반 하락을 보인다", async ({ page, scenario }) => {
+test("테마만 함께 움직여도 왜 내렸지로 묻고 테마는 카드에서 보인다", async ({ page, scenario }) => {
   scenario.on(isMoveReason, (request) => ({
     body: {
       symbol: decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? ""),
@@ -52,7 +52,27 @@ test("테마만 함께 움직이면 테마 이름으로 동반 하락을 보인�
     } satisfies MoveReasons,
   }));
   await openChart(page, "/?symbol=005930");
-  await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveText("로봇 동반 하락");
+  const badge = chartHead(page).getByTestId("move-reason-badge");
+  await expect(badge).toHaveText("왜 내렸지?");
+  await badge.hover();
+  await expect(page.getByRole("dialog", { name: "내린 이유" }).getByTestId("move-reason-row")).toContainText("로봇 26종목 중 24종목 하락");
+});
+
+test("과거 봉을 짚어 가격이 바뀌어도 뱃지는 제자리에 있다", async ({ page, scenario }) => {
+  scenario.on(isMoveReason, (request) => ({ body: rising(decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "")) }));
+  await openChart(page, "/?symbol=005930");
+  const badge = chartHead(page).getByTestId("move-reason-badge");
+  await expect(badge).toBeVisible();
+  const left = async () => (await badge.boundingBox())?.x;
+  const start = await left();
+  const price = await chartPriceRow(page).textContent();
+  const cell = await page.locator("[data-cell]").first().boundingBox();
+  if (!cell) throw new Error("차트 칸이 없다");
+  for (const ratio of [0.15, 0.3, 0.45, 0.6]) {
+    await page.mouse.move(cell.x + cell.width * ratio, cell.y + cell.height * 0.4);
+    await expect(chartPriceRow(page)).not.toHaveText(price ?? "");
+    expect(await left()).toBe(start);
+  }
 });
 
 test("이유가 없으면 뱃지가 없다", async ({ page }) => {

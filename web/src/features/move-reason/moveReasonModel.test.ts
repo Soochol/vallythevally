@@ -20,9 +20,9 @@ const theme: MoveReasonItem = {
 };
 
 describe("moveReasonCard", () => {
-  test("news makes the why badge and lists every open reason", () => {
+  test("a rising symbol lists every open reason", () => {
     const card = moveReasonCard({ symbol: "005930", direction: "up", items: [news, theme] });
-    expect(card?.badge).toBe("왜 올랐지?");
+    expect(card?.direction).toBe("up");
     expect(card?.title).toBe("오른 이유");
     expect(card?.rows.map((row) => [row.label, row.message, row.source, row.since])).toEqual([
       ["뉴스", "HBM 공급 계약", "이데일리 09:40 · [특징주] 삼성전자 강세", "09:41부터"],
@@ -31,12 +31,13 @@ describe("moveReasonCard", () => {
     expect(card?.rows[1]?.peers).toEqual([{ name: "SK하이닉스", change: "+4.40%", up: true }]);
   });
 
-  test("a theme alone names the theme that moved together", () => {
+  test("a theme alone still answers why the symbol fell", () => {
     const down: MoveReasons = { symbol: "090710", direction: "down", items: [{ since: NINE_45_KST, detail: { ...themeDetail, themeName: "로봇", source: "kiwoom" } }] };
     const card = moveReasonCard(down);
-    expect(card?.badge).toBe("로봇 동반 하락");
+    expect(card?.direction).toBe("down");
     expect(card?.title).toBe("내린 이유");
     expect(card?.rows[0]?.label).toBe("테마");
+    expect(card?.rows[0]?.message).toBe("로봇 12종목 중 10종목 하락");
   });
 
   test("no open reason hides the badge", () => {
