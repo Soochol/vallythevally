@@ -150,6 +150,35 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
   });
 });
 
+heatmapTest.describe("홈에서 예상체결가를 받은 관심종목을 히트맵 테마에 더하면", () => {
+  heatmapTest.use({ clockStart: tradingStamp("08:55:00") });
+
+  heatmapTest("보드를 다시 받기 전에도 테마 요약이 마지막 체결로 센다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930"] }] });
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [HEAT] }] });
+    hubTrade(hub, HEAT, { atMs: DAY_BEFORE_AFTER_MARKET, price: 99_000, previousClose: 100_000 });
+    announceExpected(hub);
+    await page.goto("/");
+    await expect(page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${HEAT}"] [data-cell="price"]`)).toHaveText("101,970*");
+
+    await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "히트맵", exact: true }).click();
+    await main(page).getByRole("tab", { name: "리스트" }).click();
+    const chips = main(page).getByRole("region", { name: "반도체 목록" });
+    await expect(chips.getByLabel("상승 1 · 하락 0")).toBeVisible();
+
+    await page.route((url) => url.pathname === "/api/heatmap/board", () => {});
+    await chips.locator(".hm-list-head").hover();
+    await chips.getByRole("button", { name: "반도체 종목 추가" }).click();
+    await chips.getByRole("searchbox", { name: "반도체 종목 검색" }).fill("SK하이닉스");
+    await chips.getByRole("button", { name: /SK하이닉스/ }).click();
+    await expect(chips.locator(".hm-list-row")).toHaveCount(2);
+    await captureOpening({ page }, "hub-heatmap-edit-stale-trade");
+    await expect(chips.getByLabel("상승 1 · 하락 1")).toBeVisible();
+    await expect(chips.locator(".hm-list-avg")).toHaveText("+1.32%");
+  });
+});
+
 heatmapTest.describe("키 없는 사용자의 휴대폰 히트맵", () => {
   heatmapTest.use({ ...PHONE, clockStart: tradingStamp("08:55:00") });
 
