@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { Quote } from "../api/generated/Quote";
+import { useServerClock } from "../api/serverClock";
+import { useServerCalendarStore } from "../api/serverMode";
 import { EngineFeed } from "../feed/direct/engineFeed";
 import type { QuoteEvent } from "../feed/marketSocket";
 import type { HubEvent, QuoteTier, StreamRef } from "../feed/protocol";
@@ -30,6 +32,8 @@ const openedBooks: QuoteBook[] = [];
 
 afterEach(() => {
   for (const book of openedBooks.splice(0)) book.clear();
+  useServerClock.setState({ serverTimeOrigin: null });
+  useServerCalendarStore.setState({ tradingHours: {} });
   vi.useRealTimers();
 });
 
@@ -320,7 +324,7 @@ interface RouteBookOptions {
 const timers = { setTimer: (run: () => void, ms: number) => setTimeout(run, ms), clearTimer: (handle: unknown) => clearTimeout(handle as number) };
 
 async function openRouteBook(hub: ReturnType<typeof fakeHub>, options: RouteBookOptions = {}) {
-  const { direct = null, tier = "watch", tradingHours = {} } = options;
+  const { direct = null, tier = "watch", tradingHours } = options;
   const nxtEnabled = "nxtEnabled" in options ? options.nxtEnabled : true;
   const route = publicWatchRoute({ hub, direct, deps: { now: () => Date.now(), ...timers } });
   let emit: (e: QuoteEvent) => void = () => {};
@@ -334,7 +338,7 @@ async function openRouteBook(hub: ReturnType<typeof fakeHub>, options: RouteBook
     },
     fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise(() => {}) }],
     nxtEnabled: () => nxtEnabled,
-    tradingHours: () => tradingHours,
+    tradingHours: () => tradingHours ?? useServerCalendarStore.getState().tradingHours,
   });
   openedBooks.push(book);
   const release = book.lease([CODE], { tier });
@@ -398,6 +402,18 @@ describe("허브가 주는 예상체결가", () => {
     await advanceTo("15:20:01");
     expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  test("서버 시각을 맞춘 같은 초에 늦은 폐장 시간이 도착해도 정규장 중 VI 값을 바로 지운다", async () => {
+    vi.setSystemTime(atMs("15:25:00"));
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade("15:24:58", 35_400);
+    expected("15:24:59", 35_700);
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+    useServerClock.setState({ serverTimeOrigin: Date.now() + 4_000 - performance.now() });
+    useServerCalendarStore.setState({ tradingHours: { "20261110": { openMinute: 600, closeMinute: 990 } } });
+    expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
   });
 
   test("장 마감 동시호가 값은 날짜가 바뀌면 새 시세가 없어도 마지막 체결로 돌아간다", async () => {
