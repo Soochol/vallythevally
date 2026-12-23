@@ -6,6 +6,10 @@ import { installLedgerWatch, installedLedgerWatch } from "../orders/unresolvedWa
 import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
 import { installDirectControls, installedDirectControls } from "./direct/controls";
+import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
+import { EngineService, type AppPort, type WorkerStore } from "../vault/engine/service";
+import { parseVaultAccountId } from "../vault/config";
+import type { StoredKey } from "../vault/store";
 import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
 import { ANONYMOUS_ACCOUNT_BUCKET, createMemoryHistoryStore, wireHistoryCacheLifecycle } from "../journal/historyCache";
@@ -484,6 +488,86 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("금고 워커에 다시 붙을 때 저장된 체결", () => {
+    const STORED: StoredKey = { broker: "kiwoom", label: "주계좌", appKey: "SYNTH-APPKEY", appSecret: "SYNTH-SECRET" };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    async function reconnectAfterLock(readKeys: () => Promise<StoredKey[]>) {
+      let read = () => Promise.resolve([STORED]);
+      const store: WorkerStore = {
+        keys: () => read(),
+        engineDisabledKeys: () => Promise.resolve([]),
+        setEngineKeyDisabled: () => Promise.resolve(),
+        dropOrderJournal: () => Promise.resolve(),
+        dropOrderSwitch: () => Promise.resolve(),
+        dropAccumulateState: () => Promise.resolve(),
+      };
+      const service = new EngineService({
+        now: () => 1_000,
+        ownEngine: () => Promise.resolve(true),
+        setTimer: () => 0,
+        clearTimer: () => undefined,
+        openStore: () => Promise.resolve(store),
+        createAudit: () => new FakeLedgerServer(),
+        startEngine: () => Promise.resolve({ command: () => undefined, setBridges: () => undefined, dispose: () => undefined }),
+      });
+      const rig = new Rig();
+      const presence = useKeyPresenceStore.getState();
+      const listings: number[] = [];
+      rig.port.subscribe({
+        state: (state) => presence.setEngine(state),
+        keys: (keys, appOnly) => {
+          listings.push(keys.length);
+          presence.receiveKeys(keys, appOnly);
+        },
+        keysRemoved: () => presence.noteKeyRemoval(),
+      });
+      const control = { postMessage: () => undefined };
+      const connect = async () => {
+        const workerPort = new FakeWorkerPort();
+        const appPort: AppPort = { postMessage: (message) => workerPort.fromWorker(message) };
+        workerPort.postMessage = (message) => void service.receiveApp(appPort, message);
+        rig.fromVault({ type: "changed", reason: "key_saved", status: status(["kiwoom"]) });
+        rig.fromVault({ type: "engine_port", version: ENGINE_VERSION }, ORIGIN, rig.frameWindow, [workerPort]);
+        await service.receiveControl(
+          control,
+          { type: "attach_app", account: parseVaultAccountId("acct-A")!, endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" }, auditOrigin: ORIGIN },
+          appPort,
+        );
+        await service.receiveControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+        await settle();
+      };
+
+      rig.port.start();
+      await connect();
+      expect(listings).toEqual([1]);
+      const saved = createMemoryHistoryStore();
+      const unwire = wireHistoryCacheLifecycle(saved);
+      try {
+        await saved.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, "acc_1", "2026-11-06", "2026-11-09", []);
+        const before = await saved.countForAccount(ANONYMOUS_ACCOUNT_BUCKET);
+        await service.receiveControl(control, { type: "lock" });
+        listings.length = 0;
+        read = readKeys;
+        await connect();
+        return { engine: rig.port.state, listings, before, after: await saved.countForAccount(ANONYMOUS_ACCOUNT_BUCKET) };
+      } finally {
+        unwire();
+        rig.port.stop();
+        presence.receiveKeys([]);
+      }
+    }
+
+    test("키를 읽지 못하면 빈 키 목록이 오지 않고 저장된 체결 일수가 그대로다", async () => {
+      expect(await reconnectAfterLock(() => Promise.reject(new Error("read")))).toEqual({ engine: "unavailable", listings: [], before: 1, after: 1 });
+    });
+
+    test("키가 실제로 0개면 빈 키 목록이 오고 저장된 체결을 지운다", async () => {
+      const { listings, before, after } = await reconnectAfterLock(() => Promise.resolve([]));
+      expect({ last: listings.at(-1), before, after }).toEqual({ last: 0, before: 1, after: 0 });
+    });
   });
 
   test("앱 안에서는 shell_bridge를 먼저 보내고 engine_hello에 place=app을 싣는다", async () => {

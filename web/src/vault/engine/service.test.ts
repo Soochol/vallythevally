@@ -730,6 +730,66 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.storeOpens()).toBe(2);
   });
 
+  const failReads = (store: MemoryStore, times: number) => {
+    const readKeys = store.keys;
+    let left = times;
+    store.keys = () => {
+      if (left === 0) return readKeys();
+      left -= 1;
+      return Promise.reject(new Error("read"));
+    };
+  };
+
+  test("잠긴 뒤 다시 붙을 때 키를 읽지 못하면 빈 키 목록 대신 불가를 알리고, 다음 인사에서 다시 읽어 키를 전한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const controlA = await r.start(new FakeAppPort());
+    await r.sendControl(controlA, { type: "lock" });
+    failReads(r.store, 1);
+    const b = new FakeAppPort();
+    const c = new FakeAppPort();
+    await Promise.all([r.attach(new FakeControl(), b), r.attach(new FakeControl(), c)]);
+    await settle();
+    for (const port of [b, c]) expect(port.got).toEqual([{ type: "unavailable", reason: "load_failed" }]);
+    const d = new FakeAppPort();
+    await r.attach(new FakeControl(), d);
+    await settle();
+    expect(d.types()).toContain("ready");
+    const listings = d.got.filter((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>[];
+    expect(listings.map((message) => message.keys.map((key) => key.alias))).not.toContainEqual([]);
+    expect(listings.at(-1)?.keys.map((key) => key.alias)).toEqual(["주"]);
+    await r.sendApp(d, { type: "order", id: 6, order: signed() });
+    await settle();
+    expect(r.commands).toContainEqual({ type: "place_order", key: KEY_ORDER, command: PLACE });
+  });
+
+  test("엔진을 처음 띄운 뒤 키를 읽지 못해도 빈 키 목록 대신 불가를 알리고, 다음 인사에서 엔진을 다시 띄우지 않고 키를 전한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    failReads(r.store, 1);
+    const a = new FakeAppPort();
+    await r.start(a);
+    await settle();
+    expect(a.got).toEqual([{ type: "unavailable", reason: "load_failed" }]);
+    const b = new FakeAppPort();
+    await r.attach(new FakeControl(), b);
+    await settle();
+    expect(b.types()).toContain("ready");
+    const listings = b.got.filter((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>[];
+    expect(listings.at(-1)?.keys.map((key) => key.alias)).toEqual(["주"]);
+    expect(r.starts()).toBe(1);
+  });
+
+  test("키가 실제로 0개면 다시 붙을 때 ready와 함께 빈 키 목록을 전한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const controlA = await r.start(new FakeAppPort());
+    await r.sendControl(controlA, { type: "lock" });
+    r.store.storedKeys = [];
+    const b = new FakeAppPort();
+    await r.attach(new FakeControl(), b);
+    await settle();
+    expect(b.types()).toContain("ready");
+    expect(b.got.slice(b.types().indexOf("ready"))).toContainEqual({ type: "keys", keys: [] });
+  });
+
   test("F50 잠긴 사이 서버에서 풀린 주문은 다시 열 때 재생되지 않고, 모든 탭이 더 높은 장부 스냅샷으로 푼다 (불변식 d)", async () => {
     const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
