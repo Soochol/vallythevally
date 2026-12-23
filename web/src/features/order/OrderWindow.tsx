@@ -349,13 +349,7 @@ export function OrderWindow({ id }: { id: WindowId }) {
   if (code === null || isIndexCode(code)) {
     return <StockSymbolGate id={id} code={code} testId="order-symbol-name" />;
   }
-  if (keyMissing) return <KeylessOrderWindow id={id} code={code} infoPager={infoPager} />;
-  if (ordersRuntime() === null) {
-    return (
-      <div className="od" data-testid="order-window" data-symbol={code}>
-        <EmptyState title="연결 안 됨" />
-      </div>
-    );
-  }
+  if (keyMissing) return <KeylessOrderWindow id={id} code={code} infoPager={infoPager} block="key_missing" />;
+  if (ordersRuntime() === null) return <KeylessOrderWindow id={id} code={code} infoPager={infoPager} block="orders_off" />;
   return <OrderStockWindow id={id} code={code} infoPager={infoPager} />;
 }
