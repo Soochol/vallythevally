@@ -1,13 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AccountStatus } from "../../api/accountTypes";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { type ListKeyEvent, listRowAction } from "../list/listKeys";
 import { createRankingActiveRowStore, nextRankingRow } from "./rankingKeys";
 
@@ -74,12 +72,10 @@ beforeEach(() => {
   vi.stubGlobal("Element", KeyTarget);
   useSelectionStore.setState({ dialog: null, toast: null });
   useAccountStore.setState({ status: null });
-  useWizardStore.setState({ open: false });
 });
 
 afterEach(() => {
   useAccountStore.setState({ status: null });
-  useWizardStore.setState({ open: false });
   useSelectionStore.setState({ dialog: null, toast: null });
   vi.unstubAllGlobals();
 });
@@ -135,17 +131,6 @@ test("listRowAction은 방향키·Home·End만 받고 보조키·입력칸·열�
   expect(listRowAction(key())).toBeNull();
   useSelectionStore.setState({ dialog: null });
 
-  const signedIn: AccountStatus = {
-    state: "signed_in",
-    provider: "google",
-    accountId: "0123456789abcdef0123",
-    signedInAt: 1_762_650_000,
-    sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-  };
-  useAccountStore.setState({ status: signedIn });
-  useWizardStore.getState().show();
-  expect(listRowAction(key({ key: "ArrowDown" }))).toBeNull();
-  useWizardStore.getState().hide();
   expect(listRowAction(key({ key: "ArrowDown" }))).toBe("down");
 });
 

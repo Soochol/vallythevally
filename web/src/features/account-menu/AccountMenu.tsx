@@ -5,7 +5,6 @@ import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { GearIcon, InfoIcon, KeyboardIcon, UserIcon, WalletIcon } from "../../ui/icons";
 
 const AccountMenuLevelHead = lazy(() => import("./AccountMenuLevelHead"));
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
 import { Kbd } from "../ui/Kbd";
 import { ThemeThumbnail } from "../ui/ThemeThumbnail";
@@ -70,10 +69,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
 
   const run = (action: () => void) => { onDone(); action(); };
 
-  const startKeyAction = () => {
-    if (key.action === "start_wizard") run(() => useWizardStore.getState().show());
-    else run(() => openSystemSettings("kiwoom"));
-  };
+  const startKeyAction = () => run(() => openSystemSettings("kiwoom"));
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -109,7 +105,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
           <span className="acct-key-storage">{STORAGE_TEXT[key.storage]}</span>
         ) : (
           <button type="button" role={itemRole} className="btn-primary btn-sm acct-key-action" onClick={startKeyAction}>
-            {key.action === "start_wizard" ? "키 등록 시작" : "고치기"}
+            {key.action === "register" ? "키 등록 시작" : "고치기"}
           </button>
         )}
         {key.detail !== null && <p>{key.detail}</p>}

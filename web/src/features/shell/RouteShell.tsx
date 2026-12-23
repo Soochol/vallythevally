@@ -1,6 +1,5 @@
 import { lazy, type ReactNode, Suspense } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { usePublicMode } from "../../api/serverMode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
@@ -9,7 +8,7 @@ import { Landing } from "../landing/Landing";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { pathOfPage } from "../page-rail/pages";
-import { useWizardOpening, useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
+import { useLoginReturn } from "../../stores/loginReturn";
 import { SunsetNotice } from "../sunset/SunsetNotice";
 import { lazyDialog } from "./lazyDialog";
 import { resolveSignedOutView } from "./signedOutRoute";
@@ -22,8 +21,6 @@ interface RouteShellProps {
   accountDialogs?: boolean;
 }
 
-const PublicSetupWizard = lazy(() => import("../../public-mode/PublicSetupWizard").then((module) => ({ default: module.PublicSetupWizard })));
-const SetupWizard = lazy(() => import("../setup-wizard/SetupWizard").then((module) => ({ default: module.SetupWizard })));
 const SignedOutHomeShell = lazy(() => import("./SignedOutHomeShell").then((module) => ({ default: module.SignedOutHomeShell })));
 const SystemSettingsDialog = lazyDialog("system-settings", () => import("../system-settings/SystemSettingsDialog").then((module) => module.SystemSettingsDialog));
 
@@ -32,13 +29,11 @@ export function preloadShellDialogs(): void {
 }
 
 export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true, accountDialogs = false }: RouteShellProps) {
-  const publicMode = usePublicMode();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const account = useAccountStore((s) => s.status);
-  const wizardOpen = useWizardStore((s) => s.open);
-  useWizardOpening(account, {
+  useLoginReturn(account, {
     desktop: () =>
       typeof window !== "undefined"
       && typeof window.matchMedia === "function"
@@ -50,7 +45,6 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
       }
     },
   });
-  const wizardShown = wizardVisible(account, wizardOpen);
   if (account?.state === "signed_out") {
     const view = resolveSignedOutView({ desktop, pathname, signedOutRedirect });
     switch (view.kind) {
@@ -77,12 +71,11 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
   return (
     <>
       {children}
-      {wizardShown && <Suspense fallback={null}>{publicMode ? <PublicSetupWizard /> : <SetupWizard />}</Suspense>}
       {overlaysEnabled && (
         <>
           <HotkeySheet />
           <SystemSettingsDialog />
-          {accountDialogs && !wizardShown && (
+          {accountDialogs && (
             <>
               <KeyOwnerDialog />
               <SunsetNotice />

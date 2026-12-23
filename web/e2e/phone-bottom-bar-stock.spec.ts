@@ -17,7 +17,6 @@ import {
   expectNoHorizontalScroll,
   expectTouchTargets,
   openPhoneMenuItem,
-  openPhoneMoreItem,
   PHONE,
 } from "./phone";
 
@@ -465,23 +464,6 @@ for (const group of AC1_GROUPS) {
     }
   });
 }
-
-test("AC1 온보딩 마법사는 사이트 머리를 가리지 않고 정상 동작한다", async ({ page, scenario }) => {
-  scenario.live.kiwoomLink = {
-    ...CONNECTED_KIWOOM,
-    keySource: "none",
-    appKeyTail: null,
-    state: "noKey",
-    message: "키움 키가 없습니다",
-    realtimeRegistered: null,
-    symbolCount: null,
-  };
-  await page.goto("/?screen=home");
-  await openPhoneMoreItem(page, "증권사 · 계좌");
-  await page.getByTestId("kiwoom-wizard-callout").getByRole("button", { name: "키 등록 마법사 열기" }).click();
-  await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
-  await expectNoHorizontalScroll(page);
-});
 
 test("AC2·AC3 하단 4탭 순서·행동 막대 제거·별표·복기·가격 알림선 양쪽 진입이 동작한다", async ({ page, scenario }) => {
   seedWatchlist(scenario, ["000660"]);

@@ -100,15 +100,6 @@ test.describe("1440×900", () => {
     expect(scenario.requests.find((r) => new URL(r.url()).pathname === "/api/system/kiwoom/connect")!.postDataJSON()).toEqual({ acknowledged: false } satisfies KiwoomConnectInput);
     await shot(page, "kiwoom-1440x900-connected.png");
   });
-
-  test("키가 없으면 설정 창에서 키 등록 마법사를 열 수 있다", async ({ page, scenario }) => {
-    scenario.live.kiwoomLink = NO_KEY;
-    await openKiwoom(page);
-    const callout = panel(page).getByTestId("kiwoom-wizard-callout");
-    await expect(callout).toBeVisible();
-    await callout.getByRole("button", { name: "키 등록 마법사 열기" }).click();
-    await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
-  });
 });
 
 test.describe("이 PC 설정", () => {

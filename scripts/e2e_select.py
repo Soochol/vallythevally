@@ -29,7 +29,6 @@ FEATURE_SPEC_PREFIXES = {
     "book-replay": ("book-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "brokers": ("win-brokers",),
     "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "chart-day-levels", "chart-right-margin", "sync-settings"),
-    "coach": ("onboarding",),
     "collector-board": ("collector-board",),
     "color": ("color-popover", "theme", "chart-settings"),
     "commands": ("completion-controls", "hotkey-bindings"),
@@ -52,8 +51,8 @@ FEATURE_SPEC_PREFIXES = {
     "investors": ("win-investors",),
     "journal-page": ("journal-",),
     "jump": ("chart-tools", "win-bar-jump"),
-    "key-wizard": ("key-wizard", "setup-wizard", "direct-"),
-    "landing": ("landing", "onboarding", "public-"),
+    "key-wizard": ("direct-", "system-settings"),
+    "landing": ("landing", "public-"),
     "layouts": ("win-layouts", "win-manage", "restore", "workspace-overview"),
     "overview": ("workspace-overview", "win-layouts", "win-manage", "win-multi", "open-windows", "win-journey", "page-rail"),
     "list": ("watchlist", "screener"),
@@ -84,7 +83,6 @@ FEATURE_SPEC_PREFIXES = {
     "screener": ("screener", "feedback-screener", "sentence-conditions"),
     "search": ("search", "inline-symbol-input"),
     "session-moments": ("session-",),
-    "setup-wizard": ("setup-wizard",),
     "shell": ("shell-recovery", "win-shell", "float-shell"),
     "similar": ("similar-",),
     "snapshot": ("snapshot", "publication-regression"),
@@ -258,7 +256,7 @@ def domain_prefixes_for(path):
         if area == "layout":
             return ("win-canvas", "win-layouts", "pane-merge-dnd")
         if area == "persist":
-            return ("restore", "boot-states", "setup-wizard")
+            return ("restore", "boot-states")
     if len(parts) >= 2 and parts[0] == "crates":
         return CRATE_SPEC_PREFIXES.get(parts[1], ())
     if parts == ("web", "e2e", "fixtures", "broker-args.ts"):

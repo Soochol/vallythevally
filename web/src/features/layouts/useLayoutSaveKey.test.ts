@@ -16,7 +16,6 @@ const baseEvent = (overrides: Partial<LayoutSaveKeyEvent> = {}): LayoutSaveKeyEv
 const readyScene = (overrides: Partial<LayoutSaveKeyScene> = {}): LayoutSaveKeyScene => ({
   desktop: true,
   ready: true,
-  wizardShown: false,
   dialogOpen: false,
   blockingLayer: false,
   confirming: false,
@@ -43,7 +42,6 @@ test("isLayoutSaveKey는 모달·차단 레이어·입력·이름 편집·확인
   expect(isLayoutSaveKey(baseEvent({ defaultPrevented: true }), readyScene())).toBe(false);
   expect(isLayoutSaveKey(baseEvent(), readyScene({ blockingLayer: true }))).toBe(false);
   expect(isLayoutSaveKey(baseEvent(), readyScene({ dialogOpen: true }))).toBe(false);
-  expect(isLayoutSaveKey(baseEvent(), readyScene({ wizardShown: true }))).toBe(false);
   expect(isLayoutSaveKey(baseEvent(), readyScene({ typing: true }))).toBe(false);
   expect(isLayoutSaveKey(baseEvent(), readyScene({ naming: true }))).toBe(false);
   expect(isLayoutSaveKey(baseEvent(), readyScene({ confirming: true }))).toBe(false);

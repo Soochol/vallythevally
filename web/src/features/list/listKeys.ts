@@ -2,11 +2,9 @@ import { type RefObject, useEffect, useRef } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { activeListWindow, registerListWindow } from "../../stores/activeWindow";
-import { useAccountStore } from "../../stores/account";
 import type { EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { hasBlockingLayer, ownsChartKeyboard } from "../../ui/topLayer";
-import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 
 export const LIST_REPEAT_COMMIT_MS = 150;
 
@@ -48,7 +46,6 @@ export function isUnlinkedSender(layout: EditableLayout, sender: WindowId | null
 
 export function isListKeyBlocked(event: ListKeyEvent): boolean {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return true;
-  if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return true;
   if (useSelectionStore.getState().dialog !== null || ownsChartKeyboard(event) || isTypingTarget(event.target)) return true;
   return event.target instanceof Element && event.target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null;
 }
@@ -64,7 +61,6 @@ const ACTIVE_OVERLAY_SELECTOR = "[popover]:popover-open, [role=dialog], [role=al
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta"]);
 
 function hasBlockingOverlayForCommit(): boolean {
-  if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return true;
   if (useSelectionStore.getState().dialog !== null || hasBlockingLayer()) return true;
   if (document.activeElement instanceof Element && document.activeElement.closest(ACTIVE_OVERLAY_SELECTOR) !== null) return true;
   return document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;

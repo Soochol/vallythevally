@@ -13,8 +13,9 @@ describe("설정 창의 자리", () => {
     expect(placeOfTarget({ kind: "vault-sync" })).toEqual(vaultSync);
   });
 
-  test("상세가 속한 메뉴는 앞 셋이 증권사 · 계좌이고 셋업 가져오기는 데이터다", () => {
+  test("상세가 속한 메뉴는 키와 계좌 상세가 증권사 · 계좌이고 셋업 가져오기는 데이터다", () => {
     expect(menuOfPlace({ at: "detail", detail: { kind: "account-add" } }, "general")).toBe("kiwoom");
+    expect(menuOfPlace({ at: "detail", detail: { kind: "key-restore" } }, "general")).toBe("kiwoom");
     expect(menuOfPlace(account, "general")).toBe("kiwoom");
     expect(menuOfPlace(vaultSync, "general")).toBe("kiwoom");
     expect(menuOfPlace(bundle, "kiwoom")).toBe("data");
@@ -45,6 +46,7 @@ describe("자리가 바뀔 때 초점", () => {
   test("상세에서 메뉴로 돌아오면 그 상세를 연 조작으로 간다", () => {
     expect(focusAfterMove(vaultSync, { at: "menu", menu: "kiwoom" }, "desktop")).toEqual({ kind: "opener", key: "vault-sync" });
     expect(focusAfterMove(account, { at: "menu", menu: "kiwoom" }, "phone")).toEqual({ kind: "opener", key: `account:${"k".repeat(43)}` });
+    expect(focusAfterMove({ at: "detail", detail: { kind: "account-add", broker: "toss" } }, { at: "menu", menu: "kiwoom" }, "desktop")).toEqual({ kind: "opener", key: "account-add:toss" });
     expect(focusAfterMove(bundle, { at: "menu", menu: "data" }, "desktop")).toEqual({ kind: "opener", key: "bundle-import" });
   });
 

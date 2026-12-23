@@ -371,7 +371,7 @@ where = "Tailscale SSH(수집기·허브 유닛 재시작)"
 [[route]]
 prefix = "/api/system/kiwoom"
 class = "user-pc"
-where = "사용자 PC 금고·키 등록 마법사(운영자 수집 키는 관리 채널)"
+where = "사용자 PC 금고·시스템 설정의 증권사 · 계좌(운영자 수집 키는 관리 채널)"
 
 [[route]]
 path = "/api/system/market-source"

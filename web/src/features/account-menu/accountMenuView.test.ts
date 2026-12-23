@@ -53,8 +53,8 @@ describe("accountMenuView", () => {
     expect(view(signedIn, null)!.items.every((item) => item.hint === null)).toBe(true);
   });
 
-  it("키가 없으면 start_wizard, 빨강이면 fix다", () => {
-    expect(view(signedIn, link("noKey"))!.key.action).toBe("start_wizard");
+  it("키가 없으면 register, 빨강이면 fix다", () => {
+    expect(view(signedIn, link("noKey"))!.key.action).toBe("register");
     expect(view(signedIn, link("failed", "authBlocked8050"))!.key.action).toBe("fix");
     expect(view(signedIn, link("connected"))!.key.action).toBeNull();
   });

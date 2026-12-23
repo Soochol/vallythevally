@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLinkIcon } from "../../ui/icons";
 import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
-import { type PortalAction, type PortalButton, type PortalSpot, stagesOf } from "./portalWalks";
+import { type PortalAction, type PortalButton, type PortalSpot } from "./portalWalks";
 import { useFloatingWindow } from "./useFloatingWindow";
 
 const GUIDE_TITLE = "포털 안내";
@@ -20,14 +20,11 @@ const LOOK: Record<PortalButton["look"], string> = {
   menu: "rounded-s border-transparent",
 };
 
-interface PortalGuideProps {
+interface FloatingPortalLinkProps {
   walk: readonly PortalAction[];
   portalUrl: string;
   ip: string | null;
   onFinished(): void;
-}
-
-interface FloatingPortalLinkProps extends PortalGuideProps {
   fallbackLabel: string;
 }
 
@@ -102,49 +99,6 @@ export function FloatingPortalLink({ walk, portalUrl, ip, fallbackLabel, onFinis
         onNext={isLast ? finish : forward}
       />
     </>
-  );
-}
-
-export function PortalGuide({ walk, portalUrl, ip, onFinished }: PortalGuideProps) {
-  const { position, floating, isLast, back, forward, finish } = usePortalGuideSteps(walk, onFinished);
-
-  if (!floating.available) {
-    return (
-      <div className="flex flex-col gap-3">
-        <a className="btn self-start" href={portalUrl} target="_blank" rel="noopener noreferrer">
-          포털 열기 <ExternalLinkIcon size={14} />
-        </a>
-        <PortalStep action={walk[position]!} position={position} total={walk.length} ip={ip} />
-        <div className="flex justify-between gap-2">
-          <button type="button" className="btn" disabled={position === 0} onClick={back}>안내 되돌리기</button>
-          <button type="button" className="btn" disabled={isLast} onClick={forward}>안내 넘기기</button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <ol aria-label="포털에서 할 일" className="flex list-decimal flex-col gap-1 pl-4 text-m text-text-2">
-        {stagesOf(walk).map((stage) => <li key={stage}>{stage}</li>)}
-      </ol>
-      <a className="btn self-start" href={portalUrl} target="_blank" rel="noopener noreferrer" onClick={floating.open}>
-        {floating.body === null ? "포털 열고 안내 띄우기" : "포털 다시 열기"} <ExternalLinkIcon size={14} />
-      </a>
-      <p className="text-s text-text-2">
-        {floating.body === null ? "포털 위에 작은 안내 창이 함께 뜹니다. 안내 창에는 키를 넣지 않습니다." : "안내 창이 떠 있습니다. 포털을 보면서 따라 하세요."}
-      </p>
-      <FloatingGuidePortal
-        body={floating.body}
-        action={walk[position]!}
-        position={position}
-        total={walk.length}
-        ip={ip}
-        isLast={isLast}
-        onBack={back}
-        onNext={isLast ? finish : forward}
-      />
-    </div>
   );
 }
 

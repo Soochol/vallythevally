@@ -96,5 +96,3 @@ export const PORTAL_WALK: Record<Broker, readonly PortalAction[] | null> = {
   kis: null,
   toss: null,
 };
-
-export const stagesOf = (walk: readonly PortalAction[]): readonly string[] => [...new Set(walk.map((action) => action.stage))];

@@ -1,15 +1,14 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomKeyAdd } from "../../api/generated/KiwoomKeyAdd";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { SetupWizard } from "../setup-wizard/SetupWizard";
 import { TRIMMED_HELP } from "./KiwoomKeyFields";
 import { SystemSettingsDialog } from "./SystemSettingsDialog";
 
@@ -29,14 +28,6 @@ const NO_KEY: KiwoomLinkStatus = {
   tokenExpiresAt: null,
   realtimeRegistered: null,
   symbolCount: null,
-};
-
-const ENV_STATUS: KiwoomLinkStatus = {
-  ...NO_KEY,
-  keySource: "env",
-  appKeyTail: "ENV9",
-  state: "disconnected",
-  message: ".env에 있는 키를 읽었습니다",
 };
 
 let originalClipboard: PropertyDescriptor | undefined;
@@ -114,29 +105,5 @@ test("SecretField 붙여넣기 및 blur 시 앞뒤 공백을 잘라내고 안내
 
   fireEvent.submit(screen.getByRole("form", { name: "키 더하기" }));
   await waitFor(() => expect(saved).toEqual([{ alias: "키움 1", appKey: "PASTED-KEY-7789", appSecret: "SECRET-VAL-123" }]));
-  client.clear();
-});
-
-test("SetupWizard 2단계에서 .env 키 푸시가 오면 읽기 전용으로 바뀌고 낡은 입력 폼이 남지 않는다", async () => {
-  let link = NO_KEY;
-  stubFetch((req) => {
-    if (req.pathname === "/api/system/kiwoom") return { body: link };
-    if (req.pathname === "/api/system/market-source") return { body: { activeMarketBroker: "kiwoom", kisSource: false, hasKiwoomKey: false, kiwoomMarketFeed: "none" } };
-    return { body: {} };
-  });
-
-  const { client } = renderWithProviders(<SetupWizard />);
-  const checkbox = await screen.findByRole("checkbox", { name: /포털에 지금 공인 IP를 등록했습니다/ });
-  fireEvent.click(checkbox);
-  fireEvent.click(screen.getByRole("button", { name: "다음" }));
-
-  await screen.findByLabelText("앱키");
-  link = ENV_STATUS;
-  await act(async () => { receiveKiwoomLinkPush(ENV_STATUS); });
-
-  expect(await screen.findByText(".env에서 읽음 · 읽기 전용")).toBeTruthy();
-  expect(screen.queryByLabelText("앱키")).toBeNull();
-  expect(screen.queryByLabelText("시크릿")).toBeNull();
-  expect(screen.getByText("••••••••••••ENV9")).toBeTruthy();
   client.clear();
 });

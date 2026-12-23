@@ -3,7 +3,7 @@ import { APP_ORIGIN, CODE, marketLayout, PUBLIC_SESSION, seedVaultKeys, showDire
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ENGINE_VERSION, KEY_ONE, mountVault, post, typed } from "./fixtures/vault-engine";
 import { cell, expect, fixedWait } from "./harness";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
 
 const ACCOUNT_A = "AAAAAAAAAAAAAAAAAAAAAA";
 const ACCOUNT_B = "BBBBBBBBBBBBBBBBBBBBBB";
@@ -81,7 +81,7 @@ test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 
   const tab = settings.getByRole("tab", { name: /^증권사 · 계좌/ });
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
   await expect(page.getByTestId("direct-key-row")).toHaveCount(0);
-  await expect(settings.getByRole("button", { name: "계좌 연결" })).toBeVisible();
+  await expect(newAccountButton(settings)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("account-b-broker-settings.png") });
   await settings.getByRole("button", { name: "닫기" }).click();
 

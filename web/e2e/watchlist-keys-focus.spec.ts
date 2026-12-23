@@ -6,6 +6,7 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
+import { openKeyStartFromMenu } from "./system-menu";
 import { clickWindowAction } from "./window-grab";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -36,7 +37,7 @@ function seedWatchlist(scenario: Scenario, symbols: string[]) {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols, groups: [] }] });
 }
 
-test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 바꾸지 않는다", async ({ scenario, page }) => {
+test("시스템 설정이 열려 있으면 방향키가 뒤쪽 관심종목을 바꾸지 않는다", async ({ scenario, page }) => {
   scenario.live.kiwoomLink = NO_KEY;
   seedWatchlist(scenario, FOUR);
   await page.goto("/?symbol=005930");
@@ -48,17 +49,13 @@ test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 �
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
-  const wizard = page.getByRole("dialog", { name: "처음 설정", exact: true });
-  await expect(wizard).toBeVisible();
-
-  await wizard.getByRole("heading", { name: "처음 설정" }).click();
+  const settings = await openKeyStartFromMenu(page);
+  await settings.getByRole("heading", { name: "증권사 · 계좌", level: 2 }).click();
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await wizard.getByRole("button", { name: "나중에 하기" }).click();
-  await expect(wizard).toHaveCount(0);
+  await settings.getByRole("button", { name: "닫기" }).first().click();
+  await expect(settings).toHaveCount(0);
   await pressHead(page, 4);
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "삼성전자우");

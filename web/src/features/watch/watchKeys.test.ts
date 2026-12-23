@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AccountStatus } from "../../api/accountTypes";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
 import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, nextWatchRowAfterRemoval, resolveWatchRow, syncWatchActiveRows, type WatchKeyEvent, watchKeyStep, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 
 class KeyTarget extends EventTarget {
@@ -50,12 +48,10 @@ beforeEach(() => {
   vi.stubGlobal("Element", KeyTarget);
   useSelectionStore.setState({ dialog: null });
   useAccountStore.setState({ status: null });
-  useWizardStore.setState({ open: false });
 });
 
 afterEach(() => {
   useAccountStore.setState({ status: null });
-  useWizardStore.setState({ open: false });
   vi.unstubAllGlobals();
 });
 
@@ -154,27 +150,6 @@ test.each([
 test("여러 칸에서 기준 줄이 없으면 첫 종목이나 마지막 종목에서 시작한다", () => {
   expect(nextWatchRow(BOARD, DOWN, { previewKey: null, watched: null, focusedKey: null })?.code).toBe("a1");
   expect(nextWatchRow(BOARD, UP, { previewKey: null, watched: null, focusedKey: null })?.code).toBe("f2");
-});
-
-test("셋업 마법사가 보이는 동안에는 방향키를 쓰지 않는다", () => {
-  const signedIn: AccountStatus = {
-    state: "signed_in",
-    provider: "google",
-    accountId: "0123456789abcdef0123",
-    signedInAt: 1_762_650_000,
-    sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-  };
-  useAccountStore.setState({ status: signedIn });
-  useWizardStore.getState().show();
-  expect(watchKeyStep(key({ key: "ArrowDown" }))).toBeNull();
-  expect(watchKeyStep(key({ key: "ArrowUp" }))).toBeNull();
-
-  useWizardStore.getState().hide();
-  expect(watchKeyStep(key({ key: "ArrowDown" }))).toEqual({ axis: "row", step: 1 });
-
-  useAccountStore.setState({ status: { state: "local_only" } });
-  useWizardStore.getState().show();
-  expect(watchKeyStep(key({ key: "ArrowDown" }))).toBeNull();
 });
 
 test("반복 미리보기 저장소는 줄 이동 때 떠난 줄과 새 줄 구독자만 깨운다", () => {

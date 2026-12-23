@@ -10,9 +10,7 @@ import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { layoutMenu } from "./layouts/presentation";
 import { openSystemSettings } from "./system-settings/open";
-import { wizardVisible, useWizardStore } from "../stores/setupWizardOpen";
 import { getWorkspaceSurface } from "./surface/workspaceSurface";
-import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";
 import { activeTapeMatrixWindow, tapeCellSearchTarget } from "./tape-matrix/tapeCellSearch";
 
@@ -27,7 +25,6 @@ export function useHotkeys(enabled: boolean) {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || ownsChartKeyboard(e)) return;
-      if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return;
       const sel = useSelectionStore.getState();
       if (sel.dialog) {
         if (e.key === "Escape") sel.closeDialog();

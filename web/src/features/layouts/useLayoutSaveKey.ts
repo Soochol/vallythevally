@@ -1,10 +1,8 @@
 import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 import { hasBlockingLayer } from "../../ui/topLayer";
 import { layoutMenu, useLayoutMenuPresentation } from "./presentation";
 
@@ -16,7 +14,6 @@ export type LayoutSaveKeyEvent = Pick<
 export interface LayoutSaveKeyScene {
   readonly desktop: boolean;
   readonly ready: boolean;
-  readonly wizardShown: boolean;
   readonly dialogOpen: boolean;
   readonly blockingLayer: boolean;
   readonly confirming: boolean;
@@ -35,7 +32,6 @@ export function isLayoutSaveKey(event: LayoutSaveKeyEvent, scene: LayoutSaveKeyS
   return (
     scene.desktop &&
     scene.ready &&
-    !scene.wizardShown &&
     !scene.dialogOpen &&
     !scene.blockingLayer &&
     !scene.confirming &&
@@ -49,7 +45,6 @@ function sceneOf(event: KeyboardEvent): LayoutSaveKeyScene {
   return {
     desktop: matchMedia(DESKTOP_QUERY).matches,
     ready: usePersistStore.getState().phase.kind === "ready",
-    wizardShown: wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open),
     dialogOpen: useSelectionStore.getState().dialog !== null,
     blockingLayer: hasBlockingLayer() || document.querySelector("[role=dialog], [role=alertdialog]") !== null,
     confirming: surface.kind === "confirming",

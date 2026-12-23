@@ -1,7 +1,9 @@
+import type { Broker } from "../api/generated/contract/Broker";
 import type { SystemMenuId } from "./settingsMenus";
 
 export type SettingsDetail =
-  | { readonly kind: "account-add" }
+  | { readonly kind: "account-add"; readonly broker?: Broker }
+  | { readonly kind: "key-restore" }
   | { readonly kind: "account"; readonly keyId: string }
   | { readonly kind: "vault-sync" }
   | { readonly kind: "bundle-import"; readonly file: File };
@@ -23,6 +25,7 @@ export type SettingsFocus =
 
 export const menuOfDetail: Readonly<Record<SettingsDetail["kind"], SystemMenuId>> = {
   "account-add": "kiwoom",
+  "key-restore": "kiwoom",
   account: "kiwoom",
   "vault-sync": "kiwoom",
   "bundle-import": "data",
@@ -55,8 +58,10 @@ export function placeAbove(place: SettingsPlace, layout: SettingsLayout): Settin
   }
 }
 
-export const detailOpenerKey = (detail: { readonly kind: SettingsDetail["kind"]; readonly keyId?: string }): string =>
-  detail.kind === "account" ? `account:${detail.keyId}` : detail.kind;
+export function detailOpenerKey(detail: { readonly kind: SettingsDetail["kind"]; readonly keyId?: string; readonly broker?: Broker }): string {
+  if (detail.kind === "account") return `account:${detail.keyId}`;
+  return detail.kind === "account-add" && detail.broker !== undefined ? `account-add:${detail.broker}` : detail.kind;
+}
 
 export function focusAfterMove(before: SettingsPlace | null, after: SettingsPlace, layout: SettingsLayout): SettingsFocus {
   if (after.at === "detail") return { kind: "title" };

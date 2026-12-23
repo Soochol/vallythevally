@@ -1,11 +1,7 @@
-import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
-import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, expect, pollSaved, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKeyTail: null, state: "noKey", message: "키움 키가 없습니다", realtimeRegistered: null, symbolCount: null };
 
 test("드로잉 스타일 막대에서도 Tab은 초점을 옮기지 않는다", async ({ page, scenario }) => {
   await page.goto("/?symbol=005930");
@@ -38,21 +34,6 @@ test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }
   await page.keyboard.press("Tab");
   await expect(firstTab).not.toBeFocused();
   await expect(dialog.locator(":focus")).toHaveCount(1);
-});
-
-test("설정 마법사 안에서는 Tab이 초점을 옮긴다", async ({ page, scenario }) => {
-  scenario.live.kiwoomLink = NO_KEY;
-  await page.goto("/");
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
-  const wizard = page.getByRole("dialog", { name: "처음 설정", exact: true });
-  const later = wizard.getByRole("button", { name: "나중에 하기", exact: true });
-  await expect(later).toBeVisible();
-  await later.focus();
-  await expect(later).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(later).not.toBeFocused();
-  await expect(wizard.locator(":focus")).toHaveCount(1);
 });
 
 test("로그인 창 안에서는 Tab이 초점을 옮긴다", async ({ page, scenario }) => {

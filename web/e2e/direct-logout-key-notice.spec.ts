@@ -5,7 +5,7 @@ import { VAULT_ORIGIN } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { expectNoHorizontalScroll, openPhoneMenuItem, PHONE } from "./phone";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -148,7 +148,7 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   const tabA = settingsA.getByRole("tab", { name: /^증권사 · 계좌/ });
   if ((await tabA.getAttribute("aria-selected")) !== "true") await tabA.click();
   await expect(page.getByTestId("direct-key-row")).toHaveCount(0);
-  await expect(settingsA.getByRole("button", { name: "계좌 연결" })).toBeVisible();
+  await expect(newAccountButton(settingsA)).toBeVisible();
   await settingsA.getByRole("button", { name: "닫기" }).click();
 
   const logoutA = await openLogoutConfirm(page);

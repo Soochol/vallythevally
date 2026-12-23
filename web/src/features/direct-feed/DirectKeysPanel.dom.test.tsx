@@ -5,15 +5,17 @@ import { installDirectControls, type DirectControls } from "../../feed/direct/co
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
+import type { SavedKeys } from "../../vault-client/savedKeys";
 import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountReveal";
 import { useCheckedIp } from "./checkedIp";
 import { DirectKeysHeadActions, DirectKeysPanel } from "./DirectKeysPanel";
 
 const enabled = vi.hoisted(() => ({ value: true }));
+const savedKeys = vi.hoisted(() => ({ value: "none" as SavedKeys["state"] }));
+vi.mock("../../vault-client/savedKeys", () => ({ useSavedKeys: (): SavedKeys => ({ state: savedKeys.value, rechecking: false, recheck: () => {} }) }));
 vi.mock("../../feed/direct/config", () => ({ readDirectEnabled: () => enabled.value }));
 
 resetDomAfterEach();
@@ -73,7 +75,7 @@ beforeEach(() => {
   useAccountReveal.getState().setAll(false);
   useCheckedIp.getState().setIp(null);
   useSelectionStore.setState({ dialog: null });
-  useWizardStore.getState().hide();
+  savedKeys.value = "none";
   seed();
 });
 
@@ -423,17 +425,30 @@ test("앱 전용 줄은 묶음 제목 옆에 주문은 앱에서를, 줄에는 �
   expect(place()).toEqual(detailPlace({ kind: "account", keyId: A }));
 });
 
-test("계좌가 없으면 빈 안내 한 장이고 아래 줄과 머리 동작이 없으며 계좌 연결은 계좌 연결 상세를 연다", () => {
+test("계좌가 없고 서버에 저장한 키도 없으면 증권사를 바로 고르게 하고 고른 증권사로 계좌 연결 상세를 연다", () => {
   act(() => state().receiveKeys([]));
   renderTab();
   expect(screen.queryByTestId("direct-seat-total")).toBeNull();
-  expect(screen.getByText("연결된 계좌가 없습니다")).toBeTruthy();
+  expect(screen.getByText("연결할 증권사를 고르세요")).toBeTruthy();
   expect(screen.getByText("계좌를 연결하면 실시간 시세를 받고 주문할 수 있습니다")).toBeTruthy();
+  expect(screen.getByText(/저장하면 여기서 불러올 수 있습니다/)).toBeTruthy();
+  expect(screen.queryByTestId("saved-keys")).toBeNull();
   expect(screen.queryByTestId("direct-broker-links")).toBeNull();
   expect(screen.queryByRole("button", { name: "계좌번호 보이기" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
-  expect(useWizardStore.getState().open).toBe(false);
-  expect(place()).toEqual(detailPlace({ kind: "account-add" }));
+  const brokers = within(screen.getByRole("group", { name: "증권사" })).getAllByRole("button");
+  expect(brokers.map((button) => button.querySelector("b")?.textContent)).toEqual(["키움증권", "한국투자증권", "토스증권"]);
+  fireEvent.click(brokers[2]!);
+  expect(place()).toEqual(detailPlace({ kind: "account-add", broker: "toss" }));
+});
+
+test("계좌가 없고 서버에 저장한 키가 있으면 불러오기를 맨 위에 두고 누르면 키 불러오기 상세를 연다", () => {
+  savedKeys.value = "saved";
+  act(() => state().receiveKeys([]));
+  renderTab();
+  expect(screen.getByText("새 계좌 연결")).toBeTruthy();
+  expect(screen.queryByText(/저장하면 여기서 불러올 수 있습니다/)).toBeNull();
+  fireEvent.click(within(screen.getByTestId("saved-keys")).getByRole("button", { name: "불러오기" }));
+  expect(place()).toEqual(detailPlace({ kind: "key-restore" }));
 });
 
 test("계좌가 있을 때의 계좌 연결은 계좌 연결 상세를 연다", () => {
@@ -451,7 +466,7 @@ test("엔진이 뜨는 중이거나 뜨지 못하면 빈 상태와 갈라 말한
   expect(screen.getByRole("status").textContent).toBe("불러오는 중");
   act(() => state().setEngine("unavailable"));
   expect(screen.getByRole("alert").textContent).toContain("직접 연결을 시작하지 못했습니다");
-  expect(screen.getByText("연결된 계좌가 없습니다")).toBeTruthy();
+  expect(screen.getByText("연결할 증권사를 고르세요")).toBeTruthy();
   unmount();
 });
 

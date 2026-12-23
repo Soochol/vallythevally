@@ -15,7 +15,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { LandingBar } from "../landing/LandingBar";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { RouteShell } from "./RouteShell";
 
 const direct = vi.hoisted(() => ({ enabled: false }));
@@ -44,7 +43,7 @@ const NO_KEY_LINK: KiwoomLinkStatus = {
   atStart: null,
 };
 
-function stubWizardEndpoints() {
+function stubSystemEndpoints() {
   stubFetch(({ pathname }) => {
     if (pathname === "/api/system/kiwoom") return { body: NO_KEY_LINK };
     if (pathname === "/api/system/orders") return { body: { accounts: [], activeKeyId: null } };
@@ -73,14 +72,13 @@ beforeEach(() => {
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null, pushes: 0, sourcePushes: 0, sourceRevision: 0 });
   usePersistStore.setState({ phase: { kind: "restoring" } });
   useSelectionStore.setState({ dialog: null, toast: null });
-  useWizardStore.setState({ open: false });
   quoteBook.clear();
 });
 
 resetDomAfterEach();
 
 test("시스템 설정 청크가 늦게 와도 상세는 설정 창 하나 안에 열리고 초점은 제목에 둔다", async () => {
-  stubWizardEndpoints();
+  stubSystemEndpoints();
   let releaseSettings!: () => void;
   settingsGate.wait = new Promise<void>((resolve) => {
     releaseSettings = resolve;
@@ -148,11 +146,10 @@ test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활
   expect(await screen.findByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이동하고 처음 설정 마법사를 숨긴다", async () => {
-  stubWizardEndpoints();
+test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이동한다", () => {
+  stubSystemEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: LOCAL_ONLY, loginFailure: null });
-  useWizardStore.setState({ open: true });
 
   const renderCollector = () => (
     <QueryClientProvider client={queryClient}>
@@ -174,12 +171,11 @@ test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이�
   );
 
   const { rerender } = render(renderCollector());
-  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(screen.getByText("수집 현황판")).toBeTruthy();
 
   useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
   rerender(renderCollector());
   expect(screen.getByTestId("signed-out-home-route")).toBeTruthy();
-  expect(screen.queryByRole("dialog", { name: "처음 설정" })).toBeNull();
   queryClient.clear();
 });
 
@@ -270,8 +266,8 @@ test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추�
   }
 });
 
-test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마법사 위에는 뜨지 않고 작업 화면에서 뜬다", async () => {
-  stubWizardEndpoints();
+test("F57 키 주인 대화상자는 홈·수집 현황판에서는 뜨지 않고 작업 화면에서 뜬다", () => {
+  stubSystemEndpoints();
   direct.enabled = true;
   sessionStorage.clear();
   const key = "A".repeat(43);
@@ -293,12 +289,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
   const { rerender } = render(wrap(undefined));
   expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
 
-  act(() => useWizardStore.setState({ open: true }));
   rerender(wrap(true));
-  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
-  expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
-
-  act(() => useWizardStore.setState({ open: false }));
   expect(screen.getByTestId("key-owner-dialog")).toBeTruthy();
 
   direct.enabled = false;
@@ -307,7 +298,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
 });
 
 test("상세를 닫으면 다시 저절로 뜨지 않는다", async () => {
-  stubWizardEndpoints();
+  stubSystemEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
   render(
