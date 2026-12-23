@@ -11,18 +11,15 @@ import {
   type Time,
   type WhitespaceData,
 } from "lightweight-charts";
+import { withAlpha } from "../theme";
 import type { OverlayPoint } from "./overlayLine";
 
 export interface BaselineOverlayOptions extends CustomSeriesOptions {
   baseValue: number;
   topColor: string;
   bottomColor: string;
-  topFillColor: string;
-  bottomFillColor: string;
   dimTopColor?: string;
   dimBottomColor?: string;
-  dimTopFillColor?: string;
-  dimBottomFillColor?: string;
   lineWidth: number;
   opacity: number;
 }
@@ -62,6 +59,44 @@ export function splitBaselineSegment(
     { side: firstSide, x0, y0, x1: xc, y1: yBase },
     { side: secondSide, x0: xc, y0: yBase, x1, y1 },
   ];
+}
+
+const PEAK_FILL_ALPHA = 0.44;
+
+interface FillRun {
+  readonly side: BaselineSegment["side"];
+  readonly color: string;
+  readonly points: { readonly x: number; readonly y: number }[];
+}
+
+function extendFillRuns(runs: FillRun[], segment: BaselineSegment, color: string, joined: boolean): void {
+  const last = runs.at(-1);
+  const end = { x: segment.x1, y: segment.y1 };
+  if (joined && last?.side === segment.side && last.color === color) last.points.push(end);
+  else runs.push({ side: segment.side, color, points: [{ x: segment.x0, y: segment.y0 }, end] });
+}
+
+function paintFillRuns(ctx: CanvasRenderingContext2D, runs: readonly FillRun[], yBase: number): void {
+  const reach = runs.reduce((far, run) => run.points.reduce((max, point) => Math.max(max, Math.abs(point.y - yBase)), far), 0);
+  if (reach === 0) return;
+  const gradients = new Map<string, CanvasGradient>();
+  for (const { side, color, points } of runs) {
+    const key = `${side}:${color}`;
+    let gradient = gradients.get(key);
+    if (gradient === undefined) {
+      gradient = ctx.createLinearGradient(0, yBase, 0, side === "top" ? yBase - reach : yBase + reach);
+      gradient.addColorStop(0, withAlpha(color, 0));
+      gradient.addColorStop(1, withAlpha(color, PEAK_FILL_ALPHA));
+      gradients.set(key, gradient);
+    }
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(points[0]!.x, yBase);
+    for (const point of points) ctx.lineTo(point.x, point.y);
+    ctx.lineTo(points.at(-1)!.x, yBase);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 interface PlottedPoint {
@@ -104,51 +139,41 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
           ctx.lineCap = "butt";
           ctx.lineWidth = options.lineWidth;
 
+          const fillRuns: FillRun[] = [];
+          const strokes: { readonly segment: BaselineSegment; readonly color: string }[] = [];
+          const isolated: PlottedPoint[] = [];
           let prev: PlottedPoint | null = null;
 
           for (let i = data.visibleRange.from; i < data.visibleRange.to; i++) {
             const bar = data.bars[i];
             const v = bar?.originalData.value;
             if (bar === undefined || v === undefined || !Number.isFinite(v)) {
-              if (prev !== null && !prev.connected) drawIsolated(prev);
+              if (prev !== null && !prev.connected) isolated.push(prev);
               prev = null;
               continue;
             }
             const y = toY(v);
             if (y === null) {
-              if (prev !== null && !prev.connected) drawIsolated(prev);
+              if (prev !== null && !prev.connected) isolated.push(prev);
               prev = null;
               continue;
             }
             if (bar.originalData.connect === false || bar.originalData.break) {
-              if (prev !== null && !prev.connected) drawIsolated(prev);
+              if (prev !== null && !prev.connected) isolated.push(prev);
               prev = null;
             }
             const isDim = bar.originalData.dim === true;
             if (prev !== null) {
+              let joined = prev.connected;
               prev.connected = true;
               const segments = splitBaselineSegment(prev.x, prev.y, prev.v, bar.x, y, v, options.baseValue, yBase);
               for (const seg of segments) {
-                const fill = seg.side === "top"
-                  ? (isDim && options.dimTopFillColor ? options.dimTopFillColor : options.topFillColor)
-                  : (isDim && options.dimBottomFillColor ? options.dimBottomFillColor : options.bottomFillColor);
-                const stroke = seg.side === "top"
+                const color = seg.side === "top"
                   ? (isDim && options.dimTopColor ? options.dimTopColor : options.topColor)
                   : (isDim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor);
-                ctx.fillStyle = fill;
-                ctx.beginPath();
-                ctx.moveTo(seg.x0, seg.y0);
-                ctx.lineTo(seg.x1, seg.y1);
-                ctx.lineTo(seg.x1, yBase);
-                ctx.lineTo(seg.x0, yBase);
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.strokeStyle = stroke;
-                ctx.beginPath();
-                ctx.moveTo(seg.x0, seg.y0);
-                ctx.lineTo(seg.x1, seg.y1);
-                ctx.stroke();
+                extendFillRuns(fillRuns, seg, color, joined);
+                strokes.push({ segment: seg, color });
+                joined = true;
               }
               prev = { x: bar.x, y, v, dim: isDim, connected: true };
             } else {
@@ -156,7 +181,16 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
             }
           }
 
-          if (prev !== null && !prev.connected) drawIsolated(prev);
+          if (prev !== null && !prev.connected) isolated.push(prev);
+          paintFillRuns(ctx, fillRuns, yBase);
+          for (const { segment, color } of strokes) {
+            ctx.strokeStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(segment.x0, segment.y0);
+            ctx.lineTo(segment.x1, segment.y1);
+            ctx.stroke();
+          }
+          isolated.forEach(drawIsolated);
           ctx.restore();
         }),
     };
@@ -183,8 +217,6 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
       baseValue: 1,
       topColor: "",
       bottomColor: "",
-      topFillColor: "",
-      bottomFillColor: "",
       lineWidth: 2,
       opacity: 1,
     };

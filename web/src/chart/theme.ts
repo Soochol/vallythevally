@@ -128,6 +128,16 @@ export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor, 
   return tokens.ind[color];
 };
 
+export function withAlpha(color: string, alpha: number): string {
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
+    const channel = (i: number) => Number.parseInt(color.slice(i, i + 2), 16);
+    return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${alpha})`;
+  }
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim());
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+  return color;
+}
+
 export const resolvePartColor = (
   config: { readonly spec: IndicatorSpec; readonly style: { readonly colors: readonly IndicatorColor[] } },
   partId: ColorPartId,

@@ -25,6 +25,7 @@ import {
   colorLine,
   isForeignFlow,
   isInvestorFlow,
+  isSignedFlowLine,
   type InvestorFlowSpec,
   LINE_LABEL,
   lineColor,
@@ -232,7 +233,6 @@ export class InvestorFlowController {
         const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
         return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
       }
-      const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
       const val = !entry
         ? null
         : lineId === "flowCum"
@@ -240,6 +240,9 @@ export class InvestorFlowController {
           : spec.aggregation === "cumulative"
             ? entry.cum
             : entry.bar;
+      const color = isSignedFlowLine(spec)
+        ? val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down
+        : indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
       return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
     });
     if (entry?.estimated) {

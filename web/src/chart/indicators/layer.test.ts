@@ -1798,6 +1798,7 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   expect(active[2]!.data.map((d) => d.value)).toEqual([1_000, 1_800]);
   expect(active[3]!.data.map((d) => d.value)).toEqual([1_000, 2_800]);
   expect(active[3]!.options[0]).toMatchObject({ priceScaleId: "foreignBrokerCum:fb1" });
+  expect(active[3]!.options[0]).not.toHaveProperty("baseValue");
 
   layer.applyLiveTrades("005930", [{ t: at(1) + 20, price: 100_000, qty: 200, venue: "krx", strength: 131.2 }]);
   layer.applyLiveBrokers("005930", {
@@ -1840,6 +1841,12 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   expect(targets[0]!.magnet(1)).toEqual([{ value: active[0]!.data[1]!.value, tag: "체결강도 & 체결속도" }]);
   expect(targets[1]!.series).toBe(active[2]);
   expect(targets[1]!.magnet(1)).toEqual([{ value: 2_500, tag: "외국계 추정 순매수" }]);
+
+  const fbLine: IndicatorConfig = { ...fbConfig, spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "line" }, style: { colors: ["ind-3"], width: 2 } };
+  layer.setConfigs([tvConfig, fbLine], panels);
+  layer.flush();
+  expect(active.at(-1)!.options[0]).toMatchObject({ baseValue: 0, topColor: TOKENS.up, bottomColor: TOKENS.down, lineWidth: 2 });
+  expect(layer.rows(at(1)).find((r) => r.id === "fb1")?.values).toEqual([{ text: "누적 순매수 +3,500주", color: TOKENS.up }]);
 
   layer.dispose();
 });

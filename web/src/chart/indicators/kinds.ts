@@ -579,8 +579,11 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
   foreignBrokerCum: "누적 순매수",
 };
 
+export const isSignedFlowLine = (spec: IndicatorSpec): boolean =>
+  (isInvestorFlow(spec) || isForeignBrokerFlow(spec)) && spec.displayMode === "line";
+
 export function colorLine(spec: IndicatorSpec): number | null {
-  if (isQuote(spec)) return null;
+  if (isQuote(spec) || isSignedFlowLine(spec)) return null;
   if (isFinancial(spec) && isFinancialBar(spec.kind)) return null;
   if (isProgramFlow(spec)) return spec.showShare ? 1 : null;
   const i = specLines(spec).findIndex((l) => !isBarLine(l));
@@ -590,7 +593,7 @@ export function colorLine(spec: IndicatorSpec): number | null {
 export const defaultWidthFor = (kind: IndicatorKind): 1 | 2 | 3 | 4 | 5 => KINDS[kind].defaultWidth ?? 1;
 
 export const hasLineWidth = (spec: IndicatorSpec): boolean =>
-  colorLine(spec) !== null || KINDS[spec.kind].editableLineWidth === true;
+  colorLine(spec) !== null || isSignedFlowLine(spec) || KINDS[spec.kind].editableLineWidth === true;
 
 const wrap = (i: number, groupOffset = 0): IndicatorToken =>
   INDICATOR_COLORS[groupOffset + (((i % INDICATOR_TIER_SIZE) + INDICATOR_TIER_SIZE) % INDICATOR_TIER_SIZE)]!;

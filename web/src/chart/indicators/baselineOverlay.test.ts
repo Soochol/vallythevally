@@ -49,13 +49,14 @@ test("priceValueBuilder는 기준값 1과 현재 값을 함께 돌려준다", ()
 test("renderer는 break에서 선을 끊고 고립 점은 원으로, dim 구간은 dim 색으로 그린다", () => {
   const view = new BaselineOverlayView();
   const strokes: { color: string; x0: number; x1: number }[] = [];
-  const fills: string[] = [];
+  const fills: { gradient: { y0: number; y1: number; stops: [number, string][] }; points: [number, number][] }[] = [];
   const arcs: { color: string; x: number; y: number }[] = [];
   let curX = 0;
   let curY = 0;
   let lastX = 0;
   let lastY = 0;
   let isArc = false;
+  let path: [number, number][] = [];
   const ctx = {
     lineWidth: 0,
     globalAlpha: 1,
@@ -65,24 +66,33 @@ test("renderer는 break에서 선을 끊고 고립 점은 원으로, dim 구간�
     lineCap: "",
     save() {},
     restore() {},
+    createLinearGradient(_x0: number, y0: number, _x1: number, y1: number) {
+      const stops: [number, string][] = [];
+      return { y0, y1, stops, addColorStop: (at: number, color: string) => stops.push([at, color]) };
+    },
     beginPath() {
       isArc = false;
+      path = [];
     },
     closePath() {},
     moveTo(x: number, y: number) {
       curX = x;
       curY = y;
+      path.push([x, y]);
     },
     lineTo(x: number, y: number) {
       lastX = x;
       lastY = y;
+      path.push([x, y]);
     },
     arc(x: number, y: number) {
       isArc = true;
       arcs.push({ color: this.fillStyle, x, y });
     },
     fill() {
-      if (!isArc) fills.push(this.fillStyle);
+      if (isArc) return;
+      const { y0, y1, stops } = this.fillStyle as unknown as { y0: number; y1: number; stops: [number, string][] };
+      fills.push({ gradient: { y0, y1, stops }, points: path });
     },
     stroke() {
       strokes.push({ color: this.strokeStyle, x0: curX, x1: lastX });
@@ -100,12 +110,8 @@ test("renderer는 break에서 선을 끊고 고립 점은 원으로, dim 구간�
       baseValue: 1,
       topColor: "#5B9BFF",
       bottomColor: "#FF6B78",
-      topFillColor: "rgba(91, 155, 255, 0.16)",
-      bottomFillColor: "rgba(255, 107, 120, 0.16)",
       dimTopColor: "#223344",
       dimBottomColor: "#442222",
-      dimTopFillColor: "rgba(34, 51, 68, 0.16)",
-      dimBottomFillColor: "rgba(68, 34, 34, 0.16)",
       lineWidth: 2,
     },
   );
@@ -121,7 +127,16 @@ test("renderer는 break에서 선을 끊고 고립 점은 원으로, dim 구간�
     { color: "#FF6B78", x0: 10, x1: 20 },
     { color: "#5B9BFF", x0: 20, x1: 30 },
   ]);
-  expect(fills).toEqual(["rgba(255, 107, 120, 0.16)", "rgba(91, 155, 255, 0.16)"]);
+  expect(fills).toEqual([
+    {
+      gradient: { y0: 100, y1: 150, stops: [[0, "rgba(255, 107, 120, 0)"], [1, "rgba(255, 107, 120, 0.44)"]] },
+      points: [[10, 100], [10, 150], [20, 100], [20, 100]],
+    },
+    {
+      gradient: { y0: 100, y1: 50, stops: [[0, "rgba(91, 155, 255, 0)"], [1, "rgba(91, 155, 255, 0.44)"]] },
+      points: [[20, 100], [20, 100], [30, 50], [30, 100]],
+    },
+  ]);
   expect(arcs).toEqual([{ color: "#223344", x: 50, y: logY(1.5) }]);
 });
 
@@ -140,6 +155,7 @@ test("renderer는 visibleRange 밖(from-1, to)의 오래된 바를 읽지 않고
     lineCap: "",
     save() {},
     restore() {},
+    createLinearGradient: () => ({ addColorStop() {} }),
     beginPath() {},
     closePath() {},
     moveTo(x: number) {
@@ -175,8 +191,6 @@ test("renderer는 visibleRange 밖(from-1, to)의 오래된 바를 읽지 않고
       baseValue: 1,
       topColor: "#5B9BFF",
       bottomColor: "#FF6B78",
-      topFillColor: "rgba(91, 155, 255, 0.16)",
-      bottomFillColor: "rgba(255, 107, 120, 0.16)",
       lineWidth: 3,
     },
   );
