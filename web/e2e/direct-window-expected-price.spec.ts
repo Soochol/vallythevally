@@ -123,7 +123,8 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await captureOpening(app, "window-expected-venue-cells");
     sendTrade(app, "09:00:20", 35_650, 50_000);
     await expectTape(page, 0, "35,650", "+0.71%");
-    await expect(page.getByTestId("tape-price-1")).not.toContainText("*");
+    await expectTape(page, 1, "35,650", "+0.71%");
+    await expectTape(page, 2, "35,400", "+1.14%");
   });
 
   test("앱 전체 거래소가 NXT이면 KRX 동시호가의 예상체결가가 차트 태그와 그 거래소를 따르는 칸을 바꾸지 않는다", async ({ page, scenario, kiwoom, hub }) => {
@@ -209,6 +210,23 @@ test.describe("창과 차트의 정규장 중 VI", () => {
     await expectFilledLadders(app, 36_005, 36_000);
     await expectTape(page, 0, "35,450", "+1.29%");
     expect((await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
+  });
+});
+
+test.describe("허브가 거절한 종목의 거래소를 따로 고른 미니 그리드 칸", () => {
+  test.use({ clockStart: tradingStamp("10:00:00") });
+
+  test("직결 체결이 오면 그 거래소의 칸만 머리 가격과 등락률이 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, { ...VENUE_CELLS, lastTradeMs: tradingMs("09:59:59") });
+    await expectTape(page, 1, "35,400", "+1.14%");
+    await expectTape(page, 2, "35,400", "+1.14%");
+    sendTrade(app, "10:00:01", 35_450, 2_600_001, PREVIOUS_CLOSE);
+    await expectTape(page, 0, "35,450", "+1.29%");
+    await expectTape(page, 1, "35,450", "+1.29%");
+    await expectTape(page, 2, "35,400", "+1.14%");
+    sendTrade(app, "10:00:02", 35_700, 2_600_002, { ...PREVIOUS_CLOSE, exchange: "NXT" });
+    await expectTape(page, 2, "35,700", "+2.00%");
+    await expectTape(page, 1, "35,450", "+1.29%");
   });
 });
 
