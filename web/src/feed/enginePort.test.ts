@@ -8,6 +8,7 @@ import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vaul
 import { installDirectControls, installedDirectControls } from "./direct/controls";
 import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
+import { ANONYMOUS_ACCOUNT_BUCKET, createMemoryHistoryStore, wireHistoryCacheLifecycle } from "../journal/historyCache";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 
 const ORIGIN = "https://vault.synthetic.test";
@@ -375,7 +376,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     rig.port.subscribe({
       keys: (keys) => seen.push(`keys:${keys.length}`),
       locked: () => seen.push("locked"),
-      allKeysRemoved: () => seen.push("removed"),
+      keysRemoved: () => seen.push("removed"),
     });
     rig.port.start();
     rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
@@ -392,30 +393,30 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.port.state).toBe("off");
   });
 
-  test("금고가 키를 지워 0개가 됐다고 알리면 모든 키 삭제로 전한다", () => {
+  test("금고가 키를 지웠다고 알리면 남은 키 수와 상관없이 키 삭제로 전한다", () => {
     const { rig, seen } = readyRig();
+    rig.fromVault({ type: "changed", reason: "key_removed", status: status(["kiwoom"]) });
     rig.fromVault({ type: "changed", reason: "key_removed", status: status([]) });
-    expect(seen).toEqual(["removed"]);
+    expect(seen).toEqual(["removed", "removed"]);
   });
 
-  test("모두 지우기의 답이 0개면 모든 키 삭제로 전한다", () => {
+  test("모두 지우기의 답이 0개면 키 삭제로 전한다", () => {
     const { rig, seen } = readyRig();
     const id = rig.port.request({ type: "clear_keys" });
     rig.fromVault({ type: "result", id, status: status([]) });
     expect(seen).toEqual(["removed"]);
   });
 
-  test("세션이 아직 없어 0개로 알리거나 키가 남은 삭제는 모든 키 삭제가 아니다", () => {
+  test("세션이 아직 없어 0개로 알리는 것은 키 삭제가 아니다", () => {
     const { rig, seen } = readyRig();
     const ipId = rig.port.request({ type: "public_ip" });
     rig.fromVault({ type: "result", id: ipId, status: status([]) });
     rig.fromVault({ type: "ready", status: status([]) });
     rig.fromVault({ type: "changed", reason: "key_saved", status: status([]) });
-    rig.fromVault({ type: "changed", reason: "key_removed", status: status(["kiwoom"]) });
     expect(seen).toEqual([]);
   });
 
-  test("startEnginePort는 잠겼다 같은 키로 다시 붙어도 알고 있던 키를 유지하고, 모두 지우면 비운다", () => {
+  test("startEnginePort는 잠겼다 같은 키로 다시 붙어도 알고 있던 키를 유지하고, 엔진이 끊긴 사이 키를 지우면 남은 키가 있어도 저장된 체결을 지운다", async () => {
     const store = new Map<string, string>();
     const frameWindow = { postMessage: () => {} };
     const winListeners = new Set<(event: unknown) => void>();
@@ -462,11 +463,21 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       expect(known()).toEqual([KEY]);
 
       sendVault({ type: "changed", reason: "key_saved", status: status(["kiwoom"]) });
-      attach();
+      const second = attach();
       expect(known()).toEqual([KEY]);
 
-      sendVault({ type: "changed", reason: "key_removed", status: status([]) });
-      expect(known()).toEqual([]);
+      const saved = createMemoryHistoryStore();
+      const unwire = wireHistoryCacheLifecycle(saved);
+      const savedAfterRemoval = async (left: Parameters<typeof status>[0]) => {
+        await saved.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, "acc_1", "2026-11-06", "2026-11-09", []);
+        sendVault({ type: "changed", reason: "key_removed", status: status(left) });
+        await Promise.resolve();
+        return saved.countForAccount(ANONYMOUS_ACCOUNT_BUCKET);
+      };
+      second.fromWorker({ type: "unavailable" });
+      expect(useKeyPresenceStore.getState().engine).toBe("unavailable");
+      expect({ keyLeft: await savedAfterRemoval(["kiwoom"]), noneLeft: await savedAfterRemoval([]) }).toEqual({ keyLeft: 0, noneLeft: 0 });
+      unwire();
       runtime.stop();
     } finally {
       useKeyPresenceStore.getState().setEngine("off");

@@ -423,7 +423,7 @@ const TODAY = "2026-12-24";
 const YESTERDAY = "2026-12-23";
 const OLDER = "2026-12-22";
 const RECEIVING = "체결 내역을 불러오는 중";
-const NO_TRADES = /거래가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
+const NO_TRADES = /거래 없음|거래가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
 
 const fill = (orderNo: string, code: string, name: string, side: "buy" | "sell", price: number, time: string): TradingExecution =>
   ({ orderNo, code, name, side, quantity: 10, price, time, venue: "krx" });
@@ -554,6 +554,7 @@ describe("받은 만큼 보이는 매매 복기", () => {
 
       expect((await screen.findAllByText("삼성전자")).length).toBeGreaterThan(0);
       expect(screen.getByTestId(syncStatus).textContent).toContain(phone ? "과거 체결 불러오는 중 (27일 남음)" : "27일");
+      expect(screen.queryAllByText(NO_TRADES)).toEqual([]);
     });
 
     test("오늘 답이 멈춰 있어도 저장된 날의 거래가 보인다", async () => {
@@ -583,6 +584,21 @@ describe("받은 만큼 보이는 매매 복기", () => {
       await next(YESTERDAY);
 
       expect((await screen.findAllByLabelText(RECEIVING).catch(() => screen.findAllByText("체결 내역을 불러오는 중입니다"))).length).toBeGreaterThan(0);
+      expect(screen.queryByText(NO_TRADES)).toBeNull();
+    });
+
+    test("받은 날을 저장하지 못해 남은 날이 줄지 않으면 받는 중에 머물지 않고 다시 시도를 보인다", async () => {
+      store = { ...store, putConfirmed: async () => false, putConfirmedBatch: async () => 0 };
+      const { waiting, view } = open(phone);
+      const settled = () => screen.queryAllByRole("button", { name: /다시 시도/ }).length > 0;
+      for (let asked = 0; asked < 40; asked += 1) {
+        await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+        await waiting.shift()!.answer();
+      }
+      await waitFor(() => expect(view.client.isFetching({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY })).toBe(0));
+
+      await waitFor(() => expect(settled()).toBe(true));
+      expect(screen.queryByRole("status", { name: RECEIVING })).toBeNull();
       expect(screen.queryByText(NO_TRADES)).toBeNull();
     });
 

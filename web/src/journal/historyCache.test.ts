@@ -415,7 +415,7 @@ describe("fetchPublicExecutionHistoryWith", () => {
       ["마지막 키까지 목록에서 사라지면", () => presence().receiveKeys([])],
       ["엔진이 꺼진 사이에 마지막 키를 삭제하면", () => {
         presence().setEngine("off");
-        presence().confirmNoKeys();
+        presence().noteKeyRemoval();
       }],
       ["엔진이 끊긴 사이에 삭제한 키를 다시 연결해 알게 되면", () => {
         reconnect();
@@ -439,6 +439,36 @@ describe("fetchPublicExecutionHistoryWith", () => {
       presence().receiveEvent({ type: "key_account", key: "k1", account: "5000000100" });
       expect(await savedDaysAfter(act)).toBe(1);
     });
+  });
+
+  test("엔진이 끊긴 채 다른 계정으로 바꾸고 그 계정의 키를 연결해도 새 계정의 저장된 체결은 그대로다", async () => {
+    const store = createMemoryHistoryStore();
+    const signedIn = (accountId: string) => ({
+      status: {
+        state: "signed_in" as const,
+        provider: "google" as const,
+        accountId,
+        signedInAt: 1,
+        sync: { state: "running" as const, lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+      },
+    });
+    const presence = () => useKeyPresenceStore.getState();
+    useAccountStore.setState(signedIn("acct-a"));
+    presence().setEngine("ready");
+    presence().receiveKeys([{ id: "k1", broker: "kiwoom", alias: "주계좌" }]);
+    const unwire = wireHistoryCacheLifecycle(store);
+    try {
+      presence().setEngine("off");
+      useAccountStore.setState({ status: { state: "signed_out" } });
+      await store.putConfirmed("acct-b", "acc_1", "2026-11-06", "2026-11-09", [SAMPLE_FILL]);
+      useAccountStore.setState(signedIn("acct-b"));
+      presence().setEngine("ready");
+      presence().receiveKeys([{ id: "k9", broker: "kiwoom", alias: "새 계정 키" }]);
+      await Promise.resolve();
+      expect(await store.countForAccount("acct-b")).toBe(1);
+    } finally {
+      unwire();
+    }
   });
 
   test("F5: clears anonymous bucket on logout and key deletion", async () => {

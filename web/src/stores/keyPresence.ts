@@ -35,6 +35,7 @@ interface KeyPresenceState {
   readonly engine: EngineState;
   readonly listings: readonly EngineKeyListing[];
   readonly knownKeyIds: ReadonlySet<string>;
+  readonly keyRemovals: number;
   readonly keys: readonly PresenceKey[];
   readonly appOnlyAccounts: readonly AppOnlyAccountListing[];
   readonly pool: EnginePoolView | null;
@@ -49,7 +50,8 @@ interface KeyPresenceState {
   receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
   setOwner(id: string, owner: KeyOwner, detail?: OwnerDetail): void;
-  confirmNoKeys(): void;
+  noteKeyRemoval(): void;
+  forgetUnlistedKeys(): void;
 }
 
 const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], appOnlyAccounts: [] as readonly AppOnlyAccountListing[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), sessions: {} as Readonly<Record<string, BrokerSessionState>>, views: {}, accounts: {}, owners: {} };
@@ -98,6 +100,7 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
   vault: VAULT_UNKNOWN,
   engine: "off",
   knownKeyIds: new Set<string>(),
+  keyRemovals: 0,
   ...EMPTY,
   setVault: (vault) => set({ vault }),
   setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
@@ -143,7 +146,8 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
       const owners = { ...state.owners, [id]: { owner, detail: detail ?? null } };
       return { owners, keys: derive(state.listings, state.views, state.accounts, owners) };
     }),
-  confirmNoKeys: () => set({ knownKeyIds: new Set<string>() }),
+  noteKeyRemoval: () => set((state) => ({ keyRemovals: state.keyRemovals + 1 })),
+  forgetUnlistedKeys: () => set((state) => ({ knownKeyIds: new Set([...state.listings, ...state.appOnlyAccounts].map((key) => key.id)) })),
 }));
 
 const withoutKey = <T,>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {

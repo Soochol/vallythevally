@@ -46,7 +46,7 @@ export interface EngineSink {
   keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   event?(event: EngineAppEvent): void;
   locked?(): void;
-  allKeysRemoved?(): void;
+  keysRemoved?(): void;
   market?(data: readonly EngineMarketData[]): void;
   reply?(reply: EngineReply): void;
 }
@@ -356,7 +356,7 @@ export class EnginePort {
       if (reply.type === "result" && reply.status !== undefined) this.vaultStatus(reply.status);
       if (this.clearKeysRequestId !== null && reply.id === this.clearKeysRequestId) {
         this.clearKeysRequestId = null;
-        if (reply.type === "result" && reply.status?.keys === 0) this.reportAllKeysRemoved();
+        if (reply.type === "result" && reply.status?.keys === 0) this.reportKeysRemoved();
       }
       for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
       return;
@@ -366,7 +366,7 @@ export class EnginePort {
         return this.vaultStatus(reply.status);
       case "changed":
         this.vaultStatus(reply.status);
-        if (reply.reason === "key_removed" && reply.status?.keys === 0) this.reportAllKeysRemoved();
+        if (reply.reason === "key_removed") this.reportKeysRemoved();
         return;
       case "unavailable":
         this.clearVaultTimer();
@@ -450,8 +450,8 @@ export class EnginePort {
     }
   }
 
-  private reportAllKeysRemoved(): void {
-    for (const sink of [...this.sinks]) sink.allKeysRemoved?.();
+  private reportKeysRemoved(): void {
+    for (const sink of [...this.sinks]) sink.keysRemoved?.();
   }
 
   private vaultStatus(status: VaultStatus | undefined): void {

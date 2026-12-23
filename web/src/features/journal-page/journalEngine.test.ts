@@ -709,6 +709,21 @@ describe("거래 식별자", () => {
     expect(trades.map((t) => t.id)).toEqual(["005930:2026-11-02:B:S", "005930:2026-11-02:B:S:r2"]);
   });
 
+  it("같은 거래에 예전 식별자가 여럿이면 메모와 태그를 모두 남긴다", () => {
+    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")]);
+    const saved = JSON.stringify({
+      [`${trade!.id}:3`]: { memo: "긴 복기 메모", tags: ["돌파"] },
+      [`${trade!.id}:7`]: { memo: "", tags: ["돌파", "눌림"] },
+      [`${trade!.id}:9`]: { memo: "나중 메모", tags: [] },
+    });
+    vi.stubGlobal("localStorage", { getItem: () => saved });
+    try {
+      expect(loadJournalNotes()).toEqual({ [trade!.id]: { memo: "긴 복기 메모\n나중 메모", tags: ["돌파", "눌림"] } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("번호가 붙던 예전 식별자로 저장한 메모를 새 식별자로 찾는다", () => {
     const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")]);
     const saved = JSON.stringify({ [`${trade!.id}:7`]: { memo: "눌림 매수", tags: [] } });

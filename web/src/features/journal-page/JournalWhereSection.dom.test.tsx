@@ -34,6 +34,7 @@ describe("JournalWhereSection", () => {
   it("표본이 8건 미만이면 진입방식 기본 그래프를 분포 스트립으로 자동 전환하고, 제외된 그래프 탭은 제공하지 않는다", () => {
     render(
       <JournalWhereSection
+        receiving={false}
         periodTrades={TWO_TRADES}
         patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}
@@ -60,6 +61,7 @@ describe("JournalWhereSection", () => {
     const richTrades = generateDemoTrades("2026-11-27").slice(0, 12);
     render(
       <JournalWhereSection
+        receiving={false}
         periodTrades={richTrades}
         patternIndex={new Map()}
         filteredListCount={richTrades.length}
@@ -93,6 +95,7 @@ describe("JournalWhereSection", () => {
   it("리본 세션 호버 시 툴팁을 보이고 클릭 시 시간대·매트릭스·보유 필터를 토글한다", () => {
     render(
       <JournalWhereSection
+        receiving={false}
         periodTrades={TWO_TRADES}
         patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}

@@ -546,6 +546,7 @@ export function JournalStudioView({
             onScrollTop={scrollTop}
             hitHost={hitHost}
             hits={filteredResults}
+            receiving={pendingDays > 0}
           />
           <JournalRulesSection
             trades={filteredTrades}

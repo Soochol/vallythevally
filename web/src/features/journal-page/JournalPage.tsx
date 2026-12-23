@@ -221,7 +221,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const backfillScopeKey = `${accountKey}|${rangeKey}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
-  usePendingDaysBackfill({
+  const historyStalled = usePendingDaysBackfill({
     scopeKey: backfillScopeKey,
     enabled: !demoMode,
     pendingDays: pendingFromServer,
@@ -318,11 +318,12 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
   const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
   const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";
-  const historyError = !demoMode && historyHasError && !todayOnly ? historyErrorText : null;
+  const historyBroken = historyHasError || historyStalled;
+  const historyError = !demoMode && historyBroken && !todayOnly ? historyErrorText : null;
   const historyGap: HistoryGap | null =
-    demoMode || !historyEnabled || (!historyPending && !historyHasError && pendingDays === 0)
+    demoMode || !historyEnabled || (!historyPending && !historyBroken && pendingDays === 0)
       ? null
-      : historyHasError
+      : historyBroken
         ? periodTrades.length === 0 && (historyResult === undefined || pendingDays > 0) ? "failed" : null
         : filteredTrades.length === 0 ? "receiving" : null;
   const setPeriod = useJournalStore((s) => s.setPeriod);

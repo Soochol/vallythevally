@@ -114,7 +114,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     },
     event: (event) => presence.getState().receiveEvent(event),
     locked: () => owner.keys([]),
-    allKeysRemoved: () => presence.getState().confirmNoKeys(),
+    keysRemoved: () => presence.getState().noteKeyRemoval(),
     market: (data) => feed.receiveMarket(data),
   });
   let lastSeats = presence.getState().seats;

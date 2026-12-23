@@ -142,6 +142,7 @@ export function StyleQuadChart({
 
 interface LaneStripProps extends WhereTooltipHandlers {
   readonly trades: readonly JournalTrade[];
+  readonly emptyLabel: string;
   readonly afterCost: boolean;
   readonly width: number;
   readonly lanes: readonly StripLaneDef[];
@@ -155,6 +156,7 @@ interface LaneStripProps extends WhereTooltipHandlers {
 
 export function LaneStripChart({
   trades,
+  emptyLabel,
   afterCost,
   width,
   lanes,
@@ -224,7 +226,7 @@ export function LaneStripChart({
               {lane.lane.label}
             </text>
             <text className="jrn-v2-t jrn-v2-num" x={14} y={lane.centerY + 13}>
-              {lane.agg.n > 0 ? `${lane.agg.n}건 · 승률 ${formatWinRate(lane.agg.wr)}` : "거래 없음"}
+              {lane.agg.n > 0 ? `${lane.agg.n}건 · 승률 ${formatWinRate(lane.agg.wr)}` : emptyLabel}
             </text>
             <rect
               className="jrn-v2-hit jrn-v2-clickable"
@@ -285,6 +287,7 @@ export function LaneStripChart({
 
 interface HoldMirrorProps extends WhereTooltipHandlers {
   readonly trades: readonly JournalTrade[];
+  readonly emptyLabel: string;
   readonly afterCost: boolean;
   readonly width: number;
   readonly activeHold: number | null;
@@ -293,6 +296,7 @@ interface HoldMirrorProps extends WhereTooltipHandlers {
 
 export function HoldMirrorChart({
   trades,
+  emptyLabel,
   afterCost,
   width,
   activeHold,
@@ -400,7 +404,7 @@ export function HoldMirrorChart({
               y={model.labelY + 16}
               textAnchor="middle"
             >
-              {b.agg.n > 0 ? `순 ${formatWhereWon(b.agg.net)}` : "거래 없음"}
+              {b.agg.n > 0 ? `순 ${formatWhereWon(b.agg.net)}` : emptyLabel}
             </text>
             <rect
               className="jrn-v2-hit jrn-v2-clickable"

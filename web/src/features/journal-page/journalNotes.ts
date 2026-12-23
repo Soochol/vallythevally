@@ -7,10 +7,16 @@ const SEQUENCED_TRADE_ID = /^([^:]+:\d{4}-\d{2}-\d{2}:[^:]+:[^:]+):\d+$/;
 
 function withStableTradeIds(notes: Record<string, JournalNote>): Record<string, JournalNote> {
   const out: Record<string, JournalNote> = {};
-  for (const [id, note] of Object.entries(notes)) {
-    const base = SEQUENCED_TRADE_ID.exec(id)?.[1];
-    if (base === undefined) out[id] = note;
-    else if (!Object.hasOwn(notes, base)) out[base] = note;
+  for (const [savedId, note] of Object.entries(notes)) {
+    const id = SEQUENCED_TRADE_ID.exec(savedId)?.[1] ?? savedId;
+    const earlier = out[id];
+    out[id] =
+      earlier === undefined
+        ? note
+        : {
+            memo: [...new Set([earlier.memo, note.memo])].filter((memo) => memo !== "").join("\n"),
+            tags: [...new Set([...earlier.tags, ...note.tags])],
+          };
   }
   return out;
 }

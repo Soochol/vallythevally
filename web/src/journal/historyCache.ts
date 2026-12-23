@@ -290,7 +290,7 @@ function currentAccountId(): string | null {
 
 export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => void {
   let prevAccountId = currentAccountId();
-  let prevKeyIds = useKeyPresenceStore.getState().knownKeyIds;
+  let { knownKeyIds: prevKeyIds, keyRemovals: prevRemovals } = useKeyPresenceStore.getState();
 
   const clearWithAnonymous = (accountId: string | null) => {
     if (accountId !== null) void store.clearAccount(accountId);
@@ -302,14 +302,17 @@ export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => voi
     if (prevAccountId !== nextId) {
       if (prevAccountId !== null || nextId === null) {
         clearWithAnonymous(prevAccountId);
+        prevKeyIds = new Set();
+        useKeyPresenceStore.getState().forgetUnlistedKeys();
       }
     }
     prevAccountId = nextId;
   });
 
-  const unsubKeys = useKeyPresenceStore.subscribe(({ knownKeyIds }) => {
-    const removedKey = [...prevKeyIds].some((id) => !knownKeyIds.has(id));
+  const unsubKeys = useKeyPresenceStore.subscribe(({ knownKeyIds, keyRemovals }) => {
+    const removedKey = keyRemovals !== prevRemovals || [...prevKeyIds].some((id) => !knownKeyIds.has(id));
     prevKeyIds = knownKeyIds;
+    prevRemovals = keyRemovals;
     if (removedKey) clearWithAnonymous(prevAccountId);
   });
 
