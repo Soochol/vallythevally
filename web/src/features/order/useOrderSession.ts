@@ -14,11 +14,13 @@ import { exitOrderLock, isOrderLockedNow } from "../book-replay/useBookReplay";
 import type { BookFeed } from "../book/useBookFeed";
 import { useShownRejection } from "../market-window/feedStatus";
 import { basePrice, type LadderQuotes } from "../market-window/ladder";
+import type { LadderBounds } from "../market-window/ladderMarket";
 import { spendableCash } from "./spendableCash";
 import { atLivePrice, holdingOf, holdingsForFunding } from "./holdingSummary";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
 import type { OrderConfirmRequest } from "./OrderConfirm";
-import { createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
+import { type CheckPricedOrder, checkOrder, type OrderCheck, type OrderEntry, type OrderQuotes } from "./orderCheck";
+import { checkContextOf, createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
 import type { BuyRatioPercent } from "./orderRules";
 import type { OrderStatusBarProps } from "./OrderStatusBar";
 import { pendingWrites } from "./pendingWrites";
@@ -45,6 +47,7 @@ export interface OrderSessionAccount {
 export interface OrderSessionMarket {
   readonly feed: Pick<BookFeed, "lastPrice" | "previousClose" | "receiving" | "rejected">;
   readonly liveQuotes: LadderQuotes | null;
+  readonly bounds: LadderBounds;
   readonly replayLocked: boolean;
   readonly symbolInfo: SymbolInfo | undefined;
   readonly replay: ReplayView;
@@ -70,6 +73,9 @@ export interface OrderSession extends Omit<OrderSessionAccount, "writes"> {
   readonly data: OrderBoardData;
   readonly referencePrice: number | null;
   readonly nxtNotTraded: boolean;
+  readonly quotes: OrderQuotes;
+  readonly check: (entry: OrderEntry) => OrderCheck;
+  readonly checkPriced: CheckPricedOrder;
   readonly holding: TradingHolding | null;
   readonly sellOrdered: number;
   readonly writable: boolean;
@@ -121,6 +127,13 @@ export function useOrderSession(
   const nxtNotTraded = route.venue === "nxt" && symbolInfo?.nxtEnabled === false;
   const referencePrice = referencePriceOf(feed, market.liveQuotes);
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding);
+  const { capacity } = data;
+  const ask1 = market.liveQuotes?.asks[0]?.price ?? null;
+  const bid1 = market.liveQuotes?.bids[0]?.price ?? null;
+  const upperLimit = market.bounds.upper;
+  const quotes = useMemo<OrderQuotes>(() => ({ ask1, bid1, upperLimit, referencePrice }), [ask1, bid1, upperLimit, referencePrice]);
+  const check = useCallback((order: OrderEntry) => checkOrder(order, checkContextOf({ capacity, nxtNotTraded, quotes })), [capacity, nxtNotTraded, quotes]);
+  const checkPriced = useCallback<CheckPricedOrder>((order) => checkOrder(order, checkContextOf({ capacity, nxtNotTraded })), [capacity, nxtNotTraded]);
   const newOrderBlock = useNewOrderBlock(id, code, !feed.receiving);
 
   const fellBack = choice.fallback !== "none";
@@ -169,7 +182,8 @@ export function useOrderSession(
       quantity: entry.quantity,
       buyRatio: entry.buyRatio ?? null,
       keepLastEntry: settings.keepLastEntry,
-      capacity: data.capacity,
+      capacity,
+      quotes,
       groups: data.groups,
       openOrdersListedAt: data.openOrdersListedAt,
       openOrders: data.openOrders,
@@ -213,6 +227,9 @@ export function useOrderSession(
     data,
     referencePrice,
     nxtNotTraded,
+    quotes,
+    check,
+    checkPriced,
     holding,
     sellOrdered,
     writable,

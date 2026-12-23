@@ -62,7 +62,7 @@ describe("주문 전 검사", () => {
     { name: "수량이 없으면 수량을 묻는다", entry: limitBuy(72_000, 0), ctx: ctxOf(), block: { kind: "no_quantity", text: "수량을 입력하세요", fix: null }, max: 119, margin: 0 },
     { name: "지정가에 가격이 없으면 가격을 묻는다", entry: { side: "buy", orderType: "limit", price: null, quantity: 1 }, ctx: ctxOf(), block: { kind: "no_price", text: "가격을 입력하세요", fix: null }, max: null, margin: 0 },
     { name: "시간외 종가 매수는 종가로 한도를 검사한다", entry: { side: "buy", orderType: "after_hours_close", price: 69_500, quantity: 124 }, ctx: ctxOf(), block: { kind: "over_limit", text: "현금 한도 8,596,000원을 넘습니다 · 최대 123", fix: { kind: "funding_cash_margin" } }, max: 123, margin: 0 },
-    { name: "시간외 종가는 KRX 고정이라 호출 쪽이 NXT 미거래를 넘기지 않으면 NXT 미거래 종목도 막지 않는다", entry: { side: "buy", orderType: "after_hours_close", price: 69_500, quantity: 1 }, ctx: ctxOf({ nxtNotTraded: false }), block: null, max: 123, margin: 0 },
+    { name: "시간외 종가는 KRX로 나가므로 NXT 미거래 종목도 막지 않는다", entry: { side: "buy", orderType: "after_hours_close", price: 69_500, quantity: 1 }, ctx: ctxOf({ nxtNotTraded: true }), block: null, max: 123, margin: 0 },
     { name: "시간외 종가 매도는 매도가능 수량을 넘으면 막는다", entry: { side: "sell", orderType: "after_hours_close", price: 69_500, quantity: 150 }, ctx: ctxOf(), block: { kind: "over_sellable", text: "매도 가능 수량(100)을 넘습니다", fix: { kind: "fit_quantity", quantity: 100 } }, max: 100, margin: 0 },
     { name: "시간외 종가를 모르면 가격 없이는 보낼 수 없다고 막는다", entry: { side: "buy", orderType: "after_hours_close", price: null, quantity: 1 }, ctx: ctxOf(), block: { kind: "no_close", text: "종가를 확인하지 못했습니다", fix: null }, max: null, margin: 0 },
     { name: "시간외 종가 매도도 종가를 모르면 막는다", entry: { side: "sell", orderType: "after_hours_close", price: null, quantity: 1 }, ctx: ctxOf(), block: { kind: "no_close", text: "종가를 확인하지 못했습니다", fix: null }, max: 100, margin: 0 },
@@ -120,6 +120,7 @@ function commandContext(ctx: OrderCheckContext): OrderCommandContext {
     quantity: 0,
     keepLastEntry: false,
     capacity: { sellableQuantity: ctx.sellable, buying: ctx.buying },
+    quotes: ctx.quotes,
     groups: new Map(),
     openOrdersListedAt: 0,
   };
@@ -159,9 +160,9 @@ describe("게이지와 보내기는 같은 검사를 따른다", () => {
     { name: "시장가 매도", entry: { side: "sell", orderType: "market", price: null, quantity: 100 }, ctx: ctxOf() },
   ] as const)("$name", ({ entry, ctx }) => {
     const context = commandContext(ctx);
-    const check = checkOrder(entry, checkContextOf(context, QUOTES));
+    const check = checkOrder(entry, checkContextOf(context));
     const sink = recordingSink();
-    createOrderCommands(() => context, sink, () => false).placeTyped(entry, QUOTES);
+    createOrderCommands(() => context, sink, () => false).placeTyped(entry);
     const said = vi.mocked(sink.say).mock.calls[0]?.[0] ?? null;
 
     expect(said?.text ?? null).toBe(check.block?.text ?? null);

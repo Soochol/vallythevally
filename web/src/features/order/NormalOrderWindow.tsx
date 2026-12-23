@@ -25,7 +25,7 @@ import { AccountLabel } from "./AccountPicker";
 import { formatFillTime, type ProfitUnit, toggledUnit } from "./holdingSummary";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { amountForPreset, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, roundPriceToTick } from "./normalOrderRules";
-import { AFTER_HOURS_CLOSE_ENTRY, checkOrder, fillPrice, type OrderBlock, type OrderEntryType, type OrderQuotes } from "./orderCheck";
+import { AFTER_HOURS_CLOSE_ENTRY, fillPrice, type OrderBlock, type OrderEntryType } from "./orderCheck";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { isAmendableOrder, openOrderPriceText, orderSideLabel, typedQuantity } from "./orderRules";
@@ -83,7 +83,7 @@ function NormalOrderBody({
   const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const infoPager = useInfoPager();
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: account.access.open });
-  const { replayLocked, liveQuotes, bounds, tickRule, symbolInfo } = market;
+  const { replayLocked, bounds, tickRule, symbolInfo } = market;
   const replayPlaying = useBookReplayOrderLockPlaying(code, id);
 
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
@@ -107,11 +107,10 @@ function NormalOrderBody({
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPickSeq = useRef<number>(usePricePickStore.getState().lastPick?.seq ?? 0);
 
-  const ask1 = liveQuotes?.asks[0]?.price ?? null;
-  const bid1 = liveQuotes?.bids[0]?.price ?? null;
   const quantity = typedQuantity(qtyInput);
   const session = useOrderSession(account, { id, code, market, entry: { quantity } });
-  const { choice, route, access, funding, data, holding, sellOrdered, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, exitReplay } = session;
+  const { choice, route, access, funding, data, holding, sellOrdered, canOrder, commands, accountRef, accountText, referencePrice, nxtNotTraded, quotes, exitReplay } = session;
+  const { ask1, bid1 } = quotes;
 
   useEffect(() => {
     if (!priceEdited && referencePrice !== null && referencePrice > 0) {
@@ -154,16 +153,11 @@ function NormalOrderBody({
   const side: OrderSide = tab === "sell" ? "sell" : "buy";
   const isLimit = entryType === "limit";
   const isMarket = entryType === "market";
-  const upperLimit = bounds.upper;
-  const quotes = useMemo<OrderQuotes>(() => ({ ask1, bid1, upperLimit, referencePrice }), [ask1, bid1, upperLimit, referencePrice]);
   const enteredPrice = isAfterHours ? closePrice : isLimit ? price : null;
   const effectivePrice = fillPrice(side, entryType, enteredPrice, quotes);
   const estimatedWon = effectivePrice > 0 && quantity > 0 ? effectivePrice * quantity : 0;
-  const checkNxtNotTraded = isAfterHours ? false : nxtNotTraded;
-  const check = useMemo(
-    () => checkOrder({ side, orderType: entryType, price: enteredPrice, quantity }, { buying: data.capacity.buying, sellable, nxtNotTraded: checkNxtNotTraded, quotes }),
-    [side, entryType, enteredPrice, quantity, data.capacity.buying, sellable, checkNxtNotTraded, quotes],
-  );
+  const { check: checkEntry } = session;
+  const check = useMemo(() => checkEntry({ side, orderType: entryType, price: enteredPrice, quantity }), [checkEntry, side, entryType, enteredPrice, quantity]);
 
   const executionHint = useMemo(
     () => entryType === AFTER_HOURS_CLOSE_ENTRY
@@ -192,7 +186,7 @@ function NormalOrderBody({
 
   const submitOrder = () => {
     if (entryType !== AFTER_HOURS_CLOSE_ENTRY) {
-      commands.placeTyped({ side, orderType: entryType, price: enteredPrice, quantity }, quotes);
+      commands.placeTyped({ side, orderType: entryType, price: enteredPrice, quantity });
       return;
     }
     const now = afterHoursGateNow(route.capabilities);
