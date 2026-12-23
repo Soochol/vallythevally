@@ -59,6 +59,20 @@ h2 {
   color: var(--text-3);
   font-family: var(--font-mono);
 }
+.vault-keys li:has(.vault-confirm) {
+  flex-wrap: wrap;
+}
+.vault-confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.vault-confirm p {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--fs-b);
+}
 .vault-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
