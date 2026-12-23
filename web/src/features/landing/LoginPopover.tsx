@@ -79,6 +79,7 @@ export function LoginPopover({ anchor, failure, leaving, error, desktopApp = isD
         <p className="text-s text-text-2">로그인하면 이용약관과 개인정보처리방침에 동의합니다.</p>
       )}
       <p className="text-s text-text-3">Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.</p>
+      <p className="text-s text-text-3">처음이면 로그인할 때 계정이 만들어집니다. 만 14세 미만은 가입할 수 없습니다.</p>
       <p className="text-s text-text-3">Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.</p>
       {!desktop && (
         <div className="landing-sheet-legal">

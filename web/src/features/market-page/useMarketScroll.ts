@@ -27,7 +27,7 @@ export function scrollToView(view: MarketView, behavior: ScrollBehavior): void {
   if (target === null) return;
   if (view === FIRST_VIEW) {
     const root = findScrollRoot(target) ?? document.scrollingElement;
-    root?.scrollTo({ top: 0, behavior });
+    root?.scrollTo({ top: root.querySelector<HTMLElement>("[data-page-lead]")?.offsetHeight ?? 0, behavior });
     return;
   }
   target.scrollIntoView({ behavior, block: "start" });

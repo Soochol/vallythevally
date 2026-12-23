@@ -31,6 +31,8 @@ import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { HomeCommunity } from "./HomeCommunity";
 import { HomeFunds } from "./HomeFunds";
+import { HomeLead } from "./HomeLead";
+import { HomeLegal } from "./HomeLegal";
 import { HomeMoveReasons } from "./HomeMoveReasons";
 import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeThemes } from "./HomeThemes";
@@ -43,6 +45,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const [params, setParams] = useSearchParams();
   const { view, period, unit, rrg } = parseMarketUrlState(params);
   const selection = useTopSelection();
+  const leadRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const cardsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -100,9 +103,10 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
 
   return (
     <div className="mk-page home-page" ref={contentRef} data-testid="logged-in-home">
+      {signedOut && <HomeLead leadRef={leadRef} onLeave={() => scrollToView("flow", scrollBehavior())} />}
       <MarketBar barRef={barRef} nav={marketNavFor(signedOut)} active={spy.active} summaryShown={spy.summaryShown} onSelect={selectView} freshness={freshness} enabled />
       <div className="page-sections">
-        <RiverSection marketsRef={cardsRef} onPickSector={pickSector} enabled />
+        <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={cardsRef} leadRef={signedOut ? leadRef : undefined} onPickSector={pickSector} enabled />
         {!signedOut && (
           <>
             <TopSection selection={selection} picker={picker} enabled />
@@ -132,6 +136,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
         <HomeCommunity />
         {signedOut && <HomeWorkspacePreview rows={stocks.tradeAmount.rows} onPickRow={onPickRow} />}
       </div>
+      {signedOut && <HomeLegal />}
     </div>
   );
 }

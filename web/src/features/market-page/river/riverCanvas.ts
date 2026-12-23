@@ -43,8 +43,8 @@ export function blockInk(rate: number, inks: RiverInks): string {
   return `color-mix(in srgb, ${inks[side]} ${mixPercent(rate, SECTOR_RATE_RANGE)}%, ${inks.surface})`;
 }
 
-export function prepareCanvas(canvas: HTMLCanvasElement, width: number, height: number): CanvasRenderingContext2D | null {
-  const ratio = Math.min(DPR_CAP, window.devicePixelRatio || 1);
+export function prepareCanvas(canvas: HTMLCanvasElement, width: number, height: number, sharpness: number): CanvasRenderingContext2D | null {
+  const ratio = Math.min(DPR_CAP, (window.devicePixelRatio || 1) * sharpness);
   const pixelWidth = Math.round(width * ratio);
   const pixelHeight = Math.round(height * ratio);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
@@ -102,13 +102,22 @@ export function drawStreams(context: CanvasRenderingContext2D, layout: RiverLayo
   context.globalAlpha = 1;
 }
 
+const LABEL_PAD = 8;
+const LETTER_REACH = 6;
+const RATE_REACH = 27;
+const TALL_LETTER_REACH = 11;
+const TALL_LABEL_REACH = 50;
+
+const labelReach = (sector: RiverLayout["blocks"][number]["sector"], tall: boolean): number =>
+  tall ? sector.name.length * TALL_LETTER_REACH + LABEL_PAD : sector.name.length * LETTER_REACH + RATE_REACH + LABEL_PAD;
+
 function hiddenByLabel(layout: RiverLayout, drop: RiverDrop, x: number, y: number): boolean {
   const { blockLeft, blockRight } = layout.columns;
   if (x <= blockLeft || x >= blockRight) return false;
-  const { height, center } = drop.from.block;
+  const { height, center, sector } = drop.from.block;
   const offset = Math.abs(x - layout.width / 2);
-  if (height <= TALL_BLOCK_HEIGHT) return height < LABELLED_BLOCK_HEIGHT || offset < (blockRight - blockLeft) * 0.42;
-  return offset < (blockRight - blockLeft) * 0.36 && Math.abs(y - center) < Math.min(72, height * 0.3);
+  if (height <= TALL_BLOCK_HEIGHT) return height < LABELLED_BLOCK_HEIGHT || offset < labelReach(sector, false);
+  return offset < labelReach(sector, true) && Math.abs(y - center) < TALL_LABEL_REACH;
 }
 
 export function drawDrops(context: CanvasRenderingContext2D, layout: RiverLayout, drops: readonly RiverDrop[], focus: RiverFocus | null, inks: RiverInks): void {
