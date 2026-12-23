@@ -12,9 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 HERE = Path(__file__).resolve().parent
-RUNS = ROOT / "target/verify-vally/runs"
+RUNS = ROOT / "target/verify/runs"
 SERVER_BIN = ROOT / "target/dev/bin/vally-server"
-UI_DIR = ROOT / "target/verify-vally/ui"
+UI_DIR = ROOT / "target/verify/ui"
 CLOCK_START = "20261109090000"
 USER_SERVER_PORT = 8080
 JOURNEY_TIMEOUT_SECONDS = 240
@@ -89,7 +89,7 @@ def up():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     for needed in (SERVER_BIN, UI_DIR / "index.html"):
         if not needed.is_file():
-            sys.exit(f"up: missing {needed}. Build first: python3 scripts/dev.py build ; python3 .claude/skills/verify-vally/scripts/build_ui.py {UI_DIR}")
+            sys.exit(f"up: missing {needed}. Build first: python3 scripts/dev.py build ; python3 .claude/skills/verify/scripts/build_ui.py {UI_DIR}")
     run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
     run_dir = RUNS / run_id
     for sub in ("data", "evidence", "run"):
@@ -120,8 +120,8 @@ def start(run_id, run_dir):
     assert port != USER_SERVER_PORT
     env_file = run_dir / "server.env"
     env_file.write_text("\n".join([
-        "VALLY_KIWOOM_APP_KEY=FAKE-verify-vally-key",
-        "VALLY_KIWOOM_APP_SECRET=FAKE-verify-vally-secret",
+        "VALLY_KIWOOM_APP_KEY=FAKE-verify-key",
+        "VALLY_KIWOOM_APP_SECRET=FAKE-verify-secret",
         f"VALLY_KIWOOM_BASE_URL=http://127.0.0.1:{kiwoom_port}",
         f"VALLY_KIWOOM_WS_URL=ws://127.0.0.1:{kiwoom_port}/api/dostk/websocket",
         f"VALLY_CLOCK_START={CLOCK_START}",
