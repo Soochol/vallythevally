@@ -1,5 +1,5 @@
 import { synthesizeDemoBars } from "./demoBars";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildBarFillClusters, findBarIndexForFill } from "./journalChartOverlay";
 import {
   aggregateSummary,
@@ -23,6 +23,7 @@ import {
   tfStepMinutes,
   weekNameOf,
 } from "./journalEngine";
+import { loadJournalNotes } from "./journalNotes";
 import { combineDayExecutionsWithForensics } from "./journalNotes";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS, JOURNAL_TFS, TF_TO_PERIOD, type JournalBar, type JournalFill, type StoredDayExecutions } from "./journalTypes";
@@ -686,6 +687,37 @@ describe("산 뒤 5분 최저와 최고", () => {
 
   it("잰 값이 없으면 비운다", () => {
     expect(roundTrip([null, null], [3, -3]).afterBuy).toBeNull();
+  });
+});
+
+describe("거래 식별자", () => {
+  const fill = (orderNo: string, side: "buy" | "sell", time: string) =>
+    ({ orderNo, code: "005930", name: "삼성전자", side, quantity: 1, price: 1_000, time, venue: "krx" as const, mfePct: null, maePct: null, fillAt: null });
+  const dayOf = (day: string, prefix: string) => ({ day, executions: [fill(`${prefix}B`, "buy", "09:10:00"), fill(`${prefix}S`, "sell", "09:20:00")] });
+
+  it("앞선 날이 더해져도 이미 있던 거래의 식별자는 그대로다", () => {
+    const later = buildRoundTrips([dayOf("2026-11-03", "b")]);
+    const both = buildRoundTrips([dayOf("2026-11-02", "a"), dayOf("2026-11-03", "b")]);
+    expect(both.map((t) => t.id)).toContain(later[0]!.id);
+    expect(later[0]!.id).toBe("005930:2026-11-03:bB:bS");
+  });
+
+  it("같은 주문 짝에서 거래가 둘 나오면 식별자가 다르다", () => {
+    const trades = buildRoundTrips([
+      { day: "2026-11-02", executions: [fill("B", "buy", "09:00:00"), fill("S", "sell", "09:01:00"), fill("B", "buy", "09:02:00"), fill("S", "sell", "09:03:00")] },
+    ]);
+    expect(trades.map((t) => t.id)).toEqual(["005930:2026-11-02:B:S", "005930:2026-11-02:B:S:r2"]);
+  });
+
+  it("번호가 붙던 예전 식별자로 저장한 메모를 새 식별자로 찾는다", () => {
+    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")]);
+    const saved = JSON.stringify({ [`${trade!.id}:7`]: { memo: "눌림 매수", tags: [] } });
+    vi.stubGlobal("localStorage", { getItem: () => saved });
+    try {
+      expect(loadJournalNotes()[trade!.id]?.memo).toBe("눌림 매수");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

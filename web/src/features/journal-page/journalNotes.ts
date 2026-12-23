@@ -3,6 +3,17 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { JournalNote, StoredDayExecutions, StoredExecutionRecord } from "./journalTypes";
 
 const NOTES_STORAGE_KEY = "vally.journal.notes.v1";
+const SEQUENCED_TRADE_ID = /^([^:]+:\d{4}-\d{2}-\d{2}:[^:]+:[^:]+):\d+$/;
+
+function withStableTradeIds(notes: Record<string, JournalNote>): Record<string, JournalNote> {
+  const out: Record<string, JournalNote> = {};
+  for (const [id, note] of Object.entries(notes)) {
+    const base = SEQUENCED_TRADE_ID.exec(id)?.[1];
+    if (base === undefined) out[id] = note;
+    else if (!Object.hasOwn(notes, base)) out[base] = note;
+  }
+  return out;
+}
 
 export function loadJournalNotes(): Record<string, JournalNote> {
   try {
@@ -18,7 +29,7 @@ export function loadJournalNotes(): Record<string, JournalNote> {
       const tags = Array.isArray(rec.tags) ? rec.tags.filter((x): x is string => typeof x === "string") : [];
       out[id] = { memo, tags };
     }
-    return out;
+    return withStableTradeIds(out);
   } catch {
     return {};
   }

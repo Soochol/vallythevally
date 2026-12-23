@@ -34,6 +34,7 @@ interface KeyPresenceState {
   readonly vault: VaultReport;
   readonly engine: EngineState;
   readonly listings: readonly EngineKeyListing[];
+  readonly knownKeyIds: ReadonlySet<string>;
   readonly keys: readonly PresenceKey[];
   readonly appOnlyAccounts: readonly AppOnlyAccountListing[];
   readonly pool: EnginePoolView | null;
@@ -48,6 +49,7 @@ interface KeyPresenceState {
   receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
   setOwner(id: string, owner: KeyOwner, detail?: OwnerDetail): void;
+  confirmNoKeys(): void;
 }
 
 const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], appOnlyAccounts: [] as readonly AppOnlyAccountListing[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), sessions: {} as Readonly<Record<string, BrokerSessionState>>, views: {}, accounts: {}, owners: {} };
@@ -95,18 +97,20 @@ const only = <T,>(record: Readonly<Record<string, T>>, ids: ReadonlySet<string>)
 export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
   vault: VAULT_UNKNOWN,
   engine: "off",
+  knownKeyIds: new Set<string>(),
   ...EMPTY,
   setVault: (vault) => set({ vault }),
   setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
   receiveKeys: (listings, appOnly = []) =>
     set((state) => {
-      if (listings.length === 0) return { ...EMPTY, appOnlyAccounts: appOnly };
+      const knownKeyIds = new Set([...listings, ...appOnly].map((key) => key.id));
+      if (listings.length === 0) return { ...EMPTY, appOnlyAccounts: appOnly, knownKeyIds };
       const ids = new Set(listings.map((listing) => listing.id));
       const views = only(state.views, ids);
       const accounts = only(state.accounts, ids);
       const owners = only(state.owners, ids);
       const sessions = only(state.sessions, ids);
-      return { listings, views, accounts, owners, sessions, appOnlyAccounts: appOnly, keys: derive(listings, views, accounts, owners) };
+      return { listings, knownKeyIds, views, accounts, owners, sessions, appOnlyAccounts: appOnly, keys: derive(listings, views, accounts, owners) };
     }),
   receiveEvent: (event) =>
     set((state) => {
@@ -139,6 +143,7 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
       const owners = { ...state.owners, [id]: { owner, detail: detail ?? null } };
       return { owners, keys: derive(state.listings, state.views, state.accounts, owners) };
     }),
+  confirmNoKeys: () => set({ knownKeyIds: new Set<string>() }),
 }));
 
 const withoutKey = <T,>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {

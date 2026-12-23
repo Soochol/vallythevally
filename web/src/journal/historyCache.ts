@@ -290,13 +290,7 @@ function currentAccountId(): string | null {
 
 export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => void {
   let prevAccountId = currentAccountId();
-  let prevKeyIds = new Set(useKeyPresenceStore.getState().listings.map((item) => item.id));
-  let prevAccounts = new Set(
-    useKeyPresenceStore
-      .getState()
-      .keys.map((item) => item.account)
-      .filter((value): value is string => value !== null),
-  );
+  let prevKeyIds = useKeyPresenceStore.getState().knownKeyIds;
 
   const clearWithAnonymous = (accountId: string | null) => {
     if (accountId !== null) void store.clearAccount(accountId);
@@ -313,16 +307,10 @@ export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => voi
     prevAccountId = nextId;
   });
 
-  const unsubKeys = useKeyPresenceStore.subscribe((state) => {
-    const nextKeyIds = new Set(state.listings.map((item) => item.id));
-    const nextAccounts = new Set(state.keys.map((item) => item.account).filter((value): value is string => value !== null));
-    const removedKey = [...prevKeyIds].some((id) => !nextKeyIds.has(id));
-    const removedAccount = [...prevAccounts].some((acc) => !nextAccounts.has(acc));
-    prevKeyIds = nextKeyIds;
-    prevAccounts = nextAccounts;
-    if (removedKey || removedAccount) {
-      clearWithAnonymous(prevAccountId);
-    }
+  const unsubKeys = useKeyPresenceStore.subscribe(({ knownKeyIds }) => {
+    const removedKey = [...prevKeyIds].some((id) => !knownKeyIds.has(id));
+    prevKeyIds = knownKeyIds;
+    if (removedKey) clearWithAnonymous(prevAccountId);
   });
 
   return () => {
@@ -342,8 +330,4 @@ export function journalHistoryCache(): JournalHistoryStore {
 
 export function initJournalHistoryCacheLifecycle(): void {
   void journalHistoryCache();
-}
-
-export function clearJournalHistoryAccount(accountId: string): Promise<void> {
-  return journalHistoryCache().clearAccount(accountId);
 }

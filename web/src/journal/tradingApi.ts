@@ -43,10 +43,11 @@ export async function fetchTradingExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
+  onPartial?: (partial: ExecutionHistory) => void,
 ): Promise<ExecutionHistory> {
   if (!isPublicMode() && ordersRuntime() === null) throw notConnected();
   const { fetchPublicExecutionHistory } = await import("./publicHistory");
-  return fetchPublicExecutionHistory(accountRef, range, signal);
+  return fetchPublicExecutionHistory(accountRef, range, signal, onPartial);
 }
 
 export function tradingExecutionHistoryQuery(
@@ -68,7 +69,15 @@ export function useTradingExecutionHistory(
   range: readonly [string, string] | null,
   enabled: boolean,
 ) {
-  return useQuery(tradingExecutionHistoryQuery(accountRef, range, enabled));
+  const query = tradingExecutionHistoryQuery(accountRef, range, enabled);
+  return useQuery({
+    ...query,
+    queryFn: ({ client, signal }) =>
+      fetchTradingExecutionHistory(accountRef, range, signal, (partial) => {
+        const shown = client.getQueryData(query.queryKey);
+        if (shown === undefined || shown.history.pendingDays > 0) client.setQueryData(query.queryKey, partial);
+      }),
+  });
 }
 
 function executionsSignature(executions: readonly TradingExecution[] | undefined): string {

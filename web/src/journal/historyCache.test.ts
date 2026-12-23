@@ -376,6 +376,71 @@ describe("fetchPublicExecutionHistoryWith", () => {
     });
   });
 
+  describe("저장된 체결을 지우는 때", () => {
+    const signedIn = (accountId: string) => ({
+      state: "signed_in" as const,
+      provider: "google" as const,
+      accountId,
+      signedInAt: 1,
+      sync: { state: "running" as const, lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    });
+    const FIRST = { id: "k1", broker: "kiwoom", alias: "주계좌" } as const;
+    const SECOND = { id: "k2", broker: "kiwoom", alias: "둘째" } as const;
+    const presence = () => useKeyPresenceStore.getState();
+
+    async function savedDaysAfter(act: () => void) {
+      const store = createMemoryHistoryStore();
+      useAccountStore.setState({ status: signedIn("acct-a") });
+      presence().setEngine("ready");
+      presence().receiveKeys([FIRST, SECOND]);
+      const unwire = wireHistoryCacheLifecycle(store);
+      try {
+        await store.putConfirmed("acct-a", "acc_1", "2026-11-06", "2026-11-09", [SAMPLE_FILL]);
+        act();
+        await Promise.resolve();
+        return await store.countForAccount("acct-a");
+      } finally {
+        unwire();
+      }
+    }
+
+    const reconnect = () => {
+      presence().setEngine("unavailable");
+      presence().setEngine("starting");
+      presence().setEngine("ready");
+    };
+
+    test.each([
+      ["키 둘 중 하나를 삭제하면", () => presence().receiveKeys([FIRST])],
+      ["마지막 키까지 목록에서 사라지면", () => presence().receiveKeys([])],
+      ["엔진이 꺼진 사이에 마지막 키를 삭제하면", () => {
+        presence().setEngine("off");
+        presence().confirmNoKeys();
+      }],
+      ["엔진이 끊긴 사이에 삭제한 키를 다시 연결해 알게 되면", () => {
+        reconnect();
+        presence().receiveKeys([SECOND]);
+      }],
+      ["로그아웃하면", () => useAccountStore.setState({ status: { state: "signed_out" } })],
+      ["다른 계정으로 바꾸면", () => useAccountStore.setState({ status: signedIn("acct-b") })],
+    ])("%s 저장된 체결이 0건이 된다", async (_name, act) => {
+      expect(await savedDaysAfter(act)).toBe(0);
+    });
+
+    test.each([
+      ["키가 다른 곳에서 쓰이면", () => {
+        presence().receiveEvent({ type: "key_account", key: "k1", account: "5000000100" });
+        presence().setOwner("k1", "elsewhere");
+      }],
+      ["키를 끄면", () => presence().receiveKeys([{ ...FIRST, disabled: true }, SECOND])],
+    ])("%s 저장된 체결을 그대로 둔다", async (_name, act) => {
+      presence().setEngine("ready");
+      presence().receiveKeys([FIRST, SECOND]);
+      presence().receiveEvent({ type: "key_account", key: "k1", account: "5000000100" });
+      expect(await savedDaysAfter(act)).toBe(1);
+    });
+  });
+
   test("F5: clears anonymous bucket on logout and key deletion", async () => {
     const store = createMemoryHistoryStore();
     const opaque = await opaqueAccountRef("kiwoom:5000000100");

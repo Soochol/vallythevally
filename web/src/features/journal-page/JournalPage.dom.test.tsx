@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { OrderRefused } from "../../orders/orders";
 import * as ordersStart from "../../orders/start";
 import { useServerModeStore } from "../../api/serverMode";
-import type { BrokerPast } from "../../api/executionHistory";
+import type { TradingExecution } from "../../api/generated/TradingExecution";
+import type { BrokerExecutionHistory, BrokerPast, ExecutionHistory } from "../../api/executionHistory";
+import * as historyCache from "../../journal/historyCache";
+import { opaqueAccountRef } from "../../journal/opaqueAccount";
+import { TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../journal/tradingApi";
+import { EMPTY_FILTERS } from "./journalTypes";
 import { useUiStore } from "../../stores/ui";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { connectEngineAccount, installDirectMeta } from "../../test/directKeys";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { todayKstIso } from "./journalEngine";
 import { JournalPage } from "./JournalPage";
 import { JOURNAL_TF_STORAGE_KEY, loadJournalTf, useJournalStore } from "./journalStore";
@@ -409,4 +416,243 @@ test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않�
   } finally {
     spy.mockRestore();
   }
+});
+
+const HELD_ACCOUNT = "kiwoom:5000000100";
+const TODAY = "2026-12-24";
+const YESTERDAY = "2026-12-23";
+const OLDER = "2026-12-22";
+const RECEIVING = "체결 내역을 불러오는 중";
+const NO_TRADES = /거래가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
+
+const fill = (orderNo: string, code: string, name: string, side: "buy" | "sell", price: number, time: string): TradingExecution =>
+  ({ orderNo, code, name, side, quantity: 10, price, time, venue: "krx" });
+
+const SAMSUNG = [fill("B1", "005930", "삼성전자", "buy", 70_000, "09:05:00"), fill("S1", "005930", "삼성전자", "sell", 72_000, "09:20:00")];
+const NAVER_BUY = [fill("B2", "035420", "NAVER", "buy", 200_000, "10:00:00")];
+const NAVER_SELL = [fill("S2", "035420", "NAVER", "sell", 210_000, "11:00:00")];
+
+interface Held {
+  readonly day: string;
+  answer(executions?: readonly TradingExecution[]): Promise<void>;
+  fail(): Promise<void>;
+}
+
+function installRuntime() {
+  const waiting: Held[] = [];
+  const executionHistory = (accountRef: string, [from, to]: readonly [string, string]) =>
+    new Promise<BrokerExecutionHistory>((resolve, reject) => {
+      const settle = (run: () => void) =>
+        act(async () => {
+          run();
+          await new Promise((done) => setTimeout(done, 0));
+        });
+      waiting.push({
+        day: from,
+        answer: (executions = []) =>
+          settle(() =>
+            resolve({
+              history: { accountRef, today: TODAY, from, to, days: executions.length > 0 ? [{ day: from, executions: [...executions] }] : [], pendingDays: 0 },
+              past: { kind: "full" },
+            }),
+          ),
+        fail: () => settle(() => reject(new Error("synthetic"))),
+      });
+    });
+  const status: OrdersStatus = {
+    state: "on",
+    accountRef: HELD_ACCOUNT,
+    accountTail: "00",
+    message: "",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: HELD_ACCOUNT, accountTail: "00" }],
+  };
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
+    orders: { status: async () => status, executionHistory },
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
+  const next = async (day: string): Promise<Held> => {
+    await waitFor(() => expect(waiting[0]?.day).toBe(day));
+    return waiting.shift()!;
+  };
+  return { waiting, next };
+}
+
+function renderPhoneJournal() {
+  installDomShims();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("width <"),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+  const client = createTestQueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/journal"]}>
+        <JournalPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...view, client };
+}
+
+let store: historyCache.JournalHistoryStore;
+describe("받은 만큼 보이는 매매 복기", () => {
+  beforeEach(() => {
+    store = historyCache.createMemoryHistoryStore();
+    vi.spyOn(historyCache, "journalHistoryCache").mockImplementation(() => store);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${TODAY}T10:00:00+09:00`));
+    useJournalStore.setState({ tf: null, selection: null, period: { type: "month", anchor: TODAY }, anchorTouched: false, filters: EMPTY_FILTERS, quick: "all", demoMode: false, notes: {} });
+    useServerModeStore.setState({ kind: "local" });
+    useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: HELD_ACCOUNT });
+    stubFetch(({ pathname }) => (pathname === "/api/trading/executions/forensics" ? { body: { date: "20261224", account: HELD_ACCOUNT, items: [] } } : { body: {} }));
+    connectDirectKey();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function save(day: string, executions: readonly TradingExecution[]) {
+    const { useAccountStore } = await import("../../stores/account");
+    const { ANONYMOUS_ACCOUNT_BUCKET } = historyCache;
+    expect(useAccountStore.getState().status).toBeNull();
+    await store.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, await opaqueAccountRef(HELD_ACCOUNT), day, TODAY, executions);
+  }
+
+  function open(phone = false) {
+    const runtime = installRuntime();
+    const view = phone ? renderPhoneJournal() : renderWithProviders(<JournalPage />, { route: "/journal" });
+    const queryKey = TRADING_EXECUTION_HISTORY_QUERY_KEY;
+    const complete = () =>
+      view.client.isFetching({ queryKey }) === 0 && view.client.getQueriesData<ExecutionHistory>({ queryKey }).some(([, data]) => data?.history.pendingDays === 0);
+    const answerAll = async (byDay: Readonly<Record<string, readonly TradingExecution[]>>) => {
+      while (!complete()) {
+        await waitFor(() => expect(runtime.waiting.length > 0 || complete()).toBe(true));
+        const held = runtime.waiting.shift();
+        await held?.answer(byDay[held.day]);
+      }
+    };
+    return { ...runtime, view, answerAll };
+  }
+
+  describe.each([
+    ["데스크톱", false],
+    ["휴대폰", true],
+  ] as const)("받는 중인 매매 복기(%s)", (_layout, phone) => {
+    const syncStatus = phone ? "phone-journal-sync-status" : "journal-sync-status";
+
+    test("다음 날 답이 멈춰 있어도 먼저 온 날의 거래와 받는 중 표시가 보인다", async () => {
+      const { next } = open(phone);
+      await (await next(TODAY)).answer(SAMSUNG);
+      await next(YESTERDAY);
+
+      expect((await screen.findAllByText("삼성전자")).length).toBeGreaterThan(0);
+      expect(screen.getByTestId(syncStatus).textContent).toContain(phone ? "과거 체결 불러오는 중 (27일 남음)" : "27일");
+    });
+
+    test("오늘 답이 멈춰 있어도 저장된 날의 거래가 보인다", async () => {
+      await save(OLDER, SAMSUNG);
+      const { next } = open(phone);
+      await next(TODAY);
+
+      expect((await screen.findAllByText("삼성전자")).length).toBeGreaterThan(0);
+    });
+
+    test("거래가 아직 없고 받을 날이 남으면 거래 없음 대신 받는 중을 보인다", async () => {
+      const { next } = open(phone);
+      await (await next(TODAY)).answer();
+      await next(YESTERDAY);
+
+      expect(await screen.findByRole("status", { name: RECEIVING })).toBeTruthy();
+      expect(screen.queryByText(NO_TRADES)).toBeNull();
+    });
+
+    test.each([
+      ["종목", { filters: { ...EMPTY_FILTERS, sym: "999999" } }],
+      ["거래 형태", { quick: "swing" }],
+    ] as const)("받은 거래를 %s 조건이 모두 가려도 받을 날이 남았으면 거래 없음을 보이지 않는다", async (_condition, state) => {
+      useJournalStore.setState(state);
+      const { next } = open(phone);
+      await (await next(TODAY)).answer(SAMSUNG);
+      await next(YESTERDAY);
+
+      expect((await screen.findAllByLabelText(RECEIVING).catch(() => screen.findAllByText("체결 내역을 불러오는 중입니다"))).length).toBeGreaterThan(0);
+      expect(screen.queryByText(NO_TRADES)).toBeNull();
+    });
+
+    test("받을 날이 남은 채 실패하면 거래 없음 대신 오류와 다시 시도를 보인다", async () => {
+      const { next } = open(phone);
+      await (await next(TODAY)).answer();
+      await (await next(YESTERDAY)).fail();
+
+      expect((await screen.findAllByRole("button", { name: /다시 시도/ })).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("status", { name: RECEIVING })).toBeNull();
+      expect(screen.queryByText(NO_TRADES)).toBeNull();
+    });
+  });
+
+  describe("다 받은 뒤의 매매 복기", () => {
+    const BY_DAY = { [TODAY]: [...SAMSUNG, ...NAVER_SELL], [OLDER]: NAVER_BUY };
+    const listText = () => screen.getAllByTestId(/^journal-trade-row-/).map((row) => row.textContent).join("|");
+    const pnlText = () => screen.getByTestId("journal-summary-band").textContent;
+
+    test("하루씩 받은 거래 목록과 손익 합계가 저장된 것을 한꺼번에 읽었을 때와 같다", async () => {
+      const piecewise = open();
+      await piecewise.answerAll(BY_DAY);
+      await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+      await piecewise.answerAll(BY_DAY);
+      await waitFor(() => expect(listText()).toContain("NAVER"));
+      const shown = [listText(), pnlText()];
+      piecewise.view.unmount();
+      piecewise.view.client.clear();
+      useJournalStore.setState({ selection: null });
+
+      const atOnce = open();
+      await (await atOnce.next(TODAY)).answer(BY_DAY[TODAY]);
+      await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+      expect([listText(), pnlText()]).toEqual(shown);
+    });
+
+    test("다시 받는 동안에도 보이던 거래가 빠지지 않는다", async () => {
+      const { answerAll, next, view } = open();
+      await answerAll(BY_DAY);
+      await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+      await answerAll(BY_DAY);
+      await waitFor(() => expect(listText()).toContain("삼성전자"));
+
+      await act(async () => {
+        void view.client.refetchQueries({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY });
+      });
+      await next(TODAY);
+
+      expect(listText()).toContain("삼성전자");
+      expect(listText()).toContain("NAVER");
+      expect(screen.queryByTestId("journal-sync-status")?.textContent ?? "").not.toMatch(/\d+일/);
+    });
+
+    test("앞선 날이 더해져도 고른 거래가 그대로 골라져 있다", async () => {
+      const { next, answerAll } = open();
+      await (await next(TODAY)).answer(SAMSUNG);
+      await waitFor(() => expect(screen.getByTestId("journal-detail-name").textContent).toContain("삼성전자"));
+      fireEvent.click(screen.getByTestId("journal-trade-row-005930"));
+      const picked = useJournalStore.getState().selection;
+      expect(picked).not.toBeNull();
+
+      await (await next(YESTERDAY)).answer([
+        fill("B3", "000660", "SK하이닉스", "buy", 100_000, "09:00:00"),
+        fill("S3", "000660", "SK하이닉스", "sell", 101_000, "09:10:00"),
+      ]);
+      await answerAll({ [TODAY]: SAMSUNG });
+      await waitFor(() => expect(listText()).toContain("SK하이닉스"));
+
+      expect(useJournalStore.getState().selection).toEqual(picked);
+      expect(screen.getByTestId("journal-detail-name").textContent).toContain("삼성전자");
+    });
+  });
 });

@@ -362,8 +362,15 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
   }
   const active = new Map<string, PendingRoundTrip>();
   const trades: JournalTrade[] = [];
+  const idUses = new Map<string, number>();
 
-  const finalize = (rt: PendingRoundTrip, seq: number): JournalTrade => {
+  const claimId = (base: string): string => {
+    const nth = (idUses.get(base) ?? 0) + 1;
+    idUses.set(base, nth);
+    return nth === 1 ? base : `${base}:r${nth}`;
+  };
+
+  const finalize = (rt: PendingRoundTrip): JournalTrade => {
     const firstBuy = rt.buys[0]!;
     const lastSell = rt.sells[rt.sells.length - 1]!;
     const qty = rt.buys.reduce((s, f) => s + f.qty, 0);
@@ -401,7 +408,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
     if (styleIdx === 2 && net < 0) tags.push("손절지연");
 
     return {
-      id: `${rt.code}:${firstBuy.day}:${firstBuy.orderNo}:${lastSell.orderNo}:${seq}`,
+      id: claimId(`${rt.code}:${firstBuy.day}:${firstBuy.orderNo}:${lastSell.orderNo}`),
       code: rt.code,
       name: rt.name,
       venue: rt.venue,
@@ -497,14 +504,14 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       remSell -= matched;
       if (head.rem === 0) q.shift();
       if (q.length === 0) {
-        trades.push(finalize(rt, trades.length));
+        trades.push(finalize(rt));
         active.delete(f.code);
       }
     }
   }
 
   for (const rt of active.values()) {
-    if (rt.sells.length > 0) trades.push(finalize(rt, trades.length));
+    if (rt.sells.length > 0) trades.push(finalize(rt));
   }
 
   return trades.sort((a, b) => a.exitOrd - b.exitOrd);
