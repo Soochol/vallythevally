@@ -295,7 +295,7 @@ const dayStartOf = (deps: PollDeps): number => kstDayStart(nowSeconds(deps));
 function tradesStart(context: FeedContext): FeedStart {
   const venue = context.request.venue ?? "combined";
   let cursor: TradeCursor | null = null;
-  return feedSpec<TradeTape>(context, PUBLIC_TRADES_POLL_MS, () => tradeHistoryPath(context.request.symbol, venue, 1), (tape, deps) => {
+  return feedSpec<TradeTape>(context, PUBLIC_TRADES_POLL_MS, () => tradeHistoryPath(context.request.symbol, venue), (tape, deps) => {
     const day = dayStartOf(deps);
     const next = nextTrades(tape.trades, cursor, day);
     cursor = next.cursor;

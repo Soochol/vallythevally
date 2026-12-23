@@ -253,33 +253,41 @@ test("장중에 끊겼다 이어져도 목록에 끊김을 표시하지 않고 �
 
 const TRADES_PATH = "/api/symbols/005930/trades";
 const isFirstPage = (url: URL) => url.pathname === TRADES_PATH && url.searchParams.get("pages") === "1";
-const isFullTape = (url: URL) => url.pathname === TRADES_PATH && !url.searchParams.has("pages");
+const isOlderPage = (url: URL) => url.pathname === `${TRADES_PATH}/older`;
 const FIRST_PAGE: TradePrint[] = [print("10:00:03", 71_300, 20, "krx"), print("10:00:02", 71_200, 15, "krx")];
-const tradesBody = (trades: TradePrint[]) => ({ body: { symbol: "005930", venue: "combined", trades, skippedRows: 0 } });
+const firstPageBody = { body: { symbol: "005930" as const, venue: "combined" as const, trades: FIRST_PAGE, skippedRows: 0, nextUntilSec: 36_001, nextCursor: "c1" } };
+const olderPageBody = { body: { symbol: "005930" as const, venue: "combined" as const, coverage: "collected" as const, trades: TODAY.slice(2), nextUntilSec: null, gaps: [] } };
 
-test("첫 쪽이 오면 전체 조회를 기다리지 않고 행을 그리고 전체가 오면 그것으로 바꾼다", async ({ page, scenario }) => {
-  const full = scenario.hold(isFullTape);
-  scenario.reply(isFirstPage, tradesBody(FIRST_PAGE));
+test("첫 쪽이 오면 바로 행을 그리고 나머지는 그다음부터 이어 받는다", async ({ page, scenario }) => {
+  const older = scenario.hold(isOlderPage);
+  scenario.reply(isFirstPage, firstPageBody);
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(2);
-  await expect(page.getByTestId("trades-window")).not.toContainText("불러오는 중");
+  await older.received;
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "loading");
+  expect(scenario.requests.map((request) => new URL(request.url())).filter((url) => url.pathname === TRADES_PATH && !isFirstPage(url))).toHaveLength(0);
 
-  full.reply(tradesBody(TODAY));
+  older.reply(olderPageBody);
   await expect(rows(page)).toHaveCount(4);
   await expect(rows(page).last()).toContainText("09:59:59");
 });
 
-test("전체 조회가 실패하면 실패 문구를 띄우되 첫 쪽 행은 남긴다", async ({ page, scenario }) => {
-  scenario.reply(isFirstPage, tradesBody(FIRST_PAGE));
-  scenario.reply(isFullTape, { status: 503, body: { error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } });
+test("이어 받기가 실패하면 첫 쪽 행을 남기고 다시 시도할 수 있다", async ({ page, scenario }) => {
+  scenario.reply(isFirstPage, firstPageBody);
+  scenario.reply(isOlderPage, { status: 503, body: { error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } });
   await openTradesWindow(page, scenario);
-  await expect(page.getByRole("alert").filter({ hasText: "당일 체결을 불러오지 못했습니다" })).toBeVisible();
+  const older = page.getByTestId("trade-older");
+  await expect(older).toHaveAttribute("data-state", "failed");
   await expect(rows(page)).toHaveCount(2);
+
+  scenario.reply(isOlderPage, olderPageBody);
+  await older.getByRole("button", { name: "다시 시도" }).click();
+  await expect(rows(page)).toHaveCount(4);
 });
 
-test("첫 쪽을 받은 뒤 종목을 바꾸면 앞 종목의 전체 응답이 풀려도 새 종목 체결창에 들어가지 않는다", async ({ page, scenario }) => {
-  const full = scenario.hold(isFullTape);
-  scenario.reply(isFirstPage, tradesBody(FIRST_PAGE));
+test("첫 쪽을 받은 뒤 종목을 바꾸면 앞 종목의 이어 받기 응답이 풀려도 새 종목 체결창에 들어가지 않는다", async ({ page, scenario }) => {
+  const older = scenario.hold(isOlderPage);
+  scenario.reply(isFirstPage, firstPageBody);
   scenario.reply((url) => url.pathname === "/api/symbols/000660/trades", { body: { symbol: "000660", venue: "combined", trades: [print("10:00:01", 190_000, 5, "krx")], skippedRows: 0 } });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chart = (id: string, symbol: string): LayoutWindow => ({ id, link: null, kind: "chart", symbol, venue: "combined", period: "D", chartSettings: SETTINGS });
@@ -291,12 +299,12 @@ test("첫 쪽을 받은 뒤 종목을 바꾸면 앞 종목의 전체 응답이 �
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(rows(page)).toHaveCount(2);
-  await full.received;
+  await older.received;
 
   await cell(page, 2).click();
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "000660");
   await expect(rows(page)).toHaveCount(1);
-  full.reply(tradesBody(TODAY));
+  older.reply(olderPageBody);
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByTestId("trades-window")).not.toContainText("71,");
 });
@@ -807,7 +815,7 @@ test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르�
       },
     );
     scenario.on(
-      (url) => url.pathname === `/api/symbols/${symbol}/trades/older`,
+      (url) => url.pathname === `/api/symbols/${symbol}/trades/older` && !url.searchParams.has("collectedOnly"),
       (request) => {
         const minWon = Number(new URL(request.url()).searchParams.get("minWon") ?? "0");
         const trades = minWon > 0 ? list.filter((t) => t.price * Math.abs(t.quantity) >= minWon) : list;
@@ -896,7 +904,7 @@ test("높은 minWon에서 빈 older가 start-of-day를 돌려줘도 필터를 �
     body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 },
   });
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       const untilSec = Number(params.get("untilSec"));
@@ -938,7 +946,7 @@ test("전체에서 1억을 거쳐 전체로 돌아와도 이미 보인 큰 체�
   await expect(rows(page)).toHaveCount(4);
 
   const tradeRequestCount = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/symbols/005930/trades").length;
-  await pollSaved(tradeRequestCount).toBe(2);
+  await pollSaved(tradeRequestCount).toBe(1);
 
   await page.getByTestId("trades-settings-button").click();
   const minGroup = page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" });
@@ -950,7 +958,7 @@ test("전체에서 1억을 거쳐 전체로 돌아와도 이미 보인 큰 체�
   await minGroup.getByRole("button", { name: "전체" }).click();
   await expect(rows(page)).toHaveCount(4);
   await expect(rows(page).nth(1)).toContainText("10:00:03");
-  expect(tradeRequestCount()).toBe(2);
+  expect(tradeRequestCount()).toBe(1);
 });
 
 test("아래로 스크롤해 hold 중일 때 실시간 체결이 와도 첫 보이는 줄이 고정되고 새 체결 단추를 누르면 맨 위로 올라온다", async ({ page, scenario }) => {
@@ -1045,7 +1053,7 @@ test("바닥까지 스크롤하면 /trades/older를 이어 불러 시각이 단�
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 } });
   const olderQueries: { untilSec: string | null; minWon: string | null }[] = [];
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       olderQueries.push({ untilSec: params.get("untilSec"), minWon: params.get("minWon") });
@@ -1090,7 +1098,7 @@ test("3천만 필터에서는 minWon=30000000으로 요청하고 1억으로 깊�
   const olderQueries: { untilSec: number; minWon: number }[] = [];
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initialBig, skippedRows: 0 } });
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       const untilSec = Number(params.get("untilSec"));
@@ -1142,7 +1150,7 @@ test("3천만 필터에서는 minWon=30000000으로 요청하고 1억으로 깊�
 test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리·새 체결 단추·상태 줄 가로 넘침이 없다", async ({ page, scenario }) => {
   const initial: TradePrint[] = Array.from({ length: 80 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 } });
-  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades/older", {
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"), {
     body: { symbol: "005930", venue: "combined", coverage: "symbol_not_collected", trades: [], nextUntilSec: null, gaps: [] },
   });
 
@@ -1196,7 +1204,7 @@ test("미수집 종목도 API 폴백 응답이면 cursor를 이어 보내 과거
     },
   });
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       const untilSec = Number(params.get("untilSec"));
@@ -1265,7 +1273,7 @@ test("이전 체결 페이지가 0건을 돌려줘도 새 커서로 다음 페�
     },
   });
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       const untilSec = Number(params.get("untilSec"));
@@ -1329,7 +1337,7 @@ test("최소 금액 필터가 저장된 상태로 진입해 초기 /trades가 0�
     },
   });
   scenario.on(
-    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"),
     (request) => {
       const params = new URL(request.url()).searchParams;
       const untilSec = Number(params.get("untilSec"));

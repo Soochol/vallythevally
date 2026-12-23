@@ -144,6 +144,22 @@ test("지난 날 조회를 보이다가, 오늘 실시간 행이 오면 지난 �
   await waitFor(() => expect(route.historyCalls()).toBe(2));
 });
 
+test("첫 쪽을 먼저 보이고 나머지는 커서로 한 번 저절로 이어 받는다", async () => {
+  const older = deferred<ProgramTradeTimeline>();
+  const route = routeJson((path) => (path.includes("cursor=") ? older.promise : timeline([point("09:03:00", 40), point("09:02:00", 30)], { truncated: true, nextCursor: "c1" })));
+  const { result } = renderTape({ active: true, socket: fakeFeedSocket().socket, older: true });
+  await waitFor(() => expect(result.current.olderBottom).toEqual({ kind: "loading", cursor: "c1" }));
+  expect(result.current.status).toBe("ready");
+  expect(times(result.current.lines)).toEqual(["history:09:03:00"]);
+
+  act(() => result.current.loadOlder!("c1"));
+  await act(async () => older.resolve(timeline([point("09:01:00", 20), point("09:00:00", 10)], { truncated: true, nextCursor: "c2" })));
+  await waitFor(() => expect(result.current.olderBottom).toEqual({ kind: "more", cursor: "c2" }));
+  expect(times(result.current.lines)).toEqual(["history:09:01:00", "history:09:02:00", "history:09:03:00"]);
+  expect(result.current.trend).toEqual([10, 20, 30, 40]);
+  expect(route.paths.filter((path) => path.includes("cursor="))).toHaveLength(1);
+});
+
 test("이전 줄은 커서를 따라 붙고, 같은 커서가 되돌아오면 끊김으로 끝난다", async () => {
   const route = routeJson((path) => {
     if (path.endsWith("cursor=c1")) return timeline([point("09:01:00", 20), point("09:00:00", 10)], { truncated: true, nextCursor: "c2" });
@@ -151,10 +167,6 @@ test("이전 줄은 커서를 따라 붙고, 같은 커서가 되돌아오면 �
     return timeline([point("09:02:00", 30), point("09:01:00", 20)], { truncated: true, nextCursor: "c1" });
   });
   const { result } = renderTape({ active: true, socket: fakeFeedSocket().socket, older: true });
-  await waitFor(() => expect(result.current.olderBottom).toEqual({ kind: "more", cursor: "c1" }));
-  expect(times(result.current.lines)).toEqual(["history:09:02:00"]);
-
-  act(() => result.current.loadOlder!("c1"));
   await waitFor(() => expect(result.current.olderBottom).toEqual({ kind: "more", cursor: "c2" }));
   expect(times(result.current.lines)).toEqual(["history:09:01:00", "history:09:02:00"]);
 
@@ -172,7 +184,8 @@ test("휴대폰처럼 이전 줄을 끄면 이어 받기를 주지 않는다", a
 });
 
 test("이전 줄 읽기는 429 뒤 다시 받고 세 번 연속 429면 실패로 둔다", async () => {
-  routeJson(() => timeline([point("09:02:00", 30)], { truncated: true, nextCursor: "c1" }));
+  const opening = Array.from({ length: 301 }, (_, i) => point(`09:${String(10 + Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`, 30 + i));
+  routeJson(() => timeline(opening, { truncated: true, nextCursor: "c1" }));
   const { result } = renderTape({ active: true, socket: fakeFeedSocket().socket, older: true });
   await waitFor(() => expect(result.current.olderBottom.kind).toBe("more"));
 

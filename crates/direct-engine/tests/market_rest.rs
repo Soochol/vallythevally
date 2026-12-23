@@ -1343,7 +1343,7 @@ fn program_trades_hand_back_a_cursor_that_continues_on_the_same_key_for_the_same
     rig.add_authed_key(1);
     rig.add_authed_key(2);
 
-    let out = rig.query(1, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: Some(1), cursor: None });
+    let out = rig.query(1, MarketQuery::ProgramTrades { symbol: "005930".into(), pages: None, cursor: None });
     let head_call = sent_call(&mut rig, out);
     let head_token = head_call.token.as_ref().unwrap().expose().to_owned();
     let head: ProgramTradeTimeline = ok_dto(&rig.reply(head_call.id, answer_next(&program_page_json(&[("140000", "+300"), ("135900", "+200")]), "PRG-2")), 1);

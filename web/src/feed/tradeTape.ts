@@ -9,14 +9,16 @@ import { appendStrengths, replaceStrengthRange, type StrengthPoint } from "./str
 
 export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;
-export const OLDER_PAGE_ROWS = 300;
+export const OLDER_PAGE_ROWS = 120;
 export const LOAD_AHEAD_ROWS = 40;
 
-export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number, minWon = 0): string =>
-  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}${pages === undefined ? "" : `&pages=${pages}`}${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
+export const tradeHistoryPath = (code: SymbolCode, venue: Venue, minWon = 0): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}&pages=1${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
 
 export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, cursor?: string): string =>
   `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${OLDER_PAGE_ROWS}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+
+export const collectedTradesPath = (code: SymbolCode, venue: Venue): string => `${olderTradesPath(code, venue, MAX_SECOND_OF_DAY, 0)}&collectedOnly=1`;
 
 export const MIN_AMOUNT_OPTIONS = [
   { value: "all", label: "전체", won: 0 },
@@ -134,7 +136,7 @@ export const emptyTape: TapeState = {
 };
 
 export type TapeAction =
-  | { type: "history"; tape: TradeTape; floorWon?: number }
+  | { type: "history"; tape: TradeTape; floorWon?: number; restart?: boolean }
   | { type: "older-start"; untilSecond: number; floorWon: number }
   | { type: "older"; page: TradeTapeOlder; floorWon: number; untilSecond: number }
   | { type: "older-failed"; untilSecond: number; floorWon: number; cursor?: string }
@@ -159,6 +161,27 @@ export function parseClockSecond(clock: string): number | null {
 export function formatSecond(second: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(Math.floor(second / 3600))}:${two(Math.floor((second % 3600) / 60))}:${two(second % 60)}`;
+}
+
+export interface OpeningTape {
+  readonly tape: TradeTape;
+  readonly restart: boolean;
+}
+
+export interface CollectedOpening {
+  readonly venue: Venue;
+  readonly newestSecond: number;
+}
+
+export function joinCollectedOpening(tape: TradeTape, collected: CollectedOpening | null): OpeningTape {
+  const oldest = tape.trades.at(-1);
+  if (collected === null) return { tape, restart: false };
+  if (collected.venue !== tape.venue) return { tape, restart: true };
+  if (oldest === undefined) return { tape, restart: false };
+  const incompleteSecond = tape.nextUntilSec ?? parseClockSecond(oldest.time)! - 1;
+  const complete = tape.trades.filter((trade) => parseClockSecond(trade.time)! > incompleteSecond);
+  if (complete.length === 0 || collected.newestSecond <= incompleteSecond) return { tape, restart: true };
+  return { tape: { ...tape, trades: complete }, restart: false };
 }
 
 const sideOf = (signedQuantity: number): TradeSide => (signedQuantity > 0 ? "buy" : signedQuantity < 0 ? "sell" : "none");
@@ -598,6 +621,10 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
     case "reset":
       return { ...emptyTape, nextKey: state.nextKey };
     case "history": {
+      if (action.restart === true) {
+        const cleared = { ...state, segments: [], emptyHistoryFloor: 0, startOfDayFloor: null, bottom: emptyTape.bottom, olderRequest: null, historyTotals: NO_TOTALS };
+        return tapeReducer(cleared, { ...action, restart: false });
+      }
       const floorWon = action.floorWon ?? 0;
       const rows = tradePrintRows(action.tape.trades, state.nextKey);
       const nextKey = state.nextKey + action.tape.trades.length;

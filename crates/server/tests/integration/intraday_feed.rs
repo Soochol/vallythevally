@@ -232,7 +232,7 @@ async fn trades_min_amount_filters_across_pages_before_limit() {
 async fn program_trades_cover_the_whole_day_in_won() {
     let f = Fixture::start(true).await;
     f.script_pages("ka90008", "ka90008_005930_AL_p1", "PROG2", "ka90008_005930_AL_p2");
-    let (status, body) = f.get("/api/symbols/005930/program-trades").await;
+    let (status, body) = f.get("/api/symbols/005930/program-trades?pages=30").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["skippedRows"], 1);
     assert_eq!(body["points"].as_array().unwrap().len(), 3);
@@ -378,19 +378,25 @@ fn program_page_with_rows(count: usize, next_key: Option<&str>) -> Value {
 }
 
 #[tokio::test]
-async fn default_program_trades_stop_at_three_pages_with_ka90008_window_wait() {
+async fn the_first_program_trades_answer_is_one_page_and_its_cursor_reads_three_more() {
     let f = Fixture::start(true).await;
     f.script_five_pages("ka90008", "ka90008_005930_AL_p1", "ka90008_005930_AL_p2");
     let before = tokio::time::Instant::now();
-    let (status, body) = f.get("/api/symbols/005930/program-trades").await;
-    assert!(tokio::time::Instant::now().duration_since(before) >= Duration::from_millis(2_100));
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["points"].as_array().unwrap().len(), 6);
-    assert_eq!(body["skippedRows"], 3);
-    assert_eq!(body["truncated"], json!(true));
+    let (status, head) = f.get("/api/symbols/005930/program-trades").await;
+    assert!(tokio::time::Instant::now().duration_since(before) < Duration::from_millis(1_000));
+    assert_eq!(status, 200, "{head}");
+    assert_eq!(head["points"].as_array().unwrap().len(), 2);
+    assert_eq!(head["truncated"], json!(true));
+    assert_eq!(f.calls("ka90008").iter().map(|c| c.next_key.clone()).collect::<Vec<_>>(), [None]);
+
+    let cursor = head["nextCursor"].as_str().expect("다음 묶음 커서");
+    let (status, older) = f.get(&format!("/api/symbols/005930/program-trades?cursor={cursor}")).await;
+    assert_eq!(status, 200, "{older}");
+    assert_eq!(older["points"].as_array().unwrap().len(), 6);
+    assert_eq!(older["truncated"], json!(true));
     assert_eq!(
         f.calls("ka90008").iter().map(|c| c.next_key.clone()).collect::<Vec<_>>(),
-        [None, Some("PAGE2".to_owned()), Some("PAGE3".to_owned())]
+        [None, Some("PAGE2".to_owned()), Some("PAGE3".to_owned()), Some("PAGE4".to_owned())]
     );
 }
 
@@ -463,7 +469,7 @@ async fn program_trades_clear_invalidates_inflight_cache_insert() {
 }
 
 #[tokio::test]
-async fn program_trades_slow_insert_keeps_newer_other_stock_and_does_not_overwrite_newer_same_stock() {
+async fn program_trades_slow_insert_keeps_newer_other_stock() {
     let f = Fixture::start(true).await;
     let reply = |net_qty: i64| {
         json!({
@@ -504,37 +510,6 @@ async fn program_trades_slow_insert_keeps_newer_other_stock_and_does_not_overwri
     let (status, cached_other) = f.get("/api/symbols/005935/program-trades").await;
     assert_eq!((status, cached_other["points"][0]["netQuantity"].as_i64()), (200, Some(55)));
     assert_eq!(f.calls("ka90008").len(), calls_before_release);
-
-    tokio::time::advance(Duration::from_secs(20)).await;
-    let mut page1_with_next = reply(11);
-    page1_with_next["_headers"] = json!({"cont-yn": "Y", "next-key": "SLOW_P2"});
-    f.fake.script(
-        "ka90008",
-        vec![
-            ScriptedReply { status: 200, body: page1_with_next, delay: Duration::ZERO },
-            ScriptedReply { status: 200, body: reply(12), delay: Duration::ZERO },
-            ScriptedReply { status: 200, body: reply(88), delay: Duration::ZERO },
-        ],
-    );
-    let held_same = f.fake.hold("ka90008-same-p2", |call| {
-        call.api_id == "ka90008" && call.next_key.as_deref() == Some("SLOW_P2")
-    });
-    let slow_same = f.get_in_background("/api/symbols/005930/program-trades");
-    held_same.arrived().await;
-
-    tokio::time::advance(Duration::from_secs(2)).await;
-    let (status, newer_same) = f.get("/api/symbols/005930/program-trades").await;
-    assert_eq!((status, newer_same["points"][0]["netQuantity"].as_i64()), (200, Some(88)));
-    let calls_after_newer = f.calls("ka90008").len();
-
-    tokio::time::advance(Duration::from_secs(1)).await;
-    held_same.release();
-    let (status, older_same) = slow_same.await.unwrap();
-    assert_eq!((status, older_same["points"][0]["netQuantity"].as_i64()), (200, Some(11)));
-
-    let (status, cached_same) = f.get("/api/symbols/005930/program-trades").await;
-    assert_eq!((status, cached_same["points"][0]["netQuantity"].as_i64()), (200, Some(88)));
-    assert_eq!(f.calls("ka90008").len(), calls_after_newer);
 }
 
 #[tokio::test]
@@ -998,6 +973,24 @@ async fn older_trades_report_uncollected_symbol_without_kiwoom() {
     assert_eq!(uncollected["nextUntilSec"], Value::Null);
     assert_eq!(uncollected["gaps"], json!([]));
     assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn collected_only_older_trades_never_reach_kiwoom_even_when_connected() {
+    let f = Fixture::start_with_collector(true, true).await;
+    write_today_trade_flow(&f, "005930", vec![trade_flow_row(today_ms(9, 0, 10), "090010", "70000", "+10", Some("KRX"))]);
+
+    let (status, collected) = f.get("/api/symbols/005930/trades/older?untilSec=86399&collectedOnly=1").await;
+    assert_eq!((status, collected["coverage"].as_str()), (200, Some("collected")), "{collected}");
+    assert_eq!(collected["trades"].as_array().unwrap().len(), 1);
+
+    let (status, uncollected) = f.get("/api/symbols/005935/trades/older?untilSec=86399&collectedOnly=1").await;
+    assert_eq!((status, uncollected["coverage"].as_str()), (200, Some("symbol_not_collected")), "{uncollected}");
+    assert_eq!(uncollected["trades"], json!([]));
+    assert!(f.calls("ka10003").is_empty());
+
+    let (status, invalid) = f.get("/api/symbols/005930/trades/older?untilSec=86399&collectedOnly=yes").await;
+    assert_eq!(status, 400, "{invalid}");
 }
 
 #[tokio::test]

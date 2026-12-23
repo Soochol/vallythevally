@@ -6,7 +6,7 @@ import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
 import { withReadRetry } from "../../api/retry";
-import { emptyTape, olderTradesPath, type TapeAction, type TapeState, type TapeView, tapeReducer, tradeHistoryPath, visibleEntries } from "../../feed/tradeTape";
+import { type CollectedOpening, collectedTradesPath, emptyTape, joinCollectedOpening, olderTradesPath, parseClockSecond, type TapeAction, type TapeState, type TapeView, tapeReducer, tradeHistoryPath, visibleEntries } from "../../feed/tradeTape";
 import { marketSocket } from "../../stores/realtime";
 import { type LiveTapeSocket, useLiveTape } from "../market-window/useLiveTape";
 
@@ -15,7 +15,6 @@ export type HistoryStatus = "loading" | "ready" | "failed";
 export interface TradeTapeOptions {
   readonly socket?: LiveTapeSocket;
   readonly active?: boolean;
-  readonly historyPages?: number;
   readonly minWon?: number;
   readonly olderRows?: number;
 }
@@ -81,7 +80,7 @@ function useOlderTradePages(code: SymbolCode, venue: Venue, minWon: number, enab
 export function useTradeTape(
   code: SymbolCode,
   venue: Venue,
-  { socket = marketSocket, active = true, historyPages, minWon = 0, olderRows }: TradeTapeOptions = {},
+  { socket = marketSocket, active = true, minWon = 0, olderRows }: TradeTapeOptions = {},
 ): TradeTapeFeed {
   const tape = useLiveTape<TapeState>({
     socket,
@@ -107,6 +106,8 @@ export function useTradeTape(
   const [attempt, setAttempt] = useState(0);
   const minWonRef = useRef(minWon);
   minWonRef.current = minWon;
+  const listsOlder = useRef(olderRows !== undefined);
+  listsOlder.current = olderRows !== undefined;
   const retry = useCallback(() => {
     setHistory("loading");
     setHistoryDone(false);
@@ -125,54 +126,41 @@ export function useTradeTape(
     setHistoryDone(false);
     const floorWon = minWonRef.current;
     const controller = new AbortController();
-    const settleHistory = (body: TradeTape) => {
-      dispatch({ type: "history", tape: body, floorWon });
-      setHistory("ready");
-    };
-    const failHistory = () => {
-      settle();
-      setHistory("failed");
-      setHistoryDone(true);
-    };
-    const fetchTape = (pages?: number, retries = true) => {
-      const load = (s?: AbortSignal) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), s);
-      return retries ? withReadRetry(load, controller.signal) : load(controller.signal);
-    };
-    if (historyPages !== undefined) {
-      fetchTape(historyPages).then(
-        (body) => {
-          if (controller.signal.aborted) return;
-          settleHistory(body);
-          setHistoryDone(true);
-        },
-        () => {
-          if (!controller.signal.aborted) failHistory();
-        },
-      );
-    } else {
-      let fullSettled = false;
-      fetchTape(1, false).then(
-        (body) => {
-          if (controller.signal.aborted) return;
-          if (!fullSettled) settleHistory(body);
+    let brokerAnswered = false;
+    let collected: CollectedOpening | null = null;
+    if (listsOlder.current && floorWon === 0) {
+      getJson<TradeTapeOlder>(collectedTradesPath(code, venue), controller.signal).then(
+        (page) => {
+          if (controller.signal.aborted || brokerAnswered || page.coverage !== "collected") return;
+          const newest = page.trades[0];
+          if (newest === undefined) return;
+          const newestSecond = parseClockSecond(newest.time);
+          if (newestSecond === null) return;
+          collected = { venue: page.venue, newestSecond };
+          dispatch({ type: "history", tape: { symbol: page.symbol, venue: page.venue, trades: page.trades, skippedRows: 0, ...(page.nextUntilSec === null ? {} : { nextUntilSec: page.nextUntilSec }) }, floorWon });
+          setHistory("ready");
         },
         () => {},
       );
-      fetchTape().then(
-        (body) => {
-          if (controller.signal.aborted) return;
-          fullSettled = true;
-          settleHistory(body);
-          setHistoryDone(true);
-        },
-        () => {
-          fullSettled = true;
-          if (!controller.signal.aborted) failHistory();
-        },
-      );
     }
+    withReadRetry((s) => getJson<TradeTape>(tradeHistoryPath(code, venue, floorWon), s), controller.signal).then(
+      (body) => {
+        if (controller.signal.aborted) return;
+        brokerAnswered = true;
+        dispatch({ type: "history", ...joinCollectedOpening(body, collected), floorWon });
+        setHistory("ready");
+        setHistoryDone(true);
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        brokerAnswered = true;
+        settle();
+        setHistory("failed");
+        setHistoryDone(true);
+      },
+    );
     return () => controller.abort();
-  }, [code, venue, historyPages, dispatch, settle, attempt, active]);
+  }, [code, venue, dispatch, settle, attempt, active]);
 
   const shownVenue = state.historyVenue ?? venue;
   const view = useMemo(() => visibleEntries(state, shownVenue, minWon), [state, shownVenue, minWon]);

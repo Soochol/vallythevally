@@ -456,7 +456,7 @@ test("맨 아래에 닿으면 이전 프로그램 체결을 커서로 이어 받
 
 test("이전 프로그램 체결은 목록 끝 근처까지 내려야 받는다", async ({ page, scenario }) => {
   const pad2 = (n: number) => String(n).padStart(2, "0");
-  const recent = Array.from({ length: 200 }, (_, i) => point(`09:${pad2(10 + Math.floor(i / 60))}:${pad2(i % 60)}`, (i + 2) * 10));
+  const recent = Array.from({ length: 301 }, (_, i) => point(`09:${pad2(10 + Math.floor(i / 60))}:${pad2(i % 60)}`, (i + 2) * 10));
   const isOlder = (url: URL) => url.pathname === "/api/symbols/005930/program-trades" && url.searchParams.has("cursor");
   linkStock(scenario, "005930", []);
   scenario.reply((url) => url.pathname === "/api/symbols/005930/program-trades" && !url.searchParams.has("cursor"), {
@@ -464,7 +464,7 @@ test("이전 프로그램 체결은 목록 끝 근처까지 내려야 받는다"
   });
   const olderRequest = scenario.hold(isOlder);
   await openProgramWindow(page);
-  await expect(rowsOf(page).first()).toContainText("09:13:19");
+  await expect(rowsOf(page).first()).toContainText("09:15:00");
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect(scenario.requests.filter((request) => isOlder(new URL(request.url())))).toHaveLength(0);
 

@@ -16,6 +16,7 @@ import { EMPTY_PROGRAM_LIVE, historyRows, nonZeroChangeLines, olderBottomOf, typ
 const CLOCK_TICK_MS = 60_000;
 const PROGRAM_HISTORY_STALE_MS = 15_000;
 const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
+const OPENING_PROGRAM_ROWS = 301;
 
 export interface ProgramTapeOptions {
   readonly active: boolean;
@@ -62,19 +63,20 @@ const NO_POINTS: readonly ProgramTradePoint[] = [];
 
 function useOlderProgramPages(code: SymbolCode, base: ProgramTradeTimeline | undefined, anchor: string) {
   const [held, setHeld] = useState<OlderProgram | null>(null);
-  const inFlight = useRef<AbortController | null>(null);
+  const inFlight = useRef<{ readonly cursor: string; readonly controller: AbortController } | null>(null);
   const current: OlderProgram = held !== null && held.anchor === anchor ? held : { anchor, points: NO_POINTS, bottom: olderBottomOf(base) };
 
   useEffect(() => () => {
-    inFlight.current?.abort();
+    inFlight.current?.controller.abort();
     inFlight.current = null;
   }, [code, anchor]);
 
   const load = useCallback(
     (cursor: string) => {
-      inFlight.current?.abort();
+      if (inFlight.current?.cursor === cursor) return;
+      inFlight.current?.controller.abort();
       const controller = new AbortController();
-      inFlight.current = controller;
+      inFlight.current = { cursor, controller };
       setHeld({ anchor, points: current.points, bottom: { kind: "loading", cursor } });
       withReadRetry((signal) => getJson<ProgramTradeTimeline>(olderProgramPath(code, cursor), signal), controller.signal).then(
         (page) => {
@@ -166,6 +168,13 @@ export function useProgramTape(code: SymbolCode, { active, socket = marketSocket
   const joined = useMemo(() => joinHistoryAndLive(past, live, isFallbackHistory), [past, live, isFallbackHistory]);
   const loadsOlder = older && active && !(isFallbackHistory && live.firstLiveTime !== null);
   const retry = useCallback(() => void refetchHistory(), [refetchHistory]);
+
+  const openingBottom = olderBottomOf(history.data);
+  const fillCursor = loadsOlder && olderPages.bottom.kind === "more" && openingBottom.kind === "more" && olderPages.bottom.cursor === openingBottom.cursor && history.data!.points.length < OPENING_PROGRAM_ROWS ? openingBottom.cursor : null;
+  const loadOlderPage = olderPages.load;
+  useEffect(() => {
+    if (fillCursor !== null) loadOlderPage(fillCursor);
+  }, [fillCursor, loadOlderPage]);
 
   const status: ProgramTapeStatus = hasLive ? "ready" : history.isPending ? "loading" : history.isError ? "failed" : past.length === 0 ? "empty" : "ready";
 

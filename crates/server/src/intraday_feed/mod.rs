@@ -134,6 +134,14 @@ fn min_won_param(q: &HashMap<String, String>) -> Result<u64, ApiFailure> {
     }
 }
 
+fn collected_only_param(q: &HashMap<String, String>) -> Result<bool, ApiFailure> {
+    match q.get("collectedOnly").map(String::as_str) {
+        None => Ok(false),
+        Some("1") => Ok(true),
+        Some(raw) => Err(ApiFailure::bad_request(format!("collectedOnly는 1만 받습니다: {raw}"))),
+    }
+}
+
 fn older_trade_limit_param(q: &HashMap<String, String>) -> Result<usize, ApiFailure> {
     match q.get("limit") {
         None => Ok(DEFAULT_OLDER_TRADE_LIMIT),
@@ -232,6 +240,7 @@ async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pa
         let min_won = min_won_param(&q)?;
         let limit = older_trade_limit_param(&q)?;
         let cursor = cursor_param(&q)?;
+        let collected_only = collected_only_param(&q)?;
         let now = st.clock().now();
         let today = now.kst_date();
         let slice = st.services()
@@ -267,7 +276,7 @@ async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pa
                 source: Some(api::TradeTapeOlderSource::Collected),
             }));
         }
-        if crate::bars::require_feature(st.source_reads().source, MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(SourceError::kiwoom_unusable) {
+        if collected_only || crate::bars::require_feature(st.source_reads().source, MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(SourceError::kiwoom_unusable) {
             return Ok(Json(empty_uncollected_older(stock, venue.into(), slice.coverage)));
         }
         let listed = listed_stock(st, &code).await?;

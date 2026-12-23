@@ -242,7 +242,7 @@ test("F44: 실시간 최근 500건에 기준 이상 체결이 없으면 필터 �
     if (call.pathname === `/api/symbols/${CODE}/trades`) {
       return { body: { symbol: CODE, venue: "combined", trades: smallTrades, skippedRows: 0 } };
     }
-    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+    if (call.pathname === `/api/symbols/${CODE}/trades/older` && !call.url.searchParams.has("collectedOnly")) {
       olderCalls.push(call.url.search);
       return {
         body: {
@@ -483,7 +483,7 @@ test("F2: highlightOnly ON 상태에서 floorWon 적재 뒤 필터를 OFF하면 
         },
       };
     }
-    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+    if (call.pathname === `/api/symbols/${CODE}/trades/older` && !call.url.searchParams.has("collectedOnly")) {
       const minWon = call.url.searchParams.get("minWon") ?? "";
       olderMinWons.push(minWon);
       if (minWon === "0") {
@@ -572,7 +572,7 @@ test("F4: highlightOnly ON(0건) 상태에서 복기 tradesLoading 진입 시 �
         },
       };
     }
-    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+    if (call.pathname === `/api/symbols/${CODE}/trades/older` && !call.url.searchParams.has("collectedOnly")) {
       return {
         body: {
           symbol: CODE,
@@ -643,7 +643,7 @@ test("F5: highlightOnly ON에서 /trades/older 백필 실패 시 오류·다시 
         },
       };
     }
-    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+    if (call.pathname === `/api/symbols/${CODE}/trades/older` && !call.url.searchParams.has("collectedOnly")) {
       olderAttempts += 1;
       if (olderAttempts === 1) return { status: 500, body: { error: "boom" } };
       return {
@@ -706,7 +706,7 @@ test("F19: highlightOnly 해제(minWon=0) 첫 /trades/older가 빈 배열과 non
         },
       };
     }
-    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+    if (call.pathname === `/api/symbols/${CODE}/trades/older` && !call.url.searchParams.has("collectedOnly")) {
       const minWon = call.url.searchParams.get("minWon") ?? "";
       const untilSec = call.url.searchParams.get("untilSec") ?? "";
       if (minWon === "0") {

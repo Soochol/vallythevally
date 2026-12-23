@@ -157,6 +157,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const windowed = useWindowedRows(entries.length);
   if (windowed.range.end !== reachedRows) setReachedRows(windowed.range.end);
   const empty = entries.length === 0;
+  const searching = history === "loading" || bottom?.kind === "more" || bottom?.kind === "loading";
 
   const prevClampMinWonRef = useRef(minWon);
   useLayoutEffect(() => {
@@ -340,13 +341,13 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                         ? minWon === 0
                           ? "이 시각까지 기록된 체결이 없습니다"
                           : `${formatThresholdWon(minWon)} 원 이상 체결이 이 시각까지 없습니다`
-                        : history === "loading"
+                        : searching
                           ? "당일 체결을 불러오는 중입니다"
                           : minWon === 0
                             ? "체결이 아직 없습니다"
                             : `${formatThresholdWon(minWon)} 원 이상 체결이 아직 없습니다`}
                     </p>
-                    {minWon > 0 && history !== "loading" && (
+                    {minWon > 0 && !searching && (
                       <TextButton onClick={() => setMinWon(0)}>필터 끄기</TextButton>
                     )}
                   </div>
