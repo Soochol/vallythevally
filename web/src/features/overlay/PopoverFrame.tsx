@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { useId } from "react";
-import { CloseIcon, SearchIcon } from "../../ui/icons";
+import { CheckIcon, CloseIcon, SearchIcon } from "../../ui/icons";
 import { Switch } from "../ui/Switch";
 
 type PopoverHead =
@@ -53,15 +53,22 @@ export function PopSearchField({ ref, trailing, ...rest }: PopSearchFieldProps) 
 
 interface PopGroupProps extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "role" | "aria-labelledby"> {
   readonly label: ReactNode;
+  readonly aside?: ReactNode;
   readonly children?: ReactNode;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
-export function PopGroup({ label, className = "", children, ...rest }: PopGroupProps) {
+export function PopGroup({ label, aside, className = "", children, ...rest }: PopGroupProps) {
   const labelId = useId();
+  const heading = <div id={labelId} className="pop-group-label">{label}</div>;
   return (
     <div {...rest} role="group" aria-labelledby={labelId} className={className ? `pop-group ${className}` : "pop-group"}>
-      <div id={labelId} className="pop-group-label">{label}</div>
+      {aside === undefined ? heading : (
+        <div className="pop-group-head">
+          {heading}
+          <div className="pop-row-control">{aside}</div>
+        </div>
+      )}
       {children}
     </div>
   );
@@ -121,6 +128,29 @@ export function PopSwitchRow({ label, description, checked, onChange, ariaLabel,
       </div>
     </div>
   );
+}
+
+interface PopToggleProps {
+  readonly label: string;
+  readonly ariaLabel?: string;
+  readonly meta?: ReactNode;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly onChange: (checked: boolean) => void;
+}
+
+export function PopToggle({ label, ariaLabel, meta, checked, disabled = false, onChange }: PopToggleProps) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={ariaLabel} disabled={disabled} className="pop-toggle" onClick={() => onChange(!checked)}>
+      <CheckIcon size={12} />
+      <span className="pop-toggle-label">{label}</span>
+      {meta !== undefined && <span className="pop-toggle-meta">{meta}</span>}
+    </button>
+  );
+}
+
+export function PopToggles({ children }: { readonly children: ReactNode }) {
+  return <div className="pop-toggles">{children}</div>;
 }
 
 type PopItemRole = "menuitemradio" | "radio" | "option" | "menuitem";

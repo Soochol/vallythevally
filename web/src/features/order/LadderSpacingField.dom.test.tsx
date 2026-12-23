@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { applyDensity } from "../../persist/density";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { LadderSpacingField } from "./LadderSpacingField";
+import { LadderSpacingModes, LadderSpacingSteps } from "./LadderSpacingField";
 
 resetDomAfterEach();
+
+const Spacing = (props: ComponentProps<typeof LadderSpacingModes>) => <><LadderSpacingModes {...props} /><LadderSpacingSteps {...props} /></>;
 
 beforeEach(() => {
   applyDensity("compact");
@@ -13,7 +16,7 @@ beforeEach(() => {
 
 test("목록 밀도 따름이면 단계 슬라이더와 설명 문구 없이 따로 고정을 누르면 현재 전역 밀도로 고정한다", () => {
   const onChange = vi.fn();
-  const { container } = render(<LadderSpacingField value="auto" onChange={onChange} />);
+  const { container } = render(<Spacing value="auto" onChange={onChange} />);
 
   const group = container.querySelector<HTMLElement>('[role="group"][aria-label="호가 간격"]')!;
   expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["목록 밀도 따름", "따로 고정"]);
@@ -30,7 +33,7 @@ test("목록 밀도 따름이면 단계 슬라이더와 설명 문구 없이 따
 test("따로 고정이면 전역과 같은 6단계 슬라이더로 고르고 설명 문구 없이 따름을 누르면 auto로 돌아간다", () => {
   applyDensity("spacious");
   const onChange = vi.fn();
-  const { container } = render(<LadderSpacingField value="ultra" onChange={onChange} />);
+  const { container } = render(<Spacing value="ultra" onChange={onChange} />);
 
   expect(screen.getByRole("button", { name: "따로 고정" }).getAttribute("aria-pressed")).toBe("true");
   const slider = screen.getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });

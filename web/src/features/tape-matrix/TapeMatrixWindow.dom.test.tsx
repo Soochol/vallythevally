@@ -283,7 +283,7 @@ describe("배열과 빈 칸", () => {
     const pop = await screen.findByTestId("tape-settings-popover");
     expect(within(pop).queryAllByRole("checkbox")).toHaveLength(0);
     expect(within(pop).getAllByRole("switch")).toHaveLength(5);
-    expect([...pop.querySelectorAll(".pop-row-label")].map((label) => label.textContent)).toEqual([
+    expect(within(pop).getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-label") ?? toggle.textContent)).toEqual([
       "호가별 등락률",
       "잔량 막대",
       "총잔량 비율 바",

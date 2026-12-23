@@ -6,7 +6,7 @@ import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { TextButton } from "../ui/WindowRows";
 import { MinAmountField, type MinAmountFocusRequest } from "./MinAmountField";
-import { TradeHighlightField } from "./TradeHighlightField";
+import { TradeHighlightField, TradeSettingsPreview } from "./TradeHighlightField";
 
 interface Props {
   readonly open?: boolean;
@@ -54,7 +54,6 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
           onClose={() => setOpen(false)}
           role="dialog"
           aria-label="체결 설정"
-          className="ts-pop"
           data-testid="trades-settings"
         >
           <PopoverFrame
@@ -72,8 +71,9 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
               </TextButton>
             ) : undefined}
           >
+            <TradeSettingsPreview minWon={minWon} highlight={highlight} />
             <MinAmountField focusOnOpen={focusOnOpen} resetEpoch={resetEpoch} />
-            <TradeHighlightField standalone minWon={minWon} resetEpoch={resetEpoch} />
+            <TradeHighlightField resetEpoch={resetEpoch} />
           </PopoverFrame>
         </Popover>
       )}

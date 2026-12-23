@@ -207,7 +207,7 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   const odWin = page.locator(".od").first();
   await expect(odWin).toBeVisible();
   await page.getByTestId("order-settings-button").click();
-  const odPop = page.locator(".od-settings-pop");
+  const odPop = page.getByTestId("order-settings");
   await expect(odPop).toBeVisible();
   await pickLadderSpacing(odPop, "nano");
   await page.keyboard.press("Escape");

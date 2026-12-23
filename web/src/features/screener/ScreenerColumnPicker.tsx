@@ -13,7 +13,7 @@ import { SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_MIN, LIST_PRICE_WIDTH } from "../list/listRow";
-import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
+import { PopGroup, PopoverFrame, PopSwitchRow, PopToggle } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
@@ -109,8 +109,8 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
           role="dialog"
           aria-label="스크리너 열 설정"
           solid
+          settings
           onClose={() => setOpen(false)}
-          className="w-[232px] phone:w-[min(280px,calc(100vw-16px))]"
         >
           <PopoverFrame
             head={{
@@ -126,23 +126,25 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
               ) : undefined,
             }}
           >
-            <ul className="space-y-0.5" aria-label="스크리너 추가 열">
-              {choices.map((column) => {
-                const isAuto = auto.has(column);
-                const checked = active.includes(column);
-                return (
-                  <li key={column}>
-                    <PopSwitchRow
-                      label={column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
-                      checked={checked}
-                      beforeSwitch={hidden.includes(column) ? <NarrowHiddenTag /> : isAuto ? <span className="ui-pop-sub text-text-3">조건</span> : undefined}
-                      onChange={() => store.toggleColumn(column, isAuto)}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="mt-2 border-t border-line-subtle pt-2">
+            <PopGroup label="열">
+              <ul className="pop-toggles" aria-label="스크리너 추가 열">
+                {choices.map((column) => {
+                  const isAuto = auto.has(column);
+                  const checked = active.includes(column);
+                  return (
+                    <li key={column} className={hidden.includes(column) ? "col-span-2" : undefined}>
+                      <PopToggle
+                        label={column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
+                        checked={checked}
+                        meta={hidden.includes(column) ? <NarrowHiddenTag /> : isAuto ? "조건" : undefined}
+                        onChange={() => store.toggleColumn(column, isAuto)}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            </PopGroup>
+            <div className="mt-2">
               <PopSwitchRow
                 label="비중 강조 바 표시"
                 checked={showBars}

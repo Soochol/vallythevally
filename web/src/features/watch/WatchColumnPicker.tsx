@@ -4,7 +4,7 @@ import { useUiStore } from "../../stores/ui";
 import { useWatchMicroState } from "../../stores/watchMicro";
 import { SlidersIcon } from "../../ui/icons";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
-import { PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
+import { PopoverFrame, PopToggle } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 
 export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColumn[] }) {
@@ -42,8 +42,8 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
           role="dialog"
           aria-label="관심종목 열 설정"
           solid
+          settings
           onClose={() => setOpen(false)}
-          className="w-[248px] phone:w-[min(320px,calc(100vw-16px))]"
         >
           <PopoverFrame
             head={{ title: "표시 열 설정" }}
@@ -53,15 +53,15 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
               </p>
             ) : undefined}
           >
-            <ul className="space-y-0.5" aria-label="표시할 열 목록">
+            <ul className="pop-toggles" aria-label="표시할 열 목록">
               {WATCH_EXTRA_COLUMNS.map((column) => {
                 const checked = columns.includes(column);
                 const isHidden = hidden.includes(column);
                 return (
-                  <li key={column}>
-                    <PopSwitchRow
+                  <li key={column} className={isHidden ? "col-span-2" : undefined}>
+                    <PopToggle
                       label={WATCH_COLUMN_LABEL[column]}
-                      beforeSwitch={isHidden ? <NarrowHiddenTag /> : undefined}
+                      meta={isHidden ? <NarrowHiddenTag /> : undefined}
                       checked={checked}
                       onChange={() => ui.toggleWatchColumn(column)}
                     />

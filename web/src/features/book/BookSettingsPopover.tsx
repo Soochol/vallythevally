@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
 import { CogIcon } from "../../ui/icons";
-import { LadderSpacingField } from "../order/LadderSpacingField";
+import { LadderSettingsGroup } from "../order/LadderSettingsGroup";
 import type { OrderSettings } from "../../layout/windows/orderSettings";
 import { Popover } from "../../ui/Popover";
-import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
-import { setLadderRate, setLadderSpacing } from "../workspace/canvasCommands";
 
 interface Props {
   readonly settings: OrderSettings;
@@ -39,24 +38,11 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
           onClose={() => setOpen(false)}
           role="dialog"
           aria-label="10호가 설정"
-          className="od-settings-pop"
           data-testid="book-settings"
         >
           <PopoverFrame head={{ title: "10호가 설정" }}>
-            <PopGroup label="호가">
-              <LadderSpacingField
-                value={settings.ladderDensity}
-                onChange={setLadderSpacing}
-              />
-              <PopSwitchRow label="등락률 표시" checked={settings.rate} onChange={setLadderRate} />
-              <PopSwitchRow label="구분선" checked={settings.divider} onChange={(divider) => onChange({ ...settings, divider })} />
-              <PopSwitchRow
-                label="호가 사이 빈 가격 건너뛰기"
-                checked={settings.skipSpreadGap}
-                onChange={(skipSpreadGap) => onChange({ ...settings, skipSpreadGap })}
-              />
-            </PopGroup>
-            <TradeHighlightField groupLabel="큰 체결" />
+            <LadderSettingsGroup settings={settings} onChange={onChange} />
+            <TradeHighlightField />
           </PopoverFrame>
         </Popover>
       )}

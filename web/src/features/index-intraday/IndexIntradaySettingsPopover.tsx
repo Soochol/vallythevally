@@ -91,7 +91,6 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
       releasesClick={(target) => anchor.current?.contains(target) === true}
       role="dialog"
       aria-label="지수 당일 설정"
-      className="idx-settings-pop"
       onClose={close}
     >
       <PopoverFrame
@@ -109,13 +108,15 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
               <div className="idx-series-top">
                 <button
                   type="button"
-                  className="idx-series-swatch"
+                  className="idx-series-line"
                   aria-label={`${name} 색·굵기`}
                   aria-expanded={styleOpen}
                   title={`${name} 색·굵기`}
-                  style={{ background: cssColor }}
+                  style={enabled ? { color: cssColor } : undefined}
                   onClick={() => setStyleOpenId((previous) => (previous === seriesId ? null : seriesId))}
-                />
+                >
+                  <i className="idx-width-bar" style={{ height: style.width }} />
+                </button>
                 <PopSwitchRow label={name} checked={enabled} onChange={(next) => toggleSeries(seriesId, next)} />
               </div>
               {styleOpen && (

@@ -302,13 +302,13 @@ test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높�
     const segBox = await boxMetrics(pop.locator(".od-spacing-seg .ui-seg-item").first());
     popWidth[density] = (await boxMetrics(pop)).width;
     frameFont[density] = (await boxMetrics(pop.locator(".pop-frame"))).fontSize;
-    switchHeight[density] = (await boxMetrics(pop.getByRole("switch").first())).height;
+    switchHeight[density] = (await boxMetrics(pop.getByRole("switch", { name: "큰 체결 소리" }))).height;
     segHeight[density] = segBox.height;
     segFont[density] = segBox.fontSize;
     segPad[density] = segBox.paddingLeft;
   }
   for (const density of ALL_TIERS) {
-    expect(popWidth[density], density).toBe(280);
+    expect(popWidth[density], density).toBe(320);
     expect(frameFont[density], density).toBe(13);
     expect(segHeight[density], density).toBe(24);
     expect(switchHeight[density], density).toBe(24);

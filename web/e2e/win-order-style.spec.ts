@@ -38,12 +38,12 @@ test("호가주문 설정은 체크 상자 없이 스위치 줄이고 제목·�
   await expect(frameTitle(pop)).toHaveText("호가주문 설정");
   await expect(frameAside(pop)).toHaveCount(0);
   const labels = await labelsOf(pop);
-  const expected = ["주문", "금액 프리셋 (만원)", "호가", "알림", "큰 체결"];
+  const expected = ["주문 경로", "금액 프리셋 (만원)", "호가", "큰 체결 강조", "주문창", "소리"];
   expect(expected.map((name) => labels.indexOf(name))).toEqual(expected.map((_, index) => labels.indexOf(expected[0]!) + index));
-  for (const name of ["마지막 주문 수량 유지", "등락률 표시", "구분선", "호가 사이 빈 가격 건너뛰기", "평단가 점", "계좌번호 가리기", "주문 소리"]) {
+  for (const name of ["마지막 수량 유지", "등락률 표시", "구분선", "호가 사이 빈 가격 건너뛰기", "평단가 점", "계좌번호 가리기", "주문 소리"]) {
     await expect(pop.getByRole("switch", { name: new RegExp(name) })).toBeVisible();
   }
-  await expect(pop.getByRole("group", { name: "큰 체결" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
+  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
   const text = await tokenColor(page, "--text");
   for (const chosen of await pop.locator('.ui-seg-item[aria-pressed="true"]').all()) {
     await expect(chosen).toHaveCSS("color", text);
@@ -58,7 +58,7 @@ test("호가주문 설정의 스위치는 저장 값 이름을 그대로 바꾼�
   await openScene(page, scenario);
   await page.getByTestId("order-settings-button").click();
   const pop = page.getByTestId("order-settings");
-  const keys = [["구분선", "divider"], ["평단가 점", "averageDot"], ["계좌번호 가리기", "maskAccount"], ["호가 사이 빈 가격 건너뛰기", "skipSpreadGap"], ["마지막 주문 수량 유지", "keepLastEntry"], ["등락률 표시", "rate"]] as const;
+  const keys = [["구분선", "divider"], ["평단가 점", "averageDot"], ["계좌번호 가리기", "maskAccount"], ["호가 사이 빈 가격 건너뛰기", "skipSpreadGap"], ["마지막 수량 유지", "keepLastEntry"], ["등락률 표시", "rate"]] as const;
   for (const [name, key] of keys) {
     const toggle = pop.getByRole("switch", { name: new RegExp(name) });
     const before = (await toggle.getAttribute("aria-checked")) === "true";
@@ -76,9 +76,9 @@ test("10호가 설정은 체크 상자 없이 스위치 줄이고 큰 체결은 
   expect(await pop.locator("input[type=checkbox]").count()).toBe(0);
   await expect(frameTitle(pop)).toHaveText("10호가 설정");
   await expect(frameAside(pop)).toHaveCount(0);
-  expect(await labelsOf(pop)).toEqual(expect.arrayContaining(["호가", "큰 체결"]));
+  expect(await labelsOf(pop)).toEqual(expect.arrayContaining(["호가", "큰 체결 강조"]));
   for (const name of ["구분선", "등락률 표시", "호가 사이 빈 가격 건너뛰기"]) await expect(pop.getByRole("switch", { name })).toBeVisible();
-  await expect(pop.getByRole("group", { name: "큰 체결" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
+  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
   const toggle = pop.getByRole("switch", { name: "구분선" });
   const before = (await toggle.getAttribute("aria-checked")) === "true";
   await toggle.click();
@@ -112,14 +112,14 @@ test("미체결·보유종목·내 체결 popover는 틀 안에 제목과 곁글
   const panel = page.getByTestId("account-panel");
   await page.getByTestId("account-tab-open").click();
   await expect(frameTitle(panel)).toHaveText("미체결 주문");
-  await expect(frameAside(panel)).toHaveText("3건 · 매수 12 · 매도 4");
+  await expect(frameAside(panel)).toHaveText("3건");
   const cancels = panel.getByRole("button", { name: "취소" });
   await expect(cancels).toHaveCount(3);
   for (const cancel of await cancels.all()) await expect(cancel).toHaveAttribute("data-tone", "cancel");
   await page.getByTestId("account-tab-holdings").click();
   await expect(frameTitle(panel)).toHaveText("보유종목");
-  await expect(frameAside(panel)).toContainText("매입");
-  await expect(frameAside(panel)).toContainText("평가");
+  await expect(panel.getByTestId("holdings-total-purchase")).toBeVisible();
+  await expect(panel.getByTestId("holdings-total-evaluation")).toBeVisible();
   await page.getByTestId("account-tab-fills").click();
   await expect(frameTitle(panel)).toHaveText("내 체결");
   await expect(frameAside(panel)).toHaveText("오늘 1건");
@@ -233,38 +233,36 @@ const centerY = (rect: { top: number; bottom: number }): number => (rect.top + r
 test("popover 틀 안의 열 머리는 바탕 없이 본문 좌우 끝과 같은 x에서 시작하고 끝난다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const panel = page.getByTestId("account-panel");
-  for (const tab of ["account-tab-open", "account-tab-holdings", "account-tab-fills"]) {
-    await page.getByTestId(tab).click();
-    const head = panel.locator(".ui-colhead").first();
-    await expect(head).toBeVisible();
-    await expect(head).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(head).toHaveCSS("padding-left", "0px");
-    await expect(head).toHaveCSS("padding-right", "0px");
-    expect(await head.evaluate((el) => getComputedStyle(el).getPropertyValue("--colhead-line").trim())).toBe("transparent");
-    const body = panel.locator(".pop-frame-body");
-    const [headBox, bodyBox, bodyPad] = await Promise.all([
-      rectsOf(head),
-      rectsOf(body),
-      body.evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft), right: parseFloat(getComputedStyle(el).paddingRight), scrollbar: (el as HTMLElement).offsetWidth - el.clientWidth })),
-    ]);
-    expect(Math.abs(headBox.left - (bodyBox.left + bodyPad.left)), tab).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(headBox.right - (bodyBox.right - bodyPad.right - bodyPad.scrollbar)), tab).toBeLessThanOrEqual(0.5);
-  }
   await page.getByTestId("account-tab-holdings").click();
+  const head = panel.locator(".ui-colhead").first();
+  await expect(head).toBeVisible();
+  await expect(head).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(head).toHaveCSS("padding-left", "0px");
+  await expect(head).toHaveCSS("padding-right", "0px");
+  expect(await head.evaluate((el) => getComputedStyle(el).getPropertyValue("--colhead-line").trim())).toBe("transparent");
+  const body = panel.locator(".pop-frame-body");
+  const [headBox, bodyBox, bodyPad] = await Promise.all([
+    rectsOf(head),
+    rectsOf(body),
+    body.evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft), right: parseFloat(getComputedStyle(el).paddingRight), scrollbar: (el as HTMLElement).offsetWidth - el.clientWidth })),
+  ]);
+  expect(Math.abs(headBox.left - (bodyBox.left + bodyPad.left))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(headBox.right - (bodyBox.right - bodyPad.right - bodyPad.scrollbar))).toBeLessThanOrEqual(0.5);
   await expect(panel.locator(".od-rows-head").first()).toContainText("종목 · 수량 · 평단");
 });
 
-test("미체결 주문과 내 체결 줄은 종목 이름과 시각이 한 줄이고 이름이 먼저다", async ({ page, scenario }) => {
+test("미체결 주문과 내 체결 줄은 첫 줄이 종목 이름이고 둘째 줄이 매수·매도 이름표와 시각이다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const panel = page.getByTestId("account-panel");
   for (const tab of ["account-tab-open", "account-tab-fills"]) {
     await page.getByTestId(tab).click();
-    const cells = panel.locator(".od-name-time");
+    const cells = panel.locator(".od-t-main");
     expect(await cells.count(), tab).toBeGreaterThan(0);
-    for (const cell of await cells.all()) {
-      const [name, time] = await Promise.all([rectsOf(cell.locator(".od-symbol")), rectsOf(cell.locator(".od-time"))]);
-      expect(Math.abs(centerY(name) - centerY(time)), tab).toBeLessThanOrEqual(3);
-      expect(time.left, tab).toBeGreaterThanOrEqual(name.right - 0.5);
+    for (const row of await cells.all()) {
+      const [name, side, time] = await Promise.all([".od-symbol", ".od-side", ".od-time"].map((selector) => rectsOf(row.locator(selector))));
+      expect(name!.bottom, tab).toBeLessThanOrEqual(side!.top + 0.5);
+      expect(Math.abs(centerY(side!) - centerY(time!)), tab).toBeLessThanOrEqual(3);
+      expect(time!.left, tab).toBeGreaterThanOrEqual(side!.right);
     }
   }
 });
