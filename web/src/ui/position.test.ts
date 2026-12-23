@@ -25,3 +25,11 @@ test("메뉴 키보드는 양끝을 순환하고 첫·끝 항목과 글자로 �
   expect(menuIndex(labels, 1, "x", "x")).toBe(1);
   expect(menuIndex([], -1, "ArrowDown")).toBe(-1);
 });
+
+test("left-center는 기준의 가운데에, left-end는 기준의 아래 끝에 맞춘다", () => {
+  const screen = { width: 1000, height: 800 };
+  const anchor = { left: 900, right: 936, top: 400, bottom: 436 };
+  const panel = { width: 200, height: 100 };
+  expect(placeOverlay(anchor, panel, screen, "left-center")).toEqual({ left: 692, top: 368, side: "left" });
+  expect(placeOverlay(anchor, panel, screen, "left-end")).toEqual({ left: 692, top: 336, side: "left" });
+});

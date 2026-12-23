@@ -74,7 +74,7 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
 
     store.setSheetDragWidth(480);
-    store.openTab("symbol");
+    store.openTab("board");
     expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
 
     store.setSheetDragWidth(480);
@@ -100,12 +100,11 @@ describe("commPanel store", () => {
   });
 
   it("clears only the opened side sheet tab unread count without touching other tabs or chat", () => {
-    const tabs: readonly CommPanelTab[] = ["symbol", "news", "board"];
+    const tabs: readonly CommPanelTab[] = ["news", "board"];
 
     for (const target of tabs) {
       hydrateCommPanelFromStorage();
       const store = useCommPanelStore.getState();
-      store.setUnread("symbol", 2);
       store.setUnread("news", 3);
       store.setUnread("board", 4);
       store.setUnread("chat", 5);
@@ -182,7 +181,7 @@ describe("commPanel store", () => {
     });
   });
 
-  it("opens news item, clears news unread, selects broadcast, and widens narrow news sheet to half", () => {
+  it("opens news item, clears news unread, expands the broadcast, and keeps the news sheet width", () => {
     const store = useCommPanelStore.getState();
     store.setUnreadNews(4);
     expect(useCommPanelStore.getState().sheetWidths.news).toBe("narrow");
@@ -193,7 +192,7 @@ describe("commPanel store", () => {
     expect(afterNarrow.tab).toBe("news");
     expect(afterNarrow.selectedNewsId).toBe("b:bc-42");
     expect(afterNarrow.unreadNews).toBe(0);
-    expect(afterNarrow.sheetWidths.news).toBe("half");
+    expect(afterNarrow.sheetWidths.news).toBe("narrow");
 
     store.setSheetWidth("news", "wide");
     store.openNewsItem("bc-99");
@@ -205,11 +204,9 @@ describe("commPanel store", () => {
     const store = useCommPanelStore.getState();
     store.openTab("board");
     store.setSheetWidth("board", "wide");
-    store.setSheetWidth("symbol", "narrow");
     store.openChat();
     store.setChatRect({ x: 320, y: 80, width: 380, height: 500 });
     store.setChatBadgeMuted(true);
-    store.setPinnedSymbol("005930");
     store.setUnreadNews(5);
     store.setSelectedBoardPostId("post-1");
     store.setImportantBanner({
@@ -226,7 +223,6 @@ describe("commPanel store", () => {
       open: true,
       tab: "board",
       sheetWidths: {
-        symbol: "narrow",
         news: "narrow",
         board: "wide",
       },
@@ -266,7 +262,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: true,
       chatRect: null,
@@ -279,7 +275,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
@@ -292,7 +288,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
@@ -300,7 +296,7 @@ describe("commPanel store", () => {
     });
   });
 
-  it("widens narrow sheet on selectNewsItem/selectBoardPost/openBoardPost and syncs inbox without overwriting open news badge", () => {
+  it("widens narrow board sheet on selectBoardPost/openBoardPost and syncs inbox without overwriting open news badge", () => {
     const store = useCommPanelStore.getState();
     store.setSheetWidth("board", "narrow");
     store.setUnread("board", 2);
@@ -315,11 +311,6 @@ describe("commPanel store", () => {
     store.selectBoardPost("post-88");
     expect(useCommPanelStore.getState().selectedBoardPostId).toBe("post-88");
     expect(useCommPanelStore.getState().sheetWidths.board).toBe("half");
-
-    store.setSheetWidth("news", "narrow");
-    store.selectNewsItem("b:bc-1");
-    expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-1");
-    expect(useCommPanelStore.getState().sheetWidths.news).toBe("half");
 
     store.close();
     syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });

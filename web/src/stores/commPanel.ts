@@ -15,7 +15,7 @@ export interface ChatWindowRect {
   readonly height: number;
 }
 
-export type SideSheetTab = "symbol" | "news" | "board";
+export type SideSheetTab = "news" | "board";
 export type SheetWidthPreset = "narrow" | "half" | "wide";
 export type CommPanelTab = SideSheetTab;
 export type CommunityUnreadKey = SideSheetTab | "chat";
@@ -24,13 +24,12 @@ export type SheetWidthsMap = Readonly<Record<SideSheetTab, SheetWidthPreset>>;
 export type UnreadByTabMap = Readonly<Record<CommunityUnreadKey, number>>;
 
 export const DEFAULT_SHEET_WIDTHS: SheetWidthsMap = {
-  symbol: "half",
   news: "narrow",
   board: "half",
 };
 
 export function isSideSheetTab(value: unknown): value is SideSheetTab {
-  return value === "symbol" || value === "news" || value === "board";
+  return value === "news" || value === "board";
 }
 
 export function isSheetWidthPreset(value: unknown): value is SheetWidthPreset {
@@ -48,7 +47,6 @@ interface PersistedCommPanel {
 
 export interface CommPanelState extends PersistedCommPanel {
   readonly sheetDragWidth: number | null;
-  readonly pinnedSymbol: string | null;
   readonly unreadByTab: UnreadByTabMap;
   readonly unreadChat: number;
   readonly unreadNews: number;
@@ -65,14 +63,12 @@ export interface CommPanelState extends PersistedCommPanel {
   setChatRect(rect: ChatWindowRect): void;
   openNewsItem(broadcastId: string): void;
   openBoardPost(postId: string): void;
-  selectNewsItem(newsId: string): void;
   selectBoardPost(postId: string | null): void;
   close(): void;
   setSheetDragWidth(width: number | null): void;
   setSheetWidth(tab: SideSheetTab, preset: SheetWidthPreset): void;
   setSelectedNewsId(id: string | null): void;
   setSelectedBoardPostId(id: string | null): void;
-  setPinnedSymbol(symbol: string | null): void;
   setImportantBanner(banner: BroadcastItem | null): void;
   setUnread(tab: CommunityUnreadKey, count: number): void;
   setUnreadNews(count: number): void;
@@ -117,7 +113,6 @@ function sanitizeChatWindowRect(raw: unknown): ChatWindowRect | null {
 
 function emptyUnreadByTab(): UnreadByTabMap {
   return {
-    symbol: 0,
     news: 0,
     board: 0,
     chat: 0,
@@ -130,7 +125,6 @@ function parseSheetWidths(raw: unknown): SheetWidthsMap {
   }
   const record = raw as Record<string, unknown>;
   return {
-    symbol: isSheetWidthPreset(record.symbol) ? record.symbol : DEFAULT_SHEET_WIDTHS.symbol,
     news: isSheetWidthPreset(record.news) ? record.news : DEFAULT_SHEET_WIDTHS.news,
     board: isSheetWidthPreset(record.board) ? record.board : DEFAULT_SHEET_WIDTHS.board,
   };
@@ -139,7 +133,7 @@ function parseSheetWidths(raw: unknown): SheetWidthsMap {
 function defaultPersisted(): PersistedCommPanel {
   return {
     open: false,
-    tab: "symbol",
+    tab: "news",
     sheetWidths: { ...DEFAULT_SHEET_WIDTHS },
     chatOpen: false,
     chatRect: null,
@@ -219,7 +213,6 @@ function withTabUnread(
 function createRuntimeDefaults(): Pick<
   CommPanelState,
   | "sheetDragWidth"
-  | "pinnedSymbol"
   | "unreadByTab"
   | "unreadChat"
   | "unreadNews"
@@ -231,7 +224,6 @@ function createRuntimeDefaults(): Pick<
 > {
   return {
     sheetDragWidth: null,
-    pinnedSymbol: null,
     unreadByTab: emptyUnreadByTab(),
     unreadChat: 0,
     unreadNews: 0,
@@ -290,7 +282,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         open: true,
         tab: "news",
         selectedNewsId: `b:${broadcastId}`,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
         ...withTabUnread(prev, "news", 0),
       })),
     openBoardPost: (postId) =>
@@ -300,11 +291,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         selectedBoardPostId: postId,
         sheetWidths: widenIfNarrow(prev.sheetWidths, "board"),
         ...withTabUnread(prev, "board", 0),
-      })),
-    selectNewsItem: (newsId) =>
-      updatePersisted((prev) => ({
-        selectedNewsId: newsId,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
       })),
     selectBoardPost: (postId) =>
       updatePersisted((prev) => ({
@@ -323,7 +309,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
       })),
     setSelectedNewsId: (selectedNewsId) => set({ selectedNewsId }),
     setSelectedBoardPostId: (selectedBoardPostId) => set({ selectedBoardPostId }),
-    setPinnedSymbol: (pinnedSymbol) => set({ pinnedSymbol }),
     setImportantBanner: (importantBanner) => set({ importantBanner }),
     setUnread: (tab, count) => set((prev) => withTabUnread(prev, tab, count)),
     setUnreadNews: (count) => set((prev) => withTabUnread(prev, "news", count)),

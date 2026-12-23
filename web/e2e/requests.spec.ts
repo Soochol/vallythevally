@@ -253,7 +253,6 @@ test("운영자 답변이 오면 소식 알림으로 해당 요청을 열고 추
   const notifRow = panel.locator(".comm-news-item", { hasText: "요청에 답변이 왔습니다" });
   await expect(notifRow).toBeVisible();
   await notifRow.click();
-  await panel.getByRole("button", { name: "요청 보기", exact: true }).click();
 
   await expect(page).toHaveURL(/\/requests\/r-user-1$/);
   const main = page.getByRole("main", { name: "요청사항" });

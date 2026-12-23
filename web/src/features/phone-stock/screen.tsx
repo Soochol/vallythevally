@@ -507,7 +507,6 @@ export default function PhoneStockScreen({
               <LazySymbolNotesSection
                 key={`talk-${symbol}`}
                 symbol={symbol}
-                compactComposer
               />
             </Suspense>
           )}

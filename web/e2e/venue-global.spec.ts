@@ -74,7 +74,7 @@ test.describe("데스크톱", () => {
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await desktopVenueCombo(page).click();
     const menu = page.getByRole("menu", { name: "거래소", exact: true });
-    await expect(menu).toContainText("거래소 · 모든 차트와 관심종목에 적용");
+    await expect(menu).toContainText("모든 차트와 관심종목에 적용");
     await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
     await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toContainText("KRX와 NXT를 합친 시세");
     await expect(menu.getByRole("menuitemradio", { name: /^KRX/ })).toContainText("한국거래소 시세 (애프터마켓 포함)");
@@ -230,11 +230,24 @@ test.describe("휴대폰 390px", () => {
   });
 });
 
-test("옆 막대의 보이는 거래소 글자를 눌러도 콤보박스가 열린다", async ({ page }) => {
+test("옆 막대 거래소 아이콘은 고른 거래소를 도움말로 알리고 메뉴는 하단 지수 줄을 덮지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(desktopVenueCombo(page)).toBeVisible();
-  await page.getByRole("navigation", { name: "옆 막대" }).getByText("거래소", { exact: true }).click();
-  await expect(desktopVenueCombo(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("menu", { name: "거래소", exact: true })).toBeVisible();
+  const combo = desktopVenueCombo(page);
+  await expect(combo.locator("[data-venue-icon]")).toHaveAttribute("data-venue-icon", "combined");
+  await combo.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("거래소 · 통합");
+  await combo.click();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(combo).toHaveAttribute("aria-expanded", "true");
+  const menu = page.getByRole("menu", { name: "거래소", exact: true });
+  await expect(menu).toBeVisible();
+  const menuBox = (await menu.boundingBox())!;
+  const comboBox = (await combo.boundingBox())!;
+  const statusBox = (await page.locator(".status-bar").boundingBox())!;
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(comboBox.x);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(statusBox.y);
+  await menu.getByRole("menuitemradio", { name: /^NXT/ }).click();
+  await expect(combo.locator("[data-venue-icon]")).toHaveAttribute("data-venue-icon", "nxt");
 });

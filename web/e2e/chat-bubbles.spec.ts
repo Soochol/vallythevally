@@ -217,7 +217,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     const morningGroup = win.locator(".ch-grp[data-group-author='acct-morning']").first();
     await expect(morningGroup.locator(".ch-m")).toHaveCount(2);
     await expect(morningGroup.locator(".ch-t")).toHaveCount(1);
-    await expect(morningGroup.locator(".ch-t")).toHaveText("08:42");
+    await expect(morningGroup.locator(".ch-t")).toHaveText("08:41");
 
     const otherBubbleBox = (await win.locator(".ch-m[data-message-id='5'] .ch-b").boundingBox())!;
     const myBubbleBox = (await win.locator(".ch-m[data-message-id='6'] .ch-b").boundingBox())!;

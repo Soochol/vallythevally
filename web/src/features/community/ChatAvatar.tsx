@@ -3,7 +3,7 @@ import { buildChatAvatarSpec } from "./chatAvatar";
 import { buildVolumeRingBars, clampLevel, levelTier } from "./levelModel";
 import "./levelBadge.css";
 
-export type ChatAvatarSize = "sm" | "md" | "post" | "card" | "menu";
+export type ChatAvatarSize = "sm" | "md" | "post" | "menu";
 export type ChatAvatarEdge = "overlay" | "surface" | "bg";
 
 export interface ChatAvatarProps {

@@ -18,7 +18,7 @@ export const SHEET_SPLIT_MIN_WIDTH = 460;
 export const SHEET_PUSH_MIN_VIEWPORT = 1280;
 export const SHEET_PUSH_QUERY = `(width >= ${SHEET_PUSH_MIN_VIEWPORT}px)`;
 export const SHEET_PRESETS = ["narrow", "half", "wide"] as const satisfies readonly SheetWidthPreset[];
-export const RAIL_RESERVE_PX = 70;
+export const RAIL_RESERVE_PX = 56;
 
 function sanitizeAvailableWidth(availableWidth: number): number {
   if (!Number.isFinite(availableWidth) || availableWidth <= 0) return SHEET_PUSH_MIN_VIEWPORT - RAIL_RESERVE_PX;
