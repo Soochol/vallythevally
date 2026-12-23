@@ -420,3 +420,19 @@ async fn file_stamp_cache_shares_replayed_day_between_list_and_symbol_endpoints_
     let codes: Vec<&str> = after_append["items"].as_array().unwrap().iter().map(|item| item["symbol"].as_str().unwrap()).collect();
     assert_eq!(codes, vec!["000660", "005930"]);
 }
+
+#[tokio::test]
+async fn news_reason_carries_article_date_and_theme_name_when_recorded() {
+    let h = Harness::start(true, &[("005930", "삼성전자")]).await;
+    let mut dated = news_opened(at_sec(9, 10, 0), ("005930", "삼성전자"), "up", 5.0, "수주 기대", "인포스탁", "17:20:00");
+    dated["detail"]["article_id"] = json!("20261120:0003:11:02");
+    dated["detail"]["theme_name"] = json!("조선");
+    h.write_events(&[dated]);
+
+    let (_, list) = h.get("/api/move-reasons?direction=up").await;
+    let (_, one) = h.get("/api/symbols/005930/move-reason").await;
+    for news in [&list["items"][0]["primary"], &one["items"][0]["detail"]] {
+        assert_eq!(news["articleDate"], "2026-11-20", "{news}");
+        assert_eq!(news["themeName"], "조선", "{news}");
+    }
+}

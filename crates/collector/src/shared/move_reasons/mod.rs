@@ -13,7 +13,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex as StdMutex};
 
-use domain::{KstDate, TimeOfDay};
+use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::Value;
 use shared_data::{Broker, CollectorPaths};
 use tokio::sync::Mutex;
@@ -61,12 +61,24 @@ struct JobRuntime {
     day: Option<KstDate>,
     tracker: MoveReasonTracker,
     fetcher: NewsFetcher,
+    fresh_since: Option<KstTime>,
 }
 
 #[derive(Default)]
 pub struct MoveReasonsJob {
     runtime: Mutex<JobRuntime>,
     inputs: Arc<StdMutex<SharedInputs>>,
+}
+
+const MAX_CLOSED_STREAK_DAYS: i64 = 14;
+
+fn previous_market_close(paths: &CollectorPaths, today: KstDate) -> KstTime {
+    let previous = (1..=MAX_CLOSED_STREAK_DAYS)
+        .map(|back| today.add_days(-back))
+        .find(|&date| server::calendar::is_trading_day(paths, date))
+        .unwrap_or_else(|| today.add_days(-1));
+    let close_minute = server::calendar::trading_hours_for(paths, previous).close_minute();
+    KstTime::from_kst_civil(previous, TimeOfDay::MIDNIGHT).plus_secs(i64::from(close_minute) * 60)
 }
 
 fn load_tracker_for_day(shared_dir: &Path, date: KstDate, config: &MoveReasonConfig) -> MoveReasonTracker {
@@ -139,7 +151,19 @@ impl SharedJob for MoveReasonsJob {
                 .map_err(|error| JobError(format!("기존 기록을 복구하지 못했습니다: {error}")))?;
                 runtime.fetcher.reset_for_day(today);
                 runtime.day = Some(today);
+                runtime.fresh_since = None;
             }
+            let fresh_since = match runtime.fresh_since {
+                Some(at) => at,
+                None => {
+                    let paths = CollectorPaths::shared_only(call.shared_dir.to_path_buf());
+                    let at = tokio::task::spawn_blocking(move || previous_market_close(&paths, today))
+                        .await
+                        .map_err(|error| JobError(format!("직전 거래일을 찾지 못했습니다: {error}")))?;
+                    runtime.fresh_since = Some(at);
+                    at
+                }
+            };
 
             let fetch_output = if loaded.quotes.is_empty() {
                 NewsFetchOutput::default()
@@ -148,6 +172,7 @@ impl SharedJob for MoveReasonsJob {
                 let poll_ctx = news_fetch::NewsPollContext {
                     date: today,
                     now,
+                    fresh_since,
                     quotes: &loaded.quotes,
                     explained_news_codes: &explained_news_codes,
                     stock_index: loaded.stock_index.as_ref(),

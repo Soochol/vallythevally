@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::common::{SymbolCode, UnixSeconds};
+use crate::common::{KstDate, SymbolCode, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +37,12 @@ pub enum MoveReasonDetail {
         press: String,
         article_time: String,
         title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        article_date: Option<KstDate>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        theme_name: Option<String>,
     },
     Theme {
         source: MoveReasonThemeSource,
@@ -73,6 +79,12 @@ pub enum MoveReasonPrimary {
         reason: String,
         press: String,
         article_time: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        article_date: Option<KstDate>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        theme_name: Option<String>,
     },
     Theme {
         source: MoveReasonThemeSource,

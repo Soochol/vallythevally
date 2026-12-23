@@ -34,6 +34,10 @@ const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추�
 
 const KST_OFFSET_SECS = 9 * 3600;
 
+function kstDate(at: UnixSeconds): string {
+  return new Date((at + KST_OFFSET_SECS) * 1000).toISOString().slice(0, 10);
+}
+
 function kstClock(at: UnixSeconds): string {
   const secs = (((at + KST_OFFSET_SECS) % 86_400) + 86_400) % 86_400;
   const hours = Math.floor(secs / 3600);
@@ -49,9 +53,22 @@ export function formatThemeMoveLabel(themeName: string, direction: MoveReasonDir
   return `${themeName} 동반 ${MOVED[direction]}`;
 }
 
+export function formatNewsReason(reason: string, themeName?: string): string {
+  if (!themeName) return reason;
+  const subject = /\(([^()]+)\)$/.exec(themeName)?.[1] ?? themeName;
+  return `${subject} 테마 · ${reason}`;
+}
+
+export function formatArticleTime(articleTime: string, articleDate: string | undefined, since: UnixSeconds): string {
+  const time = formatNewsTime(articleTime);
+  if (articleDate === undefined || articleDate === kstDate(since)) return time;
+  const [, month, day] = articleDate.split("-");
+  return `${Number(month)}/${Number(day)} ${time}`;
+}
+
 export function formatMoveReasonPrimary(primary: MoveReasonPrimary, direction: MoveReasonDirection): MoveReasonPrimaryLine {
   if (primary.kind === "news") {
-    return { kind: "news", text: primary.reason, press: primary.press.trim() || null };
+    return { kind: "news", text: formatNewsReason(primary.reason, primary.themeName), press: primary.press.trim() || null };
   }
   return { kind: "theme", text: formatThemeMoveLabel(primary.themeName, direction) };
 }
@@ -62,8 +79,8 @@ function row(detail: MoveReasonDetail, direction: MoveReasonDirection, since: Un
     return {
       key: `news-${index}`,
       label: "뉴스",
-      message: detail.reason,
-      source: [detail.press, formatNewsTime(detail.articleTime)].filter(Boolean).join(" ") + (detail.title ? ` · ${detail.title}` : ""),
+      message: formatNewsReason(detail.reason, detail.themeName),
+      source: [detail.press, formatArticleTime(detail.articleTime, detail.articleDate, since)].filter(Boolean).join(" ") + (detail.title ? ` · ${detail.title}` : ""),
       peers: [],
       since: sinceText,
     };

@@ -135,9 +135,14 @@ pub struct NewsReason {
 }
 
 impl NewsReason {
+    pub fn article_date(&self) -> Option<KstDate> {
+        self.article_id.split(':').next().and_then(KstDate::parse_yyyymmdd)
+    }
+
     pub fn is_higher_rank_than(&self, other: &Self) -> bool {
-        self.source_kind.priority() > other.source_kind.priority()
-            || (self.source_kind.priority() == other.source_kind.priority()
+        let rank = |news: &Self| (news.source_kind.priority(), news.article_date());
+        rank(self) > rank(other)
+            || (rank(self) == rank(other)
                 && (self.article_time < other.article_time
                     || (self.article_time == other.article_time && self.article_id < other.article_id)))
     }

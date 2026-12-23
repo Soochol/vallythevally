@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use super::model::MoveDirection;
 
@@ -16,11 +17,24 @@ struct StockEntry {
     upper_name: String,
 }
 
+struct NameHit {
+    span: Range<usize>,
+    code: String,
+}
+
+const BRACKETED_CODE_LEN: usize = 8;
+
 #[derive(Debug, Clone)]
 pub struct StockNameIndex {
     entries: Vec<StockEntry>,
     code_to_name: HashMap<String, String>,
 }
+
+const EVERYDAY_WORD_NAMES: &[&str] = &[
+    "대상", "전방", "남성", "태양", "대교", "대동", "선진", "진도", "나노", "레이", "야스", "모비스", "배럴", "레몬",
+    "동서", "동방", "성우", "영광", "보령", "신원", "유신", "진영", "유니크", "이지스", "노을", "캐리", "러셀", "조비",
+    "우리로", "코디", "포톤", "오로라", "핑거", "제우스", "머큐리",
+];
 
 impl StockNameIndex {
     pub fn build(stocks: &[(String, String)]) -> Self {
@@ -56,13 +70,37 @@ impl StockNameIndex {
     }
 
     pub fn match_text(&self, text: &str) -> Vec<String> {
+        let mut hits = self.name_hits(text);
+        hits.sort_by(|a, b| a.span.start.cmp(&b.span.start).then_with(|| a.code.cmp(&b.code)));
+        let mut seen = HashSet::new();
+        hits.into_iter().map(|hit| hit.code).filter(|code| seen.insert(code.clone())).collect()
+    }
+
+    pub(super) fn without_names(&self, text: &str) -> String {
+        let mut hits = self.name_hits(text);
+        hits.sort_by_key(|hit| hit.span.start);
+        let mut out = String::with_capacity(text.len());
+        let mut cursor = 0;
+        for hit in hits {
+            if hit.span.start < cursor {
+                continue;
+            }
+            out.push_str(&text[cursor..hit.span.start]);
+            out.push(' ');
+            cursor = hit.span.end;
+        }
+        out.push_str(&text[cursor..]);
+        out
+    }
+
+    fn name_hits(&self, text: &str) -> Vec<NameHit> {
         let upper = ascii_uppercase(text);
         let mut used = vec![false; upper.len()];
-        let mut hits: Vec<(usize, String)> = Vec::new();
+        let mut hits: Vec<NameHit> = Vec::new();
 
         for (pos, code) in find_bracketed_codes(&upper) {
             if self.code_to_name.contains_key(&code) {
-                hits.push((pos, code));
+                hits.push(NameHit { span: pos..pos + BRACKETED_CODE_LEN, code });
             }
         }
 
@@ -78,17 +116,16 @@ impl StockNameIndex {
                 if !used[start..end].iter().any(|&flag| flag)
                     && has_left_boundary(&upper, start)
                     && has_right_boundary(&upper, end)
+                    && (!EVERYDAY_WORD_NAMES.contains(&needle) || stands_as_listed_name(&upper, start, end))
                 {
                     used[start..end].fill(true);
-                    hits.push((start, entry.code.clone()));
+                    hits.push(NameHit { span: start..end, code: entry.code.clone() });
                 }
                 offset = next_char_boundary(&upper, start);
             }
         }
 
-        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let mut seen = HashSet::new();
-        hits.into_iter().filter_map(|(_, code)| seen.insert(code.clone()).then_some(code)).collect()
+        hits
     }
 }
 
@@ -343,6 +380,23 @@ fn has_right_boundary(text: &str, end: usize) -> bool {
         }
     }
     false
+}
+
+fn stands_as_listed_name(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].trim_end();
+    let after = text[end..].trim_start();
+    if before.ends_with(']') {
+        return true;
+    }
+    let starts_list = before.is_empty()
+        || before.ends_with([',', '·', '/', ')', '▷', '…', '.', '\'', '‘'])
+        || before.split_whitespace().next_back() == Some("속");
+    let continues_list = after.is_empty()
+        || after.starts_with([',', '·', '/', '(', '…', '.', '+', '-', '↑', '↓', '\'', '’'])
+        || after.starts_with(|c: char| c.is_ascii_digit())
+        || after.split_whitespace().next() == Some("등")
+        || after.split_whitespace().next() == Some("등이");
+    starts_list && continues_list
 }
 
 fn next_char_boundary(text: &str, index: usize) -> usize {

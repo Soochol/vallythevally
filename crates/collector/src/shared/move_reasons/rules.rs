@@ -45,6 +45,17 @@ const GROUP_HEADLINE_MARKERS: &[&str] = &[
     "자동차주", "통신주", "음식료주", "우주항공주", "AI주", "비만치료제",
 ];
 
+const CAUSE_NOUNS: &[&str] = &[
+    "기대", "기대감", "우려", "소식", "수혜", "영향", "여파", "전망", "수주", "계약", "발표", "효과", "호재", "악재",
+    "실적", "승인", "허가", "체결", "결정", "공시",
+];
+
+const HEADLINE_FILLERS: &[&str] = &[
+    "장중", "장 초반", "장초반", "장 막판", "개장 직후", "개장 초반", "프리마켓서", "프리마켓에서", "프리마켓",
+    "애프터마켓서", "애프터마켓에서", "애프터마켓", "소폭", "대폭", "동반", "연일", "일제히", "나란히",
+    "이틀 연속", "사흘 연속", "나흘 연속", "이틀째", "사흘째", "나흘째", "흐름", "공모가 대비", "전일 대비", "전날 대비",
+];
+
 const DISCLOSURE_EXCLUDES: &[&str] = &[
     "주주총회소집", "주주총회결과", "기업설명회", "(IR)", "유동성공급계약", "가격제한폭 확대요건",
 ];
@@ -159,14 +170,18 @@ fn extract_featured_article(item: &NewsItem, body_html: Option<&str>, stock_inde
     let mut results = Vec::new();
     let mut matched_any_in_title = false;
 
-    for clause in &clauses {
+    for (position, clause) in clauses.iter().enumerate() {
         let title_codes = stock_index.match_text(clause);
         if title_codes.is_empty() {
             continue;
         }
         matched_any_in_title = true;
-        let Some(direction) = extract_direction(clause) else { continue };
-        let Some(reason_text) = extract_featured_reason(clause, &title_codes, stock_index) else { continue };
+        let Some(direction) = extract_direction(strip_contrast(clause)) else { continue };
+        let Some(reason_text) = extract_featured_reason(clause, &title_codes, stock_index)
+            .or_else(|| neighbor_clause_reason(&clauses, position, direction, stock_index))
+        else {
+            continue;
+        };
         for code in title_codes {
             results.push(ExtractedNews {
                 code,
@@ -179,8 +194,14 @@ fn extract_featured_article(item: &NewsItem, body_html: Option<&str>, stock_inde
     if matched_any_in_title || has_non_common_bracketed_code(&item.title, stock_index) || !is_group_headline(&cleaned) {
         return results;
     }
-    let Some(direction) = extract_direction(&cleaned) else { return results };
-    let Some(reason_text) = extract_featured_reason(&cleaned, &[], stock_index) else { return results };
+    let Some(direction) = extract_direction(strip_contrast(&cleaned)) else { return results };
+    let Some(reason_text) = clauses
+        .iter()
+        .filter(|clause| agrees_with(clause, direction))
+        .find_map(|clause| extract_featured_reason(clause, &[], stock_index))
+    else {
+        return results;
+    };
 
     let target_codes: Vec<String> = match body_html {
         Some(html) => match_aligned_body_stocks(&html_to_plain_text(html), direction, stock_index),
@@ -195,6 +216,25 @@ fn extract_featured_article(item: &NewsItem, body_html: Option<&str>, stock_inde
         });
     }
     results
+}
+
+fn agrees_with(clause: &str, direction: MoveDirection) -> bool {
+    extract_direction(strip_contrast(clause)).is_none_or(|found| found == direction)
+}
+
+fn neighbor_clause_reason(clauses: &[String], position: usize, direction: MoveDirection, stock_index: &StockNameIndex) -> Option<String> {
+    let reason_of = |clause: &String| {
+        (stock_index.match_text(clause).is_empty() && agrees_with(clause, direction))
+            .then(|| extract_featured_reason(clause, &[], stock_index))
+            .flatten()
+    };
+    let previous = position.checked_sub(1).and_then(|index| clauses.get(index));
+    previous.and_then(reason_of).or_else(|| {
+        clauses
+            .get(position + 1)
+            .and_then(reason_of)
+            .filter(|reason| CAUSE_NOUNS.iter().any(|noun| reason.ends_with(noun)))
+    })
 }
 
 fn match_aligned_body_stocks(plain_body: &str, headline_dir: MoveDirection, stock_index: &StockNameIndex) -> Vec<String> {
@@ -414,7 +454,7 @@ fn extract_direction(text: &str) -> Option<MoveDirection> {
 }
 
 fn split_direction_clauses(text: &str, stock_index: &StockNameIndex) -> Vec<String> {
-    let mut parts: Vec<String> = vec![text.to_owned()];
+    let mut parts: Vec<String> = vec![restore_lost_dashes(text)];
     for delim in ["…", "...", " / ", "; ", " 반면 ", "·반면"] {
         parts = parts
             .into_iter()
@@ -460,6 +500,28 @@ fn split_direction_clauses(text: &str, stock_index: &StockNameIndex) -> Vec<Stri
     expanded
 }
 
+fn restore_lost_dashes(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(index, &ch)| {
+            let joins_words = index > 0
+                && !chars[index - 1].is_whitespace()
+                && chars.get(index + 1).is_some_and(|next| is_hangul(*next) || next.is_ascii_alphanumeric());
+            if ch == '?' && joins_words { '…' } else { ch }
+        })
+        .collect()
+}
+
+fn strip_contrast(clause: &str) -> &str {
+    ["에도 불구하고 ", "에도 "]
+        .iter()
+        .find_map(|marker| clause.rfind(marker).map(|pos| clause[pos + marker.len()..].trim_start()))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(clause)
+}
+
 fn strip_headline_tags(title: &str) -> String {
     let mut text = title.trim().to_owned();
     for prefix in ["[특징주]", "(특징주)", "특징주★", "★특징주", "[속보]", "[종합]", "(종합)", "[특징주/종합]"] {
@@ -474,16 +536,64 @@ fn strip_headline_tags(title: &str) -> String {
 }
 
 fn extract_featured_reason(clause: &str, matched_codes: &[String], stock_index: &StockNameIndex) -> Option<String> {
-    let text = strip_leading_subject(clause, matched_codes, stock_index);
+    let text = strip_leading_subject(strip_contrast(clause), matched_codes, stock_index);
     let text = strip_trailing_movement_tail(&text);
-    let text = strip_trailing_reason_particles(&text);
-    let cleaned = collapse_whitespace(text.trim_matches(|c: char| {
-        c.is_whitespace() || matches!(c, ',' | '.' | '·' | ':' | ';' | '-' | '\'' | '"' | '‘' | '’' | '“' | '”' | '!' | '?')
-    }));
-    if cleaned.chars().count() < 2 || is_only_movement_or_numbers(&cleaned) {
+    let text = strip_trailing_reason_particles(cut_trailing_subject(&text, stock_index));
+    let cleaned = close_quotes(&collapse_whitespace(text.trim_matches(|c: char| {
+        c.is_whitespace() || matches!(c, ',' | '.' | '·' | ':' | ';' | '-' | '!' | '?')
+    })));
+    if cleaned.chars().count() < 2 || is_only_movement_or_numbers(&cleaned) || names_only_subjects(&cleaned, stock_index) {
         return None;
     }
     Some(cleaned)
+}
+
+fn cut_trailing_subject<'a>(text: &'a str, stock_index: &StockNameIndex) -> &'a str {
+    text.rmatch_indices(' ')
+        .map(|(pos, _)| (text[..pos].trim_end(), &text[pos..]))
+        .find(|(cause, rest)| {
+            ["에", "속", "으로"].iter().any(|particle| cause.ends_with(particle)) && names_only_subjects(rest, stock_index)
+        })
+        .map_or(text, |(cause, _)| cause)
+}
+
+fn names_only_subjects(text: &str, stock_index: &StockNameIndex) -> bool {
+    const LIST_WORDS: &[&str] = &["등", "및", "관련", "업종", "섹터"];
+    stock_index
+        .without_names(text)
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '·' | '\'' | '"' | '‘' | '’' | '“' | '”' | '(' | ')'))
+        .filter(|token| !token.is_empty())
+        .all(|token| LIST_WORDS.contains(&token) || is_only_movement_or_numbers(token) || is_stock_group_word(token))
+}
+
+fn close_quotes(text: &str) -> String {
+    let mut out = text.to_owned();
+    for (open, close) in [('‘', '’'), ('“', '”')] {
+        let opened = out.matches(open).count();
+        let closed = out.matches(close).count();
+        if opened > closed {
+            out.push(close);
+        } else if closed > opened {
+            out = out.replacen(close, "", 1);
+        }
+    }
+    for quote in ['\'', '"'] {
+        if out.matches(quote).count() % 2 == 1 {
+            if out.ends_with(quote) {
+                out.pop();
+            } else {
+                out.push(quote);
+            }
+        }
+    }
+    for (open, close) in [('‘', '’'), ('“', '”'), ('\'', '\''), ('"', '"')] {
+        if let Some(inner) = out.strip_prefix(open).and_then(|rest| rest.strip_suffix(close))
+            && !inner.contains([open, close])
+        {
+            return inner.trim().to_owned();
+        }
+    }
+    out
 }
 
 fn strip_leading_subject(clause: &str, matched_codes: &[String], stock_index: &StockNameIndex) -> String {
@@ -552,6 +662,15 @@ fn strip_trailing_movement_tail(raw: &str) -> String {
                 break;
             }
         }
+        for filler in HEADLINE_FILLERS {
+            if let Some(prefix) = text.strip_suffix(filler)
+                && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+            {
+                text = prefix.trim_end().to_owned();
+                changed = true;
+                break;
+            }
+        }
         if !changed {
             break;
         }
@@ -611,18 +730,19 @@ fn is_group_headline(title: &str) -> bool {
 }
 
 fn is_group_subject(text: &str) -> bool {
-    const NON_GROUP_JU_WORDS: &[&str] = &["우선주", "보통주", "대주주", "자사주", "자기주", "소수주", "신규주"];
     if GROUP_HEADLINE_MARKERS.iter().any(|marker| text.contains(marker)) {
         return true;
     }
     text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '·' | '[' | ']' | '(' | ')' | ':' | '\'' | '"'))
-        .any(|token| {
-            let trimmed = token.trim_end_matches(['들', '가', '는', '은', '도']);
-            trimmed.chars().count() >= 3
-                && trimmed.ends_with('주')
-                && !NON_GROUP_JU_WORDS.contains(&trimmed)
-                && trimmed.chars().all(is_hangul)
-        })
+        .any(is_stock_group_word)
+}
+
+fn is_stock_group_word(token: &str) -> bool {
+    const NON_GROUP_JU_WORDS: &[&str] = &["우선주", "보통주", "대주주", "자사주", "자기주", "소수주", "신규주"];
+    let trimmed = token.trim_end_matches(['들', '가', '는', '은', '도']);
+    trimmed.chars().count() >= 3
+        && (trimmed.ends_with('株') || (trimmed.ends_with('주') && trimmed.chars().all(is_hangul)))
+        && !NON_GROUP_JU_WORDS.contains(&trimmed)
 }
 
 fn is_theme_table_header(cell_text: &str) -> bool {
@@ -785,5 +905,47 @@ mod tests {
 
         assert!(extract_news_from_item(&news_item("d3", "파생상품공시", "삼성전자 유상증자", &["005930"]), None, &index).is_empty());
         assert!(extract_news_from_item(&news_item("d4", "코스피공시", "삼성전자(주) 기업설명회(IR) 개최", &["005930"]), None, &index).is_empty());
+    }
+
+    #[test]
+    fn headline_leftovers_are_dropped_and_the_leading_cause_is_used() {
+        let index = StockNameIndex::build(&[
+            ("005930".into(), "삼성전자".into()),
+            ("000660".into(), "SK하이닉스".into()),
+            ("005380".into(), "현대차".into()),
+            ("000720".into(), "현대건설".into()),
+            ("127120".into(), "제이에스링크".into()),
+            ("347700".into(), "스피어".into()),
+            ("000910".into(), "유니온".into()),
+            ("047400".into(), "유니온머티리얼".into()),
+        ]);
+        let cases = [
+            ("[특징주] 현대차, 장중 2%대 강세…이틀 연속 급등 흐름 지속", "005380", None),
+            ("[특징주] 현대차, 장 초반 5%대 강세", "005380", None),
+            ("[특징주] 美 증시 약세에도 메모리 업황 개선 기대…삼성전자 3%·SK하이닉스 2%↑", "000660", Some("메모리 업황 개선 기대")),
+            ("[특징주] 스페이스X 100만기 위성 승인…스피어 등 관련주 급등", "347700", Some("스페이스X 100만기 위성 승인")),
+            ("[특징주] 美 대중 반도체 수출통제 강화에 희토류株 '유니온머티리얼·유니온' 급등", "000910", Some("美 대중 반도체 수출통제 강화")),
+            ("[특징주] 공공기관 지방이전 기대에 건설주 강세?현대건설 8.67%↑", "000720", Some("공공기관 지방이전 기대")),
+            ("[특징주] 제이에스링크, 북미 로봇용 영구자석 수주에 프리마켓서 18%↑", "127120", Some("북미 로봇용 영구자석 수주")),
+            ("[특징주] 삼성전자 '리벨리온 투자' 검토 소식에 관련주 급등", "005930", Some("'리벨리온 투자' 검토 소식")),
+        ];
+        for (title, code, expected) in cases {
+            let hits = extract_news_from_item(&news_item("c", "이데일리", title, &[code]), None, &index);
+            let reason = hits.iter().find(|hit| hit.code == code).map(|hit| hit.reason.reason.as_str());
+            assert_eq!(reason, expected, "{title}");
+        }
+        assert_eq!(
+            extract_featured_reason("1,000억원 규모 주식 소각 결정에 소폭 상승", &[], &index).as_deref(),
+            Some("1,000억원 규모 주식 소각 결정")
+        );
+    }
+
+    #[test]
+    fn everyday_word_names_match_only_where_a_stock_name_is_listed() {
+        let index = StockNameIndex::build(&[("001680".into(), "대상".into()), ("000720".into(), "현대건설".into())]);
+        assert_eq!(index.match_text("지방이전 대상 기관 확정 소식 속 현대건설 등이 상승"), vec!["000720"]);
+        assert_eq!(index.match_text("▷이 같은 소식 속 현대건설, 대상 등이 상승"), vec!["000720", "001680"]);
+        assert_eq!(index.match_text("[특징주] 대상, 실적 개선에 강세"), vec!["001680"]);
+        assert_eq!(index.match_text("규제 대상(001680) 상승"), vec!["001680"]);
     }
 }

@@ -6,7 +6,7 @@ use broker_io::kiwoom::rest::{MergeScope, Priority};
 use broker_io::kiwoom::wire::{news_article_from_response, news_items_from_response};
 use broker_io::market_source::SourceError;
 use browser_contract::{ApiErrorCode, ApiErrorReason, NewsItem};
-use domain::{KstDate, KstTime};
+use domain::{KstDate, KstTime, TimeOfDay};
 
 use super::config::MoveReasonConfig;
 use super::model::{CommonStockQuote, NewsTickStats, meets_abs_threshold};
@@ -80,6 +80,7 @@ pub struct NewsFetchOutput {
 pub struct NewsPollContext<'a> {
     pub date: KstDate,
     pub now: KstTime,
+    pub fresh_since: KstTime,
     pub quotes: &'a HashMap<String, CommonStockQuote>,
     pub explained_news_codes: &'a HashSet<String>,
     pub stock_index: &'a StockNameIndex,
@@ -140,7 +141,7 @@ impl NewsFetcher {
         let mut newly_explained: HashSet<String> = HashSet::new();
 
         if let Some(market_items) = self.fetch_list(pages, &today, "").await {
-            self.process_items(pages, &today, market_items, ctx.stock_index, &mut newly_explained, &mut output)
+            self.process_items(pages, fresh_items(market_items, &ctx), ctx.stock_index, &mut newly_explained, &mut output)
                 .await;
         } else {
             output.stats = stats_delta(self.budget.stats(), before);
@@ -168,7 +169,7 @@ impl NewsFetcher {
                     }
                     continue;
                 };
-                self.process_items(pages, &today, items, ctx.stock_index, &mut newly_explained, &mut output)
+                self.process_items(pages, fresh_items(items, &ctx), ctx.stock_index, &mut newly_explained, &mut output)
                     .await;
             }
         }
@@ -201,12 +202,12 @@ impl NewsFetcher {
         }
     }
 
-    async fn fetch_article_body<P: KiwoomPages>(&mut self, pages: &P, today: &str, item: &NewsItem) -> Option<String> {
+    async fn fetch_article_body<P: KiwoomPages>(&mut self, pages: &P, item: &NewsItem) -> Option<String> {
         if !self.budget.can_call() || self.fetched_body_ids.contains(&item.id) {
             return None;
         }
         self.budget.record_article_call();
-        let req = NewsArticleRequest::new(today, &item.seq, &item.press_code, &item.category_code);
+        let req = NewsArticleRequest::new(item.date.0.yyyymmdd(), &item.seq, &item.press_code, &item.category_code);
         match pages
             .page(&req, None, Priority::Background, MergeScope::default())
             .await
@@ -225,7 +226,6 @@ impl NewsFetcher {
     async fn process_items<P: KiwoomPages>(
         &mut self,
         pages: &P,
-        today: &str,
         items: Vec<NewsItem>,
         stock_index: &StockNameIndex,
         newly_explained: &mut HashSet<String>,
@@ -243,14 +243,13 @@ impl NewsFetcher {
                 record_hits(extract_news_from_item(&item, None, stock_index), newly_explained, &mut output.hits);
             }
         }
-        self.drain_pending_bodies(pages, today, stock_index, newly_explained, output)
+        self.drain_pending_bodies(pages, stock_index, newly_explained, output)
             .await;
     }
 
     async fn drain_pending_bodies<P: KiwoomPages>(
         &mut self,
         pages: &P,
-        today: &str,
         stock_index: &StockNameIndex,
         newly_explained: &mut HashSet<String>,
         output: &mut NewsFetchOutput,
@@ -263,7 +262,7 @@ impl NewsFetcher {
                 self.queued_body_ids.remove(&item.id);
                 continue;
             }
-            match self.fetch_article_body(pages, today, &item).await {
+            match self.fetch_article_body(pages, &item).await {
                 Some(body_html) => {
                     self.queued_body_ids.remove(&item.id);
                     record_hits(extract_news_from_item(&item, Some(&body_html), stock_index), newly_explained, &mut output.hits);
@@ -280,6 +279,22 @@ impl NewsFetcher {
             }
         }
     }
+}
+
+fn fresh_items(items: Vec<NewsItem>, ctx: &NewsPollContext<'_>) -> Vec<NewsItem> {
+    items.into_iter().filter(|item| is_fresh(item, ctx.date, ctx.fresh_since)).collect()
+}
+
+fn is_fresh(item: &NewsItem, today: KstDate, fresh_since: KstTime) -> bool {
+    match time_of_day(&item.time) {
+        Some(time) => KstTime::from_kst_civil(item.date.0, time) >= fresh_since,
+        None => item.date.0 == today,
+    }
+}
+
+fn time_of_day(text: &str) -> Option<TimeOfDay> {
+    let mut parts = text.splitn(3, ':').map(|part| part.parse::<u32>().ok());
+    TimeOfDay::hms(parts.next()??, parts.next()??, parts.next()??)
 }
 
 fn stats_delta(after: NewsTickStats, before: NewsTickStats) -> NewsTickStats {
