@@ -685,6 +685,34 @@ describe("직결 라우터(quote)", () => {
     expect(events.at(-1)).toEqual({ type: "rejected", stream: QUOTE, reason: "not_collected" });
   });
 
+  test("directQuoteSource는 expected를 quote처럼 직결로 싣고 자리를 잃으면 허브로 넘긴다", () => {
+    const r = rig();
+    const EXPECTED: StreamRef = { channel: "expected", venue: "combined", symbol: "005930" };
+    const fallbackSubs: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, handler) => {
+        const sub = { ref, handler, stopped: false };
+        fallbackSubs.push(sub);
+        return () => (sub.stopped = true);
+      },
+    };
+    const source = directQuoteSource(r.engine, fallback, r.clock.deps);
+    const events: HubEvent[] = [];
+    r.presence.set(["005930"]);
+    source.subscribe(EXPECTED, (event) => events.push(event));
+    expect(r.engine.wants.list()).toEqual(["005930"]);
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([EXPECTED]);
+    expect(fallbackSubs).toHaveLength(0);
+
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: EXPECTED });
+    r.engineSubs[0]!.handler({ type: "link", stream: EXPECTED, live: false, atMs: 10 });
+    expect(fallbackSubs.map((sub) => sub.ref)).toEqual([EXPECTED]);
+    fallbackSubs[0]!.handler({ type: "subscribed", stream: EXPECTED });
+    fallbackSubs[0]!.handler({ type: "frame", stream: EXPECTED, frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "expected", data: { atMs: 20, price: 71_000, previousClose: 70_000 } } } });
+    expect(r.engineSubs[0]!.stopped).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: "frame", frame: { body: { channel: "expected", data: { price: 71_000 } } } });
+  });
+
   test("directQuoteSource는 priority 기본값을 watch로 두고 지정한 priority와 fallback tier를 전달한다", () => {
     const r = rig();
     const fallbackSubs: { ref: StreamRef; options: SubscribeOptions | undefined }[] = [];

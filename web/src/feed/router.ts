@@ -470,7 +470,7 @@ export function directQuoteSource(
         request: ref,
         sub: "",
         symbol: ref.symbol,
-        carries: ref.channel === "quote",
+        carries: ref.channel === "quote" || ref.channel === "expected",
         direct,
         fallback: fallbackSource,
         limited: limitedQuoteSource,

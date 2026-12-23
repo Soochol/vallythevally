@@ -7,9 +7,9 @@ import { StreamCache } from "../hub";
 import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId } from "../protocol";
 import { TradeMinutes } from "./tradeMinutes";
 
-export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "after_hours" | "bars";
+export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "after_hours" | "bars" | "expected";
 
-const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "index", "program", "brokers", "after_hours"]);
+const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "index", "program", "brokers", "after_hours", "expected"]);
 
 const VENUE_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["quote", "book", "bars"]);
 
@@ -83,9 +83,12 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
           this.deliver(item.symbol, "trades", "combined", { channel: "trades", data: [...item.prints] });
           break;
         }
-        case "book":
+        case "book": {
           this.deliver(item.symbol, "book", item.venue, { channel: "book", data: item.state });
+          const { atMs, expected } = item.state;
+          if (item.venue === "combined" && expected !== null && expected.price > 0) this.deliver(item.symbol, "expected", "combined", { channel: "expected", data: { atMs, price: expected.price, previousClose: 0 } });
           break;
+        }
         case "quote":
           this.deliver(item.symbol, "quote", item.venue, { channel: "quote", data: item.state });
           break;
