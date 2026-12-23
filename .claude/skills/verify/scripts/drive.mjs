@@ -14,13 +14,22 @@ let tag = journey;
 const taken = (t) => readdirSync(evidence).some((f) => f.startsWith(`${t}.`) || f.startsWith(`${t}-0`) || f === `${t}-failure.png`);
 for (let n = 2; taken(tag); n++) tag = `${journey}-${n}`;
 const shot = (name) => join(evidence, `${tag}-${name}`);
-const SEARCH_BUTTON_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
+const SEARCH_BUTTON_TITLE = /^종목 검색( \(.+\))?$/;
 const SECRET_QUERY_KEYS = ["code", "state", "code_challenge", "nonce", "token"];
 const redacted = (u) => {
   const query = new URLSearchParams(u.search);
   for (const key of SECRET_QUERY_KEYS) if (query.has(key)) query.set(key, "…");
   const text = query.toString();
   return u.pathname + (text ? `?${text}` : "");
+};
+const currentLayout = async (page) => {
+  const prefs = await (await page.request.get("/api/ui-state")).json();
+  return (await page.request.get(`/api/layouts/${prefs.lastLayoutId}`)).json();
+};
+const saveLayoutByKey = async (page) => {
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname.startsWith("/api/layouts/") && r.ok());
+  await page.keyboard.press("Control+s");
+  await saved;
 };
 const journeys = {
   async "search-chart"(page, log) {
@@ -52,10 +61,11 @@ const journeys = {
   async "watchlist-add"(page, log) {
     await page.goto("/");
     const panel = page.getByRole("complementary", { name: "관심종목" });
-    await expect(panel.getByRole("button", { name: /^관심종목 목록: / })).toHaveAccessibleName("관심종목 목록: 기본");
+    const head = page.getByRole("group", { name: /^관심종목( \d+)? 창 머리$/ });
+    await expect(head.getByRole("button", { name: "목록 1", exact: true })).toBeVisible();
     await expect(panel.locator("li[data-code]")).toHaveCount(0);
     await page.screenshot({ path: shot("01-watchlist-empty.png") });
-    await panel.getByRole("button", { name: "관심종목에 넣기" }).click();
+    await head.getByRole("button", { name: "관심종목에 넣기" }).click();
     const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
     await dialog.getByRole("combobox", { name: "종목 검색" }).fill("삼성전자");
     await dialog.getByRole("option").filter({ hasText: "005930" }).first().click();
@@ -68,6 +78,63 @@ const journeys = {
     log("server watchlists after reload", stored);
     await page.screenshot({ path: shot("03-watchlist-after-reload.png") });
     return { codes: ["005930"] };
+  },
+  async "indicator-add"(page, log) {
+    await page.goto("/");
+    const cell = page.getByRole("region", { name: /^칸 1: / });
+    await expect(cell).toHaveAttribute("aria-busy", "false");
+    const rsiRow = cell.locator("[data-indicator-row]").filter({ hasText: "RSI 14" });
+    await expect(rsiRow).toHaveCount(0);
+    await page.keyboard.press("i");
+    const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+    await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
+    const option = dialog.getByRole("option", { name: "RSI", exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({ path: shot("01-indicator-picked.png") });
+    await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(rsiRow).toBeVisible();
+    await saveLayoutByKey(page);
+    await page.reload();
+    await expect(cell).toHaveAttribute("aria-busy", "false");
+    await expect(rsiRow).toBeVisible();
+    const stored = await currentLayout(page);
+    log("server layout after reload", { id: stored.id, hasRsi: JSON.stringify(stored.windows).includes('"rsi"') });
+    if (!JSON.stringify(stored.windows).includes('"rsi"')) throw new Error("server layout has no rsi indicator");
+    await page.screenshot({ path: shot("02-indicator-after-reload.png") });
+    return { layout: stored.id, legend: await rsiRow.innerText() };
+  },
+  async "layout-save-as"(page, log) {
+    await page.goto("/");
+    const cells = (n) => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
+    await expect(cells(1)).toHaveAttribute("aria-busy", "false");
+    await expect(cells(2)).toHaveCount(0);
+    const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+    const trigger = toolbar.getByRole("button", { name: /^레이아웃:/ });
+    const original = await currentLayout(page);
+    await toolbar.getByRole("button", { name: "창 더하기", exact: true }).click();
+    await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+    await expect(cells(2)).toBeVisible();
+    await expect(trigger.getByText("변경됨")).toBeVisible();
+    await page.screenshot({ path: shot("01-window-added.png") });
+    await trigger.click();
+    const menu = page.getByRole("menu", { name: "레이아웃", exact: true });
+    await menu.getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
+    await menu.getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
+    await menu.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(trigger).toHaveAccessibleName("레이아웃: 복기");
+    await expect.poll(async () => (await currentLayout(page)).name).toBe("복기");
+    await page.reload();
+    await expect(trigger).toHaveAccessibleName("레이아웃: 복기");
+    await expect(cells(2)).toBeVisible();
+    const charts = (layout) => layout.windows.filter((w) => w.kind === "chart").length;
+    const copy = await currentLayout(page);
+    const kept = await (await page.request.get(`/api/layouts/${original.id}`)).json();
+    log("server layouts after reload", { copy: [copy.id, charts(copy)], original: [kept.id, charts(kept)] });
+    if (copy.id === original.id || charts(copy) !== 2 || charts(kept) !== 1) throw new Error("saved copy and original do not hold 2 and 1 charts");
+    await page.screenshot({ path: shot("02-copy-after-reload.png") });
+    return { copy: copy.id, original: kept.id };
   },
 };
 if (!journeys[journey]) throw new Error(`unknown journey ${journey}; have ${Object.keys(journeys)}`);
