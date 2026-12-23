@@ -15,7 +15,7 @@ export interface ExpectedQuoteContext {
   readonly tradingHours: TradingHoursByDate | undefined;
 }
 
-const lastTradeBound = ({ t, volume }: Quote): UnixSeconds => (volume === 0 ? kstDayStart(t) : t);
+const lastTradeBound = ({ t, volume, source }: Quote): UnixSeconds => (source === "polled" && volume === 0 ? kstDayStart(t) : t);
 
 function replacesLastTrade(tradedAt: UnixSeconds, expectedAt: UnixSeconds, { nxtEnabled, tradingHours }: ExpectedQuoteContext): boolean {
   if (expectedAt <= tradedAt) return false;

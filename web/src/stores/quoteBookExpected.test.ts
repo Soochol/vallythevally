@@ -154,6 +154,15 @@ describe("동시호가 예상체결가", () => {
     expect(book.get(CODE).quote).toBe(first);
   });
 
+  test("누적 거래량 없이 온 첫 체결도 예상체결가를 끝낸다", async () => {
+    const { book, expected, poll, trade } = await openBook(false);
+    await poll(traded("08:54:50", 35_000, { source: "polled", volume: 0, tradedMillionWon: 0 }));
+    expected("08:59:58", 35_700);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_700, source: "expected" });
+    trade(traded("09:00:20", 35_650, { volume: 0, tradedMillionWon: undefined }));
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_650, change: 650, source: "realtime" });
+  });
+
   test("전일 종가를 모르는 동안은 예상체결가를 보이지 않고, 조회 응답으로 알게 되면 보인다", async () => {
     const { book, expected, trade, poll } = await openBook();
     trade(traded("08:49:59", 35_000), true);
