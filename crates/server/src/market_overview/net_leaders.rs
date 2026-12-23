@@ -7,13 +7,13 @@ use domain::{StockCode, Symbol};
 
 use super::dto::{MarketNetLeaderRow, MarketNetLeaderSides, MarketNetLeaders};
 use super::list_cache::ListCache;
-use super::shared;
+use super::shared::{self, Answer, shared_or_broker};
 use super::stock_quotes::StockQuotes;
 use super::{OverviewHost, overview_source};
 use crate::api::{ApiErrorCode, Broker, Market, RankingInvestor, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::clock::Clock;
-use crate::http::{ApiFailure, AppState, Lookup};
+use crate::http::{ApiFailure, Lookup};
 use crate::market_source::{NetLeader, NetLeaderSide, OverviewSource, Priority, SourceError};
 use crate::shared_data::DataKind;
 
@@ -102,20 +102,14 @@ async fn shared_net_leaders_for<H: OverviewHost + ?Sized>(host: &H, investor: Ra
     Some(card)
 }
 
-pub(crate) async fn shared_net_leaders<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
-    let investor = parse_investor(query)?;
-    shared_net_leaders_for(host, investor)
-        .await
-        .map(Json)
-        .ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 순매수 상위 종목을 만들지 않았습니다"))
-}
-
-pub async fn net_leaders(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
+pub async fn net_leaders<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketNetLeaders>, ApiFailure> {
     let investor = parse_investor(&query)?;
-    if let Some(card) = shared_net_leaders_for(st.as_ref(), investor).await {
-        return Ok(Json(card));
-    }
-    let picked = overview_source(&st);
+    let shared = shared_net_leaders_for(host.as_ref(), investor).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 순매수 상위 종목을 만들지 않았습니다"));
+    let st = match shared_or_broker(host.as_ref(), shared)? {
+        Answer::Shared(card) => return Ok(Json(card)),
+        Answer::AskBroker(st) => st,
+    };
+    let picked = overview_source(st);
     let book = &st.market_overview;
     let (fetched_at, board) = book
         .net_leaders_cache
@@ -129,7 +123,7 @@ pub async fn net_leaders(State(st): State<Arc<AppState>>, Query(query): Query<Ha
         kospi: present_side(&board.kospi),
         kosdaq: present_side(&board.kosdaq),
     };
-    let quotes = StockQuotes::read(st.as_ref(), st.clock.now()).await;
+    let quotes = StockQuotes::read(st, st.clock.now()).await;
     fill_rates(&mut card, &quotes);
     Ok(Json(card))
 }

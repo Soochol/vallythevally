@@ -6,13 +6,13 @@ use domain::{KstTime, StockCode, Symbol};
 
 use super::dto::{MarketFeatured, MarketFeaturedList, MarketFeaturedNote, MarketFeaturedStock, MarketOverviewPart};
 use super::list_cache::ListCache;
-use super::shared;
+use super::shared::{self, Answer, shared_or_broker};
 use super::stock_quotes::StockQuotes;
 use super::{OverviewHost, overview_source};
 use crate::api::{ApiErrorCode, ApiErrorReason, Broker, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::clock::Clock;
-use crate::http::{ApiFailure, AppState, Lookup};
+use crate::http::{ApiFailure, Lookup};
 use crate::market_source::{FeaturedKind, FeaturedList, FeaturedNote, OverviewSource, Priority, SourceError};
 use crate::shared_data::DataKind;
 
@@ -135,18 +135,13 @@ async fn shared_featured_card<H: OverviewHost + ?Sized>(host: &H) -> Option<Mark
     Some(card)
 }
 
-pub(crate) async fn shared_featured<H: OverviewHost + ?Sized>(host: &H) -> Result<Json<MarketFeatured>, ApiFailure> {
-    shared_featured_card(host)
-        .await
-        .map(Json)
-        .ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 특징 종목 목록을 만들지 않았습니다"))
-}
-
-pub async fn featured(State(st): State<Arc<AppState>>) -> Result<Json<MarketFeatured>, ApiFailure> {
-    if let Some(card) = shared_featured_card(st.as_ref()).await {
-        return Ok(Json(card));
-    }
-    let picked = overview_source(&st);
+pub async fn featured<H: OverviewHost>(State(host): State<Arc<H>>) -> Result<Json<MarketFeatured>, ApiFailure> {
+    let shared = shared_featured_card(host.as_ref()).await.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 특징 종목 목록을 만들지 않았습니다"));
+    let st = match shared_or_broker(host.as_ref(), shared)? {
+        Answer::Shared(card) => return Ok(Json(card)),
+        Answer::AskBroker(st) => st,
+    };
+    let picked = overview_source(st);
     let book = &st.market_overview;
     let source = picked.source.as_ref();
     let fetch = |kind: FeaturedKind| book.featured_cache.get_or_fetch((picked.broker, kind), &st.clock, || book.ticket(), move || source.featured_list(kind, Priority::Screen));
@@ -166,7 +161,7 @@ pub async fn featured(State(st): State<Arc<AppState>>) -> Result<Json<MarketFeat
     }
     let now = st.clock.now();
     let mut card = build_featured_card(parts, picked.broker, now).card;
-    let quotes = StockQuotes::read(st.as_ref(), now).await;
+    let quotes = StockQuotes::read(st, now).await;
     fill_quotes(&mut card, &quotes);
     Ok(Json(card))
 }

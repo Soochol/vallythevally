@@ -160,7 +160,7 @@ impl Harness {
         let shared = run_dir.path().join("shared");
         state.shared_data.enable(shared.clone());
         let app = crate::shared_front::routes(state.clone());
-        let app_operator = server::market_overview::routes().with_state(state.clone());
+        let app_operator = server::market_overview::routes::<server::http::AppState>().with_state(state.clone());
         Harness { fake, state, app, app_operator, clock, shared, _run_dir: run_dir }
     }
 

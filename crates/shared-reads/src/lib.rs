@@ -249,20 +249,8 @@ impl Reads {
         server::calendar::is_trading_day(&self.collector_paths, day)
     }
 
-    pub async fn is_trading_day_async(&self, day: domain::KstDate) -> bool {
-        server::calendar::is_trading_day_async(self.collector_paths.clone(), day).await
-    }
-
     pub async fn calendar_snapshot_async(&self, day: domain::KstDate) -> server::calendar::CalendarSnapshot {
         server::calendar::CalendarSnapshot::load_async(self.collector_paths.clone(), day).await
-    }
-
-    async fn trading_days_for(&self, now: domain::KstTime) -> (bool, bool) {
-        let today = now.kst_date();
-        let obs = server::market_overview::observation_day(now);
-        let today_open = self.is_trading_day_async(today).await;
-        let obs_open = if obs == today { today_open } else { self.is_trading_day_async(obs).await };
-        (today_open, obs_open)
     }
 
     pub fn clock_now(&self) -> domain::KstTime {
@@ -321,43 +309,9 @@ impl Reads {
             .route("/api/symbols/{code}", get(symbol))
             .route("/api/symbol-logos", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::shown_logos(Some(r.shared_dir.clone()), &q).await }))
             .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
-            .route("/api/market-overview/index", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
-                let now = r.clock.now();
-                let directory = r.symbols.updates().borrow().clone();
-                reads::overview_index(&r.shared, directory.as_deref(), &q, now, r.is_trading_day_async(now.kst_date()).await)
-            }))
-            .route("/api/market-overview/sectors", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
-                let now = r.clock.now();
-                reads::overview_sectors(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
-            }))
-            .route("/api/market-overview/flow", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
-                let now = r.clock.now();
-                reads::overview_flow(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
-            }))
-            .route("/api/market-overview/turnover", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
-                let now = r.clock.now();
-                let directory = r.symbols.updates().borrow().clone();
-                reads::overview_turnover(&r.shared, directory.as_deref(), &q, now, r.is_trading_day_async(now.kst_date()).await)
-            }))
-            .route("/api/market-overview/credit", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_credit(&r.shared, &q) }))
-            .route("/api/market-overview/streaks", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
-                let now = r.clock.now();
-                reads::overview_streaks(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
-            }))
-            .route("/api/market-overview/themes", get(|State(r): State<Arc<Reads>>| async move {
-                let now = r.clock.now();
-                let (today_open, obs_open) = r.trading_days_for(now).await;
-                reads::overview_themes(&r.shared, now, today_open, obs_open)
-            }))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
-            .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
-            .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
-            .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
-            .route("/api/market-overview/net-leaders", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_net_leaders(r.as_ref(), &q).await }))
-            .route("/api/market-overview/featured", get(|State(r): State<Arc<Reads>>| async move { reads::overview_featured(r.as_ref()).await }))
-            .route("/api/market-overview/global-indices", get(|State(r): State<Arc<Reads>>| async move { reads::overview_global_indices(&r.shared) }))
-            .route("/api/market-overview/us-index-futures", get(|State(r): State<Arc<Reads>>| async move { reads::overview_us_index_futures(&r.shared) }))
+            .merge(reads::overview_routes::<Reads>())
             .with_state(self.clone());
         match &self.query {
             Some(query) => {

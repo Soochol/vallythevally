@@ -621,7 +621,7 @@ async fn a_failed_condition_without_a_previous_value_falls_back_to_kiwoom_only_o
 }
 
 #[tokio::test]
-async fn shared_overview_sectors_filters_bundles_on_public_and_shared_reads() {
+async fn shared_overview_sectors_filters_bundles_on_public() {
     let h = Harness::start(true).await;
     let kospi_sectors = json!({
         "context": context("kospi"),
@@ -667,24 +667,10 @@ async fn shared_overview_sectors_filters_bundles_on_public_and_shared_reads() {
     assert_eq!(pub_codes, vec![("013", None), ("024", Some("021"))]);
     assert_eq!(pub_kospi["flows"]["value"].as_array().unwrap().len(), 2);
 
-    let shared_query = std::collections::HashMap::from([("market".to_owned(), "kospi".to_owned())]);
-    let shared_card = server::shared_reads::overview_sectors(&h.state.shared_data, &shared_query, h.clock.now(), true).unwrap().0;
-    let server::market_overview::MarketOverviewPart::Ok { value: shared_sectors } = shared_card.sectors else {
-        panic!("expected ok sectors");
-    };
-    let shared_codes: Vec<(&str, Option<&str>)> = shared_sectors.iter().map(|s| (s.code.as_str(), s.part_of.as_deref())).collect();
-    assert_eq!(shared_codes, vec![("013", None), ("024", Some("021"))]);
-    let server::market_overview::MarketOverviewPart::Ok { value: shared_flows } = shared_card.flows else {
-        panic!("expected ok flows");
-    };
-    assert_eq!(shared_flows.len(), 2);
-
-    let kosdaq_query = std::collections::HashMap::from([("market".to_owned(), "kosdaq".to_owned())]);
-    let kosdaq_card = server::shared_reads::overview_sectors(&h.state.shared_data, &kosdaq_query, h.clock.now(), true).unwrap().0;
-    let server::market_overview::MarketOverviewPart::Ok { value: kd_sectors } = kosdaq_card.sectors else {
-        panic!("expected ok kosdaq sectors");
-    };
-    assert_eq!(kd_sectors.iter().map(|s| s.code.as_str()).collect::<Vec<_>>(), vec!["124"]);
+    let (status, pub_kosdaq) = h.get(&h.public, "/api/market-overview/sectors?market=kosdaq").await;
+    assert_eq!(status, 200, "{pub_kosdaq}");
+    let kosdaq_codes: Vec<&str> = pub_kosdaq["sectors"]["value"].as_array().unwrap().iter().map(|row| row["code"].as_str().unwrap()).collect();
+    assert_eq!(kosdaq_codes, vec!["124"]);
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 

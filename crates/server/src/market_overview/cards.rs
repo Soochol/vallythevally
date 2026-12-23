@@ -11,8 +11,8 @@ use super::futures_days::FuturesDayRecord;
 use crate::shared_data::flow_days::FlowDayRecord;
 use super::sector_taxonomy::filter_sectors_card;
 use super::session::{observation_day, phase_at};
-use super::shared;
-use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, futures_flow_source, host_is_trading_day, overview_source};
+use super::shared::{self, Answer};
+use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -35,7 +35,7 @@ pub struct CardEnv<'a> {
 
 pub type StreakFilter<'a> = Result<&'a (dyn Fn(&StreakRow) -> bool + Sync), ApiErrorBody>;
 
-pub struct Params {
+pub(super) struct Params {
     pub(crate) market: Market,
     pub(crate) period: MarketOverviewPeriod,
 }
@@ -123,11 +123,12 @@ fn unsupported_futures_error() -> ApiErrorBody {
     }
 }
 
-async fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>> {
-    let collected = st.shared_data.futures_days.current();
-    if st.shared_data.is_enabled() || collected.is_some() {
+async fn futures_days_of<H: OverviewHost + ?Sized>(host: &H) -> Option<Arc<Vec<FuturesDayRecord>>> {
+    let collected = host.overview_shared().futures_days.current();
+    if host.overview_shared().is_enabled() || collected.is_some() {
         return collected;
     }
+    let st = host.operator_sources()?;
     futures_flow_source(st)?;
     let root = st.market_overview.futures_days_root()?;
     let board = st.market_overview.local_futures_days();
@@ -203,7 +204,7 @@ fn clear_stale_premarket_investors(card: &mut MarketOverviewIndexCard) {
     }
 }
 
-pub(crate) fn apply_premarket_index(card: &mut MarketOverviewIndexCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
+fn apply_premarket_index(card: &mut MarketOverviewIndexCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
     if card.context.phase != MarketOverviewPhase::PreMarket {
         return;
     }
@@ -220,7 +221,7 @@ pub(crate) fn apply_premarket_index(card: &mut MarketOverviewIndexCard, shared: 
     card.context.received_at = max_received_at(card.context.received_at, summary.as_of);
 }
 
-pub(crate) fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
+fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
     if card.context.phase != MarketOverviewPhase::PreMarket {
         return;
     }
@@ -246,18 +247,18 @@ pub(crate) fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard
     card.context.received_at = max_received_at(card.context.received_at, summary.as_of);
 }
 
-pub async fn index(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
+pub async fn index<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    let mut card = match shared::answer(&st, params.market, "지수 칸", |cards| cards.index.as_ref(), |card| &mut card.context).await {
-        Some(Json(card)) => card,
-        None => {
-            let picked = overview_source(&st);
-            let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-            index_card(&env_of(&st, &picked, None, is_trading_day), params.market).await
+    let mut card = match shared::answer(host.as_ref(), params.market, "지수 칸", |cards| cards.index.as_ref(), |card| &mut card.context).await? {
+        Answer::Shared(card) => card,
+        Answer::AskBroker(st) => {
+            let picked = overview_source(st);
+            let is_trading_day = host_is_trading_day(st, st.clock.now().kst_date()).await;
+            index_card(&env_of(st, &picked, None, is_trading_day), params.market).await
         }
     };
-    let directory = st.symbols.updates().borrow().clone();
-    apply_premarket_index(&mut card, &st.shared_data, directory.as_deref(), st.clock.now());
+    let directory = host.overview_symbols().updates().borrow().clone();
+    apply_premarket_index(&mut card, host.overview_shared(), directory.as_deref(), host.overview_clock().now());
     Ok(Json(card))
 }
 
@@ -347,14 +348,17 @@ fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {
     }
 }
 
-pub async fn sectors(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
+pub async fn sectors<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await {
-        return Ok(Json(filter_sectors_card(shared.0)));
-    }
-    let picked = overview_source(&st);
-    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-    Ok(Json(sectors_card(&env_of(&st, &picked, None, is_trading_day), params.market).await))
+    let card = match shared::answer(host.as_ref(), params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await? {
+        Answer::Shared(card) => filter_sectors_card(card),
+        Answer::AskBroker(st) => {
+            let picked = overview_source(st);
+            let is_trading_day = host_is_trading_day(st, st.clock.now().kst_date()).await;
+            sectors_card(&env_of(st, &picked, None, is_trading_day), params.market).await
+        }
+    };
+    Ok(Json(card))
 }
 
 pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSectorsCard {
@@ -382,12 +386,12 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(days)
 }
 
-pub(crate) fn live_period_of(period: MarketOverviewPeriod) -> MarketOverviewPeriod {
+fn live_period_of(period: MarketOverviewPeriod) -> MarketOverviewPeriod {
     if period.reads_ledger() { MarketOverviewPeriod::LONGEST_LIVE } else { period }
 }
 
-fn ledger_of(st: &AppState) -> Arc<Vec<FlowDayRecord>> {
-    st.shared_data.flow_days.current().unwrap_or_default()
+fn ledger_of(shared: &SharedData) -> Arc<Vec<FlowDayRecord>> {
+    shared.flow_days.current().unwrap_or_default()
 }
 
 fn keep_last<T>(mut rows: Vec<T>, count: usize) -> Vec<T> {
@@ -405,7 +409,7 @@ fn ledger_before(ledger: &[FlowDayRecord], market: Market, first: Option<KstDate
     ledger.iter().filter(move |record| record.market == market && first.is_none_or(|first| record.day.0 < first))
 }
 
-pub(crate) fn lengthen_turnover(card: &mut MarketOverviewTurnoverCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod) {
+fn lengthen_turnover(card: &mut MarketOverviewTurnoverCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod) {
     if let MarketOverviewPart::Ok { value: days } = &mut card.days {
         let first = days.first().map(|day| day.date.0);
         let older = ledger_before(ledger, card.context.market, first).filter_map(|record| record.trade_value_eok.map(|trade_value_eok| MarketOverviewTurnoverDay { date: record.day, trade_value_eok }));
@@ -414,7 +418,7 @@ pub(crate) fn lengthen_turnover(card: &mut MarketOverviewTurnoverCard, ledger: &
     card.period = period;
 }
 
-pub(crate) fn lengthen_flow(card: &mut MarketOverviewFlowCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod, futures_days: Option<&[FuturesDayRecord]>) {
+fn lengthen_flow(card: &mut MarketOverviewFlowCard, ledger: &[FlowDayRecord], period: MarketOverviewPeriod, futures_days: Option<&[FuturesDayRecord]>) {
     let market = card.context.market;
     if let MarketOverviewPart::Ok { value: rows } = &mut card.investors {
         let first = rows.first().map(|row| row.date.0);
@@ -448,22 +452,22 @@ fn trading_dates_of(investors: &MarketOverviewPart<Vec<MarketOverviewInvestorDay
     }
 }
 
-pub async fn turnover(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
+pub async fn turnover<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = Params::parse(&query)?;
     let live_period = live_period_of(params.period);
-    let mut card = match shared::answer(&st, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == live_period), |card| &mut card.context).await {
-        Some(Json(card)) => card,
-        None => {
-            let picked = overview_source(&st);
-            let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-            turnover_card(&env_of(&st, &picked, None, is_trading_day), params.market, live_period).await
+    let mut card = match shared::answer(host.as_ref(), params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == live_period), |card| &mut card.context).await? {
+        Answer::Shared(card) => card,
+        Answer::AskBroker(st) => {
+            let picked = overview_source(st);
+            let is_trading_day = host_is_trading_day(st, st.clock.now().kst_date()).await;
+            turnover_card(&env_of(st, &picked, None, is_trading_day), params.market, live_period).await
         }
     };
     if params.period.reads_ledger() {
-        lengthen_turnover(&mut card, &ledger_of(&st), params.period);
+        lengthen_turnover(&mut card, &ledger_of(host.overview_shared()), params.period);
     }
-    let directory = st.symbols.updates().borrow().clone();
-    apply_premarket_nxt_turnover(&mut card, &st.shared_data, directory.as_deref(), st.clock.now());
+    let directory = host.overview_symbols().updates().borrow().clone();
+    apply_premarket_nxt_turnover(&mut card, host.overview_shared(), directory.as_deref(), host.overview_clock().now());
     Ok(Json(card))
 }
 
@@ -473,26 +477,21 @@ pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOver
     MarketOverviewTurnoverCard { context: answers.context(env, market), period, days, basis: None }
 }
 
-pub async fn flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
+pub async fn flow<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = Params::parse(&query)?;
     let live_period = live_period_of(params.period);
-    let shared_card = shared::answer(&st, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == live_period), |card| &mut card.context).await;
-    if !params.period.reads_ledger()
-        && let Some(shared) = shared_card
-    {
-        return Ok(shared);
-    }
-    let loaded_futures = local_futures_days(&st).await;
-    let mut card = match shared_card {
-        Some(Json(card)) => card,
-        None => {
-            let picked = overview_source(&st);
-            let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-            flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice), is_trading_day), params.market, live_period).await
+    let mut card = match shared::answer(host.as_ref(), params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == live_period), |card| &mut card.context).await? {
+        Answer::Shared(card) => card,
+        Answer::AskBroker(st) => {
+            let futures_days = futures_days_of(st).await;
+            let picked = overview_source(st);
+            let is_trading_day = host_is_trading_day(st, st.clock.now().kst_date()).await;
+            flow_card(&env_of(st, &picked, futures_days.as_deref().map(Vec::as_slice), is_trading_day), params.market, live_period).await
         }
     };
     if params.period.reads_ledger() {
-        lengthen_flow(&mut card, &ledger_of(&st), params.period, loaded_futures.as_deref().map(Vec::as_slice));
+        let futures_days = futures_days_of(host.as_ref()).await;
+        lengthen_flow(&mut card, &ledger_of(host.overview_shared()), params.period, futures_days.as_deref().map(Vec::as_slice));
     }
     Ok(Json(card))
 }
@@ -584,20 +583,21 @@ async fn program_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
 
 pub(super) const MILLION_WON_PER_EOK: f64 = 100.0;
 
-pub async fn streaks(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
+pub async fn streaks<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref(), |card| &mut card.context).await {
-        return Ok(shared);
-    }
-    let picked = overview_source(&st);
-    let directory = feature_symbol_list(&st).await.map_err(ApiFailure::into_body);
+    let st = match shared::answer(host.as_ref(), params.market, "연속 매매 칸", |cards| cards.streaks.as_ref(), |card| &mut card.context).await? {
+        Answer::Shared(card) => return Ok(Json(card)),
+        Answer::AskBroker(st) => st,
+    };
+    let picked = overview_source(st);
+    let directory = feature_symbol_list(st).await.map_err(ApiFailure::into_body);
     let shown = |row: &StreakRow| !directory.as_ref().ok().and_then(|directory| directory.get(Symbol::Stock(row.code))).is_some_and(|info| matches!(info.kind, SymbolKind::Etf | SymbolKind::Etn));
     let filter: StreakFilter<'_> = match &directory {
         Ok(_) => Ok(&shown),
         Err(error) => Err(error.clone()),
     };
-    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
-    Ok(Json(streaks_card(&env_of(&st, &picked, None, is_trading_day), params.market, filter).await))
+    let is_trading_day = host_is_trading_day(st, st.clock.now().kst_date()).await;
+    Ok(Json(streaks_card(&env_of(st, &picked, None, is_trading_day), params.market, filter).await))
 }
 
 pub async fn streaks_card(env: &CardEnv<'_>, market: Market, shown: StreakFilter<'_>) -> MarketOverviewStreaksCard {

@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use axum::response::Json;
 use domain::{KstDate, KstTime};
 
-use super::dto::{MarketOverviewContext, MarketOverviewPhase};
+use super::dto::MarketOverviewContext;
 use super::samples::Sample;
 use super::session::{board_matches_day, observation_day, phase_at};
 use super::{OverviewHost, host_is_trading_day, host_trading_days};
@@ -11,32 +10,35 @@ use crate::api::{ApiErrorCode, Broker, Market};
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::{Board, DataKind, Loaded, MarketCards, SharedData, broker_of_part, to_api_broker};
 
-pub(crate) fn card<T: Clone>(
-    shared: &SharedData,
+pub(super) enum Answer<'a, T> {
+    Shared(T),
+    AskBroker(&'a AppState),
+}
+
+pub(super) fn shared_or_broker<H: OverviewHost + ?Sized, T>(host: &H, shared: Result<T, ApiFailure>) -> Result<Answer<'_, T>, ApiFailure> {
+    match (shared, host.operator_sources()) {
+        (Ok(card), _) => Ok(Answer::Shared(card)),
+        (Err(_), Some(st)) => Ok(Answer::AskBroker(st)),
+        (Err(not_prepared), None) => Err(not_prepared),
+    }
+}
+
+pub(super) async fn answer<'a, H: OverviewHost + ?Sized, T: Clone>(
+    host: &'a H,
     market: Market,
-    card: &str,
-    current_phase: MarketOverviewPhase,
+    label: &str,
     pick: impl FnOnce(&MarketCards) -> Option<&T>,
     context_of: impl FnOnce(&mut T) -> &mut MarketOverviewContext,
-) -> Result<Json<T>, ApiFailure> {
+) -> Result<Answer<'a, T>, ApiFailure> {
+    let now = host.overview_clock().now();
+    let current_phase = phase_at(now, host_is_trading_day(host, now.kst_date()).await);
+    let shared = host.overview_shared();
     let board = shared.is_ready(DataKind::MarketOverview).then(|| shared.market_overview.current()).flatten();
     let mut found = board.as_ref().and_then(|board| pick(board.body.market(market))).cloned();
     if let Some(item) = &mut found {
         context_of(item).phase = current_phase;
     }
-    found.map(Json).ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("수집기가 아직 {card}을(를) 만들지 않았습니다")))
-}
-
-pub(super) async fn answer<T: Clone>(
-    st: &AppState,
-    market: Market,
-    label: &str,
-    pick: impl FnOnce(&MarketCards) -> Option<&T>,
-    context_of: impl FnOnce(&mut T) -> &mut MarketOverviewContext,
-) -> Option<Json<T>> {
-    let now = st.clock.now();
-    let current_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
-    card(&st.shared_data, market, label, current_phase, pick, context_of).ok()
+    shared_or_broker(host, found.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("수집기가 아직 {label}을(를) 만들지 않았습니다"))))
 }
 
 pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {
