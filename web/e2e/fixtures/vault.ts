@@ -92,6 +92,16 @@ export async function clickVaultButton(
   }
   return frame;
 }
+
+export async function deleteVaultKey(target: Page | Locator, view: "key" | "keys"): Promise<void> {
+  const frame = await clickVaultButton(target, view, view === "key" ? "키 삭제" : "삭제");
+  const confirmation = frame.getByRole("group", { name: "이 키를 삭제할까요? 다시 쓰려면 키를 새로 등록해야 합니다." });
+  await expect(confirmation.getByRole("button", { name: "취소" })).toBeFocused();
+  await expectVaultFitsContent(target);
+  await confirmation.getByRole("button", { name: "키 삭제" }).click();
+  await expect(confirmation).toBeHidden();
+}
+
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
 const vaultAssets = new Map<string, Buffer>();

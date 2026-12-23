@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, expectVaultFitsContent, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, deleteVaultKey, expectVaultFitsContent, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, fixedWait, test as base } from "./harness";
 import { openKeyWizardFromMenu, openSystemSettings } from "./system-menu";
@@ -202,9 +202,42 @@ test("금고에서 키를 지우면 빈 연결 상태로 돌아간다", async ({
   await startDirectSettings(page);
   await saveKey(page, "주계좌");
   await page.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
-  await clickVaultButton(page, "key", "키 삭제", { waitHidden: true });
+  await deleteVaultKey(page, "key");
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
   expect(gateway.gatewayRequests).toEqual([]);
+});
+
+test("키 삭제 확인은 키보드만으로 취소하고 확인할 수 있다", async ({ page, gateway }) => {
+  void gateway;
+  await startDirectSettings(page);
+  await saveKey(page, "주계좌");
+  await page.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
+  const frame = await waitVaultFrame(page, "key");
+  const opener = frame.getByRole("button", { name: "키 삭제", exact: true });
+  const confirmation = frame.getByRole("group", { name: "이 키를 삭제할까요? 다시 쓰려면 키를 새로 등록해야 합니다." });
+  const cancel = confirmation.getByRole("button", { name: "취소" });
+
+  await opener.press("Enter");
+  await expect(cancel).toBeFocused();
+  await expectVaultFitsContent(page);
+  await page.keyboard.press("Enter");
+  await expect(confirmation).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(dialog(page)).toBeVisible();
+  await expect(frame.locator("#vault")).toHaveAttribute("data-view", "key");
+
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(confirmation.getByRole("button", { name: "키 삭제" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
 });
 
 test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }) => {
@@ -269,7 +302,7 @@ test("다른 창에서 마지막 키가 지워지면 동기화 대화상자가 �
   const other = await context.newPage();
   await startDirectSettings(other);
   await other.getByRole("button", { name: "주계좌 키 교체 · 삭제" }).click();
-  await clickVaultButton(other, "key", "키 삭제", { waitHidden: true });
+  await deleteVaultKey(other, "key");
   await expect(vault(other).getByRole("button", { name: "키 삭제" })).toHaveCount(0);
   await other.close();
 
@@ -355,7 +388,7 @@ test("마법사의 금고 view 명령과 형식 경고·이름표 떼기·기본
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-REPLACED-2");
   await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByText("SYNT••••")).toBeVisible();
-  await clickVaultButton(page, "keys", "삭제", { waitHidden: true });
+  await deleteVaultKey(page, "keys");
   await expect(frame.getByRole("button", { name: "삭제" })).toHaveCount(0);
 });
 
@@ -523,7 +556,7 @@ test("같은 증권사 키가 둘이어도 누른 키 하나만 교체하고 다
   await page.keyboard.press("Escape");
   const alfa = await openKeyDetail(page, ALFA.label);
   await expect(alfa.getByText("ALFA••••")).toBeVisible();
-  await clickVaultButton(dialog(page), "key", "키 삭제", { waitHidden: true });
+  await deleteVaultKey(dialog(page), "key");
   await expect(page.getByRole("button", { name: `${ALFA.label} 키 교체 · 삭제` })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `${BETA.label} 키 교체 · 삭제` })).toBeVisible();
   const remaining = await openKeyDetail(page, BETA.label);

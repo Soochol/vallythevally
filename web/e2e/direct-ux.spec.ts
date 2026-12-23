@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
-import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, deleteVaultKey, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
@@ -474,7 +474,7 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
   const dialog = settingsDialog(page);
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog.getByRole("heading", { name: KEY_TWO.label, level: 2 })).toBeVisible();
-  await clickVaultButton(dialog, "key", "키 삭제");
+  await deleteVaultKey(dialog, "key");
   await expect(dialog.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "키를 삭제했습니다" })).toBeVisible();
   await expect(rowOf(page)).toHaveCount(1);
