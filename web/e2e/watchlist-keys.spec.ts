@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
+import { serveEmptyTrades } from "./fixtures/empty-trades";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
@@ -165,6 +166,7 @@ test("연동 색이 같은 차트를 누르거나 끌거나 휠로 움직인 뒤
 });
 
 test("호가주문 창이나 연동 색이 다른 차트를 누르면 방향키가 관심종목을 바꾸지 않고 관심종목 탭을 누르면 다시 바꾼다", async ({ scenario, page }) => {
+  serveEmptyTrades(scenario);
   seed(scenario, FOUR);
   const layout = scenario.documents.layout();
   const chartA = layout.windows.find((w) => w.kind === "chart")!;
@@ -376,6 +378,7 @@ test("관심종목과 스크리너가 함께 열려 있을 때 관심종목에�
 });
 
 test("스크리너가 열려 있어도 호가주문 창을 누른 뒤 방향키는 종목을 바꾸지 않고 스크리너에서 같은 색 차트를 만진 뒤에는 이어서 넘긴다", async ({ scenario, screener, page }) => {
+  serveEmptyTrades(scenario);
   const result = allResult();
   seed(scenario, THREE);
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
