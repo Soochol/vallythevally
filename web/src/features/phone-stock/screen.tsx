@@ -1,14 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { ChartSource } from "../../api/savedSource";
 import { useSymbolInfo } from "../../api/queries";
-import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue, shownVenue } from "../../lib/venue";
+import { useDaySummary } from "../../stores/daySummary";
 import { useDrawingSession } from "../../stores/drawingSession";
+import { useJumpBadge } from "../../stores/jumpBadge";
 import { useExpectedQuote } from "../../stores/liveExpected";
 import { useUiStore, useVenue } from "../../stores/ui";
 import {
@@ -89,6 +90,7 @@ export default function PhoneStockScreen({
   const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
+  const [chartSource, setChartSource] = useState<ChartSource | null>(null);
   const [liveBookQuote, setLiveBookQuote] = useState<{
     readonly symbol: string;
     readonly price: number;
@@ -195,13 +197,7 @@ export default function PhoneStockScreen({
     [listContext, onOpenStock, activeSection],
   );
 
-  const daySummaryQuery = useQuery({
-    queryKey: daySummaryQueryKey(symbol, effectiveVenue ?? "combined"),
-    queryFn: ({ signal }) => fetchDaySummary(symbol, effectiveVenue ?? "combined", signal),
-    staleTime: 60_000,
-    enabled: active && !isIndex,
-  });
-  const daySummary = daySummaryQuery.data;
+  const daySummary = useDaySummary(symbol, effectiveVenue ?? "combined", active && liveActive && !isIndex);
 
   const handleLiveBookPrice = useCallback(
     (price: number, prevClose: number | null) => {
@@ -221,7 +217,7 @@ export default function PhoneStockScreen({
     ? (ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null))
     : (activeBookQuote?.price ?? daySummary?.price ?? ready?.latest.c ?? stockContext?.previewPrice ?? null);
   const dailyPreviousClose =
-    period === "D"
+    showChartPane && period === "D"
       ? (ready?.prev?.c ?? daySummary?.previousClose ?? activeBookQuote?.previousClose ?? null)
       : (daySummary?.previousClose ?? activeBookQuote?.previousClose ?? ready?.prev?.c ?? null);
   const liveChange =
@@ -233,7 +229,10 @@ export default function PhoneStockScreen({
       ? (liveChange / dailyPreviousClose) * 100
       : (stockContext?.previewChangeRate ?? null);
   const tickReplay = useTickReplayMatch(PHONE_STOCK_CELL_ID, symbol);
-  const expected = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
+  const expectedQuote = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
+  const chartInPastView = useJumpBadge(PHONE_STOCK_CELL_ID) !== null;
+  const chartHidesExpected = showChartPane && (chartInPastView || chartSource?.origin === "saved");
+  const expected = chartHidesExpected ? null : expectedQuote;
   const headPrice = expected?.price ?? currentPrice;
   const headChange = expected?.change ?? liveChange;
   const headRate = expected?.changeRate ?? liveRate;
@@ -440,6 +439,8 @@ export default function PhoneStockScreen({
               drawingEditable={drawingEditable}
               status={status}
               onStatus={setStatus}
+              source={chartSource}
+              onSource={setChartSource}
               onOpenSearch={onOpenSearch}
               onOpenIndicators={() => setIndicatorOpen(true)}
               onSwitchToDaily={() => setPeriod("D")}

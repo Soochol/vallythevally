@@ -5,23 +5,33 @@ import { createRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CellStatus } from "../../chart/ChartController";
+import type { ChartSource } from "../../api/savedSource";
 import type { HubEvent, StreamRef } from "../../feed/protocol";
+import { windowId } from "../../layout/kinds";
 import { PHONE_LANDSCAPE_QUERY } from "../../lib/media";
+import { liveDays } from "../../stores/daySummary";
+import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { liveExpected } from "../../stores/liveExpected";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PhoneLiveProvider, usePhoneShellStore } from "../phone-shell";
 import PhoneStockScreen from "./screen";
 
+vi.mock("./StockBookSection", () => ({ StockBookSection: () => null }));
+vi.mock("./StockFlowSection", () => ({ StockFlowSection: () => null }));
+vi.mock("./StockInfoSection", () => ({ StockInfoSection: () => null }));
+
 vi.mock("./PhoneStockChart", () => ({
   PHONE_STOCK_CELL_ID: "phone-stock-chart",
-  PhoneStockChart: ({ onStatus }: { onStatus: (status: CellStatus) => void }) => {
+  PhoneStockChart: ({ onStatus, onSource }: { onStatus: (status: CellStatus) => void; onSource?: (source: ChartSource | null) => void }) => {
     const [trades] = useState(() => (price: number) =>
       onStatus({ kind: "ready", latest: { t: 0, o: price, h: price, l: price, c: price, v: 1 }, prev: { t: 0, o: 35_000, h: 35_000, l: 35_000, c: 35_000, v: 1 } } as CellStatus));
     return (
       <>
         <button type="button" onClick={() => trades(35_400)}>마지막 체결</button>
         <button type="button" onClick={() => trades(35_650)}>첫 체결</button>
+        <button type="button" onClick={() => onSource?.({ origin: "saved", saved: null, nextCheckAt: null })}>저장본 도착</button>
+        <button type="button" onClick={() => onSource?.(null)}>저장본 해제</button>
       </>
     );
   },
@@ -38,31 +48,60 @@ function hubDouble() {
       open.add(entry);
       return () => void open.delete(entry);
     },
-    expected: (atMs: number, price: number) => act(async () => {
+    expected: (atMs: number, price: number, previousClose = 35_000) => act(async () => {
       for (const { ref, handler } of [...open]) {
         if (ref.channel !== "expected") continue;
-        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "expected", data: { atMs, price, previousClose: 35_000 } } } });
+        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "expected", data: { atMs, price, previousClose } } } });
       }
       await vi.advanceTimersByTimeAsync(0);
     }),
-    trade: (atMs: number, price: number) => act(async () => {
+    trade: (atMs: number, price: number, previousClose = 35_000) => act(async () => {
       for (const { ref, handler } of [...open]) {
         if (ref.channel !== "quote") continue;
-        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "quote", data: { atMs, price, previousClose: 35_000, open: 0, high: 0, low: 0, volume: 2_600_000, tradedWon: 0 } } } });
+        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "quote", data: { atMs, price, previousClose, open: 0, high: 0, low: 0, volume: 2_600_000, tradedWon: 0 } } } });
       }
       await vi.advanceTimersByTimeAsync(0);
     }),
   };
 }
 
+const openTab = (name: string) => act(async () => {
+  fireEvent.click(screen.getByRole("tab", { name }));
+  await vi.advanceTimersByTimeAsync(0);
+});
+
 const press = (name: string) => act(async () => {
   fireEvent.click(screen.getByRole("button", { name }));
   await vi.advanceTimersByTimeAsync(0);
 });
 
+function StockUnderTest() {
+  const [section, setSection] = useState("chart");
+  return (
+    <PhoneStockScreen
+      active
+      liveActive
+      scrollRef={createRef<HTMLDivElement | null>()}
+      symbol={CODE}
+      section={section}
+      stockContext={null}
+      menuOpen={false}
+      onOpenStock={vi.fn()}
+      onSelectStockSymbol={vi.fn()}
+      onOpenScreen={vi.fn()}
+      onOpenFlow={vi.fn()}
+      onOpenMenu={vi.fn()}
+      onSetSection={setSection}
+      onBack={vi.fn()}
+      onOpenSearch={vi.fn()}
+    />
+  );
+}
+
 async function openStock() {
   const hub = hubDouble();
   liveExpected.route(hub);
+  liveDays.route(hub);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["symbol", CODE], { code: CODE, name: "KODEX 200", market: "kospi", kind: "etf", nxtEnabled: true });
   for (const venue of ["combined", "nxt"]) {
@@ -72,23 +111,7 @@ async function openStock() {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/?screen=stock&code=${CODE}&section=chart`]}>
         <PhoneLiveProvider active visible resumeCount={0}>
-          <PhoneStockScreen
-            active
-            liveActive
-            scrollRef={createRef<HTMLDivElement | null>()}
-            symbol={CODE}
-            section="chart"
-            stockContext={null}
-            menuOpen={false}
-            onOpenStock={vi.fn()}
-            onSelectStockSymbol={vi.fn()}
-            onOpenScreen={vi.fn()}
-            onOpenFlow={vi.fn()}
-            onOpenMenu={vi.fn()}
-            onSetSection={vi.fn()}
-            onBack={vi.fn()}
-            onOpenSearch={vi.fn()}
-          />
+          <StockUnderTest />
         </PhoneLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -118,6 +141,8 @@ resetDomAfterEach();
 
 afterEach(() => {
   liveExpected.route(null);
+  liveDays.route(null);
+  useJumpBadgeStore.setState({ byCell: {} });
   useUiStore.getState().setVenue("combined");
   vi.useRealTimers();
 });
@@ -160,5 +185,44 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
     const hub = await openStock();
     await hub.expected(at("08:55:01"), 35_700);
     expect(screen.getByTestId("phone-stock-landscape-head").textContent).toContain("35,700*예상체결+2.00%");
+  });
+
+  it.each(["수급", "정보", "호가"])("%s 탭에서 첫 체결 뒤 머리는 새 체결가와 전일 대비를 따라간다", async (tab) => {
+    const hub = await openStock();
+    await openTab(tab);
+    await hub.expected(at("08:55:01"), 35_700, 35_400);
+    expect(header()).toEqual({ price: "35,700*", change: "▲ +0.85%+300", spoken: true });
+
+    await hub.trade(at("09:00:20"), 35_650, 35_400);
+    expect(header()).toEqual({ price: "35,650", change: "▲ +0.71%+250", spoken: false });
+
+    await hub.trade(at("09:00:30"), 35_800, 35_400);
+    expect(header()).toEqual({ price: "35,800", change: "▲ +1.13%+400", spoken: false });
+  });
+
+  it.each([
+    ["과거 보기", () => act(async () => useJumpBadgeStore.getState().setJumpBadge(windowId("phone-stock-chart"), { date: "20261101", viewingDate: null, receiving: false, returningToLive: false, unadjustedDays: [], compareHidden: false })), () => act(async () => useJumpBadgeStore.getState().setJumpBadge(windowId("phone-stock-chart"), null))],
+    ["저장본", () => press("저장본 도착"), () => press("저장본 해제")],
+  ])("차트가 %s이면 차트 탭 머리는 체결가이고 다른 탭은 예상체결가다", async (_, enter, leave) => {
+    const hub = await openStock();
+    await enter();
+    await hub.expected(at("08:55:01"), 35_700);
+    expect(header()).toEqual(TRADED);
+
+    await openTab("수급");
+    expect(header()).toEqual(EXPECTED);
+
+    await openTab("차트");
+    expect(header()).toEqual(TRADED);
+    await leave();
+    expect(header()).toEqual(EXPECTED);
+  });
+
+  it("정규장 중 VI의 예상체결가에는 머리가 체결가 그대로다", async () => {
+    vi.setSystemTime(at("10:00:00"));
+    const hub = await openStock();
+    await hub.trade(at("09:59:59"), 35_400);
+    await hub.expected(at("10:00:02"), 36_000);
+    expect(header()).toEqual(TRADED);
   });
 });

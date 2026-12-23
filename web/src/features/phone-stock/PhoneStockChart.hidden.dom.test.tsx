@@ -557,6 +557,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
           drawingEditable={false}
           status={status}
           onStatus={setStatus}
+          source={null}
+          onSource={() => {}}
           onOpenSearch={() => {}}
           onOpenIndicators={() => {}}
           onSwitchToDaily={() => {}}
@@ -730,6 +732,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
             drawingEditable={false}
             status={status}
             onStatus={setStatus}
+            source={null}
+            onSource={() => {}}
             onOpenSearch={() => {}}
             onOpenIndicators={() => {}}
             onSwitchToDaily={() => {}}
@@ -808,6 +812,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
           drawingEditable={false}
           status={status}
           onStatus={setStatus}
+          source={null}
+          onSource={() => {}}
           onOpenSearch={() => {}}
           onOpenIndicators={() => {}}
           onSwitchToDaily={() => {}}
@@ -873,6 +879,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
           drawingEditable={false}
           status={status}
           onStatus={setStatus}
+          source={null}
+          onSource={() => {}}
           onOpenSearch={() => {}}
           onOpenIndicators={() => {}}
           onSwitchToDaily={() => {}}
@@ -942,6 +950,8 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
             drawingEditable={false}
             status={status}
             onStatus={setStatus}
+            source={null}
+            onSource={() => {}}
             onOpenSearch={() => {}}
             onOpenIndicators={() => {}}
             onSwitchToDaily={() => {}}
