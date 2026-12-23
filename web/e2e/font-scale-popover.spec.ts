@@ -5,7 +5,7 @@ import { DENSITY_SCALE, DENSITY_STORAGE_KEY, type Density } from "../src/persist
 import { installChartProbe } from "./chart-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, DEFAULT_LAYOUT_ID, expect } from "./harness";
-import { BASE, CODE, ordersOn, pinQuote, seedDirectRig, SETTINGS, test, tradingApi } from "./order-window";
+import { BASE, CODE, orderConnected, ordersOn, pinQuote, seedDirectRig, SETTINGS, test, tradingApi } from "./order-window";
 import { accountMenuButton } from "./system-menu";
 import { chartReady, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
 import { serveIndexBars, serveTapeBooks, TAPE_CODES } from "./window-style-data";
@@ -297,7 +297,7 @@ test("창 설정 팝오버 5종은 --line-strong 테두리, --shadow, ::backdrop
   const expected = await resolveExpectedStyles(page);
 
   await activateWindow(page, "호가주문");
-  await expect(page.getByTestId("order-window")).toBeVisible();
+  await orderConnected(page);
   await assertSettingsPopover(page, page.getByTestId("order-settings-button"), page.getByTestId("order-settings"), expected);
 
   await activateWindow(page, "10호가");
@@ -397,6 +397,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
   await chartReady(page);
 
   await activateWindow(page, "호가주문");
+  await orderConnected(page);
   await page.getByTestId("order-settings-button").click();
   const orderPop = page.getByTestId("order-settings");
   await expect(orderPop).toBeVisible();

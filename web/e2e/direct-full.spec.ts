@@ -4,7 +4,7 @@ import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait, openShellAlert, shellAlert, type Scenario } from "./harness";
-import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
+import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, orderConnected, status } from "./order-window";
 import { connectAccountFromSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
@@ -38,7 +38,7 @@ async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoo
   await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
@@ -226,7 +226,7 @@ function suite(withGateway: boolean): void {
       await expect(settings).toHaveCount(0);
 
       await expect(page.getByTestId("key-gate")).toHaveCount(0);
-      await expect(win(page)).toBeVisible();
+      await orderConnected(page);
       await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
     });
   });

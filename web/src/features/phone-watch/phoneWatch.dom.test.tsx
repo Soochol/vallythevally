@@ -7,6 +7,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { quoteBook } from "../../stores/realtime";
+import { stubQuoteBook } from "../../test/stubQuoteBook";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -21,6 +22,7 @@ import {
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
 import { watchLeaseCoordinator } from "../watch/watchLease";
 import { PhoneWatchRowMenu } from "./PhoneWatchRowMenu";
+import { PhoneWatchMemoRow } from "./PhoneWatchMemoRow";
 import PhoneWatchScreen from "./screen";
 
 function makeClient(
@@ -141,6 +143,30 @@ afterEach(() => {
   watchLeaseCoordinator.reset();
   quoteBook.clear();
   vi.restoreAllMocks();
+});
+
+describe("PhoneWatchMemoRow DOM", () => {
+  it("그룹 평균에 예상체결가가 하나라도 있으면 *를 붙이고 평균이 같은 첫 체결에 떼어낸다", () => {
+    const book = stubQuoteBook();
+    book.set("005930", "realtime", 1);
+    book.set("000660", "expected", 3);
+    const noop = () => {};
+    const { container } = render(
+      <PhoneWatchMemoRow
+        group={{ id: "g", name: "반도체", symbols: ["005930", "000660"] }}
+        head="memo"
+        editing={false}
+        onEdit={noop}
+        onMenu={noop}
+        onRemove={noop}
+        onStep={noop}
+      />,
+    );
+    const average = () => container.querySelector(".phone-watch-memo-rate")?.textContent;
+    expect(average()).toBe("▲ 2.00%* 예상체결");
+    act(() => book.set("000660", "realtime", 3));
+    expect(average()).toBe("▲ 2.00%");
+  });
 });
 
 describe("PhoneWatchScreen DOM", () => {

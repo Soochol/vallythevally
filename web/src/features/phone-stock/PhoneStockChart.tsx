@@ -119,6 +119,8 @@ export interface PhoneStockChartProps {
   readonly drawingEditable: boolean;
   readonly status: CellStatus;
   readonly onStatus: (next: CellStatus) => void;
+  readonly source: ChartSource | null;
+  readonly onSource: (next: ChartSource | null) => void;
   readonly onOpenSearch: () => void;
   readonly onOpenIndicators: () => void;
   readonly onSwitchToDaily: () => void;
@@ -136,6 +138,8 @@ export function PhoneStockChart({
   drawingEditable,
   status,
   onStatus,
+  source,
+  onSource,
   onOpenSearch,
   onOpenIndicators,
   onSwitchToDaily,
@@ -154,11 +158,12 @@ export function PhoneStockChart({
   gateRef.current = { active, live: liveActive };
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
-  const [source, setSource] = useState<ChartSource | null>(null);
   const [replayGoCursor, setReplayGoCursor] = useState(false);
 
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
+  const onSourceRef = useRef(onSource);
+  onSourceRef.current = onSource;
   const onOpenIndicatorsRef = useRef(onOpenIndicators);
   onOpenIndicatorsRef.current = onOpenIndicators;
 
@@ -178,7 +183,7 @@ export function PhoneStockChart({
         else if (command === "remove") store.removeIndicator(id);
         else if (command === "edit") onOpenIndicatorsRef.current();
       },
-      onSource: setSource,
+      onSource: (next) => onSourceRef.current(next),
       onReplayGoCursor: setReplayGoCursor,
     });
     ctl.current = controller;
@@ -281,6 +286,7 @@ export function PhoneStockChart({
     period,
     chartSettings,
     status,
+    visible: active && liveActive,
     onOpenSearch,
   });
 

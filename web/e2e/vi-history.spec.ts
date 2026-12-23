@@ -4,7 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, test } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
-import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test as directTest, tradingApi } from "./order-window";
+import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, orderConnected, ordersOn, pinQuote, test as directTest, tradingApi } from "./order-window";
 
 const HYNIX = "000660";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -98,6 +98,7 @@ directTest("호가주문창에서 종목을 전환했다 돌아와도 VI 예상�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
+  await orderConnected(page);
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
   const combinedSubs = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book" && m.symbol === SAMSUNG).length;
   await pickDesktopVenue(page, "KRX");

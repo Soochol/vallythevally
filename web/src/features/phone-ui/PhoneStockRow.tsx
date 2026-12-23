@@ -58,6 +58,17 @@ export interface PhoneStockRowProps
   readonly unknownId?: string;
 }
 
+export function ExpectedMark() {
+  return (
+    <>
+      <span aria-hidden="true" title="예상체결가">
+        *
+      </span>
+      <span className="sr-only"> 예상체결</span>
+    </>
+  );
+}
+
 export function PhoneStockRow({
   code,
   name,
@@ -147,14 +158,7 @@ export function PhoneStockRow({
                 ) : (
                   <span aria-hidden="true">—</span>
                 )}
-                {expected && validPrice !== null && (
-                  <>
-                    <span aria-hidden="true" title="예상체결가">
-                      *
-                    </span>
-                    <span className="sr-only"> 예상체결</span>
-                  </>
-                )}
+                {expected && validPrice !== null && <ExpectedMark />}
               </span>
               {validRate !== null ? (
                 <RateBadge

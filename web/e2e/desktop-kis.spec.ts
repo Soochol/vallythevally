@@ -5,7 +5,7 @@ import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { userTail } from "./fixtures/vault-engine";
 import { activateWindow, expect, test as base } from "./harness";
-import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
+import { BASE, cellAt, openOrderWindow, orderConnected, status, win } from "./order-window";
 
 const KIS_ACCOUNT = "50112233-01";
 const KIS_KEY = {
@@ -102,7 +102,7 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   await expect(page.getByRole("alertdialog", { name: SUNSET_TITLE })).toHaveCount(0);
 
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("order-lock-band")).toHaveCount(0);
   await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(KIS_ACCOUNT)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");

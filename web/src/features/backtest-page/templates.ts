@@ -38,7 +38,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "new-high",
     group: "breakout",
     name: "60일 신고가 돌파",
-    summary: "거래대금이 붙은 신고가 돌파를 사고 5일선을 깨면 판다. 처음 열 때의 기본 전략.",
+    summary: "거래대금이 붙은 신고가 돌파를 사고 5일선을 깨면 팝니다. 처음 열 때의 기본 전략입니다.",
     functions: ["highest", "shift", "roc", "rsi"],
     source: DEFAULT_SOURCE,
   },
@@ -46,7 +46,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "atr-breakout",
     group: "breakout",
     name: "ATR 채널 돌파",
-    summary: "종가가 20일선 위로 ATR 몇 배를 넘어서면 사고, 20일선으로 내려오면 판다.",
+    summary: "종가가 20일선 위로 ATR 몇 배를 넘어서면 사고, 20일선으로 내려오면 팝니다.",
     functions: ["atr", "sma"],
     source: lines(
       'strategy("ATR 채널 돌파", period="1D", capital=100_000_000)',
@@ -63,7 +63,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "bb-squeeze-breakout",
     group: "breakout",
     name: "볼린저 상단 돌파",
-    summary: "볼린저 상단을 거래대금이 실리며 돌파할 때 사고, 중심선을 이탈하면 판다.",
+    summary: "볼린저 상단을 거래대금이 실리며 돌파할 때 사고, 중심선을 이탈하면 팝니다.",
     functions: ["bb_upper", "bb_mid", "sma"],
     source: lines(
       'strategy("볼린저 상단 돌파", period="1D", capital=100_000_000)',
@@ -80,7 +80,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "ma20-pullback",
     group: "pullback",
     name: "20일선 눌림목 재돌파",
-    summary: "정배열 상승 종목이 20일선 근처까지 눌렸다가 양봉으로 다시 올라설 때 산다.",
+    summary: "정배열 상승 종목이 20일선 근처까지 눌렸다가 양봉으로 다시 올라설 때 삽니다.",
     functions: ["sma", "cross_up"],
     source: lines(
       'strategy("20일선 눌림목 재돌파", period="1D", capital=100_000_000)',
@@ -99,7 +99,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "high-pullback",
     group: "pullback",
     name: "신고가 뒤 5일선 눌림",
-    summary: "최근 신고가를 찍은 뒤 과열을 식히고 5일선을 다시 회복할 때 들어간다.",
+    summary: "최근 신고가를 찍은 뒤 과열을 식히고 5일선을 다시 회복할 때 들어갑니다.",
     functions: ["highest", "shift", "bars_since", "sma"],
     source: lines(
       'strategy("신고가 뒤 5일선 눌림", period="1D", capital=100_000_000)',
@@ -118,7 +118,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "ema-pullback",
     group: "pullback",
     name: "지수이평 추세 눌림",
-    summary: "지수이동평균 정배열 구간에서 RSI가 잠시 꺾인 뒤 반등할 때 산다.",
+    summary: "지수이동평균 정배열 구간에서 RSI가 잠시 꺾인 뒤 반등할 때 삽니다.",
     functions: ["ema", "rsi", "trailing_stop"],
     source: lines(
       'strategy("지수이평 추세 눌림", period="1D", capital=100_000_000)',
@@ -137,7 +137,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "golden-cross",
     group: "trend",
     name: "이동평균 골든크로스",
-    summary: "짧은 이동평균이 긴 이동평균을 위로 뚫으면 사고, 아래로 뚫으면 판다.",
+    summary: "짧은 이동평균이 긴 이동평균을 위로 뚫으면 사고, 아래로 뚫으면 팝니다.",
     functions: ["sma", "cross_up", "cross_down"],
     source: lines(
       'strategy("이동평균 골든크로스", period="1D", capital=100_000_000)',
@@ -154,7 +154,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "aligned-trend",
     group: "trend",
     name: "정배열 추세 추종",
-    summary: "20·60·120일선이 정배열이면 사고, 20일선을 깨면 판다. 이익은 트레일링 스톱으로 지킨다.",
+    summary: "20·60·120일선이 정배열이면 사고, 20일선을 깨면 팝니다. 이익은 트레일링 스톱으로 지킵니다.",
     functions: ["sma", "trailing_stop"],
     source: lines(
       'strategy("정배열 추세 추종", period="1D", capital=100_000_000)',
@@ -172,7 +172,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "ichimoku-cloud",
     group: "trend",
     name: "일목 구름대 돌파",
-    summary: "종가가 일목 선행스팬 구름 위를 뚫고 기준선 위에 설 때 추세를 따라간다.",
+    summary: "종가가 일목 선행스팬 구름 위를 뚫고 기준선 위에 설 때 추세를 따라갑니다.",
     functions: ["ichimoku_span_a", "ichimoku_span_b", "ichimoku_base", "trailing_stop"],
     source: lines(
       'strategy("일목 구름대 돌파", period="1D", capital=100_000_000)',
@@ -191,7 +191,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "rsi-oversold",
     group: "reversion",
     name: "RSI 과매도 반등",
-    summary: "RSI가 바닥권에 들어오면 사서 반등하면 판다. 오래 끌면 시간으로 정리한다.",
+    summary: "RSI가 바닥권에 들어오면 사서 반등하면 팝니다. 오래 끌면 시간으로 정리합니다.",
     functions: ["rsi", "time_stop"],
     source: lines(
       'strategy("RSI 과매도 반등", period="1D", capital=100_000_000)',
@@ -208,7 +208,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "disparity",
     group: "reversion",
     name: "이격도 되돌림",
-    summary: "종가가 20일선보다 크게 밀리면 사고, 20일선으로 돌아오면 판다.",
+    summary: "종가가 20일선보다 크게 밀리면 사고, 20일선으로 돌아오면 팝니다.",
     functions: ["sma"],
     source: lines(
       'strategy("이격도 되돌림", period="1D", capital=100_000_000)',
@@ -226,7 +226,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "bb-lower-rebound",
     group: "reversion",
     name: "볼린저 하단 반등",
-    summary: "볼린저 하단 밖으로 급락한 뒤 RSI가 과매도일 때 사서 중심선까지 되돌림을 먹는다.",
+    summary: "볼린저 하단 밖으로 급락한 뒤 RSI가 과매도일 때 사서 중심선까지 되돌림을 노립니다.",
     functions: ["bb_lower", "bb_mid", "rsi", "time_stop"],
     source: lines(
       'strategy("볼린저 하단 반등", period="1D", capital=100_000_000)',
@@ -244,7 +244,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "momentum-top",
     group: "momentum",
     name: "상위 모멘텀 종목",
-    summary: "120일 상승률 상위 종목만 들고, 순위가 밀리면 판다.",
+    summary: "120일 상승률 상위 종목만 들고, 순위가 밀리면 팝니다.",
     functions: ["rank_top", "roc"],
     source: lines(
       'strategy("상위 모멘텀 종목", period="1D", capital=100_000_000)',
@@ -261,7 +261,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "weekly-momentum",
     group: "momentum",
     name: "주봉 추세 속 모멘텀",
-    summary: "주봉 10주선 위에 있는 종목 가운데 60일 상승률 상위를 산다.",
+    summary: "주봉 10주선 위에 있는 종목 가운데 60일 상승률 상위를 삽니다.",
     functions: ["rank_top", "roc", "tf"],
     source: lines(
       'strategy("주봉 추세 속 모멘텀", period="1D", capital=100_000_000)',
@@ -278,7 +278,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "vol-target-momentum",
     group: "momentum",
     name: "변동성 조절 모멘텀",
-    summary: "60일 상승률 상위 종목을 고르되 변동성이 큰 종목은 비중을 자동으로 줄인다.",
+    summary: "60일 상승률 상위 종목을 고르되 변동성이 큰 종목은 비중을 자동으로 줄입니다.",
     functions: ["rank_top", "roc", "size_volatility", "sma"],
     source: lines(
       'strategy("변동성 조절 모멘텀", period="1D", capital=100_000_000)',
@@ -297,7 +297,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "monthly-rebalance",
     group: "rebalance",
     name: "월간 모멘텀 리밸런싱",
-    summary: "달마다 60일 상승률 상위 종목으로 같은 비중을 다시 맞춘다.",
+    summary: "달마다 60일 상승률 상위 종목으로 같은 비중을 다시 맞춥니다.",
     functions: ["rebalance", "rank_top"],
     source: lines(
       'strategy("월간 모멘텀 리밸런싱", period="1D", capital=100_000_000)',
@@ -313,7 +313,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "quarterly-large",
     group: "rebalance",
     name: "분기 대형주 리밸런싱",
-    summary: "분기마다 시가총액 상위 종목 가운데 120일선 위인 종목만 같은 비중으로 든다.",
+    summary: "분기마다 시가총액 상위 종목 가운데 120일선 위인 종목만 같은 비중으로 듭니다.",
     functions: ["rebalance", "rank_top", "market_cap"],
     source: lines(
       'strategy("분기 대형주 리밸런싱", period="1D", capital=100_000_000)',
@@ -329,7 +329,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "weekly-lowvol",
     group: "rebalance",
     name: "주간 저변동 리밸런싱",
-    summary: "매주 20일 수익률 변동성이 낮고 60일선 위인 종목으로 비중을 다시 맞춘다.",
+    summary: "매주 20일 수익률 변동성이 낮고 60일선 위인 종목으로 비중을 다시 맞춥니다.",
     functions: ["rebalance", "rank_top", "stdev", "pct_change"],
     source: lines(
       'strategy("주간 저변동 리밸런싱", period="1D", capital=100_000_000)',
@@ -347,7 +347,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "program-turn",
     group: "flow",
     name: "프로그램 순매수 전환",
-    summary: "프로그램 순매수가 5일 합 기준 양수로 돌아서며 20일선 위를 지킬 때 산다.",
+    summary: "프로그램 순매수가 5일 합 기준 양수로 돌아서며 20일선 위를 지킬 때 삽니다.",
     functions: ["program_net", "sum", "sma"],
     source: lines(
       'strategy("프로그램 순매수 전환", period="1D", capital=100_000_000)',
@@ -366,7 +366,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "whale-breakout",
     group: "flow",
     name: "고래 순매수 돌파",
-    summary: "고래 순매수가 붙으면서 20일 고점을 뚫는 종목을 사고 트레일링으로 이익을 지킨다.",
+    summary: "고래 순매수가 붙으면서 20일 고점을 뚫는 종목을 사고 트레일링으로 이익을 지킵니다.",
     functions: ["whale_net", "highest", "shift", "trailing_stop"],
     source: lines(
       'strategy("고래 순매수 돌파", period="1D", capital=100_000_000)',
@@ -385,7 +385,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "vi-rebreakout",
     group: "flow",
     name: "VI 발동 뒤 강세 돌파",
-    summary: "최근 변동성완화장치(VI)가 발동한 종목이 거래대금을 유지하며 고점을 넘을 때 산다.",
+    summary: "최근 변동성완화장치(VI)가 발동한 종목이 거래대금을 유지하며 고점을 넘을 때 삽니다.",
     functions: ["vi_count", "count", "highest", "shift", "time_stop"],
     source: lines(
       'strategy("VI 발동 뒤 강세 돌파", period="1D", capital=100_000_000)',
@@ -405,7 +405,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "minute-range",
     group: "minute",
     name: "5분봉 박스 돌파",
-    summary: "5분봉이 최근 한 시간 고점을 넘으면 사고, 한 시간 안에 정리한다.",
+    summary: "5분봉이 최근 한 시간 고점을 넘으면 사고, 한 시간 안에 정리합니다.",
     functions: ["highest", "shift", "time_stop"],
     source: lines(
       'strategy("5분봉 박스 돌파", period="5m", capital=10_000_000)',
@@ -422,7 +422,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "minute-volume",
     group: "minute",
     name: "1분봉 거래량 급증",
-    summary: "1분 거래량이 평소의 몇 배로 붙으며 양봉이면 사고, 짧게 정리한다.",
+    summary: "1분 거래량이 평소의 몇 배로 붙으며 양봉이면 사고, 짧게 정리합니다.",
     functions: ["sma", "time_stop"],
     source: lines(
       'strategy("1분봉 거래량 급증", period="1m", capital=10_000_000)',
@@ -439,7 +439,7 @@ export const TEMPLATES: readonly Template[] = [
     id: "minute-macd",
     group: "minute",
     name: "15분봉 MACD 추세",
-    summary: "15분봉에서 MACD가 신호선을 상향 돌파할 때 들어가고 하향 돌파 시 정리한다.",
+    summary: "15분봉에서 MACD가 신호선을 상향 돌파할 때 들어가고 하향 돌파 시 정리합니다.",
     functions: ["macd", "macd_signal", "cross_up", "cross_down", "time_stop"],
     source: lines(
       'strategy("15분봉 MACD 추세", period="15m", capital=10_000_000)',

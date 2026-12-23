@@ -3,7 +3,8 @@ import type { Market } from "../../api/generated/Market";
 import { useMarketIndex } from "../../session/marketOverview";
 import { MARKET_LABEL } from "./derivedFormat";
 import { formatLevel, signedEok, signedRate, toneOf } from "./marketFormat";
-import { MARKET_NAV, type MarketView } from "./marketSections";
+import { Freshness, type FreshnessSource } from "../pages/Freshness";
+import type { MarketNavEntry, MarketView } from "./marketSections";
 import { MARKETS } from "./marketUrlState";
 
 function SummaryMarket({ market, enabled }: { market: Market; enabled: boolean }) {
@@ -36,21 +37,25 @@ function SummaryFlows({ label, pick, enabled }: { label: string; pick: "foreignE
 
 export function MarketBar({
   barRef,
+  nav,
   active,
   summaryShown,
   onSelect,
+  freshness,
   enabled,
 }: {
   barRef: RefObject<HTMLDivElement | null>;
+  nav: readonly MarketNavEntry[];
   active: MarketView;
   summaryShown: boolean;
   onSelect: (view: MarketView) => void;
+  freshness: FreshnessSource;
   enabled: boolean;
 }) {
   return (
     <div className="mk-bar" ref={barRef}>
       <nav className="mk-nav" aria-label="보기">
-        {MARKET_NAV.map((entry) => (
+        {nav.map((entry) => (
           <button key={entry.view} type="button" className="mk-nav-btn" data-view={entry.view} aria-current={active === entry.view ? "true" : undefined} onClick={() => onSelect(entry.view)}>
             {entry.label}
           </button>
@@ -63,6 +68,7 @@ export function MarketBar({
           <SummaryFlows label="기관" pick="institutionEok" enabled={enabled} />
         </div>
       )}
+      <Freshness source={freshness} />
     </div>
   );
 }

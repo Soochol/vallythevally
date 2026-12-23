@@ -255,14 +255,17 @@ export const MonitorIcon = ({ size = 16 }: P) => (
 
 export const WorkspaceIcon = ({ size }: P) => (
   <Icon size={size}>
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M12 4v16M3 12h9" />
+    <path d="M7.5 3.5v3M7.5 15v4.5M16.5 5v4M16.5 16.5v4" />
+    <rect x="5" y="6.5" width="5" height="8.5" rx="1" />
+    <rect x="14" y="9" width="5" height="7.5" rx="1" />
   </Icon>
 );
 export const MarketIcon = ({ size }: P) => (
   <Icon size={size}>
-    <path d="M3 17l5-6 4 3 4-6 5 5" />
-    <path d="M3 21h18" />
+    <path d="M3.5 20.5h17" />
+    <rect x="5" y="12" width="3.5" height="5.5" rx="0.8" />
+    <rect x="10.25" y="7.5" width="3.5" height="10" rx="0.8" />
+    <rect x="15.5" y="3.5" width="3.5" height="14" rx="0.8" />
   </Icon>
 );
 export const IndexIntradayIcon = ({ size }: P) => (
@@ -296,8 +299,8 @@ export const HeatmapIcon = ({ size }: P) => (
 );
 export const EtfIcon = ({ size }: P) => (
   <Icon size={size}>
-    <circle cx="12" cy="12" r="8" />
-    <path d="M12 4v8l6 4" />
+    <path d="M10.5 5.5a7.5 7.5 0 1 0 8 8h-8z" />
+    <path d="M14 3.5a7 7 0 0 1 6.5 6.5H14z" />
   </Icon>
 );
 export const WhaleIcon = ({ size }: P) => (
@@ -441,15 +444,14 @@ export const RedoIcon = ({ size = 16 }: P) => <Icon size={size} path="M15 8H9a4.
 export const LogScaleIcon = ({ size = 16 }: P) => <Icon size={size} path="M4 20h16M4 4v16M7 17c4 0 5-3 7-6s3-4 5-5" />;
 export const JournalIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
-    <rect x="4" y="3.5" width="16" height="17" rx="2" />
-    <path d="M8 3.5v17M11.5 9h5M11.5 13h5M11.5 17h3" />
+    <path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" />
+    <path d="M12 6.5v13" />
   </Icon>
 );
 export const BacktestIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
-    <path d="M4 20V4M4 20h16" />
-    <path d="M7 15l3.5-4 3 2.5L19 7" />
-    <path d="M16 7h3v3" />
+    <path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5" />
+    <path d="M4 4.5v4h4M12 8v4.2l2.8 1.8" />
   </Icon>
 );
 export const LockIcon = ({ size = 14 }: P) => (
@@ -528,4 +530,6 @@ export const BellOffIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10.5 20.5h3M4.5 4.5l15 15" />
   </Icon>
+);export const MegaphoneIcon = ({ size = 16 }: P) => (
+  <Icon size={size} path="M4 10v4h3l8 4V6l-8 4zM18 9.5a4 4 0 0 1 0 5M7.5 14l1 5H11l-1-4" />
 );

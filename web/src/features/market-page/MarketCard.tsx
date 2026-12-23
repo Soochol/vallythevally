@@ -30,7 +30,7 @@ import {
   type MarketHover,
 } from "./cumulativeLines";
 import { formatSnapshotDayLabel, MARKET_LABEL } from "./derivedFormat";
-import { indexDaysOf, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { indexDaysOf, receivedPeriodLabel, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import {
   formatContractMonthLabel,
   formatLedgerCoverage,
@@ -274,6 +274,7 @@ export function SpotMarketCard({
     !isToday && periodQuery.data?.period === period && periodQuery.data.context.market === market
       ? periodQuery.data
       : undefined;
+  const periodText = receivedPeriodLabel(period, periodCard?.investors.status === "ok" ? periodCard.investors.value.length : null);
   const activeBars = isToday ? minuteBars : dailyBars;
   const levelsFailed = activeBars.isError && activeBars.data === undefined;
 
@@ -315,10 +316,10 @@ export function SpotMarketCard({
     hoveredLevel,
   });
 
-  const atText = isToday ? (hoveredStop?.label ?? "") : (hoveredStop?.label ?? `최근 ${PERIOD_LABEL[period]}`);
+  const atText = isToday ? (hoveredStop?.label ?? "") : (hoveredStop?.label ?? `최근 ${periodText}`);
   const chartLabel = isToday
     ? intradaySpotLabel(market, intradayData?.snapshotDay)
-    : `${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[period]}`;
+    : `${MARKET_LABEL[market]} 최근 ${periodText}`;
   const source = isToday ? intradayData?.context.source : periodCard?.context.source;
 
   const isFlowLoading =
@@ -468,6 +469,8 @@ export function FuturesMarketCard({
   const periodQuery = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && periodOn && !isToday });
   const periodCard = !isToday && periodQuery.data?.period === period ? periodQuery.data : undefined;
 
+  const periodText = receivedPeriodLabel(period, periodCard?.investors.status === "ok" ? periodCard.investors.value.length : null);
+
   const activeQuote = isNightToday ? intraday?.futuresNight?.quote : intraday?.futuresQuote;
   const contractLabel = activeQuote === undefined ? "" : formatContractMonthLabel(activeQuote.contractMonth);
   const coverageText =
@@ -531,12 +534,12 @@ export function FuturesMarketCard({
     hoveredLevel: isToday ? hoveredLevel : null,
   });
 
-  const atText = isToday ? (hoveredStop?.label ?? "") : (hoveredStop?.label ?? `최근 ${PERIOD_LABEL[period]}`);
+  const atText = isToday ? (hoveredStop?.label ?? "") : (hoveredStop?.label ?? `최근 ${periodText}`);
   const chartLabel = isToday
     ? isNightView
       ? "코스피200 선물 야간"
       : intradayFuturesLabel(snapshotDay)
-    : `코스피200 선물 최근 ${PERIOD_LABEL[period]}`;
+    : `코스피200 선물 최근 ${periodText}`;
   const source = isToday ? intraday?.context.source : periodCard?.context.source;
 
   const isFlowLoading =

@@ -90,26 +90,22 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
-  const commPanelOpen = useCommPanelStore((s) => s.open);
-  const commPanelTab = useCommPanelStore((s) => s.tab);
+  const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page);
   const chatOpen = useCommPanelStore((s) => s.chatOpen);
-  const closeCommPanel = useCommPanelStore((s) => s.close);
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const { open, tab, close } = useCommPanelStore.getState();
+    if (open && tab === page) close();
+  }, [page]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
-  useEffect(() => {
-    if (!onWorkspace && commPanelOpen && commPanelTab === "symbol") {
-      closeCommPanel();
-    }
-  }, [closeCommPanel, commPanelOpen, commPanelTab, onWorkspace]);
 
   const shownPage: StagePageId | null = page === "home" ? "home" : isContentPage(page) ? page : null;
-  const commPanelVisible = commPanelOpen && !(commPanelTab === "symbol" && !onWorkspace);
 
   return (
     <>
@@ -134,9 +130,9 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>
-            {commPanelVisible && (
+            {commPanelOpen && (
               <Suspense fallback={null}>
-                <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
+                <LazyCommPanel page={page} containerRef={shellBodyRef} />
               </Suspense>
             )}
             {chatOpen && (
@@ -148,7 +144,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         </div>
         <PageRail page={page} />
       </div>
-      <StatusBar sheetVisible={commPanelVisible} sheetContainerRef={shellBodyRef} />
+      <StatusBar sheetVisible={commPanelOpen} sheetContainerRef={shellBodyRef} />
     </>
   );
 }

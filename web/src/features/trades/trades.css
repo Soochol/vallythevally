@@ -52,7 +52,6 @@
 .tr-empty { display:flex; flex-direction:column; align-items:center; gap:var(--s2); margin:0; padding:var(--s5) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
 .tr-empty p { margin:0; }
 
-.ui-popover.ts-pop { width:min(320px, calc(100vw - var(--s4))); }
 .ts-reset { margin-left:auto; }
 .ts-in-wrap { display:flex; flex-direction:column; gap:var(--s1); }
 .ts-in { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1); }
@@ -63,7 +62,7 @@
 .ts-in-unit { color:var(--text-3); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
 .ts-help { margin:0; color:var(--text-3); font-size:var(--ctrl-fs-sub); line-height:1.35; }
 .ts-help.is-bad { color:var(--danger); }
-.ts-prev { display:flex; flex-direction:column; gap:var(--s0); margin-top:var(--s2); padding:var(--s1); }
+.ts-prev { display:flex; flex-direction:column; gap:var(--s0); margin-bottom:var(--s3); padding:var(--s1); }
 .ts-prev-r { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-s); color:var(--text); font-size:var(--fs-s); font-variant-numeric:tabular-nums; }
 .ts-prev-r > span:first-child { color:var(--text-2); }
 .ts-prev-r > span:nth-child(n+2) { text-align:right; }

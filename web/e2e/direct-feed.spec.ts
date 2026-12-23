@@ -621,6 +621,7 @@ test.describe("지수 실시간", () => {
     const chart = cell(page).locator("[data-bar-count]");
     await expect(chart).toHaveAttribute("data-bar-count", "3");
     await expect.poll(() => hubIndexes(hub)).toContain("index|combined|IDX:001");
+    await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
     expect(kiwoomRegistrations(kiwoom).filter((entry) => entry.startsWith("0J:"))).toEqual([]);
 
     hub.push(

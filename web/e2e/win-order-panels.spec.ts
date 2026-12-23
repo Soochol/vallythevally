@@ -11,7 +11,7 @@ import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved } from "./harness";
-import { type Api, accountData, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
 
@@ -56,7 +56,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   expect(await topOf(FIRST_LADDER_ROW(page))).toBe(before);
   const box = (await panel.boundingBox())!;
   const windowBox = (await win(page).boundingBox())!;
-  expect(box.width).toBeLessThanOrEqual(360);
+  expect(box.width).toBeLessThanOrEqual(400);
   expect(box.height).toBeLessThanOrEqual(240);
   expect(box.x).toBeGreaterThanOrEqual(windowBox.x);
   expect(box.x + box.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
@@ -164,7 +164,7 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ amountPresets: [100, 750, 1000, 5000], averageDot: false, divider: false, rate: true, maskAccount: true });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button").nth(1)).toHaveText("750만");
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-divider", "");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
@@ -207,7 +207,7 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드가
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ ladderDensity: "ultra" });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(rowHeight).toBe(18);
   await expect.poll(cardHeight).toBe(180);
@@ -761,7 +761,7 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 벌어진 호가에서도 
   await openSettings(page);
   const option = page.getByRole("switch", { name: "호가 사이 빈 가격 건너뛰기" });
   await expect(option).not.toBeChecked();
-  await expect(option.locator("xpath=ancestor::div[@class='pop-row'][1]")).not.toHaveAttribute("title");
+  await expect(option).not.toHaveAttribute("title");
   await option.check();
   await expect(prices.nth(9)).toHaveText("70,000");
   await expect(prices.nth(10)).toHaveText("69,700");
@@ -805,7 +805,7 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 1호가가 붙어 있어�
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ skipSpreadGap: true });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(prices.nth(8)).toHaveText("70,200");
   await expect(prices.nth(11)).toHaveText("69,700");
   await expect(asks).toHaveCount(10);
@@ -823,7 +823,7 @@ test("금액 프리셋 2에 750을 입력하고 Enter를 누르면 단추가 바
   await expect(buttons.nth(1)).toHaveText("750만");
   await preset.press("Enter");
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(buttons.nth(1)).toHaveText("750만");
   await openSettings(page);
   await preset.fill("0");
@@ -1182,7 +1182,7 @@ test("창을 열면 지난 체결을 pages=1로 받아 보이고 종목을 바�
   tradingApi(scenario);
   await openOrderWindow(page, scenario, true);
   const tradeRequests = (code: string) => scenario.requests.map((r) => new URL(r.url())).filter((url) => url.pathname === `/api/symbols/${code}/trades`);
-  expect(tradeRequests(CODE).map((url) => url.searchParams.get("pages"))).toEqual(["1"]);
+  expect([...new Set(tradeRequests(CODE).map((url) => url.searchParams.get("pages")))]).toEqual(["1"]);
   scenario.on((url) => url.pathname === "/api/symbols/000660/trades", () => ({ body: { symbol: "000660", venue: "krx", trades: [{ time: "09:31:02", price: 110_000, quantity: 5, exchange: "krx" }, { time: "09:31:01", price: 109_900, quantity: -2, exchange: "krx" }], skippedRows: 0 } }));
   await cell(page, 2).click();
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
@@ -1504,7 +1504,7 @@ async function placeKept(page: Page, api: ReturnType<typeof tradingApi>, quantit
   await pollSaved(() => writesTo(api, "place")).toHaveLength(count);
 }
 
-test("수량 줄에 수량·유지 라벨과 수량 방식 선택이 없고 마지막 주문 수량 유지 설정은 그대로 켜고 끈다", async ({ page, scenario }) => {
+test("수량 줄에 수량·유지 라벨과 수량 방식 선택이 없고 마지막 수량 유지 설정은 그대로 켜고 끈다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -1514,15 +1514,15 @@ test("수량 줄에 수량·유지 라벨과 수량 방식 선택이 없고 마�
   await expect(row.getByRole("group", { name: "수량 방식" })).toHaveCount(0);
   await expect(row).not.toContainText("유지");
   await openSettings(page);
-  const keep = page.getByRole("switch", { name: /마지막 주문 수량 유지/ });
+  const keep = page.getByRole("switch", { name: /마지막 수량 유지/ });
   await expect(keep).toBeChecked();
   await expect(page.getByTestId("order-settings")).not.toContainText("창·종목마다 따로 기억합니다");
   await expect(page.getByTestId("order-settings")).not.toContainText("매수·매도 접수, 체결 시 소리");
-  const order = await page.getByTestId("order-settings").locator("input, [role=switch]").evaluateAll((controls) => controls.map((control) => (control as HTMLButtonElement).labels?.[0]?.textContent ?? control.getAttribute("aria-label") ?? ""));
-  const keepAt = order.findIndex((name) => name.includes("마지막 주문 수량 유지"));
+  const order = await page.getByTestId("order-settings").locator("input, [role=switch]").evaluateAll((controls) => controls.map((control) => (control as HTMLButtonElement).labels?.[0]?.textContent ?? control.getAttribute("aria-label") ?? control.textContent ?? ""));
+  const keepAt = order.findIndex((name) => name.includes("마지막 수량 유지"));
   const presetsAt = order.indexOf("금액 프리셋 1");
-  expect(keepAt).toBeGreaterThanOrEqual(0);
-  expect(keepAt).toBeLessThan(presetsAt);
+  expect(presetsAt).toBeGreaterThanOrEqual(0);
+  expect(presetsAt).toBeLessThan(keepAt);
   expect(order.slice(presetsAt, presetsAt + 4)).toEqual(["금액 프리셋 1", "금액 프리셋 2", "금액 프리셋 3", "금액 프리셋 4"]);
   await keep.uncheck();
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ keepLastEntry: false });
@@ -1543,7 +1543,7 @@ test("유지가 켜져 있으면 A 종목에서 수량 37로 주문하고 B 종�
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "37");
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "37");
 });
@@ -1606,7 +1606,7 @@ test("유지가 켜져 있으면 주문 없이 금액 프리셋을 누르기만 
   await expectStart(page, "14");
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "14");
   await cell(page, 2).click();
@@ -1988,7 +1988,7 @@ test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 �
   expect(otherStyle.symbolWeight).toBe("400");
 });
 
-test("440px 호가주문 창 보유종목 팝오버는 40px 4열로 매입·평가금액을 보이고 9자리 매입·7자리 손익이 잘리지 않으며 실시간 시세에 평가금액만 바뀐다", async ({ page, scenario, kiwoom }) => {
+test("440px 호가주문 창 보유종목 팝오버는 44px 4열로 매입·평가금액을 보이고 9자리 매입·7자리 손익이 잘리지 않으며 실시간 시세에 평가금액만 바뀐다", async ({ page, scenario, kiwoom }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.holdings = [
@@ -2028,8 +2028,8 @@ test("440px 호가주문 창 보유종목 팝오버는 40px 4열로 매입·평�
   const hynixRow = rows.filter({ hasText: "SK하이닉스" });
   const doosanRow = rows.filter({ hasText: "두산에너빌리티" });
 
-  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(40);
-  expect(Math.round((await doosanRow.boundingBox())!.height)).toBe(40);
+  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(44);
+  expect(Math.round((await doosanRow.boundingBox())!.height)).toBe(44);
 
   const samsungPurchase = samsungRow.getByTestId("holding-purchase");
   const samsungEvaluation = samsungRow.getByTestId("holding-evaluation");
@@ -2085,7 +2085,7 @@ test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 �
   await expect(tooltip).toHaveCount(0);
 });
 
-test("종목이 많을 때 보유종목 팝오버는 360px로 제한되고 미체결·내 체결 팝오버는 240px로 제한된다", async ({ page, scenario }) => {
+test("줄이 많을 때 보유종목·미체결·내 체결 팝오버는 폭과 높이가 400px로 제한된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const manyOpen = Array.from({ length: 12 }, (_, index) => openOrder(`00001${String(index).padStart(2, "0")}`, "buy", 70_000 - index * 100, 5));
   const api = tradingApi(scenario, manyOpen);
@@ -2113,19 +2113,19 @@ test("종목이 많을 때 보유종목 팝오버는 360px로 제한되고 미�
   await expect(panel).toBeVisible();
   await expect(page.getByTestId("account-holding")).toHaveCount(12);
   const holdingsBox = (await panel.boundingBox())!;
-  expect(holdingsBox.width).toBeLessThanOrEqual(360);
+  expect(holdingsBox.width).toBeLessThanOrEqual(400);
   expect(holdingsBox.height).toBeGreaterThan(240);
-  expect(holdingsBox.height).toBeLessThanOrEqual(360);
+  expect(holdingsBox.height).toBeLessThanOrEqual(400);
   expect(holdingsBox.x).toBeGreaterThanOrEqual(windowBox.x);
   expect(holdingsBox.x + holdingsBox.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
 
   await page.getByTestId("account-tab-open").click();
   await expect(panel).toHaveAttribute("data-panel", "open");
   await expect(page.getByTestId("account-open-order")).toHaveCount(12);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(240);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(400);
 
   await page.getByTestId("account-tab-fills").click();
   await expect(panel).toHaveAttribute("data-panel", "fills");
   await expect(page.getByTestId("account-fill")).toHaveCount(12);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(240);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(400);
 });

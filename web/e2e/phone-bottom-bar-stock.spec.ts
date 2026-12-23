@@ -483,7 +483,7 @@ test("AC1 온보딩 마법사는 사이트 머리를 가리지 않고 정상 동
   await expectNoHorizontalScroll(page);
 });
 
-test("AC2·AC3 하단 5탭 순서·행동 막대 제거·별표·복기·가격 알림선 양쪽 진입이 동작한다", async ({ page, scenario }) => {
+test("AC2·AC3 하단 4탭 순서·행동 막대 제거·별표·복기·가격 알림선 양쪽 진입이 동작한다", async ({ page, scenario }) => {
   seedWatchlist(scenario, ["000660"]);
   seedStockApi(scenario, CODE, 70_000);
   scenario.reply("/api/book-replay/access", { body: { available: true } });
@@ -496,7 +496,7 @@ test("AC2·AC3 하단 5탭 순서·행동 막대 제거·별표·복기·가격 
   const labels = await bottomBar.getByRole("tab").evaluateAll((nodes) =>
     nodes.map((node) => (node.textContent ?? "").trim()),
   );
-  expect(labels).toEqual(["차트", "호가", "수급", "정보", "의견"]);
+  expect(labels).toEqual(["차트", "호가", "수급", "정보"]);
   await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
 
   const starBtn = page.getByTestId("phone-stock-star");
@@ -770,7 +770,7 @@ const AC13_MATRIX = [
 ] as const;
 
 for (const { width, theme } of AC13_MATRIX) {
-  test(`AC13 ${width}px ${theme} 테마에서 종목 5탭과 메뉴 시트가 가로 스크롤 0·터치 44px 이상을 지킨다`, async ({ page, scenario }) => {
+  test(`AC13 ${width}px ${theme} 테마에서 종목 4탭과 메뉴 시트가 가로 스크롤 0·터치 44px 이상을 지킨다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width, height: 844 });
     seedStockApi(scenario, CODE, 70_000);
     await page.goto(`/?screen=stock&code=${CODE}`);
@@ -781,7 +781,7 @@ for (const { width, theme } of AC13_MATRIX) {
     }, theme);
 
     const bottomBar = page.getByTestId("phone-bottom-bar");
-    for (const tabLabel of ["차트", "호가", "수급", "정보", "의견"] as const) {
+    for (const tabLabel of ["차트", "호가", "수급", "정보"] as const) {
       await bottomBar.getByRole("tab", { name: tabLabel, exact: true }).click();
       await expect(bottomBar.getByRole("tab", { name: tabLabel, exact: true })).toHaveAttribute("aria-selected", "true");
       await expectNoHorizontalScroll(page);

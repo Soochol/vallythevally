@@ -113,11 +113,12 @@ function marketWindowsLayout(scenario: Scenario) {
   });
 }
 
-test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 주문 창은 키 안내 카드를 보인다", async ({ page, scenario }) => {
+test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 키가 없는 주문 창은 호가와 키 안내 한 줄을 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   let bid = 70_000;
+  let bidQuantity = 20;
   scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
-    body: { symbol: "005930", asks: [{ price: bid + 100, quantity: 10 }], bids: [{ price: bid, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+    body: { symbol: "005930", asks: [{ price: bid + 100, quantity: 10 }], bids: [{ price: bid, quantity: bidQuantity }], totalAskQuantity: 10, totalBidQuantity: bidQuantity, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
   }));
   let prints = [{ time: "09:59:50", price: 70_000, quantity: 5, exchange: null }];
   scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: prints, skippedRows: 0 } }));
@@ -131,13 +132,68 @@ test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 �
   await expect(page.getByTestId("key-gate")).toContainText("주문하려면 증권사 키를 연결하세요");
   await expect(page.getByTestId("key-gate").getByRole("button", { name: "키 연결하기" })).toBeVisible();
   await expect(page.getByTestId("book-window")).toContainText("70,000");
+  const order = page.getByTestId("order-window");
+  await expect(order.getByTestId("price-ladder")).toContainText("70,000");
+  await expect(order.getByTestId("order-total-bid")).toHaveText("20");
   await expect(page.getByTestId("trade-row")).toHaveCount(1);
 
   bid = 70_500;
+  bidQuantity = 35;
   prints = [{ time: "10:00:01", price: 70_600, quantity: 3, exchange: null }, ...prints];
   await expect(page.getByTestId("trade-row")).toHaveCount(2);
   await expect(page.getByTestId("book-window")).toContainText("70,500");
+  await expect(order.getByTestId("price-ladder")).toContainText("70,500");
+  await expect(order.locator('.mw-lr[data-price="70500"] .mw-qty[data-side="bid"]')).toHaveText("35");
+  await expect(order.getByTestId("order-total-bid")).toHaveText("35");
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/symbols/005930/trades").length).toBeGreaterThan(1);
+  listenerOnlyForbidden(scenario);
+});
+
+test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 줄로 보이고 주문 칸을 누르면 안내를 강조한다", async ({ page, scenario }, testInfo) => {
+  scenario.publicMode.enable(SESSION);
+  const level = (price: number, quantity: number) => ({ price, quantity });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
+    body: { symbol: "005930", asks: Array.from({ length: 10 }, (_, i) => level(70_100 + i * 100, 10 + i)), bids: Array.from({ length: 10 }, (_, i) => level(70_000 - i * 100, 20 + i)), totalAskQuantity: 145, totalBidQuantity: 245, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+  });
+  scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } }));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+  marketWindowsLayout(scenario);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: layout.windows.filter((window) => window.id === "cell-0" || window.id === "order"),
+    placement: { v: 1, dock: null, canvas: { rects: { "cell-0": { x: 0, y: 0, w: 0.4, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.3, h: 0.9 } }, order: ["cell-0", "order"] } },
+    revision: layout.revision + 1,
+  });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/");
+
+  const order = page.getByTestId("order-window");
+  const gate = order.getByTestId("key-gate");
+  const connect = gate.getByRole("button", { name: "키 연결하기" });
+  await expect(order.locator(".mw-lr")).toHaveCount(20);
+  await expect(gate.getByText("주문하려면 증권사 키를 연결하세요")).toBeVisible();
+  for (const hidden of ["order-account", "order-quantity-row", "summary-buyable", "account-label", "order-total-sell", "order-total-buy", "order-gate"]) await expect(page.getByTestId(hidden)).toHaveCount(0);
+  await page.locator('[data-canvas-window="order"]').screenshot({ path: testInfo.outputPath("keyless-order.png") });
+
+  const buyCell = order.locator('[data-order-cell][data-side="buy"][data-price="70000"]');
+  await expect(buyCell).toHaveAttribute("data-disabled", "");
+  await buyCell.dblclick();
+  await expect(gate).toHaveAttribute("data-nudged", "");
+  await expect(gate).not.toHaveAttribute("data-nudged");
+  await buyCell.click({ button: "right" });
+  await expect(page.getByText("미체결 모두 취소")).toHaveCount(0);
+
+  await page.locator('[data-canvas-window="order"]').evaluate((element: HTMLElement) => { element.style.width = "290px"; });
+  await expect(gate.getByText("주문은 키 연결 후")).toBeVisible();
+  await expect(gate.getByText("주문하려면 증권사 키를 연결하세요")).toBeHidden();
+  const [row, button] = [await gate.boundingBox(), await connect.boundingBox()];
+  expect(row!.width).toBeLessThanOrEqual(290);
+  expect(row!.height).toBeLessThanOrEqual(44);
+  expect(button!.x + button!.width).toBeLessThanOrEqual(row!.x + row!.width);
+  expect(await connect.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.locator('[data-canvas-window="order"]').screenshot({ path: testInfo.outputPath("keyless-order-290.png") });
   listenerOnlyForbidden(scenario);
 });
 
@@ -256,7 +312,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const orderGate = page.getByTestId("key-gate");
     await expect(orderGate).toContainText("주문하려면 증권사 키를 연결하세요");
-    await expect(orderGate).toContainText("주문·잔고·미체결은 내 증권사 키로만 읽습니다.");
     await orderGate.getByRole("button", { name: "키 연결하기" }).click();
     await connectAccountFromSettings(page);
 
@@ -364,19 +419,19 @@ test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전�
   });
   scenario.on("/api/backtest/verdict", () => ({ status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/backtest");
-  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
   expect(runs.length).toBeGreaterThan(0);
 
-  const drawer = page.getByRole("region", { name: "전략 서랍" });
+  await page.getByRole("button", { name: "코드 고치기" }).click();
   await page.getByRole("textbox", { name: "전략 코드" }).click();
   await page.keyboard.press("Control+s");
-  await expect(drawer.getByRole("status")).toContainText("을 저장했습니다");
+  await expect(page.getByRole("status").filter({ hasText: "을 저장했습니다" })).toBeVisible();
   await pollSaved(() => scenario.publicMode.documents.body("strategies", firstStrategyId(scenario))).toMatchObject({ revision: expect.any(Number), lastRun: expect.anything() });
   expect(documentWrites(scenario).filter((write) => write.includes("/api/strategies"))).toEqual([]);
   expect(documentWrites(scenario).some((write) => /^PUT \/v1\/documents\/strategies\/[\w-]+$/.test(write))).toBe(true);
 
-  await drawer.getByRole("button", { name: "불러오기" }).click();
-  const saved = page.getByRole("region", { name: "저장한 전략" });
+  await page.getByRole("button", { name: /^내 전략/ }).click();
+  const saved = page.getByRole("list", { name: "저장한 전략" });
   await expect(saved.getByRole("listitem")).toHaveCount(1);
   await saved.getByRole("button", { name: /지우기/ }).first().click();
   await saved.getByRole("button", { name: /지우기/ }).first().click();

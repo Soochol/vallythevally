@@ -27,6 +27,7 @@ pub const MAX_BROKER_CODE_BYTES: usize = 8;
 pub const MAX_BROKER_NAME_BYTES: usize = 48;
 pub const BROKER_TRAILER_BYTES: usize = 18;
 pub const AFTER_HOURS_BODY_BYTES: usize = 24;
+pub const EXPECTED_PRICE_BODY_BYTES: usize = 16;
 pub const MAX_VI_ROWS_PER_FRAME: usize = 4096;
 pub const VI_CODE_BYTES: usize = 6;
 pub const VI_ROW_BYTES: usize = 34;
@@ -67,7 +68,7 @@ pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &Symb
     match channel {
         FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars => shape == SymbolShape::Stock,
         FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
-        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
+        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Expected => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
         FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
         FeedChannel::Whales => venue == FeedVenue::Combined && shape == SymbolShape::WhaleAll,
     }
@@ -87,10 +88,11 @@ pub enum FeedChannel {
     AfterHours,
     Vi,
     Whales,
+    Expected,
 }
 
 impl FeedChannel {
-    pub const ALL: [FeedChannel; 10] = [
+    pub const ALL: [FeedChannel; 11] = [
         FeedChannel::Trades,
         FeedChannel::Book,
         FeedChannel::Quote,
@@ -101,6 +103,7 @@ impl FeedChannel {
         FeedChannel::AfterHours,
         FeedChannel::Vi,
         FeedChannel::Whales,
+        FeedChannel::Expected,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -115,6 +118,7 @@ impl FeedChannel {
             FeedChannel::AfterHours => "after_hours",
             FeedChannel::Vi => "vi",
             FeedChannel::Whales => "whales",
+            FeedChannel::Expected => "expected",
         }
     }
 
@@ -130,6 +134,7 @@ impl FeedChannel {
             FeedChannel::AfterHours => 8,
             FeedChannel::Vi => 9,
             FeedChannel::Whales => 10,
+            FeedChannel::Expected => 11,
         }
     }
 
@@ -141,7 +146,8 @@ impl FeedChannel {
             | FeedChannel::Bars
             | FeedChannel::Program
             | FeedChannel::Brokers
-            | FeedChannel::AfterHours => true,
+            | FeedChannel::AfterHours
+            | FeedChannel::Expected => true,
             FeedChannel::Index | FeedChannel::Vi | FeedChannel::Whales => false,
         }
     }
@@ -435,6 +441,16 @@ pub struct AfterHoursState {
     pub total_bid: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct ExpectedState {
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub price: u32,
+    pub previous_close: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -639,6 +655,7 @@ pub enum FeedBody {
     AfterHours(AfterHoursState),
     Vi(ViFrame),
     Whales(WhaleFrame),
+    Expected(ExpectedState),
 }
 
 impl FeedBody {
@@ -654,6 +671,7 @@ impl FeedBody {
             FeedBody::AfterHours(_) => FeedChannel::AfterHours,
             FeedBody::Vi(_) => FeedChannel::Vi,
             FeedBody::Whales(_) => FeedChannel::Whales,
+            FeedBody::Expected(_) => FeedChannel::Expected,
         }
     }
 }

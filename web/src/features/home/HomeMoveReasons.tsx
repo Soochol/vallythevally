@@ -93,19 +93,17 @@ function MoveReasonColumn({
 }
 
 export function HomeMoveReasons({ onPickSymbol }: { readonly onPickSymbol: (target: SymbolTarget) => void }) {
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const { seen } = useSeen(ref);
   const publicMode = usePublicMode();
   const accountPending = useAccountStore((s) => s.status === null);
   const enabled = seen && !(publicMode && accountPending);
 
   return (
-    <section ref={ref} className="home-section" data-home-section="move-reasons" data-joined="" aria-label="등락 이유">
-      <div className="home-columns" data-columns="two">
-        {DIRECTIONS.map((direction) => (
-          <MoveReasonColumn key={direction} direction={direction} enabled={enabled} onPickSymbol={onPickSymbol} />
-        ))}
-      </div>
-    </section>
+    <div ref={ref} className="home-columns home-move-reasons" data-columns="two" data-testid="move-reasons">
+      {DIRECTIONS.map((direction) => (
+        <MoveReasonColumn key={direction} direction={direction} enabled={enabled} onPickSymbol={onPickSymbol} />
+      ))}
+    </div>
   );
 }

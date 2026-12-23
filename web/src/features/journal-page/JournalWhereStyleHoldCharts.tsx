@@ -6,6 +6,7 @@ import {
   buildQuadModel,
   buildScatterModel,
   buildStripModel,
+  type StripLaneDef,
 } from "./journalWhereChartModels";
 import { formatWhereWon, formatWinRate } from "./journalWhereModel";
 import type { WhereTooltipHandlers } from "./JournalWhereTimeCharts";
@@ -139,24 +140,34 @@ export function StyleQuadChart({
   );
 }
 
-interface StyleStripProps extends WhereTooltipHandlers {
+interface LaneStripProps extends WhereTooltipHandlers {
   readonly trades: readonly JournalTrade[];
   readonly afterCost: boolean;
   readonly width: number;
-  readonly activeStyle: number | null;
-  readonly onToggleStyle: (styleIdx: number) => void;
+  readonly lanes: readonly StripLaneDef[];
+  readonly rowHeight: number;
+  readonly label: string;
+  readonly testId: string;
+  readonly laneTestId: (key: string) => string;
+  readonly activeKey: string | null;
+  readonly onToggle: (key: string) => void;
 }
 
-export function StyleStripChart({
+export function LaneStripChart({
   trades,
   afterCost,
   width,
-  activeStyle,
-  onToggleStyle,
+  lanes,
+  rowHeight,
+  label,
+  testId,
+  laneTestId,
+  activeKey,
+  onToggle,
   onHover,
   onLeave,
-}: StyleStripProps) {
-  const model = useMemo(() => buildStripModel(trades, afterCost, width), [trades, afterCost, width]);
+}: LaneStripProps) {
+  const model = useMemo(() => buildStripModel(trades, afterCost, width, lanes, rowHeight), [trades, afterCost, width, lanes, rowHeight]);
   const plotBottom = model.top + model.lanes.length * model.rowHeight;
 
   return (
@@ -166,8 +177,8 @@ export function StyleStripChart({
       width={model.width}
       height={model.height}
       role="img"
-      aria-label="진입 방식별 수익률 분포 스트립"
-      data-testid="journal-chart-strip"
+      aria-label={label}
+      data-testid={testId}
       onMouseLeave={onLeave}
     >
       {model.xTicks.map((tk) => (
@@ -193,11 +204,11 @@ export function StyleStripChart({
       </text>
 
       {model.lanes.map((lane, idx) => {
-        const isSelected = activeStyle === lane.style.idx;
+        const isSelected = activeKey === lane.lane.key;
         return (
           <g
-            key={lane.style.idx}
-            className={activeStyle !== null && !isSelected ? "jrn-v2-dim" : undefined}
+            key={lane.lane.key}
+            className={activeKey !== null && !isSelected ? "jrn-v2-dim" : undefined}
           >
             {idx > 0 && (
               <line
@@ -208,9 +219,9 @@ export function StyleStripChart({
                 y2={lane.topY}
               />
             )}
-            <circle cx={20} cy={lane.centerY - 9} r={5} className={`jrn-v2-s${lane.style.idx}-fill`} />
-            <text className="jrn-v2-tb" x={32} y={lane.centerY - 5}>
-              {lane.style.name}
+            {lane.lane.toneClass !== null && <circle cx={20} cy={lane.centerY - 9} r={5} className={lane.lane.toneClass} />}
+            <text className="jrn-v2-tb" x={lane.lane.toneClass === null ? 14 : 32} y={lane.centerY - 5}>
+              {lane.lane.label}
             </text>
             <text className="jrn-v2-t jrn-v2-num" x={14} y={lane.centerY + 13}>
               {lane.agg.n > 0 ? `${lane.agg.n}건 · 승률 ${formatWinRate(lane.agg.wr)}` : "거래 없음"}
@@ -222,9 +233,9 @@ export function StyleStripChart({
               width={model.left - 14}
               height={model.rowHeight - 8}
               rx={6}
-              data-testid={`journal-strip-style-${lane.style.idx}`}
+              data-testid={laneTestId(lane.lane.key)}
               data-active={isSelected ? "true" : undefined}
-              onClick={() => onToggleStyle(lane.style.idx)}
+              onClick={() => onToggle(lane.lane.key)}
             />
 
             {lane.markers.map((m) => (
@@ -233,8 +244,8 @@ export function StyleStripChart({
                   className="jrn-v2-mean-line"
                   x1={m.x}
                   x2={m.x}
-                  y1={lane.centerY - 26}
-                  y2={lane.centerY + 26}
+                  y1={lane.centerY - Math.min(26, rowHeight / 2 - 4)}
+                  y2={lane.centerY + Math.min(26, rowHeight / 2 - 4)}
                 />
                 <text
                   className="jrn-v2-ts jrn-v2-num jrn-v2-fill-ink jrn-v2-halo"

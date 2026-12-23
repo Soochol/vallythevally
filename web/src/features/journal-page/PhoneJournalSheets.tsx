@@ -429,14 +429,16 @@ export function PhoneJournalTradeSheet({
               <dt>수량 · 금액</dt>
               <dd>{`${trade.qty.toLocaleString("ko-KR")}주 · ${formatCompactWon(trade.buyAmt, false)}`}</dd>
             </div>
-            <div className="phone-jrn-detail-stat">
-              <dt>최저 / 최고</dt>
-              <dd>
-                <span className="phone-jrn-tone-dn">{formatPct(trade.mae)}</span>
-                {" / "}
-                <span className="phone-jrn-tone-up">{formatPct(trade.mfe)}</span>
-              </dd>
-            </div>
+            {trade.afterBuy !== null && (
+              <div className="phone-jrn-detail-stat">
+                <dt>산 뒤 5분 최저, 최고</dt>
+                <dd>
+                  <span className="phone-jrn-tone-dn">{formatPct(trade.afterBuy.low)}</span>
+                  {" / "}
+                  <span className="phone-jrn-tone-up">{formatPct(trade.afterBuy.high)}</span>
+                </dd>
+              </div>
+            )}
           </dl>
 
           <JournalForensicsPanel items={tradeForensics} loading={forensicsLoading} />

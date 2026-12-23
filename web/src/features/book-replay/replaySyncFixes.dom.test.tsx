@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { TODAY_REFETCH_MS } from "../../api/bookReplay";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
@@ -25,6 +26,7 @@ import { TradesWindow } from "../trades/TradesWindow";
 import { REPLAY_REASON } from "./replay";
 import { useBookReplay } from "./useBookReplay";
 import { useProgramReplay } from "./useProgramReplay";
+import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
 import { useTradesReplay } from "./useTradesReplay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
@@ -901,4 +903,39 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
     expect(bookB.querySelector('[data-testid="replay-strip"]')).toBeNull();
   });
   view.client.clear();
+});
+
+function ErroredTodayProbe({ refetch, errorUpdatedAt }: { refetch: () => Promise<unknown>; errorUpdatedAt: number }) {
+  const cursor = pointedCursor("2026-11-23", TODAY, 9, 0, true);
+  useTodayReplayRefetch(
+    cursor.kind === "pointed" ? cursor : null,
+    { data: undefined, isFetching: false, isError: true, dataUpdatedAt: 0, errorUpdatedAt, refetch },
+    () => null,
+  );
+  return null;
+}
+
+function ClockJumpBeforeEffects({ ms }: { ms: number }) {
+  useLayoutEffect(() => {
+    vi.setSystemTime(Date.now() + ms);
+  }, [ms]);
+  return null;
+}
+
+test("useTodayReplayRefetch는 렌더와 타이머 설정 사이에 시계가 뛰면 타이머를 거는 시각 기준으로 다시 받는다", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
+  const refetch = vi.fn(() => Promise.resolve());
+
+  render(
+    <>
+      <ErroredTodayProbe refetch={refetch} errorUpdatedAt={Date.now()} />
+      <ClockJumpBeforeEffects ms={TODAY_REFETCH_MS} />
+    </>,
+  );
+  await act(async () => {
+    vi.advanceTimersByTime(1_000);
+  });
+
+  expect(refetch).toHaveBeenCalled();
 });

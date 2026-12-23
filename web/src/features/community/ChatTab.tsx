@@ -373,7 +373,6 @@ export function ChatTab({
     inputRef.current?.focus();
   };
 
-  const nowMs = nowSec * 1000;
   const onlineCount = liveOnlineCount ?? chatQuery.data?.onlineCount ?? 0;
   const inBlocks = panel === "blocks";
   const headerIconSize = surface === "phone" ? 20 : 16;
@@ -428,7 +427,7 @@ export function ChatTab({
 
         <h3 className="ch-header-title">{inBlocks ? "차단 목록" : "채팅"}</h3>
         <span className="ch-on num" data-hidden={inBlocks ? "true" : undefined}>
-          {onlineCount}명
+          {onlineCount}명 접속
         </span>
 
         {!inBlocks && (
@@ -436,7 +435,7 @@ export function ChatTab({
             {!isOperator && signedIn && (
               <button
                 type="button"
-                className="ch-ico"
+                className="ch-ico ch-ico-quiet"
                 aria-label="차단 목록"
                 title="차단 목록"
                 onClick={() => {
@@ -450,7 +449,7 @@ export function ChatTab({
             )}
             <button
               type="button"
-              className="ch-ico"
+              className="ch-ico ch-ico-quiet"
               aria-label={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
               title={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
               aria-pressed={chatBadgeMuted}
@@ -522,7 +521,6 @@ export function ChatTab({
                       group={entry}
                       signedIn={signedIn}
                       isOperator={isOperator}
-                      nowMs={nowMs}
                       activeToolsMsgId={activeToolsMsgId}
                       overlayMsgId={overlayMsgId}
                       symbolQuotes={symbolQuotes}

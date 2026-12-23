@@ -43,7 +43,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await expect(root(page)).toHaveAttribute("data-theme", "light");
   await expect(root(page)).toHaveAttribute("data-density", "normal");
 
-  await page.goto("/market");
+  await page.goto("/home");
   await expect(root(page)).toHaveAttribute("data-theme", "light");
 });
 

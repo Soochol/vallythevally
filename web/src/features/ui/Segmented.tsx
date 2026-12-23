@@ -23,7 +23,7 @@ interface Props<T extends string> {
   onChange(value: T): void;
   mode?: "radio" | "pressed";
   size?: "xs" | "sm" | "md";
-  variant?: "default" | "boxed" | "plain";
+  variant?: "default" | "boxed" | "plain" | "bare";
   layout?: SegmentedLayout;
   disabled?: boolean;
   arrowKeys?: boolean | "horizontal";

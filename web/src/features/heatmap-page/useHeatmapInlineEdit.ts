@@ -118,7 +118,7 @@ export function useHeatmapInlineEdit(
   }, []);
 
   const liveQuoteOf = useCallback((code: SymbolCode): LiveMemberQuote | null => {
-    const quote = quoteBook.get(code).quote;
+    const quote = quoteBook.lastRatedTrade(code);
     return quote ? { price: quote.price, changeRate: quote.changeRate, tradedMillionWon: quote.tradedMillionWon } : null;
   }, []);
 

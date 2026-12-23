@@ -39,6 +39,7 @@ import {
   FLOW_UNIT_LABEL,
   indexDaysOf,
   PERIOD_LABEL,
+  receivedPeriodLabel,
   type FlowPeriod,
   type FlowUnit,
 } from "./flowPeriod";
@@ -318,7 +319,7 @@ function PhoneSpotFlowPanel({
     return periodCard.program.value.reduce((total, day) => total + day.totalEok, 0);
   }, [isToday, intradayData, periodCard]);
 
-  const chartLabel = isToday ? `${MARKET_LABEL[market]} 오늘` : `${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[period]}`;
+  const chartLabel = isToday ? `${MARKET_LABEL[market]} 오늘` : `${MARKET_LABEL[market]} 최근 ${receivedPeriodLabel(period, flowSummary.receivedDays)}`;
 
   const visibleSeriesKeys: readonly LineKey[] = [...BASE_LINES, ...toggled];
 
@@ -713,6 +714,8 @@ export function PhoneMarketFlowTab({
   const [flowMarket, setFlowMarket] = useState<MarketColumnId>("kospi");
   const [spotMarket, setSpotMarket] = useState<Market>("kospi");
 
+  const { receivedDays } = useFlowFigures(spotMarket, period, enabled);
+
   const handleSelectMarket = (next: MarketColumnId) => {
     setFlowMarket(next);
     if (next === "kospi" || next === "kosdaq") {
@@ -739,7 +742,7 @@ export function PhoneMarketFlowTab({
         <div className="phone-mk-sec-top">
           <h2 className="phone-mk-sec-title">누가 샀나</h2>
           <span className="phone-mk-sec-meta">
-            {period === "today" ? "오늘 누적" : `최근 ${PERIOD_LABEL[period]} 누적`}
+            {period === "today" ? "오늘 누적" : `최근 ${receivedPeriodLabel(period, receivedDays)} 누적`}
           </span>
         </div>
 

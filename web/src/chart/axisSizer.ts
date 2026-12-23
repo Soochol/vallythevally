@@ -18,7 +18,7 @@ import type { IndicatorLayer } from "./indicators/layer";
 import type { PanelLegendExtent } from "./indicators/legendRows";
 import type { ChartViewport } from "./chartViewport";
 import { effectiveRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
-import { lastPriceColor, type LastPriceHost } from "./lastPriceTag";
+import { lastPriceColor, type LastPriceHost, type LastPriceOverride } from "./lastPriceTag";
 import type { MainSeries } from "./series";
 import { shownScale } from "./settings";
 import type { ThemeTokens } from "./theme";
@@ -55,7 +55,7 @@ export interface AxisSizerHost {
   readonly axisLabels: () => AxisLabelCache;
   readonly indicators: () => IndicatorLayer;
   readonly savedModeActive: () => boolean;
-  readonly lastPriceOverride?: () => { readonly price: number; readonly color: string } | null;
+  readonly lastPriceOverride?: () => LastPriceOverride | null;
   readonly view: () => CellView | null;
   readonly tokens: () => ThemeTokens;
   readonly period: () => Period;

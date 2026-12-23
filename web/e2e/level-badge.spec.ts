@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { CommunityFixture, type ChatMessageSeed, makeSamplePost } from "./fixtures/community";
+import { homeSection } from "./fixtures/home-page";
 import { expect, test } from "./harness";
 import { openPhoneMenuItem, PHONE } from "./phone";
 
@@ -114,7 +115,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     });
 
     await page.goto("/home");
-    const homeCard = page.getByTestId("popular-community-card");
+    const homeCard = homeSection(page.getByTestId("logged-in-home"), "community");
     await expect(homeCard).toContainText("거래량 고리와 레벨 표시 확인");
     await expect(homeCard.locator(".lv-pill")).toHaveCount(0);
     await expect(homeCard).not.toContainText("Lv.");
@@ -252,7 +253,6 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await expect(win).toContainText("탈퇴자 채팅 메시지");
     await expect(win.locator(".lv-pill")).toHaveCount(0);
     await expect(win.locator(".ch-av-bar")).toHaveCount(0);
-    await expect(win.locator(".ch-days")).toHaveCount(0);
   });
 
   test("채팅·글 상세·댓글 이름 클릭 시 활동 기록 팝오버가 열리고 일반 신고/차단과 운영자 활동 제한/풀기가 동작한다", async ({
@@ -330,7 +330,8 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await readPane.locator(".board-detail-meta .comm-author-btn").click();
     const postProfile = page.getByRole("dialog", { name: "별빛트레이더 활동 기록" });
     await expect(postProfile).toBeVisible();
-    await expect(postProfile).toContainText("레벨은 출석과 글쓰기 기록이고 투자 실력이 아닙니다");
+    await postProfile.getByText(/^레벨 \d+ · 출석 312일$/).hover();
+    await expect(page.getByRole("tooltip")).toHaveText("레벨은 출석과 글쓰기 기록이고 투자 실력이 아닙니다");
     await expect(postProfile).toContainText("312일");
     await expect(postProfile).toContainText("64");
     await expect(postProfile).toContainText("180");
@@ -350,7 +351,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     const starGroup = win.locator('.ch-grp[data-group-author="acct-star"]');
-    await expect(starGroup.locator(".ch-days")).toHaveText("출석 312일");
+    await expect(starGroup).not.toContainText("출석");
     await expect(starGroup.locator(".ch-av-bar")).toHaveCount(40);
     await starGroup.locator(".ch-name-btn").click();
 
@@ -435,7 +436,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
 
     await levelCard.getByText("점수 기준").click();
     await expect(levelCard).toContainText("하루 한 번 접속 1점");
-    await expect(levelCard).toContainText("글 2점, 댓글·종목 의견 1점 (하루 3점까지)");
+    await expect(levelCard).toContainText("글 2점, 댓글 1점 (하루 3점까지)");
     await expect(levelCard).toContainText("채팅은 점수가 없습니다");
     await expect(levelCard).toContainText("지운 글과 가려진 글의 점수는 뺍니다");
 
@@ -546,7 +547,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
 
     expect(oneAuthorRequests.some((url) => url.includes("/profiles/"))).toBe(false);
     expect(twentyAuthorRequests.some((url) => url.includes("/profiles/"))).toBe(false);
-    expect(twentyAuthorRequests).toEqual(oneAuthorRequests);
+    expect([...twentyAuthorRequests].sort()).toEqual([...oneAuthorRequests].sort());
   });
 });
 
@@ -647,7 +648,7 @@ test.describe("모바일 레벨 배지·프로필·제재 팝오버 (360×800 / 
         const scrollWidth = document.documentElement.scrollWidth;
         const clientWidth = document.documentElement.clientWidth;
         const overflowed: string[] = [];
-        for (const el of document.querySelectorAll(".ch-top .ch-name-btn, .ch-top .ch-days")) {
+        for (const el of document.querySelectorAll(".ch-top .ch-name-btn, .ch-top .ch-t")) {
           const rect = el.getBoundingClientRect();
           if (rect.right > clientWidth + 1) overflowed.push(el.textContent ?? "");
         }

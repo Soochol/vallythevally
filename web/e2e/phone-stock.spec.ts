@@ -76,11 +76,11 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   await shot(page, "2309-stock.png");
 
   const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
-  await expect(tabs.getByRole("tab")).toHaveCount(5);
+  await expect(tabs.getByRole("tab")).toHaveCount(4);
   const labels = await tabs.getByRole("tab").evaluateAll((nodes) =>
     nodes.map((node) => (node.textContent ?? "").trim()),
   );
-  expect(labels).toEqual(["차트", "호가", "수급", "정보", "의견"]);
+  expect(labels).toEqual(["차트", "호가", "수급", "정보"]);
 
   await expect(page.getByTestId("phone-stock-star")).toBeVisible();
   await expect(page.getByTestId("phone-stock-alert-btn")).toBeVisible();

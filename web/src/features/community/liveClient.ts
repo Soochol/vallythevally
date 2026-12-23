@@ -5,12 +5,8 @@ import {
   type ChatAuthorSanctionItem,
   type ChatMessageItem,
   type ChatReplyItem,
-  type ImageItem,
   type InboxNotificationItem,
-  type PostItem,
-  type PostKind,
   type SanctionDuration,
-  sendLiveFocus,
 } from "../../api/community";
 import { useCommPanelStore } from "../../stores/commPanel";
 
@@ -26,7 +22,6 @@ export type LiveEvent =
   | { readonly type: "chat"; readonly message: ChatMessageItem; readonly eventId?: number }
   | { readonly type: "chat_deleted"; readonly id: number }
   | { readonly type: "chat_voted"; readonly id: number; readonly voteCount: number }
-  | { readonly type: "symbol_note"; readonly post: PostItem }
   | { readonly type: "broadcast"; readonly broadcast: BroadcastItem }
   | { readonly type: "broadcast_retracted"; readonly id: string }
   | { readonly type: "broadcast_dismissed"; readonly id: string }
@@ -39,8 +34,7 @@ type ChannelEnvelope =
   | { readonly kind: "heartbeat"; readonly leaderId: string; readonly connectionId: string | null; readonly ts: number }
   | { readonly kind: "claim"; readonly leaderId: string; readonly ts: number }
   | { readonly kind: "resign"; readonly leaderId: string }
-  | { readonly kind: "event"; readonly event: LiveEvent; readonly lastEventId: number | null }
-  | { readonly kind: "focus"; readonly symbol: string | null };
+  | { readonly kind: "event"; readonly event: LiveEvent; readonly lastEventId: number | null };
 
 export interface EventSourceLike {
   addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void;
@@ -57,7 +51,6 @@ export interface LiveClientOptions {
   readonly tabId?: string;
   readonly createEventSource?: (url: string) => EventSourceLike;
   readonly createChannel?: (name: string) => BroadcastChannelLike | null;
-  readonly postFocus?: (connectionId: string, symbol: string | null) => Promise<void>;
   readonly onStoreEvent?: (event: LiveEvent) => void;
   readonly electionDelayMs?: number;
   readonly heartbeatIntervalMs?: number;
@@ -68,7 +61,6 @@ export interface LiveClient {
   subscribe(listener: LiveListener): () => void;
   start(): void;
   stop(): void;
-  setFocusSymbol(symbol: string | null): void;
   getConnectionId(): string | null;
   isLeader(): boolean;
 }
@@ -114,14 +106,6 @@ function parseOptionalNullableNumber(value: unknown): { readonly ok: true; reado
   if (value === null) return { ok: true, value: null };
   if (typeof value === "number" && Number.isFinite(value)) return { ok: true, value };
   return { ok: false };
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function isPostKind(value: unknown): value is PostKind {
-  return value === "analysis" || value === "symbol_note" || value === "notice";
 }
 
 function isBroadcastKind(value: unknown): value is BroadcastKind {
@@ -190,20 +174,6 @@ function parseEventId(raw: unknown): number | null {
   return null;
 }
 
-function parseImageItem(raw: unknown): ImageItem | null {
-  if (!isRecord(raw)) return null;
-  if (
-    typeof raw.id !== "string" ||
-    typeof raw.mime !== "string" ||
-    typeof raw.width !== "number" ||
-    typeof raw.height !== "number" ||
-    typeof raw.url !== "string"
-  ) {
-    return null;
-  }
-  return { id: raw.id, mime: raw.mime, width: raw.width, height: raw.height, url: raw.url };
-}
-
 function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
   if (!isRecord(raw)) return null;
   if (
@@ -241,69 +211,6 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
     voted,
     replyTo,
     ...(authorSanction !== undefined ? { authorSanction } : {}),
-  };
-}
-
-function parsePostItem(raw: unknown): PostItem | null {
-  if (!isRecord(raw)) return null;
-  if (
-    typeof raw.id !== "string" ||
-    !isPostKind(raw.kind) ||
-    typeof raw.category !== "string" ||
-    typeof raw.title !== "string" ||
-    typeof raw.body !== "string" ||
-    !isStringArray(raw.symbols) ||
-    !Array.isArray(raw.images) ||
-    !isNullableString(raw.authorAccount) ||
-    typeof raw.authorName !== "string" ||
-    typeof raw.authorIsOperator !== "boolean" ||
-    typeof raw.isMine !== "boolean" ||
-    typeof raw.pinnedNotice !== "boolean" ||
-    typeof raw.editorPick !== "boolean" ||
-    typeof raw.hidden !== "boolean" ||
-    !isNullableString(raw.hiddenReason) ||
-    typeof raw.folded !== "boolean" ||
-    typeof raw.voteCount !== "number" ||
-    typeof raw.voted !== "boolean" ||
-    typeof raw.commentCount !== "number" ||
-    typeof raw.reportCount !== "number" ||
-    typeof raw.createdAtMs !== "number" ||
-    typeof raw.updatedAtMs !== "number"
-  ) {
-    return null;
-  }
-  const images: ImageItem[] = [];
-  for (const entry of raw.images) {
-    const img = parseImageItem(entry);
-    if (img === null) return null;
-    images.push(img);
-  }
-  const authorLevel = parseOptionalNullableNumber(raw.authorLevel);
-  if (!authorLevel.ok) return null;
-  return {
-    id: raw.id,
-    kind: raw.kind,
-    category: raw.category,
-    title: raw.title,
-    body: raw.body,
-    symbols: raw.symbols,
-    images,
-    authorAccount: raw.authorAccount,
-    authorName: raw.authorName,
-    authorIsOperator: raw.authorIsOperator,
-    ...(authorLevel.value !== undefined ? { authorLevel: authorLevel.value } : {}),
-    isMine: raw.isMine,
-    pinnedNotice: raw.pinnedNotice,
-    editorPick: raw.editorPick,
-    hidden: raw.hidden,
-    hiddenReason: raw.hiddenReason,
-    folded: raw.folded,
-    voteCount: raw.voteCount,
-    voted: raw.voted,
-    commentCount: raw.commentCount,
-    reportCount: raw.reportCount,
-    createdAtMs: raw.createdAtMs,
-    updatedAtMs: raw.updatedAtMs,
   };
 }
 
@@ -382,12 +289,6 @@ function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): Li
     case "chat_voted": {
       if (typeof parsed.id !== "number" || typeof parsed.voteCount !== "number") return null;
       return { type: "chat_voted", id: parsed.id, voteCount: parsed.voteCount };
-    }
-    case "symbol_note": {
-      const candidate = isRecord(parsed.post) ? parsed.post : parsed;
-      const post = parsePostItem(candidate);
-      if (post === null) return null;
-      return { type: "symbol_note", post };
     }
     case "broadcast": {
       const candidate = isRecord(parsed.broadcast) ? parsed.broadcast : parsed;
@@ -475,7 +376,6 @@ const NAMED_SSE_EVENTS = [
   "chat",
   "chat_deleted",
   "chat_voted",
-  "symbol_note",
   "broadcast",
   "broadcast_retracted",
   "broadcast_dismissed",
@@ -486,7 +386,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   const tabId = options.tabId ?? makeTabId();
   const makeEs = options.createEventSource ?? defaultEventSource;
   const makeChannel = options.createChannel ?? defaultChannel;
-  const postFocus = options.postFocus ?? sendLiveFocus;
   const onStoreEvent = options.onStoreEvent ?? applyLiveEventToCommPanel;
   const electionDelayMs = options.electionDelayMs ?? ELECTION_DELAY_MS;
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
@@ -498,7 +397,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   let currentLeaderId: string | null = null;
   let connectionId: string | null = null;
   let lastEventId: number | null = null;
-  let desiredSymbol: string | null = null;
   let channel: BroadcastChannelLike | null = null;
   let es: EventSourceLike | null = null;
   let electionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -529,9 +427,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   const emitLocal = (event: LiveEvent) => {
     if (event.type === "ready") {
       connectionId = event.connectionId;
-      if (leader && desiredSymbol !== null) {
-        void postFocus(connectionId, desiredSymbol).catch(() => {});
-      }
     }
     onStoreEvent(event);
     for (const listener of listeners) {
@@ -679,14 +574,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
         emitLocal(event);
         return;
       }
-      case "focus": {
-        if (!isNullableString(raw.symbol)) return;
-        desiredSymbol = raw.symbol;
-        if (leader && connectionId !== null) {
-          void postFocus(connectionId, raw.symbol).catch(() => {});
-        }
-        return;
-      }
       default:
         return;
     }
@@ -736,17 +623,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
     }, electionDelayMs);
   };
 
-  const setFocusSymbol = (symbol: string | null) => {
-    desiredSymbol = symbol;
-    if (leader) {
-      if (connectionId !== null) {
-        void postFocus(connectionId, symbol).catch(() => {});
-      }
-      return;
-    }
-    sendChannel({ kind: "focus", symbol });
-  };
-
   return {
     subscribe: (listener) => {
       listeners.add(listener);
@@ -756,7 +632,6 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
     },
     start,
     stop,
-    setFocusSymbol,
     getConnectionId: () => connectionId,
     isLeader: () => leader,
   };

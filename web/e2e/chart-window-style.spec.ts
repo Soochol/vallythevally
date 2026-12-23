@@ -577,7 +577,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
   test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261126140000" });
 
   test("분봉 목록은 '분봉' 머리 아래 28px 줄 아홉 개이고 글자가 제목과 같은 x에서 시작하며 고른 줄만 옅은 강조면과 600 굵기다", async ({ page, scenario }) => {
-    await openSeededReplayChart(page, scenario, 640);
+    await openSeededReplayChart(page, scenario, 720);
     await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).click();
     const menu = page.getByRole("menu", { name: "분봉", exact: true });
     await expect(menu).toBeVisible();

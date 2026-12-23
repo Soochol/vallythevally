@@ -180,6 +180,21 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     });
   };
 
+  const endExpectedPrice = (symbol: SymbolCode): void => currentEmit?.({ type: "expected_price_ended", symbol });
+
+  const watchExpectedPrice = (code: SymbolCode, venue: Venue, tier: QuoteTier): (() => void) | null =>
+    subscribe(
+      { channel: "expected", venue: "combined", symbol: code },
+      (event) => {
+        if (event.type === "rejected" || (event.type === "link" && !event.live)) return endExpectedPrice(code);
+        if (event.type !== "frame" || event.frame.body.channel !== "expected" || venue !== currentVenue) return;
+        const { atMs, price, previousClose } = event.frame.body.data;
+        if (price <= 0) return;
+        currentEmit?.({ type: "expected_price", venue, symbol: code, price, previousClose, t: Math.floor(atMs / 1000) });
+      },
+      tier,
+    );
+
   const openStock = (slot: StockSlot): void => {
     const subscribedVenue = slot.venue;
     let previousClose: number | undefined;
@@ -201,6 +216,13 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       },
       slot.tier,
     );
+    const stopQuote = slot.stop;
+    const stopExpected = subscribedVenue === "nxt" ? null : watchExpectedPrice(slot.code, subscribedVenue, slot.tier);
+    if (stopExpected === null) return endExpectedPrice(slot.code);
+    slot.stop = () => {
+      stopQuote?.();
+      stopExpected();
+    };
   };
 
   const closeSlot = (slot: WatchSlot): void => {

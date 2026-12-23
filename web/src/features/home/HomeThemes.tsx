@@ -3,6 +3,8 @@ import { useNavigate } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { signedRate } from "../market-page/marketFormat";
+import { MarketSection } from "../market-page/MarketSection";
+import { sectionOf } from "../market-page/marketSections";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
 import {
@@ -16,11 +18,12 @@ import {
   themeRateX,
   themeTicks,
 } from "./homeModel";
-import { HomeSectionHead } from "./HomeSectionHead";
 import type { HomeStock } from "./homeStocks";
 import { type HomeStockAnchor, HomeStockTip } from "./HomeStockTip";
 import { rateTickLabel } from "./swarmLayout";
 import type { HomeThemeBoard } from "./useHomeThemeBoard";
+
+const SECTION = sectionOf("themes");
 
 const DIRECTIONS = [
   { value: "up", label: "오른 테마" },
@@ -114,11 +117,9 @@ function ThemeRows({ rows, stocks }: { readonly rows: readonly HomeThemeRow[]; r
 }
 
 export function HomeThemes({
-  connected,
   board,
   stocks,
 }: {
-  readonly connected: boolean;
   readonly board: HomeThemeBoard;
   readonly stocks: ReadonlyMap<SymbolCode, HomeStock>;
 }) {
@@ -127,7 +128,6 @@ export function HomeThemes({
   const rows = useMemo(() => buildHomeThemeRows(themes ?? [], stocks, direction), [themes, stocks, direction]);
 
   const body = (() => {
-    if (!connected) return <EmptyState kind="none" title="시세에 연결되지 않았습니다" />;
     if (themes === undefined && board.isError) {
       return <ErrorState message="테마를 받지 못했습니다" retry={() => void board.refetch()} />;
     }
@@ -138,14 +138,13 @@ export function HomeThemes({
   })();
 
   return (
-    <section className="home-section" data-home-section="themes" aria-label="오늘의 테마">
-      <HomeSectionHead
-        title={buildThemeTitle(rows, direction) ?? "오늘의 테마"}
-        sub="테마에 든 종목을 등락률 자리에 놓았습니다. 이름은 거래대금이 가장 큰 종목입니다."
-      >
-        <Segmented<ThemeDirection> label="테마 방향" mode="pressed" variant="plain" options={DIRECTIONS} value={direction} onChange={setDirection} />
-      </HomeSectionHead>
+    <MarketSection
+      section={SECTION}
+      headline={buildThemeTitle(rows, direction)}
+      lead="테마에 든 종목을 등락률 자리에 놓았습니다. 이름은 거래대금이 가장 큰 종목입니다."
+      actions={<Segmented<ThemeDirection> label="테마 방향" mode="pressed" size="sm" options={DIRECTIONS} value={direction} onChange={setDirection} />}
+    >
       {body}
-    </section>
+    </MarketSection>
   );
 }

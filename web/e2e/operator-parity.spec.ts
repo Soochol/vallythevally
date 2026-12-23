@@ -26,7 +26,7 @@ import { Scenario } from "./fixtures/scenario";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harness";
-import { BASE, cellAt, openOrderWindow, status as orderStatus, win as orderWin } from "./order-window";
+import { BASE, cellAt, openOrderWindow, orderConnected, status as orderStatus } from "./order-window";
 import { openScreener, rows as screenerRows, rerun } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 
@@ -44,8 +44,7 @@ test("백테스트: 전략 실행 결과 표시 및 금지어 없음", async ({ 
   await page.goto("/backtest");
 
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
-  const totalKpi = page.locator('[data-kpi="total"]');
-  await expect(totalKpi).not.toHaveAttribute("data-value", "");
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
   await assertNoForbiddenCopy(page);
 });
 
@@ -407,7 +406,7 @@ directTest.describe("주문 길", () => {
     await seedVaultKeys(page, [KEY_ONE]);
     await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
     await activateWindow(page, "호가주문");
-    await expect(orderWin(page)).toBeVisible();
+    await orderConnected(page);
     await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 
     await cellAt(page, "buy", BASE).dblclick();

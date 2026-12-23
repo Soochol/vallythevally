@@ -5,6 +5,7 @@ import type { TradingCapabilities } from "../api/generated/contract/profile/Trad
 import * as keyOwnerCopy from "../features/direct-feed/keyOwnerCopy";
 import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
+import * as ruleText from "../features/journal-page/rules/ruleText";
 import * as orderAccount from "../features/order/orderAccount";
 import * as orderCapabilities from "../orders/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
@@ -55,6 +56,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/direct-feed/keyOwnerCopy.ts": keyOwnerCopy,
   "/src/features/order/unresolvedText.ts": unresolvedText,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
+  "/src/features/journal-page/rules/ruleText.ts": ruleText,
   "/src/features/order/orderAccount.ts": orderAccount,
   "/src/orders/order/orderCapabilities.ts": orderCapabilities,
   "/src/features/sunset/copy.ts": sunsetCopy,
@@ -77,6 +79,7 @@ const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>>
 const NON_COPY_TEXT_HELPER_ALLOWLIST: Readonly<Record<string, string>> = {
   "/src/features/backtest-page/codeText.ts": "python_strategy_source_helper",
   "/src/features/backtest-page/failureText.ts": "rate_limit_retry_formatter",
+  "/src/features/backtest-page/report/wonText.ts": "won_amount_formatter",
   "/src/features/etf-page/desktop/etfText.ts": "etf_number_and_date_formatter",
 };
 

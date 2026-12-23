@@ -9,7 +9,7 @@ import { SIDE_LABEL } from "../../lib/orderSide";
 import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
 import { DEFAULT_TRADING_HOURS, formatClockMinute, isAfterMarketUnsupported, sessionSchedule, type TradingHours } from "../../lib/marketSession";
-import type { WatchQuote } from "../../stores/quoteBook";
+import { liveTradedQuoteOf, type WatchQuote } from "../../stores/quoteBook";
 import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, SideFillSummary, UnknownPositionReason } from "../../journal/replayFills";
@@ -46,8 +46,7 @@ export function atLivePrice(holding: TradingHolding | null, lastPrice: number | 
 }
 
 export function liveWatchQuote(watch: WatchQuote): Quote | null {
-  if (watch.limited || watch.stale || watch.quote === undefined || watch.quote.source === "expected") return null;
-  return watch.quote;
+  return liveTradedQuoteOf(watch) ?? null;
 }
 
 export function atWatchQuote(holding: TradingHolding, watch: WatchQuote): TradingHolding {

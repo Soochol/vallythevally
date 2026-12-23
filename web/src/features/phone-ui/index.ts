@@ -49,6 +49,7 @@ export {
 } from "./MiniHeatmap";
 export {
   formatStockRowTradeAmount,
+  ExpectedMark,
   PhoneStockRow,
   type PhoneStockRowProps,
 } from "./PhoneStockRow";

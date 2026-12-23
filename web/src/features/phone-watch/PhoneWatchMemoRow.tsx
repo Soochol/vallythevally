@@ -4,6 +4,7 @@ import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { direction, formatPercent } from "../../lib/format";
 import { quoteBook } from "../../stores/realtime";
 import { DIRECTION_TEXT, stripSignPrefix } from "../list/listRow";
+import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { MemoRow } from "../watch/MemoRow";
 import type { MemoHead } from "../watch/watchVirtual";
 import { type GroupSummary, summarizeGroup } from "./model";
@@ -20,7 +21,7 @@ export interface PhoneWatchMemoRowProps {
 }
 
 function useGroupSummary(codes: readonly SymbolCode[]): GroupSummary {
-  const cachedRef = useRef<GroupSummary>({ count: codes.length, avgChangeRate: null, direction: "flat" });
+  const cachedRef = useRef<GroupSummary>({ count: codes.length, avgChangeRate: null, direction: "flat", expected: false });
   const subscribe = useCallback(
     (listener: () => void) => {
       const unsubs = codes.map((code) => quoteBook.subscribe(code, listener));
@@ -34,7 +35,12 @@ function useGroupSummary(codes: readonly SymbolCode[]): GroupSummary {
   const getSnapshot = useCallback((): GroupSummary => {
     const next = summarizeGroup(codes, (code) => quoteBook.get(code).quote);
     const prev = cachedRef.current;
-    if (prev.count === next.count && prev.avgChangeRate === next.avgChangeRate && prev.direction === next.direction) {
+    if (
+      prev.count === next.count &&
+      prev.avgChangeRate === next.avgChangeRate &&
+      prev.direction === next.direction &&
+      prev.expected === next.expected
+    ) {
       return prev;
     }
     cachedRef.current = next;
@@ -58,6 +64,7 @@ function AverageRate({ codes }: { readonly codes: readonly SymbolCode[] }) {
   return (
     <span aria-hidden="true" className={`phone-watch-memo-rate num ${DIRECTION_TEXT[summary.direction]}`}>
       {formatGroupAvgRate(summary.avgChangeRate)}
+      {summary.expected && <ExpectedMark />}
     </span>
   );
 }

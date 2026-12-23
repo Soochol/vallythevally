@@ -201,6 +201,7 @@
 }
 
 .phone-board-sym-rate {
+  position: relative;
   color: var(--text-2);
 }
 
@@ -514,4 +515,10 @@
   background: transparent;
   color: var(--text-off);
   cursor: not-allowed;
+}
+
+.phone-board-detail-article .board-disclaimer {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-m);
+  background: var(--bg);
 }

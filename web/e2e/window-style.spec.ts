@@ -2,17 +2,20 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { minWindowSize } from "../src/layout/canvas/geometry";
 import { DENSITY_STORAGE_KEY, DENSITY_SCALE, type Density } from "../src/persist/density";
+import { canvasWidthAt } from "./canvas-width";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { test as orderTest } from "./order-window";
 import { CHART_WINDOW, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1300 };
-const STAGE = { w: VIEWPORT.width - 130, h: VIEWPORT.height - 86 };
+const STAGE = { w: canvasWidthAt(VIEWPORT.width), h: VIEWPORT.height - 86 };
 const THEMES = [{ name: "다크", key: "editorial-dark" }, { name: "화이트", key: "editorial-light" }] as const;
 const DENSITIES: readonly Density[] = DENSITY_SCALE.map((spec) => spec.value);
 const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
 const PAD_X = 12;
+const WIDE_PAD_X = 16;
+const WIDE_ACCOUNT_POPOVERS: ReadonlySet<string> = new Set(["미체결 주문", "보유종목", "내 체결"]);
 const POSITION_TOLERANCE = 0.5;
 const CLOCK = "20261109100000";
 
@@ -501,12 +504,13 @@ for (const scene of SCENES) {
             await test.step(entry.name, async () => {
               const layer = await openPopover(page, frame, entry);
               const sample = await samplePopover(layer);
+              const padX = entry.name.endsWith("설정") || WIDE_ACCOUNT_POPOVERS.has(entry.name) ? WIDE_PAD_X : PAD_X;
               expect.soft(sample.framed, `${entry.name}: .pop-frame 틀`).toBe(true);
               expect.soft(sample.parts, `${entry.name}: 머리·본문·아래 줄 순서`).toMatch(/^(pop-frame-head|pop-frame-search) > pop-frame-body( > pop-frame-foot)?$/);
               expect.soft(sample.rootPadding, `${entry.name}: popover 안쪽 여백`).toEqual([0, 0, 0, 0]);
-              expect.soft(sample.headPadding.slice(1).filter((_, index) => index % 2 === 0), `${entry.name}: 머리 좌우 여백`).toEqual([PAD_X, PAD_X]);
-              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual([PAD_X, PAD_X]);
-              if (sample.footPadding !== null) expect.soft([sample.footPadding[1], sample.footPadding[3]], `${entry.name}: 아래 줄 좌우 여백`).toEqual([PAD_X, PAD_X]);
+              expect.soft(sample.headPadding.slice(1).filter((_, index) => index % 2 === 0), `${entry.name}: 머리 좌우 여백`).toEqual([padX, padX]);
+              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual([padX, padX]);
+              if (sample.footPadding !== null) expect.soft([sample.footPadding[1], sample.footPadding[3]], `${entry.name}: 아래 줄 좌우 여백`).toEqual([padX, padX]);
               expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(overlay);
               await page.keyboard.press("Escape");
               await page.keyboard.press("Escape");

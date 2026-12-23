@@ -3,7 +3,7 @@ import type { FeedBook } from "../src/api/generated/FeedBook";
 import { MORNING } from "./fixtures/book-time";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
+import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -145,7 +145,7 @@ test("설정에서 주문 경로를 NXT로 바꾸면 단추와 요청에 실리�
   expect(writesTo(api, "place")[0]!.body.venue).toBe("nxt");
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown> | undefined)?.orderSettings).toMatchObject({ venue: "nxt" });
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(routeButton(page)).toHaveText("");
   await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 NXT");
   await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 NXT");
@@ -558,7 +558,6 @@ test("⚙에서 주문 경로를 KRX로 바꿔도 호가·체결 구독은 다�
   await openOrderWindow(page, scenario);
   await pollSaved(() => feedSubscriptions(scenario, "book", "combined").length).toBe(1);
   const messagesBefore = scenario.live.messages.length;
-  const quoteVenuesBefore = requestedVenues(scenario, `/api/symbols/${CODE}/order-book`);
   await routeButton(page).click();
   await page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" }).getByRole("button", { name: "KRX" }).click();
   await expect(routeButton(page)).toHaveText("");
@@ -571,7 +570,7 @@ test("⚙에서 주문 경로를 KRX로 바꿔도 호가·체결 구독은 다�
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body.venue).toBe("krx");
   expect(scenario.live.messages.slice(messagesBefore).filter((m) => m.type === "subscribe_feed" || m.type === "unsubscribe")).toEqual([]);
-  expect(requestedVenues(scenario, `/api/symbols/${CODE}/order-book`)).toEqual(quoteVenuesBefore);
+  expect([...new Set(requestedVenues(scenario, `/api/symbols/${CODE}/order-book`))]).toEqual(["combined"]);
 });
 
 test("NXT에서 거래되지 않는 종목을 NXT로 보면 호가주문창은 통합으로 구독하고 도킹 탭에 통합 표시가 있고 본문에는 없다", async ({ page, scenario }) => {
@@ -847,6 +846,7 @@ test.describe("주문 후속", () => {
     ordersOn(scenario);
     const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3)]);
     await openOrderWindow(page, scenario);
+    await expect(page.getByTestId("order-total-buy")).toContainText("(2)");
     await page.clock.pauseAt(PAUSED_AT);
     await pressTotal(page);
     await arriveAtSamePrice(page, scenario, api, () => api.open.push(openOrder("0000003", "buy", 70_000, 9)));
@@ -1066,7 +1066,7 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창
   expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/system/kiwoom/keys")).toHaveLength(keysBeforeHide);
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await page.clock.runFor(100);
   await expect.poll(() => api.seen.filter((s) => s.path === "/api/trading/open-orders").length).toBeGreaterThan(
     api.seen.slice(0, tradingBeforeHide).filter((s) => s.path === "/api/trading/open-orders").length,

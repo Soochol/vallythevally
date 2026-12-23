@@ -1,10 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../api/accountTypes";
 import type { BarRoute, FeedRoute } from "../feed/hubRoutes";
-import type { WatchRoute } from "../feed/marketSocket";
+import type { QuoteEvent, WatchRoute } from "../feed/marketSocket";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
 import { bindEnginePort, bindPublicWatchRoute, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";
+import { useRealtimeStopsStore } from "./realtimeStops";
 
 const fallbackFeeds: FeedRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
 const fallbackBars: BarRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
@@ -199,4 +200,17 @@ describe("엔진 포트 켜고 끄기", () => {
       vi.resetModules();
     }
   });
+});
+
+test("예상체결가 이벤트는 실시간을 못 받는 종목 목록을 지우지 않고, 다시 연결은 지운다", () => {
+  let emit: (event: QuoteEvent) => void = () => {};
+  marketSocket.routeWatch({ watch: (_symbols, _venue, next) => (emit = next), stop: () => {} });
+  const limited = () => [...useRealtimeStopsStore.getState().limitedQuotes];
+  emit({ type: "watch_limited", symbols: ["000660"] });
+  emit({ type: "expected_price", venue: "combined", symbol: "005930", price: 71_900, previousClose: 0, t: 1_795_000_001 });
+  emit({ type: "expected_price_ended", symbol: "005930" });
+  expect(limited()).toEqual(["000660"]);
+  emit({ type: "resync" });
+  expect(limited()).toEqual([]);
+  marketSocket.routeWatch(null);
 });

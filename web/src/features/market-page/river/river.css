@@ -18,12 +18,15 @@
 .rv-market-name { color: var(--text-2); font-size: var(--fs-b); }
 .rv-market-level { font-size: var(--fs-xl); font-weight: 500; line-height: 1.2; letter-spacing: -0.03em; }
 .rv-market-change { font-size: var(--fs-b); font-weight: 500; }
-.rv-spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); overflow: visible; color: var(--text-2); }
+.rv-spark { display: block; flex: 1 1 44px; width: 100%; min-height: 44px; margin-top: var(--s2); overflow: visible; color: var(--text-2); }
 .rv-spark[data-tone="up"] { color: var(--up); }
 .rv-spark[data-tone="down"] { color: var(--down); }
 .rv-spark path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .rv-spark line { stroke: var(--line-strong); stroke-dasharray: 2 4; }
-.rv-side { display: grid; align-content: center; gap: var(--s2); min-width: 200px; margin: 0; padding-inline: var(--s4); font-size: var(--fs-s); }
+.rv-sides { display: grid; align-content: center; gap: var(--s2); min-width: 200px; padding-inline: var(--s4); font-size: var(--fs-s); }
+.rv-side { display: grid; gap: var(--s1); margin: 0; }
+.rv-side-note { margin: 0; padding-top: var(--s2); border-top: 1px solid var(--line); color: var(--text-2); }
+.rv-side-note small { color: var(--text-3); font-size: var(--fs-xs); }
 .rv-side > div { display: flex; justify-content: space-between; gap: var(--s4); }
 .rv-side dt { color: var(--text-3); }
 .rv-side dd { display: flex; gap: var(--s2); margin: 0; }
@@ -46,7 +49,6 @@
 .rv-block:focus-visible, .rv-bank:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rv-block-tag { display: inline-flex; gap: var(--s2); font-size: var(--fs-s); line-height: 18px; }
 .rv-block-tag b { font-weight: 500; }
-.rv-block[data-shape="thin"] .rv-block-tag { padding: 0 var(--s2); border-radius: var(--r-s); background: var(--page-bg); }
 .rv-block[data-shape="tall"] .rv-block-tag { flex-direction: column; align-items: center; gap: 0; font-size: var(--fs-xl); font-weight: 500; line-height: 1.2; letter-spacing: -0.03em; }
 .rv-block small { margin-top: var(--s1); font-size: var(--fs-s); }
 .rv-bank[data-dimmed="true"], .rv-block[data-dimmed="true"] { opacity: 0.25; }

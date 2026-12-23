@@ -9,7 +9,7 @@ export type PeriodOptionalColumn = "cost" | "cum" | "rr" | "avg" | "mdd";
 export type PeriodSortKey = "time" | "n" | "win" | "buy" | "sell" | "cost" | "pnl" | "ret" | "cum" | "rr" | "avg" | "mdd";
 export type JournalDistMode = "hold" | "ret";
 export type JournalSort = "time" | "pnl" | "ret";
-export type JournalQuickFilter = "all" | "intraday" | "swing" | "scaled";
+export type JournalQuickFilter = "all" | "intraday" | "swing" | "scaled" | "unreviewed";
 export type JournalTf = "1" | "3" | "5" | "10" | "D";
 
 export const JOURNAL_TFS: readonly { readonly tf: JournalTf; readonly label: string }[] = [
@@ -60,6 +60,7 @@ export interface JournalFilters {
   readonly tag: string | null;
   readonly sym: string | null;
   readonly pattern: string | null;
+  readonly day: string | null;
 }
 
 export type JournalFilterKey = keyof JournalFilters;
@@ -102,13 +103,11 @@ export interface JournalTrade {
   readonly net: number;
   readonly avgBuy: number;
   readonly avgSell: number;
-  readonly mfe: number;
-  readonly mae: number;
+  readonly afterBuy: { readonly low: number; readonly high: number } | null;
   readonly exitRet: number;
   readonly styleIdx: 0 | 1 | 2;
   readonly entrySlot: number;
   readonly exitSlot: number;
-  readonly fillSlots: readonly number[];
   readonly pairIdx: number;
   readonly defaultTags: readonly string[];
   readonly defaultMemo: string;
@@ -255,6 +254,7 @@ export const EMPTY_FILTERS: JournalFilters = {
   tag: null,
   sym: null,
   pattern: null,
+  day: null,
 };
 
 export const TF_TO_PERIOD: Record<JournalTf, Period> = {

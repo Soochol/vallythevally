@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, isShortOf, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 
 const day = (date: string, tradeValueEok: number) => ({ date, tradeValueEok });
 
@@ -19,6 +19,16 @@ describe("flowPeriod", () => {
       expect(allowed, period).toEqual(expected[period]);
       expect(defaultUnitOf(period), period).toBe(expected[period][0]);
     }
+  });
+
+  it("받은 날이 기간에 못 미치면 기간 이름 대신 받은 날수를 말한다", () => {
+    expect(receivedPeriodLabel("5y", 60)).toBe("60일");
+    expect(receivedPeriodLabel("120", 60)).toBe("60일");
+    expect(isShortOf("60", 58)).toBe(false);
+    expect(receivedPeriodLabel("5y", 1_230)).toBe("5년");
+    expect(receivedPeriodLabel("1y", 0)).toBe("1년");
+    expect(receivedPeriodLabel("1y", null)).toBe("1년");
+    expect(receivedPeriodLabel("today", null)).toBe("오늘");
   });
 
   it("월 막대는 달마다 하루 평균이다", () => {

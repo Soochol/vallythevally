@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { type Scenario, canvasWindow, expect } from "./harness";
-import { BASE, CODE, openOrderWindow, ordersOn, otherAccount, test, tradingApi, win } from "./order-window";
+import { BASE, CODE, openOrderWindow, orderConnected, ordersOn, otherAccount, test, tradingApi } from "./order-window";
 import { headSymbol } from "./window-grab";
 
 const HYNIX = "000660";
@@ -175,7 +175,7 @@ for (const { width, funding } of [{ width: 480, funding: "보임" }, { width: 40
     api.orderable = { cashAmount: 596_000, cashQuantity: 8, marginAmount: 21_495_000, marginQuantity: 298, deposit: 12_340_000, unpaid: 0, stockRate: 40, accountRate: 40, appliedRate: 40 };
     api.creditOrderable = { depositRate: 45, amount: 142_500_000, quantity: 1_979 };
     await page.reload();
-    await expect(win(page)).toBeVisible();
+    await orderConnected(page);
     const buyable = page.getByTestId("summary-buyable");
     await expect(buyable).toContainText("596,000원");
     await buyable.click();

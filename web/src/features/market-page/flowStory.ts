@@ -1,5 +1,5 @@
 import { formatEok } from "./marketFormat";
-import { PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
+import { receivedPeriodLabel, type FlowPeriod } from "./flowPeriod";
 import type { FlowFigures } from "./flowFigures";
 import type { FlowChart } from "./cumulativeLines";
 import { subject } from "../../lib/josa";
@@ -29,14 +29,14 @@ const PERIOD_WHO = [
   { key: "individual", label: "개인" },
 ] as const;
 
-export function periodHeadline(figures: FlowFigures | null, period: FlowPeriod): string | null {
+export function periodHeadline(figures: FlowFigures | null, period: FlowPeriod, receivedDays: number | null): string | null {
   const amounts = PERIOD_WHO.flatMap(({ key, label }) => {
     const value = figures?.[key] ?? null;
     return value === null ? [] : [{ label, value }];
   });
   const largest = amounts.toSorted((a, b) => Math.abs(b.value) - Math.abs(a.value))[0];
   if (largest === undefined || Math.round(largest.value) === 0) return null;
-  return `${PERIOD_LABEL[period]} 동안 ${subject(largest.label)} 코스피에서 ${formatEok(Math.abs(Math.round(largest.value)))} 원어치를 ${largest.value < 0 ? "팔았습니다" : "샀습니다"}`;
+  return `${receivedPeriodLabel(period, receivedDays)} 동안 ${subject(largest.label)} 코스피에서 ${formatEok(Math.abs(Math.round(largest.value)))} 원어치를 ${largest.value < 0 ? "팔았습니다" : "샀습니다"}`;
 }
 
 export function pairHeadline(ranked: readonly { readonly label: string; readonly value: number }[]): string | null {

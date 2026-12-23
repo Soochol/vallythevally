@@ -3,24 +3,36 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
 import { nextQuoteRetryPlan, retryDelay, shouldRetry } from "../api/retry";
+import { subscribeMarketBoundary } from "../api/serverClock";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
+import { type ExpectedPrice, quoteAtExpected } from "../lib/expectedQuote";
 import { kstDay } from "../lib/kst";
+import type { TradingHoursByDate } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
 
 export interface WatchQuote {
   readonly quote: Quote | undefined;
   readonly limited: boolean;
   readonly stale: boolean;
+  readonly lastTrade?: Quote;
 }
 
 const EMPTY: WatchQuote = { quote: undefined, limited: false, stale: false };
 
 export function liveQuoteOf(row: WatchQuote): Quote | undefined {
   return row.stale || row.limited ? undefined : row.quote;
+}
+
+export function tradedQuoteOf(row: WatchQuote): Quote | undefined {
+  return row.quote?.source === "expected" ? row.lastTrade : row.quote;
+}
+
+export function liveTradedQuoteOf(row: WatchQuote): Quote | undefined {
+  return row.stale || row.limited ? undefined : tradedQuoteOf(row);
 }
 
 export interface LeaseOptions {
@@ -39,6 +51,26 @@ function sameTiers(a: ReadonlyMap<SymbolCode, QuoteTier>, b: ReadonlyMap<SymbolC
   for (const [code, tier] of a) if (b.get(code) !== tier) return false;
   return true;
 }
+
+interface QuoteBookDeps {
+  readonly socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>;
+  readonly fetchQuotePages: FetchQuotePages;
+  readonly now?: () => number;
+  readonly nxtEnabled?: (code: SymbolCode) => boolean | undefined;
+  readonly tradingHours?: () => TradingHoursByDate;
+}
+
+interface ReceivedExpectedPrice extends ExpectedPrice {
+  readonly stale: boolean;
+}
+
+interface LastTrade {
+  readonly quote: Quote;
+  readonly stale: boolean;
+}
+
+const sameShown = (a: WatchQuote, b: WatchQuote): boolean =>
+  a.stale === b.stale && a.quote?.price === b.quote?.price && a.quote?.change === b.quote?.change && a.quote?.source === b.quote?.source;
 
 type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
 
@@ -139,6 +171,9 @@ export class QuoteBook {
   // 서버는 이 집합이 바뀔 때만 다시 보낸다. 줄이 빠졌다 들어와도 서버가 새로 알리기 전까지는 이 값이 맞다.
   private serverLimited = new Set<SymbolCode>();
   private readonly rows = new Map<SymbolCode, WatchQuote>();
+  private readonly lastTrades = new Map<SymbolCode, LastTrade>();
+  private readonly expectedPrices = new Map<SymbolCode, ReceivedExpectedPrice>();
+  private readonly shown = new Map<SymbolCode, WatchQuote>();
   private readonly missingClose = new Set<SymbolCode>();
   private readonly pricedAt = new Map<SymbolCode, UnixSeconds>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
@@ -147,8 +182,9 @@ export class QuoteBook {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private scheduled = false;
   private live = true;
+  private unsubscribeBoundary: (() => void) | undefined;
 
-  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages; now?: () => number }) {
+  constructor(private readonly deps: QuoteBookDeps) {
     deps.socket.onQuotes((e) => this.onEvent(e));
     deps.socket.watch?.((c) => this.onConnection(c));
   }
@@ -177,6 +213,7 @@ export class QuoteBook {
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
     this.primeAsked = new Set();
+    this.expectedPrices.clear();
     for (const code of [...this.rows.keys()]) this.drop(code);
     if (this.watched.length > 0) {
       this.deps.socket.setWatch(this.watched, venue, this.watchTiers);
@@ -188,6 +225,8 @@ export class QuoteBook {
 
   clear(): void {
     this.cancelTimers();
+    this.unsubscribeBoundary?.();
+    this.unsubscribeBoundary = undefined;
     this.leases.clear();
     this.venue = "combined";
     this.watched = [];
@@ -201,11 +240,20 @@ export class QuoteBook {
     this.scheduled = false;
     this.live = true;
     this.missingClose.clear();
+    this.expectedPrices.clear();
     for (const code of [...this.rows.keys()]) this.drop(code);
     this.listeners.clear();
   }
 
   get(code: SymbolCode): WatchQuote {
+    return this.shown.get(code) ?? EMPTY;
+  }
+
+  lastRatedTrade(code: SymbolCode): Quote | undefined {
+    return this.missingClose.has(code) ? undefined : this.lastTrades.get(code)?.quote;
+  }
+
+  private tradeRow(code: SymbolCode): WatchQuote {
     return this.rows.get(code) ?? EMPTY;
   }
 
@@ -267,7 +315,7 @@ export class QuoteBook {
   }
 
   private needsPrime(code: SymbolCode): boolean {
-    return !this.entries.has(code) && this.get(code).quote === undefined;
+    return !this.entries.has(code) && this.tradeRow(code).quote === undefined;
   }
 
   private loadPrimes(): void {
@@ -332,7 +380,7 @@ export class QuoteBook {
     this.frontSymbols = front;
     const next = union(lists);
     const newlyFrontStale = this.live
-      ? next.filter((c) => front.has(c) && !prevFront.has(c) && this.entries.has(c) && this.get(c).stale && !this.get(c).limited)
+      ? next.filter((c) => front.has(c) && !prevFront.has(c) && this.entries.has(c) && this.tradeRow(c).stale && !this.tradeRow(c).limited)
       : [];
     if (sameOrder(next, this.watched) && sameTiers(tiers, this.watchTiers)) {
       if (newlyFrontStale.length > 0) this.refresh(newlyFrontStale);
@@ -395,7 +443,7 @@ export class QuoteBook {
     const plan = nextQuoteRetryPlan(attempts, error, this.now(), inRecovery);
     if (plan === null) return;
     const needs = (c: SymbolCode) =>
-      sameEntry(c) && (plan.emptyOnly ? this.get(c).quote === undefined : this.needsQuote(c, acceptStale) || this.needsBackfill(c));
+      sameEntry(c) && (plan.emptyOnly ? this.tradeRow(c).quote === undefined : this.needsQuote(c, acceptStale) || this.needsBackfill(c));
     if (!symbols.some(needs)) return;
     this.after(plan.delayMs, () => {
       const missing = symbols.filter(needs);
@@ -404,12 +452,12 @@ export class QuoteBook {
   }
 
   private needsQuote(code: SymbolCode, acceptStale: boolean): boolean {
-    const row = this.get(code);
+    const row = this.tradeRow(code);
     return row.quote === undefined || (acceptStale && row.stale);
   }
 
   private needsBackfill(code: SymbolCode): boolean {
-    const q = this.get(code).quote;
+    const q = this.tradeRow(code).quote;
     if (q === undefined) return false;
     if (this.missingClose.has(code)) return true;
     if (preservesDayVolume(q) && q.volume === 0) return true;
@@ -419,7 +467,7 @@ export class QuoteBook {
   private applyPolled(quotes: readonly Quote[], sameEntry: (code: SymbolCode) => boolean, acceptStale: boolean): void {
     for (const q of quotes) {
       if (!sameEntry(q.symbol)) continue;
-      const row = this.get(q.symbol);
+      const row = this.tradeRow(q.symbol);
       if (this.needsQuote(q.symbol, acceptStale)) {
         this.missingClose.delete(q.symbol);
         this.receive({ quote: q, limited: row.limited, stale: !this.live || row.limited });
@@ -428,6 +476,7 @@ export class QuoteBook {
         const merged = backfillFromPolled(row.quote, q, lackingClose);
         if (lackingClose && q.price - q.change > 0) this.missingClose.delete(q.symbol);
         if (merged !== row.quote) this.put(q.symbol, { quote: merged, limited: row.limited, stale: row.stale });
+        else if (lackingClose) this.reshow(q.symbol);
       }
     }
   }
@@ -437,6 +486,7 @@ export class QuoteBook {
     if (nextLive === this.live) return;
     this.live = nextLive;
     if (!nextLive) {
+      this.expireExpectedPrices();
       for (const code of this.watched) {
         const row = this.rows.get(code);
         if (row !== undefined && !row.stale) this.put(code, { quote: row.quote, limited: row.limited, stale: true });
@@ -459,7 +509,7 @@ export class QuoteBook {
         const withoutClose = e.withoutPreviousClose ? new Set(e.withoutPreviousClose) : null;
         for (const q of e.quotes) {
           if (!this.entries.has(q.symbol)) continue;
-          const row = this.get(q.symbol);
+          const row = this.tradeRow(q.symbol);
           const lackingClose = withoutClose?.has(q.symbol) === true;
           const prevLackingClose = this.missingClose.has(q.symbol);
           const quote = mergeRealtimeQuote(q, row.quote, lackingClose, prevLackingClose);
@@ -470,12 +520,27 @@ export class QuoteBook {
         }
         return;
       }
+      case "expected_price": {
+        if (e.venue !== this.venue || !this.entries.has(e.symbol)) return;
+        const known = this.expectedPrices.get(e.symbol);
+        if (known !== undefined && known.t > e.t) return;
+        this.expectedPrices.set(e.symbol, { price: e.price, previousClose: e.previousClose, t: e.t, stale: false });
+        this.unsubscribeBoundary ??= subscribeMarketBoundary(() => {
+          for (const code of this.expectedPrices.keys()) this.reshow(code);
+        });
+        this.reshow(e.symbol);
+        return;
+      }
+      case "expected_price_ended": {
+        if (this.entries.has(e.symbol) && this.expectedPrices.delete(e.symbol)) this.reshow(e.symbol);
+        return;
+      }
       case "watch_limited": {
         this.serverLimited = new Set(e.symbols);
         const recovered: SymbolCode[] = [];
         for (const code of this.watched) {
           const limited = this.serverLimited.has(code);
-          const wasLimited = this.get(code).limited;
+          const wasLimited = this.tradeRow(code).limited;
           this.setLimited(code, limited);
           if (wasLimited && !limited && this.live && this.frontSymbols.has(code)) recovered.push(code);
         }
@@ -484,6 +549,7 @@ export class QuoteBook {
       }
       case "resync": {
         this.serverLimited = new Set();
+        this.expireExpectedPrices();
         const recovered: SymbolCode[] = [];
         for (const code of this.watched) {
           const row = this.rows.get(code);
@@ -500,7 +566,7 @@ export class QuoteBook {
   }
 
   private setLimited(code: SymbolCode, limited: boolean): void {
-    const row = this.get(code);
+    const row = this.tradeRow(code);
     const stale = limited ? true : row.stale;
     if (row.limited !== limited || row.stale !== stale) this.put(code, { quote: row.quote, limited, stale });
   }
@@ -513,12 +579,66 @@ export class QuoteBook {
   private drop(code: SymbolCode): void {
     this.missingClose.delete(code);
     this.pricedAt.delete(code);
+    this.lastTrades.delete(code);
+    this.expectedPrices.delete(code);
+    this.shown.delete(code);
     if (this.rows.delete(code)) this.notify(code);
   }
 
   private put(code: SymbolCode, row: WatchQuote): void {
     this.rows.set(code, row);
+    this.keepTrade(code, row);
+    this.shown.set(code, this.shownRow(code, row));
     this.notify(code);
+  }
+
+  private keepTrade(code: SymbolCode, row: WatchQuote): void {
+    if (row.quote !== undefined && row.quote.source !== "expected") {
+      this.lastTrades.set(code, { quote: row.quote, stale: row.stale });
+      return;
+    }
+    const known = this.lastTrades.get(code);
+    if (known !== undefined && row.stale) this.lastTrades.set(code, { quote: known.quote, stale: true });
+  }
+
+  private expireExpectedPrices(): void {
+    for (const [code, expected] of this.expectedPrices) {
+      this.expectedPrices.set(code, { ...expected, stale: true });
+      this.reshow(code);
+    }
+  }
+
+  private reshow(code: SymbolCode): void {
+    const row = this.rows.get(code);
+    if (row === undefined) return;
+    const next = this.shownRow(code, row);
+    if (sameShown(this.get(code), next)) return;
+    this.shown.set(code, next);
+    this.notify(code);
+  }
+
+  private shownRow(code: SymbolCode, row: WatchQuote): WatchQuote {
+    const expected = this.expectedQuote(code, row.quote);
+    if (expected === null && row.quote?.source !== "expected") return row;
+    const known = this.lastTrades.get(code);
+    const lastTrade = known?.stale === false ? known.quote : undefined;
+    return {
+      quote: expected ?? row.quote,
+      limited: row.limited,
+      stale: expected === null ? row.stale : !this.live || row.limited || !this.entries.has(code) || this.expectedPrices.get(code)?.stale === true,
+      ...(lastTrade !== undefined && { lastTrade }),
+    };
+  }
+
+  private expectedQuote(code: SymbolCode, traded: Quote | undefined): Quote | null {
+    const expected = this.expectedPrices.get(code);
+    if (traded === undefined || expected === undefined || (expected.previousClose <= 0 && this.missingClose.has(code))) return null;
+    return quoteAtExpected(traded, expected, {
+      venue: this.venue,
+      nxtEnabled: this.deps.nxtEnabled?.(code),
+      tradingHours: this.deps.tradingHours?.(),
+      now: Math.floor(this.now() / 1000),
+    });
   }
 
   private notify(code: SymbolCode): void {

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { Quote } from "../src/api/generated/Quote";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 
@@ -8,6 +9,127 @@ const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: 
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 const quote = (rate: number, price: number) => ({ ...heatmapQuote("000660", { rate, traded: 200_000 }, "realtime"), price });
+
+const PAIRS = [
+  { code: "005930", price: 101_970, rate: 3, priceText: "101,970", rateText: "+3.00%", tradedText: "3,000억" },
+  { code: "000660", price: 128_700, rate: 30, priceText: "128,700", rateText: "+30.00%", tradedText: "2,000억" },
+  { code: "028260", price: 1_287_000, rate: 11.11, priceText: "1,287,000", rateText: "+11.11%", tradedText: "500억" },
+] as const;
+const SHORT_THEME_CODE = "086520";
+
+const pairQuotes = (source: "expected" | "realtime") =>
+  PAIRS.map(({ code, price, rate }) => ({ ...heatmapQuote(code, { rate, traded: 200_000 }, source), price }));
+const shortQuotes = () => PAIRS.map(({ code }) => heatmapQuote(code, HEATMAP_TABLE[code]!, "realtime"));
+
+const listRow = (page: Page, code: string) => main(page).locator(`.hm-list-row[data-code="${code}"]`);
+
+const rowBoxes = (page: Page, code: string) =>
+  listRow(page, code).evaluate((row) => {
+    const edges = ({ left, right, width }: DOMRect) => ({ left, right, width });
+    const cellOf = (selector: string) => edges(row.querySelector(selector)!.getBoundingClientRect());
+    const inkOf = (selector: string) => {
+      const range = document.createRange();
+      range.selectNodeContents(row.querySelector(selector)!);
+      return edges(range.getBoundingClientRect());
+    };
+    const more = row.querySelector(".hm-list-row-more");
+    return {
+      row: edges(row.getBoundingClientRect()),
+      name: cellOf(".hm-list-name"),
+      priceCell: cellOf(".hm-list-price"),
+      price: inkOf(".hm-list-price"),
+      chip: cellOf(".hm-list-rate"),
+      rate: inkOf(".hm-list-rate"),
+      traded: cellOf(".hm-list-traded"),
+      tradedInk: inkOf(".hm-list-traded"),
+      more: more && edges(more.getBoundingClientRect()),
+    };
+  });
+
+async function expectSeparateNumbers(page: Page, mark: "" | "*") {
+  for (const { code, priceText, rateText, tradedText } of PAIRS) {
+    await expect(listRow(page, code).locator(".hm-list-price")).toHaveText(`${priceText}${mark}`);
+    await expect(listRow(page, code).locator(".hm-list-rate")).toHaveText(`${rateText}${mark}`);
+    await expect(listRow(page, code).locator(".hm-list-traded")).toHaveText(tradedText);
+  }
+  for (const { code, priceText, rateText } of PAIRS) {
+    const boxes = await rowBoxes(page, code);
+    const label = `${priceText}${mark} ${rateText}${mark}`;
+    expect.soft(boxes.name.width, `${label} name width`).toBeGreaterThan(30);
+    expect.soft(boxes.price.left - boxes.name.right, `${label} name to price`).toBeGreaterThanOrEqual(0);
+    expect.soft(boxes.chip.left - boxes.price.right, `${label} price to chip`).toBeGreaterThanOrEqual(0);
+    expect.soft(boxes.rate.left - boxes.chip.left, `${label} rate inside chip left`).toBeGreaterThanOrEqual(0);
+    expect.soft(boxes.chip.right - boxes.rate.right, `${label} rate inside chip right`).toBeGreaterThanOrEqual(0);
+    expect.soft(boxes.traded.left - boxes.chip.right, `${label} chip to traded`).toBeGreaterThanOrEqual(0);
+    expect.soft(boxes.row.right - boxes.traded.right, `${label} traded inside row`).toBeGreaterThanOrEqual(0);
+    expect.soft((boxes.more?.left ?? boxes.row.right) - boxes.tradedInk.right, `${label} traded ink inside ${boxes.more ? "more button" : "row"}`).toBeGreaterThanOrEqual(0);
+  }
+}
+
+async function expectShortColumns(page: Page, code: string, tradedWidth: number, moreWidth: number) {
+  const { row, name, priceCell, chip, traded } = await rowBoxes(page, code);
+  const near = (value: number, wanted: number, label: string) => expect.soft(value, `${code} ${label}`).toBeCloseTo(wanted, 0);
+  near(name.width, row.width - 10 - 60 - 60 - tradedWidth - moreWidth - 4 * 4, "name width");
+  near(priceCell.width, 60, "price column");
+  near(chip.right - priceCell.right, 64, "rate column with its gap");
+  near(traded.width, tradedWidth, "traded column");
+}
+
+async function expectAlignedWithHead(page: Page) {
+  const head = await main(page).locator(".hm-zoom-cols > span").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().right));
+  for (const { code, priceText } of PAIRS) {
+    const { priceCell, chip, traded } = await rowBoxes(page, code);
+    [priceCell, chip, traded].forEach((cell, index) => expect.soft(cell.right, `${priceText} under head ${index + 1}`).toBeCloseTo(head[index + 1]!, 0));
+  }
+}
+
+for (const { view, zoom, width, touch, density, tradedWidth } of [
+  { view: "리스트", zoom: false, width: 1280, touch: false, density: "compact", tradedWidth: 54 },
+  { view: "좁은 리스트", zoom: false, width: 800, touch: false, density: "compact", tradedWidth: 54 },
+  { view: "터치 리스트", zoom: false, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
+  { view: "여유 밀도 리스트", zoom: false, width: 1280, touch: false, density: "spacious", tradedWidth: 54 },
+  { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 48 },
+  { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 48 },
+  { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
+  { view: "여유 밀도 확대 목록", zoom: true, width: 1280, touch: false, density: "spacious", tradedWidth: 48 },
+] as const) {
+  test.describe(view, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch });
+
+    test(`PC ${view}의 긴 현재가는 등락률 칩과 겹치지 않고 짧은 값만 있으면 열 폭이 그대로다`, async ({ page, scenario }) => {
+      const moreWidth = touch ? 48 : 0;
+      const emit = (quotes: Quote[]) => scenario.live.emit({ type: "quotes", venue: "combined", quotes });
+      const shoot = async (kind: string) => {
+        const folder = process.env.VALLY_E2E_SHOTS;
+        if (folder) await main(page).screenshot({ path: `${folder}/heatmap-list-${kind}-${width}${zoom ? "-zoom" : ""}${touch ? "-touch" : ""}-${density}.png` });
+      };
+      seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), {
+        revision: 100,
+        themes: [
+          { id: "chips", name: "반도체", symbols: PAIRS.map((pair) => pair.code) },
+          { id: "holding", name: "지주", symbols: [SHORT_THEME_CODE] },
+        ],
+      });
+      await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
+      await page.goto(`/heatmap?view=list${zoom ? "&zoom=chips" : ""}`);
+      await pollSaved(() => watched(scenario, PAIRS[2].code)).toBe(true);
+      for (const { code } of PAIRS) await expectShortColumns(page, code, tradedWidth, moreWidth);
+
+      for (const [source, mark] of [["realtime", ""], ["expected", "*"]] as const) {
+        emit(pairQuotes(source));
+        await expectSeparateNumbers(page, mark);
+        if (!zoom) await expectShortColumns(page, SHORT_THEME_CODE, tradedWidth, moreWidth);
+        else await expectAlignedWithHead(page);
+        await shoot(source);
+      }
+
+      emit(shortQuotes());
+      await expect(listRow(page, PAIRS[2].code)).toContainText("105,000");
+      for (const { code } of PAIRS) await expectShortColumns(page, code, tradedWidth, moreWidth);
+      await shoot("short");
+    });
+  });
+}
 
 test("예상 시세 타일은 등락률 뒤와 카드 현재가 뒤에 별표를 단다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));

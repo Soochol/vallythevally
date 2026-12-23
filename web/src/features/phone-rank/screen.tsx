@@ -16,7 +16,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import { useSymbolInfos } from "../../api/queries";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
-import { liveQuoteOf } from "../../stores/quoteBook";
+import { liveQuoteOf, liveTradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook, whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
@@ -136,6 +136,7 @@ function RankStandardRow({
       quote={liveQuote}
       price={liveQuote?.price ?? row.price}
       changeRate={liveQuote?.changeRate ?? row.changeRate}
+      expected={liveQuote?.source === "expected"}
       data-rank-symbol={row.code}
       onClick={() => onSelect(row)}
     />
@@ -163,6 +164,7 @@ function RankWhaleStockRow({
       quote={liveQuote}
       price={liveQuote?.price ?? row.price}
       changeRate={liveQuote?.changeRate ?? null}
+      expected={liveQuote?.source === "expected"}
       data-rank-symbol={row.code}
       onClick={() => onSelect(row)}
     />
@@ -404,7 +406,7 @@ export default function PhoneRankScreen({
       const listSymbols = shownRankingRows
         .filter((item) => item.listed)
         .map((item) => item.code);
-      const live = liveQuoteOf(quoteBook.get(row.code));
+      const live = liveTradedQuoteOf(quoteBook.get(row.code));
       onOpenStock(row.code, {
         context: {
           listSymbols,
@@ -420,7 +422,7 @@ export default function PhoneRankScreen({
   const handleWhaleRowClick = useCallback(
     (row: RankWhaleRow) => {
       const listSymbols = shownWhaleRows.map((item) => item.code);
-      const live = liveQuoteOf(quoteBook.get(row.code));
+      const live = liveTradedQuoteOf(quoteBook.get(row.code));
       onOpenStock(row.code, {
         context: {
           listSymbols,

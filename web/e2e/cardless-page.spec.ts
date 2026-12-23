@@ -21,6 +21,7 @@ interface CardlessView {
   readonly boxes: string;
   readonly titles: readonly (keyof typeof TITLE_LOOKS)[];
   readonly dividers: number;
+  readonly hiddenTitle?: true;
 }
 
 const openPage = (url: string, ready: string, serve: (scenario: Scenario) => void = () => undefined): CardlessView["open"] => async (page, scenario) => {
@@ -51,12 +52,12 @@ const openAnalytics: CardlessView["open"] = async (page, scenario) => {
   await expect(page.locator(".jrn-an-hero")).toBeVisible();
 };
 
-const openBacktest = (tab: string): CardlessView["open"] => async (page, scenario) => {
+const openBacktest = (part: "결과" | "매매 표"): CardlessView["open"] => async (page, scenario) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
-  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
-  await page.getByRole("tablist", { name: "결과 보기" }).getByRole("tab", { name: tab, exact: true }).click();
-  await expect(page.locator(".bt-tabpanel:not([hidden]) .page-section-title").first()).toBeVisible();
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
+  if (part === "매매 표") await page.getByRole("button", { name: "표로 보기" }).click();
+  await expect(page.locator(".bt-results .page-section-title").first()).toBeVisible();
 };
 
 const WORK_VIEWS: readonly CardlessView[] = [
@@ -65,12 +66,13 @@ const WORK_VIEWS: readonly CardlessView[] = [
   { name: "히트맵 테마 크게", open: openHeatmap("zoom=chips", ".hm-zoom-side"), boxes: ".hm-zoom-side", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
   { name: "매매 복기", open: openJournal, boxes: ".jrn-list-col, .jrn-detail-col", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
   { name: "매매 복기 수익 분석", open: openAnalytics, boxes: ".jrn-an-hero", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
-  ...["성과", "거래", "검증"].map((tab): CardlessView => ({
-    name: `백테스트 ${tab}`,
-    open: openBacktest(tab),
-    boxes: ".bt-result-pane, .bt-tabpanel:not([hidden]) > .bt-section:first-child",
-    titles: ["page-frame-title", "page-section-title", "page-part-title"],
+  ...(["결과", "매매 표"] as const).map((part): CardlessView => ({
+    name: `백테스트 ${part}`,
+    open: openBacktest(part),
+    boxes: ".bt-results, .bt-hero",
+    titles: ["page-section-title", "page-part-title"],
     dividers: 0,
+    hiddenTitle: true,
   })),
 ];
 
@@ -84,14 +86,15 @@ const OPS_VIEWS: readonly CardlessView[] = [
 
 const CARDLESS_VIEWS: readonly CardlessView[] = [
   {
-    name: "시장 종합",
+    name: "홈",
     open: async (page, scenario) => {
       serveMarketRankings(scenario);
-      await openMarket(page);
+      await openHome(page);
     },
     boxes: ".mk-card, .mk-mcol, .iv-market, .iv-who, .rt-rotation, .rt-sectors, .wl-wall, .wl-featured, .mk-disc-list",
-    titles: ["page-frame-title", "page-section-title", "page-part-title"],
+    titles: ["page-section-title", "page-part-title"],
     dividers: 0,
+    hiddenTitle: true,
   },
   { name: "ETF 전체", open: openPage("/etf", ".eb-column"), boxes: ".eb-stage, .eb-flow, .eb-funds", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
   { name: "ETF 하나", open: openPage("/etf?code=444200", ".eb-compare"), boxes: ".eb-duo > :first-child, .eb-two, .eb-cash, .eb-similar", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
@@ -119,8 +122,8 @@ async function expectSurfaces(page: Page, selectors: readonly string[], color: s
   for (const selector of selectors) await expect.poll(() => backgroundOf(page, selector), selector).toBe(color);
 }
 
-async function openMarket(page: Page): Promise<void> {
-  await page.goto("/market?view=breadth");
+async function openHome(page: Page): Promise<void> {
+  await page.goto("/home?view=disclosures");
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".iv-market")).toHaveCount(2);
@@ -131,14 +134,14 @@ async function openMarket(page: Page): Promise<void> {
 
 async function contentBox(page: Page) {
   return page.locator("main.page-stage .page-frame").evaluate((frame) => {
-    const title = frame.querySelector(".page-frame-title")!.getBoundingClientRect();
+    const title = frame.querySelector(".page-frame-title")?.getBoundingClientRect();
     const body = frame.querySelector(".page-frame-body")!.getBoundingClientRect();
     const stage = frame.closest(".page-stage")!;
     const stageLeft = stage.getBoundingClientRect().left;
     return {
       width: Math.round(body.width),
-      titleOffset: Math.round(title.left - body.left),
-      titleGap: Math.round(body.top - title.bottom),
+      titleOffset: title ? Math.round(title.left - body.left) : null,
+      titleGap: title ? Math.round(body.top - title.bottom) : null,
       sideDifference: Math.round(Math.abs(body.left - stageLeft - (stageLeft + stage.clientWidth - body.right))),
     };
   });
@@ -151,7 +154,7 @@ for (const theme of THEMES) {
     seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
     serveRequests(scenario);
     serveBacktest(scenario);
-    await openMarket(page);
+    await openHome(page);
     const shared = await tokenColor(page, "--page-bg");
     const base = await tokenColor(page, "--bg");
     const windowColor = await tokenColor(page, "--surface");
@@ -161,11 +164,15 @@ for (const theme of THEMES) {
     await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    for (const name of ["ETF", "요청사항", "히트맵", "매매 복기", "백테스트"]) {
+    for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
       await rail.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }
+    await rail.getByRole("button", { name: "요청사항", exact: true }).click();
+    await page.getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
+    await expect(page.getByRole("main", { name: "요청사항", exact: true })).toBeVisible();
+    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await rail.getByRole("link", { name: "차트", exact: true }).click();
     await expect(page.locator(".page-stage")).toHaveCount(0);
     await expect(page.locator("[data-cardless]")).toHaveCount(0);
@@ -179,7 +186,7 @@ for (const theme of THEMES) {
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
   });
 
-  for (const path of ["/", "/market"]) {
+  for (const path of ["/", "/home"]) {
     test(`${theme}: ${path}를 처음 여는 동안 뼈대 화면도 같은 바탕이다`, async ({ page, scenario }) => {
       await useLook(page, theme);
       const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));
@@ -245,8 +252,9 @@ for (const theme of THEMES) {
     await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
     const well = await tokenColor(page, "--page-well");
     await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
-    await openBacktest("검증")(page, scenario);
-    await expectSurfaces(page, [".bt-code-pane", ".bt-verdict", ".bt-checks li"], well);
+    await openBacktest("결과")(page, scenario);
+    await page.getByRole("button", { name: "코드 고치기" }).click();
+    await expectSurfaces(page, [".bt-code-pane .cm-editor"], well);
   });
 }
 
@@ -276,16 +284,16 @@ test("카드 없는 페이지 옆에 연 소통 판의 글은 판 안 제목 크
   await panel.locator(".bl-mini").first().click();
   await expect(panel.locator(".board-detail-title")).toHaveCSS("font-size", "17px");
   await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "15px");
-  await expect(panel.locator(".board-detail-card")).toHaveCSS("border-radius", "8px");
+  await expect(panel.locator(".board-detail-card")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test.describe("2560×1300", () => {
   test.use({ viewport: { width: 2560, height: 1300 } });
 
   for (const view of CARDLESS_VIEWS) {
-    test(`${view.name}: 본문은 1656px로 가운데 놓이고 제목은 본문 왼쪽 선에서 24px 위에 있다`, async ({ page, scenario }) => {
+    test(`${view.name}: 본문은 1656px로 가운데 놓이고 ${view.hiddenTitle ? "보이는 제목 줄이 없다" : "제목은 본문 왼쪽 선에서 24px 위에 있다"}`, async ({ page, scenario }) => {
       await view.open(page, scenario);
-      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: 0, titleGap: 24, sideDifference: 0 });
+      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: view.hiddenTitle ? null : 0, titleGap: view.hiddenTitle ? null : 24, sideDifference: 0 });
     });
   }
 });

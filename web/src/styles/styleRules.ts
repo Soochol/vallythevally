@@ -462,7 +462,6 @@ export function findListRowTsxFontViolations(files: readonly SourceFile[], targe
 const FEATURE_ROOT = "/src/features/";
 export const TITLE_HEAD_CLASSES: readonly string[] = [
   "bt-preview-head",
-  "bt-result-head",
   "hm-add-pop-head",
   "hm-atlas-head",
   "hm-cat-diffrow-head",
@@ -471,7 +470,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "hm-skeleton-head",
   "hm-sticky-head",
   "inv-head",
-  "jrn-fc-head",
   "jrn-gm-head",
   "jrn-tl-head",
   "mk-card-head",

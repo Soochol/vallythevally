@@ -18,6 +18,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
 import type { KstDate } from "../api/generated/KstDate";
 import type { Period } from "../api/generated/Period";
+import type { Quote } from "../api/generated/Quote";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
@@ -73,6 +74,7 @@ import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
+import { expectedPriceOverride, lastDataOf, type LastPriceOverride } from "./lastPriceTag";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
@@ -211,6 +213,7 @@ export class ChartController {
       bars: () => this.bars,
       history: () => this.history,
       hoverIndex: () => this.hoverIndex,
+      expectedQuote: () => this.shownExpectedQuote(),
       defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.bars),
       isFutureBar: (t) => this.tickReplay.isFutureBar(t),
       financialHoverTime: () => this.financialHoverTime,
@@ -226,7 +229,7 @@ export class ChartController {
       axisLabels: () => this.axisLabels,
       indicators: () => this.indicators,
       savedModeActive: () => this.savedMode?.active ?? false,
-      lastPriceOverride: () => this.tickReplay.lastPriceOverride(this.tokens),
+      lastPriceOverride: () => this.lastPriceOverride(),
       view: () => this.view,
       tokens: () => this.tokens,
       period: () => this.period(),
@@ -347,7 +350,12 @@ export class ChartController {
     this.hostResize = new ResizeObserver(() => this.viewport.hostResized());
     this.hostResize.observe(el);
     this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true });
-    this.axisLabels = new AxisLabelCache(this.chart, () => this.legendScheduler.scheduleFrame(), (series) => series === this.main.api);
+    this.axisLabels = new AxisLabelCache(
+      this.chart,
+      () => this.legendScheduler.scheduleFrame(),
+      (series) => series === this.main.api,
+      (series, lastPrice) => (series === this.main.api ? this.lastPriceOverride()?.price ?? lastPrice : lastPrice),
+    );
     this.chart.chartElement().addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().addEventListener(type, this.startUserMove, { capture: true, passive: true });
     for (const type of USER_MOVE_ENDS) window.addEventListener(type, this.endUserMove, true);
@@ -527,6 +535,7 @@ export class ChartController {
       },
       onSource: (source) => {
         this.legend.setClosed(source !== null);
+        this.legendScheduler.scheduleLegendPaint();
         deps.onSource?.(source);
       },
     });
@@ -923,6 +932,28 @@ export class ChartController {
     this.viewport.keep(() => this.indicators.setViTimes(times));
     this.legendScheduler.requestLegendSources("indicators");
     this.legendScheduler.renderLegend();
+  }
+
+  private expectedQuote: Quote | null = null;
+
+  setExpectedQuote(quote: Quote | null): void {
+    if (this.disposed || quote === this.expectedQuote) return;
+    this.expectedQuote = quote;
+    const last = lastDataOf(this.main.api);
+    if (last !== null) this.main.api.update(last);
+    this.legendScheduler.scheduleLegendPaint();
+  }
+
+  private shownExpectedQuote(): Quote | null {
+    const quote = this.expectedQuote;
+    if (quote === null || this.tickReplay.isActive() || quote.symbol !== this.view?.symbol || this.savedMode?.active || this.timeTravel.isPastView()) return null;
+    return quote;
+  }
+
+  private lastPriceOverride(): LastPriceOverride | null {
+    if (this.tickReplay.isActive()) return this.tickReplay.lastPriceOverride(this.tokens);
+    const quote = this.shownExpectedQuote();
+    return quote === null ? null : expectedPriceOverride(quote, this.tokens);
   }
 
   private readonly priceAlertLines = new PriceAlertLines();

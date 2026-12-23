@@ -1,0 +1,53 @@
+import type { Quote } from "../api/generated/Quote";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import type { Venue } from "../api/generated/Venue";
+import { kstDay, kstDayStart } from "./kst";
+import { secondOfKstDay, sessionSchedule, type TradingHoursByDate, tradingHoursForTime } from "./marketSession";
+
+export interface ExpectedPrice {
+  readonly price: number;
+  readonly previousClose: number;
+  readonly t: UnixSeconds;
+}
+
+export interface ExpectedQuoteContext {
+  readonly venue: Venue;
+  readonly nxtEnabled: boolean | undefined;
+  readonly tradingHours: TradingHoursByDate | undefined;
+  readonly now: UnixSeconds;
+}
+
+const lastTradeBound = ({ t, volume, source }: Quote): UnixSeconds => (source === "polled" && volume === 0 ? kstDayStart(t) : t);
+
+function replacesLastTrade(tradedAt: UnixSeconds, expectedAt: UnixSeconds, { nxtEnabled, tradingHours }: ExpectedQuoteContext): boolean {
+  if (expectedAt <= tradedAt) return false;
+  const schedule = sessionSchedule(tradingHoursForTime(expectedAt, tradingHours));
+  const second = secondOfKstDay(expectedAt);
+  const dayStart = kstDayStart(expectedAt);
+  if (second >= schedule.closingAuctionStart) return second < schedule.closingAuctionMaxEnd && tradedAt < dayStart + schedule.regularClose;
+  const openingStart = nxtEnabled === false ? schedule.openingAuctionReady : schedule.combinedOpeningAuctionStart;
+  return second >= openingStart && tradedAt < dayStart + schedule.regularOpen;
+}
+
+function fromPastAuction(expectedAt: UnixSeconds, { now, tradingHours }: ExpectedQuoteContext): boolean {
+  if (kstDay(expectedAt) !== kstDay(now)) return true;
+  const { closingAuctionStart } = sessionSchedule(tradingHoursForTime(now, tradingHours));
+  return secondOfKstDay(now) >= closingAuctionStart && secondOfKstDay(expectedAt) < closingAuctionStart;
+}
+
+function previousCloseAt(traded: Quote, tradedAt: UnixSeconds, at: UnixSeconds, { venue, nxtEnabled, tradingHours }: ExpectedQuoteContext): number | null {
+  const regularOpen = kstDayStart(at) + sessionSchedule(tradingHoursForTime(at, tradingHours)).regularOpen;
+  const tradesOnlyOnKrx = nxtEnabled === false || venue === "krx";
+  if (tradesOnlyOnKrx && tradedAt < regularOpen) return traded.price;
+  if (kstDay(tradedAt) === kstDay(at)) return traded.price - traded.change;
+  return secondOfKstDay(tradedAt) < sessionSchedule(tradingHoursForTime(tradedAt, tradingHours)).closingAuctionMaxEnd ? traded.price : null;
+}
+
+export function quoteAtExpected(traded: Quote, expected: ExpectedPrice, context: ExpectedQuoteContext): Quote | null {
+  const tradedAt = lastTradeBound(traded);
+  if (context.venue === "nxt" || fromPastAuction(expected.t, context) || !replacesLastTrade(tradedAt, expected.t, context)) return null;
+  const previousClose = expected.previousClose > 0 ? expected.previousClose : previousCloseAt(traded, tradedAt, expected.t, context);
+  if (previousClose === null || !(previousClose > 0)) return null;
+  const change = expected.price - previousClose;
+  return { ...traded, price: expected.price, change, changeRate: (change / previousClose) * 100, t: expected.t, source: "expected" };
+}

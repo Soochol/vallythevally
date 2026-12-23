@@ -101,12 +101,26 @@ describe("summarizeGroup", () => {
       count: 3,
       avgChangeRate: 1.0,
       direction: "up",
+      expected: false,
     });
     expect(summarizeGroup(["C"], (code) => quotes[code])).toEqual({
       count: 1,
       avgChangeRate: null,
       direction: "flat",
+      expected: false,
     });
+  });
+
+  it("marks the average as expected when any averaged rate is an expected price", () => {
+    const quotes: Record<string, Quote | undefined> = {
+      A: makeQuote("A", { changeRate: 3.0 }),
+      B: makeQuote("B", { changeRate: -1.0, source: "expected" }),
+      C: makeQuote("C", { changeRate: Number.NaN, source: "expected" }),
+    };
+    const summary = (codes: string[]) => summarizeGroup(codes, (code) => quotes[code]);
+    expect(summary(["A", "B"]).expected).toBe(true);
+    expect(summary(["B", "A"]).expected).toBe(true);
+    expect(summary(["A", "C"]).expected).toBe(false);
   });
 });
 
@@ -166,6 +180,11 @@ describe("formatWatchConsensusSignal", () => {
 });
 
 describe("buildWatchMapTiles", () => {
+  it("marks the rate of an expected price tile with *", () => {
+    const [expected, traded] = buildWatchMapTiles(["100000", "100001"], (code) => code, (code) => makeQuote(code, { changeRate: 2, source: code === "100000" ? "expected" : "realtime" }));
+    expect([expected?.sublabel, traded?.sublabel]).toEqual(["▲ +2.00%*", "▲ +2.00%"]);
+  });
+
   it("caps unique tiles at 24 and falls back to weight 1 when tradedMillionWon is missing", () => {
     const codes = Array.from({ length: 40 }, (_, i) => String(100000 + i));
     const tiles = buildWatchMapTiles(

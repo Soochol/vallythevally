@@ -8,7 +8,7 @@ import type { Venue } from "../api/generated/Venue";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
 import type { HubEvent, StreamRef } from "../feed/protocol";
-import { kstDay, kstDayStartOf } from "../lib/kst";
+import { kstDay, kstDayStart, kstDayStartOf } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 
 export const DAY_SUMMARY_REFRESH_MS = 5_000;
@@ -34,7 +34,7 @@ const NOT_LIVE: LiveDay = { quote: null, liveSinceMs: null, caughtUp: false };
 
 const secondOf = (quote: QuoteState): UnixSeconds => Math.floor(quote.atMs / 1000);
 
-const supersedes = (next: QuoteState, shown: QuoteState | null): boolean =>
+export const supersedes = (next: QuoteState, shown: QuoteState | null): boolean =>
   next.price > 0 && (shown === null || next.atMs > shown.atMs || (next.atMs === shown.atMs && next.volume >= shown.volume));
 
 export class LiveDays {
@@ -107,7 +107,10 @@ export const liveDays = new LiveDays();
 const known = (value: number): number | null => (value > 0 ? value : null);
 
 export function withLiveQuote(summary: SymbolDaySummary, quote: QuoteState | null): SymbolDaySummary {
-  if (summary.venue !== "combined" || quote === null) return summary;
+  return summary.venue !== "combined" || quote === null ? summary : overlayQuote(summary, quote);
+}
+
+export function overlayQuote(summary: SymbolDaySummary, quote: QuoteState): SymbolDaySummary {
   const t = secondOf(quote);
   const sameDay = summary.t === null || kstDay(summary.t) === kstDay(t);
   if (summary.t !== null && (t < summary.t || (t === summary.t && quote.volume < (summary.volume ?? 0)))) return summary;
@@ -124,6 +127,8 @@ export function withLiveQuote(summary: SymbolDaySummary, quote: QuoteState | nul
     t,
   };
 }
+
+export const withoutQueryTime = (summary: SymbolDaySummary): SymbolDaySummary => (summary.t === null || (summary.volume ?? 0) > 0 ? summary : { ...summary, t: kstDayStart(summary.t) });
 
 interface FetchedSummary {
   readonly data?: SymbolDaySummary;

@@ -8,6 +8,7 @@ import { maximizeWindow } from "./window-grab";
 import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
+import { expectSettingsPopoverFits } from "./settings-popover";
 import { editor, openScreener, panel, resultSummary, results, rowOf, rows, savedTo, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 
 
@@ -287,4 +288,11 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
   await programCheck.click();
   await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toBeVisible();
   await expect(rowOf(page, "110010")).toContainText("+12.0억");
+});
+
+test("스크리너 열 설정 팝오버는 폭이 320px이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다", async ({ scenario, page }, testInfo) => {
+  await prepare(scenario, page);
+  await execute(page);
+  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
+  await expectSettingsPopoverFits(page, page.getByRole("dialog", { name: "스크리너 열 설정" }), testInfo);
 });

@@ -176,6 +176,30 @@ describe("엔진 피드", () => {
     ]);
   });
 
+  test("expected 채널은 통합 호가의 예상체결가가 0보다 클 때만 그 호가 시각으로 낸다", async () => {
+    const { feed } = rig();
+    const ref: StreamRef = { channel: "expected", venue: "combined", symbol: "005930" };
+    expect(engineCarries(ref)).toBe(true);
+    const got = collect(feed, ref);
+    const books = collect(feed, { channel: "book", venue: "combined", symbol: "005930" });
+    feed.setSeats(new Set(["005930"]), true);
+    const withExpected = (atMs: number, price: number): BookState => ({ ...book(atMs), expected: { price, quantity: 10 } });
+    feed.receiveMarket([
+      { type: "book", symbol: "005930", venue: "combined", state: book(1) },
+      { type: "book", symbol: "005930", venue: "combined", state: withExpected(2, 0) },
+      { type: "book", symbol: "005930", venue: "krx", state: withExpected(3, 69_000) },
+      { type: "book", symbol: "005930", venue: "nxt", state: withExpected(4, 69_500) },
+      { type: "book", symbol: "005930", venue: "combined", state: withExpected(5, 71_000) },
+      { type: "book", symbol: "005930", venue: "combined", state: withExpected(6, 71_100) },
+    ]);
+    expect(got.events).toEqual([
+      { type: "subscribed", stream: ref },
+      { type: "frame", stream: ref, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "expected", data: { atMs: 5, price: 71_000, previousClose: 0 } } } },
+      { type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "expected", data: { atMs: 6, price: 71_100, previousClose: 0 } } } },
+    ]);
+    expect(books.events.filter((event) => event.type === "frame")).toHaveLength(4);
+  });
+
   test("index 채널은 combined에서 IndexState를 snapshot·delta·cache로 전달한다", async () => {
     const { feed } = rig();
     const ref: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
@@ -201,7 +225,7 @@ describe("엔진 피드", () => {
 
   test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
     const { feed } = rig();
-    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "trades", venue: "krx" }] as const) {
+    for (const ref of [{ channel: "index", venue: "krx" }, { channel: "index", venue: "nxt" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "trades", venue: "krx" }, { channel: "expected", venue: "krx" }, { channel: "expected", venue: "nxt" }] as const) {
       const got = collect(feed, { ...ref, symbol: "005930" });
       await flush();
       expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);

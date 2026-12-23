@@ -15,12 +15,13 @@ export interface RunState {
   cached: boolean;
   diagnostics: BacktestDiagnostic[];
   located: Located | null;
+  resultLocated: Located | null;
   resultSource: string | null;
   settledFor: string | null;
   failure: string | null;
 }
 
-const INITIAL: RunState = { phase: "idle", result: null, cached: false, diagnostics: [], located: null, resultSource: null, settledFor: null, failure: null };
+const INITIAL: RunState = { phase: "idle", result: null, cached: false, diagnostics: [], located: null, resultLocated: null, resultSource: null, settledFor: null, failure: null };
 
 function newSession(): string {
   try {
@@ -73,7 +74,8 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
             setState((s) => ({ ...s, phase: "invalid", diagnostics: response.diagnostics, settledFor: source, failure: null }));
             return;
           }
-          setState({ phase: "done", result: response.result, cached: response.cached, diagnostics: [], located: locate(source, response.source), resultSource: source, settledFor: source, failure: null });
+          const located = locate(source, response.source);
+          setState({ phase: "done", result: response.result, cached: response.cached, diagnostics: [], located, resultLocated: located, resultSource: source, settledFor: source, failure: null });
         })
         .catch((error: unknown) => {
           if (ticket !== sequence.current || controller.signal.aborted) return;

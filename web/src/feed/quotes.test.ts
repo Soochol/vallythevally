@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Venue } from "../api/generated/Venue";
 import { useRelayLimitsStore } from "../stores/relayLimits";
 import { MarketSocket, type QuoteEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
@@ -39,21 +40,22 @@ class FakeClock {
 
 function fakeFeed() {
   const subs: { ref: StreamRef; handler: (event: HubEvent) => void; options: SubscribeOptions | undefined; live: boolean }[] = [];
+  const expected: typeof subs = [];
   const feed: Pick<HubFeed, "subscribe"> = {
     subscribe: (ref: StreamRef, handler: (event: HubEvent) => void, options?: SubscribeOptions) => {
       const sub = { ref, handler, options, live: true };
-      subs.push(sub);
+      (ref.channel === "expected" ? expected : subs).push(sub);
       return () => {
         sub.live = false;
       };
     },
   };
-  return { feed, subs };
+  return { feed, subs, expected };
 }
 
 function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
   const clock = new FakeClock();
-  const { feed, subs } = fakeFeed();
+  const { feed, subs, expected } = fakeFeed();
   let seats = new Set<string>(initialSeats);
   const listeners = new Set<() => void>();
   const sentWants: (readonly string[])[] = [];
@@ -90,7 +92,7 @@ function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
     timer = null;
     run?.();
   };
-  return { clock, engine, subs, listeners, sentWants, setSeats, flushWants };
+  return { clock, engine, subs, expected, listeners, sentWants, setSeats, flushWants };
 }
 
 const sampleQuoteState = (overrides: Partial<QuoteState> = {}): QuoteState => ({
@@ -482,7 +484,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(direct.sentWants).toEqual([["005930"]]);
     expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "quote", venue: "combined", symbol: "005930" }]);
     expect(hub.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
-    expect(direct.listeners.size).toBe(2);
+    expect(direct.listeners.size).toBe(3);
 
     direct.subs[0]!.handler({
       type: "frame",
@@ -553,6 +555,8 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(hub.subs[0]!.live).toBe(true);
   });
 
+  const limitedChanges = (events: readonly QuoteEvent[]) => events.filter((event) => event.type === "watch_limited");
+
   test("직결 자리를 넘친 종목을 허브도 거절하면 watch_limited에 넣고, 직결 자리가 나면 해제한다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect(["005930"]);
@@ -564,13 +568,13 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(hub.subs.map((s) => s.ref.symbol)).toEqual(["000660"]);
 
     hub.subs[0]!.handler({ type: "rejected", stream: hub.subs[0]!.ref, reason: "not_collected" });
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["000660"] }]);
+    expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: ["000660"] }]);
 
     direct.setSeats(["005930", "000660"]);
     expect(direct.subs.map((s) => s.ref.symbol)).toEqual(["005930", "000660"]);
     direct.subs[1]!.handler({ type: "subscribed", stream: direct.subs[1]!.ref });
     expect(hub.subs[0]!.live).toBe(false);
-    expect(emitted).toEqual([
+    expect(limitedChanges(emitted)).toEqual([
       { type: "watch_limited", symbols: ["000660"] },
       { type: "watch_limited", symbols: [] },
     ]);
@@ -587,10 +591,10 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     route.watch(["005930", "IDX:001"], "combined", (event) => emitted.push(event));
     route.watch(["IDX:001", "005930"], "combined", (event) => emitted.push(event));
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["005930", "IDX:001"] }]);
+    expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: ["005930", "IDX:001"] }]);
 
     route.watch([], "combined", (event) => emitted.push(event));
-    expect(emitted).toEqual([
+    expect(limitedChanges(emitted)).toEqual([
       { type: "watch_limited", symbols: ["005930", "IDX:001"] },
       { type: "watch_limited", symbols: [] },
     ]);
@@ -605,13 +609,13 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     route.watch(["005930"], "combined", (event) => emitted.push(event));
     direct.flushWants();
     expect(direct.sentWants).toEqual([["005930"]]);
-    expect(direct.listeners.size).toBe(1);
+    expect(direct.listeners.size).toBe(2);
 
     route.watch(["005930"], "krx", (event) => emitted.push(event));
     direct.flushWants();
     expect(direct.engine.wants.list()).toEqual(["005930"]);
     expect(direct.sentWants).toEqual([["005930"]]);
-    expect(direct.listeners.size).toBe(1);
+    expect(direct.listeners.size).toBe(2);
     expect(direct.subs[0]!.live).toBe(false);
     expect(direct.subs[1]!.ref).toEqual({ channel: "quote", venue: "krx", symbol: "005930" });
     expect(direct.subs[1]!.live).toBe(true);
@@ -633,7 +637,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     direct.flushWants();
 
     expect(direct.sentWants).toEqual([[...windowSymbols, ...watchSymbols]]);
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
+    expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
   });
 
   test("키 사용자의 히트맵 250종목은 직결 wants·직결 feed에 절대 들어가지 않고 허브에만 tier heatmap으로 최대 200종목 구독된다", async () => {
@@ -652,8 +656,9 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     expect(direct.engine.wants.list()).toEqual([]);
     expect(direct.subs).toEqual([]);
+    expect(direct.expected).toEqual([]);
     const subscribed = h.sent().filter((m) => m.type === "subscribe");
-    expect(subscribed).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+    for (const channel of ["quote", "expected"]) expect(subscribed.filter((m) => m.channel === channel)).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
     const limited = emitted.filter((e) => e.type === "watch_limited").at(-1);
     expect(limited).toEqual({ type: "watch_limited", symbols: heatmapSymbols.slice(ACCOUNT_SYMBOL_QUOTA).sort() });
   });
@@ -757,6 +762,128 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
   });
 
+  const expectedFrame = (sub: ReturnType<typeof fakeFeed>["expected"][number], atMs: number, price: number, previousClose = 0): void =>
+    sub.handler({
+      type: "frame",
+      stream: sub.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "expected", data: { atMs, price, previousClose } } },
+    });
+  const liveExpected = (source: Pick<ReturnType<typeof fakeFeed>, "expected">): StreamRef[] => source.expected.filter((sub) => sub.live).map((sub) => sub.ref);
+  const expectedOf = (symbol: SymbolCode): StreamRef => ({ channel: "expected", venue: "combined", symbol });
+  const expectedEvents = (events: readonly QuoteEvent[]) => events.filter((event) => event.type === "expected_price");
+  const endedSymbols = (events: readonly QuoteEvent[]): SymbolCode[] => events.flatMap((event) => (event.type === "expected_price_ended" ? [event.symbol] : []));
+
+  test("직결 자리의 예상체결가는 0보다 클 때만 앱 거래소의 예상체결가로 내보낸다", () => {
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
+    route.watch(["005930"], "krx", (event) => emitted.push(event));
+    expectedFrame(direct.expected[0]!, 1_795_000_002_900, 0);
+    expectedFrame(direct.expected[0]!, 1_795_000_003_900, 71_900);
+    expect(expectedEvents(emitted)).toEqual([{ type: "expected_price", venue: "krx", symbol: "005930", price: 71_900, previousClose: 0, t: 1_795_000_003 }]);
+  });
+
+  test("키 없는 사용자는 허브의 예상체결가와 전일 종가를 시세와 같은 단계로 받는다", () => {
+    const hub = fakeFeed();
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: hub.feed, direct: null });
+    route.watch(["005930", "000660"], "combined", (event) => emitted.push(event), new Map<SymbolCode, QuoteTier>([["000660", "heatmap"]]));
+    expect(hub.expected.map((sub) => [sub.ref, sub.options?.tier])).toEqual([
+      [expectedOf("005930"), "watch"],
+      [expectedOf("000660"), "heatmap"],
+    ]);
+    expectedFrame(hub.expected[1]!, 1_795_000_003_900, 71_900, 70_000);
+    expect(expectedEvents(emitted)).toEqual([{ type: "expected_price", venue: "combined", symbol: "000660", price: 71_900, previousClose: 70_000, t: 1_795_000_003 }]);
+  });
+
+  test("예상체결가 구독은 시세 구독과 함께 열리고 닫히며 NXT와 지수에는 열지 않는다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+    const watch = (symbols: SymbolCode[], venue: Venue, heatmap: SymbolCode[] = []) => route.watch(symbols, venue, () => {}, new Map<SymbolCode, QuoteTier>(heatmap.map((code) => [code, "heatmap"])));
+    const live = () => [...liveExpected(direct), ...liveExpected(hub)];
+
+    watch(["005930", "000660", "IDX:001"], "combined", ["000660"]);
+    expect(live()).toEqual([expectedOf("005930"), expectedOf("000660")]);
+    watch(["005930"], "combined", ["005930"]);
+    expect(liveExpected(direct)).toEqual([]);
+    expect(liveExpected(hub)).toEqual([expectedOf("005930")]);
+    watch(["005930"], "nxt");
+    expect(live()).toEqual([]);
+    watch(["005930"], "krx");
+    expect(live()).toEqual([expectedOf("005930")]);
+    route.stop();
+    expect(live()).toEqual([]);
+  });
+
+  test("예상체결가 구독이 끊기거나 거절되면 끝났다고 알리고 줄은 제한으로 표시하지 않는다", () => {
+    const hub = fakeFeed();
+    const emitted: QuoteEvent[] = [];
+    publicWatchRoute({ hub: hub.feed, direct: null }).watch(["005930"], "combined", (event) => emitted.push(event));
+    const sub = hub.expected[0]!;
+    sub.handler({ type: "subscribed", stream: sub.ref });
+    sub.handler({ type: "link", stream: sub.ref, live: true, atMs: 1_795_000_001_000 });
+    expect(endedSymbols(emitted)).toEqual([]);
+    sub.handler({ type: "link", stream: sub.ref, live: false, atMs: 1_795_000_002_000 });
+    sub.handler({ type: "rejected", stream: sub.ref, reason: "subscription_limit" });
+    expect(endedSymbols(emitted)).toEqual(["005930", "005930"]);
+    expect(emitted.filter((event) => event.type === "watch_limited")).toEqual([]);
+    expect(useRelayLimitsStore.getState().reasons).toEqual({});
+  });
+
+  test("직결 자리를 잃으면 허브의 예상체결가를 받고 자리를 되찾으면 직결의 값을 받는다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps }).watch(["005930"], "combined", (event) => emitted.push(event));
+    expectedFrame(direct.expected[0]!, 1_795_000_001_000, 71_900);
+    expect(liveExpected(hub)).toEqual([]);
+
+    direct.setSeats([]);
+    expectedFrame(hub.expected[0]!, 1_795_000_002_000, 72_000, 70_000);
+    expect(liveExpected(direct)).toEqual([]);
+
+    direct.clock.advance(UPGRADE_HYSTERESIS_MS);
+    direct.setSeats(["005930"]);
+    expectedFrame(direct.expected[1]!, 1_795_000_003_000, 72_100);
+    expect(liveExpected(hub)).toEqual([]);
+
+    expect(expectedEvents(emitted).map((event) => event.price)).toEqual([71_900, 72_000, 72_100]);
+    expect(endedSymbols(emitted)).toEqual([]);
+  });
+
+  test("줄을 다시 열 때 허브나 직결이 이어 주면 예상체결가를 끝내지 않고, NXT거나 줄 곳이 없으면 끝낸다", () => {
+    const endedBy = (route: ReturnType<typeof publicWatchRoute>, symbols: SymbolCode[], venue: Venue, tier: QuoteTier): SymbolCode[] => {
+      const emitted: QuoteEvent[] = [];
+      route.watch(symbols, venue, (event) => emitted.push(event), new Map(symbols.map((code) => [code, tier])));
+      return endedSymbols(emitted);
+    };
+    const direct = fakeDirect(["005930"]);
+    const served = publicWatchRoute({ hub: fakeFeed().feed, direct: direct.engine, deps: direct.clock.deps });
+    expect(endedBy(served, ["005930"], "combined", "watch")).toEqual([]);
+    expect(endedBy(served, ["005930"], "combined", "heatmap")).toEqual([]);
+    expect(endedBy(served, [], "combined", "watch")).toEqual([]);
+    expect(endedBy(served, ["005930"], "combined", "watch")).toEqual([]);
+    expect(endedBy(served, ["005930"], "nxt", "watch")).toEqual(["005930"]);
+    expect(endedBy(served, ["005930"], "krx", "watch")).toEqual([]);
+
+    const alone = fakeDirect(["005930"]);
+    const directOnly = publicWatchRoute({ hub: null, direct: alone.engine, deps: alone.clock.deps });
+    expect(endedBy(directOnly, ["005930"], "combined", "watch")).toEqual([]);
+    expect(endedBy(directOnly, ["005930"], "combined", "heatmap")).toEqual(["005930"]);
+    alone.setSeats([]);
+    expect(endedBy(directOnly, ["005930"], "combined", "watch")).toEqual(["005930"]);
+  });
+
+  test("예상체결가를 받아도 키움 실시간 자리 요청은 종목마다 한 번이다", () => {
+    const direct = fakeDirect(["005930", "000660"]);
+    const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
+    route.watch(["005930", "000660"], "combined", () => {});
+    for (const sub of direct.expected) expectedFrame(sub, 1_795_000_001_000, 71_900);
+    direct.flushWants();
+    expect(direct.sentWants).toEqual([["005930", "000660"]]);
+  });
+
   const indexRef: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
   const indexFrame = (levelCenti: number, kind: "snapshot" | "delta" = "snapshot"): HubEvent => ({
     type: "frame",
@@ -764,7 +891,6 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     frame: { kind, venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_001_000, levelCenti, changeCenti: 1_000, cumulativeVolume: 250_000 } } },
   });
   const indexPrices = (events: readonly QuoteEvent[]) => events.flatMap((event) => (event.type === "quotes" ? event.quotes.map((quote) => quote.price) : []));
-  const limitedChanges = (events: readonly QuoteEvent[]) => events.filter((event) => event.type === "watch_limited");
   const watchIndex = (hub: Pick<HubFeed, "subscribe"> | null, direct: ReturnType<typeof fakeDirect> | null) => {
     const emitted: QuoteEvent[] = [];
     const route = publicWatchRoute({ hub, direct: direct?.engine ?? null, ...(direct === null ? {} : { deps: direct.clock.deps }) });

@@ -27,23 +27,13 @@ interface SoftSurfaceTarget {
 
 const TARGETS: readonly SoftSurfaceTarget[] = [
   {
-    label: ".bt-param-axis",
-    ancestors: [elementState("div", ["bt-params"]), elementState("div", ["bt-param"])],
-    element: elementState("span", ["bt-param-axis"], [["data-axis", "X"]]),
-  },
-  {
     label: ".bt-banner-info",
-    ancestors: [elementState("div", ["bt-result-body"])],
+    ancestors: [elementState("div", ["bt-results"])],
     element: elementState("p", ["bt-banner", "bt-banner-info"], [["role", "status"]]),
   },
   {
-    label: '.bt-rail-mini[aria-pressed="true"]',
-    ancestors: [elementState("section", ["bt-rail-section"]), elementState("div", ["bt-rail-head"])],
-    element: elementState("button", ["bt-rail-mini"], [["aria-pressed", "true"]]),
-  },
-  {
     label: ".bt-neighbor-cell[data-center]",
-    ancestors: [elementState("li", ["bt-signal-card"]), elementState("div", ["bt-neighbor-grid"])],
+    ancestors: [elementState("li", []), elementState("div", ["bt-neighbor-grid"])],
     element: elementState("span", ["bt-neighbor-cell", "bt-num"], [["data-center", ""]]),
   },
 ];

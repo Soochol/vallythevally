@@ -21,7 +21,10 @@ async function chooseKiwoomThenRestoreKisVault(page: Page, gateway: SyntheticGat
   await wizard.getByRole("button", { name: "다음" }).click();
   await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
   await wizard.getByRole("button", { name: "다음" }).click();
-  await wizard.getByRole("button", { name: "비밀번호로 되살리기" }).click();
+  const restore = wizard.getByRole("button", { name: "비밀번호로 되살리기" });
+  await expect(restore).toBeVisible();
+  await waitVaultFrame(wizard, "keys");
+  await restore.click();
   const frame = await waitVaultFrame(wizard, "keys");
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(PASSWORD);
   await clickVaultButton(wizard, "keys", "풀어서 되살리기", { waitHidden: true });

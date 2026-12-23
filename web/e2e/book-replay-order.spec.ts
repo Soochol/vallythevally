@@ -5,7 +5,7 @@ import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { cell, expect, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
-import { cellAt, chipAt, CODE, commandOf, holdOrderIntent, holdOrderWrite, openOrder, openOrderWindow, ordersOn, SETTINGS, status, test, tradingApi, win, writesTo, type Api } from "./order-window";
+import { cellAt, chipAt, CODE, commandOf, holdOrderIntent, holdOrderWrite, openOrder, openOrderWindow, orderConnected, ordersOn, SETTINGS, status, test, tradingApi, win, writesTo, type Api } from "./order-window";
 
 test.use({ clockStart: "20261123140000" });
 
@@ -337,7 +337,7 @@ test.describe("호가 복기 주문 추가", () => {
 
     const heldAccess = scenario.hold("/api/book-replay/access");
     await page.reload();
-    await expect(win(page)).toBeVisible();
+    await orderConnected(page);
     await expect(cellAt(page, "buy", 70_100)).toBeVisible();
     await heldAccess.received;
 

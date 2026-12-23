@@ -89,11 +89,11 @@ for (const themeKey of THEME_KEYS) {
       await frame.screenshot({ path: test.info().outputPath(`${look}-watchlist.png`) });
     });
 
-    test(`촬영: ${look} 시장 종합 @measure`, async ({ page, scenario }) => {
+    test(`촬영: ${look} 홈 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       serveMarketRankings(scenario);
-      await page.goto("/market");
-      await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+      await page.goto("/home");
+      await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
       await shot(page, `${look}-market`);
     });
   }

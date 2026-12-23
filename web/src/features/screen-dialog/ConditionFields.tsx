@@ -153,7 +153,7 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   traded_value_high: { n: `${NEW_HIGH_NAME.traded_value} 기간` },
   surge: { n: "평균 기간" },
   volume_percent: { minPct: "거래량 %" },
-  volume_pivot_breakout: { n: "신고 기간", streak: "연속 돌파", within: "첫 돌파 거리", closeMinPct: "종가 최소", closeMaxPct: "종가 최대" },
+  volume_pivot_breakout: { n: "기준봉 기간", streak: "연속 돌파", within: "첫 돌파 거리", closeMinPct: "종가 최소", closeMaxPct: "종가 최대" },
   ma_position: { length: "이평 기간" },
   ma_cross: { fast: "짧은 이평", slow: "긴 이평" },
   rsi: { length: "RSI 기간" },
@@ -392,11 +392,11 @@ export function KindFields({ ui, line, onChange }: KindProps) {
       const verb = hasWithin || hasCloseRange ? "돌파했고," : "돌파한";
       return (
         <>
-          <span>고가가</span>
+          <span>고가가 직전</span>
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
           {hasStreak ? (
             <>
-              <span>신고거래량 봉 중 가장 최근 봉의 고가를</span>
+              <span>중 거래량이 가장 많은 봉의 고가를</span>
               <span className="sentence-word scr-opt">
                 {number("streak", line.streak!, (streak) => onChange({ ...line, streak }))}봉 연속
                 <button
@@ -412,7 +412,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
               <span>{verb}</span>
             </>
           ) : (
-            <span>신고거래량 봉 중 가장 최근 봉의 고가를 {verb}</span>
+            <span>중 거래량이 가장 많은 봉의 고가를 {verb}</span>
           )}
           {hasWithin && (
             <span className="sentence-word scr-opt">

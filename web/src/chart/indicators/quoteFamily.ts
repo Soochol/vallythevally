@@ -35,7 +35,7 @@ import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
-import { avgTurnoverPerMinAt, barIndexAt, formatNetQuoteTotal, netQuoteTotal, formatQuoteRatio, periodMinutes, readQuoteRatio } from "./quoteTotals";
+import { avgTurnoverPerMinAt, formatNetQuoteTotal, netQuoteTotal, formatQuoteRatio, periodMinutes, readQuoteRatio, type QuoteRatioReading } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -88,6 +88,19 @@ export function freshWallStateMessage(state: FreshWallFeedState): string | null 
 
 function freshWallFeedKey(symbol: SymbolCode, windowMin: number): string {
   return `${symbol}|${windowMin}`;
+}
+
+function quoteRatioLegendValue(reading: QuoteRatioReading, askColor: string, bidColor: string, noticeColor: string): LegendValue | null {
+  switch (reading.kind) {
+    case "value":
+      return { text: formatQuoteRatio(reading.ratio), color: reading.ratio >= 1 ? askColor : bidColor };
+    case "noBid":
+      return { text: "매수 잔량 없음", color: noticeColor };
+    case "noAsk":
+      return { text: "매도 잔량 없음", color: noticeColor };
+    case "empty":
+      return null;
+  }
 }
 
 function thickestLevel(levels: readonly (readonly [number, number])[]): readonly [number, number] | null {
@@ -399,15 +412,11 @@ export class QuoteIndicatorController {
     if (statusText !== null) {
       values = [{ text: statusText, color: tokens.text2 }];
     } else if (pt) {
-      const unit = config.spec.unit;
-      let avgTurnover: number | undefined;
-      if (unit === "turnover" && time !== null) {
-        const bars = this.host.bars();
-        const idx = barIndexAt(bars, time);
-        if (idx >= 0) avgTurnover = avgTurnoverPerMinAt(bars, idx, this.host.period?.() ?? this.target?.period ?? "1m");
-      }
-      const net = netQuoteTotal(unit, pt, avgTurnover);
-      values = [{ text: formatNetQuoteTotal(unit, net), color: net === null || net === 0 ? tokens.text2 : net > 0 ? tokens.up : tokens.down }];
+      const { unit, showRatio } = config.spec;
+      const net = netQuoteTotal(unit, pt);
+      values = [{ text: formatNetQuoteTotal(unit, net), color: net === 0 ? tokens.text2 : net > 0 ? tokens.down : tokens.up }];
+      const ratio = showRatio ? quoteRatioLegendValue(readQuoteRatio(pt), tokens.down, tokens.up, tokens.text2) : null;
+      if (ratio !== null) values.push({ text: "호가비", color: tokens.text2 }, ratio);
     } else {
       values = [{ text: "—", color: tokens.text2 }];
     }
@@ -436,18 +445,9 @@ export class QuoteIndicatorController {
       return { id: config.id, name: specName(config.spec), color: askColor, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
     const reading = readQuoteRatio(pt);
-    switch (reading.kind) {
-      case "value": {
-        const color = reading.ratio >= 1 ? askColor : bidColor;
-        return { id: config.id, name: specName(config.spec), color, values: [{ text: formatQuoteRatio(reading.ratio), color }], state: "ok", panel };
-      }
-      case "noBid":
-        return { id: config.id, name: specName(config.spec), color: askColor, values: [{ text: "매수 잔량 없음", color: tokens.text2 }], state: "ok", panel };
-      case "noAsk":
-        return { id: config.id, name: specName(config.spec), color: bidColor, values: [{ text: "매도 잔량 없음", color: tokens.text2 }], state: "ok", panel };
-      case "empty":
-        return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "ok", panel };
-    }
+    const value = quoteRatioLegendValue(reading, askColor, bidColor, tokens.text2);
+    const bidLeads = reading.kind === "noAsk" || (reading.kind === "value" && reading.ratio < 1);
+    return { id: config.id, name: specName(config.spec), color: bidLeads ? bidColor : askColor, values: value === null ? [] : [value], state: "ok", panel };
   }
 
   depthRow(config: IndicatorConfig, time: UnixSeconds | null, tokens: ThemeTokens): IndicatorRow {

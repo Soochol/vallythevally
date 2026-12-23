@@ -26,7 +26,9 @@ test("로고가 있는 종목은 원을 로고로 채우고 없는 종목은 글
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(40);
   await expect(mark(page, "005930")).toHaveText("");
   await expect(mark(page, "000660").locator("img")).toHaveCount(0);
-  await expect(mark(page, "000660")).toHaveText("S");
+  await expect(mark(page, "000660")).toHaveText("SK");
+  expect(await mark(page, "005930").boundingBox()).toMatchObject({ width: 30, height: 30 });
+  expect(await mark(page, "005930").evaluate((el) => el.closest("li")!.getBoundingClientRect().height)).toBe(46);
   expect(asked.filter((symbols) => symbols.includes("005930"))).toHaveLength(1);
 });
 
@@ -92,6 +94,6 @@ test("차트 종목명을 눌러 여는 목록에도 로고를 보인다", async
 
 test("그릴 수 없는 로고를 받으면 글자로 돌아간다", async ({ page, scenario }) => {
   await openWith(page, scenario, [{ symbol: "005930", svg: "<svg" }]);
-  await expect(mark(page, "005930")).toHaveText("삼");
+  await expect(mark(page, "005930")).toHaveText("삼성");
   await expect(mark(page, "005930").locator("img")).toHaveCount(0);
 });

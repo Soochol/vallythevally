@@ -2,7 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
@@ -356,9 +356,10 @@ test("수급 탭의 기간 버튼으로 바텀 시트를 열어 기간과 단위
   });
 });
 
-test("데스크톱 뷰포트에서는 기존 MarketPage 레이아웃을 그대로 렌더링한다", async () => {
-  renderViewport(<MarketPage />, { desktop: true });
+test("데스크톱 뷰포트에서는 주소의 보기를 지닌 채 홈으로 보낸다", () => {
+  const Landed = () => <output>{useLocation().pathname + useLocation().search}</output>;
+  renderViewport(<><MarketPage /><Landed /></>, { desktop: true, route: "/market?view=breadth" });
 
   expect(screen.queryByTestId("phone-market-screen")).toBeNull();
-  expect(document.querySelector(".mk-nav")).not.toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("/home?view=breadth");
 });

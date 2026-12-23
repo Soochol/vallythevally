@@ -29,13 +29,13 @@ test("작업 영역의 시세 창마다 지금 종목을 창 순위로 세고, �
   });
 });
 
-test("지수는 차트에서만 세고, 관심종목 창이 있을 때만 관심종목을 지킨다", () => {
+test("지수는 어느 창에서도 좌석을 세지 않고, 관심종목 창이 있을 때만 관심종목을 지킨다", () => {
   const layout = layoutOf([
     chart("IDX:001"),
     { id: windowId("book"), link: "a", kind: "book" },
     { id: windowId("watch"), link: null, kind: "watchlist" },
   ]);
-  expect(workspaceSeatsOf(layout, CHART, {}, ["051910"])).toEqual({ windows: [{ symbol: "IDX:001", priority: WANT_PRIORITY.bars }], watched: ["051910"] });
+  expect(workspaceSeatsOf(layout, CHART, {}, ["051910"])).toEqual({ windows: [], watched: ["051910"] });
 });
 
 test("shownWatchlistSymbols는 열린 관심종목 창의 보이는 칸에 놓인 목록 종목만 모으고 숨은 칸·안 보이는 목록은 뺀다", () => {

@@ -58,6 +58,7 @@ function Harness({
     reload,
     setFinancials: () => {},
     setViTimes: () => {},
+    setExpectedQuote: () => {},
     setTheme: () => {},
     setTickReplay: () => {},
     subscribePointedBar: () => () => {},
@@ -71,6 +72,7 @@ function Harness({
     period: "D",
     chartSettings: SAVED_CHART_BASE_SETTINGS,
     status,
+    visible: true,
     onOpenSearch: () => {},
   });
   return <section ref={sectionEl} />;

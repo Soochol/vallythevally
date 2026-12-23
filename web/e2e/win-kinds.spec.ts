@@ -83,7 +83,7 @@ for (const { kind, name } of KINDS) {
   });
 }
 
-test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 점을 보이며 둘 더하면 순위 1·순위 2가 되고 기본 순위가 저장된다", async ({ page, scenario }) => {
+test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 점을 보이며 둘 더하면 보이는 제목은 번호 없이 접근성 이름만 순위 1·순위 2가 되고 기본 순위가 저장된다", async ({ page, scenario }) => {
   const defaultRanking = { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -108,6 +108,8 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await kindItem(page, "순위").click();
   await expect(windowHeader(page, "순위 1")).toHaveCount(1);
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
+  await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
+  await expect(headOf(page, "ranking-2").locator(".window-title")).toHaveText("순위");
   await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 색: B");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking").map((w) => [w.id, w.link, "ranking" in w ? w.ranking : null])).toEqual([["ranking", "b", defaultRanking], ["ranking-2", "b", defaultRanking]]);

@@ -2,6 +2,7 @@
 import type { AfterHoursState } from "./AfterHoursState";
 import type { BookState } from "./BookState";
 import type { BrokersState } from "./BrokersState";
+import type { ExpectedState } from "./ExpectedState";
 import type { IndexState } from "./IndexState";
 import type { MinuteBars } from "./MinuteBars";
 import type { ProgramRow } from "./ProgramRow";
@@ -10,4 +11,4 @@ import type { TradePrint } from "./TradePrint";
 import type { ViFrame } from "./ViFrame";
 import type { WhaleFrame } from "./WhaleFrame";
 
-export type FeedBody = { "channel": "trades", "data": Array<TradePrint> } | { "channel": "book", "data": BookState } | { "channel": "quote", "data": QuoteState } | { "channel": "bars", "data": MinuteBars } | { "channel": "index", "data": IndexState } | { "channel": "program", "data": Array<ProgramRow> } | { "channel": "brokers", "data": BrokersState } | { "channel": "after_hours", "data": AfterHoursState } | { "channel": "vi", "data": ViFrame } | { "channel": "whales", "data": WhaleFrame };
+export type FeedBody = { "channel": "trades", "data": Array<TradePrint> } | { "channel": "book", "data": BookState } | { "channel": "quote", "data": QuoteState } | { "channel": "bars", "data": MinuteBars } | { "channel": "index", "data": IndexState } | { "channel": "program", "data": Array<ProgramRow> } | { "channel": "brokers", "data": BrokersState } | { "channel": "after_hours", "data": AfterHoursState } | { "channel": "vi", "data": ViFrame } | { "channel": "whales", "data": WhaleFrame } | { "channel": "expected", "data": ExpectedState };

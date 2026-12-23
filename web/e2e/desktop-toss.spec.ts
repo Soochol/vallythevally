@@ -25,7 +25,7 @@ import { SyntheticTossBridge, TOSS_ACCOUNT_NO, TOSS_ACCOUNT_SEQ } from "./fixtur
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, shellAlert, test as base, type Scenario } from "./harness";
-import { BASE, cellAt, openOrderWindow, pinQuote, win } from "./order-window";
+import { BASE, cellAt, openOrderWindow, orderConnected, pinQuote, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
 const TOSS_KEY = {
@@ -361,7 +361,7 @@ test("웹의 토스 단독 사용자는 앱 전용 잠금 계좌로 보이고 �
   expect(tossBridge.restRequests).toEqual([]);
   expect(tossBridge.sockets).toEqual([]);
   await expect(page.getByTestId("relay-limit-chip")).toHaveText("실시간 200종목까지");
-  await expect(page.getByRole("heading", { name: "주문하려면 증권사 키를 연결하세요" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "주문하려면 증권사 키를 연결하세요" })).toBeVisible();
   await expect.poll(() => hub.messages().some((m) => m.type === "subscribe" && m.symbol === CODE)).toBe(true);
 });
 
@@ -556,7 +556,7 @@ test("키움과 토스를 함께 등록하면 종목 실시간은 키움이 맡�
   ]);
 
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
 
   const qtyInput = win(page).getByRole("textbox", { name: "수량" });
   await qtyInput.fill("2");
@@ -611,7 +611,7 @@ test("토스가 IP를 거절하면 키움 실시간과 주문은 유지되고 �
   await expect(shellAlert(page)).toHaveText("IP 등록 필요");
 
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(KIWOOM_ACCOUNT)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");
   await win(page).getByRole("textbox", { name: "수량" }).fill("2");

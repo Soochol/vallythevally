@@ -1,10 +1,11 @@
+import { PATTERN_CONDITIONS } from "./journalPatternConditions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
-import { useHasOrderableAccount } from "../../public-mode/KeyGate";
+import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
 import { useAccountStore } from "../../stores/account";
@@ -29,6 +30,8 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
+import { isReviewed, matchesQuick } from "./review";
+import { JournalTabs } from "./JournalTabs";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
 import {
@@ -41,6 +44,7 @@ import {
 import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import "./journalPage.css";
+import "./journalReview.css";
 
 interface AccumulatedHistory {
   readonly accountKey: string;
@@ -49,7 +53,6 @@ interface AccumulatedHistory {
 
 interface ContentProps {
   readonly isAnalytics: boolean;
-  readonly pageTitle: string;
   readonly publicMode: boolean;
   readonly desktop: boolean;
 }
@@ -99,14 +102,13 @@ export function JournalPage() {
   return (
     <JournalContent
       isAnalytics={isAnalytics}
-      pageTitle={pageTitle}
       publicMode={publicMode}
       desktop={desktop}
     />
   );
 }
 
-function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: ContentProps) {
+function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
   const accountStatus = useAccountStore((s) => s.status);
@@ -280,7 +282,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: Content
     historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0,
   );
   const patternReadings = useMemo(
-    () => buildPatternReadings(allTrades, demoMode ? [] : (contextsQuery.data?.items ?? [])),
+    () => demoMode ? new Map(allTrades.map((t, i) => [t.id, { context: { daily: { state: "measured", prevClose: 100 }, size: { state: "measured", marketCapWon: 5e12, avgValueWon20d: 2e10 }, volume: { state: "measured", intradayState: "measured", volumeToEntry: 2, prevVolumeToSameTime: 1, prevVolume: 1, avgVolume20d: 1, valueRankToEntry: 1 + (i % 300) }, market: { state: "measured", intradayState: "measured", indexChangePctAtEntry: (i % 5) - 2 }, intraday: { state: "measured", highToEntry: t.avgBuy * 1.02, lowToEntry: t.avgBuy * 0.98 }, flow: { state: "measured", programNetWonToEntry: ((i % 9) - 4) * 1e8, valueWonToEntry: 1e10 }, book: { state: "symbol_not_collected", asks: [], bids: [] }, price: t.avgBuy }, bins: new Map(PATTERN_CONDITIONS.map((c, k) => [c.id, c.bins[(i * (k + 3) + k) % c.bins.length]!])) } as never])) : buildPatternReadings(allTrades, contextsQuery.data?.items ?? []),
     [allTrades, demoMode, contextsQuery.data?.items],
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
@@ -305,27 +307,22 @@ function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: Content
   );
 
   const patternStatus: PatternStatus = demoMode
-    ? "demo"
+    ? "ready"
     : contextsQuery.isError
       ? "error"
       : contextsQuery.data === undefined
         ? "loading"
         : "ready";
 
-  const patternUnavailable = patternStatus === "error" || patternStatus === "demo";
+  const patternUnavailable = patternStatus === "error";
   useEffect(() => {
     if (patternUnavailable && filters.pattern !== null) clearFilter("pattern");
   }, [patternUnavailable, filters.pattern, clearFilter]);
 
   const visibleList = useMemo(
     () =>
-      filteredTrades.filter((t) => {
-        if (quick === "intraday") return !t.swing;
-        if (quick === "swing") return t.swing;
-        if (quick === "scaled") return t.styleIdx !== 0;
-        return true;
-      }),
-    [filteredTrades, quick],
+      filteredTrades.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(trade, notes[trade.id]))),
+    [filteredTrades, quick, notes],
   );
 
   const summary = useMemo(() => aggregateSummary(filteredTrades, afterCost), [filteredTrades, afterCost]);
@@ -384,7 +381,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: Content
   }
 
   return (
-    <PageFrame title={pageTitle} fullWidth>
+    <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth>
       <div className="jrn-root" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (

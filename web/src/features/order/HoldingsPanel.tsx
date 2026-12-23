@@ -29,6 +29,7 @@ interface Props {
   readonly funding: OrderFunding;
   readonly symbolCode: SymbolCode;
   readonly activeHolding: TradingHolding | null;
+  readonly compact: boolean;
   readonly goTo: GoToSymbol;
 }
 
@@ -39,7 +40,7 @@ interface OrderState {
 
 const EMPTY_WATCH: WatchQuote = { quote: undefined, limited: false, stale: false };
 
-export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goTo }: Props) {
+export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, compact, goTo }: Props) {
   const activeHoldings = holdingsForFunding(balance, funding);
   const codes = useMemo(() => activeHoldings.map((holding) => holding.code), [activeHoldings]);
   const watches = useWatchQuotes(codes);
@@ -90,11 +91,9 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
   const totals = useMemo(() => summarizeHoldings(orderedRows), [orderedRows]);
   const otherFunding = useMemo(() => summarizeOtherFunding(balance, funding), [balance, funding]);
 
-  const aside = orderedRows.length === 0 ? undefined : (
-    <>
-      매입 <span data-testid="holdings-total-purchase">{formatWon(totals.totalPurchase)}</span> · 평가 <span data-testid="holdings-total-evaluation">{formatWon(totals.totalEvaluation)}</span>
-    </>
-  );
+  const purchase = <>매입 <span data-testid="holdings-total-purchase">{formatWon(totals.totalPurchase)}</span></>;
+  const evaluation = <>평가 <span data-testid="holdings-total-evaluation">{formatWon(totals.totalEvaluation)}</span></>;
+  const aside = compact ? <>{purchase} · {evaluation}</> : `${orderedRows.length}종목`;
   const footer = otherFunding === null ? undefined : (
     <span className="od-holdings-other" data-testid="holdings-other-funding">
       {`${FUNDING_LABEL[otherFunding.funding]} ${otherFunding.count}종목 별도 · ${signedWonText(otherFunding.totalProfit)}`}
@@ -102,7 +101,7 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
   );
 
   return (
-    <PopoverFrame head={{ title: "보유종목", aside }} footer={footer}>
+    <PopoverFrame head={{ title: "보유종목", aside: orderedRows.length === 0 ? undefined : aside }} footer={footer}>
       {orderedRows.length > 0 ? (
         <>
           <p className="od-holdings-summary" data-testid="holdings-summary">
@@ -113,6 +112,7 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
               {percentText(totals.totalReturnPct)}
             </span>
           </p>
+          {!compact && <p className="od-list-legend"><span>{purchase}</span><span>{evaluation}</span></p>}
           <ColHead className="od-rows-head" data-kind="holdings">
             <span>종목 · 수량 · 평단</span>
             <SortHead cell="span" align="end" direction={order.sort === "changeRate" ? "descending" : null} onSort={() => handleSort("changeRate")}>현재가</SortHead>
@@ -125,6 +125,7 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
                 key={row.holding.code}
                 row={row}
                 funding={funding}
+                compact={compact}
                 current={row.holding.code === symbolCode}
                 goTo={goTo}
               />

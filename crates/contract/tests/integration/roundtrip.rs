@@ -154,6 +154,13 @@ fn frames() -> Vec<FeedFrame> {
                 extracted_range: Some(BookRange { max_ask: Some(72_500), min_bid: Some(70_600) }),
             }),
         },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(7),
+            sequence: Sequence(44),
+            body: FeedBody::Expected(ExpectedState { at_ms: 1_764_460_800_000, price: 71_500, previous_close: 71_000 }),
+        },
     ]
 }
 
@@ -236,7 +243,7 @@ fn unknown_feed_tags_are_rejected() {
     let cases = [
         (0, 9, DecodeError::UnknownVersion(9)),
         (1, 7, DecodeError::UnknownTag { field: "kind", value: 7 }),
-        (2, 11, DecodeError::UnknownTag { field: "channel", value: 11 }),
+        (2, 12, DecodeError::UnknownTag { field: "channel", value: 12 }),
         (3, 9, DecodeError::UnknownTag { field: "venue", value: 9 }),
         (FEED_HEADER_BYTES + 2 + 16, 9, DecodeError::UnknownTag { field: "side", value: 9 }),
         (FEED_HEADER_BYTES + 2 + 18, 4, DecodeError::UnknownTag { field: "tradeFlags", value: 4 }),
@@ -316,6 +323,7 @@ fn market_data_keys_bind_the_new_channels_to_combined_and_vi_all() {
         (MarketData::Brokers { symbol: symbol("005930"), state: BrokersState { at_ms: 1, sells: vec![], buys: vec![], foreign_net: None, foreign_change: None } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::Brokers, venue: FeedVenue::Combined }),
         (MarketData::AfterHours { symbol: symbol("005930"), state: AfterHoursState { at_ms: 1, total_ask: 1, total_bid: 2 } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined }),
         (MarketData::Vi { reset: true, rows: vec![] }, DemandKey::vi()),
+        (MarketData::Expected { symbol: symbol("005930"), state: ExpectedState { at_ms: 1, price: 71_500, previous_close: 71_000 } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::Expected, venue: FeedVenue::Combined }),
         (MarketData::Whales { reset: true, watched_count: 0, events: vec![], summaries: vec![] }, DemandKey::whales()),
     ];
     for (data, expected) in cases {
@@ -335,7 +343,7 @@ fn supported_stream_rules_validate_channels_venues_and_shapes() {
             assert!(!is_supported_stream(channel, venue, &symbol(WHALE_STREAM_SYMBOL)));
         }
     }
-    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours, FeedChannel::Expected] {
         assert!(is_supported_stream(channel, FeedVenue::Combined, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Krx, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Nxt, &symbol("005930")));

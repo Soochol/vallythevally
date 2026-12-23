@@ -10,6 +10,7 @@ interface PageFrameProps {
   title: string;
   titleDisplay?: "visible" | "sr-only";
   freshness?: FreshnessSource;
+  titleAside?: ReactNode;
   actions?: ReactNode;
   fullWidth?: boolean;
   bleed?: boolean;
@@ -18,7 +19,7 @@ interface PageFrameProps {
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-export function PageFrame({ title, titleDisplay = "visible", freshness, actions, fullWidth = false, bleed = false, children }: PageFrameProps) {
+export function PageFrame({ title, titleDisplay = "visible", freshness, titleAside, actions, fullWidth = false, bleed = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const freshnessView = useFreshnessView(freshness);
@@ -32,6 +33,7 @@ export function PageFrame({ title, titleDisplay = "visible", freshness, actions,
           {showHeaderBar && (
             <header className="page-frame-bar">
               {titleDisplay === "visible" && <h1 className="page-frame-title">{title}</h1>}
+              {titleAside}
               {inlineFreshness && status}
               <div className="page-frame-spacer" />
               {actions}

@@ -58,7 +58,6 @@ export interface WindowKindSpec {
   readonly pinsSymbol?: true;
   readonly collapsesSymbolRow?: true;
   readonly seat?: SeatRank;
-  readonly needsBrokerKey?: true;
 }
 
 export const WINDOW_KINDS = Object.freeze({
@@ -69,7 +68,7 @@ export const WINDOW_KINDS = Object.freeze({
   book: { name: "10호가", minSize: BOOK_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: BOOK_MIN_SIZE_BY_DENSITY, defaultSize: { w: 320, h: 580 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "book" },
   program: { name: "프로그램 체결", minSize: { w: 200, h: 240 }, defaultSize: { w: 300, h: 400 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
   brokers: { name: "거래원 입체분석", minSize: { w: 480, h: 320 }, defaultSize: { w: 420, h: 420 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
-  order: { name: "호가주문", minSize: ORDER_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: ORDER_MIN_SIZE_BY_DENSITY, defaultSize: { w: 440, h: 660 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, seat: "book", needsBrokerKey: true },
+  order: { name: "호가주문", minSize: ORDER_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: ORDER_MIN_SIZE_BY_DENSITY, defaultSize: { w: 440, h: 660 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, seat: "book" },
   normal_order: { name: "일반주문", keywords: "일반주문 매수 매도 주문 지정가 시장가 최유리 order", minSize: { w: 280, h: 360 }, defaultSize: { w: 360, h: 460 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   ranking: { name: "순위", minSize: { w: 320, h: 240 }, defaultSize: { w: 460, h: 520 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   premarket: { name: "장전 동시호가", minSize: { w: 420, h: 320 }, defaultSize: { w: 740, h: 480 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },

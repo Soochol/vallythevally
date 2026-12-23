@@ -64,6 +64,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<BrokerRow>(),
         generated::<BrokersState>(),
         generated::<AfterHoursState>(),
+        generated::<ExpectedState>(),
         generated::<ViMarket>(),
         generated::<ViDirection>(),
         generated::<ViRow>(),

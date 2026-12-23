@@ -11,9 +11,9 @@ import { clickWindowAction } from "./window-grab";
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"]] as const;
+const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"]] as const;
 const ALL_CONTENT_PAGES = [
-  ["시장 종합", "/market"],
+  ["홈", "/home"],
   ["히트맵", "/heatmap"],
   ["ETF", "/etf"],
   ["매매 복기", "/journal"],
@@ -95,12 +95,12 @@ async function expectFreshnessNotClipped(page: Page, width: number): Promise<voi
       innerWidth: window.innerWidth,
       textOverflow: style.textOverflow,
       overflowX: style.overflowX,
-      inStrip: el.closest(".page-frame-status-strip") !== null,
+      inOwnRow: el.closest(".page-frame-status-strip, .mk-bar") !== null,
     };
   });
   expect(metrics.right).toBeLessThanOrEqual(metrics.innerWidth + 1);
   if (width < 1280) {
-    expect(metrics.inStrip).toBe(true);
+    expect(metrics.inOwnRow).toBe(true);
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
   } else if (metrics.scrollWidth > metrics.clientWidth + 1) {
     expect(metrics.textOverflow).toBe("ellipsis");
@@ -131,7 +131,7 @@ test("F6: 모의 배지와 받지 못함 지연 경고가 뜬 상태에서도 14
   scenario.hold((url) => url.pathname === "/api/market-overview/index");
   await page.clock.install({ time: scenario.now });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   const freshness = page.getByRole("status", { name: "자료 신선도" });
   await expect(freshness).toContainText("자료를 기다립니다");
   await page.clock.runFor(61_000);
@@ -145,12 +145,12 @@ test("F6: 모의 배지와 받지 못함 지연 경고가 뜬 상태에서도 14
   }
 });
 
-test("시장 종합 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가운데이고 계정 메뉴가 오른쪽 끝이다", async ({ page, scenario }) => {
+test("홈 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가운데이고 계정 메뉴가 오른쪽 끝이다", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "disconnected", message: "시세 연결 전입니다" };
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("main", { name: "홈", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
   await expectChromeAligned(page);
 
   await rail(page).getByRole("link", { name: "히트맵", exact: true }).click();
@@ -212,7 +212,7 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
   expect(h1Box.width).toBeLessThanOrEqual(2);
   expect(h1Box.height).toBeLessThanOrEqual(2);
 
-  const briefBar = homeMain.locator("[data-home-section='hero']");
+  const briefBar = homeMain.locator(".mk-bar");
   await expect(briefBar).toBeVisible();
   const stageBox = (await homeMain.boundingBox())!;
   const briefBox = (await briefBar.boundingBox())!;
@@ -220,7 +220,6 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
 
   const nonHomeRoutes = [
     ["차트", "/", "작업 영역"],
-    ["시장 종합", "/market", "시장 종합"],
     ["히트맵", "/heatmap", "히트맵"],
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
@@ -242,15 +241,15 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
   await expect(siteNav(page)).toHaveCount(0);
   await expect(page.locator(".site-nav")).toHaveCount(0);
 
-  await rail(page).getByRole("link", { name: "시장 종합", exact: true }).click();
-  const marketMain = page.getByRole("main", { name: "시장 종합", exact: true });
-  await expect(marketMain.getByRole("heading", { name: "시장 종합", level: 1 })).toBeVisible();
+  await rail(page).getByRole("link", { name: "홈", exact: true }).click();
+  const marketMain = page.getByRole("main", { name: "홈", exact: true });
+  await expect(marketMain.getByRole("heading", { name: "홈", level: 1 })).toBeVisible();
   const marketBar = bar(page);
   const logoLink = marketBar.getByRole("link", { name: "tikk", exact: true });
   await expect(logoLink).toHaveAttribute("href", "/home");
   await expect(logoLink).toHaveAttribute("title", "홈으로 이동");
   await expect(marketBar.getByRole("link")).toHaveCount(1);
-  await expect(marketBar.locator(".page-topbar-title")).toHaveText("시장 종합");
+  await expect(marketBar.locator(".page-topbar-title")).toHaveText("홈");
   await expect(marketBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(marketBar.getByTestId("topbar-clock")).toBeVisible();
   await expect(marketBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
@@ -289,7 +288,7 @@ test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르
   serveMarketRankings(scenario);
   await page.goto("/");
   await cell(page, 2).click();
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
@@ -302,7 +301,7 @@ test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
 });
 
-test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목을 고르고 새로고침해 다시 골라도 남은 차트에 열린다", async ({ page, scenario }) => {
+test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /home에서 종목을 고르고 새로고침해 다시 골라도 남은 차트에 열린다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   const trades = { id: "trades", link: "b", kind: "trades" } as const;
@@ -315,7 +314,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목�
   await clickWindowAction(page.getByRole("button", { name: "차트 2 닫기" }));
   await expect(page.getByRole("region", { name: "차트 2 창" })).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
   await bar(page).getByRole("button", { name: "종목 찾기" }).click();
   const dialog1 = page.getByRole("dialog", { name: "종목 검색" });
   await dialog1.getByRole("combobox", { name: "종목 검색" }).fill("삼성물산");
@@ -323,7 +322,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목�
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성물산/);
 
-  await page.goto("/market");
+  await page.goto("/home");
   await page.evaluate(() => localStorage.setItem("vally.lastUsedLink", "b"));
   await page.reload();
   await bar(page).getByRole("button", { name: "종목 찾기" }).click();
@@ -337,7 +336,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목�
 test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함으로 바뀐다", async ({ page, scenario }) => {
   scenario.hold((url) => url.pathname === "/api/market-overview/index");
   await page.clock.install({ time: scenario.now });
-  await page.goto("/market");
+  await page.goto("/home");
   const freshness = page.getByRole("status", { name: "자료 신선도" });
   await expect(freshness).toContainText("자료를 기다립니다");
   await expect(freshness).toHaveAttribute("data-tone", "ok");

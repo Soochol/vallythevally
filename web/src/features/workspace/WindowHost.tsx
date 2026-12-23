@@ -1,7 +1,6 @@
 import { memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
-import { KeyGate, useIsKeyGated } from "../../public-mode/KeyGate";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
@@ -24,13 +23,12 @@ export const WindowHost = memo(
     });
     useLayoutEffect(() => () => host.remove(), [host]);
     useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
-    const gated = useIsKeyGated(window.kind);
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>
           <Suspense fallback={null}>
-            {gated ? <KeyGate /> : <Content id={window.id} />}
+            <Content id={window.id} />
           </Suspense>
         </WindowVisibleProvider>
       ) : null,

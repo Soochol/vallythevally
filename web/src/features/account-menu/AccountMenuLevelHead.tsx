@@ -67,7 +67,7 @@ export default function AccountMenuLevelHead({
         <summary>점수 기준</summary>
         <ul>
           <li>하루 한 번 접속 1점</li>
-          <li>글 2점, 댓글·종목 의견 1점 (하루 3점까지)</li>
+          <li>글 2점, 댓글 1점 (하루 3점까지)</li>
           <li>채팅은 점수가 없습니다</li>
           <li>지운 글과 가려진 글의 점수는 뺍니다</li>
         </ul>

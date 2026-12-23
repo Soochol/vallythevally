@@ -99,7 +99,7 @@ export function RunHistoryRail({
                 </div>
                 <div className="bt-run-meta bt-num">
                   {pText ? `${pText} · ` : ""}
-                  CAGR {formatPercent(run.metrics.cagr)} · MDD {formatPercent(-run.metrics.maxDrawdown)}
+                  한 해 {formatPercent(run.metrics.cagr)} · MDD {formatPercent(-run.metrics.maxDrawdown)}
                 </div>
                 {editingId === run.id && (
                   <form

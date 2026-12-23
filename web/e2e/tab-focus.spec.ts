@@ -73,12 +73,12 @@ test("작업 화면에서는 막고 종목 검색 안에서는 Tab이 동작한�
   await expect(input).toBeFocused();
 });
 
-test("작업 화면에서는 막고 시장 종합 화면에서는 Tab이 초점을 옮긴다", async ({ page }) => {
+test("작업 화면에서는 막고 홈에서는 Tab이 초점을 옮긴다", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Tab");
   expect(await focusOnBody(page)).toBe(true);
-  await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect.poll(() => focusOnBody(page)).toBe(false);
 });
