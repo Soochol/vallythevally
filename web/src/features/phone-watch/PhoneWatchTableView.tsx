@@ -21,6 +21,7 @@ import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import type { PhoneStockContext } from "../phone-shell";
 import { ExpectedMark, type PhoneDensity, PhoneTable, type PhoneTableColumn, type PhoneTableSort } from "../phone-ui";
+import { useOpeningQuote } from "../watch/useOpeningQuote";
 import { WATCH_FIRST_PAINT_HEIGHT } from "../watch/watchVirtual";
 import { type PhoneWatchSortState, tableTintStrength } from "./model";
 
@@ -36,11 +37,13 @@ const TABLE_COLUMNS_ORDER: readonly WatchColumn[] = [
   "volume",
 ];
 
+const PRICE_COLUMNS: ReadonlySet<WatchColumn> = new Set(["price", "changeRate", "change"]);
+
 const MISSING = <span aria-hidden="true">—</span>;
 
 const TableSymbolCell = memo(function TableSymbolCell({ code }: { readonly code: SymbolCode }) {
   const info = useSymbolInfo(code).data;
-  const rate = useWatchQuote(code).quote?.changeRate;
+  const rate = useOpeningQuote(code, useWatchQuote(code).quote).priced?.changeRate;
   const strength = rate === undefined ? 0 : tableTintStrength(rate);
   return (
     <>
@@ -61,10 +64,11 @@ const TableMetricCell = memo(function TableMetricCell({
   readonly code: SymbolCode;
   readonly column: WatchColumn;
 }) {
-  const { quote } = useWatchQuote(code);
+  const { priced: quote, awaitsPrice, awaitsTrade } = useOpeningQuote(code, useWatchQuote(code).quote);
   const micro = useWatchMicro(code, isMicroWatchColumn(column));
   const isIndex = isIndexCode(code);
   const rowDir = quote && Number.isFinite(quote.change) ? direction(quote.change) : "flat";
+  if (PRICE_COLUMNS.has(column) ? awaitsPrice : awaitsTrade) return null;
 
   switch (column) {
     case "price":

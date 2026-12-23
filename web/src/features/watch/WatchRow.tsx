@@ -19,7 +19,7 @@ import { SymbolMark } from "../list/SymbolMark";
 import { type MenuItem } from "../menu/Menu";
 import { insertMemoAboveRow, searchAboveRow } from "./watchlistEdits";
 import { WatchRowActionMenu, watchRowTransferMenuItems } from "./WatchRowTransferMenu";
-import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
+import { NameCell, QuoteCells, quoteCellIds } from "./QuoteCells";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchViBadge } from "./WatchViBadge";
 import type { ActiveRowStore, RowPreviewStore } from "./watchKeys";
@@ -112,6 +112,14 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
   const compare = () => compareWatchSymbol(code, name);
   const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(list.id, row, name, x, y, trigger); };
 
+  const title = (
+    <>
+      <SymbolName id={ids.name} name={name} />
+      <WatchViBadge id={ids.kvi} code={code} market="krx" />
+      <WatchViBadge id={ids.nvi} code={code} market="nxt" />
+    </>
+  );
+
   return (
     <li
       data-code={code}
@@ -178,16 +186,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
       >
         <SymbolMark code={code} name={name} />
         <span className={`min-w-0 ${unknown ? "opacity-50" : ""}`}>
-          <PairCell
-            top={(
-              <>
-                <SymbolName id={ids.name} name={name} />
-                <WatchViBadge id={ids.kvi} code={code} market="krx" />
-                <WatchViBadge id={ids.nvi} code={code} market="nxt" />
-              </>
-            )}
-            bottom={unknown ? null : <TradedValueText code={code} ids={ids} />}
-          />
+          {unknown ? <PairCell top={title} /> : <NameCell code={code} ids={ids}>{title}</NameCell>}
         </span>
         {unknown ? (
           <span id={unknownId} className="text-right text-row-sub text-text-3" style={{ gridColumn: `span ${columns.length + 1}` }}>

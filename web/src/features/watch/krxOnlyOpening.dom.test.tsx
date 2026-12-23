@@ -9,7 +9,7 @@ import type { WatchColumn } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { QuoteCells, quoteCellIds, TradedValueText } from "./QuoteCells";
+import { NameCell, QuoteCells, quoteCellIds } from "./QuoteCells";
 
 const CODE = "069500";
 const CELLS: readonly WatchColumn[] = ["price", "change", "changeRate", "tradedValue"];
@@ -43,18 +43,20 @@ async function openRow(clock: string, { kind = "etf", nxtEnabled = false, closed
   client.setQueryData(symbolInfoQuery(CODE).queryKey, { code: CODE, name: "시험 종목", kind, market: "kospi", nxtEnabled });
   quoteBook.lease([CODE]);
   const ids = quoteCellIds("row");
-  renderWithProviders(<><TradedValueText code={CODE} ids={ids} /><QuoteCells code={CODE} columns={[]} withChange ids={ids} /></>, { client });
-  await waitFor(() => expect(cells().at(-1)).toBe("885억"));
+  renderWithProviders(<><NameCell code={CODE} ids={ids}>시험 종목</NameCell><QuoteCells code={CODE} columns={[]} withChange ids={ids} /></>, { client });
+  await waitFor(() => expect(quoteBook.get(CODE).quote?.price).toBe(35_400));
+  await act(async () => {});
 }
 
 const cells = (): (string | undefined)[] => CELLS.map((column) => document.getElementById(`row-${column}`)?.textContent ?? undefined);
 
 const FILLED = ["35,400", "+400", "+1.14%", "885억"];
-const BLANK = ["—", undefined, "—", "885억"];
+const BLANK = [undefined, undefined, undefined, undefined];
 
-test.each<SymbolKind>(["common", "etf", "etn"])("KRX 전용 %s는 08:37에 가격과 등락만 비우고 거래대금은 보인다", async (kind) => {
+test.each<SymbolKind>(["common", "etf", "etn"])("KRX 전용 %s는 08:37에 가격·등락·거래대금을 줄표 없이 비운다", async (kind) => {
   await openRow("08:37:00", { kind });
   expect(cells()).toEqual(BLANK);
+  expect(document.body.textContent).toBe("시험 종목");
 });
 
 test("08:00 전에 보이던 전날 가격은 08:00이 되면 비고 09:00이 지나도 새 값이 없으면 빈 채로 남는다", async () => {

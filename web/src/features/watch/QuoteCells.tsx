@@ -1,5 +1,5 @@
 import { isExpectedQuote } from "../../lib/expectedQuote";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
@@ -75,10 +75,15 @@ const MISSING = <span aria-hidden="true">—</span>;
 
 type QuoteCellIds = ReturnType<typeof quoteCellIds>;
 
-export function TradedValueText({ code, ids }: { code: SymbolCode; ids: QuoteCellIds }) {
+export function NameCell({ code, ids, children }: { code: SymbolCode; ids: QuoteCellIds; children: ReactNode }) {
   const { quote } = useWatchQuote(code);
-  const value = tradedValueText(quote);
-  return <span id={ids.column("tradedValue")} data-cell="tradedValue">{value ?? MISSING}</span>;
+  const { awaitsTrade } = useOpeningQuote(code, quote);
+  return (
+    <PairCell
+      top={children}
+      bottom={awaitsTrade ? null : <span id={ids.column("tradedValue")} data-cell="tradedValue">{tradedValueText(quote) ?? MISSING}</span>}
+    />
+  );
 }
 
 interface QuoteCellsProps {
@@ -90,7 +95,7 @@ interface QuoteCellsProps {
 
 export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) {
   const { quote } = useWatchQuote(code);
-  const priced = useOpeningQuote(code, quote);
+  const { priced, awaitsPrice, awaitsTrade } = useOpeningQuote(code, quote);
   const micro = useWatchMicro(code, columns.length > 0);
   const isIndex = isIndexCode(code);
   const isExpected = isExpectedQuote(priced);
@@ -106,11 +111,11 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
         const tone = raw === undefined ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[direction(raw)]}`;
         return (
           <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${tone}`}>
-            <span id={ids.column(column)}>{cellText(column, quote, micro, isIndex) ?? MISSING}</span>
+            <span id={ids.column(column)}>{awaitsTrade ? null : cellText(column, quote, micro, isIndex) ?? MISSING}</span>
           </span>
         );
       })}
-      <PairCell
+      {awaitsPrice ? <span data-cell="price" /> : <PairCell
         align="end"
         top={(
           <span ref={priceTick} data-cell="price" className="tick-flash whitespace-nowrap text-row font-[500]">
@@ -128,7 +133,7 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
             <SignedText id={ids.column("changeRate")} cell="changeRate" direction={rowDirection}>{changeRate}</SignedText>
           </>
         )}
-      />
+      />}
       <span id={ids.expected} className="sr-only">{isExpected ? "예상체결" : ""}</span>
     </>
   );

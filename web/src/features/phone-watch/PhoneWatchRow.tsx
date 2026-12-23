@@ -15,6 +15,7 @@ import { listRowFill } from "../list/listRow";
 import type { PhoneStockContext } from "../phone-shell";
 import { PhoneStockRow } from "../phone-ui";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
+import { useOpeningQuote } from "../watch/useOpeningQuote";
 import { removeWatchRow } from "../watch/watchlistEdits";
 import { WatchViBadge } from "../watch/WatchViBadge";
 import { WatchReasonTag } from "./WatchReasonTag";
@@ -114,7 +115,7 @@ function PhoneWatchRowFrame({
   const name = info?.name ?? code;
 
   const watchQuote = useWatchQuote(code);
-  const { quote } = watchQuote;
+  const { priced: quote, awaitsPrice, awaitsTrade } = useOpeningQuote(code, watchQuote.quote);
   const micro = useWatchMicro(code, !editing && !unknown);
   const consensusSignal = useMemo(
     () => formatWatchConsensusSignal(deriveWatchConsensus(quote, micro)),
@@ -334,7 +335,9 @@ function PhoneWatchRowFrame({
           code={code}
           name={name}
           kind={info?.kind}
-          signalText={consensusSignal}
+          signalText={awaitsTrade ? null : consensusSignal}
+          tradedMillionWon={awaitsTrade ? null : undefined}
+          candle={awaitsTrade ? null : undefined}
           quote={quote}
           direction={rowDirection}
           badges={
@@ -345,7 +348,7 @@ function PhoneWatchRowFrame({
             </>
           }
           unknown={unknown}
-          hideMetrics={editing}
+          hideMetrics={editing || (awaitsPrice && !unknown)}
           rowRef={buttonRef}
           nameId={nameId}
           priceId={priceId}
