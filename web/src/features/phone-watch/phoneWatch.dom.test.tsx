@@ -43,7 +43,7 @@ function makeClient(
               : `종목${code}`,
       market: "kospi",
       kind: kindOverrides[code] ?? "common",
-      nxtEnabled: false,
+      nxtEnabled: true,
     };
     client.setQueryData(["symbol", code], info);
   }
@@ -152,15 +152,17 @@ describe("PhoneWatchMemoRow DOM", () => {
     book.set("000660", "expected", 3);
     const noop = () => {};
     const { container } = render(
-      <PhoneWatchMemoRow
-        group={{ id: "g", name: "반도체", symbols: ["005930", "000660"] }}
-        head="memo"
-        editing={false}
-        onEdit={noop}
-        onMenu={noop}
-        onRemove={noop}
-        onStep={noop}
-      />,
+      <QueryClientProvider client={makeClient(["005930", "000660"])}>
+        <PhoneWatchMemoRow
+          group={{ id: "g", name: "반도체", symbols: ["005930", "000660"] }}
+          head="memo"
+          editing={false}
+          onEdit={noop}
+          onMenu={noop}
+          onRemove={noop}
+          onStep={noop}
+        />
+      </QueryClientProvider>,
     );
     const average = () => container.querySelector(".phone-watch-memo-rate")?.textContent;
     expect(average()).toBe("▲ 2.00%* 예상체결");

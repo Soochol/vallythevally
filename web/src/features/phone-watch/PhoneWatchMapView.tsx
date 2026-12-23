@@ -6,6 +6,7 @@ import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import type { PhoneStockContext } from "../phone-shell";
 import { MiniHeatmap, type MiniMapTile, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
+import { useBookOpeningQuotes } from "../watch/useOpeningQuote";
 import { buildWatchMapTiles } from "./model";
 
 export interface PhoneWatchMapViewProps {
@@ -33,6 +34,7 @@ function sameQuoteList(a: readonly (Quote | undefined)[], b: readonly (Quote | u
 
 function useQuoteSnapshots(codes: readonly SymbolCode[]): readonly (Quote | undefined)[] {
   const cachedRef = useRef<readonly (Quote | undefined)[]>([]);
+  const quoteOf = useBookOpeningQuotes(codes);
   const subscribe = useCallback(
     (listener: () => void) => {
       const unsubs = codes.map((code) => quoteBook.subscribe(code, listener));
@@ -44,11 +46,11 @@ function useQuoteSnapshots(codes: readonly SymbolCode[]): readonly (Quote | unde
   );
 
   const getSnapshot = useCallback((): readonly (Quote | undefined)[] => {
-    const next = codes.map((code) => quoteBook.get(code).quote);
+    const next = codes.map(quoteOf);
     if (sameQuoteList(cachedRef.current, next)) return cachedRef.current;
     cachedRef.current = next;
     return next;
-  }, [codes]);
+  }, [codes, quoteOf]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

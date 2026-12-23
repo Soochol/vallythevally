@@ -6,6 +6,7 @@ import { quoteBook } from "../../stores/realtime";
 import { DIRECTION_TEXT, stripSignPrefix } from "../list/listRow";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { MemoRow } from "../watch/MemoRow";
+import { useBookOpeningQuotes } from "../watch/useOpeningQuote";
 import type { MemoHead } from "../watch/watchVirtual";
 import { type GroupSummary, summarizeGroup } from "./model";
 import { useLongPress } from "./useLongPress";
@@ -22,6 +23,7 @@ export interface PhoneWatchMemoRowProps {
 
 function useGroupSummary(codes: readonly SymbolCode[]): GroupSummary {
   const cachedRef = useRef<GroupSummary>({ count: codes.length, avgChangeRate: null, direction: "flat", expected: false });
+  const quoteOf = useBookOpeningQuotes(codes);
   const subscribe = useCallback(
     (listener: () => void) => {
       const unsubs = codes.map((code) => quoteBook.subscribe(code, listener));
@@ -33,7 +35,7 @@ function useGroupSummary(codes: readonly SymbolCode[]): GroupSummary {
   );
 
   const getSnapshot = useCallback((): GroupSummary => {
-    const next = summarizeGroup(codes, (code) => quoteBook.get(code).quote);
+    const next = summarizeGroup(codes, quoteOf);
     const prev = cachedRef.current;
     if (
       prev.count === next.count &&
@@ -45,7 +47,7 @@ function useGroupSummary(codes: readonly SymbolCode[]): GroupSummary {
     }
     cachedRef.current = next;
     return next;
-  }, [codes]);
+  }, [codes, quoteOf]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
