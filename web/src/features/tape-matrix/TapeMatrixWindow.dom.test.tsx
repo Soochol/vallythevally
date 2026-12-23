@@ -16,6 +16,8 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { expectedHistoryStore, marketSocket, quoteBook, viBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useSymbolDragStore } from "../../stores/symbolDrag";
+import type { HubEvent, StreamRef } from "../../feed/protocol";
+import { liveExpected } from "../../stores/liveExpected";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -886,5 +888,57 @@ describe("화면 밖 칸 구독", () => {
     intersection = { visible: (element) => visibleCodes.has(codeOfElement(element)), deliver: "now" };
     renderWindow();
     expect(watchedTrades().sort()).toEqual([`${fiftyCodes[0]}:trades:krx`, `${fiftyCodes[1]}:trades:krx`]);
+  });
+});
+
+describe("동시호가의 예상체결가", () => {
+  const AT = Date.parse("2026-11-27T08:55:00+09:00");
+  const TRADED_AT = Date.parse("2026-11-27T08:49:59+09:00") / 1000;
+  const lastTradeOf = (venue: Venue): Quote => ({ ...quoteOf("005930", 70_000, 1000, 1.45, venue), t: TRADED_AT });
+  const open = new Map<(event: HubEvent) => void, StreamRef>();
+  const send = (channel: "quote" | "expected", data: unknown) => act(() => {
+    for (const [handler, stream] of [...open]) {
+      if (stream.channel === channel) handler({ type: "frame", stream, frame: { kind: "delta", venue: stream.venue, symbol: 0, sequence: 1, body: { channel, data } } } as HubEvent);
+    }
+  });
+  const currentRow = (index: number) => cellEl(index).querySelector(".tm-lvl[data-current] .tm-px-val")?.textContent;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: AT, toFake: ["Date"] });
+    open.clear();
+    liveExpected.route({
+      subscribe: (ref, handler) => {
+        open.set(handler, ref);
+        return () => void open.delete(handler);
+      },
+    });
+    seedVenueQuotes();
+  });
+
+  afterEach(() => liveExpected.route(null));
+
+  it("앱 거래소를 따르는 칸은 머리만 예상체결가와 *로 바꾸고 현재가 줄은 마지막 체결가를 가리킨다", () => {
+    const traded = lastTradeOf("combined");
+    watchQuotes.set("005930:combined", { quote: { ...traded, price: 70_200, change: 1200, changeRate: 1.74, source: "expected" }, lastTrade: traded, limited: false, stale: false } as never);
+    seedWindow({ cols: 1, rows: 1, cells: [{ symbol: "005930" }] });
+    renderWindow();
+    expect(headOf(0)).toEqual({ venue: "통합", price: "70,200*", rate: "+1.74%" });
+    expect(within(cellEl(0)).getByTitle("예상체결가").getAttribute("aria-hidden")).toBe("true");
+    expect(within(cellEl(0)).getByText("예상체결")).toBeTruthy();
+    expect(currentRow(0)).toBe("70,000");
+  });
+
+  it("거래소를 정한 KRX 칸은 따로 구독한 예상체결가를 보이고 첫 체결에 체결가로 돌아가며, NXT 칸은 구독하지 않는다", async () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "nxt" }] });
+    renderWindow();
+    expect([...open.values()].map((ref) => `${ref.channel}:${ref.venue}`).sort()).toEqual(["expected:combined", "quote:krx"]);
+    send("quote", { atMs: TRADED_AT * 1000, price: 70_100, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1000, tradedWon: 0 });
+    send("expected", { atMs: AT + 1_000, price: 70_300, previousClose: 0 });
+    expect(headOf(0)).toEqual({ venue: "KRX", price: "70,300*", rate: "+0.29%" });
+    expect(headOf(1)).toEqual({ venue: "NXT", price: "69,900", rate: "+1.30%" });
+    expect(currentRow(0)).toBe("70,100");
+    vi.setSystemTime(Date.parse("2026-11-27T09:00:20+09:00"));
+    send("quote", { atMs: Date.now(), price: 70_150, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1001, tradedWon: 0 });
+    expect(headOf(0)).toEqual({ venue: "KRX", price: "70,100", rate: "+1.59%" });
   });
 });

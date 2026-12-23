@@ -178,6 +178,104 @@ fn quote_only_demand_picks_0b_without_0h_and_filters_output_channels() {
     assert_eq!((state.price, state.previous_close, state.open, state.high, state.low, state.volume, state.traded_won), (71_800, 70_000, 0, 0, 0, 0, 0));
 }
 
+fn kst_ms(hhmmss: &str) -> i64 {
+    let field = |from: usize| hhmmss[from..from + 2].parse::<u32>().unwrap();
+    let date = domain::KstDate::new(2026, 12, 7).unwrap();
+    KstTime::from_kst_civil(date, domain::TimeOfDay::hms(field(0), field(2), field(4)).unwrap()).unix() * 1000
+}
+
+fn expected_at(interpreter: &mut Interpreter, wanted: &Wanted, hhmmss: &str) -> Vec<MarketData> {
+    let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0H", "item": "005930_AL", "values": {"20": hhmmss, "10": "+71200", "11": "+1200", "13": "40"}}]}).to_string();
+    interpreter.frame(&frame, wanted, kst_ms(hhmmss))
+}
+
+fn fill_at(interpreter: &mut Interpreter, wanted: &Wanted, hhmmss: &str, exchange: &str) -> Vec<MarketData> {
+    let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0B", "item": "005930_AL", "values": {"20": hhmmss, "10": "+71200", "11": "+1200", "13": "5000", "15": "+5", "9081": exchange}}]}).to_string();
+    interpreter.frame(&frame, wanted, kst_ms(hhmmss))
+}
+
+fn wanted_for(channels: &[FeedChannel]) -> Wanted {
+    Wanted::from_demand(&channels.iter().map(|channel| demand("005930", *channel)).collect())
+}
+
+fn only_expected(hhmmss: &str) -> Vec<MarketData> {
+    vec![MarketData::Expected { symbol: SymbolCode::parse("005930").unwrap(), state: contract::feed::ExpectedState { at_ms: kst_ms(hhmmss), price: 71_200, previous_close: 70_000 } }]
+}
+
+fn only_quotes(out: &[MarketData]) -> bool {
+    !out.is_empty() && out.iter().all(|data| matches!(data, MarketData::Quote { .. }))
+}
+
+#[test]
+fn an_expected_demand_gets_every_0h_price_at_any_hour_and_leaks_no_book_or_trades() {
+    let wanted = wanted_for(&[FeedChannel::Quote, FeedChannel::Expected]);
+    let mut interpreter = Interpreter::new();
+    for hhmmss in ["081000", "083000", "085959", "090010"] {
+        assert_eq!(expected_at(&mut interpreter, &wanted, hhmmss), only_expected(hhmmss), "{hhmmss}");
+    }
+    assert!(only_quotes(&fill_at(&mut interpreter, &wanted, "090020", "KRX")));
+    for hhmmss in ["100001", "152000", "153010"] {
+        assert_eq!(expected_at(&mut interpreter, &wanted, hhmmss), only_expected(hhmmss), "{hhmmss}");
+    }
+    assert!(only_quotes(&fill_at(&mut interpreter, &wanted, "153020", "KRX")));
+    for hhmmss in ["153100", "153500"] {
+        assert_eq!(expected_at(&mut interpreter, &wanted, hhmmss), only_expected(hhmmss), "{hhmmss}");
+    }
+}
+
+#[test]
+fn an_expected_only_demand_parses_0h_alone() {
+    let wanted = wanted_for(&[FeedChannel::Expected]);
+    let text = real(&[("0B", "005930_AL"), ("0D", "005930_AL"), ("0H", "005930_AL"), ("0H", "000660_AL")]);
+    let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| format!("{}:{}", entry.kind, entry.item)).collect();
+    assert_eq!(picked, vec!["0H:005930_AL"]);
+}
+
+#[test]
+fn both_auctions_of_a_day_open_from_1000_to_1630_reach_an_expected_demand() {
+    let wanted = wanted_for(&[FeedChannel::Quote, FeedChannel::Expected]);
+    let mut interpreter = Interpreter::new();
+    for hhmmss in ["093500", "095000", "095959"] {
+        assert_eq!(expected_at(&mut interpreter, &wanted, hhmmss), only_expected(hhmmss), "{hhmmss}");
+    }
+    assert!(only_quotes(&fill_at(&mut interpreter, &wanted, "100020", "KRX")));
+    for hhmmss in ["162000", "162500"] {
+        assert_eq!(expected_at(&mut interpreter, &wanted, hhmmss), only_expected(hhmmss), "{hhmmss}");
+    }
+}
+
+#[test]
+fn an_expected_price_carries_the_previous_close_from_the_change_of_its_0h_frame() {
+    let wanted = wanted_for(&[FeedChannel::Expected]);
+    let mut interpreter = Interpreter::new();
+    for (price, change, expected) in [("+71000", "+500", (71_000, 70_500)), ("-70000", "-500", (70_000, 70_500)), ("71000", "0", (71_000, 71_000)), ("+71000", "+71000", (71_000, 0)), ("+71000", "+72000", (71_000, 0))] {
+        let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0H", "item": "005930_AL", "values": {"20": "085500", "10": price, "11": change, "13": "40"}}]}).to_string();
+        let out = interpreter.frame(&frame, &wanted, kst_ms("085500"));
+        let [MarketData::Expected { state, .. }] = out.as_slice() else { panic!("{price} {change}: {out:?}") };
+        assert_eq!((state.price, state.previous_close), expected, "{price} {change}");
+    }
+}
+
+#[test]
+fn a_0h_frame_without_a_price_emits_no_expected_price() {
+    let wanted = wanted_for(&[FeedChannel::Expected]);
+    let mut interpreter = Interpreter::new();
+    for price in ["0", "+0", "-0"] {
+        let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0H", "item": "005930_AL", "values": {"20": "085500", "10": price, "11": "-70000", "13": "40"}}]}).to_string();
+        assert_eq!(interpreter.frame(&frame, &wanted, kst_ms("085500")), Vec::<MarketData>::new(), "{price}");
+    }
+    assert_eq!(expected_at(&mut interpreter, &wanted, "085501"), only_expected("085501"));
+}
+
+#[test]
+fn a_quote_only_demand_gets_no_expected_price() {
+    let wanted = wanted_for(&[FeedChannel::Quote]);
+    let mut interpreter = Interpreter::new();
+    for hhmmss in ["085000", "090010", "095500", "152000", "153010", "162500"] {
+        assert!(expected_at(&mut interpreter, &wanted, hhmmss).is_empty(), "{hhmmss}");
+    }
+}
+
 #[test]
 fn key_names_that_cannot_be_a_socket_file_are_refused() {
     assert!(is_valid_key_name("live-1"));

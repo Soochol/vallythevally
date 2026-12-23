@@ -6,13 +6,14 @@ const TODAY = "2026-11-27";
 const YESTERDAY = "2026-11-26";
 const at = (clock: string, date = TODAY): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const tradedAt = (t: number, patch: Partial<Quote> = {}): Quote => ({ symbol: "005930", price: 35_400, change: 400, changeRate: 1.14, volume: 2_500_000, tradedMillionWon: 88_500, open: 35_050, t, source: "realtime", venue: "combined", ...patch });
-const context = (patch: Partial<ExpectedQuoteContext> = {}): ExpectedQuoteContext => ({ venue: "combined", nxtEnabled: true, tradingHours: {}, ...patch });
-const shownAt = (traded: Quote, clock: string, patch: Partial<ExpectedQuoteContext> = {}): boolean => quoteAtExpected(traded, { price: 35_700, t: at(clock) }, context(patch)) !== null;
+const context = (patch: Partial<ExpectedQuoteContext> = {}): ExpectedQuoteContext => ({ venue: "combined", nxtEnabled: true, tradingHours: {}, now: at("08:55:01"), ...patch });
+const expectedAt = (t: number, previousClose = 0) => ({ price: 35_700, previousClose, t });
+const shownAt = (traded: Quote, clock: string, patch: Partial<ExpectedQuoteContext> = {}): boolean => quoteAtExpected(traded, expectedAt(at(clock)), context({ now: at(clock), ...patch })) !== null;
 
 const PRE_MARKET_TRADE = tradedAt(at("08:49:59"));
 
 test("예상체결가 시세는 가격·등락·시각만 바꾸고 거래량·거래대금·시가는 지킨다", () => {
-  const quote = quoteAtExpected(PRE_MARKET_TRADE, { price: 35_700, t: at("08:55:01") }, context());
+  const quote = quoteAtExpected(PRE_MARKET_TRADE, expectedAt(at("08:55:01")), context());
   expect(quote).toEqual({ ...PRE_MARKET_TRADE, price: 35_700, change: 700, changeRate: (700 / 35_000) * 100, t: at("08:55:01"), source: "expected" });
 });
 
@@ -59,7 +60,7 @@ test("개장 지연일(10:00 개장)은 동시호가 구간이 서버 달력의 
 });
 
 describe("전일 종가", () => {
-  const changeFrom = (traded: Quote, patch: Partial<ExpectedQuoteContext> = {}): number | undefined => quoteAtExpected(traded, { price: 35_700, t: at("08:55:01") }, context(patch))?.change;
+  const changeFrom = (traded: Quote, patch: Partial<ExpectedQuoteContext> = {}): number | undefined => quoteAtExpected(traded, expectedAt(at("08:55:01")), context(patch))?.change;
 
   test("당일 체결이면 현재가에서 전일대비를 뺀 값이다", () => {
     expect(changeFrom(PRE_MARKET_TRADE)).toBe(700);
@@ -82,7 +83,7 @@ describe("전일 종가", () => {
     const heldWithSnapshotTime = tradedAt(at("08:54:30"), { source: "polled" });
     expect(changeFrom(heldWithSnapshotTime, { nxtEnabled: false })).toBe(300);
     expect(changeFrom(heldWithSnapshotTime, { venue: "krx" })).toBe(300);
-    expect(quoteAtExpected(tradedAt(at("15:19:58")), { price: 35_700, t: at("15:25:00") }, context({ nxtEnabled: false }))?.change).toBe(700);
+    expect(quoteAtExpected(tradedAt(at("15:19:58")), expectedAt(at("15:25:00")), context({ nxtEnabled: false, now: at("15:25:00") }))?.change).toBe(700);
   });
 
   test("0 이하이면 쓰지 않는다", () => {
@@ -93,7 +94,7 @@ describe("전일 종가", () => {
 
 describe("당일 거래량이 0인 시세", () => {
   const untraded = (t: number, patch: Partial<Quote> = {}): Quote => tradedAt(t, { volume: 0, tradedMillionWon: 0, source: "polled", ...patch });
-  const changeAt = (quote: Quote, clock: string, patch: Partial<ExpectedQuoteContext> = {}, date = TODAY): number | undefined => quoteAtExpected(quote, { price: 35_700, t: at(clock, date) }, context(patch))?.change;
+  const changeAt = (quote: Quote, clock: string, patch: Partial<ExpectedQuoteContext> = {}, date = TODAY): number | undefined => quoteAtExpected(quote, expectedAt(at(clock, date)), context({ now: at(clock, date), ...patch }))?.change;
 
   test("시각이 예상체결가보다 늦거나 09:00 뒤여도 체결 시각으로 보지 않고 예상체결가를 쓴다", () => {
     expect(changeAt(untraded(at("09:00:05"), { change: 0 }), "08:59:58", { nxtEnabled: false })).toBe(300);
@@ -107,5 +108,33 @@ describe("당일 거래량이 0인 시세", () => {
 
   test("전날 받은 예상체결가는 쓰지 않는다", () => {
     expect(changeAt(untraded(at("08:00:00")), "15:29:58", {}, YESTERDAY)).toBeUndefined();
+  });
+});
+
+describe("지난 예상체결가", () => {
+  const shownNow = (traded: Quote, expectedT: number, now: number): boolean => quoteAtExpected(traded, expectedAt(expectedT), context({ now })) !== null;
+  const lastWeekTrade = tradedAt(at("10:00:00", "2026-11-20"));
+
+  test("다른 날에 받은 예상체결가는 그 종목의 체결이 더 오래되었어도 쓰지 않는다", () => {
+    for (const expectedT of [at("08:55:01", YESTERDAY), at("15:29:58", YESTERDAY)]) {
+      expect(shownNow(lastWeekTrade, expectedT, expectedT)).toBe(true);
+      expect(["00:00:00", "08:30:00", "08:55:00", "15:25:00"].map((clock) => shownNow(lastWeekTrade, expectedT, at(clock)))).toEqual([false, false, false, false]);
+    }
+  });
+
+  test("장 시작 동시호가의 값은 종가 동시호가가 시작되면 쓰지 않고, 종가 동시호가의 값은 쓴다", () => {
+    const untraded = tradedAt(at("15:30:00", YESTERDAY));
+    expect(["09:00:10", "15:19:59", "15:20:00", "18:00:00"].map((clock) => shownNow(untraded, at("08:59:58"), at(clock)))).toEqual([true, true, false, false]);
+    expect(shownNow(untraded, at("15:25:00"), at("15:25:00"))).toBe(true);
+  });
+});
+
+describe("허브가 아는 전일 종가", () => {
+  test("0보다 크면 추정하지 않고 그 값으로 등락을 계산한다", () => {
+    const afterMarket = tradedAt(at("19:50:00", YESTERDAY));
+    for (const nxtEnabled of [true, false, undefined]) {
+      const quote = quoteAtExpected(afterMarket, expectedAt(at("08:55:01"), 34_000), context({ nxtEnabled }));
+      expect(quote).toMatchObject({ price: 35_700, change: 1_700, changeRate: 5, source: "expected" });
+    }
   });
 });

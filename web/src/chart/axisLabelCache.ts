@@ -47,7 +47,12 @@ function sameInput(a: AxisInput, b: AxisInput): boolean {
 export class AxisLabelCache {
   private readonly axes = new WeakMap<HTMLElement, CachedAxis>();
 
-  constructor(private readonly chart: IChartApi, private readonly requestFrame: () => void, private readonly labelled: (series: object) => boolean = () => false) {}
+  constructor(
+    private readonly chart: IChartApi,
+    private readonly requestFrame: () => void,
+    private readonly labelled: (series: object) => boolean = () => false,
+    private readonly taggedPrice: (series: object, lastPrice: number) => number = (_, lastPrice) => lastPrice,
+  ) {}
 
   record(pane: Pane): void {
     const key = pane.getHTMLElement();
@@ -161,7 +166,9 @@ export class AxisLabelCache {
         if (seriesScaleId !== "right") return [];
         if (!seriesOptions.visible || !(seriesOptions.lastValueVisible || this.labelled(series))) return [];
         const last = series.lastValueData(false);
-        return last.noData ? [] : [{ series, price: last.price, y: series.priceToCoordinate(last.price) }];
+        if (last.noData) return [];
+        const price = this.taggedPrice(series, last.price);
+        return [{ series, price, y: series.priceToCoordinate(price) }];
       }),
     };
   }

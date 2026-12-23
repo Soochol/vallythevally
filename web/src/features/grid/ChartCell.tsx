@@ -255,6 +255,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     period: cell.period,
     chartSettings,
     status,
+    visible: windowVisible,
     onOpenSearch: openSearch,
   });
 

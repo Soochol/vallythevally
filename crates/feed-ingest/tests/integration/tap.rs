@@ -189,6 +189,21 @@ async fn a_demanded_frame_becomes_the_same_event_the_key_pool_made() {
 }
 
 #[tokio::test]
+async fn a_quote_and_expected_subscription_streams_the_opening_auction_price_without_a_book_or_trades() {
+    let mut tap = start("expected", plan(&[("live-1", &["005930"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    let expected = DemandKey { symbol: code("005930"), channel: FeedChannel::Expected, venue: FeedVenue::Combined };
+    tap.demand(&[quote("005930"), expected.clone()]).await;
+    let opening = (KstTime::from_kst_civil(KstDate::new(2026, 12, 8).unwrap(), TimeOfDay::hms(8, 55, 0).unwrap()).unix()) * 1000;
+    send(&mut stream, opening, 0, &expected_frame("005930", "085500", 71_500, 40)).await;
+    let data = tap.next_data().await;
+    assert_eq!(data.key(), expected);
+    let MarketData::Expected { state, .. } = data else { panic!("예상체결가가 아니다: {data:?}") };
+    assert_eq!((state.at_ms, state.price, state.previous_close), (opening, 71_500, 71_000));
+    tap.quiet().await;
+}
+
+#[tokio::test]
 async fn frames_for_symbols_nobody_subscribed_to_never_come_out() {
     let mut tap = start("unwanted", plan(&[("live-1", &["005930", "000660"])]));
     let (_listener, mut stream) = tap.up("live-1").await;

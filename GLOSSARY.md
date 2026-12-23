@@ -460,7 +460,7 @@ _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내�
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 체결·호가·시세(`quote`)·분봉·지수·프로그램·거래원·시간외·VI·고래 채널의 종목마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한(600개, `VI:ALL`·`WHALE:ALL` 포함)과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 체결·호가·시세(`quote`)·예상체결가(`expected`)·분봉·지수·프로그램·거래원·시간외·VI·고래 채널의 종목마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한(600개, `VI:ALL`·`WHALE:ALL` 포함)과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
 **직결 엔진**:

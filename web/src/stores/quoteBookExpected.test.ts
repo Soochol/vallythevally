@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { Quote } from "../api/generated/Quote";
 import { EngineFeed } from "../feed/direct/engineFeed";
 import type { QuoteEvent } from "../feed/marketSocket";
-import type { HubEvent, StreamRef } from "../feed/protocol";
+import type { HubEvent, QuoteTier, StreamRef } from "../feed/protocol";
 import { publicWatchRoute } from "../feed/quotes";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
+import type { TradingHoursByDate } from "../lib/marketSession";
 import { QuoteBook } from "./quoteBook";
 
 const CODE = "005930";
@@ -81,6 +83,7 @@ describe("동시호가 예상체결가", () => {
   const traded = (clock: string, price: number, patch: Partial<Quote> = {}): Quote => ({ ...quote(price, price - 35_000, 1_000, "realtime"), t: at(clock), tradedMillionWon: 35, ...patch });
 
   async function openBook(nxtEnabled: boolean | undefined = true) {
+    vi.setSystemTime(at("08:50:00") * 1000);
     let emit: (e: QuoteEvent) => void = () => {};
     let answer: (quotes: Quote[]) => void = () => {};
     const book = new QuoteBook({
@@ -111,7 +114,7 @@ describe("동시호가 예상체결가", () => {
         await vi.advanceTimersByTimeAsync(0);
       },
       trade: (q: Quote, withoutPreviousClose = false) => emit({ type: "quotes", venue: "combined", quotes: [q], ...(withoutPreviousClose && { withoutPreviousClose: [CODE] }) }),
-      expected: (clock: string, price: number, venue: "combined" | "krx" = "combined") => emit({ type: "expected_price", venue, symbol: CODE, price, t: at(clock) }),
+      expected: (clock: string, price: number, venue: "combined" | "krx" = "combined", previousClose = 0, date?: string) => emit({ type: "expected_price", venue, symbol: CODE, price, previousClose, t: at(clock, date) }),
     };
   }
 
@@ -125,8 +128,8 @@ describe("동시호가 예상체결가", () => {
   });
 
   test("같은 상태면 같은 객체를 주고, 가격이 같은 예상체결가는 알리지 않으며, 받은 시각을 바꾸지 않는다", async () => {
-    vi.setSystemTime(at("08:55:00") * 1000);
     const { book, heard, expected, trade } = await openBook();
+    vi.setSystemTime(at("08:55:00") * 1000);
     trade(traded("08:49:59", 35_400));
     vi.setSystemTime(at("08:55:30") * 1000);
     expected("08:55:01", 35_700);
@@ -235,6 +238,13 @@ describe("동시호가 예상체결가", () => {
     expect(book.get(CODE)).toEqual({ quote: first, limited: false, stale: false });
   });
 
+  test("시세에 전일 종가가 없어도 예상체결가가 전일 종가를 주면 보인다", async () => {
+    const { book, expected, trade } = await openBook();
+    trade(traded("08:49:59", 35_000), true);
+    expected("08:55:01", 35_700, "combined", 34_000);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_700, change: 1_700, changeRate: 5, source: "expected" });
+  });
+
   test("다른 거래소의 예상체결가는 버리고, 거래소를 바꾸면 받은 예상체결가를 지운다", async () => {
     const { book, expected, trade, poll } = await openBook();
     trade(traded("08:49:59", 35_400));
@@ -259,10 +269,199 @@ describe("동시호가 예상체결가", () => {
   });
 });
 
+const atMs = (clock: string, date = "2026-11-10"): number => Date.parse(`${date}T${clock}+09:00`);
+
+const stockState = (clock: string, price: number, date?: string) => ({ atMs: atMs(clock, date), price, previousClose: 35_000, open: 35_000, high: price, low: 35_000, volume: 10, tradedWon: 1_000_000_000 });
+
+function fakeHub() {
+  const subs = new Map<(event: HubEvent) => void, StreamRef>();
+  const snapshots = new Map<string, FeedBody>();
+  const rejected = new Set<StreamRef["channel"]>();
+  const keyOf = ({ channel, symbol }: StreamRef) => `${channel}|${symbol}`;
+  const frame = (handler: (event: HubEvent) => void, stream: StreamRef, kind: "snapshot" | "delta", body: FeedBody) =>
+    handler({ type: "frame", stream, frame: { kind, venue: stream.venue, symbol: 0, sequence: 1, body } });
+  return {
+    subscribe: (stream: StreamRef, handler: (event: HubEvent) => void) => {
+      subs.set(handler, stream);
+      queueMicrotask(() => {
+        if (!subs.has(handler)) return;
+        if (rejected.has(stream.channel)) return handler({ type: "rejected", stream, reason: "subscription_limit" });
+        handler({ type: "subscribed", stream });
+        const snapshot = snapshots.get(keyOf(stream));
+        if (snapshot !== undefined) frame(handler, stream, "snapshot", snapshot);
+      });
+      return () => {
+        subs.delete(handler);
+      };
+    },
+    reject: (channel: StreamRef["channel"]) => rejected.add(channel),
+    push: (symbol: string, body: FeedBody) => {
+      snapshots.set(keyOf({ channel: body.channel, venue: "combined", symbol }), body);
+      if (rejected.has(body.channel)) return;
+      for (const [handler, stream] of [...subs]) if (stream.channel === body.channel && stream.symbol === symbol) frame(handler, stream, "delta", body);
+    },
+    link: (channel: StreamRef["channel"], live: boolean) => {
+      for (const [handler, stream] of [...subs]) if (stream.channel === channel) handler({ type: "link", stream, live, atMs: Date.now() });
+    },
+  };
+}
+
+interface RouteBookOptions {
+  readonly direct?: DirectEngine | null;
+  readonly nxtEnabled?: boolean | undefined;
+  readonly tier?: QuoteTier;
+  readonly tradingHours?: TradingHoursByDate;
+}
+
+const timers = { setTimer: (run: () => void, ms: number) => setTimeout(run, ms), clearTimer: (handle: unknown) => clearTimeout(handle as number) };
+
+async function openRouteBook(hub: ReturnType<typeof fakeHub>, options: RouteBookOptions = {}) {
+  const { direct = null, tier = "watch", tradingHours = {} } = options;
+  const nxtEnabled = "nxtEnabled" in options ? options.nxtEnabled : true;
+  const route = publicWatchRoute({ hub, direct, deps: { now: () => Date.now(), ...timers } });
+  let emit: (e: QuoteEvent) => void = () => {};
+  const book = new QuoteBook({
+    socket: {
+      setWatch: (symbols, venue, tiers) => route.watch(symbols, venue, emit, tiers),
+      onQuotes: (handler) => {
+        emit = handler;
+        return () => {};
+      },
+    },
+    fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise(() => {}) }],
+    nxtEnabled: () => nxtEnabled,
+    tradingHours: () => tradingHours,
+  });
+  const release = book.lease([CODE], { tier });
+  await vi.advanceTimersByTimeAsync(100);
+  return {
+    book,
+    release,
+    trade: (clock: string, price: number, date?: string) => hub.push(CODE, { channel: "quote", data: stockState(clock, price, date) }),
+    expected: (clock: string, price: number, previousClose = 35_000, date?: string) => hub.push(CODE, { channel: "expected", data: { atMs: atMs(clock, date), price, previousClose } }),
+  };
+}
+
+const shownAt = (book: QuoteBook) => {
+  const { quote, limited, stale } = book.get(CODE);
+  return { price: quote?.price, change: quote?.change, source: quote?.source, limited, stale };
+};
+const expectedShown = (price: number, change: number) => ({ price, change, source: "expected", limited: false, stale: false });
+const tradeShown = (price: number, change: number) => ({ price, change, source: "realtime", limited: false, stale: false });
+
+describe("허브가 주는 예상체결가", () => {
+  beforeEach(() => {
+    vi.setSystemTime(atMs("08:55:00"));
+  });
+
+  test("키 없는 사용자의 줄이 예상체결가로 바뀌고 09:00:20 첫 체결에 체결가로 돌아간다", async () => {
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade("08:49:59", 35_400);
+    expected("08:55:01", 35_700);
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+    expect(book.get(CODE).quote?.changeRate).toBeCloseTo(2, 9);
+    vi.setSystemTime(atMs("09:00:10"));
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+    trade("09:00:20", 35_650);
+    expect(shownAt(book)).toEqual(tradeShown(35_650, 650));
+  });
+
+  test("15:25 종가 동시호가의 값은 15:30:12 종가 체결에 끝난다", async () => {
+    vi.setSystemTime(atMs("15:25:00"));
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade("15:19:59", 35_400);
+    expected("15:25:01", 35_700);
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+    trade("15:30:12", 35_650);
+    expect(shownAt(book)).toEqual(tradeShown(35_650, 650));
+  });
+
+  test("앱 거래소가 NXT이면 쓰지 않는다", async () => {
+    const hub = fakeHub();
+    const { book, expected } = await openRouteBook(hub);
+    book.setVenue("nxt");
+    await vi.advanceTimersByTimeAsync(100);
+    hub.push(CODE, { channel: "quote", data: stockState("08:49:59", 35_400) });
+    expected("08:55:01", 35_700);
+    expect(book.get(CODE).quote?.source).not.toBe("expected");
+  });
+
+  test.each([
+    ["정규장 중 VI의 예상체결가", "10:00:01", "09:59:59", undefined],
+    ["KRX 종가 체결 뒤 15:31의 NXT 단일가", "15:31:00", "15:30:12", undefined],
+    ["15:35의 NXT 단일가", "15:35:00", "15:19:59", undefined],
+    ["08:10 NXT 프리마켓의 예상체결가", "08:10:00", "15:30:00", "2026-11-09"],
+  ] as const)("%s는 체결가를 바꾸지 않는다", async (_name, clock, lastTrade, lastTradeDate) => {
+    vi.setSystemTime(atMs(clock));
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade(lastTrade, 35_400, lastTradeDate);
+    expected(clock, 35_700);
+    expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
+  });
+
+  test.each([
+    ["장 시작", "09:55:00", "09:49:59", "10:00:20"],
+    ["장 마감", "16:25:00", "16:19:59", "16:30:12"],
+  ] as const)("10:00에 열고 16:30에 닫는 날의 %s 동시호가 값은 보이고 첫 체결에 끝난다", async (_name, clock, lastTrade, firstTrade) => {
+    vi.setSystemTime(atMs(clock));
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub, { tradingHours: { "20261110": { openMinute: 600, closeMinute: 990 } } });
+    trade(lastTrade, 35_400);
+    expected(clock, 35_700);
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+    trade(firstTrade, 35_650);
+    expect(shownAt(book)).toEqual(tradeShown(35_650, 650));
+  });
+
+  test.each([
+    ["어제", "08:55:00", "15:29:58", "2026-11-09"],
+    ["오늘 장 시작 동시호가", "10:00:00", "08:59:58", undefined],
+  ] as const)("뒤늦게 구독해 받은 %s의 값은 보이지 않는다", async (_name, now, clock, date) => {
+    const hub = fakeHub();
+    hub.push(CODE, { channel: "expected", data: { atMs: atMs(clock, date), price: 35_700, previousClose: 35_000 } });
+    hub.push(CODE, { channel: "quote", data: stockState("09:30:00", 35_400, date ?? "2026-11-10") });
+    vi.setSystemTime(atMs(now));
+    const { book } = await openRouteBook(hub);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_400, source: "realtime" });
+  });
+
+  test("끊기면 마지막 체결로 돌아가고 다시 받으면 보인다", async () => {
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade("08:49:59", 35_400);
+    expected("08:55:01", 35_700);
+    hub.link("expected", false);
+    expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
+    expected("08:55:02", 35_800);
+    expect(shownAt(book)).toEqual(expectedShown(35_800, 800));
+  });
+
+  test("예상체결가만 거절되면 줄은 제한이 아니고 체결가를 보인다", async () => {
+    const hub = fakeHub();
+    hub.reject("expected");
+    const { book, trade, expected } = await openRouteBook(hub);
+    trade("08:49:59", 35_400);
+    expected("08:55:01", 35_700);
+    expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
+  });
+
+  test.each([
+    ["KRX 전용", "15:30:00"],
+    ["NXT 거래", "19:50:00"],
+  ])("히트맵 단계에서 NXT 거래 여부를 모르는 %s 종목은 오늘 체결이 없어도 허브의 전일 종가로 계산한다", async (_name, lastTrade) => {
+    const hub = fakeHub();
+    const { book, trade, expected } = await openRouteBook(hub, { tier: "heatmap", nxtEnabled: undefined });
+    trade(lastTrade, 35_400, "2026-11-09");
+    expected("08:55:01", 35_700);
+    expect(shownAt(book)).toEqual(expectedShown(35_700, 700));
+  });
+});
+
 describe("직결 자리의 예상체결가", () => {
-  const atMs = (clock: string): number => Date.parse(`2026-11-10T${clock}+09:00`);
-  const LAST_TRADE = { atMs: atMs("08:49:59"), price: 35_400, previousClose: 35_000, open: 35_000, high: 35_400, low: 35_000, volume: 10, tradedWon: 1_000_000_000 };
-  const timers = { setTimer: (run: () => void, ms: number) => setTimeout(run, ms), clearTimer: (handle: unknown) => clearTimeout(handle as number) };
+  const LAST_TRADE = stockState("08:49:59", 35_400);
 
   async function openSeatedBook() {
     vi.setSystemTime(atMs("08:50:00"));
@@ -281,73 +480,57 @@ describe("직결 자리의 예상체결가", () => {
       },
       wants: new SeatWants(() => {}, timers),
     };
-    const hub = {
-      subscribe: (stream: StreamRef, handler: (event: HubEvent) => void) => {
-        queueMicrotask(() => {
-          handler({ type: "subscribed", stream });
-          handler({ type: "frame", stream, frame: { kind: "snapshot", venue: stream.venue, symbol: 0, sequence: 1, body: { channel: "quote", data: LAST_TRADE } } });
-        });
-        return () => {};
-      },
-    };
-    const route = publicWatchRoute({ hub, direct, deps: { now: () => Date.now(), ...timers } });
-    let emit: (e: QuoteEvent) => void = () => {};
-    const book = new QuoteBook({
-      socket: {
-        setWatch: (symbols, venue, tiers) => route.watch(symbols, venue, emit, tiers),
-        onQuotes: (handler) => {
-          emit = handler;
-          return () => {};
-        },
-      },
-      fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise(() => {}) }],
-      nxtEnabled: () => true,
-      tradingHours: () => ({}),
-    });
-    const release = book.lease([CODE]);
-    await vi.advanceTimersByTimeAsync(100);
+    const hub = fakeHub();
+    hub.push(CODE, { channel: "quote", data: LAST_TRADE });
+    const app = await openRouteBook(hub, { direct });
     feed.receiveMarket([{ type: "quote", symbol: CODE, venue: "combined", state: LAST_TRADE }]);
-    const expected = (clock: string, price: number) =>
+    const engineExpected = (clock: string, price: number) =>
       feed.receiveMarket([{ type: "book", symbol: CODE, venue: "combined", state: { atMs: atMs(clock), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: { price, quantity: 10 } } }]);
-    expected("08:51:00", 35_700);
-    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: false });
-    return {
-      book,
-      release,
-      expected,
-      loseSeat: () => {
-        seated = new Set();
-        feed.setSeats(seated, true);
-        for (const listener of [...seatListeners]) listener();
-      },
+    engineExpected("08:51:00", 35_700);
+    expect(shownAt(app.book)).toEqual(expectedShown(35_700, 700));
+    const seat = async (codes: string[]) => {
+      seated = new Set(codes);
+      feed.setSeats(seated, true);
+      for (const listener of [...seatListeners]) listener();
+      await vi.advanceTimersByTimeAsync(10_000);
     };
+    return { ...app, hub, engineExpected, seat };
   }
 
-  test("동시호가 중 자리를 잃으면 마지막 체결로 돌아간다", async () => {
-    const { book, expected, loseSeat } = await openSeatedBook();
-    loseSeat();
-    await vi.advanceTimersByTimeAsync(5_000);
+  test("자리를 잃으면 허브의 값을 잇고 되찾으면 직결의 값을 잇는다", async () => {
+    const { book, hub, engineExpected, expected, seat } = await openSeatedBook();
+    await seat([]);
     expected("08:58:00", 36_100);
-    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, change: 400, source: "realtime" }, stale: false });
+    expect(shownAt(book)).toEqual(expectedShown(36_100, 1_100));
+    await seat([CODE]);
+    hub.push(CODE, { channel: "quote", data: LAST_TRADE });
+    engineExpected("08:59:00", 36_200);
+    expect(shownAt(book)).toEqual(expectedShown(36_200, 1_200));
   });
 
-  test("히트맵 단계로만 남으면 마지막 체결로 돌아간다", async () => {
-    const { book, expected, release } = await openSeatedBook();
+  test("자리를 잃고 허브가 예상체결가를 거절하면 마지막 체결로 돌아간다", async () => {
+    const { book, hub, seat } = await openSeatedBook();
+    hub.reject("expected");
+    await seat([]);
+    expect(shownAt(book)).toEqual(tradeShown(35_400, 400));
+  });
+
+  test("히트맵 단계로만 남으면 허브의 값을 보인다", async () => {
+    const { book, release, expected } = await openSeatedBook();
     book.lease([CODE], { tier: "heatmap" });
     release();
     await vi.advanceTimersByTimeAsync(5_000);
     expected("08:58:00", 36_100);
-    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, change: 400, source: "realtime" }, stale: false });
+    expect(shownAt(book)).toEqual(expectedShown(36_100, 1_100));
   });
 
-  test("목록에서 빠진 사이 자리를 잃었으면 다시 볼 때 마지막 체결로 돌아간다", async () => {
-    const { book, release, loseSeat } = await openSeatedBook();
+  test("09:00 뒤 첫 체결 전에 목록에서 빠졌다 돌아와도 예상체결가를 유지한다", async () => {
+    const { book, release } = await openSeatedBook();
     release();
     await vi.advanceTimersByTimeAsync(0);
-    loseSeat();
-    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: true });
+    vi.setSystemTime(atMs("09:00:10"));
     book.lease([CODE]);
     await vi.advanceTimersByTimeAsync(100);
-    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, source: "realtime" }, stale: false });
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_700, source: "expected" });
   });
 });

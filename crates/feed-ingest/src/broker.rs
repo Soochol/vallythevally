@@ -22,7 +22,7 @@ pub fn serves(broker: Broker, key: &DemandKey) -> bool {
     match key.channel {
         FeedChannel::Book => true,
         FeedChannel::Trades | FeedChannel::Bars => key.venue == FeedVenue::Combined || broker == Broker::Kiwoom,
-        FeedChannel::Quote | FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
+        FeedChannel::Quote | FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi | FeedChannel::Expected => broker == Broker::Kiwoom,
         FeedChannel::Whales => false,
     }
 }
@@ -189,6 +189,7 @@ impl Normalizer {
                 out
             }
             StreamEvent::Expected { quote, received_at } => {
+                out.extend(self.carry.expected_price(&quote, received_at).map(SessionEvent::Data));
                 let books = self.carry.on_expected(&quote, received_at);
                 out.extend(books.into_iter().filter_map(|(book, at)| book_data(&book, at)).map(SessionEvent::Data));
                 out

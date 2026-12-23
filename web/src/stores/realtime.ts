@@ -29,6 +29,7 @@ import { useServerCalendarStore, useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
 import { liveDays, type QuoteSource } from "./daySummary";
+import { liveExpected } from "./liveExpected";
 import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
@@ -210,6 +211,7 @@ export function startRealtime(mode: ServerModeKind): void {
     marketSocket.routeVi(null);
     marketSocket.routeWhales(null);
     liveDays.route(null);
+    liveExpected.route(null);
     return marketSocket.start();
   }
   const vault = readDirectEnabled() ? readVaultLocation() : null;
@@ -221,7 +223,9 @@ export function startRealtime(mode: ServerModeKind): void {
     { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null) },
     direct?.engine ?? null,
   );
-  liveDays.route(dayQuoteSource(hubFeed, direct?.engine ?? null));
+  const dayQuotes = dayQuoteSource(hubFeed, direct?.engine ?? null);
+  liveDays.route(dayQuotes);
+  liveExpected.route(dayQuotes);
   if (direct) stopPublicGates.push(bindEnginePort(direct, useAccountStore));
   marketSocket.serveWithoutSocket(serverNowSeconds());
   stopPublicGates.push(

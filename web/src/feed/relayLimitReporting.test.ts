@@ -33,6 +33,19 @@ const reasons = () => useRelayLimitsStore.getState().reasons;
 beforeEach(() => useRelayLimitsStore.setState({ reasons: {} }));
 
 describe("허브 거절을 종목별 실시간 제한으로 기록한다", () => {
+  test("예상체결가 채널의 거절과 구독은 제한 기록을 만들지도 지우지도 않는다", () => {
+    const { feed, handlers } = fakeFeed();
+    const reported = reportRelayLimits(feed);
+    const expected: StreamRef = { channel: "expected", venue: "combined", symbol: "005930" };
+    reported.subscribe(expected, () => {});
+    handlers[0]!.handler({ type: "rejected", stream: expected, reason: "subscription_limit" });
+    expect(reasons()).toEqual({});
+    reported.subscribe(QUOTE, () => {});
+    handlers[1]!.handler({ type: "rejected", stream: QUOTE, reason: "not_collected" });
+    handlers[0]!.handler({ type: "subscribed", stream: expected });
+    expect(reasons()).toEqual({ "005930": "not_collected" });
+  });
+
   test("not_collected와 subscription_limit 거절은 이유와 함께 남고 subscribed가 오면 지운다", () => {
     const { feed, handlers } = fakeFeed();
     const seen: HubEvent[] = [];

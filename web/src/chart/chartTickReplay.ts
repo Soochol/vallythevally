@@ -23,6 +23,7 @@ import type { BarInterval } from "./crosshairSync";
 import type { ArchiveDaySeparatorTag, DaySeparators } from "./daySeparators";
 import type { FineBars } from "./fineBars";
 import type { IndicatorLayer } from "./indicators/layer";
+import type { LastPriceOverride } from "./lastPriceTag";
 import type { ChartViewport } from "./chartViewport";
 import type { JumpableFeed } from "./jumpFeed";
 import type { LegendScheduler } from "./legendScheduler";
@@ -176,13 +177,13 @@ export class ChartTickReplay {
     return bars.length - 1;
   }
 
-  lastPriceOverride(tokens: ThemeTokens): { readonly price: number; readonly color: string } | null {
+  lastPriceOverride(tokens: ThemeTokens): LastPriceOverride | null {
     if (this.current === null) return null;
     const bar = this.lastKnownBar;
     const price = bar?.c ?? this.current.engine.getFrame().price;
     if (price === null) return null;
     const color = bar !== null ? (bar.c >= bar.o ? tokens.candleUp : tokens.candleDown) : tokens.text2;
-    return { price, color };
+    return { price, color, expected: false };
   }
 
   archiveTag(): ArchiveDaySeparatorTag | null {

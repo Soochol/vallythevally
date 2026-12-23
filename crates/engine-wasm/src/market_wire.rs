@@ -180,7 +180,7 @@ impl BatchEncoder {
                 self.bytes.extend_from_slice(&(state.total_bid as f64).to_le_bytes());
                 Ok(())
             }
-            MarketData::Bars { .. } | MarketData::Vi { .. } | MarketData::Whales { .. } => Err(()),
+            MarketData::Bars { .. } | MarketData::Vi { .. } | MarketData::Whales { .. } | MarketData::Expected { .. } => Err(()),
         }
     }
 }

@@ -511,7 +511,7 @@ export class QuoteBook {
         if (e.venue !== this.venue || !this.entries.has(e.symbol)) return;
         const known = this.expectedPrices.get(e.symbol);
         if (known !== undefined && known.t > e.t) return;
-        this.expectedPrices.set(e.symbol, { price: e.price, t: e.t, stale: false });
+        this.expectedPrices.set(e.symbol, { price: e.price, previousClose: e.previousClose, t: e.t, stale: false });
         this.reshow(e.symbol);
         return;
       }
@@ -607,8 +607,13 @@ export class QuoteBook {
 
   private expectedQuote(code: SymbolCode, traded: Quote | undefined): Quote | null {
     const expected = this.expectedPrices.get(code);
-    if (traded === undefined || expected === undefined || this.missingClose.has(code)) return null;
-    return quoteAtExpected(traded, expected, { venue: this.venue, nxtEnabled: this.deps.nxtEnabled?.(code), tradingHours: this.deps.tradingHours?.() });
+    if (traded === undefined || expected === undefined || (expected.previousClose <= 0 && this.missingClose.has(code))) return null;
+    return quoteAtExpected(traded, expected, {
+      venue: this.venue,
+      nxtEnabled: this.deps.nxtEnabled?.(code),
+      tradingHours: this.deps.tradingHours?.(),
+      now: Math.floor(this.now() / 1000),
+    });
   }
 
   private notify(code: SymbolCode): void {

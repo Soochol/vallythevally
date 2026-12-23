@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::SymbolCode;
 use crate::feed::{
-    AfterHoursState, BookState, BrokersState, FeedChannel, FeedVenue, IndexState, MinuteBars, ProgramRow, QuoteState, SourceState, TradePrint, VI_STREAM_SYMBOL, ViRow, WHALE_STREAM_SYMBOL,
+    AfterHoursState, BookState, BrokersState, ExpectedState, FeedChannel, FeedVenue, IndexState, MinuteBars, ProgramRow, QuoteState, SourceState, TradePrint, VI_STREAM_SYMBOL, ViRow, WHALE_STREAM_SYMBOL,
     WhaleRow, WhaleSummaryRow,
 };
 
@@ -48,6 +48,7 @@ pub enum MarketData {
     AfterHours { symbol: SymbolCode, state: AfterHoursState },
     Vi { reset: bool, rows: Vec<ViRow> },
     Whales { reset: bool, watched_count: u32, events: Vec<WhaleRow>, summaries: Vec<WhaleSummaryRow> },
+    Expected { symbol: SymbolCode, state: ExpectedState },
 }
 
 impl MarketData {
@@ -63,6 +64,7 @@ impl MarketData {
             MarketData::AfterHours { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined },
             MarketData::Vi { .. } => DemandKey::vi(),
             MarketData::Whales { .. } => DemandKey::whales(),
+            MarketData::Expected { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Expected, venue: FeedVenue::Combined },
         }
     }
 }

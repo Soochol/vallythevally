@@ -1,5 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
+import type { FeedVenue } from "../../src/api/generated/contract/FeedVenue";
 import type { OrderBook } from "../../src/api/generated/OrderBook";
+import type { TapeMatrixCell } from "../../src/api/generated/TapeMatrixCell";
 import type { Venue } from "../../src/api/generated/Venue";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "../harness";
 import { ACCOUNT_NUMBER, CHART_SETTINGS, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, tradingMs } from "./direct-app";
@@ -48,15 +50,22 @@ export interface OpeningOptions {
   readonly nxtEnabled?: boolean;
   readonly lastTradeMs?: number;
   readonly keyless?: boolean;
+  readonly collected?: boolean;
   readonly venue?: Venue;
   readonly watched?: readonly string[];
   readonly otherList?: { readonly name: string; readonly symbols: readonly string[] };
   readonly tape?: boolean;
+  readonly tapeCells?: readonly TapeMatrixCell[];
+  readonly orderWindow?: OrderWindowKind;
 }
 
-function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF], otherList, tape = false }: OpeningOptions): void {
+type OrderWindowKind = "order" | "normal_order";
+
+const ORDER_WINDOW_TEST_IDS: Record<OrderWindowKind, string> = { order: "order-window", normal_order: "normal-order-window" };
+
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF], otherList, tape = false, tapeCells = [{ symbol: ETF }], collected = false, orderWindow = "order" }: OpeningOptions): void {
   const lastTradeAt = lastTradeMs / 1000;
-  hub.rejects.set(ETF, "not_collected");
+  if (!collected) hub.rejects.set(ETF, "not_collected");
   kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
   kiwoom.apiAnswer = (request) => {
     if (request.apiId === "kt00018") return { body: BALANCE_PAGE };
@@ -78,8 +87,8 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
     windows: [
       { id: "cell-0", link: null, kind: "chart", symbol: ETF, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
       { id: "book", link: null, kind: "book", symbol: ETF },
-      { id: "order", link: null, kind: "order", venue: "combined", symbol: ETF },
-      ...(tape ? [{ id: "tape_matrix", link: null, kind: "tape_matrix" as const, grid: { cols: 2, rows: 2, cells: [{ symbol: ETF }] } }] : []),
+      orderWindow === "order" ? { id: "order", link: null, kind: orderWindow, venue: "combined", symbol: ETF } : { id: "order", link: null, kind: orderWindow },
+      ...(tape ? [{ id: "tape_matrix", link: null, kind: "tape_matrix" as const, grid: { cols: 2, rows: 2, cells: [...tapeCells] } }] : []),
       watchlist,
     ],
     placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), tape ? split(0.4, group("order"), split(0.5, group("tape_matrix"), group(watchlist.id))) : split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
@@ -155,6 +164,7 @@ export async function expectPhonePrice({ row }: PhoneOpening, price: string, cha
 
 export async function openOpening(rig: OpeningRig, options: OpeningOptions = {}): Promise<OpeningApp> {
   const { page, kiwoom } = rig;
+  const orderWindow = options.orderWindow ?? "order";
   prepare(rig, options);
   await showDirectMeta(page.context());
   await page.setViewportSize({ width: 1920, height: 1000 });
@@ -167,12 +177,13 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
     kiwoom,
     row: page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${ETF}"]`),
     book: page.getByTestId("book-window"),
-    order: page.getByTestId("order-window"),
+    order: page.getByTestId(ORDER_WINDOW_TEST_IDS[orderWindow]),
   };
   if (!options.keyless) await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
   await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("885억");
   if (!options.keyless) {
-    for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
+    const filled = orderWindow === "order" ? ladders(app) : [app.book.getByTestId("price-ladder")];
+    for (const ladder of filled) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
   } else {
     await expect(app.book.getByTestId("price-ladder")).toBeVisible();
   }
@@ -257,6 +268,22 @@ export function sendTrade(app: Pick<OpeningApp, "kiwoom">, clock: string, price:
   const values: Record<string, string> = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - previousClose), "13": String(dayVolume), "14": String(Math.round((price * dayVolume) / 1_000_000)), "15": "+10", "9081": exchange };
   if (open !== undefined) values["16"] = `+${open}`;
   sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${ETF}_AL`, values }] }));
+}
+
+interface HubTrade {
+  readonly atMs: number;
+  readonly price: number;
+  readonly previousClose: number;
+  readonly venue?: FeedVenue;
+}
+
+export function hubTrade(hub: FakeFeedHub, symbol: string, { atMs, price, previousClose, venue = "combined" }: HubTrade): void {
+  const data = { atMs, price, previousClose, open: previousClose, high: price, low: previousClose, volume: 2_500_000, tradedWon: 88_500_000_000 };
+  hub.push({ channel: "quote", venue, symbol }, { channel: "quote", data });
+}
+
+export function hubExpected(hub: FakeFeedHub, symbol: string, atMs: number, price: number, previousClose: number): void {
+  hub.push({ channel: "expected", venue: "combined", symbol }, { channel: "expected", data: { atMs, price, previousClose } });
 }
 
 export async function captureOpening(app: Pick<OpeningApp, "page">, name: string): Promise<void> {

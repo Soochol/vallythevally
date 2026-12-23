@@ -210,6 +210,15 @@ fn expected_quote((h, m, sec): (u32, u32, u32), won: u64, qty: u64) -> StreamEve
     }
 }
 
+#[test]
+fn an_expected_price_of_the_day_before_is_dropped_once_the_day_has_rolled_over() {
+    let mut normalizer = Normalizer::default();
+    let expected_prices = |events: Vec<SessionEvent>| events.iter().filter(|event| matches!(event, SessionEvent::Data(MarketData::Expected { .. }))).count();
+    assert_eq!(expected_prices(normalizer.push(expected_quote((15, 25, 0), 71_500, 40))), 1);
+    let _ = normalizer.settle(KstTime::from_unix(kst(8, 0, 0).unix() + 86_400));
+    assert_eq!(expected_prices(normalizer.push(expected_quote((15, 25, 1), 71_600, 40))), 0);
+}
+
 fn books(events: &[SessionEvent]) -> Vec<(FeedVenue, i64, Option<ExpectedFill>)> {
     events
         .iter()

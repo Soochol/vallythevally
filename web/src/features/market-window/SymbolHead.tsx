@@ -15,6 +15,7 @@ interface Props {
   readonly name: string | null;
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
+  readonly expected?: boolean;
   readonly nxtTraded: boolean;
   readonly marginRate?: number;
   readonly mock: boolean;
@@ -24,7 +25,7 @@ interface Props {
   readonly trailing?: ReactNode;
 }
 
-export const SymbolHead = memo(function SymbolHead({ windowId, code, name, lastPrice, previousClose, nxtTraded, marginRate, mock, withPrice = true, testIdPrefix = "order-symbol", summary, trailing }: Props) {
+export const SymbolHead = memo(function SymbolHead({ windowId, code, name, lastPrice, previousClose, expected = false, nxtTraded, marginRate, mock, withPrice = true, testIdPrefix = "order-symbol", summary, trailing }: Props) {
   const viOnset = useViOnset(code);
   const tone = lastPrice === null ? "flat" : priceTone(lastPrice, previousClose);
   const rate = lastPrice !== null && previousClose !== null && previousClose > 0 ? ((lastPrice - previousClose) / previousClose) * 100 : null;
@@ -32,7 +33,8 @@ export const SymbolHead = memo(function SymbolHead({ windowId, code, name, lastP
     <WindowToolbar className="mw-head" data-testid={`${testIdPrefix}-head`} data-mock={mock ? "" : undefined} data-vi-onset={viOnset ? "" : undefined}>
       <InlineSymbolInput windowId={windowId} code={code} name={name} className="mw-head-name" testId={`${testIdPrefix}-name`} />
       <SymbolTags marginRate={marginRate} nxtTraded={nxtTraded} testIdPrefix={testIdPrefix} />
-      {withPrice && <span className="mw-head-price" data-testid={`${testIdPrefix}-price`} data-tone={tone}>{lastPrice === null ? "-" : <TickNumber value={lastPrice} text={formatPrice(lastPrice, false)} scope={code} />}</span>}
+      {withPrice && <span className="mw-head-price" data-testid={`${testIdPrefix}-price`} data-tone={tone}>{lastPrice === null ? "-" : <TickNumber value={lastPrice} text={formatPrice(lastPrice, false)} scope={code} />}{expected && <span aria-hidden="true" title="예상체결가">*</span>}</span>}
+      {withPrice && expected && <span className="sr-only">예상체결</span>}
       {withPrice && rate !== null && <span className="mw-head-rate" data-tone={tone}>{formatPercent(rate)}</span>}
       {summary}
       {trailing}

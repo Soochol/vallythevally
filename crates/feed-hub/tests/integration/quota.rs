@@ -101,6 +101,24 @@ fn the_same_stock_counts_once_across_connections_and_channels() {
 }
 
 #[test]
+fn an_expected_price_stream_takes_no_account_quota_beyond_the_symbol_itself() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1, account(1));
+    for n in 0..200 {
+        for channel in [FeedChannel::Quote, FeedChannel::Expected] {
+            hub.client_message(ConnId(1), subscribe(channel, &stock(n)));
+        }
+    }
+    let replies = answers(&outbox);
+    assert_eq!(replies.len(), 400);
+    assert!(replies.iter().all(|message| rejected_reason(message).is_none()));
+    assert_eq!(hub.account_symbols(account(1)), 200);
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Expected, &stock(200)));
+    assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
+}
+
+#[test]
 fn one_connection_holds_six_hundred_subscriptions_across_two_hundred_stocks_and_the_next_is_refused() {
     let mut hub = Hub::new(config());
     let outbox = connected(&mut hub, 1, account(1));

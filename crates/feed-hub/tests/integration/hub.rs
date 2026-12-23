@@ -252,6 +252,83 @@ fn resuming_past_the_ring_starts_again_from_a_snapshot() {
     assert_eq!(frames(drain(&outbox))[0].kind, FrameKind::Snapshot, "미래 순번으로 이어 받으면 스냅샷부터 준다");
 }
 
+fn quote_update(symbol: &str, price: u32) -> IngestEvent {
+    let state = QuoteState { at_ms: 1, price, previous_close: 70_000, open: 0, high: 0, low: 0, volume: 1, traded_won: 1 };
+    IngestEvent::Data { data: MarketData::Quote { symbol: code(symbol), venue: FeedVenue::Combined, state } }
+}
+
+fn expected_update(symbol: &str, price: u32) -> IngestEvent {
+    IngestEvent::Data { data: MarketData::Expected { symbol: code(symbol), state: ExpectedState { at_ms: 1, price, previous_close: 70_000 } } }
+}
+
+fn channels_and_prices(frames: &[FeedFrame]) -> Vec<(FeedChannel, FrameKind, u32)> {
+    let mut seen: Vec<_> = frames
+        .iter()
+        .map(|frame| match &frame.body {
+            FeedBody::Quote(state) => (FeedChannel::Quote, frame.kind, state.price),
+            FeedBody::Expected(state) => (FeedChannel::Expected, frame.kind, state.price),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    seen.sort_by_key(|(channel, ..)| *channel);
+    seen
+}
+
+fn quote_frames_alone(seen: Vec<Seen>) -> Vec<(FrameKind, u64, u32)> {
+    seen.into_iter()
+        .map(|item| match item {
+            Seen::Frame(FeedFrame { kind, sequence, body: FeedBody::Quote(state), .. }) => (kind, sequence.0, state.price),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn only_connections_that_ask_for_expected_prices_receive_them_and_a_quote_only_one_keeps_its_trades_through_both_auctions() {
+    let mut hub = Hub::new(config());
+    let old_screen = connected(&mut hub, 1);
+    let new_screen = connected(&mut hub, 2);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "005930", None));
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Quote, "005930", None));
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Expected, "005930", None));
+    drain(&old_screen);
+    drain(&new_screen);
+
+    let mut old_trades = Vec::new();
+    for (last_trade, auction) in [(71_000, [72_000, 72_100]), (71_200, [71_500, 71_600])] {
+        hub.ingest(quote_update("005930", last_trade));
+        hub.flush();
+        old_trades.extend(quote_frames_alone(drain(&old_screen)));
+        drain(&new_screen);
+        for price in auction {
+            hub.ingest(expected_update("005930", price));
+            hub.flush();
+            assert_eq!(drain(&old_screen), vec![]);
+            assert!(matches!(&frames(drain(&new_screen))[..], [FeedFrame { body: FeedBody::Expected(state), .. }] if state.price == price));
+        }
+    }
+    hub.ingest(quote_update("005930", 71_650));
+    hub.flush();
+    old_trades.extend(quote_frames_alone(drain(&old_screen)));
+    assert_eq!(quote_frames_alone(drain(&new_screen)), vec![(FrameKind::Delta, 3, 71_650)]);
+    assert_eq!(old_trades, vec![(FrameKind::Snapshot, 1, 71_000), (FrameKind::Delta, 2, 71_200), (FrameKind::Delta, 3, 71_650)]);
+}
+
+#[test]
+fn a_late_expected_subscriber_gets_the_latest_expected_price_as_a_snapshot() {
+    let mut hub = Hub::new(config());
+    connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Expected, "005930", None));
+    for price in [72_000, 72_100] {
+        hub.ingest(expected_update("005930", price));
+        hub.flush();
+    }
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Expected, "005930", None));
+    hub.flush();
+    assert_eq!(channels_and_prices(&frames(drain(&late))), vec![(FeedChannel::Expected, FrameKind::Snapshot, 72_100)]);
+}
+
 #[test]
 fn subscriptions_over_the_limit_are_refused() {
     let mut hub = Hub::new(HubConfig { max_subscriptions: 2, ..config() });
