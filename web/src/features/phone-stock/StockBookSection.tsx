@@ -3,31 +3,25 @@ import type { Fundamentals } from "../../api/generated/Fundamentals";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { useFundamentals } from "../../api/queries";
-import { useMarketSessionSeconds } from "../../api/serverClock";
-import { useServerCalendarStore } from "../../api/serverMode";
 import type { TradeRow } from "../../feed/tradeTape";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
-import { tradingHoursForTime } from "../../lib/marketSession";
 import { isIndexCode } from "../../lib/symbol";
-import { type CallAuctionViewState, useKrxCloseFilledAt } from "../../stores/callAuctionSession";
-import { kstDayOf } from "../../stores/expectedHistory";
-import { useSymbolVi } from "../../stores/symbolVi";
+import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import { useVenue } from "../../stores/ui";
 import type { ViViewState } from "../../stores/viSession";
 import { ChevronRightIcon } from "../../ui/icons";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { visibleAfterHours } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
-import { useClosingBook } from "../book/useClosingDepth";
 import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
-import { resolveLadderMarket } from "../market-window/ladderMarket";
+import { useMarketMoment } from "../market-window/marketMoment";
 import { MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
+import { useLadderState } from "../market-window/useLadderState";
 import { useExpectedSessions } from "../market-window/useLadderView";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
@@ -233,40 +227,9 @@ function StockBookContent({
       .slice(0, MINI_TRADE_LIMIT);
   }, [tradesReplay, tape.view]);
 
-  const krxVi = useSymbolVi(code, "krx");
-  const nxtVi = useSymbolVi(code, "nxt");
-  const viActive = krxVi?.active === true || nxtVi?.active === true;
-  const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
-  const hours = tradingHoursForTime(nowSeconds, tradingHours);
-  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveBookEnabled);
+  const moment = useMarketMoment(code, liveBookEnabled || replay.kind === "past");
   const nxtEnabled = info?.nxtEnabled === true;
-
-  const { book, closingNote } = useClosingBook({
-    code,
-    venue,
-    feed,
-    nxtEnabled: info?.nxtEnabled,
-    fetchEnabled: liveBookEnabled,
-    showNote: replay.kind === "live",
-  });
-  const fundamentals = useFundamentals(code).data;
-  const market = resolveLadderMarket({
-    book,
-    lastPrice: feed.lastPrice,
-    previousClose: feed.previousClose,
-    fundamentals,
-    symbolKind: info?.kind ?? null,
-    replay,
-    vi: krxVi,
-    nxtVi,
-    venue,
-    nxtEnabled,
-    nowSeconds,
-    skipSpreadGap: false,
-    krxClosedAt,
-    tradingHours: hours,
-  });
+  const { market, fundamentals, closingNote } = useLadderState({ code, venue, info, feed, replay, replayEnabled, moment, fetchEnabled: liveBookEnabled, skipSpreadGap: false });
 
   const { view, headPrice: lastPrice, headPreviousClose: previousClose } = market;
   useEffect(() => {
@@ -275,7 +238,7 @@ function StockBookContent({
   }, [replay.kind, lastPrice, previousClose, onLivePrice]);
   const afterHours =
     replay.kind === "live"
-      ? visibleAfterHours(feed.afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled, hours)
+      ? visibleAfterHours(feed.afterHours?.totals ?? null, moment.nowSeconds, venue, nxtEnabled, moment.hours)
       : null;
   const { viState, auctionState } = useExpectedSessions({ code, venue, nxtEnabled, market, tracking: liveBookEnabled });
 

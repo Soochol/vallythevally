@@ -803,8 +803,10 @@ describe("칸 상태 표시", () => {
     expect(screen.getByTestId("tape-limit-1").textContent).toBe("실시간 슬롯 한도 초과로 갱신이 제한됩니다");
   });
 
-  it("VI 발동과 예상체결은 표시 설정이 켜진 칸에만 띠로 보인다", () => {
-    const live = bookOf(70_000);
+  it("VI 발동과 예상체결은 표시 설정이 켜진 칸에만 띠로 보이고, 동시호가가 끝나면 지난 예상체결을 지운다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse("2026-11-09T08:59:50+09:00"));
+    const live = bookOf(70_000, 10, 100, Date.parse("2026-11-09T08:59:49+09:00") / 1000);
     if (live.phase !== "live") throw new Error("seed book is not live");
     const withExpected = idleFeed({ book: { phase: "live", view: { ...live.view, expected: { price: 70_300, qty: 1200 } } }, previousClose: 69_000 });
     feeds.set("005930", withExpected);
@@ -812,7 +814,12 @@ describe("칸 상태 표시", () => {
     renderWindow();
     expect(screen.getByTestId("tape-expected-0").textContent).toContain("예상체결 70,300");
     expect(screen.getByTestId("tape-badge-0").textContent).toBe("예상");
-    act(() => useLayoutStore.getState().setWindowTapeMatrix(winId, { show: { rate: true, bars: true, totals: true, vi: false, skip: false } }));
+    const showVi = (shown: boolean) => act(() => useLayoutStore.getState().setWindowTapeMatrix(winId, { show: { rate: true, bars: true, totals: true, vi: shown, skip: false } }));
+    showVi(false);
+    expect(screen.queryByTestId("tape-expected-0")).toBeNull();
+    showVi(true);
+    expect(screen.getByTestId("tape-expected-0")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
     expect(screen.queryByTestId("tape-expected-0")).toBeNull();
   });
 

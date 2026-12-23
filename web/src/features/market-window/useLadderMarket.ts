@@ -2,20 +2,15 @@ import { useCallback, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
-import { useFundamentals, useSymbolInfo } from "../../api/queries";
+import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isBeforeRegularOpen, isKrxOnly } from "../../lib/krxOpening";
-import { describeMarketDay, isSymbolRegularClosed, tradingHoursForTime } from "../../lib/marketSession";
-import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
+import { describeMarketDay, isSymbolRegularClosed } from "../../lib/marketSession";
 import { useDaySummary } from "../../stores/daySummary";
-import { kstDayOf } from "../../stores/expectedHistory";
-import { useMarketSessionSeconds } from "../../api/serverClock";
-import { useSymbolVi } from "../../stores/symbolVi";
 import { shownAfterHours } from "../book/afterHoursSlot";
 import type { StripTotals } from "../book/bookModel";
 import { useAfterHoursTotals } from "../book/useAfterHoursTotals";
-import { useClosingBook } from "../book/useClosingDepth";
 import { useTradingCalendar } from "../book/useTradingCalendar";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import { isReplayGap, type ReplayView } from "../book-replay/replay";
@@ -25,9 +20,11 @@ import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "./footerView";
-import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
+import type { ResolvedLadderMarket } from "./ladderMarket";
+import { useMarketMoment } from "./marketMoment";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { useKrxClose } from "./useKrxClose";
+import { useLadderState } from "./useLadderState";
 import { tradeRowsOf } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
@@ -104,53 +101,28 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   );
 
   const symbolInfo = useSymbolInfo(code).data;
-  const vi = useSymbolVi(code, "krx");
-  const nxtVi = useSymbolVi(code, "nxt");
-  const viActive = vi?.active === true || nxtVi?.active === true;
-  const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
-  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), liveClock);
+  const moment = useMarketMoment(code, liveClock);
+  const { nowSeconds, hours } = moment;
   const calendar = useTradingCalendar();
   const closedToday = calendar.closedToday;
-  const hours = tradingHoursForTime(nowSeconds, calendar.tradingHours);
   const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday, hours);
   const tradingNow = describeMarketDay(nowSeconds, closedToday, hours).openNow && !feedClosed;
   const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow, nxtEnabled: symbolInfo?.nxtEnabled });
-  const fundamentals = useFundamentals(code).data;
   const summary = useDaySummary(code, venue, windowVisible) ?? null;
 
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
   const relayHidesExtras = useKeylessRelay();
-  const { book, closingNote, awaitingOpening } = useClosingBook({
+  const { market: resolved, fundamentals, closingNote, awaitingOpening } = useLadderState({
     code,
     venue,
+    info: symbolInfo,
     feed,
-    nxtEnabled: symbolInfo?.nxtEnabled,
+    replay,
+    replayEnabled: replayOrderLock,
+    moment,
     fetchEnabled: liveEnabled,
-    showNote: replay.kind === "live",
+    skipSpreadGap,
   });
-
-  const resolved = useMemo(
-    () =>
-      resolveLadderMarket({
-        book,
-        lastPrice: feed.lastPrice,
-        previousClose: feed.previousClose,
-        fundamentals,
-        symbolKind: symbolInfo?.kind ?? null,
-        replay,
-        replayEnabled: replayOrderLock,
-        vi,
-        nxtVi,
-        venue,
-        nxtEnabled,
-        nowSeconds,
-        skipSpreadGap,
-        awaitingOpening,
-        krxClosedAt,
-        tradingHours: hours,
-      }),
-    [book, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap, awaitingOpening, krxClosedAt, hours],
-  );
 
   const current = shownAfterHours(nowSeconds, calendar);
   const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);

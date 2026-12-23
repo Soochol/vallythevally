@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { BookState, BookView } from "../book/bookModel";
 import type { ReplayView } from "../book-replay/replay";
-import { resolveLadderMarket, viForExpected } from "./ladderMarket";
+import { ladderInput } from "../../test/ladderInput";
+import { viForExpected } from "../../stores/expectedHistory";
+import { resolveLadderMarket } from "./ladderMarket";
 
 const LIVE_VIEW: BookView = {
   asks: [{ price: 70_100, quantity: 100, change: 0 }],
@@ -25,17 +27,17 @@ const LIVE_BOOK: BookState = { phase: "live", view: LIVE_VIEW };
 
 describe("resolveLadderMarket", () => {
   it("resolves live book, regular totals, and header prices when replay is live", () => {
-    const resolved = resolveLadderMarket({
+    const resolved = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
 
     expect(resolved.replayLocked).toBe(false);
     expect(resolved.view).toBe(LIVE_VIEW);
@@ -46,7 +48,7 @@ describe("resolveLadderMarket", () => {
   });
 
   it("locks orders immediately when replayEnabled is true even while replay view is still live", () => {
-    const resolved = resolveLadderMarket({
+    const resolved = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
@@ -54,10 +56,10 @@ describe("resolveLadderMarket", () => {
       symbolKind: "common",
       replay: { kind: "live" },
       replayEnabled: true,
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
 
     expect(resolved.replayLocked).toBe(true);
     expect(resolved.view).toBe(LIVE_VIEW);
@@ -75,17 +77,17 @@ describe("resolveLadderMarket", () => {
       dayPrices: { open: null, high: null, low: null },
       trades: [],
     };
-    const resolved = resolveLadderMarket({
+    const resolved = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: pastReplay,
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
 
     expect(resolved.replayLocked).toBe(true);
     expect(resolved.view).toBe(PAST_VIEW);
@@ -111,17 +113,17 @@ describe("resolveLadderMarket", () => {
       dayPrices: { open: null, high: null, low: null },
       trades: [],
     };
-    const resolved = resolveLadderMarket({
+    const resolved = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: pastReplay,
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
 
     expect(resolved.headPreviousClose).toBe(120_000);
     expect(resolved.replayRef).toEqual({ previousClose: 120_000, bounds: { lower: null, upper: null } });
@@ -131,17 +133,17 @@ describe("resolveLadderMarket", () => {
   });
 
   it("returns empty view and null totals when replay has no coverage", () => {
-    const resolved = resolveLadderMarket({
+    const resolved = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: undefined,
       symbolKind: "common",
       replay: { kind: "none", reason: "이 날은 자료가 없습니다", at: null },
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
 
     expect(resolved.replayLocked).toBe(true);
     expect(resolved.view).toBeNull();
@@ -167,31 +169,31 @@ describe("resolveLadderMarket", () => {
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common" as const,
       replay: { kind: "live" as const },
-      vi: null,
+      krxVi: null,
       nxtVi: null,
       nowSeconds: at1535,
       skipSpreadGap: false,
     };
 
-    const nxt = resolveLadderMarket({ ...base, venue: "nxt", nxtEnabled: true });
+    const nxt = resolveLadderMarket(ladderInput({ ...base, venue: "nxt", nxtEnabled: true }));
     expect(nxt.liveQuotes!.asks.map((l) => l.price)).toEqual([70_100, 70_200, 70_300]);
     expect(nxt.liveQuotes!.bids.map((l) => l.price)).toEqual([70_000, 69_900, 69_800]);
     expect(nxt.expected).toEqual({ price: 70_000, qty: 300 });
     expect(nxt.totals.source).toBe("regular");
 
-    const combined = resolveLadderMarket({ ...base, venue: "combined", nxtEnabled: true });
+    const combined = resolveLadderMarket(ladderInput({ ...base, venue: "combined", nxtEnabled: true }));
     expect(combined.liveQuotes!.asks).toHaveLength(3);
     expect(combined.liveQuotes!.bids).toHaveLength(3);
     expect(combined.expected).toEqual({ price: 70_000, qty: 300 });
     expect(combined.totals).toEqual({ ask: 1_000, bid: 2_000, source: "regular", description: null });
 
-    const krx = resolveLadderMarket({ ...base, venue: "krx", nxtEnabled: true });
+    const krx = resolveLadderMarket(ladderInput({ ...base, venue: "krx", nxtEnabled: true }));
     expect(krx.liveQuotes!.asks).toHaveLength(10);
     expect(krx.liveQuotes!.bids).toHaveLength(10);
     expect(krx.expected).toBeNull();
     expect(krx.totals).toEqual({ ask: 1_000, bid: 2_000, source: "regular", description: null });
 
-    const nonNxt = resolveLadderMarket({ ...base, venue: "combined", nxtEnabled: false });
+    const nonNxt = resolveLadderMarket(ladderInput({ ...base, venue: "combined", nxtEnabled: false }));
     expect(nonNxt.liveQuotes!.asks).toHaveLength(10);
     expect(nonNxt.liveQuotes!.bids).toHaveLength(10);
     expect(nonNxt.expected).toBeNull();
@@ -215,16 +217,16 @@ describe("resolveLadderMarket", () => {
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common" as const,
       replay: { kind: "live" as const },
-      vi: null,
+      krxVi: null,
       nxtVi: null,
       nowSeconds: at1552,
       skipSpreadGap: false,
     };
 
-    const combined = resolveLadderMarket({ ...base, venue: "combined", nxtEnabled: true });
+    const combined = resolveLadderMarket(ladderInput({ ...base, venue: "combined", nxtEnabled: true }));
     expect(combined.totals).toEqual({ ask: 11_218, bid: 11_430, source: "regular", description: null });
 
-    const krx = resolveLadderMarket({ ...base, venue: "krx", nxtEnabled: true });
+    const krx = resolveLadderMarket(ladderInput({ ...base, venue: "krx", nxtEnabled: true }));
     expect(krx.totals).toEqual({ ask: 11_218, bid: 11_430, source: "regular", description: null });
   });
 
@@ -239,16 +241,16 @@ describe("resolveLadderMarket", () => {
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common" as const,
       replay: { kind: "live" as const },
-      vi: null,
+      krxVi: null,
       nxtVi,
       nowSeconds: at1000,
       skipSpreadGap: false,
       nxtEnabled: true,
     };
 
-    expect(resolveLadderMarket({ ...base, venue: "nxt" }).expected).toEqual(LIVE_VIEW.expected);
-    expect(resolveLadderMarket({ ...base, venue: "combined" }).expected).toEqual(LIVE_VIEW.expected);
-    expect(resolveLadderMarket({ ...base, venue: "krx" }).expected).toBeNull();
+    expect(resolveLadderMarket(ladderInput({ ...base, venue: "nxt" })).expected).toEqual(LIVE_VIEW.expected);
+    expect(resolveLadderMarket(ladderInput({ ...base, venue: "combined" })).expected).toEqual(LIVE_VIEW.expected);
+    expect(resolveLadderMarket(ladderInput({ ...base, venue: "krx" })).expected).toBeNull();
   });
 
   it("viForExpected는 거래소에 맞는 VI 상태를 선택한다", () => {
@@ -275,56 +277,56 @@ describe("resolveLadderMarket", () => {
     const nxtViAt1525 = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: at1525 - 10, releasedAt: null };
     const krxReleased = { symbol: "005930", market: "krx" as const, active: false, direction: "up" as const, triggerPrice: 71_000, base: 70_000, triggeredAt: at1525 - 3600, releasedAt: at1525 - 3480 };
 
-    const opening = resolveLadderMarket({
+    const opening = resolveLadderMarket(ladderInput({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at0855 } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: null,
+      krxVi: null,
       nxtVi: nxtViAt0855,
       venue: "combined",
       nxtEnabled: true,
       nowSeconds: at0855,
       skipSpreadGap: false,
-    });
+    }));
     expect(opening.activeVi).toBeNull();
     expect(opening.venueVi).toBeNull();
     expect(opening.expected).toEqual(LIVE_VIEW.expected);
 
-    const closing = resolveLadderMarket({
+    const closing = resolveLadderMarket(ladderInput({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: krxReleased,
+      krxVi: krxReleased,
       nxtVi: nxtViAt1525,
       venue: "combined",
       nxtEnabled: true,
       nowSeconds: at1525,
       skipSpreadGap: false,
-    });
+    }));
     expect(closing.activeVi).toBeNull();
     expect(closing.venueVi).toBe(krxReleased);
     expect(closing.expected).toEqual(LIVE_VIEW.expected);
 
-    const nxtOnly = resolveLadderMarket({
+    const nxtOnly = resolveLadderMarket(ladderInput({
       book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: krxReleased,
+      krxVi: krxReleased,
       nxtVi: nxtViAt1525,
       venue: "nxt",
       nxtEnabled: true,
       nowSeconds: at1525,
       skipSpreadGap: false,
-    });
+    }));
     expect(nxtOnly.activeVi).toBe(nxtViAt1525);
     expect(nxtOnly.venueVi).toBe(nxtViAt1525);
   });
@@ -337,7 +339,7 @@ describe("resolveLadderMarket", () => {
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common" as const,
       replay: { kind: "live" as const },
-      vi: null,
+      krxVi: null,
       venue: "combined" as const,
       nxtEnabled: true,
       skipSpreadGap: false,
@@ -351,26 +353,26 @@ describe("resolveLadderMarket", () => {
     ];
     for (const { now, frame, trig, krxClosedAt } of boundaries) {
       const nxtVi = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: trig, releasedAt: null };
-      const resolved = resolveLadderMarket({
+      const resolved = resolveLadderMarket(ladderInput({
         ...base,
         book: { phase: "live", view: { ...LIVE_VIEW, t: frame } },
         nxtVi,
         nowSeconds: now,
         krxClosedAt,
-      });
+      }));
       expect(resolved.activeVi).toBeNull();
       expect(resolved.venueVi).toBeNull();
       expect(resolved.expected).toBeNull();
     }
 
     const nxtViPost = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: at("15:29:30"), releasedAt: null };
-    const afterClose = resolveLadderMarket({
+    const afterClose = resolveLadderMarket(ladderInput({
       ...base,
       book: { phase: "live", view: { ...LIVE_VIEW, t: at("15:30:00") } },
       nxtVi: nxtViPost,
       nowSeconds: at("15:30:00"),
       krxClosedAt: at("15:30:00"),
-    });
+    }));
     expect(afterClose.activeVi).toBe(nxtViPost);
     expect(afterClose.expected).toEqual(LIVE_VIEW.expected);
   });
@@ -394,61 +396,61 @@ describe("resolveLadderMarket", () => {
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common" as const,
       replay: { kind: "live" as const },
-      vi: null,
+      krxVi: null,
       nxtVi: null,
       venue: "combined" as const,
       nxtEnabled: true,
       skipSpreadGap: false,
     };
 
-    const waiting = resolveLadderMarket({ ...base, nowSeconds: t153010, krxClosedAt: null });
+    const waiting = resolveLadderMarket(ladderInput({ ...base, nowSeconds: t153010, krxClosedAt: null }));
     expect(waiting.liveQuotes!.asks).toHaveLength(10);
     expect(waiting.liveQuotes!.bids).toHaveLength(10);
     expect(waiting.expected).toEqual({ price: 71_300, qty: 300 });
 
-    const filledStaleFrame = resolveLadderMarket({ ...base, nowSeconds: t153020, krxClosedAt: t153020 });
+    const filledStaleFrame = resolveLadderMarket(ladderInput({ ...base, nowSeconds: t153020, krxClosedAt: t153020 }));
     expect(filledStaleFrame.liveQuotes!.asks).toHaveLength(3);
     expect(filledStaleFrame.liveQuotes!.bids).toHaveLength(3);
     expect(filledStaleFrame.expected).toBeNull();
 
-    const filledFreshFrame = resolveLadderMarket({
+    const filledFreshFrame = resolveLadderMarket(ladderInput({
       ...base,
       book: { phase: "live", view: { ...tenLevelView, t: t153020, expected: { price: 71_500, qty: 120 } } },
       nowSeconds: t153020,
       krxClosedAt: t153020,
-    });
+    }));
     expect(filledFreshFrame.expected).toEqual({ price: 71_500, qty: 120 });
   });
 
   it("extractedRange가 있는 liveView는 liveQuotes로 전달하고 없거나 과거 복기에서는 붙이지 않는다", () => {
     const range = { maxAsk: 71_000, minBid: 69_100 };
-    const withRange = resolveLadderMarket({
+    const withRange = resolveLadderMarket(ladderInput({
       book: { phase: "live", view: { ...LIVE_VIEW, extractedRange: range } },
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
     expect(withRange.liveQuotes?.extractedRange).toEqual(range);
 
-    const withoutRange = resolveLadderMarket({
+    const withoutRange = resolveLadderMarket(ladderInput({
       book: LIVE_BOOK,
       lastPrice: 70_000,
       previousClose: 69_500,
       fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
       symbolKind: "common",
       replay: { kind: "live" },
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
     expect(withoutRange.liveQuotes?.extractedRange).toBeUndefined();
 
-    const pastReplay = resolveLadderMarket({
+    const pastReplay = resolveLadderMarket(ladderInput({
       book: { phase: "live", view: { ...LIVE_VIEW, extractedRange: range } },
       lastPrice: 70_000,
       previousClose: 69_500,
@@ -463,10 +465,10 @@ describe("resolveLadderMarket", () => {
         dayPrices: { open: null, high: null, low: null },
         trades: [],
       },
-      vi: null,
+      krxVi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,
-    });
+    }));
     expect(pastReplay.pastRows.every((row) => !row.askUnreceived && !row.bidUnreceived)).toBe(true);
   });
 });

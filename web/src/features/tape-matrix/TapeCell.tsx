@@ -5,19 +5,13 @@ import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
-import { tradingHoursForTime } from "../../lib/marketSession";
 import { VENUE_LABEL, shownVenue } from "../../lib/venue";
-import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
-import { isKrxCloseFilledOnDay, kstDayOf, viForExpected } from "../../stores/expectedHistory";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { useExpectedQuote } from "../../stores/liveExpected";
 import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
-import { useMarketSessionSeconds } from "../../api/serverClock";
-import { useServerCalendarStore } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
-import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
@@ -26,6 +20,7 @@ import type { ShownRejection } from "../../feed/shownRejection";
 import { useShownRejection } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
+import { singlePriceTradingOf, useMarketMoment } from "../market-window/marketMoment";
 import { openResultInCell } from "../screener/resultActions";
 import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
@@ -173,18 +168,10 @@ export const TapeCell = memo(function TapeCell({
   const lastTrade = useVenueLastTrade(code, shown, active && !followsQuote);
   const feed = useBookFeed(code, shown, followsQuote ? null : lastTrade, active, { summary: !followsQuote, nxtEnabled: info?.nxtEnabled });
   const rejection = useShownRejection(feed.rejected, feedClosed);
-  const krxVi = useSymbolVi(code, "krx");
-  const nxtVi = useSymbolVi(code, "nxt");
-  const nowSeconds = useMarketSessionSeconds(active, shown === "combined" && nxtVi?.active === true);
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
-  const hours = tradingHoursForTime(nowSeconds, tradingHours);
-  const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(nowSeconds), active && shown === "combined");
-  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSeconds, hours);
-
+  const moment = useMarketMoment(code, active);
   const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const frameKrxClosed = krxClosed && krxClosedAt !== null && view !== null && view.t !== null && view.t >= krxClosedAt;
-  const activeVi = viForExpected(shown, krxVi, nxtVi, nowSeconds, view?.t ?? null, krxClosed, frameKrxClosed, hours);
-  const viActive = activeVi?.active === true;
+  const { venueVi, expected } = singlePriceTradingOf(view, shown, info?.nxtEnabled === true, moment);
+  const viActive = venueVi?.active === true;
   const rawAsks = view?.asks ?? [];
   const rawBids = view?.bids ?? [];
   const hasLevels = rawAsks.length > 0 || rawBids.length > 0;
@@ -211,7 +198,6 @@ export const TapeCell = memo(function TapeCell({
   const headRate = expectedQuote?.changeRate ?? rate;
   const headTone = headRate !== null && headRate > 0 ? "tm-up" : headRate !== null && headRate < 0 ? "tm-down" : "";
 
-  const expected = view?.expected ?? null;
   const expectedPrice = show.vi && expected !== null ? expected.price : null;
   const expectedRate = expected !== null ? rateOf(expected.price, prevClose) : null;
 
