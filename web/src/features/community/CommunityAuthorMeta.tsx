@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { AuthorProfileTarget } from "./AuthorProfilePopover";
 import { ChatAvatar } from "./ChatAvatar";
 import { LevelBadge } from "./LevelBadge";
@@ -10,6 +10,7 @@ export interface CommunityAuthorMetaProps {
   readonly authorLevel?: number | null;
   readonly showAvatar?: boolean;
   readonly avatarButtonClassName?: string;
+  readonly detail?: ReactNode;
   readonly onOpenProfile?: (target: AuthorProfileTarget) => void;
 }
 
@@ -20,6 +21,7 @@ export function CommunityAuthorMeta({
   authorLevel = null,
   showAvatar = false,
   avatarButtonClassName = "board-detail-av-btn",
+  detail,
   onOpenProfile,
 }: CommunityAuthorMetaProps) {
   const targetId = accountId;
@@ -36,6 +38,20 @@ export function CommunityAuthorMeta({
       anchor: event.currentTarget,
     });
   };
+
+  const identity = (
+    <>
+      {canOpen ? (
+        <button type="button" className="comm-author-btn" onClick={handleOpen}>
+          <span className="comm-author-text">{authorName}</span>
+        </button>
+      ) : (
+        <span className="comm-author">{authorName}</span>
+      )}
+      <LevelBadge level={authorLevel ?? null} isOperator={authorIsOperator} />
+      {authorIsOperator && <span className="comm-op-badge">운영</span>}
+    </>
+  );
 
   return (
     <>
@@ -64,15 +80,14 @@ export function CommunityAuthorMeta({
             edge="surface"
           />
         ))}
-      {canOpen ? (
-        <button type="button" className="comm-author-btn" onClick={handleOpen}>
-          <span className="comm-author-text">{authorName}</span>
-        </button>
+      {detail === undefined ? (
+        identity
       ) : (
-        <span className="comm-author">{authorName}</span>
+        <div className="comm-author-stack">
+          <div className="comm-author-line">{identity}</div>
+          {detail}
+        </div>
       )}
-      <LevelBadge level={authorLevel ?? null} isOperator={authorIsOperator} />
-      {authorIsOperator && <span className="comm-op-badge">운영</span>}
     </>
   );
 }

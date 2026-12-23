@@ -13,7 +13,7 @@ import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { Segmented } from "../ui/Segmented";
-import { BOARD_FEED_OPTIONS, BoardMiniItem, BoardRowItem, mergePinnedNotices } from "./BoardPostRow";
+import { BOARD_FEED_OPTIONS, BoardMiniItem, BoardRowHead, BoardRowItem, mergePinnedNotices } from "./BoardPostRow";
 import { PhoneBoardListView } from "./PhoneBoardListView";
 import { PhonePostDetailView } from "./PhonePostDetailView";
 import { PostDetailView } from "./PostDetailView";
@@ -175,16 +175,54 @@ function DesktopBoardView({
     if (stage) savedScrollTopRef.current = stage.scrollTop;
   };
 
+  const feedPicker = (
+    <Segmented
+      label="게시판 정렬"
+      variant="bare"
+      size="sm"
+      className="board-feed"
+      options={BOARD_FEED_OPTIONS}
+      value={filter.feed}
+      onChange={(next) => onUpdateFilter({ feed: next })}
+    />
+  );
+
   const headerActions = (
-    <button
-      type="button"
-      className="btn-primary btn-sm"
-      disabled={!signedIn}
-      onClick={onOpenComposer}
-    >
-      <PenIcon size={14} />
-      <span>글쓰기</span>
-    </button>
+    <>
+      <form className="board-search-wrap" onSubmit={onSearchSubmit}>
+        <SearchIcon size={14} />
+        <input
+          type="text"
+          className="board-search-input"
+          value={searchDraft}
+          aria-label="게시판 검색"
+          placeholder="제목, 내용 검색"
+          onChange={(event) => onSearchDraftChange(event.target.value)}
+        />
+        {searchDraft !== "" && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="검색어 지우기"
+            onClick={() => {
+              onSearchDraftChange("");
+              onUpdateFilter({ q: null });
+            }}
+          >
+            <CloseIcon size={12} />
+          </button>
+        )}
+      </form>
+      <button
+        type="button"
+        className="btn-primary btn-sm"
+        disabled={!signedIn}
+        onClick={onOpenComposer}
+      >
+        <PenIcon size={14} />
+        <span>글쓰기</span>
+      </button>
+    </>
   );
 
   const emptyState = posts.length === 0 ? (
@@ -204,50 +242,12 @@ function DesktopBoardView({
   ) : null;
 
   return (
-    <PageFrame title="게시판" actions={headerActions}>
+    <PageFrame title="게시판" titleAside={feedPicker} actions={headerActions}>
       <div
         ref={rootRef}
         className="board-page"
         data-split={postId !== null ? "true" : undefined}
       >
-        <div className="board-controls">
-          <Segmented
-            label="게시판 정렬"
-            variant="plain"
-            size="sm"
-            options={BOARD_FEED_OPTIONS}
-            value={filter.feed}
-            onChange={(next) => onUpdateFilter({ feed: next })}
-          />
-
-          <form className="board-search-form" onSubmit={onSearchSubmit}>
-            <div className="board-search-wrap">
-              <SearchIcon size={14} />
-              <input
-                type="text"
-                className="board-search-input"
-                value={searchDraft}
-                aria-label="게시판 검색"
-                placeholder="제목, 내용 검색"
-                onChange={(event) => onSearchDraftChange(event.target.value)}
-              />
-              {searchDraft !== "" && (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="검색어 지우기"
-                  onClick={() => {
-                    onSearchDraftChange("");
-                    onUpdateFilter({ q: null });
-                  }}
-                >
-                  <CloseIcon size={12} />
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
-
         {(filter.cat === "notice" || filter.symbol !== null || filter.q !== null) && (
           <div className="board-active-filters">
             {filter.cat === "notice" && (
@@ -333,17 +333,20 @@ function DesktopBoardView({
           <ErrorState message="게시글을 불러오지 못했습니다" retry={onRetry} />
         ) : (
           <>
-            <div className="bl-list" data-testid="board-list">
-              {combinedItems.map((item) => (
-                <BoardRowItem
-                  key={item.id}
-                  post={item}
-                  to={`/board/${encodeURIComponent(item.id)}${search}`}
-                  symbolNames={symbolNames}
-                  onSelect={handleRowSelect}
-                />
-              ))}
-              {emptyState}
+            <div className="bl-rows">
+              {posts.length > 0 && <BoardRowHead />}
+              <div className="bl-list" data-testid="board-list">
+                {combinedItems.map((item) => (
+                  <BoardRowItem
+                    key={item.id}
+                    post={item}
+                    to={`/board/${encodeURIComponent(item.id)}${search}`}
+                    symbolNames={symbolNames}
+                    onSelect={handleRowSelect}
+                  />
+                ))}
+                {emptyState}
+              </div>
             </div>
             {moreButton}
           </>

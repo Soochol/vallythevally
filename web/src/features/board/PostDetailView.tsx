@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   categoryLabelOf,
@@ -16,20 +16,25 @@ import {
   togglePostVote,
 } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
+import { formatPercent } from "../../lib/format";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { ArrowLeftIcon, CloseIcon, TrashIcon } from "../../ui/icons";
+import { ArrowLeftIcon, CloseIcon, ThumbsUpIcon } from "../../ui/icons";
 import {
   AuthorProfilePopover,
   useAuthorProfilePopover,
 } from "../community/AuthorProfilePopover";
 import { CommunityAuthorMeta } from "../community/CommunityAuthorMeta";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
-import { RichSymbolText, SymbolChip } from "../community/SymbolChip";
+import { RichSymbolText } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
+import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
+import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";
+
+const NO_SYMBOLS: readonly string[] = [];
 
 interface PostDetailViewProps {
   readonly postId: string;
@@ -64,6 +69,9 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
     queryFn: ({ signal }) => fetchPostDetail(postId, signal),
     staleTime: 15_000,
   });
+
+  const sendSymbol = useSendSymbol();
+  const symbolQuotes = useBoardSymbolQuotes(detailQuery.data?.post.symbols ?? NO_SYMBOLS);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["community", "post-detail", postId] });
@@ -227,7 +235,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
     return (
       <div className="board-detail">
         <article className="board-detail-card">
-          <div className="board-detail-tags">{closeButton}</div>
+          <div className="board-detail-head">{closeButton}</div>
           <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />
         </article>
       </div>
@@ -236,6 +244,30 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
 
   const { post, comments, disclaimer } = detailQuery.data;
   const isOwn = post.isMine || (currentAccountId !== null && post.authorAccount === currentAccountId);
+
+  const facts: readonly { readonly id: string; readonly content: ReactNode }[] = [
+    { id: "category", content: categoryLabelOf(post.kind === "notice" ? "notice" : post.category) },
+    ...(post.editorPick ? [{ id: "pick", content: "운영 추천" }] : []),
+    { id: "time", content: <time>{formatFullDateTime(post.createdAtMs)}</time> },
+    ...post.symbols.map((code) => {
+      const quote = symbolQuotes.get(code.trim().toUpperCase());
+      const rate = quote?.changeRate ?? null;
+      return {
+        id: code,
+        content: (
+          <button type="button" className="board-fact-symbol" onClick={() => sendSymbol({ code, name: quote?.name ?? code })}>
+            {quote?.name ?? code}
+            {rate !== null && (
+              <span className="board-fact-rate" data-tone={quoteRateTone(rate)}>
+                {quote?.expected && "예상 "}
+                {formatPercent(rate)}
+              </span>
+            )}
+          </button>
+        ),
+      };
+    }),
+  ];
 
   return (
     <div className="board-detail">
@@ -249,19 +281,17 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       )}
 
       <article className="board-detail-card">
-        <div className="board-detail-tags">
-          {post.kind === "notice" ? (
-            <Badge tone="warning">공지</Badge>
-          ) : (
-            post.category && <Badge tone="neutral">{categoryLabelOf(post.category)}</Badge>
-          )}
-          {post.editorPick && <Badge tone="accent">운영 추천</Badge>}
-          {post.hidden && <Badge tone="danger">숨김</Badge>}
-          {post.folded && <Badge tone="warning">신고 접힘</Badge>}
+        <div className="board-detail-head">
+          <h2 className="board-detail-title page-section-title">{post.title || "제목 없음"}</h2>
           {closeButton}
         </div>
 
-        <h2 className="board-detail-title page-section-title">{post.title || "제목 없음"}</h2>
+        {(post.hidden || post.folded) && (
+          <div className="board-detail-tags">
+            {post.hidden && <Badge tone="danger">숨김</Badge>}
+            {post.folded && <Badge tone="warning">신고 접힘</Badge>}
+          </div>
+        )}
 
         <div className="board-detail-meta">
           <CommunityAuthorMeta
@@ -270,6 +300,16 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
             authorIsOperator={post.authorIsOperator}
             authorLevel={post.authorLevel}
             showAvatar
+            detail={
+              <div className="board-detail-facts num">
+                {facts.map(({ id, content }, index) => (
+                  <Fragment key={id}>
+                    {index > 0 && <span aria-hidden="true"> · </span>}
+                    {content}
+                  </Fragment>
+                ))}
+              </div>
+            }
             onOpenProfile={(target) =>
               profilePopover.openProfile(target, {
                 reportTarget: {
@@ -282,16 +322,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
               })
             }
           />
-          <time className="comm-time num">{formatFullDateTime(post.createdAtMs)}</time>
         </div>
-
-        {post.symbols.length > 0 && (
-          <div className="board-detail-symbols">
-            {post.symbols.map((code) => (
-              <SymbolChip key={code} code={code} />
-            ))}
-          </div>
-        )}
 
         {post.folded && !isOp ? (
           <p className="comm-folded-notice">신고 접수로 임시 접힌 글입니다</p>
@@ -310,10 +341,6 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
           </>
         )}
 
-        <p className="board-disclaimer" data-testid="post-disclaimer">
-          {disclaimer || COMMUNITY_DISCLAIMER}
-        </p>
-
         <div className="board-detail-actions">
           <button
             type="button"
@@ -321,17 +348,19 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
             aria-pressed={post.voted}
             onClick={() => void handleVote()}
           >
+            <ThumbsUpIcon size={14} />
             추천 <span className="num">{post.voteCount}</span>
           </button>
-          <div className="board-spacer" />
+          <p className="board-disclaimer" data-testid="post-disclaimer">
+            {disclaimer || COMMUNITY_DISCLAIMER}
+          </p>
           {isOwn ? (
             <button
               type="button"
-              className="btn-danger btn-sm"
+              className="btn-ghost btn-sm"
               onClick={() => setConfirmDeleteOpen(true)}
             >
-              <TrashIcon size={14} />
-              <span>삭제</span>
+              삭제
             </button>
           ) : (
             <button type="button" className="btn-ghost btn-sm" onClick={() => void handleReportPost()}>
@@ -412,8 +441,8 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
 
         <form className="board-comment-form" onSubmit={handleCommentSubmit}>
           <textarea
-            className="ui-field board-comment-input"
-            rows={2}
+            className="board-comment-input"
+            rows={1}
             maxLength={1000}
             value={commentBody}
             disabled={!signedIn}
@@ -424,18 +453,15 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
               if (commentError !== null) setCommentError(null);
             }}
           />
-          <div className="board-comment-foot">
-            {commentError !== null && <span role="alert" className="board-error">{commentError}</span>}
-            <div className="board-spacer" />
-            <button
-              type="submit"
-              className="btn-primary btn-sm"
-              disabled={!signedIn || commentBusy || commentBody.trim() === ""}
-            >
-              댓글 등록
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={!signedIn || commentBusy || commentBody.trim() === ""}
+          >
+            등록
+          </button>
         </form>
+        {commentError !== null && <p role="alert" className="board-error">{commentError}</p>}
 
         {comments.length === 0 ? (
           <p className="board-comments-empty">아직 댓글이 없습니다</p>

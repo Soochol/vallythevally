@@ -24,6 +24,7 @@ describe("sheetLayout", () => {
     expect(DEFAULT_SHEET_WIDTHS).toEqual({
       news: "narrow",
       board: "half",
+      requests: "half",
     });
   });
 
@@ -31,6 +32,7 @@ describe("sheetLayout", () => {
     expect(isSideSheetTab("symbol")).toBe(false);
     expect(isSideSheetTab("news")).toBe(true);
     expect(isSideSheetTab("board")).toBe(true);
+    expect(isSideSheetTab("requests")).toBe(true);
     expect(isSideSheetTab("chat")).toBe(false);
     expect(isSideSheetTab(null)).toBe(false);
 

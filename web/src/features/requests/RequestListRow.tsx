@@ -1,6 +1,5 @@
 import { formatCommunityTime } from "../../api/community";
 import type { RequestSummaryItem } from "../../api/requests";
-import { Badge } from "../ui/Badge";
 import { opsRequestStatusBadge, requestKindLabel, userRequestStatusBadge } from "./requestView";
 
 export interface RequestListRowProps {
@@ -11,7 +10,7 @@ export interface RequestListRowProps {
 }
 
 export function RequestListRow({ item, selected, forOps, onSelect }: RequestListRowProps) {
-  const badge = forOps ? opsRequestStatusBadge(item.status) : userRequestStatusBadge(item.status);
+  const status = forOps ? opsRequestStatusBadge(item.status) : userRequestStatusBadge(item.status);
   const metaParts = [requestKindLabel(item.kind)];
   if (forOps) metaParts.push(item.authorName);
   metaParts.push(formatCommunityTime(item.lastMessageAtMs));
@@ -26,11 +25,13 @@ export function RequestListRow({ item, selected, forOps, onSelect }: RequestList
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(item)}
     >
-      <span className="rq-row-title">
-        <span>{item.firstLine}</span>
-        <Badge tone={badge.tone}>{badge.label}</Badge>
+      <span className="rq-row-title">{item.firstLine}</span>
+      <span className="rq-row-meta num">
+        <span>{metaParts.join(" · ")}</span>
+        <span className="rq-status" data-tone={status.tone}>
+          {status.label}
+        </span>
       </span>
-      <span className="rq-row-meta num">{metaParts.join(" · ")}</span>
     </button>
   );
 }

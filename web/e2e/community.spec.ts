@@ -211,8 +211,7 @@ test("/board 한 줄 목록 요소·고정 공지 최대 3건·구 URL 폴백·�
   await expect(popularRow).toContainText("첫째 줄 수급 정리 둘째 줄 거래대금 변화");
   await expect(popularRow.locator(".bl-symbols")).toHaveText("삼성전자, SK하이닉스");
   await expect(popularRow.locator(".bl-author")).toHaveText("차트보는곰");
-  await expect(popularRow.locator(".bl-stats")).toContainText("추천 40");
-  await expect(popularRow.locator(".bl-stats")).toContainText("댓글 6");
+  await expect(popularRow.locator(".bl-count")).toHaveText(["추천 40", "댓글 6"]);
 
   const strategyRow = list.locator('.bl-row[data-post-id="post-strategy"]');
   await expect(strategyRow.locator(".bl-symbols")).toHaveText("삼성전자, SK하이닉스 외 1");
@@ -455,7 +454,7 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
   await expect(opBar).toBeVisible();
   await opBar.getByRole("button", { name: "운영 추천", exact: true }).click();
   await expect(opBar.getByRole("button", { name: "운영 추천 해제", exact: true })).toBeVisible();
-  await expect(readPane.locator(".board-detail-tags")).toContainText("운영 추천");
+  await expect(readPane.locator(".board-detail-facts")).toContainText("운영 추천");
   await expect(page.getByTestId("board-list").locator('.bl-mini[data-post-id="op-post-1"]')).toContainText("운영 추천");
 });
 
