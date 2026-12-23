@@ -34,7 +34,7 @@ export function workspaceSeatsOf(layout: EditableLayout, activeCell: WindowId, g
   const symbolsOf = (window: WindowState): readonly SymbolCode[] => {
     if (window.kind === "tape_matrix") return shownSymbols(window.grid ?? DEFAULT_TAPE_GRID);
     const symbol = linkedWindowSymbol(layout, window.id, activeCell, groupSymbols);
-    return symbol === null || (window.kind !== "chart" && isIndexCode(symbol)) ? [] : [symbol];
+    return symbol === null || isIndexCode(symbol) ? [] : [symbol];
   };
   return {
     windows: layout.windows.flatMap((window) => {
