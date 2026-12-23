@@ -127,6 +127,8 @@ export interface PhoneOpening {
   readonly page: Page;
   readonly kiwoom: SyntheticKiwoom;
   readonly row: Locator;
+  readonly price: Locator;
+  readonly rate: Locator;
 }
 
 export type PhoneOpeningScreen = "home" | "watch" | "rank";
@@ -142,6 +144,8 @@ const phoneRowSelector = (screen: PhoneOpeningScreen): string => {
   }
 };
 
+const phoneRowClass = (screen: PhoneOpeningScreen): string => (screen === "rank" ? "phone-rank-row" : "phone-stock-row");
+
 export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScreen, options: OpeningOptions = {}): Promise<PhoneOpening> {
   const { page, scenario, kiwoom } = rig;
   prepare(rig, options);
@@ -152,14 +156,16 @@ export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScre
   await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
   await page.goto(`/?screen=${screen}`);
   const row = page.locator(phoneRowSelector(screen));
+  const rowClass = phoneRowClass(screen);
+  const phone: PhoneOpening = { page, kiwoom, row, price: row.locator(`.${rowClass}-price`), rate: row.locator(`.${rowClass}-rate`) };
   await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
-  await expectPhonePrice({ page, kiwoom, row }, "35,400", "+1.14%");
-  return { page, kiwoom, row };
+  await expectPhonePrice(phone, "35,400", "+1.14%");
+  return phone;
 }
 
-export async function expectPhonePrice({ row }: PhoneOpening, price: string, changeRate: string): Promise<void> {
-  await expect(row.locator(".phone-stock-row-price")).toHaveText(price);
-  await expect(row.locator(".phone-stock-row-rate")).toContainText(changeRate);
+export async function expectPhonePrice(phone: PhoneOpening, price: string, changeRate: string): Promise<void> {
+  await expect(phone.price).toHaveText(price);
+  await expect(phone.rate).toContainText(changeRate);
 }
 
 export async function openOpening(rig: OpeningRig, options: OpeningOptions = {}): Promise<OpeningApp> {
