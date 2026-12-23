@@ -20,19 +20,29 @@ test.use({ clockStart: tradingStamp("08:55:00") });
 
 const CODE = "000660";
 
-function seed(scenario: Scenario): void {
+interface Seed {
+  readonly watched?: string;
+  readonly posts?: number;
+}
+
+function seed(scenario: Scenario, { watched = CODE, posts = 1 }: Seed = {}): void {
   new CommunityFixture(scenario, {
-    posts: [makeSamplePost({ id: "p-hynix", title: "SK하이닉스 HBM 증설 일정 정리", symbols: [CODE] })],
+    posts: Array.from({ length: posts }, (_, index) => makeSamplePost({ id: `p-hynix-${index}`, title: "SK하이닉스 HBM 증설 일정 정리", symbols: [CODE] })),
     chatMessages: [{ id: 1, accountId: "user-2", authorName: "민수", authorIsOperator: false, isMine: false, hidden: false, createdAtMs: Date.parse("2026-11-09T08:54:00+09:00"), body: `$${CODE} 동시호가 어떤가요` }],
   });
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
     revision: current.revision + 1,
-    lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols: [CODE], groups: [{ id: "g1", name: "반도체", symbols: [CODE] }] } : list)),
+    lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols: [watched], groups: [{ id: "g1", name: "반도체", symbols: [watched] }] } : list)),
   });
   scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "SK하이닉스", kind: "common", market: "kospi", nxtEnabled: true } });
-  scenario.on((url) => url.pathname === "/api/quotes", () => ({ body: [] }));
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({
+    body: [{ symbol: CODE, price: 99_500, change: -500, changeRate: -0.5, volume: 2_500_000, t: tradingMs("08:49:59") / 1000 - 86_400, source: "polled", venue: "combined" }],
+  }));
 }
+
+const UNWATCHED = "005930";
+const expectedStreamOpen = (hub: FakeFeedHub) => hub.open().some((connection) => connection.streams.has(`expected|combined|${CODE}`));
 
 const subscribed = (hub: FakeFeedHub) => hub.messages().some((message) => message.type === "subscribe" && message.channel === "expected" && message.symbol === CODE);
 
@@ -52,38 +62,51 @@ const chatChip = (page: Page) => page.locator(".ch-sym-rate");
 test.describe("휴대폰", () => {
   test.use(PHONE);
 
-  test("관심 그룹 평균·게시판 목록·채팅이 예상체결가에 *를 붙이고 첫 체결 뒤에는 붙이지 않는다", async ({ page, scenario, hub }) => {
+  test("관심 그룹 평균이 예상체결가에 *를 붙이고 첫 체결 뒤에는 붙이지 않는다", async ({ page, scenario, hub }) => {
     seed(scenario);
     await page.goto("/?screen=watch");
     lastTradeYesterday(hub);
-    await pollSaved(() => subscribed(hub)).toBe(true);
-
     announceExpected(hub);
     await expect(groupRate(page)).toHaveText("▲ 3.00%* 예상체결");
     await shot(page, "phone-group-expected");
 
-    await openPhoneMenuItem(page, "커뮤니티");
-    await expect(boardTag(page)).toHaveText("SK하이닉스+3.00%* 예상체결");
-    await shot(page, "phone-board-expected");
-
-    await openPhoneMenuItem(page, "채팅");
-    await expect(chatChip(page)).toHaveText("+3.00%* 예상체결");
-    await shot(page, "phone-chat-expected");
-
-    await page.goBack();
-    await page.goBack();
-    await expect(groupRate(page)).toHaveText("▲ 3.00%* 예상체결");
     announceFirstTrade(hub);
     await expect(groupRate(page)).toHaveText("▲ 3.00%");
     await shot(page, "phone-group-traded");
+  });
 
-    await page.goForward();
+  test("관심종목에 없는 종목의 게시판 목록을 바로 열면 *를 붙이고, 연 채로 온 첫 체결에 떼며, 떠나면 구독을 푼다", async ({ page, scenario, hub }) => {
+    seed(scenario, { watched: UNWATCHED });
+    await page.goto("/board");
+    lastTradeYesterday(hub);
+    announceExpected(hub);
+    await expect(boardTag(page)).toHaveText("SK하이닉스+3.00%* 예상체결");
+    await shot(page, "phone-board-expected");
+
+    announceFirstTrade(hub);
     await expect(boardTag(page)).toHaveText("SK하이닉스+3.00%");
     await shot(page, "phone-board-traded");
 
-    await page.goForward();
+    await expect.poll(() => expectedStreamOpen(hub)).toBe(true);
+    await openPhoneMenuItem(page, "관심종목");
+    await expect.poll(() => expectedStreamOpen(hub)).toBe(false);
+  });
+
+  test("관심종목에 없는 종목의 채팅을 바로 열면 *를 붙이고, 연 채로 온 첫 체결에 떼며, 떠나면 구독을 푼다", async ({ page, scenario, hub }) => {
+    seed(scenario, { watched: UNWATCHED });
+    await page.goto("/?screen=chat");
+    lastTradeYesterday(hub);
+    announceExpected(hub);
+    await expect(chatChip(page)).toHaveText("+3.00%* 예상체결");
+    await shot(page, "phone-chat-expected");
+
+    announceFirstTrade(hub);
     await expect(chatChip(page)).toHaveText("+3.00%");
     await shot(page, "phone-chat-traded");
+
+    await expect.poll(() => expectedStreamOpen(hub)).toBe(true);
+    await openPhoneMenuItem(page, "관심종목");
+    await expect.poll(() => expectedStreamOpen(hub)).toBe(false);
   });
 });
 

@@ -1,14 +1,16 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { ChatMessageItem } from "../../api/community";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { liveQuoteOf } from "../../stores/quoteBook";
+import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuotes } from "../../stores/watchQuote";
 import { quoteRateTone, type QuoteRateTone } from "../board/useBoardSymbolQuotes";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { type ChatSegment, parseSymbolMentions } from "./SymbolChip";
 
 export interface ResolvedChatSymbol {
@@ -71,6 +73,7 @@ export function useChatSymbolQuotes(
   messages: readonly Pick<ChatMessageItem, "body">[],
 ): ReadonlyMap<string, ResolvedChatSymbol> {
   const venue = useVenue();
+  const visible = useWindowVisible();
   const { codeTokens, nameTokens } = useMemo(
     () => collectUniqueChatMentions(messages),
     [messages],
@@ -130,6 +133,7 @@ export function useChatSymbolQuotes(
   });
 
   const watchQuotes = useWatchQuotes(resolvedCodes);
+  useEffect(() => (visible && codesKey !== "" ? quoteBook.lease(codesKey.split(","), { tier: "heatmap" }) : undefined), [visible, codesKey]);
 
   return useMemo(() => {
     const fetchedByCode = new Map(

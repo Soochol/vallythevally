@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useSymbolInfos } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { liveQuoteOf } from "../../stores/quoteBook";
+import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuotes } from "../../stores/watchQuote";
 
@@ -53,6 +54,7 @@ export function useBoardSymbolQuotes(
   });
 
   const watchQuotes = useWatchQuotes(codes);
+  useEffect(() => (active ? quoteBook.lease(codesKey.split(","), { tier: "heatmap" }) : undefined), [active, codesKey]);
 
   return useMemo(() => {
     const fetchedByCode = new Map((quotesQuery.data ?? []).map((item) => [item.symbol, item]));
