@@ -87,6 +87,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
+function fillChange(element: HTMLElement, change: string): void {
+  const split = change.lastIndexOf("  ");
+  if (split < 0) element.textContent = change;
+  else element.replaceChildren(el("span", "", change.slice(0, split + 2)), el("span", "", change.slice(split + 2)));
+}
+
 function priceFields(includeFuture = true) {
   const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap phone:hidden`);
   row.dataset.priceRow = "";
@@ -542,7 +548,7 @@ export class Legend {
     const status = statusParts(v);
     if (this.lastChangeText !== title.change) {
       this.lastChangeText = title.change;
-      this.price.fields.change.textContent = title.change;
+      fillChange(this.price.fields.change, title.change);
     }
     const changeClass = `text-s whitespace-pre ${dir}`;
     if (this.lastChangeClass !== changeClass) {
