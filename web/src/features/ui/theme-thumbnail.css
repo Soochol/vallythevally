@@ -1,0 +1,8 @@
+@layer components {
+  .ui-theme-thumb { display: block; width: 100%; overflow: hidden; border-radius: var(--r-m); background: var(--chart-bg); box-shadow: var(--ring-line); }
+  [aria-checked="true"] > .ui-theme-thumb, [aria-pressed="true"] > .ui-theme-thumb { box-shadow: 0 0 0 var(--s0) var(--accent); }
+  .ui-candles { display: block; width: 100%; height: 100%; }
+  .ui-theme-thumb .ui-candles { height: calc(var(--s6) + var(--s4)); }
+  .ui-candle-up { fill: var(--candle-up); }
+  .ui-candle-down { fill: var(--candle-down); }
+}

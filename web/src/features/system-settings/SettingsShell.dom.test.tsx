@@ -44,6 +44,8 @@ beforeEach(() => {
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
 });
 
+const menuLabel = (tab: HTMLElement) => tab.querySelector(".truncate")?.textContent;
+
 test("네 상세를 오가는 동안 대화상자는 하나이고 이름은 그대로이며 제목이 상세에 맞는다", () => {
   open({ at: "menu", menu: "kiwoom" });
   renderWithProviders(<SystemSettingsDialog />);
@@ -138,10 +140,10 @@ test("상세 머리에는 이 메뉴 이름이 붙은 뒤로 단추가 있고 �
   expect(screen.getByRole("button", { name: "증권사 · 계좌로 돌아가기" })).toBeTruthy();
 });
 
-test("화면 메뉴의 이름은 화면이고 메뉴는 연결, 화면, 계정 순으로 묶인다", () => {
+test("화면 메뉴의 이름은 화면이고 메뉴는 내 계정, 쓰기 편하게, 자료 순으로 묶인다", () => {
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["증권사 · 계좌", "화면", "단축키", "계정", "데이터"]);
+  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["계정", "증권사 · 계좌", "화면", "단축키", "데이터"]);
 });
 
 test("휴대폰은 목록에서 내용으로 들어가고 상세에서 한 단계씩 돌아온다", () => {
@@ -177,10 +179,10 @@ test("휴대폰 공용 설정에서는 단축키 메뉴와 화면 배율 안내�
   layout.phone = true;
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual([
+    "계정",
     "증권사 · 계좌",
     "화면",
-    "계정",
     "데이터",
   ]);
   expect(screen.queryByRole("tab", { name: "단축키" })).toBeNull();
@@ -199,7 +201,7 @@ test("휴대폰 로컬 설정에서는 단축키, 서버 데이터·정보 메�
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
 
-  const tabLabels = screen.getAllByRole("tab").map((tab) => tab.textContent);
+  const tabLabels = screen.getAllByRole("tab").map(menuLabel);
   expect(tabLabels).not.toContain("단축키");
   expect(tabLabels).not.toContain("데이터 · 저장소");
   expect(tabLabels).not.toContain("정보");

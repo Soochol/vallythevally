@@ -1,11 +1,14 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { THEME_MODE_OPTIONS } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { menuAfterKey, type SystemMenuId } from "../../lib/settingsMenus";
 import { focusAfterLayoutChange, focusAfterMove, menuOfPlace, placeAbove, type SettingsDetail, type SettingsFocus, type SettingsPlace } from "../../lib/settingsPlace";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../../ui/DialogParts";
 import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { useSettingsDetailTitle } from "./detailTitle";
+import { SettingsNavWho } from "./SettingsNavWho";
 import { cancelHotkeyRecording } from "./hotkeyRecording";
 
 export interface ShellMenu {
@@ -20,7 +23,7 @@ interface SettingsShellProps {
   readonly place: SettingsPlace;
   readonly firstMenu: SystemMenuId;
   readonly menus: readonly ShellMenu[];
-  readonly menuMark?: (id: SystemMenuId) => ReactNode;
+  readonly menuMark?: (id: SystemMenuId, valueId: string) => ReactNode;
   readonly menuHeadActions?: (id: SystemMenuId) => ReactNode;
   readonly headExtra?: ReactNode;
   readonly renderMenu: (id: SystemMenuId) => ReactNode;
@@ -49,6 +52,8 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
   const open = useSelectionStore((s) => s.openSystemSettings);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const layout = desktop ? "desktop" : "phone";
+  const themeMode = useThemeMode();
+  const themeLabel = THEME_MODE_OPTIONS.find((option) => option.value === themeMode)?.label;
   const ids = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -59,7 +64,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
   const tabId = (id: SystemMenuId) => `${ids}-tab-${id}`;
   const placeMenu = menuOfPlace(place, firstMenu);
   const selected = place.at === "home" ? cursor : placeMenu;
-  const current = menus.find((m) => m.id === selected) ?? menus[0]!;
+  const current = menus.find((m) => m.id === selected) ?? menus.find((m) => m.id === firstMenu) ?? menus[0]!;
   const detail = place.at === "detail" ? place.detail : null;
   const detailTitle = useSettingsDetailTitle(detail);
   const showList = desktop || place.at === "home";
@@ -122,9 +127,11 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
               <span aria-hidden="true">{DIALOG_TITLE}</span>
               <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </div>
+            <SettingsNavWho />
             <div role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="flex flex-col">
               {groupsOf(menus).map((group) => (
                 <div key={group[0]!.group} role="presentation" className="sys-nav-group">
+                  <span aria-hidden="true" className="sys-nav-label">{group[0]!.group}</span>
                   {group.map((m) => (
                     <button
                       key={m.id}
@@ -133,6 +140,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
                       role="tab"
                       disabled={!m.ready}
                       aria-selected={m.id === current.id}
+                      aria-describedby={m.id === "general" || m.id === "kiwoom" ? `${ids}-value-${m.id}` : undefined}
                       aria-controls={showContent ? `${ids}-panel` : undefined}
                       tabIndex={m.id === current.id ? 0 : -1}
                       onClick={() => open({ at: "menu", menu: m.id })}
@@ -141,12 +149,14 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
                       <span aria-hidden="true" className="grid w-4 flex-none place-items-center">{m.icon}</span>
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>
                       {!m.ready && <span className="ml-auto flex-none text-xs text-text-3">준비 중</span>}
-                      {menuMark?.(m.id)}
+                      {m.id === "general" && <span id={`${ids}-value-${m.id}`} aria-hidden="true" className="sys-nav-value">{themeLabel}</span>}
+                      {menuMark?.(m.id, `${ids}-value-${m.id}`)}
                     </button>
                   ))}
                 </div>
               ))}
             </div>
+            <span className="sys-nav-credit">Charts by TradingView</span>
           </nav>
         )}
         {showContent && (
@@ -172,7 +182,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
               {headActions !== null && headActions !== undefined && <div className="sys-head-actions">{headActions}</div>}
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
-            <div className="sys-body min-h-0 flex-1 overflow-y-auto">{detail !== null ? renderDetail(detail) : renderMenu(current.id)}</div>
+            <div key={detail === null ? current.id : placeKey} className="sys-body min-h-0 flex-1 overflow-y-auto">{detail !== null ? renderDetail(detail) : renderMenu(current.id)}</div>
           </section>
         )}
       </div>

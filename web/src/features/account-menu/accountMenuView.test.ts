@@ -68,10 +68,10 @@ describe("accountMenuView", () => {
     expect(off.key.detail).toBe("이 화면은 내 키로 시세를 직접 받지 않습니다");
   });
 
-  it("닉네임이 없으면 공급자 이름과 계정 번호를 보인다", () => {
+  it("닉네임이 없으면 공급자 이름과 로그인 수단을 보이고 계정 번호는 넣지 않는다", () => {
     const head = view(signedIn, null)!.head;
     expect(head.title).toBe("Google 계정");
-    expect(head.sub).toBe("Google 로그인 · 번호 3f9a12c0");
+    expect(head.sub).toBe("Google 로그인");
     expect(view(signedIn, null, "수진")!.head.title).toBe("수진");
   });
 

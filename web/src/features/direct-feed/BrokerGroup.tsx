@@ -12,6 +12,8 @@ import { BrokerIpPanel } from "./BrokerIpPanel";
 import { type BrokerGroupModel, type BrokerRow, rowStatusOf } from "./brokerRows";
 import { fixOf, openAccountDetail } from "./rowActions";
 
+const BROKER_MARK: Record<Broker, string> = { kiwoom: "키", kis: "한", toss: "토" };
+
 function AccountRow({ row, onOpenIp }: { row: BrokerRow; onOpenIp(broker: Broker): void }) {
   const shown = useAccountReveal((state) => isRevealed(state, row.rowId));
   const status = rowStatusOf(row);
@@ -25,6 +27,7 @@ function AccountRow({ row, onOpenIp }: { row: BrokerRow; onOpenIp(broker: Broker
         data-opens={detailOpenerKey({ kind: "account", keyId: row.rowId })}
         onClick={() => openAccountDetail(row.rowId)}
       >
+        <span aria-hidden="true" className="bk-mark">{BROKER_MARK[row.broker]}</span>
         <b>{row.alias}</b>
         {row.account !== null && (
           <span className="bk-mono" data-testid="direct-key-account">

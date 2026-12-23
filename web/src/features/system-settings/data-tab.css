@@ -1,6 +1,6 @@
 @layer components {
   .data-section { display: flex; flex-direction: column; gap: var(--s3); }
-  .data-pack { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: var(--s5); align-items: center; padding: var(--s4); border-radius: var(--r-l); background: var(--raised); }
+  .data-pack { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: var(--s5); align-items: center; padding: var(--s4); border-radius: var(--r-l); background: var(--hover); }
   .data-sheet { display: grid; gap: var(--s0); margin: 0; padding: var(--s3) var(--s4); list-style: none; border-radius: var(--r-m); background: var(--surface); }
   .data-sheet li { display: flex; justify-content: space-between; gap: var(--s2); color: var(--text-2); font-size: var(--fs-b); }
   .data-sheet b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }

@@ -1,6 +1,5 @@
 @layer components {
-  .acct-who { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); border-radius: var(--r-l); background: var(--raised); }
-  .acct-who-face { display: grid; flex: none; place-items: center; width: var(--s6); height: var(--s6); border-radius: var(--r-round); background: var(--surface); color: var(--text-2); }
+  .acct-who { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); border-radius: var(--r-l); background: var(--hover); }
   .acct-who-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .acct-who-text b { overflow-wrap: anywhere; font-size: var(--fs-l); font-weight: 500; }
   .acct-who-text small, .acct-who-sub { color: var(--text-2); font-size: var(--fs-s); }
@@ -11,8 +10,10 @@
   .acct-who-edit .ui-field { flex: 1; min-width: 0; }
   .acct-who-sub { margin: 0; }
   .acct-who-error { margin: 0; color: var(--danger); font-size: var(--fs-s); }
-  .acct-rows { display: grid; }
-  .acct-rows-far { margin-top: var(--s5); }
+  .acct-rows { display: grid; padding: var(--s1) var(--s4); border-radius: var(--r-l); background: var(--hover); }
+  .acct-rows + .acct-rows { margin-top: var(--s3); }
+  .acct-rows-far { margin-top: var(--s3); }
+  .acct-number { color: var(--text-2); font-variant-numeric: tabular-nums; user-select: all; }
   .acct-row { display: flex; align-items: center; gap: var(--s4); min-height: var(--touch-min); padding-block: var(--s1); }
   .acct-row-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .acct-row-text b { font-weight: 500; }
@@ -22,7 +23,7 @@
   .acct-legal a:hover { color: var(--text); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .acct-who { flex-wrap: wrap; }
-    .acct-who-text { flex-basis: calc(100% - var(--s6) - var(--s4)); }
+    .acct-who-text { flex-basis: calc(100% - var(--touch-min) - var(--s4)); }
     .acct-who > .btn { flex: 1 0 100%; }
     .acct-legal a { min-height: var(--touch-min); }
   }

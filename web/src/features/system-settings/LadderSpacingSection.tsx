@@ -12,7 +12,7 @@ export function LadderSpacingSection() {
   const spacing = orderSettings.ladderDensity;
 
   return (
-    <section aria-label={LADDER_DENSITY_LABEL} className="sys-screen-control" data-testid="density-ladder" title="10호가·호가주문창에 적용">
+    <section aria-label={LADDER_DENSITY_LABEL} className="sys-screen-control sys-screen-card" data-testid="density-ladder" title="10호가·호가주문창에 적용">
       <div className="sys-screen-title-row">
         <h3>{LADDER_DENSITY_LABEL}</h3>
         <span>{spacing === "auto" ? "밀도 따름" : densityLabel(spacing)}</span>

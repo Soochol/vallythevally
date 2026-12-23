@@ -22,6 +22,7 @@ import {
 } from "../../vault-client/directFeedCopy";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { BrokerGroup } from "./BrokerGroup";
+import { DirectOverview } from "./DirectOverview";
 import { useBrokerGroups, useBrokerRows } from "./brokerRows";
 import { useSyncSavedVersion } from "./useSyncSaved";
 
@@ -109,6 +110,8 @@ export function DirectKeysPanel() {
       {engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>}
       {groups.length > 0 ? (
         <>
+          <DirectOverview showIp={expandedBroker === null && !groups.some((group) => group.ipRefused)} />
+          <h3 className="bk-title">연결한 계좌</h3>
           {groups.map((group) => (
             <BrokerGroup
               key={group.broker}

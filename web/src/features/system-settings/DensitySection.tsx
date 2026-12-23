@@ -1,7 +1,7 @@
 import { DEFAULT_DENSITY, densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
-import { DensitySlider } from "../ui/DensitySlider";
 import { setGlobalDensity } from "../workspace/canvasCommands";
+import { DensityBars } from "./DensityBars";
 import "./screen-tab.css";
 
 export function DensitySection() {
@@ -10,7 +10,7 @@ export function DensitySection() {
   const metrics = `목록 ${spec.listRowPx}px · 체결·호가 ${spec.tapeRowPx}px · 글자 ${spec.rowFontPx}px`;
 
   return (
-    <section aria-label="목록 밀도" className="sys-screen-control">
+    <section aria-label="목록 밀도" className="sys-screen-control sys-screen-card">
       <div className="sys-screen-title-row">
         <h3>목록 밀도</h3>
         <span data-testid="density-readout">{spec.label}</span>
@@ -20,7 +20,7 @@ export function DensitySection() {
           </button>
         )}
       </div>
-      <DensitySlider label="목록 밀도" value={density} valueText={`${spec.label} · ${metrics}`} marked={DEFAULT_DENSITY} ticksTestId="density-ticks" onChange={setGlobalDensity} />
+      <DensityBars label="목록 밀도" value={density} valueText={`${spec.label} · ${metrics}`} marked={DEFAULT_DENSITY} onChange={setGlobalDensity} />
     </section>
   );
 }

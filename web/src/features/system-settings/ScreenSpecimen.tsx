@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { densitySpec, pairRowHeightPx } from "../../persist/density";
 import { useDensity, useLadderDensity } from "../../stores/ui";
+import { CandleFigure } from "../ui/ThemeThumbnail";
 import { DIRECTION_TEXT, LIST_PAIR_ROW_HEIGHT, PairCell, SignedText, SymbolName, type ChangeDirection } from "../list/listRow";
 import { ladderLineCaption, listLineCaption, PHONE_LADDER_ROW_PX, renderedLineCount, SPECIMEN_FRAME_PX, SPECIMEN_LADDER_LINES } from "./specimenLines";
 
@@ -92,6 +93,14 @@ export function ScreenSpecimen() {
 
   return (
     <div className="sys-screen-fig" data-testid="screen-specimen">
+      <figure>
+        <figcaption>
+          <span>차트</span>
+        </figcaption>
+        <div className="sys-spec-frame sys-spec-chart" data-testid="specimen-chart-frame" aria-hidden="true" style={frameStyle}>
+          <CandleFigure />
+        </div>
+      </figure>
       <figure>
         <figcaption>
           <span>관심종목</span>

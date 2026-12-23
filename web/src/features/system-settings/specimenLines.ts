@@ -1,4 +1,4 @@
-export const SPECIMEN_FRAME_PX = 192;
+export const SPECIMEN_FRAME_PX = 160;
 export const SPECIMEN_LADDER_LINES = 10;
 export const PHONE_LADDER_ROW_PX = 44;
 

@@ -95,7 +95,7 @@ const place = () => {
 };
 const detailPlace = (detail: unknown) => ({ at: "detail", detail });
 
-test("증권사별 묶음으로 계좌를 나누고 키움 제목 옆에 실시간 종목 수를 보이며 큰 숫자·점선·tikk 중계가 없다", () => {
+test("증권사별 묶음으로 계좌를 나누고 키움 제목 옆에 실시간 종목 수를 보이며 계좌 줄에 큰 숫자·점선·tikk 중계가 없다", () => {
   const { container } = renderTab();
   expect(screen.getAllByTestId("direct-key-row")).toHaveLength(5);
   expect(screen.getByRole("heading", { name: "키움증권", level: 3 })).toBeTruthy();

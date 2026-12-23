@@ -22,7 +22,13 @@ import { useHeldModifiers } from "./useHeldModifiers";
 
 const MOVES: ReadonlySet<string> = new Set<CapMove>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 
-export function HotkeyKeyboard({ keys, recording }: { keys: ActionKeys; recording: boolean }) {
+interface Props {
+  readonly keys: ActionKeys;
+  readonly recording: boolean;
+  onRebind(actionId: string, key: string): void;
+}
+
+export function HotkeyKeyboard({ keys, recording, onRebind }: Props) {
   const held = useHeldModifiers(recording);
   const [toggled, setToggled] = useState(NO_MODIFIERS);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
@@ -52,6 +58,9 @@ export function HotkeyKeyboard({ keys, recording }: { keys: ActionKeys; recordin
           <div className="hk-combo"><HotkeyKeyPieces pieces={keyPieces(combo)} /></div>
           <b>{state.kind === "bound" ? state.action.name : state.kind === "locked" ? "바꿀 수 없는 키" : "빈 키"}</b>
           <p>{state.kind === "bound" ? "아래 목록에서 키를 바꿀 수 있습니다" : state.kind === "locked" ? lockedReason(combo) : "아래 목록에서 동작에 이 키를 더할 수 있습니다"}</p>
+          {state.kind === "bound" && (
+            <button type="button" className="btn btn-sm hk-rebind" onClick={() => onRebind(state.action.id, combo)}>키 바꾸기</button>
+          )}
         </>
       );
     }

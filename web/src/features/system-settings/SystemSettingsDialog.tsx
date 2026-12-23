@@ -7,6 +7,7 @@ import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink"
 import { useSelectionStore } from "../../stores/selection";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { BellIcon, ChartIcon, DatabaseIcon, InfoIcon, KeyboardIcon, MonitorIcon, UserIcon, WalletIcon } from "../../ui/icons";
+import { AccountCountMark } from "./AccountCountMark";
 import { GeneralMenuContent } from "./GeneralMenuContent";
 import { HotkeysMenuContent } from "./HotkeysMenuContent";
 import { KiwoomMenuContent } from "./KiwoomMenuContent";
@@ -63,7 +64,8 @@ function renderMenu(id: SystemMenuId, desktop: boolean): ReactNode {
 
 function SystemSettingsBody({ place }: { place: SettingsPlace }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const tone = menuDotTone(useKiwoomLinkStore((s) => s.status), useKiwoomKeys(KEY_LIST_REFRESH_MS).data?.keys);
+  const keys = useKiwoomKeys(KEY_LIST_REFRESH_MS).data?.keys;
+  const tone = menuDotTone(useKiwoomLinkStore((s) => s.status), keys);
   const mock = useMockEnvironment();
   const menus = visibleMenus(collectorAllowed(useCollectorAccess()), { phone: !desktop }).map((m) => ({
     id: m.id,
@@ -77,7 +79,7 @@ function SystemSettingsBody({ place }: { place: SettingsPlace }) {
       place={place}
       firstMenu={FIRST_MENU}
       menus={menus}
-      menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={tone} /> : null)}
+      menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={keys?.length ?? 0} tone={tone} /> : null)}
       headExtra={mock ? <span className="ui-badge flex-none font-medium" data-tone="warning">모의투자</span> : null}
       renderMenu={(id) => renderMenu(id, desktop)}
       renderDetail={(detail) => <SettingsDetailBody detail={detail} vault={null} />}

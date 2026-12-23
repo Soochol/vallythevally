@@ -22,6 +22,20 @@ async function expandAllKeyless(page: Page) {
   while ((await folds.count()) > 0) await folds.first().click();
 }
 
+const groupTabs = (page: Page) => panel(page).getByRole("radiogroup", { name: "단축키 묶음" });
+const showGroup = (page: Page, name: string) => groupTabs(page).getByRole("radio", { name, exact: true }).click();
+
+async function countNamesAcrossGroups(page: Page, prepare: () => Promise<void>) {
+  let total = 0;
+  for (const radio of await groupTabs(page).getByRole("radio").all()) {
+    await radio.click();
+    await prepare();
+    expect(await clippedNames(page)).toEqual([]);
+    total += await panel(page).locator("[data-hk-name]").count();
+  }
+  return total;
+}
+
 const clippedNames = (page: Page) =>
   panel(page)
     .locator("[data-hk-name]")
@@ -44,14 +58,12 @@ test.describe("1440px 폭", () => {
 
   test("모든 동작 이름이 잘리지 않는다", async ({ page }) => {
     await openHotkeys(page);
-    const names = panel(page).locator("[data-hk-name]");
-    expect(await names.count()).toBeGreaterThan(10);
-    expect(await clippedNames(page)).toEqual([]);
+    expect(await countNamesAcrossGroups(page, async () => {})).toBeGreaterThan(10);
 
-    await expandAllKeyless(page);
-    await expect(panel(page).getByRole("button", { name: "접기" }).first()).toBeVisible();
-    expect(await names.count()).toBeGreaterThan(30);
-    expect(await clippedNames(page)).toEqual([]);
+    const expandedTotal = await countNamesAcrossGroups(page, async () => {
+      await expandAllKeyless(page);
+    });
+    expect(expandedTotal).toBeGreaterThan(30);
 
     await panel(page).getByRole("searchbox", { name: "단축키 찾기" }).fill("분");
     expect(await clippedNames(page)).toEqual([]);
@@ -74,6 +86,7 @@ test.describe("1440px 폭", () => {
     await openHotkeys(page);
     const stops = keyboard(page).locator("button:not([tabindex='-1'])");
     await expect(stops).toHaveCount(1);
+    await showGroup(page, "봉 주기");
     await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
     await page.keyboard.press("Q");
     await expect(keyboard(page).getByRole("button", { name: "Q 일" })).toHaveAttribute("data-kind", "bound");
@@ -83,6 +96,7 @@ test.describe("1440px 폭", () => {
 
   test("모두 처음 값으로는 확인창을 거친다", async ({ page }) => {
     await openHotkeys(page);
+    await showGroup(page, "봉 주기");
     await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
     await page.keyboard.press("Q");
     await panel(page).getByRole("button", { name: "모두 처음 값으로" }).click();
@@ -95,6 +109,7 @@ test.describe("1440px 폭", () => {
 
   test("행에 올리거나 초점을 두면 자리 이동 없이 빼기와 키 추가가 보이고 키 없는 줄은 키 추가를 유지한다", async ({ page }) => {
     await openHotkeys(page);
+    await showGroup(page, "봉 주기");
     const row = panel(page).locator('li[data-action="period:D"]');
     const chip = row.locator(".hk-key").first();
     const removeBtn = chip.locator(".hk-key-remove");

@@ -33,12 +33,11 @@ describe("세로 탭 키보드", () => {
 });
 
 describe("메뉴 묶음", () => {
-  test("연결, 화면, 서버·계정 순이고 준비 중인 메뉴는 맨 아래 묶음이다", () => {
+  test("내 계정, 쓰기 편하게, 자료 순으로 묶이고 준비 중인 메뉴는 쓰기 편하게에 든다", () => {
     expect(groupedMenus(visibleMenus(true)).map((entry) => [entry.group, entry.menus.map((m) => m.id)])).toEqual([
-      ["연결", ["kiwoom"]],
-      ["화면", ["general", "hotkeys"]],
-      ["서버·계정", ["data", "collector", "about"]],
-      ["준비 중", ["telegram"]],
+      ["내 계정", ["kiwoom"]],
+      ["쓰기 편하게", ["general", "hotkeys", "telegram"]],
+      ["자료", ["data", "collector", "about"]],
     ]);
   });
 

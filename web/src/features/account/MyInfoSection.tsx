@@ -3,7 +3,9 @@ import type { AccountProvider } from "../../api/accountTypes";
 import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
-import { UserIcon } from "../../ui/icons";
+import { AccountAvatar } from "../account-menu/AccountAvatar";
+import { avatarMark } from "../account-menu/avatarMark";
+import { useAccountStore } from "../../stores/account";
 import { useLayerEscape } from "../../ui/Popover";
 import { formatSignedInAt } from "./accountMenu";
 import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
@@ -22,6 +24,8 @@ export function MyInfoSection({ provider, profile, signedInAt }: Props) {
   const customName = useUiStore((s) => s.prefs.profile.displayName);
   const setDisplayName = useUiStore((s) => s.setDisplayName);
   const view = nicknameView({ provider, customName, providerNickname: profile?.nickname ?? null });
+  const status = useAccountStore((s) => s.status);
+  const mark = avatarMark(status, view.kind === "empty" ? null : view.display);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -80,7 +84,7 @@ export function MyInfoSection({ provider, profile, signedInAt }: Props) {
 
   return (
     <section aria-label="내 정보" className="acct-who">
-      <span aria-hidden="true" className="acct-who-face"><UserIcon size={28} /></span>
+      {mark !== null && <AccountAvatar mark={mark} size={40} />}
       {editing ? (
         <form noValidate className="acct-who-form" onSubmit={save} onKeyDown={onFormKeyDown}>
           <div className="acct-who-edit">

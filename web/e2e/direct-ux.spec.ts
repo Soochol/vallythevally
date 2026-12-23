@@ -383,7 +383,7 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await accountMenuButton(page).click();
-  await expect(keyCard(page)).toContainText("시세 연결 연결됨");
+  await expect(keyCard(page)).toContainText("시세 연결됨");
   await expect(keyCard(page).getByRole("menuitem")).toHaveCount(0);
   expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
 });
@@ -456,7 +456,7 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(1);
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
   await accountMenuButton(page).click();
-  await expect(keyCard(page)).toContainText("시세 연결 연결됨");
+  await expect(keyCard(page)).toContainText("시세 연결됨");
   await page.keyboard.press("Escape");
 
   await openKeySettings(page);

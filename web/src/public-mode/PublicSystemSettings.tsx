@@ -16,18 +16,20 @@ import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
 import { DirectKeysHeadActions, DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { usePublicQuoteLink } from "../features/account-menu/publicQuoteLink";
+import { useBrokerRows } from "../features/direct-feed/brokerRows";
+import { AccountCountMark } from "../features/system-settings/AccountCountMark";
 import { brokerMenuAvailable, readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
 type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "data" | "collector" | "account" | "kiwoom">;
 
 const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
-  { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "연결" },
-  { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "화면" },
-  { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "화면" },
-  { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "계정" },
-  { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "계정" },
-  { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} />, ready: true, group: "계정" },
+  { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "내 계정" },
+  { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "내 계정" },
+  { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "쓰기 편하게" },
+  { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "쓰기 편하게" },
+  { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "자료" },
+  { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
 ];
 
 function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, desktop: boolean, onReplayCoach: () => void): ReactNode {
@@ -57,6 +59,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
   const quoteTone = usePublicQuoteLink()?.tone ?? "gray";
+  const accountCount = useBrokerRows().length;
   const menus = MENUS.filter(
     (m) =>
       (desktop || m.id !== "hotkeys") &&
@@ -69,7 +72,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
       place={place}
       firstMenu={shortcutMenu(true)}
       menus={menus}
-      menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={quoteTone} /> : null)}
+      menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={vault === null ? 0 : accountCount} tone={quoteTone} /> : null)}
       menuHeadActions={(id) => (id === "kiwoom" && vault !== null ? <DirectKeysHeadActions /> : null)}
       renderMenu={(id) =>
         renderMenuContent(id, vault, desktop, () => {
