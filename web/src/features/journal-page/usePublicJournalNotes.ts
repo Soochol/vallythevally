@@ -38,6 +38,15 @@ export function tradeEntryRef(trade: JournalTrade): { readonly day: string; read
   };
 }
 
+function hasNoteContent(entry: JournalEntry): boolean {
+  return entry.memo.trim() !== "" || entry.tags.length > 0;
+}
+
+function findTradeEntry(trade: JournalTrade, remoteByOrder: ReadonlyMap<string, JournalEntry>): JournalEntry | undefined {
+  const entries = trade.buys.flatMap((buy) => remoteByOrder.get(entryKey(buy.day, buy.orderNo)) ?? []);
+  return entries.find(hasNoteContent) ?? entries[0];
+}
+
 export function usePublicJournalNotes(
   enabled: boolean,
   accountRef: string | null,
@@ -114,8 +123,7 @@ export function usePublicJournalNotes(
   const notes = useMemo<Record<string, JournalNote>>(() => {
     const out: Record<string, JournalNote> = {};
     for (const trade of trades) {
-      const ref = tradeEntryRef(trade);
-      const remote = remoteByOrder.get(entryKey(ref.day, ref.orderNo));
+      const remote = findTradeEntry(trade, remoteByOrder);
       if (remote !== undefined) {
         out[trade.id] = { memo: remote.memo, tags: remote.tags };
       }
@@ -176,7 +184,7 @@ export function usePublicJournalNotes(
   const scheduleDraft = useCallback(
     (trade: JournalTrade, note: JournalNote, previousNote: JournalNote | undefined, immediate: boolean) => {
       if (accountRef === null || accountRef === "") return;
-      const ref = tradeEntryRef(trade);
+      const ref = findTradeEntry(trade, remoteByOrder) ?? tradeEntryRef(trade);
       const draft: JournalNoteDraft = {
         accountRef,
         day: ref.day,
@@ -205,7 +213,7 @@ export function usePublicJournalNotes(
       }, MEMO_DEBOUNCE_MS);
       pendingRef.current.set(key, { timer, tradeId: trade.id, seq, previousNote: baseline, draft });
     },
-    [accountRef, commitDraft],
+    [accountRef, commitDraft, remoteByOrder],
   );
 
   const saveMemo = useCallback(
