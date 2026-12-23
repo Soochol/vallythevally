@@ -137,6 +137,21 @@ test("선택한 줄은 창 가장자리에서 4px 들어간 둥근 면 하나이
   expect(Math.round(look.textRight), note).toBe(12);
 });
 
+test("종목명과 순매수 금액은 관심종목과 같은 보통 굵기이고 고른 줄의 종목명만 굵다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
+  await rows(win).first().click();
+  await expect(rows(win).first()).toHaveAttribute("data-selected", "");
+  const name = (index: number) => rows(win).nth(index).locator(".wh-name");
+  const net = (index: number) => rows(win).nth(index).getByTestId("whale-net");
+  await expect(name(0)).toHaveCSS("font-weight", "600");
+  await expect(name(1)).toHaveCSS("font-weight", "400");
+  await expect(net(0)).toHaveCSS("font-weight", "400");
+  await expect(net(1)).toHaveCSS("font-weight", "400");
+});
+
 test("매수/매도 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);

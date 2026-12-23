@@ -136,12 +136,8 @@
   color: var(--text-2);
 }
 
-.wh-name {
-  font-weight: 500;
-}
-
-.wh-net {
-  font-weight: 500;
+.wh-table tbody tr[data-selected] .wh-name {
+  font-weight: 600;
 }
 
 .wh-bar {
