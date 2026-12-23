@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { widestNumbers } from "./widestNumbers";
 
-const row = (price: number | null, rate: number | null, expected = false) => ({ price, rate, expected });
+const row = (price: number | null, changeRate: number | null, expected = false) => ({ price, changeRate, expected });
 
 test("짧은 값과 빈 값만 있으면 넓힐 숫자가 없다", () => {
   expect(widestNumbers([])).toBeNull();

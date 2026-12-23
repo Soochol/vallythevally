@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
@@ -401,7 +402,7 @@ export function useHomeData({
     () =>
       rankedMovers.map((item) => {
         const liveQuote = liveQuotes.get(item.symbol);
-        const traded = liveQuote?.source === "expected" ? tradedQuoteOf(quoteBook.get(item.symbol)) : liveQuote;
+        const traded = isExpectedQuote(liveQuote) ? tradedQuoteOf(quoteBook.get(item.symbol)) : liveQuote;
         if (traded === undefined) return item;
         return {
           ...item,

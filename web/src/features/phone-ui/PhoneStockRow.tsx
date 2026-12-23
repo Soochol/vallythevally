@@ -1,3 +1,4 @@
+import { type SavedPrice, shownPriceOf } from "../../lib/expectedQuote";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -44,10 +45,8 @@ export interface PhoneStockRowProps
   readonly signalText?: string | null;
   readonly candle?: HorizontalCandleData | null;
   readonly quote?: Quote | null;
-  readonly price?: number | null;
-  readonly changeRate?: number | null;
+  readonly saved?: SavedPrice;
   readonly direction?: PhoneDirection;
-  readonly expected?: boolean;
   readonly badges?: ReactNode;
   readonly unknown?: boolean;
   readonly hideMetrics?: boolean;
@@ -79,10 +78,8 @@ export function PhoneStockRow({
   signalText,
   candle,
   quote,
-  price,
-  changeRate,
+  saved,
   direction,
-  expected = false,
   badges,
   unknown = false,
   hideMetrics = false,
@@ -108,10 +105,9 @@ export function PhoneStockRow({
     signalText !== undefined && signalText !== null && signalText !== "" ? signalText : null;
   const hasSubLine = !unknown && (cleanSub !== null || cleanSignal !== null);
 
-  const resolvedPrice = price !== undefined ? price : (quote?.price ?? null);
-  const resolvedRate = changeRate !== undefined ? changeRate : (quote?.changeRate ?? null);
-  const validPrice = resolvedPrice !== null && Number.isFinite(resolvedPrice) ? resolvedPrice : null;
-  const validRate = resolvedRate !== null && Number.isFinite(resolvedRate) ? resolvedRate : null;
+  const { price, changeRate, expected } = shownPriceOf(quote, saved);
+  const validPrice = price !== null && Number.isFinite(price) ? price : null;
+  const validRate = changeRate !== null && Number.isFinite(changeRate) ? changeRate : null;
   const resolvedDirection: PhoneDirection =
     direction ??
     (validRate !== null ? directionOf(Math.round(validRate * 100) / 100) : "flat");

@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { direction, formatPercent } from "../../lib/format";
@@ -179,7 +180,7 @@ export function summarizeGroup(
     if (quote !== undefined && Number.isFinite(quote.changeRate)) {
       sum += quote.changeRate;
       valid += 1;
-      expected ||= quote.source === "expected";
+      expected ||= isExpectedQuote(quote);
     }
   }
   if (valid === 0) {
@@ -277,7 +278,7 @@ export function buildWatchMapTiles(
     tiles.push({
       id: code,
       label: nameOf(code),
-      sublabel: hasRate ? `${formatSignedRateWithMark(changeRate)}${quote.source === "expected" ? "*" : ""}` : undefined,
+      sublabel: hasRate ? `${formatSignedRateWithMark(changeRate)}${isExpectedQuote(quote) ? "*" : ""}` : undefined,
       weight,
       changeRate,
       direction: hasRate ? direction(changeRate) : "flat",

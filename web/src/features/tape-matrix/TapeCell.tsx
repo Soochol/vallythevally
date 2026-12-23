@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -192,7 +193,7 @@ export const TapeCell = memo(function TapeCell({
   const prevClose = quotePrevClose ?? tradedPrevClose ?? feed.previousClose;
   const rate = quote !== undefined ? quote.changeRate : lastPrice !== null ? rateOf(lastPrice, prevClose) : null;
   const ownExpected = useExpectedQuote(code, shown, active && !followsQuote);
-  const followedExpected = followsQuote && watchQuote.quote?.source === "expected" && (watchQuote.quote.venue === null || watchQuote.quote.venue === shown) ? watchQuote.quote : null;
+  const followedExpected = followsQuote && watchQuote.quote !== undefined && isExpectedQuote(watchQuote.quote) && (watchQuote.quote.venue === null || watchQuote.quote.venue === shown) ? watchQuote.quote : null;
   const expectedQuote = followedExpected ?? ownExpected;
   const headPrice = expectedQuote?.price ?? lastPrice;
   const headRate = expectedQuote?.changeRate ?? rate;

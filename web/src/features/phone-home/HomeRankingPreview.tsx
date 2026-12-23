@@ -210,8 +210,7 @@ export function HomeRankingPreview({
               kind={kindMap.get(row.code)}
               subText={formatRankRowSubtext(slice, row, quote)}
               quote={quote}
-              price={quote?.price ?? row.price}
-              changeRate={quote?.changeRate ?? row.changeRate}
+              saved={row}
               data-home-rank-symbol={row.code}
               onClick={() => handleRowClick(row)}
             />

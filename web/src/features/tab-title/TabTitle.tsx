@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -43,7 +44,7 @@ export function TabTitle() {
       const name = showsSymbol ? client.getQueryData<SymbolInfo>(["symbol", code])?.name : undefined;
       if (name === undefined) return null;
       const quote = liveQuoteOf(quoteBook.get(code));
-      return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code), expected: quote.source === "expected" } };
+      return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code), expected: isExpectedQuote(quote) } };
     };
     const apply = () => {
       const next = composeTitle({ base, mock, unseenFill, symbol: symbolOf() });

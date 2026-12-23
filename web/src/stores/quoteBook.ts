@@ -9,7 +9,7 @@ import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
-import { type ExpectedPrice, quoteAtExpected } from "../lib/expectedQuote";
+import { type ExpectedPrice, isExpectedQuote, quoteAtExpected } from "../lib/expectedQuote";
 import { kstDay } from "../lib/kst";
 import type { TradingHoursByDate } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
@@ -27,8 +27,12 @@ export function liveQuoteOf(row: WatchQuote): Quote | undefined {
   return row.stale || row.limited ? undefined : row.quote;
 }
 
+export function liveOrFetchedQuoteOf(row: WatchQuote | undefined, fetched: Quote | undefined): Quote | undefined {
+  return (row && liveQuoteOf(row)) ?? fetched ?? row?.quote;
+}
+
 export function tradedQuoteOf(row: WatchQuote): Quote | undefined {
-  return row.quote?.source === "expected" ? row.lastTrade : row.quote;
+  return isExpectedQuote(row.quote) ? row.lastTrade : row.quote;
 }
 
 export function liveTradedQuoteOf(row: WatchQuote): Quote | undefined {
@@ -86,7 +90,7 @@ function union(lists: Iterable<readonly SymbolCode[]>): SymbolCode[] {
 const sameOrder = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
 const preservesDayVolume = (quote: Quote): boolean =>
-  quote.source === "expected" || (quote.venue !== null && quote.volume === 0);
+  isExpectedQuote(quote) || (quote.venue !== null && quote.volume === 0);
 
 function applyPreviousClose(target: Quote, baseline: Quote): Quote {
   const previousClose = baseline.price - baseline.change;
@@ -593,7 +597,7 @@ export class QuoteBook {
   }
 
   private keepTrade(code: SymbolCode, row: WatchQuote): void {
-    if (row.quote !== undefined && row.quote.source !== "expected") {
+    if (row.quote !== undefined && !isExpectedQuote(row.quote)) {
       this.lastTrades.set(code, { quote: row.quote, stale: row.stale });
       return;
     }
@@ -619,7 +623,7 @@ export class QuoteBook {
 
   private shownRow(code: SymbolCode, row: WatchQuote): WatchQuote {
     const expected = this.expectedQuote(code, row.quote);
-    if (expected === null && row.quote?.source !== "expected") return row;
+    if (expected === null && !isExpectedQuote(row.quote)) return row;
     const known = this.lastTrades.get(code);
     const lastTrade = known?.stale === false ? known.quote : undefined;
     return {

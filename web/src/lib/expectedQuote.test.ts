@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Quote } from "../api/generated/Quote";
-import { type ExpectedQuoteContext, quoteAtExpected } from "./expectedQuote";
+import { type ExpectedQuoteContext, quoteAtExpected, shownPriceOf } from "./expectedQuote";
 
 const TODAY = "2026-11-27";
 const YESTERDAY = "2026-11-26";
@@ -136,5 +136,19 @@ describe("허브가 아는 전일 종가", () => {
       const quote = quoteAtExpected(afterMarket, expectedAt(at("08:55:01"), 34_000), context({ nxtEnabled }));
       expect(quote).toMatchObject({ price: 35_700, change: 1_700, changeRate: 5, source: "expected" });
     }
+  });
+});
+
+describe("종목 줄에 보일 값", () => {
+  const live: Quote = { symbol: "005930", price: 101_970, change: 2_970, changeRate: 3, volume: 0, t: 0, source: "expected", venue: "combined" };
+
+  test("시세가 있으면 저장된 값보다 먼저 쓰고 예상체결가일 때만 예상으로 알린다", () => {
+    expect(shownPriceOf(live, { price: 99_000, changeRate: -1 })).toEqual({ price: 101_970, changeRate: 3, expected: true });
+    expect(shownPriceOf({ ...live, source: "realtime" }, { price: 99_000 })).toEqual({ price: 101_970, changeRate: 3, expected: false });
+  });
+
+  test("시세가 없으면 저장된 값을 예상 표시 없이 쓰고 그것도 없으면 비운다", () => {
+    expect(shownPriceOf(undefined, { price: 99_000, changeRate: -1 })).toEqual({ price: 99_000, changeRate: -1, expected: false });
+    expect(shownPriceOf(null)).toEqual({ price: null, changeRate: null, expected: false });
   });
 });

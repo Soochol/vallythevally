@@ -51,3 +51,22 @@ export function quoteAtExpected(traded: Quote, expected: ExpectedPrice, context:
   const change = expected.price - previousClose;
   return { ...traded, price: expected.price, change, changeRate: (change / previousClose) * 100, t: expected.t, source: "expected" };
 }
+
+export const isExpectedQuote = (quote: Pick<Quote, "source"> | null | undefined): boolean => quote?.source === "expected";
+
+export interface SavedPrice {
+  readonly price?: number | null;
+  readonly changeRate?: number | null;
+}
+
+export interface ShownPrice {
+  readonly price: number | null;
+  readonly changeRate: number | null;
+  readonly expected: boolean;
+}
+
+export const shownPriceOf = (quote: Quote | null | undefined, saved?: SavedPrice): ShownPrice => ({
+  price: quote?.price ?? saved?.price ?? null,
+  changeRate: quote?.changeRate ?? saved?.changeRate ?? null,
+  expected: isExpectedQuote(quote),
+});

@@ -121,7 +121,6 @@ function PhoneWatchRowFrame({
   );
 
   const rowDirection = quote && Number.isFinite(quote.change) ? direction(quote.change) : "flat";
-  const isExpected = quote?.source === "expected";
 
   const baseId = useId();
   const nameId = `${baseId}-name`;
@@ -337,7 +336,6 @@ function PhoneWatchRowFrame({
           signalText={consensusSignal}
           quote={quote}
           direction={rowDirection}
-          expected={isExpected}
           badges={
             <>
               <WatchViBadge id={kviId} code={code} market="krx" />
