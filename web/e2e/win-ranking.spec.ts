@@ -8,6 +8,7 @@ import type { RankingRow } from "../src/api/generated/RankingRow";
 import { RANKING_CATEGORIES } from "../src/features/ranking/rankingChoices";
 import { RANKING_NAME } from "../src/layout/windows/rankingKinds";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, saveLayout } from "./harness";
+import { serveEmptyTrades } from "./fixtures/empty-trades";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
@@ -834,6 +835,7 @@ test("미연결 순위 창에서는 방향키가 차트를 바꾸지 않고 선�
 });
 
 test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전환되고 조건 팝오버·행 메뉴에서는 순위 줄이 바뀌지 않는다", async ({ page, scenario }) => {
+  serveEmptyTrades(scenario);
   serveRankings(scenario, { rows: () => rankingRows(4) });
   scenario.documents.saveWatchlists({
     revision: 100,
