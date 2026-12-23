@@ -1,5 +1,5 @@
 import { DEFAULT_DENSITY, type Density } from "../../persist/density";
-import { contentMinSize, isLadderKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
+import { contentMinSize, isLadderKind, isListWindowKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
 import type { Rect } from "../placement";
 
 export type Size = { w: number; h: number };
@@ -54,6 +54,11 @@ export function drawRatioRect(stored: Rect, min: Size, area: Area): Rect {
     ? px
     : { x: clamp(px.x, Math.min(px.x, 0), area.w - w), y: clamp(px.y, Math.min(px.y, 0), area.h - h), w, h };
   return keepHeadInArea(grown, area);
+}
+
+export function listInsetBelowArea(kind: WindowKind, rect: Rect, area: Area): number {
+  if (!isListWindowKind(kind)) return 0;
+  return Math.max(0, Math.min(rect.y + rect.h - area.h, rect.h - minWindowSize(kind).h));
 }
 
 const OVERLAP_TOLERANCE = 0.5;

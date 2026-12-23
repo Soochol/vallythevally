@@ -1,4 +1,4 @@
-import type { Area } from "../../layout/canvas/geometry";
+import { type Area, listInsetBelowArea } from "../../layout/canvas/geometry";
 import { isAlwaysOnTop, rectsForArea, windowLayers } from "../../layout/canvas/arrange";
 import type { WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement } from "../../layout/placement";
@@ -28,6 +28,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               id={window.id}
               name={windowName(windows, window)}
               rect={drawn.get(window.id)!}
+              insetBottom={listInsetBelowArea(window.kind, drawn.get(window.id)!, area)}
               layer={layers.get(window.id) ?? 1}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
