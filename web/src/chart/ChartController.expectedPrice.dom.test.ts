@@ -6,6 +6,7 @@ import type { Quote } from "../api/generated/Quote";
 const recorded = vi.hoisted(() => ({
   series: [] as { rows: { time: number; close?: number; value?: number }[] }[],
   main: null as null | { rows: { time: number; close?: number }[]; tag: unknown; ticks: (values: number[]) => string[] },
+  crosshair: null as null | ((param: { time?: number }) => void),
 }));
 
 vi.mock("lightweight-charts", async (importOriginal) => {
@@ -18,6 +19,9 @@ vi.mock("lightweight-charts", async (importOriginal) => {
       const chart = mocked.createChart(...args);
       return {
         ...chart,
+        subscribeCrosshairMove: (listener: (param: { time?: number }) => void) => {
+          recorded.crosshair = listener;
+        },
         addSeries: (def: unknown, options?: { priceFormat?: { tickmarksFormatter(values: number[]): string[] } }) => {
           const series = chart.addSeries(def);
           const rows: { time: number; close?: number; value?: number }[] = [];
@@ -61,7 +65,30 @@ import { readThemeTokens } from "./theme";
 
 setupChartControllerDomTest();
 
-const quote = (price: number, change: number, symbol = "005930"): Quote => ({ symbol, price, change, changeRate: 0, volume: 1, t: kst("2026-11-10T08:55:00"), source: "expected", venue: "combined" });
+const quote = (price: number, change: number, symbol = "005930"): Quote => ({ symbol, price, change, changeRate: change / 700, volume: 1, t: kst("2026-11-10T08:55:00"), source: "expected", venue: "combined" });
+
+const part = (h: { el: HTMLElement }, selector: string): HTMLElement => h.el.querySelector<HTMLElement>(selector)!;
+
+const title = (h: { el: HTMLElement }) => {
+  const row = part(h, "[data-price-row]");
+  return {
+    close: row.firstElementChild!.textContent,
+    change: part(h, "[data-legend-change]").textContent,
+    direction: ["text-up", "text-down", "text-text-2"].find((name) => row.firstElementChild!.classList.contains(name)),
+    spoken: row.textContent!.includes("예상체결"),
+    mark: row.querySelector('[title="예상체결가"]')?.getAttribute("aria-hidden") ?? null,
+  };
+};
+
+const belowTitle = (h: { el: HTMLElement }) => part(h, "[data-ohlc-line]").parentElement!.textContent;
+
+const TRADE_TITLE = { close: "70,000", change: "+1,000  +1.45%", direction: "text-up", spoken: false, mark: null };
+const EXPECTED_TITLE = { close: "71,000*", change: "+1,000  +1.43%", direction: "text-up", spoken: true, mark: "true" };
+
+async function expectFetchedPill(h: { el: HTMLElement }, shown: boolean) {
+  const pill = [...part(h, "[data-price-row]").children].find((child) => child.textContent === "조회 값") as HTMLElement;
+  expect(pill.hidden).toBe(!shown);
+}
 
 const axisView = (): ISeriesPrimitiveAxisView => {
   const tag = recorded.main!.tag as ISeriesPrimitive<Time>;
@@ -94,7 +121,7 @@ describe("ChartController 동시호가 예상체결가", () => {
       count: h.el.dataset.barCount,
       series: recorded.series.map((series) => series.rows),
       indicators: h.workerMessages,
-      legend: h.el.textContent,
+      belowTitle: belowTitle(h),
     });
     const before = shot();
     expect(h.controller.viewportSnapshot()!.bars.map((bar) => bar.v)).toEqual([1000, 1000, 1000]);
@@ -117,10 +144,52 @@ describe("ChartController 동시호가 예상체결가", () => {
     h.controller.dispose();
   });
 
+  test("차트 제목의 가격과 등락은 예상체결가를 *와 함께 따라가고 사라지면 체결가로 돌아온다", async () => {
+    const h = await openedChart({ ...pageOf("D", DAILY), current: DAILY.at(-1)! });
+    await flush();
+    expect(title(h)).toEqual(TRADE_TITLE);
+    await expectFetchedPill(h, true);
+
+    h.controller.setExpectedQuote(quote(71_000, 1000));
+    await flush();
+    expect(title(h)).toEqual(EXPECTED_TITLE);
+    await expectFetchedPill(h, false);
+
+    h.controller.setExpectedQuote(quote(68_300, -700));
+    await flush();
+    expect(title(h)).toEqual({ close: "68,300*", change: "−700  −1.00%", direction: "text-down", spoken: true, mark: "true" });
+
+    h.controller.setExpectedQuote(null);
+    await flush();
+    expect(title(h)).toEqual(TRADE_TITLE);
+    await expectFetchedPill(h, true);
+    h.controller.dispose();
+  });
+
+  test("봉을 가리키는 동안 차트 제목은 그 봉을 보이고 벗어나면 예상체결가로 돌아온다", async () => {
+    const h = await openedChart();
+    h.controller.setExpectedQuote(quote(71_000, 1000));
+    await flush();
+    const resting = belowTitle(h);
+
+    recorded.crosshair!({ time: recorded.main!.rows[1]!.time });
+    await flush();
+    expect(title(h)).toEqual({ close: "69,000", change: "+1,000  +1.47%", direction: "text-up", spoken: false, mark: null });
+    expect(belowTitle(h)).not.toBe(resting);
+
+    recorded.crosshair!({});
+    await flush();
+    expect(title(h)).toEqual(EXPECTED_TITLE);
+    expect(belowTitle(h)).toBe(resting);
+    h.controller.dispose();
+  });
+
   test("다른 종목의 예상체결가는 태그를 옮기지 않는다", async () => {
     const h = await openedChart();
     h.controller.setExpectedQuote(quote(71_000, 1000, "000660"));
+    await flush();
     expect(axisView().text()).toBe("70000");
+    expect(title(h)).toEqual(TRADE_TITLE);
     h.controller.dispose();
   });
 
@@ -134,6 +203,7 @@ describe("ChartController 동시호가 예상체결가", () => {
     await flush();
     await flush();
     expect(ticks()).toEqual(["", "71,000"]);
+    expect(title(h)).toEqual(TRADE_TITLE);
     h.controller.dispose();
   });
 
@@ -141,10 +211,13 @@ describe("ChartController 동시호가 예상체결가", () => {
     const h = await openedChart();
     h.controller.setExpectedQuote(quote(71_000, 1000));
     expect(await h.controller.jumpToDate("2026-11-06")).toBe("moved");
+    await flush();
     expect(axisView().text()).toBe("69000");
+    expect(title(h)).toEqual({ close: "69,000", change: "+1,000  +1.47%", direction: "text-up", spoken: false, mark: null });
     h.controller.returnToLive();
     await flush();
     expect(axisView().text()).toBe("71000*");
+    expect(title(h)).toEqual(EXPECTED_TITLE);
     h.controller.dispose();
   });
 
@@ -164,6 +237,8 @@ describe("ChartController 동시호가 예상체결가", () => {
     });
     await flush();
     expect(axisView().text()).not.toContain("*");
+    expect(title(h)).toMatchObject({ spoken: false, mark: null });
+    expect(title(h).close).not.toContain("*");
     h.controller.setTickReplay(null);
     h.controller.dispose();
   });
