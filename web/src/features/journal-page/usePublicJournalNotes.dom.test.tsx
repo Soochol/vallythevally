@@ -131,3 +131,61 @@ test("나중 매수에 묶인 메모를 고치거나 지우면 그 자리에 반
   await waitFor(() => expect(stored).toEqual([]));
   await waitFor(() => expect(view.result.current.notes[full!.id]).toBeUndefined());
 });
+
+const NOVEMBER_BUY: StoredDayExecutions = { day: "2026-11-30", executions: [execution("N1", "buy", 10, "09:10:00")] };
+const DECEMBER_SELL: StoredDayExecutions = { day: "2026-12-23", executions: [execution("S1", "sell", 10, "10:00:00")] };
+
+function stubMonthDocuments(entriesByMonth: Readonly<Record<string, readonly JournalEntry[]>>) {
+  const requested: string[] = [];
+  const held = new Map<string, Promise<void>>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const month = url.slice(url.lastIndexOf("/") + 1);
+      requested.push(month);
+      await held.get(month);
+      return Response.json({ id: month, version: 1, deleted: false, body: { revision: 1, entries: entriesByMonth[month] ?? [] } });
+    }),
+  );
+  return { requested, held };
+}
+
+test("지난달에 사서 이번 달에 판 거래는 지난달 매수에 저장한 메모가 이번 달만 봐도 보인다", async () => {
+  const { requested } = stubMonthDocuments({ "2026-11": [await storedNote("2026-11-30", "N1", "지난달 매수 메모")] });
+  const trades = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL]);
+  const view = renderNotes(trades);
+  await waitFor(() => expect(view.result.current.notes[trades[0]!.id]?.memo).toBe("지난달 매수 메모"));
+  expect([...requested].sort()).toEqual(["2026-11", "2026-12"]);
+});
+
+test("기간에 판 거래를 모두 같은 달에 샀으면 기간의 달 문서만 받는다", async () => {
+  const { requested } = stubMonthDocuments({ "2026-12": [await storedNote("2026-12-22", "B1", "이번 달 메모")] });
+  const soldBeforeRange = buildRoundTrips([
+    { day: "2026-10-30", executions: [execution("O1", "buy", 10, "09:10:00")] },
+    { day: "2026-11-02", executions: [execution("O2", "sell", 10, "10:00:00")] },
+  ]);
+  const view = renderNotes([...soldBeforeRange, ...fullTrades]);
+  await waitFor(() => expect(view.result.current.notes[fullTrades[0]!.id]?.memo).toBe("이번 달 메모"));
+  expect(requested).toEqual(["2026-12"]);
+});
+
+test("지난달 문서를 더 받는 동안 이미 보이던 이번 달 메모는 그대로 보인다", async () => {
+  const { requested, held } = stubMonthDocuments({
+    "2026-11": [await storedNote("2026-11-30", "N1", "지난달 매수 메모")],
+    "2026-12": [await storedNote("2026-12-22", "B1", "이번 달 메모")],
+  });
+  let releaseNovember = () => {};
+  held.set("2026-11", new Promise((resolve) => { releaseNovember = resolve; }));
+  const decemberId = fullTrades[0]!.id;
+  const view = renderNotes(fullTrades);
+  await waitFor(() => expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모"));
+
+  const [novemberTrade] = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL]);
+  view.rerender({ trades: [novemberTrade!, ...fullTrades] });
+  await waitFor(() => expect(requested).toContain("2026-11"));
+  expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모");
+
+  releaseNovember();
+  await waitFor(() => expect(view.result.current.notes[novemberTrade!.id]?.memo).toBe("지난달 매수 메모"));
+  expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모");
+});
