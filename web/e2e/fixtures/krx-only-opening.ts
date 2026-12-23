@@ -1,9 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import type { OrderBook } from "../../src/api/generated/OrderBook";
+import type { Venue } from "../../src/api/generated/Venue";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "../harness";
 import { ACCOUNT_NUMBER, CHART_SETTINGS, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, tradingMs } from "./direct-app";
 import type { FakeFeedHub } from "./feed-hub";
 import { BALANCE_PAGE, BUYING_POWER, FUNDS, NO_FILLS, OPEN_PAGE, type SyntheticKiwoom } from "./kiwoom-direct/synthetic";
+import { serveRankings } from "./ranking-data";
 import { KEY_ONE } from "./vault-engine";
 
 export const ETF = "069500";
@@ -46,9 +48,11 @@ export interface OpeningOptions {
   readonly nxtEnabled?: boolean;
   readonly lastTradeMs?: number;
   readonly keyless?: boolean;
+  readonly venue?: Venue;
+  readonly watched?: readonly string[];
 }
 
-function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS }: OpeningOptions): void {
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF] }: OpeningOptions): void {
   const lastTradeAt = lastTradeMs / 1000;
   hub.rejects.set(ETF, "not_collected");
   kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
@@ -61,6 +65,7 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
     return undefined;
   };
   scenario.on("/api/server-mode", () => ({ body: { mode: "public", marketClosedToday: false } }));
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue });
   const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const watchlist = saved.windows.find((window) => window.kind === "watchlist");
   if (!watchlist) throw new Error("기본 레이아웃에 관심종목 창이 없다");
@@ -77,7 +82,7 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
     placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
     revision: saved.revision + 1,
   });
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [ETF] }] });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [...watched] }] });
   scenario.reply(`/api/symbols/${ETF}`, { body: { code: ETF, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled } });
   scenario.on(
     (url) => url.pathname === "/api/quotes",
@@ -104,6 +109,32 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
       return { body: { symbol: query.get("symbol") ?? ETF, venue: query.get("venue") ?? "combined", period: query.get("period") ?? "D", bars, current: null, nextBefore: null, seq: null } };
     },
   );
+}
+
+export interface PhoneOpening {
+  readonly page: Page;
+  readonly kiwoom: SyntheticKiwoom;
+  readonly row: Locator;
+}
+
+export async function openPhoneOpening(rig: OpeningRig, screen: "watch" | "rank", options: OpeningOptions = {}): Promise<PhoneOpening> {
+  const { page, scenario, kiwoom } = rig;
+  prepare(rig, options);
+  serveRankings(scenario, {
+    rows: () => [{ rank: 1, code: ETF, name: "KODEX 200", listed: true, price: LAST_PRICE, changeRate: 1.14, figures: { kind: "tradeAmount", tradeAmount: 88_500_000_000, volume: 2_500_000, placesGained: 0 } }],
+  });
+  await showDirectMeta(page.context());
+  await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
+  await page.goto(`/?screen=${screen}`);
+  const row = page.locator(screen === "watch" ? `li[data-code="${ETF}"]` : `[data-rank-symbol="${ETF}"]`);
+  await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
+  await expectPhonePrice({ page, kiwoom, row }, "35,400", "+1.14%");
+  return { page, kiwoom, row };
+}
+
+export async function expectPhonePrice({ row }: PhoneOpening, price: string, changeRate: string): Promise<void> {
+  await expect(row.locator(".phone-stock-row-price")).toHaveText(price);
+  await expect(row.locator(".phone-stock-row-rate")).toContainText(changeRate);
 }
 
 export async function openOpening(rig: OpeningRig, options: OpeningOptions = {}): Promise<OpeningApp> {
@@ -188,7 +219,7 @@ export async function expectFilledLadders(app: OpeningApp, bestAsk: number, best
   }
 }
 
-export function sendBook(app: OpeningApp, clock: string, bestBid: number, expected: number | null): void {
+export function sendBook(app: Pick<OpeningApp, "kiwoom">, clock: string, bestBid: number, expected: number | null, code = ETF): void {
   const values: Record<string, string> = { "21": clock.replaceAll(":", ""), "121": "5500", "125": "5500" };
   if (expected !== null) Object.assign(values, { "23": String(expected), "24": "1200" });
   for (let depth = 0; depth < LEVELS; depth += 1) {
@@ -197,21 +228,22 @@ export function sendBook(app: OpeningApp, clock: string, bestBid: number, expect
     values[String(61 + depth)] = String(100 * (depth + 1));
     values[String(71 + depth)] = String(100 * (depth + 1));
   }
-  sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${ETF}_AL`, values }] }));
+  sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${code}_AL`, values }] }));
 }
 
 export interface DayTrade {
   readonly previousClose?: number;
   readonly open?: number;
+  readonly exchange?: "KRX" | "NXT";
 }
 
-export function sendTrade(app: OpeningApp, clock: string, price: number, dayVolume: number, { previousClose = LAST_PRICE, open }: DayTrade = {}): void {
-  const values: Record<string, string> = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - previousClose), "13": String(dayVolume), "14": String(Math.round((price * dayVolume) / 1_000_000)), "15": "+10", "9081": "KRX" };
+export function sendTrade(app: Pick<OpeningApp, "kiwoom">, clock: string, price: number, dayVolume: number, { previousClose = LAST_PRICE, open, exchange = "KRX" }: DayTrade = {}): void {
+  const values: Record<string, string> = { "20": clock.replaceAll(":", ""), "10": `+${price}`, "11": String(price - previousClose), "13": String(dayVolume), "14": String(Math.round((price * dayVolume) / 1_000_000)), "15": "+10", "9081": exchange };
   if (open !== undefined) values["16"] = `+${open}`;
   sendTo(app.kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${ETF}_AL`, values }] }));
 }
 
-export async function captureOpening(app: OpeningApp, name: string): Promise<void> {
+export async function captureOpening(app: Pick<OpeningApp, "page">, name: string): Promise<void> {
   const folder = process.env.VALLY_E2E_SHOTS;
   if (folder) await app.page.screenshot({ path: `${folder}/${name}.png` });
 }
