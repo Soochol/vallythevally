@@ -11,7 +11,7 @@ use axum::response::Json;
 use axum::routing::post;
 use domain::{KstTime, StockCode, Symbol, SymbolKind};
 
-use crate::api::{self, RankingFigures, RankingPages, RankingRow, SymbolCode, UnixSeconds};
+use crate::api::{self, ExcludeKind, RankingFigures, RankingPages, RankingRow, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
 use crate::market_source::Priority;
@@ -44,7 +44,7 @@ async fn rankings(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ap
     let picked = st.route.rankings();
     let served = st.rankings.serve(picked.source, request.ranking, usize::from(u8::from(request.pages)), priority, &st.clock).await.map_err(|e| failure(e, &st))?;
     let directory = feature_symbol_list(&st).await?;
-    present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
+    present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &HashSet::new(), &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
 }
 
 async fn from_shared(st: &AppState, request: &api::RankingRequest) -> Result<Option<api::RankingPage>, ApiFailure> {
@@ -57,6 +57,28 @@ pub struct SharedRanking {
     merged: Arc<MergedRankings>,
     ranking: api::Ranking,
     wanted: u8,
+    hides_managed: bool,
+}
+
+fn including_managed(mut ranking: api::Ranking) -> Option<api::Ranking> {
+    use api::Ranking as R;
+    let exclude_managed = match &mut ranking {
+        R::TradeAmount { exclude_managed, .. }
+        | R::TradeVolume { exclude_managed, .. }
+        | R::Turnover { exclude_managed, .. }
+        | R::VolumeSurge { exclude_managed, .. }
+        | R::Gainers { exclude_managed, .. }
+        | R::Losers { exclude_managed, .. }
+        | R::Expected { exclude_managed, .. }
+        | R::BidAskBalance { exclude_managed, .. }
+        | R::CreditRatio { exclude_managed, .. } => exclude_managed,
+        R::InvestorNetBuy { .. } | R::ForeignStreak { .. } | R::Program { .. } | R::MostViewed { .. } => return None,
+    };
+    std::mem::take(exclude_managed).then_some(ranking)
+}
+
+fn managed_stocks(directory: &Directory) -> HashSet<StockCode> {
+    directory.screener_listing().iter().filter(|listing| listing.excludable_as.contains(&ExcludeKind::Managed)).map(|listing| listing.code).collect()
 }
 
 pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: bool, now: KstTime) -> Result<Option<SharedRanking>, ApiFailure> {
@@ -66,11 +88,14 @@ pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: b
     };
     let wanted = u8::from(request.pages);
     let Some(merged) = shared.is_ready(DataKind::Rankings).then(|| shared.rankings.current()).flatten() else { return not_prepared() };
-    let Some(condition) = merged.find(&request.ranking, wanted) else { return not_prepared() };
+    let including_managed = including_managed(request.ranking).filter(|_| public && merged.find(&request.ranking, wanted).is_none());
+    let hides_managed = including_managed.is_some();
+    let ranking = including_managed.unwrap_or(request.ranking);
+    let Some(condition) = merged.find(&ranking, wanted) else { return not_prepared() };
     let answered = condition.last.as_ref().and_then(|last| last.first_pages(wanted)).is_some();
     match (&condition.state, answered) {
         (ConditionState::Unavailable, _) => Err(Lookup::Rankings.failure(BarError::Source(Unsupported::Kind(RankingKind::of(&request.ranking)).into_failure()), now)),
-        (_, true) => Ok(Some(SharedRanking { merged: merged.clone(), ranking: request.ranking, wanted })),
+        (_, true) => Ok(Some(SharedRanking { merged: merged.clone(), ranking, wanted, hides_managed })),
         (ConditionState::Failed { message, .. }, false) => {
             tracing::warn!(condition = %condition_key(&request.ranking), %message, "수집기가 이 순위 조건을 받지 못했고 이전 값도 없습니다");
             match public {
@@ -85,6 +110,7 @@ pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: b
 impl SharedRanking {
     pub fn present(&self, directory: &Directory, now: KstTime) -> Result<api::RankingPage, ApiFailure> {
         let excludes = excludes_of(&self.ranking);
+        let managed = if self.hides_managed { managed_stocks(directory) } else { HashSet::new() };
         let lost = || ApiFailure::new(api::ApiErrorCode::Internal, "서버 내부 오류입니다");
         let condition = self.merged.find(&self.ranking, self.wanted).ok_or_else(lost)?;
         let last = condition.last.as_ref().ok_or_else(lost)?;
@@ -94,7 +120,7 @@ impl SharedRanking {
             _ => None,
         });
         let limited = !first.end && first.pages == api::MAX_RANKING_PAGES;
-        present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), to_api_broker(last.broker), excludes, directory).map_err(|e| Lookup::Rankings.failure(e, now))
+        present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), to_api_broker(last.broker), excludes, &managed, directory).map_err(|e| Lookup::Rankings.failure(e, now))
     }
 }
 
@@ -129,7 +155,7 @@ fn raw_rows(served: &Served) -> impl Iterator<Item = RawRow<'_>> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn present<'a>(raw_rows: impl Iterator<Item = RawRow<'a>>, page_count: usize, end: bool, limited: bool, fetched_at: KstTime, source: api::Broker, excludes: api::Excludes, directory: &Directory) -> Result<api::RankingPage, BarError> {
+fn present<'a>(raw_rows: impl Iterator<Item = RawRow<'a>>, page_count: usize, end: bool, limited: bool, fetched_at: KstTime, source: api::Broker, excludes: api::Excludes, managed: &HashSet<StockCode>, directory: &Directory) -> Result<api::RankingPage, BarError> {
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
     let mut hidden = 0;
@@ -139,7 +165,7 @@ fn present<'a>(raw_rows: impl Iterator<Item = RawRow<'a>>, page_count: usize, en
         }
         let symbol = Symbol::Stock(raw.code);
         let info = directory.get(symbol);
-        if info.is_some_and(|info| hidden_by(excludes, info.kind)) {
+        if managed.contains(&raw.code) || info.is_some_and(|info| hidden_by(excludes, info.kind)) {
             hidden += 1;
             continue;
         }

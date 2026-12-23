@@ -183,6 +183,28 @@ async fn a_prepared_ranking_is_answered_from_the_board_and_anything_else_is_not_
     assert_eq!(h.send(Request::post("/api/rankings").body(Body::from("{")).unwrap()).await.0, 400);
 }
 
+#[tokio::test]
+async fn excluding_managed_stocks_filters_the_prepared_board_by_the_symbol_dictionary() {
+    let h = Harness::start();
+    let managed = ListedRow { audit_info: "관리종목|거래정지".into(), ..listed("000660", "가상관리", "0") };
+    let body = SymbolsBody { rows: vec![listed("005930", "삼성전자", "0"), managed, listed("069500", "KODEX 200", "8"), listed("035420", "NAVER", "0")] };
+    write_snapshot_at(data_path(h.shared(), DataKind::Symbols, DAY, "json"), header(DataKind::Symbols), body).unwrap();
+    write_rankings(h.shared(), &["005930", "000660", "069500", "035420"]);
+    h.refresh().await;
+    let without_managed = |excludes| Ranking::TradeAmount { market: RankingMarket::All, venue: Venue::Combined, excludes, exclude_managed: true };
+    let shown = |page: &Value| page["rows"].as_array().unwrap().iter().map(|row| (row["rank"].as_u64().unwrap(), row["code"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
+    let (status, page) = h.rank(without_managed(KEEP_ALL), 1).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(shown(&page), [(1, "005930".to_owned()), (2, "069500".to_owned()), (3, "035420".to_owned())]);
+    assert_eq!(page["hidden"], 1);
+    let (_, page) = h.rank(without_managed(Excludes { etf_etn: true, preferred: false }), 1).await;
+    assert_eq!(shown(&page), [(1, "005930".to_owned()), (2, "035420".to_owned())]);
+    assert_eq!(page["hidden"], 2);
+    let (_, page) = h.rank(trade_amount(), 1).await;
+    assert_eq!(shown(&page).len(), 4, "빼기를 끄면 관리종목도 보인다: {page}");
+    assert!(not_prepared(&h.rank(without_managed(KEEP_ALL), 6).await));
+}
+
 fn context(market: &str) -> Value {
     json!({"market": market, "phase": "regular", "receivedAt": RECEIVED_AT, "source": "kiwoom"})
 }
