@@ -8,6 +8,7 @@ export interface TitleQuote {
   readonly price: number;
   readonly changeRate: number;
   readonly isIndex: boolean;
+  readonly expected: boolean;
 }
 
 export interface TitleSymbol {
@@ -31,7 +32,7 @@ function rateText(changeRate: number): string {
 
 function symbolText({ name, quote }: TitleSymbol): string {
   if (quote === null) return `${name} · `;
-  return `${name} ${formatPrice(quote.price, quote.isIndex)} ${rateText(quote.changeRate)} · `;
+  return `${name} ${formatPrice(quote.price, quote.isIndex)}${quote.expected ? "*" : ""} ${rateText(quote.changeRate)} · `;
 }
 
 export function composeTitle({ base, mock, unseenFill, symbol }: TitleParts): string {

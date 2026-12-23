@@ -349,6 +349,22 @@ test("휴대폰 글 목록은 REST 시세가 비어도 quoteBook 폴백으로 �
   });
 });
 
+test("휴대폰 글 상세의 종목 카드는 예상체결가에 *를 붙이고 체결가에는 붙이지 않는다", async () => {
+  const held = (symbol: string, source: "expected" | "realtime") => ({ quote: { symbol, price: 215_000, change: 5_000, changeRate: 2.38, volume: 100, t: 1_710_000_000, source, venue: "combined" as const }, limited: false, stale: false });
+  vi.spyOn(quoteBook, "get").mockImplementation((code) => held(code, code === "000660" ? "expected" : "realtime"));
+  stubFetch(({ pathname }) => {
+    if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
+    if (pathname === "/v1/community/posts/post-1") return { body: { post: SAMPLE_POST, comments: [], disclaimer: COMMUNITY_DISCLAIMER } };
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: {} };
+  });
+  renderBoard("/board/post-1");
+  await screen.findAllByTestId("phone-board-sym-card");
+  const priceOf = (code: string) => document.querySelector(`[data-symbol="${code}"] .phone-board-sym-card-price`)?.textContent;
+  expect(priceOf("000660")).toBe("215,000* 예상체결");
+  expect(priceOf("005930")).toBe("215,000");
+});
+
 test("휴대폰 글 상세는 하단 탭 없이 댓글 입력 바, 종목 카드 클릭, 더 보기 시트를 제공한다", async () => {
   const openStockSpy = vi.fn();
   const unregister = registerPhoneSurface({

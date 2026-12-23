@@ -7,6 +7,7 @@ import { direction } from "../../lib/format";
 import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
 import { rowKey, type RowStep, type WatchRowRef } from "../../lib/watchlist";
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { useWatchMicro } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { GripIcon, MoreIcon } from "../../ui/icons";
@@ -111,7 +112,8 @@ function PhoneWatchRowFrame({
   const unknown = infoQuery.error instanceof ApiRequestError && infoQuery.error.code === "unknown_symbol";
   const name = info?.name ?? code;
 
-  const { quote } = useWatchQuote(code);
+  const watchQuote = useWatchQuote(code);
+  const { quote } = watchQuote;
   const micro = useWatchMicro(code, !editing && !unknown);
   const consensusSignal = useMemo(
     () => formatWatchConsensusSignal(deriveWatchConsensus(quote, micro)),
@@ -249,12 +251,13 @@ function PhoneWatchRowFrame({
   };
 
   const openStock = () => {
+    const traded = tradedQuoteOf(watchQuote);
     onOpenStock(code, {
       context: {
         listSymbols,
         previewName: name,
-        previewPrice: quote?.price,
-        previewChangeRate: quote?.changeRate,
+        previewPrice: traded?.price,
+        previewChangeRate: traded?.changeRate,
       },
     });
   };
