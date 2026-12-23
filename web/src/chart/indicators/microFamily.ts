@@ -50,6 +50,7 @@ import {
   type ForeignBrokerFlowSpec,
   isForeignBrokerFlow,
   isProgramFlow,
+  isSignedFlowLine,
   isTapeVelocity,
   isTickCvd,
   LINE_LABEL,
@@ -1005,8 +1006,10 @@ export class MicroIndicatorController {
         const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
         return { text: `${LINE_LABEL.foreignBrokerBar} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
       }
-      const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
       const val = entry ? entry.cum : null;
+      const color = isSignedFlowLine(spec)
+        ? val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down
+        : indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
       return { text: `${LINE_LABEL.foreignBrokerCum} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
     });
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };

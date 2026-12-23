@@ -107,7 +107,7 @@ test("색 견본은 색을 고를 선이 있을 때만 보인다", () => {
   expect(hasColor(edit(volume, { maPeriod: "" }))).toBe(true);
   const foreign = formFromSpec(KINDS.foreignFlow.defaults);
   expect(hasColor(foreign)).toBe(false);
-  expect(hasColor(edit(foreign, { displayMode: "line" }))).toBe(true);
+  expect(hasColor(edit(foreign, { displayMode: "line" }))).toBe(false);
   expect(hasColor(edit(foreign, { displayMode: "both" }))).toBe(true);
   const prog = formFromSpec(KINDS.programFlow.defaults);
   expect(hasColor(prog)).toBe(false);

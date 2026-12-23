@@ -27,7 +27,7 @@ import { copyDisplayBars, displayBarAt, displayLength, type History } from "../b
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
-import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, type ThemeTokens } from "../theme";
+import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
 import type { VolumeFormingGhost } from "../tickReplayOverlay";
 import { toChartTime } from "../../lib/time";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
@@ -38,7 +38,7 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
+import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isSignedFlowLine, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -70,7 +70,7 @@ type Status = { kind: "pending" } | { kind: "ready" } | { kind: "hidden" } | { k
 type Kind = IndicatorConfig["spec"]["kind"];
 
 const isNetArea = (config: IndicatorConfig, id: LineId): boolean =>
-  (isQuoteTotals(config.spec) && id === "quoteBid") || (isProgramFlow(config.spec) && id === "flowCum");
+  (isQuoteTotals(config.spec) && id === "quoteBid") || (isProgramFlow(config.spec) && id === "flowCum") || isSignedFlowLine(config.spec);
 
 interface BaselineStyle {
   readonly baseValue: number;
@@ -193,16 +193,6 @@ const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both");
 const EXCLUDE_AUTOSCALE = () => null;
 type OrderedSeries = Pick<ISeriesApi<SeriesType, Time>, "seriesOrder" | "setSeriesOrder">;
-
-function withAlpha(color: string, alpha: number): string {
-  if (/^#[0-9a-f]{6}$/i.test(color)) {
-    const channel = (i: number) => Number.parseInt(color.slice(i, i + 2), 16);
-    return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${alpha})`;
-  }
-  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim());
-  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
-  return color;
-}
 
 function isQuoteHistoryTail(prev: readonly Bar[], next: History, bar: Bar): boolean {
   const nextLen = displayLength(next);
@@ -1854,13 +1844,9 @@ export class IndicatorLayer {
       baseValue: net ? 0 : 1,
       topColor,
       bottomColor,
-      topFillColor: withAlpha(topColor, 0.16),
-      bottomFillColor: withAlpha(bottomColor, 0.16),
       dimTopColor,
       dimBottomColor,
-      dimTopFillColor: withAlpha(dimTopColor, 0.16),
-      dimBottomFillColor: withAlpha(dimBottomColor, 0.16),
-      lineWidth: net ? 1 : config.style.width,
+      lineWidth: hasLineWidth(config.spec) && !isProgramFlow(config.spec) ? config.style.width : 1,
       opacity: 1,
     };
   }
