@@ -6,7 +6,7 @@
 - Header legend shows OHLC and change.
 
 ## How to get to it (user POV)
-Open `/`. Click the search button (top right, title `종목 검색 (/ 또는 Ctrl+K)`, or press `/`), type, pick a result. The default cell shows 코스피 일봉.
+Open `/`. Click the search button (top left, title `종목 검색` plus the shortcut, or press `/`), type, pick a result. The default cell shows 코스피 일봉.
 
 ## Driving it with Playwright (`drive.mjs search-chart`)
 `cell = getByRole("region", {name: /^칸 1: /})`; wait `aria-busy="false"`; search dialog `getByRole("dialog", {name: "종목 검색"})` with combobox `종목 검색`; click the `option` containing `005930`; expect the cell `aria-label` to match `삼성전자` and `[data-bar-count]` nonzero. Proof of end state: label `칸 1: 삼성전자 통합 일`, 30 bars from the Kiwoom fixture, `/api/bars?symbol=005930…` 200 in the journey's request list, `PUT /api/ui-state`, no console errors. Past panning: `dragTowardPast` in `web/e2e/harness.ts` (needs more fixture pages than the loopback serves; see Gotchas).

@@ -14,7 +14,7 @@ let tag = journey;
 const taken = (t) => readdirSync(evidence).some((f) => f.startsWith(`${t}.`) || f.startsWith(`${t}-0`) || f === `${t}-failure.png`);
 for (let n = 2; taken(tag); n++) tag = `${journey}-${n}`;
 const shot = (name) => join(evidence, `${tag}-${name}`);
-const SEARCH_BUTTON_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
+const SEARCH_BUTTON_TITLE = /^종목 검색( \(.+\))?$/;
 const SECRET_QUERY_KEYS = ["code", "state", "code_challenge", "nonce", "token"];
 const redacted = (u) => {
   const query = new URLSearchParams(u.search);
@@ -52,10 +52,11 @@ const journeys = {
   async "watchlist-add"(page, log) {
     await page.goto("/");
     const panel = page.getByRole("complementary", { name: "관심종목" });
-    await expect(panel.getByRole("button", { name: /^관심종목 목록: / })).toHaveAccessibleName("관심종목 목록: 기본");
+    const head = page.getByRole("group", { name: /^관심종목( \d+)? 창 머리$/ });
+    await expect(head.getByRole("button", { name: "목록 1", exact: true })).toBeVisible();
     await expect(panel.locator("li[data-code]")).toHaveCount(0);
     await page.screenshot({ path: shot("01-watchlist-empty.png") });
-    await panel.getByRole("button", { name: "관심종목에 넣기" }).click();
+    await head.getByRole("button", { name: "관심종목에 넣기" }).click();
     const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
     await dialog.getByRole("combobox", { name: "종목 검색" }).fill("삼성전자");
     await dialog.getByRole("option").filter({ hasText: "005930" }).first().click();
