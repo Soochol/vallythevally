@@ -25,13 +25,12 @@ import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
 import { indexBarRoute } from "../session/indexBars";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../session/restFeeds";
-import { useServerModeStore } from "../api/serverMode";
+import { useServerCalendarStore, useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
 import { liveDays, type QuoteSource } from "./daySummary";
 import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
-import { OpeningExpectedBook } from "./openingExpected";
 import { QuoteBook } from "./quoteBook";
 import { stopCauseAfter, useRealtimeStopsStore } from "./realtimeStops";
 import { useUiStore } from "./ui";
@@ -233,15 +232,29 @@ export function startRealtime(mode: ServerModeKind): void {
   );
 }
 
-export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages, now: () => serverNow(useServerClock.getState().serverTimeOrigin) });
-export const openingExpected = new OpeningExpectedBook(() => directRuntime?.engine.feed ?? null);
+type NxtEnabledLookup = (code: SymbolCode) => boolean | undefined;
+
+let nxtEnabledOf: NxtEnabledLookup = () => undefined;
+
+export function readNxtEnabledFrom(lookup: NxtEnabledLookup): void {
+  nxtEnabledOf = lookup;
+}
+
+export const quoteBook = new QuoteBook({
+  socket: marketSocket,
+  fetchQuotePages,
+  now: () => serverNow(useServerClock.getState().serverTimeOrigin),
+  nxtEnabled: (code) => nxtEnabledOf(code),
+  tradingHours: () => useServerCalendarStore.getState().tradingHours,
+});
 export const viBook = new ViBook(marketSocket);
 export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBook);
 export const whaleBook = new WhaleBook(marketSocket);
 
 quoteBook.setVenue(useUiStore.getState().prefs.venue);
 marketSocket.onQuotes((event) => {
-  if (event.type !== "quotes") useRealtimeStopsStore.getState().reportLimitedQuotes(event.type === "watch_limited" ? event.symbols : []);
+  if (event.type === "watch_limited") useRealtimeStopsStore.getState().reportLimitedQuotes(event.symbols);
+  else if (event.type === "resync") useRealtimeStopsStore.getState().reportLimitedQuotes([]);
 });
 useUiStore.subscribe((state) => quoteBook.setVenue(state.prefs.venue));
 

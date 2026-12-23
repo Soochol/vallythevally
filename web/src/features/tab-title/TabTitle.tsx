@@ -43,7 +43,7 @@ export function TabTitle() {
       const name = showsSymbol ? client.getQueryData<SymbolInfo>(["symbol", code])?.name : undefined;
       if (name === undefined) return null;
       const quote = liveQuoteOf(quoteBook.get(code));
-      return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code) } };
+      return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code), expected: quote.source === "expected" } };
     };
     const apply = () => {
       const next = composeTitle({ base, mock, unseenFill, symbol: symbolOf() });

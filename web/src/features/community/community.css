@@ -123,28 +123,6 @@
   min-width: 0;
 }
 
-.comm-symbol-identity {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s1);
-  min-width: 0;
-}
-
-.comm-symbol-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-b);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.comm-symbol-code {
-  flex: none;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
 .comm-notes-section {
   display: flex;
   flex: 1;
@@ -237,34 +215,6 @@
   flex-direction: column;
   gap: var(--s1);
   padding: var(--s2);
-  border-radius: var(--r-m);
-  background: var(--bg);
-}
-
-.comm-note-card-selectable {
-  cursor: pointer;
-}
-
-.comm-note-card-selectable:hover {
-  background: var(--hover);
-}
-
-.comm-note-card[data-selected="true"] {
-  background: var(--accent-soft);
-}
-
-.comm-note-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  padding: var(--s3);
-}
-
-.comm-note-detail-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3);
   border-radius: var(--r-m);
   background: var(--bg);
 }

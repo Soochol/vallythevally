@@ -11,9 +11,9 @@ export function ThemeToggle() {
   const { next, label, Glyph } = SWITCH_FROM[useThemeMode()];
   const name = `${label} 모드로 바꾸기`;
   return (
-    <button type="button" className="page-rail-item page-rail-theme" aria-label={name} title={name} onClick={() => chooseThemeMode(next)}>
-      <Glyph size={19} />
-      <span>{label}</span>
+    <button type="button" className="page-rail-item page-rail-theme" aria-label={name} title={name} data-hover-tooltip="icon" onClick={() => chooseThemeMode(next)}>
+      <Glyph size={20} />
+      <span className="sr-only">{label}</span>
     </button>
   );
 }

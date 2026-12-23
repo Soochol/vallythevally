@@ -296,13 +296,10 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
     expect(statusComm()).toBe("calc(360px + var(--island-gap))");
 
     act(() => useCommPanelStore.getState().openTab("board"));
-    expect(statusComm()).toBe("calc(685px + var(--island-gap))");
+    expect(statusComm()).toBe("calc(692px + var(--island-gap))");
 
-    act(() => useCommPanelStore.getState().openTab("symbol"));
-    expect(statusComm()).toBe("calc(685px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().setSheetWidth("symbol", "wide"));
-    expect(statusComm()).toBe("calc(913px + var(--island-gap))");
+    act(() => useCommPanelStore.getState().setSheetWidth("board", "wide"));
+    expect(statusComm()).toBe("calc(923px + var(--island-gap))");
 
     act(() => useCommPanelStore.getState().setSheetDragWidth(520));
     expect(statusComm()).toBe("calc(520px + var(--island-gap))");
@@ -323,7 +320,7 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
     expect(statusComm()).toBe("calc(600px + var(--island-gap))");
 
     act(() => useCommPanelStore.getState().setSheetDragWidth(null));
-    expect(statusComm()).toBe("calc(913px + var(--island-gap))");
+    expect(statusComm()).toBe("calc(923px + var(--island-gap))");
 
     act(() => useCommPanelStore.getState().close());
     expect(statusComm()).toBe("0px");

@@ -9,7 +9,7 @@ import * as rankingsApi from "../../api/rankings";
 import { useServerModeStore } from "../../api/serverMode";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { useAccountStore } from "../../stores/account";
-import { useRealtimeStore } from "../../stores/realtime";
+import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PhoneHeaderSlotsProvider } from "../phone-shell/headerPortal";
@@ -440,6 +440,36 @@ describe("PhoneHomeScreen DOM behavior", () => {
     renderHome(makeProps({ active: true, liveActive: true }));
     const overviewCallsWhenLive = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
     expect(overviewCallsWhenLive.length).toBeGreaterThan(0);
+  });
+
+  it("관심종목 줄은 예상체결가에 *를 붙이고, 종목 화면과 저장본에는 마지막 체결가를 넘긴다", async () => {
+    useWatchlistStore.setState({
+      lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }] }],
+      revision: 1,
+      loadedRevision: 1,
+    });
+    const traded = { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, t: 1_794_186_000, source: "realtime" as const, venue: "combined" as const };
+    const watched = { quote: { ...traded, price: 220_000, change: 12_000, changeRate: 5.77, source: "expected" as const }, limited: false, stale: false, lastTrade: traded };
+    vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
+    vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "000660" ? watched : { quote: undefined, limited: false, stale: false }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+        if (url.includes("/api/symbols")) return json({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "stock" });
+        if (url.includes("/api/quotes")) return json([{ ...traded, price: 200_000, change: -8_000, changeRate: -3.85, source: "polled" }]);
+        if (url.includes("/api/market-overview/index")) return json(MOCK_INDEX_CARD);
+        return new Promise<Response>(() => {});
+      }),
+    );
+    const props = makeProps();
+    const { container } = renderHome(props);
+    const row = container.querySelector<HTMLElement>("[data-watch-symbol='000660']")!;
+    await waitFor(() => expect(row.querySelector(".phone-stock-row-price")?.textContent).toBe("220,000* 예상체결"));
+    fireEvent.click(row);
+    expect(props.onOpenStock).toHaveBeenCalledWith("000660", { context: expect.objectContaining({ previewPrice: 214_500, previewChangeRate: 3.12 }) });
+    await waitFor(() => expect(readHomeSnapshot()?.movers[0]?.price).toBe(214_500));
   });
 
   it("F19: liveActive=false일 때 quotes·micro 조회를 막고, streaks가 quotes보다 먼저 와도 캐시된 movers 가격을 null로 덮어쓰지 않는다", async () => {

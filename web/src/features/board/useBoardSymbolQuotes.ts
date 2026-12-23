@@ -11,6 +11,7 @@ export interface BoardSymbolQuote {
   readonly name: string;
   readonly price: number | null;
   readonly changeRate: number | null;
+  readonly expected: boolean;
 }
 
 export type QuoteRateTone = "up" | "down" | "flat";
@@ -62,6 +63,7 @@ export function useBoardSymbolQuotes(
         name: infoByCode.get(code)?.name ?? code,
         price: quote?.price ?? null,
         changeRate: quote?.changeRate ?? null,
+        expected: quote?.source === "expected",
       });
     }
     return result;

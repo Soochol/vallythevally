@@ -622,7 +622,7 @@ test("RSI가 없는 다른 칸에서는 RSI 드로잉이 없는 패널 그룹에
 
 test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠졌다가 분봉으로 돌아오면 다시 보인다", async ({ page, scenario }) => {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const qtPanel: DrawingPanel = { indicator: "quoteTotals", scale: "quote_density", indicatorId: "qt" };
+  const qtPanel: DrawingPanel = { indicator: "quoteTotals", scale: "volume", indicatorId: "qt" };
   const qtDrawingId = "01900000-0000-7000-8000-000000000309";
   const minuteBars = scenario.market.page({ symbol: SYMBOL, period: "5m", venue: "combined" }).bars;
   const chartSettings = {
@@ -630,7 +630,7 @@ test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠�
     style: "candle",
     scale: "normal",
     compare: [],
-    indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "shares" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [{ id: "quotes", stretch: 0.28 }],
   };
   scenario.documents.saveLayout({
@@ -642,7 +642,7 @@ test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠�
     id: qtDrawingId,
     symbol: SYMBOL,
     tool: "hline",
-    points: [{ t: minuteBars.at(-10)!.t, price: 2.5 }],
+    points: [{ t: minuteBars.at(-10)!.t, price: -49_572 }],
     style: {},
     text: null,
     locked: false,

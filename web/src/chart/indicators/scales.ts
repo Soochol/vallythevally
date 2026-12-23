@@ -5,8 +5,6 @@ export const SCALE_DOMAINS = [
   "bound_0_100",
   "volume",
   "quote_won",
-  "quote_density",
-  "quote_minutes",
   "quote_ratio",
   "oscillator_zero",
   "flow_won",
@@ -45,16 +43,7 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
     case "volume":
       return "volume";
     case "quoteTotals":
-      switch (spec.unit) {
-        case "shares":
-          return "volume";
-        case "won":
-          return "quote_won";
-        case "density":
-          return "quote_density";
-        case "turnover":
-          return "quote_minutes";
-      }
+      return spec.unit === "shares" ? "volume" : "quote_won";
     case "quoteRatio":
       return "quote_ratio";
     case "macd":

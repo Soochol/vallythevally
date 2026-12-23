@@ -11,7 +11,7 @@
   --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --scrollbar-w: var(--s1); --scrollbar-thumb: color-mix(in srgb, var(--text) 28%, transparent);
   --r-s: 4px; --r-m: 6px; --r-l: 8px; --r-pill: var(--r-s); --r-round: 9999px;
-  --island-gap: var(--s2); --page-rail-w: 54px; --island-h: 44px; --vault-frame-min-h: 160px; --sentence-editor-max-h: 785px;
+  --island-gap: var(--s2); --page-rail-w: 40px; --island-h: 44px; --vault-frame-min-h: 160px; --sentence-editor-max-h: 785px;
   --ctl-s: 24px; --ctl-m: 28px; --ctl-l: 36px; --row-h: 26px; --row-h-sm: 21px; --tape-row-h: 21px; --row-ctl-h: min(var(--ctl-s), calc(var(--row-h) - var(--size-2))); --row-pair-h: calc(var(--row-h) + var(--size-20)); --list-mark: 30px; --mark-row: 22px; --mark-name: 16px; --mark-option: 18px; --mark-result: 24px; --win-head-h: var(--ctl-m); --win-toolbar-h: 32px; --win-summary-h: 28px; --win-tag-h: 16px; --win-legend-row-h: calc(var(--s3) + var(--s2)); --win-colhead-h: 22px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
   --ctrl-row: 32px; --menu-row: var(--ctl-m);
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);

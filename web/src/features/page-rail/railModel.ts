@@ -1,4 +1,3 @@
-import type { CommPanelTab } from "../../stores/commPanel";
 import { isPageShown, pathOfPage, type PageId, type PageVisibility } from "./pages";
 
 export type RailNavPageId = Exclude<PageId, "board" | "requests">;
@@ -39,26 +38,3 @@ export const RAIL_NAV_PAGES: readonly RailNavPage[] = RAIL_NAV_ORDER.map((id) =>
 
 export const railNavPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailNavPage[] =>
   RAIL_NAV_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
-
-export type RailPagePanelId = "symbol";
-
-export interface RailPagePanelItem {
-  readonly id: RailPagePanelId;
-  readonly label: string;
-  readonly commTab: CommPanelTab;
-}
-
-export const PAGE_RAIL_PANELS: Readonly<Record<PageId, readonly RailPagePanelItem[]>> = {
-  workspace: [{ id: "symbol", label: "이 종목", commTab: "symbol" }],
-  home: [],
-  market: [],
-  heatmap: [],
-  etf: [],
-  board: [],
-  requests: [],
-  journal: [],
-  backtest: [],
-  ops: [],
-};
-
-export const railPagePanelsFor = (page: PageId): readonly RailPagePanelItem[] => PAGE_RAIL_PANELS[page];

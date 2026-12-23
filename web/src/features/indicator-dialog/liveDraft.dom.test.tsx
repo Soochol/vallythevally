@@ -310,11 +310,11 @@ test("겹쳐진 거래량을 overlayHeight 없이 열어도 마운트만으로 �
   expect(useLayoutStore.getState().revision).toBe(revisionBeforeMount);
 });
 
-test("총잔량 표시 단위는 2×2 그리드와 보조 단위 설명으로 렌더링되고 선택 시 즉시 반영 및 복원된다", async () => {
+test("총잔량 설정은 잔량·금액 단위 그리드와 호가비 스위치를 보이고 단위는 보조 단위 설명으로 렌더링되고 선택 시 즉시 반영 및 복원된다", async () => {
   const cellId = firstCellId();
   const id = useLayoutStore.getState().addIndicator(
     cellId,
-    { kind: "quoteTotals", unit: "density" },
+    { kind: "quoteTotals", unit: "won", showRatio: true },
     { colors: ["ind-1"], width: 1 },
     "panel",
   )!;
@@ -328,28 +328,27 @@ test("총잔량 표시 단위는 2×2 그리드와 보조 단위 설명으로 �
   const expected = [
     ["잔량(주)", "잔량", "주"],
     ["금액(억 원)", "금액", "억 원"],
-    ["밀도(억 원/1%)", "밀도", "억 원/1%"],
-    ["소화 시간(분/1%)", "소화 시간", "분/1%"],
   ] as const;
   for (const [ariaName, label, detail] of expected) {
     const button = within(group).getByRole("button", { name: ariaName });
     expect(button.querySelector(".ui-seg-label")?.textContent).toBe(label);
     expect(button.querySelector(".ui-seg-sub")?.textContent).toBe(detail);
   }
-  expect(within(group).getByRole("button", { name: "밀도(억 원/1%)" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(group).getAllByRole("button")).toHaveLength(expected.length);
+  expect(within(group).getByRole("button", { name: "금액(억 원)" }).getAttribute("aria-pressed")).toBe("true");
 
-  fireEvent.click(within(group).getByRole("button", { name: "소화 시간(분/1%)" }));
+  fireEvent.click(screen.getByRole("switch", { name: "호가비 함께 보기" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "turnover" });
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "won", showRatio: false });
   });
 
   fireEvent.click(within(group).getByRole("button", { name: "잔량(주)" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "shares" });
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: false });
   });
 
   revert();
-  expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "density" });
+  expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "won", showRatio: true });
 });
 
 test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보이고 변경 시 스토어에 즉시 반영된다", async () => {

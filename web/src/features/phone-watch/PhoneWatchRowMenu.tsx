@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { shortcutOf } from "../../lib/hotkeys";
 import type { RowStep, WatchRowRef } from "../../lib/watchlist";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useActionKeys } from "../../stores/ui";
 import { ArrowIcon, ChartIcon, CloseIcon, PlusIcon } from "../../ui/icons";
@@ -56,7 +57,7 @@ export function PhoneWatchRowMenu({
   const multiMembership = list.groups.filter((group) => group.symbols.includes(code)).length > 1;
 
   const openStock = () => {
-    const quote = quoteBook.get(code).quote;
+    const quote = tradedQuoteOf(quoteBook.get(code));
     onOpenStock(code, {
       context: {
         listSymbols,

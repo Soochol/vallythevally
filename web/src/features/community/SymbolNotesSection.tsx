@@ -10,7 +10,6 @@ import {
   fetchPostDetail,
   fetchPosts,
   formatCommunityTime,
-  formatFullDateTime,
   type ImageItem,
   type PostItem,
   reportContent,
@@ -293,9 +292,6 @@ interface NoteCardProps {
     target: AuthorProfileTarget,
     reportTarget: AuthorProfileReportTarget,
   ) => void;
-  readonly selected?: boolean;
-  readonly onSelect?: (post: PostItem) => void;
-  readonly inlineReplies?: boolean;
 }
 
 function NoteCard({
@@ -304,9 +300,6 @@ function NoteCard({
   onRequireNickname,
   onRefresh,
   onOpenProfile,
-  selected = false,
-  onSelect,
-  inlineReplies = true,
 }: NoteCardProps) {
   const [repliesOpen, setRepliesOpen] = useState(false);
   const { voted, voteCount, voting, handleVote, handleReport, handleDelete } = useNotePostActions(post, onRefresh);
@@ -314,17 +307,8 @@ function NoteCard({
 
   return (
     <article
-      className={onSelect ? "comm-note-card comm-note-card-selectable" : "comm-note-card"}
+      className="comm-note-card"
       data-post-id={post.id}
-      data-selected={selected ? "true" : undefined}
-      onClick={
-        onSelect
-          ? (event) => {
-              if (event.target instanceof Element && event.target.closest("button, a, input, textarea")) return;
-              onSelect(post);
-            }
-          : undefined
-      }
     >
       <div className="comm-item-meta">
         <CommunityAuthorMeta
@@ -357,15 +341,8 @@ function NoteCard({
         <button
           type="button"
           className="comm-action-btn"
-          aria-expanded={inlineReplies ? repliesOpen : undefined}
-          aria-pressed={!inlineReplies ? selected : undefined}
-          onClick={() => {
-            if (inlineReplies) {
-              setRepliesOpen((prev) => !prev);
-            } else {
-              onSelect?.(post);
-            }
-          }}
+          aria-expanded={repliesOpen}
+          onClick={() => setRepliesOpen((prev) => !prev)}
         >
           답글 <span className="num">{post.commentCount}</span>
         </button>
@@ -386,7 +363,7 @@ function NoteCard({
           </button>
         )}
       </div>
-      {inlineReplies && repliesOpen && (
+      {repliesOpen && (
         <NoteReplies
           postId={post.id}
           currentAccountId={currentAccountId}
@@ -399,171 +376,11 @@ function NoteCard({
   );
 }
 
-export interface SymbolNoteDetailPaneProps {
-  readonly post: PostItem | null;
-  readonly symbol: string;
-  readonly onDeleted?: () => void;
-}
-
-export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDetailPaneProps) {
-  const queryClient = useQueryClient();
-  const isOp = useIsOperator();
-  const account = useAccountStore((s) => s.status);
-  const signedIn = account?.state === "signed_in";
-  const currentAccountId = account?.state === "signed_in" ? account.accountId : null;
-  const nickname = useResolvedNickname();
-  const showToast = useSelectionStore((s) => s.showToast);
-
-  const [nickDialogOpen, setNickDialogOpen] = useState(false);
-  const pendingAction = useRef<(() => void) | null>(null);
-  const profilePopover = useAuthorProfilePopover();
-
-  const refreshNotes = () => {
-    void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
-  };
-
-  const { voted, voteCount, voting, handleVote, handleReport, handleDelete } = useNotePostActions(
-    post,
-    refreshNotes,
-    onDeleted,
-  );
-
-  if (post === null) {
-    return <EmptyState title="종목 글을 선택하면 본문과 답글이 표시됩니다" />;
-  }
-
-  const isOwn = post.isMine || (currentAccountId !== null && post.authorAccount === currentAccountId);
-
-  const requireNickname = (action: () => void) => {
-    if (!signedIn) {
-      showToast("로그인이 필요합니다", { tone: "error" });
-      return;
-    }
-    if (nickname === null) {
-      pendingAction.current = action;
-      setNickDialogOpen(true);
-      return;
-    }
-    action();
-  };
-
-  return (
-    <div className="comm-note-detail" data-note-detail-id={post.id}>
-      <article className="comm-note-detail-card">
-        <div className="comm-item-meta">
-          <CommunityAuthorMeta
-            accountId={post.authorAccount}
-            authorName={post.authorName}
-            authorIsOperator={post.authorIsOperator}
-            authorLevel={post.authorLevel}
-            onOpenProfile={(target) =>
-              profilePopover.openProfile(target, {
-                reportTarget: {
-                  kind: "post",
-                  id: post.id,
-                  reason: "부적절한 내용",
-                  onReported: refreshNotes,
-                },
-                onBlocked: onDeleted,
-              })
-            }
-          />
-          <time className="comm-time num">{formatFullDateTime(post.createdAtMs)}</time>
-        </div>
-        <NotePostContent post={post} />
-        <div className="comm-note-actions">
-          <button
-            type="button"
-            className="comm-action-btn"
-            aria-pressed={voted}
-            disabled={voting}
-            onClick={() => void handleVote()}
-          >
-            추천 <span className="num">{voteCount}</span>
-          </button>
-          <div className="comm-meta-spacer" />
-          {isOwn ? (
-            <button
-              type="button"
-              className="comm-inline-action"
-              aria-label="글 삭제"
-              onClick={() => void handleDelete()}
-            >
-              <TrashIcon size={12} />
-              <span>삭제</span>
-            </button>
-          ) : (
-            <button type="button" className="comm-inline-action" onClick={() => void handleReport()}>
-              신고
-            </button>
-          )}
-        </div>
-        <NoteReplies
-          key={post.id}
-          postId={post.id}
-          currentAccountId={currentAccountId}
-          onRequireNickname={requireNickname}
-          onCommentCreated={refreshNotes}
-          onOpenProfile={(target, reportTarget) =>
-            profilePopover.openProfile(target, {
-              reportTarget,
-              onBlocked: post.authorAccount === target.accountId ? onDeleted : undefined,
-            })
-          }
-        />
-      </article>
-
-      <AuthorProfilePopover
-        target={profilePopover.target}
-        surface="desktop"
-        signedIn={signedIn}
-        isOperator={isOp}
-        currentAccountId={currentAccountId}
-        onClose={profilePopover.closeProfile}
-        onReport={profilePopover.handleReport}
-        onBlock={profilePopover.handleBlock}
-        onSanction={profilePopover.handleSanction}
-        onLiftSanction={profilePopover.handleLiftSanction}
-      />
-
-      <NicknameDialog
-        open={nickDialogOpen}
-        onClose={() => {
-          pendingAction.current = null;
-          setNickDialogOpen(false);
-        }}
-        onSaved={() => {
-          setNickDialogOpen(false);
-          const next = pendingAction.current;
-          pendingAction.current = null;
-          next?.();
-        }}
-      />
-    </div>
-  );
-}
-
 export interface SymbolNotesSectionProps {
   readonly symbol: string;
-  readonly showSort?: boolean;
-  readonly className?: string;
-  readonly selectedPostId?: string | null;
-  readonly onSelectPost?: (post: PostItem) => void;
-  readonly inlineReplies?: boolean;
-  readonly onPostsLoaded?: (posts: readonly PostItem[]) => void;
-  readonly compactComposer?: boolean;
 }
 
-export function SymbolNotesSection({
-  symbol,
-  showSort = true,
-  className = "",
-  selectedPostId = null,
-  onSelectPost,
-  inlineReplies = true,
-  onPostsLoaded,
-  compactComposer = false,
-}: SymbolNotesSectionProps) {
+export function SymbolNotesSection({ symbol }: SymbolNotesSectionProps) {
   const queryClient = useQueryClient();
   const isOp = useIsOperator();
   const account = useAccountStore((s) => s.status);
@@ -572,7 +389,7 @@ export function SymbolNotesSection({
   const nickname = useResolvedNickname();
 
   const [sort, setSort] = useState<NoteSort>("latest");
-  const [composerOpen, setComposerOpen] = useState(!compactComposer);
+  const [composerOpen, setComposerOpen] = useState(false);
   const [body, setBody] = useState("");
   const [image, setImage] = useState<ImageItem | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -600,12 +417,6 @@ export function SymbolNotesSection({
     enabled: symbol !== "",
     staleTime: SYMBOL_NOTES_STALE_MS,
   });
-
-  useEffect(() => {
-    if (notesQuery.data) {
-      onPostsLoaded?.(notesQuery.data.posts);
-    }
-  }, [notesQuery.data, onPostsLoaded]);
 
   const requireNickname = (action: () => void) => {
     if (!signedIn) {
@@ -642,7 +453,7 @@ export function SymbolNotesSection({
     setSubmitting(true);
     setError(null);
     try {
-      const created = await createPost({
+      await createPost({
         kind: "symbol_note",
         body: trimmed,
         symbols: [symbol],
@@ -650,11 +461,10 @@ export function SymbolNotesSection({
       });
       setBody("");
       setImage(null);
-      if (compactComposer) setComposerOpen(false);
+      setComposerOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
       void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
       void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
-      onSelectPost?.(created.post);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "종목 글을 등록하지 못했습니다");
     } finally {
@@ -674,15 +484,7 @@ export function SymbolNotesSection({
     void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
   };
 
-  const rootClassName = [
-    "comm-notes-section",
-    compactComposer ? "comm-notes-compact" : "",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const composerEl = compactComposer && !composerOpen ? (
+  const composerEl = !composerOpen ? (
     <button
       type="button"
       className="comm-compact-trigger"
@@ -740,15 +542,13 @@ export function SymbolNotesSection({
           {body.length}/{NOTE_MAX_LENGTH}
         </span>
         <div className="comm-meta-spacer" />
-        {compactComposer && (
-          <button
-            type="button"
-            className="btn-ghost btn-sm"
-            onClick={() => setComposerOpen(false)}
-          >
-            닫기
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn-ghost btn-sm"
+          onClick={() => setComposerOpen(false)}
+        >
+          닫기
+        </button>
         <button type="submit" className="btn-primary btn-sm" disabled={!signedIn || submitting || body.trim() === ""}>
           등록
         </button>
@@ -757,7 +557,7 @@ export function SymbolNotesSection({
     </form>
   );
 
-  const toolbarEl = showSort ? (
+  const toolbarEl = (
     <div className="comm-notes-toolbar">
       <Segmented
         label="종목 글 정렬"
@@ -768,24 +568,15 @@ export function SymbolNotesSection({
         onChange={(next) => setSort(next)}
       />
       <Link to={`/board?symbol=${encodeURIComponent(symbol)}`} className="comm-board-link">
-        {compactComposer ? "이 종목 분석 글" : "이 종목 분석 글 보기"}
+        이 종목 분석 글
       </Link>
     </div>
-  ) : null;
+  );
 
   return (
-    <div className={rootClassName}>
-      {compactComposer ? (
-        <>
-          {composerEl}
-          {toolbarEl}
-        </>
-      ) : (
-        <>
-          {toolbarEl}
-          {composerEl}
-        </>
-      )}
+    <div className="comm-notes-section comm-notes-compact">
+      {composerEl}
+      {toolbarEl}
 
       <div className="comm-notes-list">
         {notesQuery.isPending ? (
@@ -805,9 +596,6 @@ export function SymbolNotesSection({
               onOpenProfile={(target, reportTarget) =>
                 profilePopover.openProfile(target, { reportTarget })
               }
-              selected={selectedPostId === post.id}
-              onSelect={onSelectPost}
-              inlineReplies={inlineReplies}
             />
           ))
         )}
@@ -815,16 +603,11 @@ export function SymbolNotesSection({
 
       <div className="comm-notes-footer">
         <p className="comm-disclaimer">{COMMUNITY_DISCLAIMER}</p>
-        {!showSort && (
-          <Link to={`/board?symbol=${encodeURIComponent(symbol)}`} className="comm-board-link">
-            이 종목 분석 글 보기
-          </Link>
-        )}
       </div>
 
       <AuthorProfilePopover
         target={profilePopover.target}
-        surface={compactComposer ? "phone" : "desktop"}
+        surface="phone"
         signedIn={signedIn}
         isOperator={isOp}
         currentAccountId={currentAccountId}

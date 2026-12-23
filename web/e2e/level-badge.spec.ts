@@ -330,7 +330,8 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await readPane.locator(".board-detail-meta .comm-author-btn").click();
     const postProfile = page.getByRole("dialog", { name: "별빛트레이더 활동 기록" });
     await expect(postProfile).toBeVisible();
-    await expect(postProfile).toContainText("레벨은 출석과 글쓰기 기록이고 투자 실력이 아닙니다");
+    await postProfile.getByText(/^레벨 \d+ · 출석 312일$/).hover();
+    await expect(page.getByRole("tooltip")).toHaveText("레벨은 출석과 글쓰기 기록이고 투자 실력이 아닙니다");
     await expect(postProfile).toContainText("312일");
     await expect(postProfile).toContainText("64");
     await expect(postProfile).toContainText("180");

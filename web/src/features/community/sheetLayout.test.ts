@@ -20,16 +20,15 @@ describe("sheetLayout", () => {
     expect(SHEET_PRESETS).toEqual(["narrow", "half", "wide"]);
     expect(SHEET_PUSH_MIN_VIEWPORT).toBe(1280);
     expect(SHEET_PUSH_QUERY).toBe("(width >= 1280px)");
-    expect(RAIL_RESERVE_PX).toBe(70);
+    expect(RAIL_RESERVE_PX).toBe(56);
     expect(DEFAULT_SHEET_WIDTHS).toEqual({
-      symbol: "half",
       news: "narrow",
       board: "half",
     });
   });
 
   it("validates side sheet tabs and width presets", () => {
-    expect(isSideSheetTab("symbol")).toBe(true);
+    expect(isSideSheetTab("symbol")).toBe(false);
     expect(isSideSheetTab("news")).toBe(true);
     expect(isSideSheetTab("board")).toBe(true);
     expect(isSideSheetTab("chat")).toBe(false);

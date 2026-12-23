@@ -180,6 +180,17 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     });
   };
 
+  const endExpectedPrice = (symbol: SymbolCode): void => currentEmit?.({ type: "expected_price_ended", symbol });
+
+  const watchExpectedPrice = (feed: DirectEngine["feed"], code: SymbolCode, venue: Venue): (() => void) =>
+    feed.subscribe({ channel: "book", venue: "combined", symbol: code }, (event) => {
+      if (event.type === "link" && !event.live) return endExpectedPrice(code);
+      if (event.type !== "frame" || event.frame.body.channel !== "book" || venue !== currentVenue) return;
+      const { atMs, expected } = event.frame.body.data;
+      if (expected === null || expected.price <= 0) return;
+      currentEmit?.({ type: "expected_price", venue, symbol: code, price: expected.price, t: Math.floor(atMs / 1000) });
+    });
+
   const openStock = (slot: StockSlot): void => {
     const subscribedVenue = slot.venue;
     let previousClose: number | undefined;
@@ -201,6 +212,16 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       },
       slot.tier,
     );
+    if (direct === null) return;
+    const stopQuote = slot.stop;
+    const watchesExpected = stopQuote !== null && slot.tier !== "heatmap" && subscribedVenue !== "nxt";
+    if (!watchesExpected || !direct.presence.direct(slot.code)) endExpectedPrice(slot.code);
+    if (!watchesExpected) return;
+    const stopExpected = watchExpectedPrice(direct.feed, slot.code, subscribedVenue);
+    slot.stop = () => {
+      stopQuote();
+      stopExpected();
+    };
   };
 
   const closeSlot = (slot: WatchSlot): void => {

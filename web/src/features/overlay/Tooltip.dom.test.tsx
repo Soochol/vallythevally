@@ -585,3 +585,18 @@ test("unmounting an active hover-tooltip target or its ancestor closes the open 
   });
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
+
+test("data-hover-tooltip=icon names an icon button even when its hidden text equals the title", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="icon" title="소식"><span className="sr-only">소식</span></button>
+    </>,
+  );
+
+  fireEvent.pointerOver(screen.getByRole("button", { name: "소식" }));
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+  expect(screen.getByRole("tooltip").textContent).toBe("소식");
+});
