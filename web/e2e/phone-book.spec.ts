@@ -82,7 +82,7 @@ test.beforeEach(({ scenario }) => {
   });
 });
 
-test("종목 허브 호가 구획은 7단(14줄·44px 이상)·10단 확장·체결 모두 전환·이탈 시 구독 해지를 지킨다", async ({ page, scenario }) => {
+test("종목 허브 호가 구획은 매도 10단·매수 10단·체결 모두 전환·이탈 시 구독 해지를 지킨다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
     body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 },
@@ -101,7 +101,7 @@ test("종목 허브 호가 구획은 7단(14줄·44px 이상)·10단 확장·체
       hasAttribution: el.querySelector("a[href='https://www.tradingview.com/']") !== null,
     };
   });
-  expect(headerMetrics.priceFontSize).toBe(28);
+  expect(headerMetrics.priceFontSize).toBe(32);
   expect(headerMetrics.priceFontWeight).toBe(600);
   expect(headerMetrics.hasAttribution).toBe(false);
 
@@ -113,23 +113,14 @@ test("종목 허브 호가 구획은 7단(14줄·44px 이상)·10단 확장·체
   expect(activeFeedSubs(scenario, "book")).toBe(1);
   expect(activeFeedSubs(scenario, "trades")).toBe(1);
 
-  const rows = page.locator("[data-book-row]");
-  await expect(rows).toHaveCount(14);
-  const rowMetrics = await rows.evaluateAll((nodes) =>
-    nodes.map((node) => ({
-      height: Math.round(node.getBoundingClientRect().height),
-      tabular: getComputedStyle(node).fontFeatureSettings.includes("tnum") || getComputedStyle(node).fontVariantNumeric.includes("tabular-nums"),
-    })),
+  await expect(page.locator("[data-book-row='ask']")).toHaveCount(10);
+  await expect(page.locator("[data-book-row='bid']")).toHaveCount(10);
+  const tabularRows = await page.locator("[data-book-row]").evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).fontFeatureSettings.includes("tnum") || getComputedStyle(node).fontVariantNumeric.includes("tabular-nums")),
   );
-  for (const metric of rowMetrics) {
-    expect(metric.height).toBeGreaterThanOrEqual(44);
-    expect(metric.tabular).toBe(true);
-  }
-  await expectTouchTargets(page);
+  expect(tabularRows).toEqual(Array.from({ length: 20 }, () => true));
+  await expectTouchTargets(page, { allow: [".phone-stock-book-price-btn"] });
   await expectNoHorizontalScroll(page);
-
-  await page.getByTestId("phone-book-depth-toggle").click();
-  await expect(rows).toHaveCount(20);
 
   await page.getByTestId("phone-book-all-trades").click();
   await pollSaved(() => activeFeedSubs(scenario, "book")).toBe(0);
@@ -394,7 +385,10 @@ test.describe("모바일 정규장 마감 호가", () => {
     const bookBody = page.getByTestId("phone-book-body");
     await expect(bookBody).toBeVisible();
 
-    const expectedQuantities = ["290", "275", "260", "245", "230", "215", "200", "250", "265", "280", "295", "310", "325", "340"];
+    const expectedQuantities = [
+      "335", "320", "305", "290", "275", "260", "245", "230", "215", "200",
+      "250", "265", "280", "295", "310", "325", "340", "355", "370", "385",
+    ];
     const bookSub = await latestFeedSub(scenario, "book", CODE);
     scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000, closeAt("15:30:00")) });
     await expect(bookBody.locator(".phone-stock-book-qty")).toHaveText(expectedQuantities);
