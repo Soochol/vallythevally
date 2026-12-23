@@ -618,6 +618,42 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     await expect(win).toContainText("도배 채팅 메시지");
   });
 
+  test("연 채로 삭제 기한 2분이 지나면 새 메시지 없이도 내 메시지의 더 보기와 열린 메뉴가 사라진다", async ({
+    page,
+    scenario,
+  }) => {
+    await page.clock.install({ time: scenario.now });
+    new CommunityFixture(scenario, {
+      accountId: "acct-me",
+      nickname: "내계정",
+      chatMessages: [
+        sampleChat(1, `${BASE_DAY}T09:59:00+09:00`, { body: "다른 사람의 메시지" }),
+        sampleChat(2, `${BASE_DAY}T09:59:30+09:00`, {
+          accountId: "acct-me",
+          authorName: "내계정",
+          isMine: true,
+          body: "방금 쓴 내 메시지",
+        }),
+      ],
+    });
+
+    await page.goto("/");
+    await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
+    const win = page.getByTestId("chat-window");
+    const mine = win.locator(".ch-m[data-message-id='2']");
+    await mine.hover();
+    await mine.getByRole("button", { name: "더 보기", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "메시지 동작" });
+    await expect(menu.getByRole("menuitem", { name: "삭제", exact: true })).toBeVisible();
+
+    await page.clock.fastForward(150_000);
+
+    await expect(mine.locator("button[aria-label='더 보기']")).toHaveCount(0);
+    await expect(menu).toHaveCount(0);
+    await expect(mine.locator("button[aria-label='답장']")).toHaveCount(1);
+    await expect(win.locator(".ch-m[data-message-id='1'] button[aria-label='더 보기']")).toHaveCount(1);
+  });
+
   test("운영자 메뉴(확인 후 삭제, 활동 제한 폼, 제한 표시·풀기)와 일반 사용자 비노출", async ({
     page,
     browser,
