@@ -50,5 +50,5 @@ export async function expectLadderCurrentStyle(
   await expect(current).toHaveCSS("background-color", sideBg);
   await expect(current).toHaveCSS("font-weight", "600");
   await expect(box).toHaveCSS("border-radius", tokens.radiusS);
-  await expect(box).toHaveCSS("box-shadow", `${borderColor} 0px 0px 0px 2px inset`);
+  await expect(box).toHaveCSS("box-shadow", `${borderColor} 0px 0px 0px 1px inset`);
 }
