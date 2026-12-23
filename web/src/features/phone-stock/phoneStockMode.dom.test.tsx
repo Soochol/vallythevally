@@ -157,7 +157,7 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
 
     const bottomBar = screen.getByTestId("phone-bottom-bar");
     const tabs = within(bottomBar).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["차트", "호가", "수급", "정보", "의견"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["차트", "호가", "수급", "정보"]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
 
     fireEvent.click(within(header).getByTestId("phone-menu-button"));

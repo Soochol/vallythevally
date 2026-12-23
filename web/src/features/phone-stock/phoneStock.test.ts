@@ -86,18 +86,19 @@ describe("phone-stock store isolation and persistence", () => {
     expect(readPersistedPhoneStockState().lastMinute).toBe("30m");
   });
 
-  test("section id guard accepts the five stock bottom bar sections and normalizes legacy ids", () => {
+  test("section id guard accepts the four stock bottom bar sections and normalizes legacy ids", () => {
     expect(isStockSectionId("chart")).toBe(true);
     expect(isStockSectionId("book")).toBe(true);
     expect(isStockSectionId("flow")).toBe(true);
     expect(isStockSectionId("info")).toBe(true);
-    expect(isStockSectionId("talk")).toBe(true);
+    expect(isStockSectionId("talk")).toBe(false);
     expect(isStockSectionId("trades")).toBe(false);
     expect(isStockSectionId("community")).toBe(false);
     expect(isStockSectionId("orders")).toBe(false);
     expect(isStockSectionId(null)).toBe(false);
     expect(normalizeStockSection("trades")).toBe("book");
-    expect(normalizeStockSection("community")).toBe("talk");
+    expect(normalizeStockSection("community")).toBe("chart");
+    expect(normalizeStockSection("talk")).toBe("chart");
     expect(normalizeStockSection(null)).toBe("chart");
   });
 

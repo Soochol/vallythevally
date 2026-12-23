@@ -426,7 +426,7 @@ test("PC 계정 메뉴는 공개 로그인 일반 사용자에게 레벨 카드�
   expect(levelCard.textContent).toContain("출석 1/1 · 글과 댓글 2/3");
   expect(levelCard.textContent).toContain("점수 기준");
   expect(levelCard.textContent).toContain("하루 한 번 접속 1점");
-  expect(levelCard.textContent).toContain("글 2점, 댓글·종목 의견 1점 (하루 3점까지)");
+  expect(levelCard.textContent).toContain("글 2점, 댓글 1점 (하루 3점까지)");
   expect(levelCard.textContent).toContain("채팅은 점수가 없습니다");
   expect(levelCard.textContent).toContain("지운 글과 가려진 글의 점수는 뺍니다");
   expect(levelCard.querySelectorAll(".ch-av-bar")).toHaveLength(40);
