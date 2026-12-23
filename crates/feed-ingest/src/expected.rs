@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use contract::feed::{ViDirection as ContractViDirection, ViMarket as ContractViMarket, ViRow};
+use contract::SymbolCode;
+use contract::feed::{ExpectedState, ViDirection as ContractViDirection, ViMarket as ContractViMarket, ViRow};
 use contract::ingest::MarketData;
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, resolve_trade_time};
 use browser_contract as api;
@@ -207,6 +208,17 @@ impl ExpectedCarry {
             }),
             (false, false) => None,
         }
+    }
+
+    pub fn expected_price(&self, quote: &ExpectedQuote, received_at: KstTime) -> Option<MarketData> {
+        if self.is_stale_day(received_at) {
+            return None;
+        }
+        let at = resolve_trade_time(received_at, quote.hhmmss).ok()?;
+        let price = u32::try_from(quote.price.centi() / 100).unwrap_or(u32::MAX);
+        let previous_close = i64::try_from(quote.price.centi()).ok().and_then(|price| price.checked_sub(quote.change_centi)).map_or(0, |base| u32::try_from(base / 100).unwrap_or(0));
+        let symbol = SymbolCode::parse(&quote.symbol.as_wire()).ok()?;
+        Some(MarketData::Expected { symbol, state: ExpectedState { at_ms: at.unix().saturating_mul(1000), price, previous_close } })
     }
 
     pub fn on_expected(&mut self, quote: &ExpectedQuote, received_at: KstTime) -> Vec<(BookSnapshot, KstTime)> {

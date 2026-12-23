@@ -1,7 +1,7 @@
 use crate::wire::{DecodeError, EncodeError, Reader, Writer};
 
 use super::{
-    AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BOOK_RANGE_FRAME_VERSION, BROKER_TRAILER_BYTES, BookLevel, BookRange, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, ExpectedFill,
+    AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BOOK_RANGE_FRAME_VERSION, BROKER_TRAILER_BYTES, BookLevel, BookRange, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, EXPECTED_PRICE_BODY_BYTES, ExpectedFill, ExpectedState,
     FEED_FRAME_VERSION, FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedHeader, FeedVenue, FrameKind, INDEX_BODY_BYTES, IndexState, MAX_BOOK_LEVELS, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES,
     MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, MAX_WHALE_TIERS, MINUTE_BAR_BYTES,
     MinuteBar, MinuteBars, PROGRAM_ROW_BYTES, PrintVenue, ProgramRow, QUOTE_BODY_BYTES, QuoteState, Sequence, StreamKey, SymbolId, TRADE_PRINT_BYTES, TradePrint, TradeSide, VI_CODE_BYTES,
@@ -91,6 +91,7 @@ impl FeedFrame {
                         + BROKER_TRAILER_BYTES
                 }
                 FeedBody::AfterHours(_) => AFTER_HOURS_BODY_BYTES,
+                FeedBody::Expected(_) => EXPECTED_PRICE_BODY_BYTES,
                 FeedBody::Vi(vi) => 1 + 2 + vi.rows.len() * VI_ROW_BYTES,
                 FeedBody::Whales(whales) => 1 + 4 + 2 + whales.events.len() * WHALE_ROW_BYTES + 2 + whales.summaries.iter().map(|summary| WHALE_SUMMARY_ROW_BYTES + summary.tiers.len() * WHALE_TIER_BYTES).sum::<usize>(),
             }
@@ -218,6 +219,11 @@ impl FeedFrame {
                 w.i64(after_hours.at_ms);
                 w.u64(after_hours.total_ask);
                 w.u64(after_hours.total_bid);
+            }
+            FeedBody::Expected(expected) => {
+                w.i64(expected.at_ms);
+                w.u32(expected.price);
+                w.u32(expected.previous_close);
             }
             FeedBody::Vi(vi) => {
                 w.u8(u8::from(vi.reset));
@@ -453,6 +459,7 @@ impl FeedFrame {
                 })
             }
             FeedChannel::AfterHours => FeedBody::AfterHours(AfterHoursState { at_ms: r.i64()?, total_ask: r.u64()?, total_bid: r.u64()? }),
+            FeedChannel::Expected => FeedBody::Expected(ExpectedState { at_ms: r.i64()?, price: r.u32()?, previous_close: r.u32()? }),
             FeedChannel::Vi => {
                 let reset = read_bool(&mut r, "reset")?;
                 let count = usize::from(r.u16()?);
@@ -569,7 +576,7 @@ impl FeedFrame {
                 check("asks", book.asks.len(), MAX_BOOK_LEVELS)?;
                 check("bids", book.bids.len(), MAX_BOOK_LEVELS)
             }
-            FeedBody::Quote(_) | FeedBody::Index(_) | FeedBody::AfterHours(_) => Ok(()),
+            FeedBody::Quote(_) | FeedBody::Index(_) | FeedBody::AfterHours(_) | FeedBody::Expected(_) => Ok(()),
             FeedBody::Bars(bars) => check("bars", bars.bars.len(), MAX_MINUTE_BARS),
             FeedBody::Program(rows) => check("program", rows.len(), MAX_PROGRAM_ROWS_PER_FRAME),
             FeedBody::Brokers(brokers) => {

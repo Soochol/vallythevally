@@ -87,6 +87,7 @@ export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>
   brokers: 3,
   after_hours: 3,
   quote: QUOTE_TIER_PRIORITY.watch,
+  expected: QUOTE_TIER_PRIORITY.watch,
   index: null,
   vi: null,
   whales: null,
@@ -304,6 +305,7 @@ export class StreamCache {
       case "quote":
       case "brokers":
       case "after_hours":
+      case "expected":
         this.state = { channel: "single", body };
         return;
       default: {
@@ -356,6 +358,7 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
     case "quote":
     case "brokers":
     case "after_hours":
+    case "expected":
       return body;
     default: {
       const exhaustive: never = body;
@@ -566,7 +569,7 @@ export class FeedHub {
         const baseRank = CHANNEL_QUOTA_PRIORITY[ref.channel];
         if (baseRank === null) continue;
         const rank = tab.visible
-          ? (ref.channel === "quote" ? QUOTE_TIER_PRIORITY[tab.tiers.get(id) ?? "watch"] : baseRank)
+          ? (ref.channel === "quote" || ref.channel === "expected" ? QUOTE_TIER_PRIORITY[tab.tiers.get(id) ?? "watch"] : baseRank)
           : HIDDEN_QUOTA_OFFSET + baseRank;
         const prev = streamRanks.get(id);
         if (prev === undefined || rank < prev) streamRanks.set(id, rank);

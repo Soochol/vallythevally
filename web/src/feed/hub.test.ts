@@ -284,6 +284,20 @@ describe("확장 채널 캐시", () => {
     ]);
   });
 
+  test("예상체결가 스트림은 최신 값만 캐시해 늦게 붙은 탭에 준다", () => {
+    const EXPECTED: StreamRef = { channel: "expected", venue: "combined", symbol: "005930" };
+    const a = new Tab();
+    state(a, true, [EXPECTED]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...EXPECTED, symbolId: 12, epoch: 11 });
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 12, sequence: 1, body: { channel: "expected", data: { atMs: 4_000, price: 71_500, previousClose: 70_000 } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 12, sequence: 2, body: { channel: "expected", data: { atMs: 5_000, price: 71_600, previousClose: 70_000 } } });
+
+    const b = new Tab();
+    state(b, true, [EXPECTED]);
+    expect(b.events().filter((e) => e.type === "frame").map((e) => e.frame.body)).toEqual([{ channel: "expected", data: { atMs: 5_000, price: 71_600, previousClose: 70_000 } }]);
+  });
+
   test("지수 델타에 changeCenti가 비어 있어도 같은 날 직전 스냅샷 기준가로 changeCenti를 보존해 캐시한다", () => {
     const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
     const day1 = Date.parse("2026-11-09T10:00:00+09:00");
@@ -889,6 +903,26 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     state(tab, true, [...quotaQuotes, bookOf(extra), quoteOf(extra2)]);
     expect(sentTypes("subscribe")).not.toContain(sym(extra2));
     expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(extra2), reason: "subscription_limit" });
+  });
+
+  test("예상체결가 스트림은 quote와 같은 티어로 몫을 받아 종목의 두 스트림이 함께 남거나 함께 밀린다", () => {
+    const expectedOf = (n: number): StreamRef => ({ channel: "expected", venue: "combined", symbol: sym(n) });
+    const heatmapRefs = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => [quoteOf(n), expectedOf(n)]).flat();
+    const watchRefs = [quoteOf(extra), expectedOf(extra)];
+    const tiers: Record<StreamId, QuoteTier> = {};
+    for (const ref of heatmapRefs) tiers[streamId(ref)] = "heatmap";
+    for (const ref of watchRefs) tiers[streamId(ref)] = "watch";
+
+    const tab = new Tab();
+    state(tab, true, heatmapRefs, tiers);
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA * 2);
+    expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
+
+    state(tab, true, [...heatmapRefs, ...watchRefs], tiers);
+    expect(sentTypes("unsubscribe")).toEqual([sym(last), sym(last)]);
+    expect(tab.events().filter((e) => e.type === "rejected").map((e) => e.stream)).toEqual([quoteOf(last), expectedOf(last)]);
+    expect(sentTypes("subscribe").slice(-2)).toEqual([sym(extra), sym(extra)]);
   });
 
   test("창·관심·히트맵이 200을 넘으면 히트맵부터 잘리고 허브 구독은 200을 넘지 않는다", () => {

@@ -58,6 +58,7 @@ const INDEX_BODY_BYTES = 25;
 const PROGRAM_ROW_BYTES = 77;
 const BROKER_TRAILER_BYTES = 18;
 const AFTER_HOURS_BODY_BYTES = 24;
+const EXPECTED_PRICE_BODY_BYTES = 16;
 const VI_ROW_BYTES = 34;
 
 const VI_FLAG_TRIGGER_PRICE = 1 << 0;
@@ -77,7 +78,7 @@ function bookRangeFlags(book: BookState): number {
 }
 
 const KINDS: readonly FrameKind[] = ["snapshot", "delta"];
-const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi", "whales"];
+const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi", "whales", "expected"];
 const VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 const SIDES: readonly TradeSide[] = ["unknown", "buy", "sell"];
 const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
@@ -348,6 +349,8 @@ function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
     }
     case "after_hours":
       return { channel, data: { atMs: r.i64(), totalAsk: r.u64(), totalBid: r.u64() } };
+    case "expected":
+      return { channel, data: { atMs: r.i64(), price: r.u32(), previousClose: r.u32() } };
     case "vi": {
       const reset = r.bool("reset");
       const count = r.u16();
@@ -704,6 +707,17 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
           w.i64(afterHours.atMs);
           w.u64(afterHours.totalAsk);
           w.u64(afterHours.totalBid);
+        },
+      };
+    }
+    case "expected": {
+      const expected = body.data;
+      return {
+        size: EXPECTED_PRICE_BODY_BYTES,
+        write: (w) => {
+          w.i64(expected.atMs);
+          w.u32(expected.price);
+          w.u32(expected.previousClose);
         },
       };
     }

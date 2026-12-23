@@ -94,6 +94,7 @@ struct StockWants {
     program: bool,
     brokers: bool,
     after_hours: bool,
+    expected: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,7 +106,7 @@ struct Wanted {
 
 fn tap_serves(demand: &DemandKey) -> bool {
     match demand.channel {
-        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi | FeedChannel::AfterHours => true,
+        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi | FeedChannel::AfterHours | FeedChannel::Expected => true,
         FeedChannel::Whales => false,
     }
 }
@@ -131,6 +132,7 @@ impl Wanted {
                         FeedChannel::Program => stock.program = true,
                         FeedChannel::Brokers => stock.brokers = true,
                         FeedChannel::AfterHours => stock.after_hours = true,
+                        FeedChannel::Expected => stock.expected = true,
                         _ => {}
                     }
                 }
@@ -144,7 +146,7 @@ impl Wanted {
         match kind {
             "0B" => stock(|wants| wants.trades || wants.quote.any()),
             "0D" => stock(|wants| wants.book.any()),
-            "0H" => stock(|wants| wants.book.any() || wants.trades),
+            "0H" => stock(|wants| wants.book.any() || wants.trades || wants.expected),
             "0w" => stock(|wants| wants.program),
             "0F" => stock(|wants| wants.brokers),
             "0E" => stock(|wants| wants.after_hours),
@@ -159,6 +161,7 @@ impl Wanted {
             MarketData::Trades { symbol, .. } | MarketData::Bars { symbol, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.trades),
             MarketData::Quote { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.quote.has(*venue)),
             MarketData::Book { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.book.has(*venue)),
+            MarketData::Expected { symbol, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.expected),
             _ => true,
         }
     }

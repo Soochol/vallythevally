@@ -67,6 +67,7 @@ fn latest_body(data: MarketData) -> Option<FeedBody> {
         MarketData::Index { state, .. } => Some(FeedBody::Index(state)),
         MarketData::Brokers { state, .. } => Some(FeedBody::Brokers(state)),
         MarketData::AfterHours { state, .. } => Some(FeedBody::AfterHours(state)),
+        MarketData::Expected { state, .. } => Some(FeedBody::Expected(state)),
         _ => None,
     }
 }
@@ -177,7 +178,7 @@ impl StreamState {
         match channel {
             FeedChannel::Trades => StreamState::Append(AppendState::Trades(AppendBuffer::default())),
             FeedChannel::Program => StreamState::Append(AppendState::Program(AppendBuffer::default())),
-            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours => StreamState::Latest { value: None, pending: false },
+            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Expected => StreamState::Latest { value: None, pending: false },
             FeedChannel::Bars => StreamState::Bars { bars: BTreeMap::new(), covered_from_ms: None, pending: BTreeMap::new() },
             FeedChannel::Vi => StreamState::RowSet { rows: BTreeMap::new(), pending: BTreeMap::new(), reset: false },
             FeedChannel::Whales => StreamState::WhaleSet {

@@ -630,5 +630,41 @@
         }
       }
     }
+  },
+  {
+    "name": "expected-snapshot-combined",
+    "hex": "03010b00070000005a0000000000000030d356eea10100004c17010058150100",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 90,
+      "body": {
+        "channel": "expected",
+        "data": {
+          "atMs": 1795000030000,
+          "price": 71500,
+          "previousClose": 71000
+        }
+      }
+    }
+  },
+  {
+    "name": "expected-delta-combined",
+    "hex": "03020b00070000005b0000000000000018d756eea1010000ffffffff00000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 91,
+      "body": {
+        "channel": "expected",
+        "data": {
+          "atMs": 1795000031000,
+          "price": 4294967295,
+          "previousClose": 0
+        }
+      }
+    }
   }
 ]
