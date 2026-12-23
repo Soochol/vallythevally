@@ -132,6 +132,14 @@ test("계좌 연결은 증권사를 고르면 그 증권사의 안내·포털·�
   }
 });
 
+test("증권사를 골라 들어오면 그 증권사가 골라진 채 안내와 금고 칸을 바로 보인다", () => {
+  const detail = renderWithProviders(<AccountAddDetail vault={VAULT} initialBroker="toss" />);
+  const view = within(detail.container);
+  expect(view.getByRole("radio", { name: /^토스증권/ }).getAttribute("aria-checked")).toBe("true");
+  expect(view.getByRole("group", { name: "토스" })).toBeTruthy();
+  expect(detail.container.querySelectorAll("iframe")).toHaveLength(1);
+});
+
 test("계좌 연결의 IP 단계는 누르기 전에 외부 확인 안내를 보이고, 확인하면 값과 복사·다시 확인으로 바뀐다", async () => {
   const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
   const view = within(detail.container);

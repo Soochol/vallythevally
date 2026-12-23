@@ -4,7 +4,7 @@ import { clickVaultButton, expectVaultFitsContent, waitVaultFrame } from "./fixt
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
-import { openSystemSettings } from "./system-menu";
+import { newAccountButton, openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const brokerLink = (page: Page, name: RegExp) => page.getByTestId("direct-broker-links").getByRole("button", { name });
@@ -101,7 +101,7 @@ test("계좌 연결은 처음에 증권사 고르기만 보이고, 토스를 고
   await expect(frame.getByRole("button", { name: "토스 키 저장" })).toBeVisible();
 });
 
-test("계좌가 없을 때 증권사 · 계좌의 계좌 연결도 같은 화면을 열고, 증권사별 입력 칸과 저장을 맞춘다", async ({ page, context, gateway, scenario }) => {
+test("계좌가 없을 때 고른 증권사로 계좌 연결 화면이 바로 열리고, 증권사별 입력 칸과 저장을 맞춘다", async ({ page, context, gateway, scenario }) => {
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -109,13 +109,11 @@ test("계좌가 없을 때 증권사 · 계좌의 계좌 연결도 같은 화면
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await expectBrokerMenu(page);
-  await expect(dialog(page).getByText("연결된 계좌가 없습니다")).toBeVisible();
+  await expect(dialog(page).getByText("연결할 증권사를 고르세요")).toBeVisible();
 
-  await dialog(page).getByRole("button", { name: "계좌 연결" }).click();
+  await newAccountButton(dialog(page)).click();
   await expectDetail(page, "계좌 연결");
-  await expect(page.getByRole("dialog", { name: "처음 설정 · 증권사 키" })).toHaveCount(0);
-
-  await dialog(page).getByRole("radio", { name: /^키움증권/ }).click();
+  await expect(dialog(page).getByRole("radio", { name: /^키움증권/ })).toHaveAttribute("aria-checked", "true");
   let frame = await waitVaultFrame(dialog(page), "add");
   await expect(frame.getByLabel("계좌번호")).toBeHidden();
   await expect(frame.getByLabel("HTS ID")).toBeHidden();
@@ -166,7 +164,7 @@ test("940x584 설정 창에서 어느 증권사를 골라도 스크롤 없이 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
-  await dialog(page).getByRole("button", { name: "계좌 연결" }).click();
+  await newAccountButton(dialog(page)).click();
   await expectDetail(page, "계좌 연결");
 
   const brokers = [

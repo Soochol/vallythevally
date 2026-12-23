@@ -7,9 +7,9 @@ import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { answer } from "./fixtures/backtest-data";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { clickVaultButton, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
-import { connectAccountFromSettings, openKeyWizardFromMenu, openSystemSettings } from "./system-menu";
+import { connectAccountFromSettings, newAccountButton, openKeyStartFromMenu, openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -113,8 +113,10 @@ function marketWindowsLayout(scenario: Scenario) {
   });
 }
 
-test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 키가 없는 주문 창은 호가와 키 안내 한 줄을 보인다", async ({ page, scenario }) => {
+test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 키가 없는 주문 창은 호가와 키 안내 한 줄을 보인다", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
+  await showDirectMeta(context, await SyntheticGateway.install(context, APP_ORIGIN));
+  scenario.on("/v1/orders/ledger", () => ({ body: { version: 0, open: [], claimed: [], results: [] } }));
   let bid = 70_000;
   let bidQuantity = 20;
   scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
@@ -149,8 +151,10 @@ test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 �
   listenerOnlyForbidden(scenario);
 });
 
-test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 줄로 보이고 주문 칸을 누르면 안내를 강조한다", async ({ page, scenario }, testInfo) => {
+test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 줄로 보이고 주문 칸을 누르면 안내를 강조한다", async ({ page, context, scenario }, testInfo) => {
   scenario.publicMode.enable(SESSION);
+  await showDirectMeta(context, await SyntheticGateway.install(context, APP_ORIGIN));
+  scenario.on("/v1/orders/ledger", () => ({ body: { version: 0, open: [], claimed: [], results: [] } }));
   const level = (price: number, quantity: number) => ({ price, quantity });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
     body: { symbol: "005930", asks: Array.from({ length: 10 }, (_, i) => level(70_100 + i * 100, 10 + i)), bids: Array.from({ length: 10 }, (_, i) => level(70_000 - i * 100, 20 + i)), totalAskQuantity: 145, totalBidQuantity: 245, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
@@ -233,7 +237,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 마법사는 자동으로 열리지 않으며 시스템 설정에서 열면 4단계 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 설정 창은 저절로 열리지 않으며 키 등록 시작에서 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
   const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
   const audits = await OrderAuditDesk.install(context, VAULT_ORIGIN);
@@ -250,34 +254,23 @@ test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 �
     await page.goto("/");
     await expect(page).toHaveURL(/\/home$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
-    const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
-    await expect(dlg).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
 
-    await openKeyWizardFromMenu(page);
-    await expect(dlg).toBeVisible();
-    await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
-    await dlg.getByRole("button", { name: /^키움증권/ }).click();
-    await dlg.getByRole("button", { name: "다음" }).click();
-    await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
-
-    await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
-    await dlg.getByRole("button", { name: "다음" }).click();
-
-    await expect(dlg).toContainText("키 전용 보안 칸");
-    await expect(dlg).not.toContainText("금고 iframe");
-    await expect(dlg.getByText(VAULT_ORIGIN)).toBeHidden();
-    const frame = await waitVaultFrame(page, "keys");
+    const settings = await openKeyStartFromMenu(page);
+    await newAccountButton(settings).click();
+    await expect(settings).not.toContainText("금고 iframe");
+    await expect(settings.getByText(VAULT_ORIGIN)).toBeHidden();
+    const frame = await waitVaultFrame(settings, "add");
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
-    await clickVaultButton(page, "keys", "키 저장");
-    await leaveSavedKeyStep(dlg);
+    await clickVaultButton(settings, "add", "키움 키 저장");
 
-    await expect(dlg.getByRole("button", { name: "완료" })).toBeVisible();
-    expect(await dlg.innerText()).not.toContain("게이트웨이");
+    await expect(settings.getByTestId("direct-key-state")).toHaveText("연결됨");
+    expect(await settings.innerText()).not.toContain("게이트웨이");
     expect(gateway.gatewayRequests).toEqual([]);
-    await dlg.getByRole("button", { name: "완료" }).click();
-    await expect(dlg).toHaveCount(0);
+    await settings.getByRole("button", { name: "닫기" }).first().click();
+    await expect(settings).toHaveCount(0);
     listenerOnlyForbidden(scenario);
   } finally {
     await audits.stop();
@@ -285,7 +278,7 @@ test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 �
   }
 });
 
-test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결·주문까지 마칠 수 있다", async ({ page, context, scenario }) => {
+test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 연결·주문까지 마칠 수 있다", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
   marketWindowsLayout(scenario);
   scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
@@ -316,7 +309,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
     await connectAccountFromSettings(page);
 
     const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-    await settings.getByRole("radio", { name: /^키움증권/ }).click();
     const frame = await waitVaultFrame(settings, "add");
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");

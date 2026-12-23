@@ -4,7 +4,6 @@ import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { brokerMenuAvailable } from "../../vault-client/config";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
@@ -162,16 +161,10 @@ export default function PhoneMeScreen({
                 type="button"
                 className="phone-me-row"
                 data-testid="phone-me-key-action"
-                onClick={() => {
-                  if (accountMenuView.key.action === "start_wizard") {
-                    useWizardStore.getState().show();
-                  } else {
-                    openSystemSettings("kiwoom");
-                  }
-                }}
+                onClick={() => openSystemSettings("kiwoom")}
               >
                 <span className="phone-me-row-label">
-                  {accountMenuView.key.action === "start_wizard" ? "키 등록 시작" : "고치기"}
+                  {accountMenuView.key.action === "register" ? "키 등록 시작" : "고치기"}
                 </span>
                 <span className="phone-me-row-end">
                   <ChevronRightIcon size={16} />

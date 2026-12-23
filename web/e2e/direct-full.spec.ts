@@ -202,7 +202,7 @@ function suite(withGateway: boolean): void {
       expect(await page.locator("body").innerText()).not.toMatch(FORBIDDEN);
     });
 
-    test("직결 마법사는 게이트웨이 요청 0건으로 키를 엔진에서 확인하고, G4 꼴에서도 주문 창이 바로 열린다", async ({ page, context, scenario, kiwoom }) => {
+    test("증권사 · 계좌에서 키를 넣으면 게이트웨이 요청 0건으로 키를 엔진에서 확인하고, G4 꼴에서도 주문 창이 바로 열린다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
       kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
       await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
@@ -213,7 +213,6 @@ function suite(withGateway: boolean): void {
       await connectAccountFromSettings(page);
 
       const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-      await settings.getByRole("radio", { name: /^키움증권/ }).click();
       const frame = await waitVaultFrame(settings, "add");
       await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
       await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);

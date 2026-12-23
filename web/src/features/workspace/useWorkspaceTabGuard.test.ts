@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { mountLayer } from "../../ui/topLayer";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { isWorkspaceTabKey, shouldBlockWorkspaceTab, workspaceTabScene, type WorkspaceTabEvent, type WorkspaceTabScene } from "./useWorkspaceTabGuard";
 
 class FakeNode {
@@ -72,7 +71,6 @@ const press = (key: string, mods: Partial<WorkspaceTabEvent> = {}): WorkspaceTab
 
 const workspace: WorkspaceTabScene = {
   ownsKeyboard: false,
-  wizardShown: false,
   dialogOpen: false,
   inDialog: false,
   desktop: true,
@@ -93,14 +91,12 @@ beforeEach(() => {
   vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal("document", { activeElement: null, addEventListener: () => {}, removeEventListener: () => {} });
   useSelectionStore.setState({ dialog: null });
-  useWizardStore.setState({ open: false });
   useAccountStore.setState({ status: null });
 });
 
 afterEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   useSelectionStore.setState({ dialog: null });
-  useWizardStore.setState({ open: false });
   useAccountStore.setState({ status: null });
   vi.unstubAllGlobals();
 });
@@ -122,7 +118,6 @@ test("Tab이 아닌 키와 조합·보조키가 붙은 Tab은 건드리지 않�
 
 test.each<[string, Partial<WorkspaceTabScene>]>([
   ["열린 메뉴·팝오버", { ownsKeyboard: true }],
-  ["설정 마법사", { wizardShown: true }],
   ["열린 대화상자 상태", { dialogOpen: true }],
   ["대화상자 안 요소", { inDialog: true }],
   ["휴대폰 폭", { desktop: false }],
@@ -170,11 +165,6 @@ test("실제 스토어 상태와 대화상자 조상·휴대폰 폭에서 sceneO
   useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "kiwoom" } } });
   expect(shouldBlockWorkspaceTab(press("Tab"), workspaceTabScene({ target: button as unknown as EventTarget }))).toBe(false);
   useSelectionStore.setState({ dialog: null });
-
-  useAccountStore.setState({ status: { state: "signed_in", provider: "google", accountId: "a", signedInAt: 1, sync: { state: "running", lastSuccessAt: 1, pendingDocuments: 0, refusedDocuments: 0, lastError: null } } });
-  useWizardStore.setState({ open: true });
-  expect(shouldBlockWorkspaceTab(press("Tab"), workspaceTabScene({ target: button as unknown as EventTarget }))).toBe(false);
-  useWizardStore.setState({ open: false });
 
   const dialog = new FakeElement({ role: "dialog" });
   const inner = dialog.append(new FakeElement()) as FakeElement;

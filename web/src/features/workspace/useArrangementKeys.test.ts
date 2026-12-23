@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { arrangementKeyCommand, type ArrangementKeyEvent, type ArrangementKeyScene } from "./useArrangementKeys";
 
 const press = (code: string, mods: Partial<ArrangementKeyEvent> = {}): ArrangementKeyEvent => ({ code, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, defaultPrevented: false, isComposing: false, ...mods });
-const open: ArrangementKeyScene = { ownsKeyboard: false, wizardShown: false, dialogOpen: false, typing: false, desktop: true, inChartCell: false, gestureRunning: false };
+const open: ArrangementKeyScene = { ownsKeyboard: false, dialogOpen: false, typing: false, desktop: true, inChartCell: false, gestureRunning: false };
 
 test("Ctrl+Z·⌘+Z는 되돌리기, Ctrl+Shift+Z·Ctrl+Y는 다시 하기다", () => {
   expect(arrangementKeyCommand(press("KeyZ"), open)).toBe("undo");
@@ -22,7 +22,6 @@ test.each<[string, Partial<ArrangementKeyScene>, Partial<ArrangementKeyEvent>]>(
   ["입력 칸", { typing: true }, {}],
   ["차트 칸 안", { inChartCell: true }, {}],
   ["대화상자", { dialogOpen: true }, {}],
-  ["설정 마법사", { wizardShown: true }, {}],
   ["열린 메뉴·팝오버", { ownsKeyboard: true }, {}],
   ["휴대폰 폭", { desktop: false }, {}],
   ["끄는 중", { gestureRunning: true }, {}],

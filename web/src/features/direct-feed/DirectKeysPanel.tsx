@@ -14,8 +14,6 @@ import {
   ENGINE_UNAVAILABLE_TEXT,
   KEYS_TITLE,
   LOADING_TEXT,
-  NO_ACCOUNT_DESC,
-  NO_ACCOUNT_TITLE,
   SYNC_ACTION,
   SYNC_LINK_HINT,
   SYNC_SAVED_TEXT,
@@ -23,6 +21,7 @@ import {
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { BrokerGroup } from "./BrokerGroup";
 import { DirectOverview } from "./DirectOverview";
+import { NoAccounts } from "./NoAccounts";
 import { useBrokerGroups, useBrokerRows } from "./brokerRows";
 import { useSyncSavedVersion } from "./useSyncSaved";
 
@@ -130,11 +129,7 @@ export function DirectKeysPanel() {
           </p>
         </div>
       ) : (
-        <div className="bk-grp bk-empty">
-          <b>{NO_ACCOUNT_TITLE}</b>
-          <p>{NO_ACCOUNT_DESC}</p>
-          <ConnectAccountButton />
-        </div>
+        <NoAccounts />
       )}
     </section>
   );

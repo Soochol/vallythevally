@@ -5,9 +5,7 @@ import { groupOfWindow } from "../../layout/dock/tree";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useAccountStore } from "../../stores/account";
 import { ownsChartKeyboard } from "../../ui/topLayer";
-import { wizardVisible, useWizardStore } from "../../stores/setupWizardOpen";
 import { undoChartSettings } from "../../chart/settingsHistory";
 import { focusTab } from "./dockInteraction";
 
@@ -15,7 +13,6 @@ export type ArrangementKeyCommand = "undo" | "redo";
 export type ArrangementKeyEvent = Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing">;
 export type ArrangementKeyScene = {
   ownsKeyboard: boolean;
-  wizardShown: boolean;
   dialogOpen: boolean;
   typing: boolean;
   desktop: boolean;
@@ -27,7 +24,7 @@ export function arrangementKeyCommand(e: ArrangementKeyEvent, scene: Arrangement
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
   const command = e.code === "KeyZ" ? (e.shiftKey ? "redo" : "undo") : e.code === "KeyY" && !e.shiftKey ? "redo" : null;
   if (!command) return null;
-  if (e.defaultPrevented || e.isComposing || scene.ownsKeyboard || scene.wizardShown || scene.dialogOpen || scene.typing || !scene.desktop || scene.inChartCell || scene.gestureRunning) return null;
+  if (e.defaultPrevented || e.isComposing || scene.ownsKeyboard || scene.dialogOpen || scene.typing || !scene.desktop || scene.inChartCell || scene.gestureRunning) return null;
   return command;
 }
 
@@ -36,7 +33,6 @@ const GESTURE_CLASSES = ["dock-dragging", "dock-resizing-col", "dock-resizing-ro
 
 const sceneOf = (e: KeyboardEvent): ArrangementKeyScene => ({
   ownsKeyboard: ownsChartKeyboard(e),
-  wizardShown: wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open),
   dialogOpen: useSelectionStore.getState().dialog !== null,
   typing: isTypingTarget(e.target),
   desktop: matchMedia(DESKTOP_QUERY).matches,

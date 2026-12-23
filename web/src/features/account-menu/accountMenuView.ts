@@ -10,7 +10,7 @@ import { avatarMark, type AvatarMark } from "./avatarMark";
 import { linkUserText } from "../status/linkText";
 
 export type KeyStorage = "browser_vault" | "keychain";
-export type KeyAction = "start_wizard" | "fix" | null;
+export type KeyAction = "register" | "fix" | null;
 export type AccountMenuItemId = "account" | "kiwoom" | "general";
 
 export interface QuoteLink {
@@ -67,7 +67,7 @@ function serverQuoteLink(link: KiwoomLinkStatus): QuoteLink {
 }
 
 function keyAction(quote: QuoteLink | null): KeyAction {
-  if (quote?.state === "noKey") return "start_wizard";
+  if (quote?.state === "noKey") return "register";
   return quote?.tone === "red" ? "fix" : null;
 }
 

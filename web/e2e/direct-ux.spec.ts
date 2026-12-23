@@ -5,7 +5,7 @@ import { clickVaultButton, deleteVaultKey, waitVaultFrame } from "./fixtures/vau
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const ETF = "069500";
@@ -443,8 +443,7 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
 
   await openSystemSettings(page);
   const settings = settingsDialog(page);
-  await settings.getByRole("button", { name: "계좌 연결" }).click();
-  await settings.getByRole("radio", { name: /^키움증권/ }).click();
+  await newAccountButton(settings).click();
   const frame = await waitVaultFrame(settings, "add");
   await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
   await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
@@ -495,7 +494,7 @@ test("설정 탭은 계좌마다 한 줄이고, 머리 계좌번호 보이기는
   const account = page.getByTestId("direct-key-account");
   await expect(account).toHaveText("****-**56");
   const settings = page.getByRole("dialog", { name: "시스템 설정" });
-  await expect(settings.getByRole("tabpanel")).not.toContainText(/서버 저장|마법사/);
+  await expect(settings.getByRole("tabpanel")).not.toContainText(/서버 저장/);
   await expect(page.locator('iframe[title="증권사 키 금고"]')).toHaveCount(0);
 
   await expect(revealButton(page)).toHaveAttribute("aria-pressed", "false");

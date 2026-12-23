@@ -67,10 +67,9 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
 };
 
 const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>> = {
-  "/src/lib/brokerGuides.ts": "broker_picker_and_key_wizard_guide",
+  "/src/lib/brokerGuides.ts": "broker_picker_and_key_issue_guide",
   "/src/lib/kiwoomPortal.ts": "broker_portal_key_setup_steps",
   "/src/lib/brokers.ts": "broker_picker_catalog",
-  "/src/vault-client/keyFlow.ts": "key_wizard_step_copy",
   "/src/features/system-settings/kisAccount.ts": "key_settings_account_shape_hint",
   "/src/features/system-settings/kiwoomPanel.ts": "key_settings_broker_panel_notice",
   "/src/features/system-settings/kiwoomUsage.ts": "key_settings_broker_usage_notice",

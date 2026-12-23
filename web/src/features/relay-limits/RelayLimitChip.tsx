@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
-import { openKeyWizard } from "../../stores/setupWizardOpen";
 import { Popover } from "../../ui/Popover";
+import { brokerMenuAvailable } from "../../vault-client/config";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { STATUS_BUTTON } from "../status/statusButton";
 import { SymbolNames } from "../status/SymbolNames";
+import { openSystemSettings } from "../system-settings/open";
 import { RELAY_CHIP_TEXT, RELAY_EXPLANATION_LINES, RELAY_LIMITED_LABEL, RELAY_REGISTER_ACTION, RELAY_REGISTER_PROMPT } from "./copy";
 import { useKeylessRelay } from "./useKeylessRelay";
 
@@ -30,17 +31,21 @@ export function RelayLimitChip() {
                 ))}
               </ul>
               <SymbolNames label={RELAY_LIMITED_LABEL} codes={limited} />
-              <p className="font-medium">{RELAY_REGISTER_PROMPT}</p>
-              <button
-                type="button"
-                className="btn-primary btn-sm self-start"
-                onClick={() => {
-                  setOpen(false);
-                  openKeyWizard();
-                }}
-              >
-                {RELAY_REGISTER_ACTION}
-              </button>
+              {brokerMenuAvailable() && (
+                <>
+                  <p className="font-medium">{RELAY_REGISTER_PROMPT}</p>
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm self-start"
+                    onClick={() => {
+                      setOpen(false);
+                      openSystemSettings("kiwoom");
+                    }}
+                  >
+                    {RELAY_REGISTER_ACTION}
+                  </button>
+                </>
+              )}
             </div>
           </PopoverFrame>
         </Popover>

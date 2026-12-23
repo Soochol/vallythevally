@@ -1,7 +1,7 @@
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import type { SettingsDetail } from "../../lib/settingsPlace";
 import { BUNDLE_IMPORT_TITLE } from "../setup-bundle/types";
-import { CONNECT_ACCOUNT_ACTION, KEY_MANAGE_ACTION, SYNC_ACTION } from "../../vault-client/directFeedCopy";
+import { CONNECT_ACCOUNT_ACTION, KEY_MANAGE_ACTION, KEY_RESTORE_TITLE, SYNC_ACTION } from "../../vault-client/directFeedCopy";
 
 export function useSettingsDetailTitle(detail: SettingsDetail | null): string {
   const alias = useKeyPresenceStore((state) => {
@@ -12,6 +12,8 @@ export function useSettingsDetailTitle(detail: SettingsDetail | null): string {
   switch (detail?.kind) {
     case "account-add":
       return CONNECT_ACCOUNT_ACTION;
+    case "key-restore":
+      return KEY_RESTORE_TITLE;
     case "account":
       return alias ?? KEY_MANAGE_ACTION;
     case "vault-sync":

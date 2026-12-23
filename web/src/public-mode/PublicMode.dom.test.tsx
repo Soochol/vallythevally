@@ -13,11 +13,9 @@ import { useUiStore } from "../stores/ui";
 import { resetDomAfterEach } from "../test/domSetup";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
-import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { KeyGate } from "../features/order/KeyGate";
 import { useServerModeStore } from "../api/serverMode";
-import { useWizardStore } from "../stores/setupWizardOpen";
 
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };
 
@@ -73,7 +71,7 @@ test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일�
   );
 
   expect(screen.getByTestId("key-gate").textContent).toContain("주문하려면 증권사 키를 연결하세요");
-  expect(screen.getByRole("button", { name: "키 연결하기" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "키 연결하기" })).toBeNull();
   expect(screen.getByRole("tab", { name: "화면" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("false");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();
@@ -204,39 +202,4 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   await expect(getJson("/api/rankings-signed-out")).rejects.toMatchObject({ code: "signed_out" });
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
   expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
-});
-
-test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고·직결 메타가 있으면 4단계 마법사와 직결 경로를 표시한다", async () => {
-  sessionStorage.clear();
-  useWizardStore.getState().show();
-  const { client, unmount } = renderWithProviders(<PublicSetupWizard />);
-  expect(screen.getByText(/지금은 연결 단계가 없습니다/)).toBeTruthy();
-  unmount();
-
-  const vaultMeta = document.createElement("meta");
-  vaultMeta.name = "tikk-vault";
-  vaultMeta.content = "https://vault.tikk.test/vault.html";
-  const directMeta = document.createElement("meta");
-  directMeta.name = "tikk-direct";
-  directMeta.content = "on";
-  document.head.append(vaultMeta, directMeta);
-
-  try {
-    stubFetch(() => ({ body: {} }));
-
-    const rendered = renderWithProviders(<PublicSetupWizard />);
-    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
-    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /^키움증권/ }));
-    fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("내 브라우저")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
-    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(false);
-    rendered.client.clear();
-  } finally {
-    vaultMeta.remove();
-    directMeta.remove();
-  }
-  client.clear();
 });

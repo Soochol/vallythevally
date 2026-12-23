@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AccountProvider } from "../../api/accountTypes";
 import { loginStartPath } from "../../session/session";
 import { beginDesktopLogin, isDesktopApp } from "../../shell";
-import { markLoginStarted } from "../../stores/setupWizardOpen";
+import { markLoginStarted } from "../../stores/loginReturn";
 
 export function useLoginStart() {
   const [leaving, setLeaving] = useState<AccountProvider | null>(null);
