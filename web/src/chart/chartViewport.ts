@@ -97,9 +97,9 @@ export class ChartViewport {
     }
   }
 
-  keep(change: () => void): void {
+  keep(change: () => void, anchorBars: readonly Bar[] = this.host.bars()): void {
     const lastBefore = this.lastBarTime();
-    this.keepUnless(change, () => this.initial.pending || (this.initial.held && this.lastBarTime() === lastBefore));
+    this.keepUnless(change, () => this.initial.pending || (this.initial.held && this.lastBarTime() === lastBefore), anchorBars);
   }
 
   reload(change: () => void): void {
@@ -130,10 +130,10 @@ export class ChartViewport {
     this.initial.forget();
   }
 
-  private keepUnless(change: () => void, holdsFit: () => boolean): void {
+  private keepUnless(change: () => void, holdsFit: () => boolean, anchorBars: readonly Bar[] = this.host.bars()): void {
     this.silently(() => {
       const scale = this.host.scale();
-      const restoreTime = captureTimeRange(scale, this.host.period(), this.scroll, this.host.bars());
+      const restoreTime = captureTimeRange(scale, this.host.period(), this.scroll, anchorBars);
       const userShift = this.scroll.unpaintedUserShift;
       change();
       if (!holdsFit()) return restoreTime();

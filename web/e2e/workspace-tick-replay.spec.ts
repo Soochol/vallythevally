@@ -1565,3 +1565,78 @@ test("아카이브 날짜의 전일 종가가 차트 전날 종가와 다르면 
   await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "0");
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "2");
 });
+
+const PRIOR_DAY_BARS: Bar[] = Array.from({ length: 80 }, (_, idx) => ({
+  t: at(UNCOLLECTED_MIDNIGHT, 14, idx),
+  o: 69_000 + idx,
+  h: 69_100 + idx,
+  l: 68_900 + idx,
+  c: 69_050 + idx,
+  v: 200,
+}));
+
+const RANGE_KEPT_CASES = [
+  { name: "재생 시각이 그날 첫 봉 앞일 때", midnight: MIDNIGHT },
+  { name: "다음 날 봉이 화면에 있을 때", midnight: ARCHIVE_MIDNIGHT },
+] as const;
+
+for (const { name, midnight } of RANGE_KEPT_CASES) {
+  test(`${name} 뒤 봉을 숨기거나 다시 흐리게 해도, 숨긴 채 새 봉이 생겨도 보던 범위가 그대로다`, async ({ page, scenario }) => {
+    seedSixWindowLayout(scenario);
+    seedTickReplayMarket(scenario, {
+      archiveMeta: { ...ARCHIVE_META, previousClose: PRIOR_DAY_BARS.at(-1)!.c },
+      bars1m: [...PRIOR_DAY_BARS, ...BARS_1M.slice(1)],
+      nextBefore: null,
+    });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const showRange = (range: { from: number; to: number }) =>
+      page.evaluate((next) => {
+        const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+        if (!probe) throw new Error("차트 프로브가 없습니다");
+        probe.chart.timeScale().setVisibleLogicalRange(next);
+      }, range);
+    const expectRange = (range: { from: number; to: number }) =>
+      expect.poll(() =>
+        page.evaluate(() => {
+          const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+          const visible = probe?.chart.timeScale().getVisibleLogicalRange();
+          return visible ? { from: Math.round(visible.from * 10) / 10, to: Math.round(visible.to * 10) / 10 } : null;
+        }),
+      ).toEqual(range);
+    const nextPaint = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+    const menu = await rightClickBar(page, at(midnight, 9, 0));
+    await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+    await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+    await page.keyboard.press("Space");
+    await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+
+    const range = { from: 65, to: 95 };
+    await showRange(range);
+    await expectRange(range);
+    await expect(chartHost(page)).not.toHaveAttribute("data-dimmed-bar-count", "0");
+    const knownBefore = Number(await chartHost(page).getAttribute("data-known-bar-count"));
+
+    await replayToolbar(page).getByTestId("tick-replay-speed-trigger").click();
+    const futureGroup = page.getByTestId("tick-replay-future-bars");
+    await futureGroup.getByRole("radio", { name: "숨김", exact: true }).click();
+    await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "0");
+    await nextPaint();
+    await expectRange(range);
+
+    await futureGroup.getByRole("radio", { name: "흐리게", exact: true }).click();
+    await expect(chartHost(page)).not.toHaveAttribute("data-dimmed-bar-count", "0");
+    await nextPaint();
+    await expectRange(range);
+
+    await futureGroup.getByRole("radio", { name: "숨김", exact: true }).click();
+    await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "0");
+    await page.keyboard.press("Escape");
+    await replayToolbar(page).getByTestId("tick-replay-step-next").click();
+    await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", String(knownBefore + 1));
+    await nextPaint();
+    await expectRange(range);
+  });
+}

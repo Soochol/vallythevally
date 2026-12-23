@@ -35,7 +35,7 @@ test("setTickReplay(null)은 host.seriesKey(view)로 feed와 fineBars를 다시 
   };
   const host: ChartTickReplayHost = {
     el,
-    chart: () => ({ timeScale: () => ({ getVisibleLogicalRange: () => null }) }) as never,
+    chart: () => ({ timeScale: () => ({ getVisibleLogicalRange: () => null, applyOptions: () => {} }) }) as never,
     disposed: () => false,
     view: () => view,
     tokens: () => ({}) as never,
@@ -230,7 +230,7 @@ function createFollowHarness(initialPeriod: "1m" | "5m" = "1m") {
   const el = { dataset: {} as Record<string, string | undefined> } as HTMLElement;
   const host: ChartTickReplayHost = {
     el,
-    chart: () => ({ timeScale: () => ({ getVisibleLogicalRange: () => visibleRange }) }) as never,
+    chart: () => ({ timeScale: () => ({ getVisibleLogicalRange: () => visibleRange, applyOptions: () => {} }) }) as never,
     disposed: () => false,
     view: () => view,
     tokens: () => ({ candleUp: "#f00", candleDown: "#00f", text2: "#888" }) as never,
