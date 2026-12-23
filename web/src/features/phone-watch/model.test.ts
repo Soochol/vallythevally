@@ -101,12 +101,25 @@ describe("summarizeGroup", () => {
       count: 3,
       avgChangeRate: 1.0,
       direction: "up",
+      expected: false,
     });
     expect(summarizeGroup(["C"], (code) => quotes[code])).toEqual({
       count: 1,
       avgChangeRate: null,
       direction: "flat",
+      expected: false,
     });
+  });
+
+  it("marks the average as expected when any averaged rate is an expected price", () => {
+    const quotes: Record<string, Quote | undefined> = {
+      A: makeQuote("A", { changeRate: 3.0 }),
+      B: makeQuote("B", { changeRate: -1.0, source: "expected" }),
+      C: makeQuote("C", { changeRate: Number.NaN, source: "expected" }),
+    };
+    const summary = (codes: string[]) => summarizeGroup(codes, (code) => quotes[code]);
+    expect(summary(["A", "B"]).expected).toBe(true);
+    expect(summary(["A", "C"]).expected).toBe(false);
   });
 });
 
