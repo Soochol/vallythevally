@@ -654,6 +654,50 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     await expect(win.locator(".ch-m[data-message-id='1'] button[aria-label='더 보기']")).toHaveCount(1);
   });
 
+  for (const menuOpen of [true, false]) {
+    test(`내 메시지 메뉴를 ${menuOpen ? "연" : "닫은"} 채 삭제 기한이 지나면 초점이 답장으로 옮겨 가고 Esc로 채팅 창이 닫힌다`, async ({
+      page,
+      scenario,
+    }) => {
+      await page.clock.install({ time: scenario.now });
+      new CommunityFixture(scenario, {
+        accountId: "acct-me",
+        nickname: "내계정",
+        chatMessages: [
+          sampleChat(1, `${BASE_DAY}T09:59:30+09:00`, {
+            accountId: "acct-me",
+            authorName: "내계정",
+            isMine: true,
+            body: "방금 쓴 내 메시지",
+          }),
+        ],
+      });
+
+      await page.goto("/");
+      await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
+      const win = page.getByTestId("chat-window");
+      const mine = win.locator(".ch-m[data-message-id='1']");
+      const more = mine.getByRole("button", { name: "더 보기", exact: true });
+      const menu = page.getByRole("menu", { name: "메시지 동작" });
+      await mine.hover();
+      await more.click();
+      await expect(menu.getByRole("menuitem", { name: "삭제", exact: true })).toBeFocused();
+      if (!menuOpen) {
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await expect(more).toBeFocused();
+      }
+
+      await page.clock.fastForward(150_000);
+
+      await expect(mine.locator("button[aria-label='더 보기']")).toHaveCount(0);
+      await expect(menu).toHaveCount(0);
+      await expect(mine.getByRole("button", { name: "답장", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(win).toHaveCount(0);
+    });
+  }
+
   test("운영자 메뉴(확인 후 삭제, 활동 제한 폼, 제한 표시·풀기)와 일반 사용자 비노출", async ({
     page,
     browser,
