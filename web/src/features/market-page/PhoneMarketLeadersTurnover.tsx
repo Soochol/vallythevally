@@ -10,7 +10,7 @@ import { EmptyState, ErrorState } from "../overlay/State";
 import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { creditChart } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
-import { averageEok, PERIOD_LABEL, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { averageEok, PERIOD_LABEL, receivedPeriodLabel, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { FlowPlot, type FlowHover } from "./FlowPlot";
 import { formatEok, signedEok, toneOf } from "./marketFormat";
 import { isNetLeadersWaiting, NET_LEADER_INVESTORS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
@@ -196,7 +196,7 @@ export function PhoneTurnoverCreditBlock({
       <section className="phone-mk-sec" aria-label="거래대금" data-testid="phone-market-turnover">
         <div className="phone-mk-sec-top">
           <h2 className="phone-mk-sec-title">거래대금</h2>
-          <span className="phone-mk-sec-meta">{PERIOD_LABEL[turnoverPeriod]} 평균 비교</span>
+          <span className="phone-mk-sec-meta">{receivedPeriodLabel(turnoverPeriod, kospiTurnover.data?.days.status === "ok" ? kospiTurnover.data.days.value.length : null)} 평균 비교</span>
         </div>
         {!turnoverOn ? (
           <FeedUnavailable />

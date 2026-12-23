@@ -17,6 +17,7 @@ export interface FlowSummary {
   readonly figures: FlowFigures | null;
   readonly detailCoverage: DetailCoverage | null;
   readonly latestAt: number | null;
+  readonly receivedDays: number | null;
 }
 
 export function useFlowFigures(market: Market, period: FlowPeriod, enabled: boolean): FlowSummary {
@@ -35,14 +36,16 @@ export function useFlowFigures(market: Market, period: FlowPeriod, enabled: bool
         figures: points === undefined ? null : intradayFigures(points, market),
         detailCoverage: null,
         latestAt: points === undefined ? null : latestIntradayAt(points),
+        receivedDays: null,
       };
     }
-    if (investors === undefined) return { figures: null, detailCoverage: null, latestAt: null };
-    if (investors.status !== "ok") return { figures: NO_FIGURES, detailCoverage: null, latestAt: null };
+    if (investors === undefined) return { figures: null, detailCoverage: null, latestAt: null, receivedDays: null };
+    if (investors.status !== "ok") return { figures: NO_FIGURES, detailCoverage: null, latestAt: null, receivedDays: null };
     return {
       figures: periodFigures(investors.value, program?.status === "ok" ? program.value : null),
       detailCoverage: periodDetailCoverage(investors.value, period),
       latestAt: null,
+      receivedDays: investors.value.length,
     };
   }, [today, period, points, investors, program, market]);
 }

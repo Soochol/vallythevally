@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { type RefObject, useState } from "react";
 import type { MarketFeatured } from "../../api/generated/MarketFeatured";
 import type { MarketFeaturedList } from "../../api/generated/MarketFeaturedList";
 import type { MarketFeaturedNote } from "../../api/generated/MarketFeaturedNote";
 import type { MarketFeaturedStock } from "../../api/generated/MarketFeaturedStock";
+import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOverviewHistogramBucket";
 import type { MarketOverviewMaThrust } from "../../api/generated/MarketOverviewMaThrust";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
 import { usePublicMode } from "../../api/serverMode";
@@ -14,10 +15,11 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
-import { BreadthWall, type WallStock } from "./BreadthWall";
-import { breadthHeadline } from "./wallModel";
+import { HomeSwarmPanel } from "../home/HomeSwarmPanel";
+import type { HomeStocks } from "../home/useHomeStocks";
+import { breadthHeadline } from "./breadthStory";
 import { EmptyNote, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
-import { formatPercent } from "./derivedFormat";
+import { bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok, signedRate, toneOf } from "./marketFormat";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
@@ -25,7 +27,7 @@ import { useInView } from "./useInView";
 import "./breadth.css";
 
 const SECTION = sectionOf("breadth");
-const WALL_SKELETON = { shape: "chart", minHeight: "var(--wl-skeleton)" } as const;
+const BUCKETS_SKELETON = { shape: "chart", minHeight: "var(--wl-skeleton-buckets)" } as const;
 const FEATURED_SKELETON = { shape: "card", minHeight: "var(--wl-skeleton)" } as const;
 
 const FEATURED_KINDS = [
@@ -37,8 +39,6 @@ const FEATURED_KINDS = [
   { value: "vi", label: "VI 발동" },
 ] as const;
 type FeaturedKind = (typeof FEATURED_KINDS)[number]["value"];
-
-const NO_STOCKS: readonly WallStock[] = [];
 
 function noteText(note: MarketFeaturedNote): string {
   switch (note.kind) {
@@ -52,9 +52,6 @@ function noteText(note: MarketFeaturedNote): string {
       return [note.viKind === "static" ? "정적" : "동적", ...(note.at === null ? [] : [formatKstClock(note.at)]), `${note.count}회`].join(" · ");
   }
 }
-
-const wallStocksOf = (list: MarketFeaturedList | null): readonly WallStock[] =>
-  list === null ? NO_STOCKS : list.stocks.flatMap(({ code, name, changeRate }) => (changeRate === null ? [] : [{ code, name, changeRate }]));
 
 function FeaturedRow({ stock, onLight }: { stock: MarketFeaturedStock; onLight: (code: string | null) => void }) {
   const send = useSendSymbol();
@@ -81,6 +78,20 @@ function FeaturedRow({ stock, onLight }: { stock: MarketFeaturedStock; onLight: 
         </span>
       </button>
     </li>
+  );
+}
+
+function BreadthBuckets({ buckets }: { buckets: readonly MarketOverviewHistogramBucket[] }) {
+  return (
+    <ol className="wl-buckets" aria-label="등락률 9구간 종목 수">
+      {buckets.map((bucket) => (
+        <li key={bucket.label} data-bucket={bucket.label}>
+          <b className="mk-num" data-tone={bucketTone(bucket.label)}>{formatCount(bucket.count)}</b>
+          <span>{bucket.label}</span>
+          <small className="mk-num">{formatPercent(bucket.sharePct)}</small>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -129,21 +140,29 @@ function featuredList(card: MarketFeatured | undefined, kind: FeaturedKind): Mar
   return part?.status === "ok" ? part.value : null;
 }
 
-export function BreadthSection({ enabled }: { enabled: boolean }) {
+export function BreadthSection({
+  sectionRef,
+  stocks,
+  signedOut,
+  enabled,
+}: {
+  sectionRef: RefObject<HTMLElement | null>;
+  stocks: HomeStocks;
+  signedOut: boolean;
+  enabled: boolean;
+}) {
   const [kind, setKind] = useState<FeaturedKind>("limitUp");
   const [litCode, setLitCode] = useState<string | null>(null);
-  const sectionRef = useRef<HTMLElement>(null);
   const inView = useInView(sectionRef);
   const publicMode = usePublicMode();
   const source = useMarketSource();
   const supported = publicMode || feedBrokerOf(source) !== "kis";
-  const derived = useMarketDerived("all", { enabled });
-  const featured = useMarketFeatured({ enabled: enabled && inView && supported });
+  const detailed = enabled && !signedOut;
+  const derived = useMarketDerived("all", { enabled: detailed });
+  const featured = useMarketFeatured({ enabled: detailed && inView && supported });
   const { rising, falling } = useBreadthCounts(enabled);
   const preMarketNxt = derived.data?.histogramBasis === "nxtPreMarket";
   const snapshotDay = derived.data?.venueShare.status === "ok" ? derived.data.venueShare.value.snapshotDay : undefined;
-  const list = featuredList(featured.data, kind);
-  const marked = useMemo(() => wallStocksOf(list), [list]);
   const countText = (id: FeaturedKind) => {
     const found = featuredList(featured.data, id);
     return found === null ? "" : ` ${formatCount(found.total)}${found.truncated ? "+" : ""}`;
@@ -153,42 +172,47 @@ export function BreadthSection({ enabled }: { enabled: boolean }) {
       section={SECTION}
       sectionRef={sectionRef}
       headline={breadthHeadline(rising, falling)}
-      lead={preMarketNxt ? "점 하나가 종목 하나입니다. 지금은 NXT 장전 거래 종목만 셉니다." : "점 하나가 종목 하나입니다. 특징 종목은 밝은 점으로 표시합니다."}
+      lead={`원 하나가 종목 하나이고 크기는 거래대금입니다. 오른쪽일수록 많이 올랐습니다.${preMarketNxt ? " 구간별 종목 수는 NXT 장전 거래 종목만 셉니다." : ""}`}
       meta={preMarketNxt ? <Badge>NXT 장전</Badge> : snapshotDay === undefined ? undefined : <SnapshotBadge day={snapshotDay} />}
-      actions={supported ? <Segmented<FeaturedKind> label="특징 종목 고르기" mode="pressed" size="sm" value={kind} options={FEATURED_KINDS.map(({ value, label }) => ({ value, label: `${label}${countText(value)}` }))} onChange={setKind} /> : undefined}
+      actions={supported && !signedOut ? <Segmented<FeaturedKind> label="특징 종목 고르기" mode="pressed" size="sm" value={kind} options={FEATURED_KINDS.map(({ value, label }) => ({ value, label: `${label}${countText(value)}` }))} onChange={setKind} /> : undefined}
     >
-      <div className="wl-body">
+      <div className="wl-body" data-solo={signedOut ? "" : undefined}>
         <div className="wl-wall">
-          <Loaded query={derived} label="등락 분포" skeleton={WALL_SKELETON}>
-            {(card) => (
-              <>
-                <PartView part={card.histogram} onRetry={() => void derived.refetch()}>
-                  {(buckets) => buckets.length === 0 ? <EmptyNote>등락률 분포 표본이 없습니다</EmptyNote> : <BreadthWall buckets={buckets} marked={marked} litCode={litCode} />}
-                </PartView>
-                <PartView part={card.maThrust} onRetry={() => void derived.refetch()}>{(thrust) => <MovingAverages thrust={thrust} />}</PartView>
-                {card.venueShare.status === "ok" && <VenueLine share={card.venueShare.value} />}
-              </>
-            )}
-          </Loaded>
-        </div>
-        <div className="wl-featured" data-testid="featured">
-          {!supported ? (
-            <FeedUnavailable />
-          ) : (
-            <Loaded query={featured} label="특징 종목" skeleton={FEATURED_SKELETON}>
+          <HomeSwarmPanel stocks={stocks} litCode={litCode} />
+          {!signedOut && (
+            <Loaded query={derived} label="등락 분포" skeleton={BUCKETS_SKELETON}>
               {(card) => (
-                <PartView part={card[kind]} onRetry={() => void featured.refetch()}>
-                  {(value) => (
-                    <>
-                      <h3 className="page-part-title">{FEATURED_KINDS.find((entry) => entry.value === kind)!.label}</h3>
-                      {value.stocks.length === 0 ? <EmptyNote>해당 종목이 없습니다</EmptyNote> : <ol className="wl-stocks">{value.stocks.map((stock) => <FeaturedRow key={stock.code} stock={stock} onLight={setLitCode} />)}</ol>}
-                    </>
-                  )}
-                </PartView>
+                <>
+                  <PartView part={card.histogram} onRetry={() => void derived.refetch()}>
+                    {(buckets) => buckets.length === 0 ? <EmptyNote>등락률 분포 표본이 없습니다</EmptyNote> : <BreadthBuckets buckets={buckets} />}
+                  </PartView>
+                  <PartView part={card.maThrust} onRetry={() => void derived.refetch()}>{(thrust) => <MovingAverages thrust={thrust} />}</PartView>
+                  {card.venueShare.status === "ok" && <VenueLine share={card.venueShare.value} />}
+                </>
               )}
             </Loaded>
           )}
         </div>
+        {!signedOut && (
+          <div className="wl-featured" data-testid="featured">
+            {!supported ? (
+              <FeedUnavailable />
+            ) : (
+              <Loaded query={featured} label="특징 종목" skeleton={FEATURED_SKELETON}>
+                {(card) => (
+                  <PartView part={card[kind]} onRetry={() => void featured.refetch()}>
+                    {(value) => (
+                      <>
+                        <h3 className="page-part-title">{FEATURED_KINDS.find((entry) => entry.value === kind)!.label}</h3>
+                        {value.stocks.length === 0 ? <EmptyNote>해당 종목이 없습니다</EmptyNote> : <ol className="wl-stocks">{value.stocks.map((stock) => <FeaturedRow key={stock.code} stock={stock} onLight={setLitCode} />)}</ol>}
+                      </>
+                    )}
+                  </PartView>
+                )}
+              </Loaded>
+            )}
+          </div>
+        )}
       </div>
     </MarketSection>
   );

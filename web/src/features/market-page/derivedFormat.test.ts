@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import * as marketSession from "../../lib/marketSession";
 import { bucketTone, formatPercent, formatSnapshotDayLabel, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
-import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./MarketPage";
+import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./marketFreshness";
 
 describe("derivedFormat", () => {
   it("히스토그램 구간 라벨의 방향을 가른다", () => {

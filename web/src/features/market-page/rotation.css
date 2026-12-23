@@ -1,5 +1,6 @@
 .mk-page { --rt-map-h: 560px; --rt-tiles-h: 236px; }
 .rt-body { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s6) calc(var(--s6) + var(--s3)); }
+.rt-body[data-solo] { grid-template-columns: minmax(0, 1fr); }
 .rt-rotation, .rt-sectors { min-width: 0; }
 .rt-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
 .rt-map { position: relative; height: var(--rt-map-h); }

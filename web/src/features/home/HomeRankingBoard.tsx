@@ -1,35 +1,33 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { MarketSection } from "../market-page/MarketSection";
+import { sectionOf } from "../market-page/marketSections";
 import { buildRankingTitle, HOME_RANKING_LIMIT } from "./homeModel";
 import { HomeRankingList } from "./HomeRankingList";
-import { HomeSectionHead } from "./HomeSectionHead";
-import type { HomeStock } from "./homeStocks";
-import type { HomeRanking } from "./useHomeRanking";
+import type { HomeStocks } from "./useHomeStocks";
+
+const SECTION = sectionOf("ranking");
 
 export function HomeRankingBoard({
   sectionRef,
-  tradeAmount,
-  gainers,
-  losers,
   stocks,
   onPickRow,
+  children,
 }: {
   readonly sectionRef: RefObject<HTMLElement | null>;
-  readonly tradeAmount: HomeRanking;
-  readonly gainers: HomeRanking;
-  readonly losers: HomeRanking;
-  readonly stocks: ReadonlyMap<SymbolCode, HomeStock>;
+  readonly stocks: HomeStocks;
   readonly onPickRow: (row: RankingRow) => void;
+  readonly children?: ReactNode;
 }) {
+  const { tradeAmount, gainers, losers, byCode } = stocks;
   return (
-    <section ref={sectionRef} className="home-section" data-home-section="ranking" aria-label="국내 주식 순위">
-      <HomeSectionHead title={buildRankingTitle(tradeAmount.rows) ?? "국내 주식 순위"} more={{ to: "/market?view=breadth", label: "순위 전체" }} />
+    <MarketSection section={SECTION} sectionRef={sectionRef} headline={buildRankingTitle(tradeAmount.rows)}>
       <div className="home-columns" data-columns="three">
         {[tradeAmount, gainers, losers].map((ranking) => (
-          <HomeRankingList key={ranking.kind} ranking={ranking} stocks={stocks} limit={HOME_RANKING_LIMIT} onPick={onPickRow} />
+          <HomeRankingList key={ranking.kind} ranking={ranking} stocks={byCode} limit={HOME_RANKING_LIMIT} onPick={onPickRow} />
         ))}
       </div>
-    </section>
+      {children}
+    </MarketSection>
   );
 }

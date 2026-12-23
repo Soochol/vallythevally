@@ -15,7 +15,7 @@ import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { MarketPage } from "../market-page/MarketPage";
+import { HomePage } from "../home/HomePage";
 import { RankingWindow } from "../ranking/RankingWindow";
 import { ScreenerPanel } from "../screener/ScreenerPanel";
 import { ScreenerStorageSection } from "../system-settings/ScreenerStorageSection";
@@ -136,7 +136,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
   client.clear();
 
   useKiwoomLinkStore.getState().receiveSourceSnapshot(KIS_FAILED_KIWOOM_RECEIVES, 0);
-  const marketView = renderWithProviders(<MarketPage />);
+  const marketView = renderWithProviders(<HomePage />);
   expect((await screen.findAllByText("코스피")).length).toBeGreaterThan(0);
   expect(screen.queryByText("시세 연결 전입니다")).toBeNull();
   marketView.client.clear();
@@ -163,7 +163,7 @@ test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순�
 
   const { client } = renderWithProviders(
     <>
-      <MarketPage />
+      <HomePage />
       <RankingWindow id={windowId("rk-1")} />
       <ScreenerPanel id={null} />
       <ScreenerStorageSection />

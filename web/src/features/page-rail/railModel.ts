@@ -1,7 +1,7 @@
 import type { CommPanelTab } from "../../stores/commPanel";
 import { isPageShown, pathOfPage, type PageId, type PageVisibility } from "./pages";
 
-export type RailNavPageId = Exclude<PageId, "board" | "requests">;
+export type RailNavPageId = Exclude<PageId, "market" | "board" | "requests">;
 
 export interface RailNavPage {
   readonly id: RailNavPageId;
@@ -12,7 +12,6 @@ export interface RailNavPage {
 const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
   home: "홈",
   workspace: "차트",
-  market: "시장 종합",
   heatmap: "히트맵",
   etf: "ETF",
   journal: "매매 복기",
@@ -23,7 +22,6 @@ const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
 const RAIL_NAV_ORDER = [
   "home",
   "workspace",
-  "market",
   "heatmap",
   "etf",
   "journal",

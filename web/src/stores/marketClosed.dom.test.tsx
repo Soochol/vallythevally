@@ -15,15 +15,16 @@ import { useServerClock } from "../api/serverClock";
 import { errorResponse, stubFetch } from "../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "../features/data-age/DataAgeNote";
-import { MarketPage, resolveMarketFreshnessView } from "../features/market-page/MarketPage";
+import { HomePage } from "../features/home/HomePage";
+import { resolveMarketFreshnessView } from "../features/market-page/marketFreshness";
 import { Freshness } from "../features/pages/Freshness";
 import { PageFrame } from "../features/pages/PageFrame";
 import { TopbarClock } from "../features/topbar/TopbarClock";
 import { resolveServerClosedToday } from "./marketClosed";
 
-const OTHER_MARKET_CARDS = /^\/api\/(bars|market-overview\/(?!index$))/;
+const OTHER_CARDS = /^\/(v1\/community|api\/(bars|etf|heatmap|move-reasons|rankings|market-overview\/(?!index$)))/;
 const stubMarketFetch = (handler: Parameters<typeof stubFetch>[0]) =>
-  stubFetch((call) => (OTHER_MARKET_CARDS.test(call.pathname) ? errorResponse("unavailable", { code: "unavailable", status: 503 }) : handler(call)));
+  stubFetch((call) => (OTHER_CARDS.test(call.pathname) ? errorResponse("unavailable", { code: "unavailable", status: 503 }) : handler(call)));
 
 const kstSec = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 const renderWithQuery = (ui: ReactElement) => {
@@ -97,9 +98,9 @@ function renderMarketPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/market"]}>
+      <MemoryRouter initialEntries={["/home"]}>
         <TopbarClock />
-        <MarketPage />
+        <HomePage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
