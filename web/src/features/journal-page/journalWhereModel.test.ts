@@ -8,6 +8,7 @@ import {
   buildRibbonModel,
   buildScatterModel,
   buildStripModel,
+  STRIP_MARKER_ROW_HEIGHT,
 } from "./journalWhereChartModels";
 import {
   aggregateWhere,
@@ -20,6 +21,7 @@ import {
   resolveDefaultStyleTab,
   STYLE_QUAD_MIN_TRADES,
   WHERE_SESSIONS,
+  WHERE_STYLES,
 } from "./journalWhereModel";
 
 function makeTrades(): readonly JournalTrade[] {
@@ -165,7 +167,13 @@ describe("journalWhereModel", () => {
     expect(scatter.buckets.some((b) => b.iqrBox !== null)).toBe(true);
     expect(scatter.buckets.some((b) => b.medianLine !== null)).toBe(true);
 
-    const strip = buildStripModel(demo, true, 760);
+    const strip = buildStripModel(
+      demo,
+      true,
+      760,
+      WHERE_STYLES.map((style) => ({ key: String(style.idx), label: style.name, toneClass: null, has: (trade: JournalTrade) => trade.styleIdx === style.idx })),
+      STRIP_MARKER_ROW_HEIGHT,
+    );
     expect(strip.lanes).toHaveLength(3);
     expect(strip.lanes.some((l) => l.markers.length > 0)).toBe(true);
   });

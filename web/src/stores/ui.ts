@@ -16,6 +16,7 @@ import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type ReplayFutureBarsMode, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { normalizeDisplayName } from "../persist/profile";
+import type { StoredJournalRules } from "../persist/journalRules";
 import { registerWindowReclaim } from "./windowReclaim";
 
 interface UiStore {
@@ -48,6 +49,7 @@ interface UiStore {
   setKeepDateOnPeriodChange(enabled: boolean): void;
   setCrosshairSync(sync: CrosshairSyncPref): void;
   setDisplayName(raw: string): void;
+  setJournalRules(rules: StoredJournalRules): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -152,6 +154,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
       edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
     setCrosshairSync: (crosshairSync) =>
       edit((p) => (p.crosshairSync.enabled === crosshairSync.enabled && p.crosshairSync.scope === crosshairSync.scope ? p : { ...p, crosshairSync })),
+    setJournalRules: (journalRules) => edit((p) => (p.journalRules === journalRules ? p : { ...p, journalRules })),
     setDisplayName: (raw) => {
       const displayName = normalizeDisplayName(raw);
       edit((p) => (p.profile.displayName === displayName ? p : { ...p, profile: { displayName } }));

@@ -77,7 +77,6 @@ export function TimeRibbonChart({
   const clipDn = `${clipBase}-dn`;
   const model = useMemo(() => buildRibbonModel(trades, afterCost, width), [trades, afterCost, width]);
   const endTone = model.finalCum >= 0 ? "up" : "dn";
-  const endLabelDy = model.finalCum >= 0 && model.y0 - model.endY > 28 ? 19 : -11;
 
   return (
     <svg
@@ -180,19 +179,23 @@ export function TimeRibbonChart({
       <path d={model.linePath} clipPath={`url(#${clipDn})`} className="jrn-v2-line-dn" />
 
       <circle
+        data-ribbon-dot=""
         className={`jrn-v2-dot jrn-v2-fill-${endTone}`}
         cx={model.endX}
         cy={model.endY}
         r={4.5}
       />
-      <text
-        className="jrn-v2-tb jrn-v2-num jrn-v2-halo"
-        x={model.endX - 10}
-        y={model.endY + endLabelDy}
-        textAnchor="end"
-      >
-        {`장 마감까지 누적 ${formatWhereWon(model.finalCum)}`}
-      </text>
+      {model.endLabelSpot !== undefined && (
+        <text
+          className="jrn-v2-tb jrn-v2-num jrn-v2-halo"
+          x={model.endLabelSpot.x}
+          y={model.endLabelSpot.y}
+          textAnchor={model.endLabelSpot.anchor}
+          data-ribbon-label=""
+        >
+          {model.endLabel}
+        </text>
+      )}
 
       <text className="jrn-v2-ts" x={model.left - 8} y={model.buyStripY + 12} textAnchor="end">
         매수
@@ -267,19 +270,21 @@ export function TimeRibbonChart({
 
       {model.showSparseDots &&
         model.points.map((pt) => {
-          const placeLeft = pt.x > model.width - model.right - 150;
           const tone = pt.pnl >= 0 ? "up" : "dn";
           return (
             <g key={pt.trade.id}>
-              <circle className={`jrn-v2-dot jrn-v2-fill-${tone}`} cx={pt.x} cy={pt.y} r={5} />
-              <text
-                className="jrn-v2-t jrn-v2-halo"
-                x={placeLeft ? pt.x - 9 : pt.x + 9}
-                y={pt.y + (pt.pnl >= 0 ? -9 : 17)}
-                textAnchor={placeLeft ? "end" : "start"}
-              >
-                {`${pt.trade.name} ${formatWhereWon(pt.pnl)}`}
-              </text>
+              <circle data-ribbon-dot="" className={`jrn-v2-dot jrn-v2-fill-${tone}`} cx={pt.x} cy={pt.y} r={5} />
+              {pt.labelSpot !== undefined && (
+                <text
+                  className="jrn-v2-t jrn-v2-halo"
+                  x={pt.labelSpot.x}
+                  y={pt.labelSpot.y}
+                  textAnchor={pt.labelSpot.anchor}
+                  data-ribbon-label=""
+                >
+                  {pt.label}
+                </text>
+              )}
               <circle
                 className="jrn-v2-dothit"
                 cx={pt.x}

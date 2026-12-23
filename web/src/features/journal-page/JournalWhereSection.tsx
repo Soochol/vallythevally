@@ -1,21 +1,19 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Segmented } from "../ui/Segmented";
-import {
-  formatCompactWon,
-  matchTradeFilter,
-  resolveNote,
-  toneClass,
-  tradePnl,
-} from "./journalEngine";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { matchTradeFilter, resolveNote } from "./journalEngine";
+import type { HitHost } from "./hitHost";
+import { JournalWherePart } from "./JournalWherePart";
+import { buildTagConclusion, holdRows, styleRows, tagRows, timeRows } from "./journalWhereParts";
+import { WhereTable } from "./WhereTable";
 import type { PatternIndex } from "./journalPatternConditions";
 import { useJournalStore } from "./journalStore";
+import { STRIP_MARKER_ROW_HEIGHT, type StripLaneDef } from "./journalWhereChartModels";
 import { usePlotWidth } from "./usePlotWidth";
-import { DEFAULT_TAGS, type JournalFilterKey, type JournalTrade } from "./journalTypes";
+import { type JournalFilterKey, type JournalTrade } from "./journalTypes";
 import {
   HoldMirrorChart,
   HoldScatterChart,
   StyleQuadChart,
-  StyleStripChart,
+  LaneStripChart,
 } from "./JournalWhereStyleHoldCharts";
 import {
   TimeMatrixChart,
@@ -24,50 +22,36 @@ import {
   type WhereTooltipState,
 } from "./JournalWhereTimeCharts";
 import {
-  aggregateWhere,
   buildHoldConclusion,
   buildStyleConclusion,
   buildTimeConclusion,
-  formatProfitRatio,
-  formatWhereWon,
-  formatWinRate,
   resolveDefaultStyleTab,
   STYLE_QUAD_MIN_TRADES,
   WHERE_STYLES,
-  type WhereConclusionSegment,
   type WhereHoldTab,
   type WhereStyleTab,
   type WhereTimeTab,
   type WhereTooltipContent,
 } from "./journalWhereModel";
 
+const TAG_ROW_HEIGHT = 56;
+const STYLE_LANES: readonly StripLaneDef[] = WHERE_STYLES.map((style) => ({
+  key: String(style.idx),
+  label: style.name,
+  toneClass: `jrn-v2-s${style.idx}-fill`,
+  has: (trade) => trade.styleIdx === style.idx,
+}));
+
 interface Props {
   readonly periodTrades: readonly JournalTrade[];
   readonly patternIndex: PatternIndex;
   readonly filteredListCount: number;
   readonly onScrollTop: () => void;
+  readonly hitHost: HitHost | null;
+  readonly hits: ReactNode;
 }
 
-export function ConclusionText({
-  segments,
-  testId,
-}: {
-  readonly segments: readonly WhereConclusionSegment[];
-  readonly testId: string;
-}) {
-  return (
-    <p className="jrn-v2-conclusion" data-testid={testId}>
-      {segments.map((seg, idx) => {
-        if (seg.emphasis === "up") return <b key={idx} className="jrn-up">{seg.text}</b>;
-        if (seg.emphasis === "dn") return <b key={idx} className="jrn-dn">{seg.text}</b>;
-        if (seg.emphasis === "strong") return <b key={idx}>{seg.text}</b>;
-        return <span key={idx}>{seg.text}</span>;
-      })}
-    </p>
-  );
-}
-
-export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop }: Props) {
+export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop, hitHost, hits }: Props) {
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
   const notes = useJournalStore((s) => s.notes);
@@ -84,10 +68,12 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
   const timePlotRef = useRef<HTMLDivElement | null>(null);
   const stylePlotRef = useRef<HTMLDivElement | null>(null);
   const holdPlotRef = useRef<HTMLDivElement | null>(null);
+  const tagPlotRef = useRef<HTMLDivElement | null>(null);
 
   const timeWidth = usePlotWidth(timePlotRef, 660);
   const styleWidth = usePlotWidth(stylePlotRef, 660);
   const holdWidth = usePlotWidth(holdPlotRef, 660);
+  const tagWidth = usePlotWidth(tagPlotRef, 660);
 
   const hasAnyFilter = Object.values(filters).some((v) => v !== null);
 
@@ -128,37 +114,20 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
     [holdTrades, afterCost],
   );
 
-  const styleCardStats = useMemo(
-    () =>
-      WHERE_STYLES.map((style) => ({
-        style,
-        agg: aggregateWhere(
-          styleTrades.filter((t) => t.styleIdx === style.idx),
-          afterCost,
-        ),
-      })),
-    [styleTrades, afterCost],
+  const tagTrades = useMemo(() => tradesExcept("tag"), [tradesExcept]);
+  const tagsOf = useCallback((trade: JournalTrade) => resolveNote(trade, notes).tags, [notes]);
+  const tags = useMemo(() => tagRows(tagTrades, tagsOf, afterCost, filters.tag), [tagTrades, tagsOf, afterCost, filters.tag]);
+  const tagLanes = useMemo<readonly StripLaneDef[]>(
+    () => tags.filter((row) => row.agg.n > 0).map((row) => ({
+      key: row.key,
+      label: row.label,
+      toneClass: null,
+      has: (trade) => tagsOf(trade).includes(row.key),
+    })),
+    [tags, tagsOf],
   );
 
-  const tagStats = useMemo(() => {
-    const map = new Map<string, { tag: string; n: number; p: number }>(
-      DEFAULT_TAGS.map((tg) => [tg, { tag: tg, n: 0, p: 0 }]),
-    );
-    for (const t of tradesExcept("tag")) {
-      const tp = tradePnl(t, afterCost);
-      for (const tg of resolveNote(t, notes).tags) {
-        const cur = map.get(tg) ?? { tag: tg, n: 0, p: 0 };
-        cur.n += 1;
-        cur.p += tp;
-        map.set(tg, cur);
-      }
-    }
-    return [...map.values()]
-      .filter((x) => x.n > 0 || filters.tag === x.tag)
-      .sort((a, b) => b.n - a.n);
-  }, [tradesExcept, afterCost, notes, filters.tag]);
-
-  const handleHover = useCallback((content: WhereTooltipContent, e: MouseEvent<SVGElement>) => {
+  const handleHover = useCallback((content: WhereTooltipContent, e: MouseEvent<Element>) => {
     setTip({ content, clientX: e.clientX, clientY: e.clientY });
   }, []);
 
@@ -181,340 +150,251 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
     setHoldTab(next);
   };
 
+  const dots = (
+    <>
+      <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
+      <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
+    </>
+  );
+  const hitsOf = (host: HitHost) => (hitHost === host ? hits : null);
+  const tableHandlers = { onHover: handleHover, onLeave: handleLeave };
+  const styleStripProps = {
+    lanes: STYLE_LANES,
+    rowHeight: STRIP_MARKER_ROW_HEIGHT,
+    label: "산 방식별 수익률 분포",
+    testId: "journal-chart-strip",
+    laneTestId: (key: string) => `journal-strip-style-${key}`,
+    activeKey: filters.style === null ? null : String(filters.style),
+    onToggle: (key: string) => toggleFilter("style", Number(key)),
+  };
+
   return (
-    <section className="jrn-where" data-testid="journal-where-section" aria-label="매매 패턴 및 조건 분해">
+    <section className="jrn-where" data-testid="journal-where-section" aria-label="어디서 벌고 잃었나">
       <div className="jrn-band-head">
         <h2 className="jrn-band-title page-section-title">어디서 벌고 잃었나</h2>
         <span className="jrn-grow" />
         {hasAnyFilter && (
-          <button
-            type="button"
-            className="jrn-route-btn"
-            data-testid="journal-where-jump-top"
-            onClick={onScrollTop}
-          >
+          <button type="button" className="jrn-route-btn" data-testid="journal-where-jump-top" onClick={onScrollTop}>
             {`↑ ${filteredListCount}건 보기`}
           </button>
         )}
       </div>
+      <p className="jrn-where-sub">줄을 누르면 그 매매만 남고, 목록과 아래 분석도 함께 바뀝니다.</p>
 
-      <div className="jrn-v2-stack">
-        <article className="jrn-v2-card" data-testid="journal-where-time-card">
-          <div className="jrn-v2-card-hd">
-            <div className="jrn-v2-card-title-col">
-              <span className="jrn-v2-kicker">01 · 매매시간</span>
-              <h3 className="page-section-title">언제 벌고 잃나</h3>
-              <ConclusionText segments={timeConclusion} testId="journal-where-time-conclusion" />
-            </div>
-            <Segmented
-              label="매매시간 차트"
-              mode="pressed"
-              size="sm"
-              value={timeTab}
-              options={[
-                { value: "ribbon", label: "손익 리본" },
-                { value: "matrix", label: "진입→청산 흐름" },
-              ]}
-              onChange={handleTimeTabChange}
+      <JournalWherePart
+        id="time"
+        title="언제 벌고 잃었나"
+        conclusion={timeConclusion}
+        hits={hitsOf("time")}
+        table={
+          <WhereTable
+            rows={timeRows(tradesExcept("slot"), afterCost)}
+            selected={filters.slot}
+            rowTestId={(key) => `journal-time-row-${key}`}
+            onToggle={(key) => toggleFilter("slot", key)}
+            {...tableHandlers}
+          />
+        }
+        views={{
+          label: "매매시간 차트",
+          value: timeTab,
+          options: [{ value: "ribbon", label: "시각순 누적" }, { value: "matrix", label: "산 시각과 판 시각" }],
+          onChange: handleTimeTabChange,
+        }}
+        plotRef={timePlotRef}
+        plot={
+          timeTrades.length === 0 ? null : timeTab === "ribbon" ? (
+            <TimeRibbonChart
+              trades={timeTrades}
+              afterCost={afterCost}
+              width={timeWidth}
+              activeSlot={filters.slot}
+              onToggleSlot={(slot) => toggleFilter("slot", slot)}
+              {...tableHandlers}
             />
-          </div>
-
-          <div className="jrn-v2-card-body">
-            <div className="jrn-v2-ctitle">
-              <b>{timeTab === "ribbon" ? "손익 리본 + 체결 스트립" : "진입 → 청산 매트릭스"}</b>
-              <span>
-                {timeTab === "ribbon"
-                  ? "진입 시각순 누적 손익과 시간대별 매수·매도 체결"
-                  : "칸 숫자는 거래 수, 색은 순손익"}
-              </span>
-            </div>
-
-            <div ref={timePlotRef} className="jrn-v2-plot">
-              {timeTrades.length === 0 ? (
-                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
-              ) : timeTab === "ribbon" ? (
-                <TimeRibbonChart
-                  trades={timeTrades}
-                  afterCost={afterCost}
-                  width={timeWidth}
-                  activeSlot={filters.slot}
-                  onToggleSlot={(slot) => toggleFilter("slot", slot)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              ) : (
-                <TimeMatrixChart
-                  trades={timeTrades}
-                  afterCost={afterCost}
-                  width={timeWidth}
-                  activeMatrixCell={filters.matrixCell}
-                  onToggleMatrixCell={(key) => toggleFilter("matrixCell", key)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              )}
-            </div>
-
-            <div className="jrn-v2-legend">
-              <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
-              <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
-              {timeTab === "ribbon" ? (
-                <>
-                  <span><i className="jrn-v2-lg-tk" />체결 1건</span>
-                  <span className="jrn-mute">가로축은 세션 단위 균등 폭(장초반 30분·동시호가를 넓게 표시)</span>
-                </>
-              ) : (
-                <>
-                  <span className="jrn-mute">색이 진할수록 금액이 큼</span>
-                  <span className="jrn-mute">옅은 칸은 일어날 수 없는 조합(청산이 진입보다 앞)</span>
-                </>
-              )}
-            </div>
-          </div>
-        </article>
-
-        <article className="jrn-v2-card" data-testid="journal-where-style-card">
-          <div className="jrn-v2-card-hd">
-            <div className="jrn-v2-card-title-col">
-              <div className="jrn-v2-kicker-row">
-                <span className="jrn-v2-kicker">02 · 진입방식</span>
-                {isSmallStyleSample && styleTrades.length > 0 && (
-                  <span className="jrn-v2-thin-pill" data-testid="journal-where-style-auto-note">
-                    {`표본 ${STYLE_QUAD_MIN_TRADES}건 미만 · 분포 스트립 기본 표시`}
-                  </span>
-                )}
-              </div>
-              <h3 className="page-section-title">어떤 방식으로 벌고 잃나</h3>
-              <ConclusionText segments={styleConclusion} testId="journal-where-style-conclusion" />
-            </div>
-            <Segmented
-              label="진입방식 차트"
-              mode="pressed"
-              size="sm"
-              value={activeStyleTab}
-              options={[
-                { value: "quad", label: "기대값 지도" },
-                { value: "strip", label: "분포 스트립" },
-              ]}
-              onChange={handleStyleTabChange}
+          ) : (
+            <TimeMatrixChart
+              trades={timeTrades}
+              afterCost={afterCost}
+              width={timeWidth}
+              activeMatrixCell={filters.matrixCell}
+              onToggleMatrixCell={(key) => toggleFilter("matrixCell", key)}
+              {...tableHandlers}
             />
-          </div>
-
-          <div className="jrn-v2-card-body">
-            <div className="jrn-v2-ctitle">
-              <b>{activeStyleTab === "quad" ? "기대값 지도" : "거래별 수익률 분포"}</b>
-              <span>
-                {activeStyleTab === "quad"
-                  ? "승률 × 손익비, 원 크기는 거래 수"
-                  : "점 하나가 거래 한 건"}
-              </span>
-            </div>
-
-            <div ref={stylePlotRef} className="jrn-v2-plot">
-              {styleTrades.length === 0 ? (
-                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
-              ) : activeStyleTab === "quad" ? (
-                <StyleQuadChart
-                  trades={styleTrades}
-                  afterCost={afterCost}
-                  width={styleWidth}
-                  activeStyle={filters.style}
-                  onToggleStyle={(styleIdx) => toggleFilter("style", styleIdx)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              ) : (
-                <StyleStripChart
-                  trades={styleTrades}
-                  afterCost={afterCost}
-                  width={styleWidth}
-                  activeStyle={filters.style}
-                  onToggleStyle={(styleIdx) => toggleFilter("style", styleIdx)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              )}
-            </div>
-
-            <div className="jrn-v2-legend">
-              {activeStyleTab === "quad" ? (
-                WHERE_STYLES.map((s) => (
-                  <span key={s.idx}>
-                    <i className={`jrn-v2-lg-dot jrn-v2-bg-s${s.idx}`} />
-                    {s.name}
-                    {" "}
-                    <span className="jrn-mute">{s.sub}</span>
-                  </span>
-                ))
-              ) : (
-                <>
-                  <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
-                  <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
-                  <span><i className="jrn-v2-lg-tk jrn-v2-lg-tk-ink" />평균 수익 · 평균 손실</span>
-                </>
-              )}
-            </div>
-
-            <div
-              className={`jrn-v2-stats${filters.style !== null ? " jrn-has-sel" : ""}`}
-              data-testid="journal-where-style-cards"
-            >
-              {styleCardStats.map(({ style, agg }) => {
-                const freqPct = styleTrades.length > 0 ? (agg.n / styleTrades.length) * 100 : 0;
-                const netTone = toneClass(agg.net);
-                return (
-                  <button
-                    key={style.idx}
-                    type="button"
-                    className="jrn-v2-stat"
-                    aria-pressed={filters.style === style.idx}
-                    data-testid={`journal-style-card-${style.idx}`}
-                    onClick={() => toggleFilter("style", style.idx)}
-                  >
-                    <div className="jrn-v2-stat-head">
-                      <i className={`jrn-v2-lg-dot jrn-v2-bg-s${style.idx}`} />
-                      <b>{style.name}</b>
-                      <span>{style.sub}</span>
-                    </div>
-                    {agg.n > 0 ? (
-                      <>
-                        <div className={`jrn-v2-stat-tot${netTone ? ` jrn-${netTone}` : ""}`}>
-                          {formatWhereWon(agg.net)}
-                        </div>
-                        <div className="jrn-v2-freq" aria-hidden="true">
-                          <span className={`jrn-v2-bg-s${style.idx}`} style={{ width: `${freqPct.toFixed(1)}%` }} />
-                        </div>
-                        <dl className="jrn-v2-stat-dl">
-                          <dt>빈도</dt>
-                          <dd>{`${agg.n}건 · ${Math.round(freqPct)}%`}</dd>
-                          <dt>승률</dt>
-                          <dd>{formatWinRate(agg.wr)}</dd>
-                          <dt>평균 수익</dt>
-                          <dd className={agg.aw !== null ? "jrn-up" : "jrn-mute"}>{formatWhereWon(agg.aw)}</dd>
-                          <dt>평균 손실</dt>
-                          <dd className={agg.al !== null ? "jrn-dn" : "jrn-mute"}>{formatWhereWon(agg.al)}</dd>
-                          <dt>손익비</dt>
-                          <dd>{formatProfitRatio(agg.pf)}</dd>
-                        </dl>
-                      </>
-                    ) : (
-                      <>
-                        <div className="jrn-v2-stat-tot jrn-mute">—</div>
-                        <dl className="jrn-v2-stat-dl">
-                          <dt>빈도</dt>
-                          <dd>0건</dd>
-                        </dl>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </article>
-
-        <article className="jrn-v2-card" data-testid="journal-where-hold-card">
-          <div className="jrn-v2-card-hd">
-            <div className="jrn-v2-card-title-col">
-              <span className="jrn-v2-kicker">03 · 보유기간</span>
-              <h3 className="page-section-title">얼마나 들고 있을 때 벌고 잃나</h3>
-              <ConclusionText segments={holdConclusion} testId="journal-where-hold-conclusion" />
-            </div>
-            <Segmented
-              label="보유기간 차트"
-              mode="pressed"
-              size="sm"
-              value={holdTab}
-              options={[
-                { value: "mirror", label: "미러 분포" },
-                { value: "scatter", label: "보유 × 수익률" },
-              ]}
-              onChange={handleHoldTabChange}
-            />
-          </div>
-
-          <div className="jrn-v2-card-body">
-            <div className="jrn-v2-ctitle">
-              <b>{holdTab === "mirror" ? "미러 분포 + 보유시간 비교" : "보유시간 × 수익률 산점도"}</b>
-              <span>
-                {holdTab === "mirror"
-                  ? "위는 번 돈, 아래는 잃은 돈, 하단 띠는 수익·손실 보유시간 중앙값"
-                  : "점 하나가 거래 한 건"}
-              </span>
-            </div>
-
-            <div ref={holdPlotRef} className="jrn-v2-plot">
-              {holdTrades.length === 0 ? (
-                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
-              ) : holdTab === "mirror" ? (
-                <HoldMirrorChart
-                  trades={holdTrades}
-                  afterCost={afterCost}
-                  width={holdWidth}
-                  activeHold={filters.hold}
-                  onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              ) : (
-                <HoldScatterChart
-                  trades={holdTrades}
-                  afterCost={afterCost}
-                  width={holdWidth}
-                  activeHold={filters.hold}
-                  onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
-                  onHover={handleHover}
-                  onLeave={handleLeave}
-                />
-              )}
-            </div>
-
-            <div className="jrn-v2-legend">
-              <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
-              <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
-              {holdTab === "mirror" ? (
-                <span>
-                  <i className="jrn-v2-lg-tk jrn-bg-up" />
-                  <i className="jrn-v2-lg-tk jrn-bg-dn jrn-v2-lg-tk-pair" />
-                  거래 1건의 보유시간
-                </span>
-              ) : (
-                <>
-                  <span><i className="jrn-v2-lg-ln" />구간 중앙값</span>
-                  <span><i className="jrn-v2-lg-bar" />가운데 절반이 들어가는 범위</span>
-                </>
-              )}
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <div className="jrn-where-tail">
-        <article className="jrn-v2-card jrn-v2-tail-card" data-testid="journal-where-tags-card">
-          <div className="jrn-fc-head">
-            <span className="jrn-fc-title">복기 태그</span>
-          </div>
-          <div className={`jrn-tag-cloud${filters.tag !== null ? " jrn-has-sel" : ""}`}>
-            {tagStats.length === 0 ? (
-              <span className="jrn-mute">태그 없음</span>
+          )
+        }
+        legend={
+          <>
+            {dots}
+            {timeTab === "ribbon" ? (
+              <>
+                <span><i className="jrn-v2-lg-tk" />체결 1건</span>
+                <span className="jrn-mute">장 초반 30분과 동시호가는 넓게 그립니다</span>
+              </>
             ) : (
-              tagStats.map((x) => (
-                <button
-                  key={x.tag}
-                  type="button"
-                  className="ui-chip jrn-tag-chip"
-                  aria-pressed={filters.tag === x.tag}
-                  onClick={() => toggleFilter("tag", x.tag)}
-                >
-                  <span className={`jrn-tag-dot${x.p > 0 ? " jrn-bg-up" : x.p < 0 ? " jrn-bg-dn" : ""}`} />
-                  <span>{`#${x.tag}`}</span>
-                  <em>{`${x.n} · ${formatCompactWon(x.p)}`}</em>
-                </button>
-              ))
+              <>
+                <span className="jrn-mute">칸 숫자는 거래 수, 색이 진할수록 금액이 큽니다</span>
+                <span className="jrn-mute">옅은 칸은 산 시각보다 앞서 팔 수 없어 비어 있습니다</span>
+              </>
             )}
-          </div>
-        </article>
-      </div>
+          </>
+        }
+      />
+
+      <JournalWherePart
+        id="style"
+        title="어떤 방식으로 벌고 잃었나"
+        conclusion={styleConclusion}
+        hits={hitsOf("style")}
+        note={
+          isSmallStyleSample && styleTrades.length > 0 ? (
+            <span className="jrn-v2-thin-pill" data-testid="journal-where-style-auto-note">
+              {`매매가 ${STYLE_QUAD_MIN_TRADES}건보다 적어 한 건씩 보입니다`}
+            </span>
+          ) : null
+        }
+        table={
+          <WhereTable
+            rows={styleRows(styleTrades, afterCost)}
+            selected={filters.style as 0 | 1 | 2 | null}
+            rowTestId={(key) => `journal-style-card-${key}`}
+            onToggle={(key) => toggleFilter("style", key)}
+            {...tableHandlers}
+          />
+        }
+        views={{
+          label: "진입방식 차트",
+          value: activeStyleTab,
+          options: [{ value: "quad", label: "승률과 손익비" }, { value: "strip", label: "한 건씩" }],
+          onChange: handleStyleTabChange,
+        }}
+        plotRef={stylePlotRef}
+        plot={
+          styleTrades.length === 0 ? null : activeStyleTab === "quad" ? (
+            <StyleQuadChart
+              trades={styleTrades}
+              afterCost={afterCost}
+              width={styleWidth}
+              activeStyle={filters.style}
+              onToggleStyle={(styleIdx) => toggleFilter("style", styleIdx)}
+              {...tableHandlers}
+            />
+          ) : (
+            <LaneStripChart trades={styleTrades} afterCost={afterCost} width={styleWidth} {...styleStripProps} {...tableHandlers} />
+          )
+        }
+        legend={
+          activeStyleTab === "quad" ? (
+            WHERE_STYLES.map((style) => (
+              <span key={style.idx}>
+                <i className={`jrn-v2-lg-dot jrn-v2-bg-s${style.idx}`} />
+                {style.name} <span className="jrn-mute">{style.sub}</span>
+              </span>
+            ))
+          ) : (
+            <>
+              {dots}
+              <span><i className="jrn-v2-lg-tk jrn-v2-lg-tk-ink" />평균 수익 · 평균 손실</span>
+            </>
+          )
+        }
+      />
+
+      <JournalWherePart
+        id="hold"
+        title="얼마나 들고 있을 때 벌고 잃었나"
+        conclusion={holdConclusion}
+        hits={hitsOf("hold")}
+        table={
+          <WhereTable
+            rows={holdRows(holdTrades, afterCost)}
+            selected={filters.hold}
+            rowTestId={(key) => `journal-hold-row-${key}`}
+            onToggle={(key) => toggleFilter("hold", key)}
+            {...tableHandlers}
+          />
+        }
+        views={{
+          label: "보유기간 차트",
+          value: holdTab,
+          options: [{ value: "mirror", label: "번 돈과 잃은 돈" }, { value: "scatter", label: "한 건씩" }],
+          onChange: handleHoldTabChange,
+        }}
+        plotRef={holdPlotRef}
+        plot={
+          holdTrades.length === 0 ? null : holdTab === "mirror" ? (
+            <HoldMirrorChart
+              trades={holdTrades}
+              afterCost={afterCost}
+              width={holdWidth}
+              activeHold={filters.hold}
+              onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
+              {...tableHandlers}
+            />
+          ) : (
+            <HoldScatterChart
+              trades={holdTrades}
+              afterCost={afterCost}
+              width={holdWidth}
+              activeHold={filters.hold}
+              onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
+              {...tableHandlers}
+            />
+          )
+        }
+        legend={
+          <>
+            {dots}
+            {holdTab === "mirror" ? (
+              <span>
+                <i className="jrn-v2-lg-tk jrn-bg-up" />
+                <i className="jrn-v2-lg-tk jrn-bg-dn jrn-v2-lg-tk-pair" />
+                거래 1건의 보유시간
+              </span>
+            ) : (
+              <>
+                <span><i className="jrn-v2-lg-ln" />구간 중앙값</span>
+                <span><i className="jrn-v2-lg-bar" />가운데 절반이 들어가는 범위</span>
+              </>
+            )}
+          </>
+        }
+      />
+
+      <JournalWherePart
+        id="tags"
+        title="어떤 태그에서 벌고 잃었나"
+        conclusion={buildTagConclusion(tags)}
+        hits={hitsOf("tag")}
+        table={
+          <WhereTable
+            rows={tags}
+            selected={filters.tag}
+            rowTestId={(key) => `journal-tag-row-${key}`}
+            onToggle={(key) => toggleFilter("tag", key)}
+            {...tableHandlers}
+          />
+        }
+        plotRef={tagPlotRef}
+        plot={
+          tagLanes.length === 0 ? null : (
+            <LaneStripChart
+              trades={tagTrades}
+              afterCost={afterCost}
+              width={tagWidth}
+              lanes={tagLanes}
+              rowHeight={TAG_ROW_HEIGHT}
+              label="태그별 수익률 분포"
+              testId="journal-chart-tags"
+              laneTestId={(key) => `journal-strip-tag-${key}`}
+              activeKey={filters.tag}
+              onToggle={(key) => toggleFilter("tag", key)}
+              {...tableHandlers}
+            />
+          )
+        }
+        legend={dots}
+      />
 
       <WhereTooltip tip={tip} />
     </section>

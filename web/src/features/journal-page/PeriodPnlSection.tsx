@@ -105,10 +105,10 @@ const GRAIN_TIME_HEAD: Record<JournalPeriodGrain, string> = {
 };
 
 const DRILL_HINT: Record<JournalPeriodGrain, string> = {
-  year: "그 해 월별",
-  month: "그 달 주별",
-  week: "그 주 일별",
-  day: "/journal 그날 복기",
+  year: "행을 누르면 그 해의 월별 손익을 봅니다",
+  month: "행을 누르면 그 달의 주별 손익을 봅니다",
+  week: "행을 누르면 그 주의 일별 손익을 봅니다",
+  day: "행을 누르면 그날 매매를 복기합니다",
 };
 
 const FLAG_LABEL: Record<PeriodRowFlag, string> = {
@@ -446,7 +446,7 @@ export function PeriodPnlSection({
               </Chip>
             </div>
             <span className="jrn-grow" />
-            <span className="jrn-psec-hint">{`행 클릭 → ${DRILL_HINT[effectiveGrain]}`}</span>
+            <span className="jrn-psec-hint">{DRILL_HINT[effectiveGrain]}</span>
           </div>
 
           {rows.length === 0 ? (
