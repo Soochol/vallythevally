@@ -31,6 +31,7 @@ export interface JournalHistoryStore {
   clearAccount(accountId: string): Promise<void>;
   clearAll(): Promise<void>;
   countForAccount(accountId: string): Promise<number>;
+  clearCount(): number;
 }
 
 function validExecutions(row: unknown): readonly TradingExecution[] | undefined {
@@ -66,6 +67,7 @@ function recordOf(
 
 export function createMemoryHistoryStore(now: () => number = () => Date.now(), maxDays = MAX_CACHED_DAYS_PER_ACCOUNT): JournalHistoryStore {
   const rows = new Map<string, CachedDayRecord>();
+  let clears = 0;
 
   const enforceCap = (accountId: string, opaqueAccountRef: string) => {
     const owned = [...rows.values()].filter((row) => row.accountId === accountId && row.opaqueAccountRef === opaqueAccountRef);
@@ -107,11 +109,13 @@ export function createMemoryHistoryStore(now: () => number = () => Date.now(), m
       return written;
     },
     async clearAccount(accountId) {
+      clears += 1;
       for (const [key, row] of rows.entries()) {
         if (row.accountId === accountId) rows.delete(key);
       }
     },
     async clearAll() {
+      clears += 1;
       rows.clear();
     },
     async countForAccount(accountId) {
@@ -121,6 +125,7 @@ export function createMemoryHistoryStore(now: () => number = () => Date.now(), m
       }
       return count;
     },
+    clearCount: () => clears,
   };
 }
 
@@ -277,6 +282,7 @@ export function createIndexedDbHistoryStore(
         return fallback.countForAccount(accountId);
       }
     },
+    clearCount: () => fallback.clearCount(),
   };
 }
 

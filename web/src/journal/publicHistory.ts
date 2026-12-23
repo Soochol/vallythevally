@@ -79,6 +79,7 @@ export async function fetchPublicExecutionHistoryWith(
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
 ): Promise<ExecutionHistory> {
+  const clearCountAtStart = deps.cache.clearCount();
   const accountRef = requestedAccountRef !== null && requestedAccountRef !== "" ? requestedAccountRef : await deps.defaultAccountRef();
   const deviceToday = deps.todayKst();
   const from = range !== null ? normalizeDay(range[0]) : addDays(deviceToday, -(ALL_LOOKBACK_DAYS - 1));
@@ -90,7 +91,7 @@ export async function fetchPublicExecutionHistoryWith(
   const opaqueRef = await opaqueAccountRef(accountRef);
   const cached =
     confirmedCandidates.length > 0 ? await deps.cache.getMany(accountId, opaqueRef, confirmedCandidates) : new Map<string, readonly TradingExecution[]>();
-  const ledger = createHistoryLedger(deps.cache, accountId, opaqueRef, deviceToday, cached);
+  const ledger = createHistoryLedger(deps.cache, accountId, opaqueRef, deviceToday, cached, clearCountAtStart);
   const lastDay = (): string => (range === null && ledger.today() > requestedTo ? ledger.today() : requestedTo);
 
   const take = async ({ covered, ask }: HistoryPiece): Promise<BrokerPast> => {

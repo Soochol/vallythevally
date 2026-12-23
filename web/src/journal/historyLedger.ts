@@ -43,6 +43,7 @@ export function createHistoryLedger(
   keyRef: string,
   deviceToday: string,
   cached: ReadonlyMap<string, readonly TradingExecution[]>,
+  clearCountAtStart: number,
 ): HistoryLedger {
   const days = new Map(cached);
   let today = deviceToday;
@@ -68,7 +69,7 @@ export function createHistoryLedger(
           }
         }
       }
-      await writeConfirmedBatch(cache, accountId, keyRef, confirmed, today);
+      if (cache.clearCount() === clearCountAtStart) await writeConfirmedBatch(cache, accountId, keyRef, confirmed, today);
       return past;
     },
   };

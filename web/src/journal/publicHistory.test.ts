@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { BrokerExecutionHistory, ExecutionHistory } from "../api/executionHistory";
-import { createMemoryHistoryStore } from "./historyCache";
+import { createIndexedDbHistoryStore, createMemoryHistoryStore } from "./historyCache";
 import { opaqueAccountRef } from "./opaqueAccount";
 import { fetchPublicExecutionHistoryWith } from "./publicHistory";
 
@@ -71,5 +71,91 @@ describe("받는 중인 체결 내역 건네기", () => {
     const partials: ExecutionHistory[] = [];
     await expect(ask((partial) => partials.push(partial), controller.signal)).rejects.toThrow("Aborted");
     expect(partials).toEqual([]);
+  });
+});
+
+describe("받는 중에 저장된 체결을 지우면", () => {
+  const RANGE = ["2026-12-14", "2026-12-24"] as const;
+  const HELD_DAY = "2026-12-22";
+
+  function heldRig(store = createMemoryHistoryStore()) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached = () => {};
+    const asking = new Promise<void>((resolve) => (reached = resolve));
+    let signedInAs = "acct-a";
+    const deps = {
+      fetchFromRuntime: async (accountRef: string, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> => {
+        if (from === HELD_DAY) {
+          reached();
+          await held;
+        }
+        return { history: { accountRef, today: TODAY, from, to, days: [{ day: from, executions: [FILL] }], pendingDays: 0 }, past: { kind: "full" } };
+      },
+      defaultAccountRef: async () => ACCOUNT,
+      cache: store,
+      accountId: () => signedInAs,
+      todayKst: () => TODAY,
+    };
+    const ask = (signal?: AbortSignal) => fetchPublicExecutionHistoryWith(deps, ACCOUNT, RANGE, signal);
+    return { store, deps, ask, asking, release, signInAs: (accountId: string) => (signedInAs = accountId) };
+  }
+
+  test.each([
+    ["메모리", () => createMemoryHistoryStore()],
+    ["IndexedDB를 못 쓰는 브라우저", () => createIndexedDbHistoryStore({ open: () => { throw new Error("blocked"); } } as unknown as IDBFactory)],
+  ])("%s 저장소에서 취소한 조회의 늦은 응답은 저장되지 않는다", async (_name, createStore) => {
+    const { store, ask, asking, release } = heldRig(createStore());
+    const controller = new AbortController();
+    const answer = ask(controller.signal);
+    await asking;
+    expect(await store.countForAccount("acct-a")).toBe(1);
+    await store.clearAccount("acct-a");
+    controller.abort();
+    release();
+    await expect(answer).rejects.toThrow("Aborted");
+    expect(await store.countForAccount("acct-a")).toBe(0);
+  });
+
+  test("취소하지 않은 조회는 끝까지 답하되 남은 날도 저장하지 않는다", async () => {
+    const { store, ask, asking, release } = heldRig();
+    const answer = ask();
+    await asking;
+    await store.clearAccount("acct-a");
+    release();
+    expect((await answer).history.days.map(({ day }) => day)).toContain(HELD_DAY);
+    expect(await store.countForAccount("acct-a")).toBe(0);
+  });
+
+  test("지운 뒤 새로 시작한 조회는 앞선 조회가 남아 있어도 저장한다", async () => {
+    const { store, ask, asking, release } = heldRig();
+    const stale = ask();
+    await asking;
+    await store.clearAccount("acct-a");
+    const fresh = ask();
+    release();
+    await Promise.all([stale, fresh]);
+    const keyRef = await opaqueAccountRef(ACCOUNT);
+    expect(await store.get("acct-a", keyRef, HELD_DAY)).toEqual([FILL]);
+    expect(await store.countForAccount("acct-a")).toBe(10);
+  });
+
+  test("증권사 계좌를 알아보는 중에 계정을 바꾸면 앞 계정의 체결이 새 계정에 저장되지 않는다", async () => {
+    const { store, deps, release, signInAs } = heldRig();
+    release();
+    const answer = fetchPublicExecutionHistoryWith(
+      {
+        ...deps,
+        defaultAccountRef: async () => {
+          await store.clearAccount("acct-a");
+          signInAs("acct-b");
+          return ACCOUNT;
+        },
+      },
+      null,
+      RANGE,
+    );
+    await answer;
+    expect(await store.countForAccount("acct-b")).toBe(0);
   });
 });
