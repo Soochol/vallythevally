@@ -78,13 +78,14 @@ async function expectAlignedWithHead(page: Page) {
   }
 }
 
-for (const { view, zoom, width, touch, tradedWidth } of [
-  { view: "리스트", zoom: false, width: 1280, touch: false, tradedWidth: 54 },
-  { view: "좁은 리스트", zoom: false, width: 800, touch: false, tradedWidth: 54 },
-  { view: "터치 리스트", zoom: false, width: 1920, touch: true, tradedWidth: 48 },
-  { view: "확대 목록", zoom: true, width: 1280, touch: false, tradedWidth: 42 },
-  { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, tradedWidth: 42 },
-  { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, tradedWidth: 42 },
+for (const { view, zoom, width, touch, density, tradedWidth } of [
+  { view: "리스트", zoom: false, width: 1280, touch: false, density: "compact", tradedWidth: 54 },
+  { view: "좁은 리스트", zoom: false, width: 800, touch: false, density: "compact", tradedWidth: 54 },
+  { view: "터치 리스트", zoom: false, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
+  { view: "여유 밀도 리스트", zoom: false, width: 1280, touch: false, density: "spacious", tradedWidth: 54 },
+  { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 42 },
+  { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 42 },
+  { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 42 },
 ] as const) {
   test.describe(view, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch });
@@ -94,7 +95,7 @@ for (const { view, zoom, width, touch, tradedWidth } of [
       const emit = (quotes: Quote[]) => scenario.live.emit({ type: "quotes", venue: "combined", quotes });
       const shoot = async (kind: string) => {
         const folder = process.env.VALLY_E2E_SHOTS;
-        if (folder) await main(page).screenshot({ path: `${folder}/heatmap-list-${kind}-${width}${zoom ? "-zoom" : ""}${touch ? "-touch" : ""}.png` });
+        if (folder) await main(page).screenshot({ path: `${folder}/heatmap-list-${kind}-${width}${zoom ? "-zoom" : ""}${touch ? "-touch" : ""}-${density}.png` });
       };
       seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), {
         revision: 100,
@@ -103,6 +104,7 @@ for (const { view, zoom, width, touch, tradedWidth } of [
           { id: "holding", name: "지주", symbols: [SHORT_THEME_CODE] },
         ],
       });
+      await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
       await page.goto(`/heatmap?view=list${zoom ? "&zoom=chips" : ""}`);
       await pollSaved(() => watched(scenario, PAIRS[2].code)).toBe(true);
       for (const { code } of PAIRS) await expectShortColumns(page, code, tradedWidth, moreWidth);

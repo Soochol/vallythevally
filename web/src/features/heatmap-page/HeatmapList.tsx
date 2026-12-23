@@ -24,6 +24,7 @@ import { TileMenu, type TileMenuState } from "./TileMenu";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import { useElementSize } from "./useElementSize";
+import { rowNumbers, useNumberColumnStyle } from "./widestNumbers";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 const SEARCH_RESULT_LIMIT = 8;
@@ -77,8 +78,7 @@ function useLiveRowQuote(row: SnapshotRow) {
   const { code } = row;
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
   const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
-  if (quote) return { quote, price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
-  return { quote: null, price: row.price, rate: row.changeRate, expected: false };
+  return { quote: quote ?? null, ...rowNumbers(row, quote) };
 }
 
 export const ListRow = memo(function ListRow({
@@ -210,7 +210,6 @@ export const ListRow = memo(function ListRow({
         className="hm-list-row"
         data-variant={variant}
         data-code={row.code}
-        data-expected={expected ? "" : undefined}
         data-side={side}
         data-dragging={dragging ? "" : undefined}
         aria-label={expected ? `${row.name} ${priceText} ${rateText} 예상체결` : `${row.name} ${priceText} ${rateText}`}
@@ -472,6 +471,7 @@ const ListGroup = memo(function ListGroup({
   edit,
 }: GroupProps) {
   const send = useSendSymbol();
+  const numberColumnStyle = useNumberColumnStyle(rows);
   const root = useRef<HTMLUListElement>(null);
   const groupMenuBtn = useRef<HTMLButtonElement>(null);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
@@ -798,7 +798,7 @@ const ListGroup = memo(function ListGroup({
               <button type="button" onClick={() => onToggleAdd(section.key)}>+ 종목 추가</button>
             </div>
           ) : (
-            <ul ref={root} className="hm-list-rows" aria-label={`${section.title} 담은 종목`}>
+            <ul ref={root} className="hm-list-rows" style={layout === "chip" ? numberColumnStyle : undefined} aria-label={`${section.title} 담은 종목`}>
               {rows.map((row) => (
                 <ListRow
                   key={row.code}

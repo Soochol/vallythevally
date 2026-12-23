@@ -18,6 +18,7 @@ import type { ThemeChoice } from "./themeQuickEdit";
 import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import { useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import { useNumberColumnStyle } from "./widestNumbers";
 
 const SNAP_PX = 8;
 
@@ -83,6 +84,7 @@ export function HeatmapZoom({
   const needle = normalizeSearchQuery(query);
   const sortedRows = useMemo(() => sortRows(rows, settings.sort), [rows, settings.sort]);
   const visibleRows = useMemo(() => (needle ? filterThemeRows(section.title, sortedRows, needle) : sortedRows), [section.title, sortedRows, needle]);
+  const numberColumnStyle = useNumberColumnStyle(visibleRows);
 
   const nonEmpty = useMemo(() => sections.filter((item) => item.symbols.length > 0), [sections]);
   const currentNonEmptyIndex = nonEmpty.findIndex((item) => item.key === section.key);
@@ -322,7 +324,7 @@ export function HeatmapZoom({
           )}
 
           {desktop && (
-          <div className="hm-zoom-cols" aria-hidden="true">
+          <div className="hm-zoom-cols" style={numberColumnStyle} aria-hidden="true">
             <span>종목 {visibleRows.length}</span>
             <span>현재가</span>
             <span>등락률</span>
@@ -342,7 +344,7 @@ export function HeatmapZoom({
               )}
             </div>
           ) : (
-            <ul ref={listRootRef} className="hm-list-rows" aria-label={`${section.title} 담은 종목`}>
+            <ul ref={listRootRef} className="hm-list-rows" style={numberColumnStyle} aria-label={`${section.title} 담은 종목`}>
               {visibleRows.map((row) => (
                 <ListRow
                   key={row.code}
