@@ -1297,8 +1297,6 @@ impl AllIndicesResponse {
 pub struct SectorInvestorRow {
     pub code: String,
     pub name: String,
-    pub level: f64,
-    pub change_rate: f64,
     pub individual_eok: i64,
     pub foreign_eok: i64,
     pub institution_eok: i64,
@@ -1310,8 +1308,6 @@ pub struct SectorInvestorRow {
 struct SectorInvestorWireRow {
     inds_cd: String,
     inds_nm: String,
-    cur_prc: String,
-    flu_rt: String,
     ind_netprps: String,
     frgnr_netprps: String,
     orgn_netprps: String,
@@ -1370,8 +1366,6 @@ pub struct SectorInvestorNetResponse {
     inds_netprps: Vec<SectorInvestorWireRow>,
 }
 
-const CENTI: f64 = 100.0;
-
 impl SectorInvestorNetResponse {
     pub fn rows(&self) -> ParsedRows<SectorInvestorRow> {
         collect_rows(&self.inds_netprps, |r| {
@@ -1381,8 +1375,6 @@ impl SectorInvestorNetResponse {
             Ok(SectorInvestorRow {
                 code: sector_code(&r.inds_cd),
                 name: r.inds_nm.trim().to_owned(),
-                level: signed_decimal(&r.cur_prc)?.abs() / CENTI,
-                change_rate: signed_decimal(&r.flu_rt)? / CENTI,
                 individual_eok: rank_signed(&r.ind_netprps)?,
                 foreign_eok: rank_signed(&r.frgnr_netprps)?,
                 institution_eok: rank_signed(&r.orgn_netprps)?,
@@ -1594,13 +1586,26 @@ mod market_overview_tests {
     }
 
     #[test]
-    fn sector_investor_rows_are_hundredfold_integers_with_al_suffix() {
+    fn sector_investor_rows_read_signed_eok_and_drop_the_al_suffix() {
         let body: SectorInvestorNetResponse = parse(json!({"inds_netprps": [
             {"inds_cd": "101_AL", "inds_nm": "종합(KOSDAQ)", "cur_prc": "-77903", "flu_rt": "-282", "ind_netprps": "-8787", "frgnr_netprps": "+6473", "orgn_netprps": "--12"}
         ]}));
         let row = &body.rows().rows[0];
-        assert_eq!((row.code.as_str(), row.level, row.change_rate), ("101", 779.03, -2.82));
-        assert_eq!((row.individual_eok, row.foreign_eok, row.institution_eok), (-8787, 6473, -12));
+        assert_eq!((row.code.as_str(), row.individual_eok, row.foreign_eok, row.institution_eok), ("101", -8787, 6473, -12));
+    }
+
+    #[test]
+    fn sector_investor_rows_are_kept_before_the_regular_open_when_the_index_level_is_blank() {
+        let body: SectorInvestorNetResponse = parse(json!({"inds_netprps": [
+            {"inds_cd": "001_AL", "inds_nm": "종합(KOSPI)", "cur_prc": "", "pre_smbol": "3", "pred_pre": "", "flu_rt": "0", "trde_qty": "0",
+             "sc_netprps": "+232", "insrnc_netprps": "+0", "invtrt_netprps": "+21", "bank_netprps": "+0", "jnsinkm_netprps": "+0", "endw_netprps": "+12", "etc_corp_netprps": "-31",
+             "ind_netprps": "-67", "frgnr_netprps": "-179", "native_trmt_frgnr_netprps": "-11", "natn_netprps": "+0", "samo_fund_netprps": "+24", "orgn_netprps": "+289"}
+        ]}));
+        let parsed = body.rows();
+        assert_eq!(parsed.skipped, 0);
+        let row = &parsed.rows[0];
+        assert_eq!((row.code.as_str(), row.individual_eok, row.foreign_eok, row.institution_eok), ("001", -67, -179, 289));
+        assert_eq!(row.institution_detail.map(|detail| (detail.financial_investment, detail.pension_fund)), Some((232, 12)));
     }
 
     #[test]
