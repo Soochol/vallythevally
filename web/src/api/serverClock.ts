@@ -229,6 +229,8 @@ const marketBoundaryStore = createServerClockStore(
     }),
 );
 
+export const subscribeMarketBoundary = marketBoundaryStore.subscribe;
+
 const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_STATUS_BOUNDARIES_KST));
 
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
