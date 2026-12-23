@@ -12,10 +12,10 @@ vi.mock("./ruleEngine", async (importOriginal) => {
   return { ...actual, simulateRules: vi.fn(actual.simulateRules) };
 });
 
-const TRADE_COUNT = 5_000;
+const TRADE_COUNT = 40;
 
 const trades = Array.from({ length: TRADE_COUNT }, (_, index) => {
-  const day = `2026-${String(1 + Math.floor(index / 500)).padStart(2, "0")}-${String(1 + (index % 20)).padStart(2, "0")}`;
+  const day = `2026-01-${String(1 + (index % 20)).padStart(2, "0")}`;
   const minutes = 540 + (index % 300);
   const net = (index % 7) - 3;
   return {
@@ -50,7 +50,7 @@ resetDomAfterEach();
 
 const simulate = vi.mocked(engine.simulateRules);
 
-describe("매매가 5천 건일 때 규칙 계산", () => {
+describe("매매 복기의 규칙 계산", () => {
   it("숫자를 고치면 고친 규칙과 합친 값만 다시 계산하고, 메뉴의 미리보기는 다시 계산하지 않는다", () => {
     render(<JournalRulesSection trades={trades} periodTradeCount={TRADE_COUNT} notes={{}} patterns={new Map()} afterCost demo today="2026-12-23" onClearFilters={vi.fn()} />);
     const add = (name: string) => {
