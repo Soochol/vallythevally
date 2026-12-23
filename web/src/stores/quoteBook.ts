@@ -26,6 +26,14 @@ export function liveQuoteOf(row: WatchQuote): Quote | undefined {
   return row.stale || row.limited ? undefined : row.quote;
 }
 
+export function tradedQuoteOf(row: WatchQuote): Quote | undefined {
+  return row.quote?.source === "expected" ? row.lastTrade : row.quote;
+}
+
+export function liveTradedQuoteOf(row: WatchQuote): Quote | undefined {
+  return row.stale || row.limited ? undefined : tradedQuoteOf(row);
+}
+
 export interface LeaseOptions {
   readonly front?: boolean;
   readonly tier?: QuoteTier;

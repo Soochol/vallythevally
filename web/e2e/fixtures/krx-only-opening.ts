@@ -51,9 +51,10 @@ export interface OpeningOptions {
   readonly venue?: Venue;
   readonly watched?: readonly string[];
   readonly otherList?: { readonly name: string; readonly symbols: readonly string[] };
+  readonly tape?: boolean;
 }
 
-function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF], otherList }: OpeningOptions): void {
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF], otherList, tape = false }: OpeningOptions): void {
   const lastTradeAt = lastTradeMs / 1000;
   hub.rejects.set(ETF, "not_collected");
   kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
@@ -78,9 +79,10 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
       { id: "cell-0", link: null, kind: "chart", symbol: ETF, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
       { id: "book", link: null, kind: "book", symbol: ETF },
       { id: "order", link: null, kind: "order", venue: "combined", symbol: ETF },
+      ...(tape ? [{ id: "tape_matrix", link: null, kind: "tape_matrix" as const, grid: { cols: 2, rows: 2, cells: [{ symbol: ETF }] } }] : []),
       watchlist,
     ],
-    placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
+    placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), tape ? split(0.4, group("order"), split(0.5, group("tape_matrix"), group(watchlist.id))) : split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
     revision: saved.revision + 1,
   });
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [...watched] }, ...(otherList ? [{ id: "M", name: otherList.name, symbols: [...otherList.symbols] }] : [])] });

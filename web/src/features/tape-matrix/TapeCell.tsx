@@ -10,6 +10,7 @@ import { VENUE_LABEL, shownVenue } from "../../lib/venue";
 import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { isKrxCloseFilledOnDay, kstDayOf, viForExpected } from "../../stores/expectedHistory";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useServerCalendarStore } from "../../api/serverMode";
@@ -195,7 +196,7 @@ export const TapeCell = memo(function TapeCell({
   for (const level of visibleAsks) if (level.quantity > maxQty) maxQty = level.quantity;
   for (const level of visibleBids) if (level.quantity > maxQty) maxQty = level.quantity;
 
-  const served = watchQuote.quote;
+  const served = tradedQuoteOf(watchQuote);
   const quote = followsQuote && served !== undefined && (served.venue === null || served.venue === shown) ? served : undefined;
   const lastPrice = quote?.price ?? feed.lastPrice;
   const quotePrevClose = quote !== undefined && quote.price - quote.change > 0 ? quote.price - quote.change : null;
