@@ -121,14 +121,16 @@ function hiddenByLabel(layout: RiverLayout, drop: RiverDrop, x: number, y: numbe
   return offset < labelReach(sector, true) && Math.abs(y - center) < TALL_LABEL_REACH;
 }
 
-export function drawDrops(context: CanvasRenderingContext2D, layout: RiverLayout, drops: readonly RiverDrop[], focus: RiverFocus | null, inks: RiverInks): void {
+export type DropCover = (layout: RiverLayout, drop: RiverDrop, x: number, y: number) => boolean;
+
+export function drawDrops(context: CanvasRenderingContext2D, layout: RiverLayout, drops: readonly RiverDrop[], focus: RiverFocus | null, inks: RiverInks, covered: DropCover = hiddenByLabel): void {
   const { blockLeft, blockRight } = layout.columns;
   context.clearRect(0, 0, layout.width, layout.height);
   const lit = { wide: new Path2D(), thin: new Path2D() };
   const dimmed = { wide: new Path2D(), thin: new Path2D() };
   for (const drop of drops) {
     const [x, y] = dropPosition(layout, drop, drop.progress);
-    if (hiddenByLabel(layout, drop, x, y)) continue;
+    if (covered(layout, drop, x, y)) continue;
     const [tailX, tailY] = dropPosition(layout, drop, Math.max(0, drop.progress - TAIL_PROGRESS));
     const thickness = x < blockLeft ? drop.from.thickness : x > blockRight ? drop.to.thickness : drop.from.block.height;
     const paths = dropInFocus(drop, focus) ? lit : dimmed;

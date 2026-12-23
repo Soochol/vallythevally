@@ -167,7 +167,7 @@ describe("PhoneRankScreen", () => {
     const empty = { quote: undefined, limited: false, stale: false };
     vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "100000" ? shown : empty));
     const { props, container } = renderRank();
-    await waitFor(() => expect(container.querySelector("[data-rank-symbol='100000'] .phone-stock-row-price")?.textContent).toBe("220,000* 예상체결"));
+    await waitFor(() => expect(container.querySelector("[data-rank-symbol='100000'] .phone-rank-row-price")?.textContent).toBe("220,000* 예상체결"));
     fireEvent.click(container.querySelector<HTMLElement>("[data-rank-symbol='100000']")!);
     expect(props.onOpenStock).toHaveBeenCalledWith("100000", { context: expect.objectContaining({ previewPrice: 214_500, previewChangeRate: 3.12 }) });
   });
@@ -216,8 +216,7 @@ describe("PhoneRankScreen", () => {
 
     expect(screen.getByTestId("rank-freshness")).toBeTruthy();
     const firstRow = container.querySelector<HTMLElement>("[data-rank-symbol='100000']")!;
-    expect(firstRow.className).toContain("phone-stock-row");
-    expect(firstRow.querySelector("[data-horizontal-candle]")).not.toBeNull();
+    expect(firstRow.className).toContain("phone-rank-row");
     expect(firstRow.textContent).toContain("1.0조");
 
     const secondRow = container.querySelector<HTMLElement>("[data-rank-symbol='100001']")!;
@@ -249,13 +248,13 @@ describe("PhoneRankScreen", () => {
     fireEvent.click(within(bottomBar).getByRole("tab", { name: "상승" }));
     expect(props.onSetSection).toHaveBeenCalledWith("gainers");
     await waitFor(() => {
-      expect(screen.getByText("전일대비 +6,500")).toBeTruthy();
+      expect(screen.getByText("+3.12%")).toBeTruthy();
     });
 
     fireEvent.click(within(bottomBar).getByRole("tab", { name: "프로그램" }));
     expect(props.onSetSection).toHaveBeenCalledWith("program");
     await waitFor(() => {
-      expect(screen.getByText("순매수 +15.00억")).toBeTruthy();
+      expect(screen.getByText("+15.00억")).toBeTruthy();
     });
   });
 
@@ -347,7 +346,7 @@ describe("PhoneRankScreen", () => {
 
     await waitFor(() => {
       expect(whaleSubSpy).toHaveBeenCalledTimes(1);
-      expect(screen.getByText("순매수 +31.00억")).toBeTruthy();
+      expect(screen.getByText("+31.00억")).toBeTruthy();
     });
     expect(screen.queryByTestId("rank-filter-trigger")).toBeNull();
   });

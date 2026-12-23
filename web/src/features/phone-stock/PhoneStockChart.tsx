@@ -172,7 +172,8 @@ export function PhoneStockChart({
     gatedSocketRef.current = gated;
     const controller = new ChartController(chartEl.current!, {
       cellId: PHONE_STOCK_CELL_ID,
-      tokens: readThemeTokens(),
+      tokens: readThemeTokens(chartEl.current!),
+      lastPriceGlow: true,
       onStatus: (next) => onStatusRef.current(next),
       socket: gated.socket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(PHONE_STOCK_CELL_ID, next),

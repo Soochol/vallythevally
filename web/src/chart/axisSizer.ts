@@ -56,6 +56,7 @@ export interface AxisSizerHost {
   readonly indicators: () => IndicatorLayer;
   readonly savedModeActive: () => boolean;
   readonly lastPriceOverride?: () => LastPriceOverride | null;
+  readonly lastPriceGlow?: boolean;
   readonly view: () => CellView | null;
   readonly tokens: () => ThemeTokens;
   readonly period: () => Period;
@@ -100,6 +101,7 @@ export class AxisSizer {
     color: (seriesColor) => lastPriceColor(seriesColor, this.host.tokens()),
     hidden: () => this.host.savedModeActive(),
     override: () => this.host.lastPriceOverride?.() ?? null,
+    glow: () => this.host.lastPriceGlow ?? false,
   };
 
   private percentBase(): number | null {

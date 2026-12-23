@@ -1,11 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { SymbolKind } from "../../api/generated/SymbolKind";
-import { useSymbolInfosQuery } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
@@ -13,33 +11,24 @@ import { useUiStore } from "../../stores/ui";
 import {
   buildRankQuery,
   formatRankingFreshness,
-  formatRankRowSubtext,
   RANK_NOT_PREPARED_TEXT,
   RANK_UNLISTED_TEXT,
+  rankFigureOf,
 } from "../phone-rank/rankModel";
 import { type PhoneStockContext, usePhoneLive } from "../phone-shell";
 import {
   EmptyState,
   ErrorState,
-  PhoneStockRow,
-  Segmented,
-  type SegmentedOption,
+  PhoneRankRow,
   Skeleton,
 } from "../phone-ui";
 import { useRankingFeed } from "../ranking/useRankingFeed";
 import { rankingKindOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
-import type { HomeRankingSliceId } from "./types";
 
 const HOME_RANKING_PREVIEW_LIMIT = 5;
 const RANK_QUOTES_STALE_MS = 30_000;
 const NOOP = () => {};
-
-const HOME_RANK_OPTIONS: readonly SegmentedOption<HomeRankingSliceId>[] = [
-  { value: "tradeAmount", label: "거래대금" },
-  { value: "gainers", label: "상승" },
-  { value: "losers", label: "하락" },
-];
 
 export interface HomeRankingPreviewProps {
   readonly active: boolean;
@@ -64,12 +53,11 @@ export function HomeRankingPreview({
   const connected = link === null || link.state === "connected";
   const nowSeconds = useServerTime();
 
-  const [slice, setSlice] = useState<HomeRankingSliceId>("tradeAmount");
   const prevResumeRef = useRef(resumeCount);
 
   const ranking = useMemo<Ranking>(
-    () => buildRankQuery(slice, venue, "all"),
-    [slice, venue],
+    () => buildRankQuery("tradeAmount", venue, "all"),
+    [venue],
   );
 
   const kindOn = rankingKindOn(source, ranking.kind);
@@ -118,10 +106,6 @@ export function HomeRankingPreview({
     staleTime: RANK_QUOTES_STALE_MS,
   });
 
-  const symbolInfosQuery = useSymbolInfosQuery(codes, {
-    enabled: liveGate && codes.length > 0,
-  });
-
   const quoteMap = useMemo(() => {
     const map = new Map<SymbolCode, Quote>();
     for (const quote of quotesQuery.data ?? []) {
@@ -129,14 +113,6 @@ export function HomeRankingPreview({
     }
     return map;
   }, [quotesQuery.data]);
-
-  const kindMap = useMemo(() => {
-    const map = new Map<SymbolCode, SymbolKind>();
-    for (const info of symbolInfosQuery.data) {
-      map.set(info.code, info.kind);
-    }
-    return map;
-  }, [symbolInfosQuery.data]);
 
   const handleRowClick = useCallback(
     (row: RankingRow) => {
@@ -202,13 +178,12 @@ export function HomeRankingPreview({
         {rows.map((row) => {
           const quote = quoteMap.get(row.code) ?? null;
           return (
-            <PhoneStockRow
+            <PhoneRankRow
               key={`${row.rank}-${row.code}`}
               rank={row.rank}
               code={row.code}
               name={row.name}
-              kind={kindMap.get(row.code)}
-              subText={formatRankRowSubtext(slice, row, quote)}
+              figure={rankFigureOf("tradeAmount", row, quote)}
               quote={quote}
               saved={row}
               data-home-rank-symbol={row.code}
@@ -225,11 +200,10 @@ export function HomeRankingPreview({
       className="ph-sec"
       aria-label="순위"
       data-home-card="ranking"
-      data-home-ranking-slice={slice}
     >
       <div className="ph-sec-header">
         <div className="ph-sec-header-main">
-          <h2 className="ph-sec-title">순위</h2>
+          <h2 className="ph-sec-title">돈이 몰린 종목</h2>
           {freshnessText !== null && (
             <span className="ph-sec-sub" data-testid="home-ranking-age">
               {freshnessText}
@@ -245,14 +219,6 @@ export function HomeRankingPreview({
         </button>
       </div>
 
-      <Segmented<HomeRankingSliceId>
-        label="홈 순위 종류"
-        variant="plain"
-        options={HOME_RANK_OPTIONS}
-        value={slice}
-        onChange={setSlice}
-        className="ph-rank-seg"
-      />
 
       {feed.page !== null && feed.failure !== null && (
         <div role="status" className="ph-stale-notice">

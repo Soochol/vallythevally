@@ -37,6 +37,7 @@ import {
 import { PhoneWatchHeaderActions, PhoneWatchListPicker, putGroupForPhoneList } from "./PhoneWatchHeader";
 import { PhoneWatchMapView } from "./PhoneWatchMapView";
 import { PhoneWatchMemoRow } from "./PhoneWatchMemoRow";
+import { PhoneWatchPulse } from "./PhoneWatchPulse";
 import { PhoneWatchRow } from "./PhoneWatchRow";
 import { PhoneWatchRowMenu, type PhoneWatchRowMenuState } from "./PhoneWatchRowMenu";
 import { PhoneWatchSettingsSheet } from "./PhoneWatchSettingsSheet";
@@ -87,6 +88,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   });
 
   const listScrollerRef = useRef<HTMLDivElement>(null);
+  const pulseRef = useRef<HTMLElement>(null);
   const swipedRowRef = useRef<string | null>(null);
   swipedRowRef.current = swipedRow;
   const menuFocusRef = useRef<HTMLElement | null>(null);
@@ -262,7 +264,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const measureListViewport = useCallback(() => {
     const box = listScrollerRef.current;
     if (!box) return;
-    const rawTop = Math.max(0, box.scrollTop);
+    const rawTop = Math.max(0, box.scrollTop - (pulseRef.current?.offsetHeight ?? 0));
     const snappedTop = Math.floor(rawTop / rowHeight) * rowHeight;
     const height = box.clientHeight > 0 ? box.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
     setListViewport((prev) => (prev.top === snappedTop && prev.height === height ? prev : { top: snappedTop, height }));
@@ -618,6 +620,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
             measureListViewport();
           }}
         >
+          {!editing && list.symbols.length > 1 && <PhoneWatchPulse codes={list.symbols} liveActive={liveActive} boxRef={pulseRef} />}
           {sortedSections.map((sec, index) => {
             const { group } = sec;
             const slice = listPlan.slices[index]!;

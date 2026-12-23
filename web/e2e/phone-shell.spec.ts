@@ -211,6 +211,6 @@ test("env가 0일 때 사이트 머리 치수가 유지되고 굵은 포인터 �
   await shot(page, "2309-watch.png");
 
   await page.goto("/?screen=rank");
-  await expect(page.locator("[data-phone-pane='rank'] .phone-stock-row").first()).toBeVisible();
+  await expect(page.locator("[data-phone-pane='rank'] .phone-rank-row").first()).toBeVisible();
   await shot(page, "2309-rank.png");
 });

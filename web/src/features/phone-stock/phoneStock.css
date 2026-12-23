@@ -99,6 +99,23 @@
   line-height: 1.2;
 }
 
+.phone-stock-reason {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-left: var(--s1);
+}
+
+.phone-stock-reason [data-move-reason-badge] {
+  position: relative;
+}
+
+.phone-stock-reason [data-move-reason-badge]::before {
+  position: absolute;
+  inset: calc(-1 * var(--s3)) 0;
+  content: "";
+}
+
 .phone-stock-star-btn[aria-pressed="true"] {
   color: var(--warning);
 }
@@ -129,7 +146,7 @@
 
 .phone-stock-price-value {
   flex: none;
-  font-size: var(--fs-xl);
+  font-size: var(--phone-price-fs);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -213,6 +230,10 @@
 }
 
 .phone-stock-chart-pane {
+  --chart-bg: var(--bg);
+  --grid: transparent;
+  --grid-h: transparent;
+
   display: flex;
   flex: 1 1 0;
   flex-direction: column;

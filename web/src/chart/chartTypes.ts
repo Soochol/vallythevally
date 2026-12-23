@@ -103,6 +103,7 @@ export type CellStatus =
 export type ReadyStatus = Extract<CellStatus, { kind: "ready" }>;
 
 export interface ControllerDeps {
+  readonly lastPriceGlow?: boolean;
   cellId?: string;
   tokens: ThemeTokens;
   onStatus: (s: CellStatus) => void;

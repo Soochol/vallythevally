@@ -3,6 +3,9 @@
   --phone-row-normal: 52px;
   --phone-row-spacious: 60px;
   --phone-row-h: var(--phone-row-normal);
+  --phone-rank-row-h: 56px;
+  --phone-lead-fs: 24px;
+  --phone-price-fs: 32px;
   --phone-colhead-h: var(--touch-min);
   --phone-sticky-max-w: 150px;
   --phone-bar-h: 48px;

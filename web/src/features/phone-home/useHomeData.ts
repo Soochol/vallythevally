@@ -1,7 +1,6 @@
 import { isExpectedQuote } from "../../lib/expectedQuote";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
@@ -13,10 +12,8 @@ import { fetchQuotes } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
 import { displayOrder } from "../../lib/watchlist";
 import {
-  useMarketFlow,
   useMarketIndex,
   useMarketPro,
-  useMarketSectors,
   useMarketStreaks,
 } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
@@ -29,15 +26,11 @@ import { useIntradaySeries } from "../index-intraday/intradayData";
 import { toneOf } from "../market-page/marketFormat";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
-import type { MiniMapTile } from "../phone-ui/types";
 import { useOverviewOn } from "../status/marketFeed";
 import { readHomeSnapshot, writeHomeSnapshot } from "./cache";
 import {
   buildIndexCards,
-  buildSectorTiles,
-  buildSubjectFlowRows,
   resolveConnectionBadge,
-  resolveMarketContext,
 } from "./model";
 import { formatMoverSignalBadge, rankHomeMovers } from "./movers";
 import {
@@ -50,9 +43,7 @@ import {
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeMoverCardModel,
-  type HomePrimaryIndexId,
   type HomeSnapshot,
-  type HomeSubjectFlowRow,
   type HomeWatchPreviewRow,
 } from "./types";
 
@@ -67,14 +58,7 @@ export interface HomeDataResult {
   readonly watchListCount: number;
   readonly watchPreview: readonly HomeWatchPreviewRow[];
   readonly indices: readonly HomeIndexCardModel[];
-  readonly receivedAt: number | null;
-  readonly phase: MarketOverviewPhase | null;
-  readonly subjects: readonly HomeSubjectFlowRow[];
-  readonly movers: readonly HomeMoverCardModel[];
-  readonly sectorTiles: readonly MiniMapTile[];
-  readonly hasWatchlistSymbols: boolean;
   readonly watchlistLoading: boolean;
-  readonly sectorsLoading: boolean;
   readonly fromCache: boolean;
   readonly liveSubscriptionCount: number;
   readonly renderedRowCount: number;
@@ -83,11 +67,9 @@ export interface HomeDataResult {
 export function useHomeData({
   active,
   liveActive,
-  selectedIndex = "kospi",
 }: {
   readonly active: boolean;
   readonly liveActive: boolean;
-  readonly selectedIndex?: HomePrimaryIndexId;
 }): HomeDataResult {
   const [cachedSnapshot] = useState<HomeSnapshot | null>(() => readHomeSnapshot());
   const { resumeCount } = usePhoneLive();
@@ -111,16 +93,12 @@ export function useHomeData({
 
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
-  const flowOn = useOverviewOn("flow");
-  const sectorsOn = useOverviewOn("sectors");
   const streaksOn = useOverviewOn("streaks");
 
   const liveGate = active && liveActive;
   const overviewGate = liveGate && connected;
   const kospiIndexQuery = useMarketIndex("kospi", { enabled: overviewGate && indexOn });
   const kosdaqIndexQuery = useMarketIndex("kosdaq", { enabled: overviewGate && indexOn });
-  const flowQuery = useMarketFlow(selectedIndex, "5", { enabled: overviewGate && flowOn });
-  const sectorsQuery = useMarketSectors("kospi", { enabled: overviewGate && sectorsOn });
   const proQuery = useMarketPro("all", { enabled: overviewGate && indexOn });
   const kospiStreaksQuery = useMarketStreaks("kospi", { enabled: overviewGate && streaksOn });
   const kosdaqStreaksQuery = useMarketStreaks("kosdaq", { enabled: overviewGate && streaksOn });
@@ -425,44 +403,16 @@ export function useHomeData({
     [kospiIndexQuery.data, kosdaqIndexQuery.data, intraday.series, cachedSnapshot],
   );
 
-  const activeIndexCard =
-    selectedIndex === "kospi" ? kospiIndexQuery.data : kosdaqIndexQuery.data;
-
-  const marketContext = useMemo(
-    () =>
-      resolveMarketContext(
-        activeIndexCard ?? kospiIndexQuery.data,
-        flowQuery.data,
-        cachedSnapshot !== null
-          ? { receivedAt: cachedSnapshot.receivedAt, phase: cachedSnapshot.phase }
-          : undefined,
-      ),
-    [activeIndexCard, kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
-  );
-
-  const subjects = useMemo(
-    () =>
-      buildSubjectFlowRows(
-        activeIndexCard,
-        flowQuery.data,
-        selectedIndex === "kospi" ? cachedSnapshot?.subjects : undefined,
-      ),
-    [activeIndexCard, flowQuery.data, selectedIndex, cachedSnapshot],
-  );
-
-  const sectorTiles = useMemo(
-    () => buildSectorTiles(sectorsQuery.data, cachedSnapshot?.sectorTiles),
-    [sectorsQuery.data, cachedSnapshot],
-  );
+  const phase = kospiIndexQuery.data?.index.status === "ok" ? kospiIndexQuery.data.context.phase : (cachedSnapshot?.phase ?? null);
 
   const connectionBadge = useMemo(
     () =>
       resolveConnectionBadge({
         connection,
         link,
-        phase: marketContext.phase,
+        phase,
       }),
-    [connection, link, marketContext.phase],
+    [connection, link, phase],
   );
 
   const hasLiveIndex =
@@ -470,8 +420,6 @@ export function useHomeData({
 
   const hasLiveData =
     hasLiveIndex
-    || flowQuery.data !== undefined
-    || sectorsQuery.data !== undefined
     || intraday.anyLoaded;
 
   const fromCache = !hasLiveIndex && cachedSnapshot !== null;
@@ -488,32 +436,21 @@ export function useHomeData({
     const persistedMovers = moversReadyForSnapshot
       ? movers
       : (existing?.movers ?? cachedMovers);
-    const persistedSubjects =
-      selectedIndex === "kospi"
-        ? subjects
-        : (existing?.subjects ?? cachedSnapshot?.subjects ?? subjects);
     writeHomeSnapshot({
       version: 1,
       savedAt: Date.now(),
       indices,
-      receivedAt: marketContext.receivedAt,
-      phase: marketContext.phase,
-      subjects: persistedSubjects,
+      phase,
       movers: persistedMovers,
-      sectorTiles,
     });
   }, [
     liveGate,
     hasLiveData,
-    selectedIndex,
     indices,
-    marketContext,
-    subjects,
+    phase,
     movers,
     moversReadyForSnapshot,
     cachedMovers,
-    cachedSnapshot,
-    sectorTiles,
   ]);
 
   const lastResumeRef = useRef(resumeCount);
@@ -523,8 +460,6 @@ export function useHomeData({
       void kosdaqIndexQuery.refetch();
       void proQuery.refetch();
     }
-    if (connected && flowOn) void flowQuery.refetch();
-    if (connected && sectorsOn) void sectorsQuery.refetch();
     if (connected && streaksOn) {
       void kospiStreaksQuery.refetch();
       void kosdaqStreaksQuery.refetch();
@@ -550,10 +485,8 @@ export function useHomeData({
     : 0;
 
   const renderedRowCount =
-    watchPreview.length + indices.length + subjects.length + sectorTiles.length;
-  const hasWatchlistSymbols = candidates.length > 0;
+    watchPreview.length + indices.length;
   const watchlistLoading = !watchlistLoaded && cachedSnapshot === null;
-  const sectorsLoading = sectorsQuery.isPending && sectorTiles.length === 0;
 
   return {
     connectionBadge,
@@ -562,14 +495,7 @@ export function useHomeData({
     watchListCount,
     watchPreview,
     indices,
-    receivedAt: marketContext.receivedAt,
-    phase: marketContext.phase,
-    subjects,
-    movers,
-    sectorTiles,
-    hasWatchlistSymbols,
     watchlistLoading,
-    sectorsLoading,
     fromCache,
     liveSubscriptionCount,
     renderedRowCount,

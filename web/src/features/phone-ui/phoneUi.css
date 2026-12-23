@@ -149,3 +149,86 @@
 .phone-stock-row-rate[data-direction="flat"] {
   color: var(--text-2);
 }
+
+.phone-rank-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  height: var(--phone-rank-row-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-rank-row:active {
+  background: var(--raised);
+}
+
+.phone-rank-row-no {
+  flex: none;
+  width: var(--s5);
+  color: var(--text-2);
+  font-size: var(--fs-m);
+  font-weight: 500;
+}
+
+.phone-rank-row-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--phone-lead-fs);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+
+.phone-rank-row-values {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s0);
+  white-space: nowrap;
+}
+
+.phone-rank-row-figure {
+  font-size: var(--fs-l);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.phone-rank-row-quote {
+  display: flex;
+  gap: var(--s1);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.phone-rank-row-figure[data-direction="up"],
+.phone-rank-row-rate[data-direction="up"] {
+  color: var(--up);
+}
+
+.phone-rank-row-figure[data-direction="down"],
+.phone-rank-row-rate[data-direction="down"] {
+  color: var(--down);
+}
+
+.phone-lead {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--phone-lead-fs);
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.03em;
+  word-break: keep-all;
+}

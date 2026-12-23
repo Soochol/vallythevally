@@ -65,6 +65,7 @@ export {
   SectionTabs,
   type SectionTabsProps,
 } from "./SectionTabs";
+export { PhoneRankRow, type PhoneRankRowProps, type RankFigure } from "./PhoneRankRow";
 export {
   buildSparklineGeometry,
   Sparkline,

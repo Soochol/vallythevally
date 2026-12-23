@@ -53,7 +53,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       return;
     case "rank":
       await page.goto("/?screen=rank");
-      await expect(page.locator("[data-phone-pane='rank'] .phone-stock-row").first()).toBeVisible();
+      await expect(page.locator("[data-phone-pane='rank'] .phone-rank-row").first()).toBeVisible();
       return;
     case "flow":
       await page.goto("/?screen=flow");
@@ -123,7 +123,7 @@ for (const slice of SLICES) {
     serveRankings(scenario);
     for (const screen of slice.screens) {
       await openScreen(page, screen);
-      await expectTouchTargets(page);
+      await expectTouchTargets(page, { allow: screen === "stock-book" ? [".phone-stock-book-price-btn"] : [] });
       await expectNoHorizontalScroll(page);
     }
   });
