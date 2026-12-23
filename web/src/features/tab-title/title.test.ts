@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { composeTitle, FAVICON_DOT_COLORS, faviconDotOf, faviconHref, MOCK_TITLE_PREFIX, UNSEEN_FILL_PREFIX } from "./title";
 
-const quoted = { price: 70_100, changeRate: 1.59, isIndex: false } as const;
+const quoted = { price: 70_100, changeRate: 1.59, isIndex: false, expected: false } as const;
 const samsung = { name: "삼성전자", quote: quoted } as const;
 
 describe("composeTitle", () => {
@@ -10,12 +10,16 @@ describe("composeTitle", () => {
     expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: { ...quoted, price: 69_000, changeRate: -0.58 } } })).toBe("삼성전자 69,000 ▼0.58% · tikk");
   });
 
+  it("예상체결가에는 *를 붙인다", () => {
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: { ...quoted, expected: true } } })).toBe("삼성전자 70,100* ▲1.59% · tikk");
+  });
+
   it("보합은 부호 없이 0이다", () => {
     expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: { ...quoted, changeRate: 0.004 } } })).toBe("삼성전자 70,100 0% · tikk");
   });
 
   it("지수는 소수 두 자리 가격이다", () => {
-    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "코스피", quote: { price: 2650.1, changeRate: 0.3, isIndex: true } } })).toBe("코스피 2,650.10 ▲0.30% · tikk");
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "코스피", quote: { price: 2650.1, changeRate: 0.3, isIndex: true, expected: false } } })).toBe("코스피 2,650.10 ▲0.30% · tikk");
   });
 
   it("시세가 없으면 이름만 앞에 붙이고 종목도 모르면 원래 제목만 남긴다", () => {

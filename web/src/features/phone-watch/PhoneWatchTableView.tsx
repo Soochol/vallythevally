@@ -18,7 +18,7 @@ import { useWatchMicro } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import type { PhoneStockContext } from "../phone-shell";
-import { type PhoneDensity, PhoneTable, type PhoneTableColumn, type PhoneTableSort } from "../phone-ui";
+import { ExpectedMark, type PhoneDensity, PhoneTable, type PhoneTableColumn, type PhoneTableSort } from "../phone-ui";
 import { WATCH_FIRST_PAINT_HEIGHT } from "../watch/watchVirtual";
 import type { PhoneWatchSortState } from "./model";
 
@@ -58,6 +58,7 @@ const TableMetricCell = memo(function TableMetricCell({
       return (
         <PriceText>
           {quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : MISSING}
+          {quote?.source === "expected" && <ExpectedMark />}
         </PriceText>
       );
     case "changeRate":
