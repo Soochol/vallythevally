@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import type { ChatAuthorSanctionItem, ChatMessageItem, SanctionDuration } from "../../api/community";
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { AuthorProfilePopover } from "./AuthorProfilePopover";
+import { useChatSelfDeleteOpen } from "./chatDeleteWindow";
 import type { ChatGroupItem } from "./chatModel";
 import { SanctionFormPopover } from "./SanctionFormPopover";
 import "./authorProfile.css";
@@ -19,7 +20,6 @@ export type ChatOverlayState =
       readonly kind: "menu";
       readonly message: ChatMessageItem;
       readonly isOwn: boolean;
-      readonly canSelfDelete: boolean;
       readonly activeSanction: ChatAuthorSanctionItem | null;
       readonly anchor: HTMLElement;
       readonly bubbleAnchor: HTMLElement;
@@ -122,6 +122,51 @@ function DeleteConfirmPopover({
   );
 }
 
+function OwnMessageMenu({
+  surface,
+  message,
+  isOperator,
+  root,
+  onClose,
+  onDelete,
+}: {
+  readonly surface: "desktop" | "phone";
+  readonly message: ChatMessageItem;
+  readonly isOperator: boolean;
+  readonly root: RefObject<HTMLElement | null>;
+  readonly onClose: () => void;
+  readonly onDelete: (message: ChatMessageItem) => Promise<void>;
+}) {
+  const open = useChatSelfDeleteOpen(message);
+  const deletable = open || isOperator;
+
+  useEffect(() => {
+    if (!deletable) onClose();
+  }, [deletable, onClose]);
+
+  if (!deletable) return null;
+
+  return (
+    <Menu
+      label="메시지 동작"
+      items={[
+        {
+          kind: "action",
+          label: "삭제",
+          danger: true,
+          onSelect: () => {
+            void onDelete(message);
+          },
+        },
+      ]}
+      root={root}
+      placement="bottom"
+      className={surface === "phone" ? "ch-menu-phone" : undefined}
+      onClose={onClose}
+    />
+  );
+}
+
 export function ChatOverlays({
   surface,
   overlay,
@@ -212,19 +257,22 @@ export function ChatOverlays({
     );
   }
 
-  const items: MenuItem[] = [];
   if (overlay.isOwn) {
-    if (overlay.canSelfDelete || isOperator) {
-      items.push({
-        kind: "action",
-        label: "삭제",
-        danger: true,
-        onSelect: () => {
-          void onDeleteOwn(overlay.message);
-        },
-      });
-    }
-  } else if (isOperator && !overlay.message.authorIsOperator) {
+    return (
+      <OwnMessageMenu
+        key={`menu-${overlay.message.id}`}
+        surface={surface}
+        message={overlay.message}
+        isOperator={isOperator}
+        root={menuAnchorRef}
+        onClose={close}
+        onDelete={onDeleteOwn}
+      />
+    );
+  }
+
+  const items: MenuItem[] = [];
+  if (isOperator && !overlay.message.authorIsOperator) {
     items.push({
       kind: "action",
       label: "메시지 삭제",
