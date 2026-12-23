@@ -32,7 +32,6 @@ function Chat() {
       group={{ kind: "group", id: "g", isMine: false, accountId: "user-2", authorName: "민수", authorIsOperator: false, authorLevel: null, activeSanction: null, messages: [MESSAGE] }}
       signedIn
       isOperator={false}
-      nowMs={MESSAGE.createdAtMs}
       activeToolsMsgId={null}
       overlayMsgId={null}
       symbolQuotes={symbolQuotes}

@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { type MouseEvent, useLayoutEffect, useMemo, useRef } from "react";
 import type { ChatAuthorSanctionItem, ChatMessageItem } from "../../api/community";
 import { formatPercent } from "../../lib/format";
 import { MoreIcon, ReplyIcon, ThumbsUpIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { ChatAvatar } from "./ChatAvatar";
+import { focusMessageTools, useChatSelfDeleteOpen } from "./chatDeleteWindow";
 import {
   type ChatGroupItem,
   formatChatClockKst,
@@ -12,8 +13,6 @@ import {
 } from "./chatModel";
 import { parseSymbolMentions, stripDollarPrefix } from "./SymbolChip";
 import { chatMentionKey, type ResolvedChatSymbol } from "./useChatSymbolQuotes";
-
-const CHAT_DELETE_WINDOW_MS = 120_000;
 
 function ChatRichText({
   text,
@@ -58,11 +57,44 @@ function ChatRichText({
   );
 }
 
+function MoreButton({ onOpen }: { readonly onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    return () => {
+      if (button !== null && document.activeElement === button) focusMessageTools(button);
+    };
+  }, []);
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="ch-tool-btn"
+      aria-label="더 보기"
+      title="더 보기"
+      onClick={onOpen}
+    >
+      <MoreIcon size={15} />
+    </button>
+  );
+}
+
+function SelfDeleteMoreButton({
+  message,
+  onOpen,
+}: {
+  readonly message: ChatMessageItem;
+  readonly onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  return useChatSelfDeleteOpen(message) ? <MoreButton onOpen={onOpen} /> : null;
+}
+
 export interface ChatMessageGroupProps {
   readonly group: ChatGroupItem;
   readonly signedIn: boolean;
   readonly isOperator: boolean;
-  readonly nowMs: number;
   readonly activeToolsMsgId: number | null;
   readonly overlayMsgId: number | null;
   readonly symbolQuotes: ReadonlyMap<string, ResolvedChatSymbol>;
@@ -76,7 +108,6 @@ export interface ChatMessageGroupProps {
   readonly onOpenMenu: (params: {
     readonly message: ChatMessageItem;
     readonly isOwn: boolean;
-    readonly canSelfDelete: boolean;
     readonly activeSanction: ChatAuthorSanctionItem | null;
     readonly anchor: HTMLElement;
     readonly bubbleAnchor: HTMLElement;
@@ -87,7 +118,6 @@ export function ChatMessageGroup({
   group,
   signedIn,
   isOperator,
-  nowMs,
   activeToolsMsgId,
   overlayMsgId,
   symbolQuotes,
@@ -101,10 +131,20 @@ export function ChatMessageGroup({
   const bubbles = group.messages.map((msg, idx) => {
     const isOwn = group.isMine;
     const isLast = idx === lastIndex;
-    const canSelfDelete = isOwn && nowMs - msg.createdAtMs <= CHAT_DELETE_WINDOW_MS;
-    const showMore = signedIn && (isOwn ? canSelfDelete || isOperator : !msg.authorIsOperator);
     const isLiked = msg.voteCount > 0;
     const toolsOn = activeToolsMsgId === msg.id || overlayMsgId === msg.id;
+    const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      const anchor = event.currentTarget;
+      const bubbleAnchor = anchor.closest(".ch-m")?.querySelector<HTMLElement>(".ch-b") ?? anchor;
+      onOpenMenu({
+        message: msg,
+        isOwn,
+        activeSanction: group.activeSanction,
+        anchor,
+        bubbleAnchor,
+      });
+    };
 
     return (
       <div
@@ -182,29 +222,10 @@ export function ChatMessageGroup({
               >
                 <ReplyIcon size={15} />
               </button>
-              {showMore && (
-                <button
-                  type="button"
-                  className="ch-tool-btn"
-                  aria-label="더 보기"
-                  title="더 보기"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const anchor = event.currentTarget;
-                    const bubbleAnchor =
-                      anchor.closest(".ch-m")?.querySelector<HTMLElement>(".ch-b") ?? anchor;
-                    onOpenMenu({
-                      message: msg,
-                      isOwn,
-                      canSelfDelete,
-                      activeSanction: group.activeSanction,
-                      anchor,
-                      bubbleAnchor,
-                    });
-                  }}
-                >
-                  <MoreIcon size={15} />
-                </button>
+              {isOwn && !isOperator ? (
+                <SelfDeleteMoreButton message={msg} onOpen={openMenu} />
+              ) : (
+                (isOwn || !msg.authorIsOperator) && <MoreButton onOpen={openMenu} />
               )}
             </div>
           )}

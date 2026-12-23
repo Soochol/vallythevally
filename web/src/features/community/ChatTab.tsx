@@ -373,7 +373,6 @@ export function ChatTab({
     inputRef.current?.focus();
   };
 
-  const nowMs = nowSec * 1000;
   const onlineCount = liveOnlineCount ?? chatQuery.data?.onlineCount ?? 0;
   const inBlocks = panel === "blocks";
   const headerIconSize = surface === "phone" ? 20 : 16;
@@ -522,7 +521,6 @@ export function ChatTab({
                       group={entry}
                       signedIn={signedIn}
                       isOperator={isOperator}
-                      nowMs={nowMs}
                       activeToolsMsgId={activeToolsMsgId}
                       overlayMsgId={overlayMsgId}
                       symbolQuotes={symbolQuotes}

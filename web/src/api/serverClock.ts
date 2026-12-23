@@ -262,6 +262,12 @@ export function useMarketSessionSeconds(enabled: boolean, tickEverySecond: boole
   return tickEverySecond ? fast : boundary;
 }
 
+export function useServerTimePassed(deadlineMs: number): boolean {
+  const origin = useServerClock((s) => s.serverTimeOrigin);
+  const hasPassed = () => serverNow(origin) > deadlineMs;
+  return useSyncExternalStore(hasPassed() ? EMPTY_SUBSCRIBE : serverSecondsStore.subscribe, hasPassed, hasPassed);
+}
+
 export function useFuturesBoundarySeconds(enabled: boolean): UnixSeconds {
   return useClockStore(futuresBoundaryStore, enabled);
 }
