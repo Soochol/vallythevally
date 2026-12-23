@@ -6,12 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  CHAT_WINDOW_DEFAULT_HEIGHT,
-  CHAT_WINDOW_DEFAULT_WIDTH,
-  type ChatWindowRect,
-  useCommPanelStore,
-} from "../../stores/commPanel";
+import { type ChatWindowRect, useCommPanelStore } from "../../stores/commPanel";
 import { ChatTab } from "./ChatTab";
 import {
   CHAT_WINDOW_GAP,
@@ -52,29 +47,32 @@ export interface ChatWindowProps {
   readonly containerRef: RefObject<HTMLElement | null>;
 }
 
-function measureChatBounds(container: HTMLElement | null): ChatBounds {
-  if (container === null) {
-    return {
-      left: CHAT_WINDOW_GAP,
-      top: CHAT_WINDOW_GAP,
-      right: CHAT_WINDOW_GAP + CHAT_WINDOW_DEFAULT_WIDTH,
-      bottom: CHAT_WINDOW_GAP + CHAT_WINDOW_DEFAULT_HEIGHT,
-    };
-  }
-  const bodyRect = container.getBoundingClientRect();
-  const sheet = container.querySelector<HTMLElement>(SIDE_SHEET_SELECTOR);
-  const sheetRect = sheet !== null ? sheet.getBoundingClientRect() : null;
-  const maxRight = Math.max(CHAT_WINDOW_GAP, bodyRect.width - CHAT_WINDOW_GAP);
-  const right =
-    sheetRect !== null && sheetRect.width > 0
-      ? Math.max(CHAT_WINDOW_GAP, Math.min(maxRight, sheetRect.left - bodyRect.left - CHAT_WINDOW_GAP))
-      : maxRight;
-  const bottom = Math.max(CHAT_WINDOW_GAP, bodyRect.height - CHAT_WINDOW_GAP);
-  return {
+interface ChatAreas {
+  readonly screen: ChatBounds;
+  readonly opening: ChatBounds;
+}
+
+function measureChatAreas(container: HTMLElement | null): ChatAreas {
+  const screen: ChatBounds = {
     left: CHAT_WINDOW_GAP,
     top: CHAT_WINDOW_GAP,
-    right,
-    bottom,
+    right: window.innerWidth - CHAT_WINDOW_GAP,
+    bottom: window.innerHeight - CHAT_WINDOW_GAP,
+  };
+  if (container === null) return { screen, opening: screen };
+  const body = container.getBoundingClientRect();
+  const sheet = container.querySelector<HTMLElement>(SIDE_SHEET_SELECTOR)?.getBoundingClientRect();
+  const left = body.left + CHAT_WINDOW_GAP;
+  const top = body.top + CHAT_WINDOW_GAP;
+  const freeRight = sheet !== undefined && sheet.width > 0 ? Math.min(body.right, sheet.left) : body.right;
+  return {
+    screen,
+    opening: {
+      left,
+      top,
+      right: Math.max(left, freeRight - CHAT_WINDOW_GAP),
+      bottom: Math.max(top, body.bottom - CHAT_WINDOW_GAP),
+    },
   };
 }
 
@@ -88,8 +86,8 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
   const closeChat = useCommPanelStore((s) => s.closeChat);
 
   const windowRef = useRef<HTMLElement | null>(null);
-  const [bounds, setBounds] = useState<ChatBounds>(() => measureChatBounds(containerRef.current));
-  const boundsRef = useRef<ChatBounds>(bounds);
+  const [areas, setAreas] = useState<ChatAreas>(() => measureChatAreas(containerRef.current));
+  const screenRef = useRef<ChatBounds>(areas.screen);
   const [draftRect, setDraftRect] = useState<ChatWindowRect | null>(null);
   const [dragging, setDragging] = useState(false);
   const interactionRef = useRef<ActiveInteraction | null>(null);
@@ -99,9 +97,9 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
     if (container === null) return;
 
     const syncBounds = () => {
-      const next = measureChatBounds(container);
-      boundsRef.current = next;
-      setBounds((prev) => (sameBounds(prev, next) ? prev : next));
+      const next = measureChatAreas(container);
+      screenRef.current = next.screen;
+      setAreas((prev) => (sameBounds(prev.screen, next.screen) && sameBounds(prev.opening, next.opening) ? prev : next));
     };
 
     syncBounds();
@@ -155,10 +153,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
     return () => node.removeEventListener("keydown", onKeyDown);
   }, [closeChat]);
 
-  const rect =
-    draftRect !== null
-      ? clampChatWindowRect(draftRect, bounds)
-      : clampChatWindowRect(chatRect ?? defaultChatWindowRect(bounds), bounds);
+  const rect = clampChatWindowRect(draftRect ?? chatRect ?? defaultChatWindowRect(areas.opening), areas.screen);
 
   const onHeaderPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -200,7 +195,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
     if (active === null || active.pointerId !== event.pointerId) return;
     const dx = event.clientX - active.startX;
     const dy = event.clientY - active.startY;
-    const currentBounds = boundsRef.current;
+    const currentBounds = screenRef.current;
     const next =
       active.kind === "move"
         ? moveChatWindowRect(active.startRect, dx, dy, currentBounds)
@@ -212,7 +207,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
   const onInteractionEnd = (event: ReactPointerEvent<HTMLElement>) => {
     const active = interactionRef.current;
     if (active === null || active.pointerId !== event.pointerId) return;
-    const finalRect = clampChatWindowRect(active.latestRect, boundsRef.current);
+    const finalRect = clampChatWindowRect(active.latestRect, screenRef.current);
     const changed =
       finalRect.x !== active.startRect.x ||
       finalRect.y !== active.startRect.y ||

@@ -1002,7 +1002,7 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   await expect(chatButton).toHaveAttribute("aria-pressed", "false");
 });
 
-test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 사이드 시트 비겹침, 안 읽은 배지 제어", async ({ page, scenario }) => {
+test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 처음 자리는 사이드 시트를 피함, 안 읽은 배지 제어", async ({ page, scenario }) => {
   const community = new CommunityFixture(scenario, {
     nickname: "테스터",
     posts: [
@@ -1107,6 +1107,47 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   await page.setViewportSize({ width: 1100, height: 900 });
   await expect(sheet).toHaveAttribute("data-sheet-mode", "overlay");
   await expectNoOverlap();
+});
+
+test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로 끌어 놓을 수 있고 시트를 바꿔도 그 자리에 남는다", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, { nickname: "테스터" });
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const chatWindow = page.getByTestId("chat-window");
+  const sheet = page.getByTestId("comm-panel");
+  const dragTo = async (x: number, y: number) => {
+    const head = (await page.getByTestId("chat-window-head").boundingBox())!;
+    await page.mouse.move(head.x + 80, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const chatIsOnTop = () =>
+    chatWindow.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const points = [[box.left + 20, box.top + 12], [box.right - 20, box.top + 12], [box.right - 20, box.bottom - 20]] as const;
+      return points.every(([x, y]) => node.contains(document.elementFromPoint(x, y)));
+    });
+
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1100, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/market");
+    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(rail).toBeVisible();
+    if (!(await sheet.isVisible())) await rail.getByRole("button", { name: /^게시판/ }).click();
+    await expect(sheet).toBeVisible();
+    if (!(await chatWindow.isVisible())) await rail.getByRole("button", { name: /^채팅/ }).click();
+    await expect(chatWindow).toBeVisible();
+
+    await dragTo(viewport.width + 400, -200);
+    const placed = (await chatWindow.boundingBox())!;
+    expect(placed.x + placed.width).toBe(viewport.width - 8);
+    expect(placed.y).toBe(8);
+    expect(await chatIsOnTop()).toBe(true);
+
+    await rail.getByRole("button", { name: /^소식/ }).evaluate((node: HTMLButtonElement) => node.click());
+    await expect(sheet).toHaveAttribute("data-panel-kind", "news");
+    expect(await chatWindow.boundingBox()).toEqual(placed);
+  }
 });
 
 test.describe("휴대폰 커뮤니티", () => {
