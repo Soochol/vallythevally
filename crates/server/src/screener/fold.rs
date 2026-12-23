@@ -9,7 +9,7 @@ use crate::api::{BarField, Direction, Extreme, QuoteTotalsMode, QuoteWallBasis, 
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{
-    Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, extreme_field, natural_value, near, stored_exponent, within,
+    Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, extreme_field, natural_value, near, stored_exponent, surges, within,
 };
 use crate::screener::quote::QuoteRatioRule;
 use crate::screener::memory::{Bar, Edition, PeriodBars};
@@ -257,7 +257,7 @@ pub(crate) enum LineFold {
     },
     PivotTail {
         last_hits: Vec<Option<u32>>,
-        tail_state: Vec<PivotBreakoutState>,
+        tail_pivots: Vec<Option<u32>>,
     },
     Indicator {
         spec_count: usize,
@@ -456,7 +456,7 @@ fn build_surge(
                     before = before + col.at(range.start + i - 1) - col.at(range.start + i - 1 - n);
                 }
                 let val = col.at(range.start + i);
-                if val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before) {
+                if surges(val, n, before, times) {
                     last = Some(i as u32);
                 }
             }
@@ -481,11 +481,9 @@ fn build_volume_pivot_breakout(
     let volume = bars.column(BarField::Volume);
     let high = bars.column(BarField::High);
     let close = bars.column(BarField::Close);
-    let n = options.n as usize;
     let stocks = edition.stocks.len();
     let mut last_hits = vec![None; stocks];
-    let mut tail_state = vec![PivotBreakoutState::default(); stocks];
-    let mut window: VecDeque<usize> = VecDeque::new();
+    let mut tail_pivots = vec![None; stocks];
     for s in 0..stocks {
         if edition.stocks[s].delisted_on.is_some() {
             continue;
@@ -493,29 +491,20 @@ fn build_volume_pivot_breakout(
         let range = closed_range_of(edition, period, split_open_bucket, s);
         let len = range.len();
         let recent = len.saturating_sub(recent_bars);
-        window.clear();
-        let mut state = PivotBreakoutState::default();
-        let mut last = None;
-        for i in 0..len {
-            let val = volume.at(range.start + i);
-            while window.back().is_some_and(|&j| volume.at(range.start + j) <= val) {
-                window.pop_back();
-            }
-            window.push_back(i);
-            while window.front().is_some_and(|&j| i - j >= n) {
-                window.pop_front();
-            }
-            let is_new_vol_high = i + 1 >= n && window[0] == i;
-            let bar_high = high.at(range.start + i);
-            let bar_close = close.at(range.start + i);
-            if state.step(&options, i, bar_high, bar_close, is_new_vol_high) && i >= recent {
-                last = Some(i as u32);
+        let mut window = PivotWindow::default();
+        for i in recent.saturating_sub(options.n as usize - 1)..=len {
+            window.slide_to(&options, i, |j| volume.at(range.start + j));
+            let pivot = window.pivot_for(&options, i);
+            if i == len {
+                tail_pivots[s] = pivot.map(|p| p as u32);
+            } else if i >= recent
+                && pivot.is_some_and(|p| options.breaks_out(i, p, |j| high.at(range.start + j), close.at(range.start + i)))
+            {
+                last_hits[s] = Some(i as u32);
             }
         }
-        last_hits[s] = last;
-        tail_state[s] = state;
     }
-    LineFold::PivotTail { last_hits, tail_state }
+    LineFold::PivotTail { last_hits, tail_pivots }
 }
 
 fn build_indicator(
@@ -768,8 +757,7 @@ impl LineFold {
                     return false;
                 }
                 let Some(before) = tail_sum[stock] else { return false };
-                let val = active_bar.field(*field);
-                val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before)
+                surges(active_bar.field(*field), n, before, *times)
             }
             (Kind::VolumePercent { min_pct }, LineFold::Plain { .. }) => {
                 if closed_len < 1 {
@@ -778,8 +766,10 @@ impl LineFold {
                 let prev = bars.column(BarField::Volume).at(closed_range.end - 1);
                 prev > 0 && Exact::new(false, active_bar.field(BarField::Volume), 2) >= min_pct.times(prev)
             }
-            (Kind::VolumePivotBreakout(options), LineFold::PivotTail { tail_state, .. }) => {
-                tail_state[stock].preview_matches(options, closed_len, active_bar.field(BarField::High), active_bar.field(BarField::Close))
+            (Kind::VolumePivotBreakout(options), LineFold::PivotTail { tail_pivots, .. }) => {
+                let high = bars.column(BarField::High);
+                let high_at = |i: usize| if i == closed_len { active_bar.field(BarField::High) } else { high.at(closed_range.start + i) };
+                tail_pivots[stock].is_some_and(|pivot| options.breaks_out(closed_len, pivot as usize, high_at, active_bar.field(BarField::Close)))
             }
             (Kind::Indicator(indicator), LineFold::Indicator { spec_count, states, .. }) => {
                 let folded_slice = &states[stock * spec_count..(stock + 1) * spec_count];
@@ -813,10 +803,10 @@ impl LineFold {
                     + last_hits.capacity() * size_of::<Option<u32>>()
                     + tail_sum.capacity() * size_of::<Option<u128>>()
             }
-            LineFold::PivotTail { last_hits, tail_state } => {
+            LineFold::PivotTail { last_hits, tail_pivots } => {
                 size_of::<Self>()
                     + last_hits.capacity() * size_of::<Option<u32>>()
-                    + tail_state.capacity() * size_of::<PivotBreakoutState>()
+                    + tail_pivots.capacity() * size_of::<Option<u32>>()
             }
             LineFold::Indicator { last_hits, states, .. } => {
                 let folded_bytes: usize = states.iter().map(Folded::bytes).sum();
