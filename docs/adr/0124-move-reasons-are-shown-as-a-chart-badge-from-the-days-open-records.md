@@ -8,6 +8,9 @@
 - **기록 형식은 `shared-data`가 가진다.** 수집기와 서버가 같은 타입으로 읽고 쓰도록 `MoveReasonEvent`와 `events_path`·`read_events`를 `crates/shared-data/src/move_reasons.rs`에 둔다.
 - **파일이 바뀔 때만 다시 읽는다.** 서버는 마지막으로 읽은 파일의 경로와 크기·수정 시각·inode(`shared_data::file_stamp`)가 같으면 이전 결과를 쓴다. 수집기는 1분에 한 번 줄을 더하므로 많은 사용자가 차트를 열어도 파일 읽기는 분당 한 번 남짓이다.
 - **카드는 기사 본문이 아니라 기록에 있는 것만 보인다.** 뉴스 이유는 뽑은 이유 문구, 언론사, 기사 시각, 기사 제목을 보이고 기사 식별자와 본문은 내지 않는다. 테마 이유는 테마 이름과 출처, 함께 움직인 종목 수, 테마 평균, 같은 방향으로 크게 움직인 종목을 보인다.
+- **뉴스 이유는 직전 거래일 정규장 마감 뒤에 나온 기사만 쓴다.** 종목별 뉴스 목록에는 몇 주 전 기사도 섞여 오고, 그 기사가 이유로 붙으면 그 종목의 새 기사를 더 찾지 않는다. 마감 시각은 거래일 달력에서 얻으므로 연휴 뒤에도 연휴 동안의 기사를 쓴다(`previous_market_close`, `crates/collector/src/shared/move_reasons/mod.rs`).
+- **까닭이 남지 않는 제목은 이유로 쓰지 않는다.** "장중 2%대 강세"처럼 움직임만 말하는 제목은 버리고, 까닭이 앞 절에 있으면 그 절을 쓴다. "대상"처럼 일상어와 같은 종목명은 종목을 늘어놓은 자리이거나 종목코드가 붙었을 때만 종목으로 본다(`crates/collector/src/shared/move_reasons/rules.rs`, `text.rs`).
+- **이유가 열린 날보다 앞선 날의 기사에는 날짜를, 테마 글에서 온 이유에는 테마 이름을 붙인다.** 카드는 `12/21 17:20`처럼 보이고, 문구는 카드와 홈 목록에서 `오세훈 테마 · …`처럼 시작한다(`web/src/features/move-reason/moveReasonModel.ts`).
 - **웹은 장중 1분마다 다시 묻는다.** `moveReasonQuery`(`web/src/session/moveReasons.ts`)는 `refetchWhileMarketOpen`으로 장중에만 1분마다 다시 받는다. 지수 차트와 과거 날짜로 옮긴 차트에는 뱃지를 붙이지 않는다(`web/src/features/grid/ChartCell.tsx`).
 
 ## 받아들인 위험

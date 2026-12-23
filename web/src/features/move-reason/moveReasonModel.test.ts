@@ -4,6 +4,7 @@ import type { MoveReasons } from "../../api/generated/MoveReasons";
 import {
   formatMoveReasonPrimary,
   formatMoveReasonSince,
+  formatNewsReason,
   formatThemeMoveLabel,
   MOVE_REASON_WHY,
   moveReasonCard,
@@ -38,6 +39,23 @@ describe("moveReasonCard", () => {
     expect(card?.title).toBe("내린 이유");
     expect(card?.rows[0]?.label).toBe("테마");
     expect(card?.rows[0]?.message).toBe("로봇 12종목 중 10종목 하락");
+  });
+
+  test("전 거래일 기사에는 날짜를 붙이고 오늘 기사에는 시각만 보인다", () => {
+    const sourceOf = (articleDate: string) =>
+      moveReasonCard({
+        symbol: "005930",
+        direction: "up",
+        items: [{ since: NINE_41_KST, detail: { kind: "news", reason: "HBM 공급 계약", press: "이데일리", articleTime: "17:20:00", title: "", articleDate } }],
+      })?.rows[0]?.source;
+    expect(sourceOf("2026-12-21")).toBe("이데일리 12/21 17:20");
+    expect(sourceOf("2026-12-22")).toBe("이데일리 17:20");
+  });
+
+  test("테마 글에서 온 이유는 테마 이름을 앞에 붙인다", () => {
+    expect(formatNewsReason("특검 의견서 제출", "정치/인맥(오세훈)")).toBe("오세훈 테마 · 특검 의견서 제출");
+    expect(formatNewsReason("수주 기대", "조선")).toBe("조선 테마 · 수주 기대");
+    expect(formatNewsReason("수주 기대")).toBe("수주 기대");
   });
 
   test("no open reason hides the badge", () => {

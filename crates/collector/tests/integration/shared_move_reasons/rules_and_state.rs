@@ -529,3 +529,56 @@ async fn ac6_tracks_first_seen_direction_reversal_condition_exit_and_jsonl_repla
     assert_eq!(replayed.active_span("005930", ReasonKind::RecommendedTheme).unwrap().started_at, t3.unix());
 }
 
+#[tokio::test]
+async fn articles_before_the_previous_trading_days_close_are_not_reasons_and_do_not_block_fresh_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let holiday_dir = shared.join("calendar");
+    std::fs::create_dir_all(&holiday_dir).unwrap();
+    std::fs::write(
+        holiday_dir.join("holidays-2026.json"),
+        r#"{"version":1,"year":2026,"holidays":[{"date":20261123},{"date":20261124}]}"#,
+    )
+    .unwrap();
+    let today = KstDate::new(2026, 11, 25).unwrap();
+    let previous_trading_day = KstDate::new(2026, 11, 20).unwrap();
+    write_symbols(
+        shared,
+        today,
+        &[common_row("005930", "삼성전자", "0"), common_row("000660", "SK하이닉스", "0"), common_row("035420", "NAVER", "0")],
+    );
+    write_quotes(
+        shared,
+        today,
+        kst(today, 9, 15, 0).unix(),
+        vec![snapshot_row("005930", today, 4.0, 5_000), snapshot_row("000660", today, 5.0, 4_000), snapshot_row("035420", today, 3.0, 3_000)],
+    );
+    let transport = Arc::new(ScriptedNewsTransport::default());
+    *transport.market_rows.lock().unwrap() = vec![
+        news_row(previous_trading_day, "152959", "0001", ("24", "02"), "이데일리", "[특징주] 삼성전자, 지난 수주 소식에 3% 상승", "005930"),
+        news_row(previous_trading_day, "152959", "0002", ("24", "02"), "이데일리", "[특징주] NAVER, 지난 제휴 소식에 3% 상승", "035420"),
+        news_row(previous_trading_day, "153000", "0003", ("99", "01"), "코스피공시", "SK하이닉스(주) 단일판매ㆍ공급계약체결", "000660"),
+    ];
+    transport.scoped_rows.lock().unwrap().insert(
+        "005930".into(),
+        vec![news_row(today, "091000", "0004", ("24", "02"), "이데일리", "[특징주] 삼성전자, HBM 수주 기대에 4% 상승", "005930")],
+    );
+
+    let clock = Clock::frozen(kst(today, 9, 15, 0));
+    let rest = make_rest(transport.clone(), &clock);
+    run_one_tick(JobName::MoveReasons.job().as_ref(), &rest, shared, today, &clock, &Value::Null).await;
+
+    let mut opened: Vec<(String, String)> = read_events(&events_path(shared, today))
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event {
+            MoveReasonEvent::ReasonOpened { code, detail: ReasonDetail::News(news), .. } => Some((code, news.reason)),
+            _ => None,
+        })
+        .collect();
+    opened.sort();
+    assert_eq!(
+        opened,
+        vec![("000660".to_owned(), "단일판매ㆍ공급계약체결".to_owned()), ("005930".to_owned(), "HBM 수주 기대".to_owned())]
+    );
+}

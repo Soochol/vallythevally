@@ -299,6 +299,8 @@ fn primary_view(detail: &ReasonDetail) -> api::MoveReasonPrimary {
             reason: news.reason.clone(),
             press: news.press.clone(),
             article_time: news.article_time.clone(),
+            article_date: news.article_date().map(api::KstDate),
+            theme_name: news.theme_name.clone(),
         },
         ReasonDetail::Theme(theme) => api::MoveReasonPrimary::Theme {
             source: theme_source_view(theme.source),
@@ -315,6 +317,8 @@ fn detail_view(detail: &ReasonDetail) -> api::MoveReasonDetail {
             press: news.press.clone(),
             article_time: news.article_time.clone(),
             title: news.article_title.clone(),
+            article_date: news.article_date().map(api::KstDate),
+            theme_name: news.theme_name.clone(),
         },
         ReasonDetail::Theme(theme) => api::MoveReasonDetail::Theme {
             source: theme_source_view(theme.source),
