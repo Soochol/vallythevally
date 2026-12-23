@@ -394,7 +394,7 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
   expect(paths).toContain("/api/market-overview/featured");
 });
 
-test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)면 준비 전 안내와 다시 확인을 보이고 나머지는 유지한다", async ({ page, scenario }) => {
+test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)면 대기 중만 보이고 나머지는 유지한다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   scenario.on(
     (url) => url.pathname === "/api/market-overview/net-leaders",
@@ -411,8 +411,8 @@ test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)�
   for (const id of ["leaders", "breadth"] as const) {
     const target = section(page, id);
     await target.scrollIntoViewIfNeeded();
-    await expect(target.locator('[data-kind="not-prepared"]')).toBeVisible();
-    await expect(target.getByRole("button", { name: "다시 확인" })).toBeVisible();
+    await expect(target.locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
+    await expect(target.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
   }
-  await expect(main(page).getByRole("alert")).toHaveCount(2);
+  await expect(main(page).getByRole("alert")).toHaveCount(0);
 });

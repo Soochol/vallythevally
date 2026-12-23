@@ -13,8 +13,6 @@ import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel } from "./derivedFormat";
 
-const NOT_PREPARED_HINT = "장중(평일 08:00–20:00)에 자료가 들어오면 1분마다 자동으로 갱신됩니다";
-
 export function FeedMark({ received }: { received: Broker | undefined }) {
   const source = useMarketSource();
   const mark = received === undefined ? null : feedMarkOf(source, received);
@@ -73,15 +71,9 @@ export function CardShell({
 export function CardError({ message, retry, code }: { message: string; retry?: () => void; code?: ApiErrorCode | "network" }) {
   if (code === "not_prepared") {
     return (
-      <div role="alert" className="mk-pending" data-kind="not-prepared">
-        <div className="mk-pending-head">
-          <span className="mk-pending-title">
-            <i className="mk-pending-dot" aria-hidden="true" />
-            <span>{message}</span>
-          </span>
-          {retry !== undefined && <button type="button" className="btn btn-sm" onClick={retry}>다시 확인</button>}
-        </div>
-        <p className="mk-pending-hint">{NOT_PREPARED_HINT}</p>
+      <div role="status" className="mk-pending" data-kind="not-prepared">
+        <i className="mk-pending-dot" aria-hidden="true" />
+        <span>대기 중</span>
       </div>
     );
   }
