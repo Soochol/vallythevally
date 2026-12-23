@@ -35,6 +35,7 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { ExpectedMark } from "../phone-ui";
 import { Badge } from "../ui/Badge";
 import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";
 import "./phoneBoard.css";
@@ -311,7 +312,10 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
                           </span>
                           <span className="phone-board-sym-card-right num">
                             {price !== null && (
-                              <span className="phone-board-sym-card-price">{formatPrice(price, false)}</span>
+                              <span className="phone-board-sym-card-price">
+                                {formatPrice(price, false)}
+                                {sq?.expected && <ExpectedMark />}
+                              </span>
                             )}
                             {rate !== null && (
                               <span

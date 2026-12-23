@@ -120,7 +120,20 @@ export interface PhoneOpening {
   readonly row: Locator;
 }
 
-export async function openPhoneOpening(rig: OpeningRig, screen: "watch" | "rank", options: OpeningOptions = {}): Promise<PhoneOpening> {
+export type PhoneOpeningScreen = "home" | "watch" | "rank";
+
+const phoneRowSelector = (screen: PhoneOpeningScreen): string => {
+  switch (screen) {
+    case "home":
+      return `[data-watch-symbol="${ETF}"]`;
+    case "watch":
+      return `li[data-code="${ETF}"]`;
+    case "rank":
+      return `[data-rank-symbol="${ETF}"]`;
+  }
+};
+
+export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScreen, options: OpeningOptions = {}): Promise<PhoneOpening> {
   const { page, scenario, kiwoom } = rig;
   prepare(rig, options);
   serveRankings(scenario, {
@@ -129,7 +142,7 @@ export async function openPhoneOpening(rig: OpeningRig, screen: "watch" | "rank"
   await showDirectMeta(page.context());
   await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
   await page.goto(`/?screen=${screen}`);
-  const row = page.locator(screen === "watch" ? `li[data-code="${ETF}"]` : `[data-rank-symbol="${ETF}"]`);
+  const row = page.locator(phoneRowSelector(screen));
   await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
   await expectPhonePrice({ page, kiwoom, row }, "35,400", "+1.14%");
   return { page, kiwoom, row };

@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
+import { tradedQuoteOf } from "../../stores/quoteBook";
+import { quoteBook } from "../../stores/realtime";
 import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
 import { PopularCommunityCard } from "../community/PopularCommunityCard";
 import { DataAgeNote } from "../data-age/DataAgeNote";
@@ -26,6 +28,7 @@ import {
   HOME_INDEX_SYMBOLS,
   type HomeIndexCardModel,
   type HomePrimaryIndexId,
+  type HomeWatchPreviewRow,
 } from "./types";
 import { useHomeData } from "./useHomeData";
 import "./phoneHome.css";
@@ -108,6 +111,18 @@ export default function PhoneHomeScreen({
       },
     });
   }, [activeIndexCard, onOpenStock]);
+
+  const openWatchRow = (row: HomeWatchPreviewRow) => {
+    const traded = row.quote?.source === "expected" ? tradedQuoteOf(quoteBook.get(row.symbol)) : row;
+    onOpenStock(row.symbol, {
+      context: {
+        listSymbols: watchPreviewSymbols,
+        previewName: row.name,
+        previewPrice: traded?.price ?? undefined,
+        previewChangeRate: traded?.changeRate ?? undefined,
+      },
+    });
+  };
 
   const hasSecondaryIndices =
     (kospi200Card !== null && kospi200Card.level !== null)
@@ -194,19 +209,11 @@ export default function PhoneHomeScreen({
                     price={row.price}
                     changeRate={row.changeRate}
                     direction={row.direction}
+                    expected={row.quote?.source === "expected"}
                     data-row=""
                     data-watch-symbol={row.symbol}
                     data-cross-confirmed={row.crossConfirmed ? "true" : undefined}
-                    onClick={() =>
-                      onOpenStock(row.symbol, {
-                        context: {
-                          listSymbols: watchPreviewSymbols,
-                          previewName: row.name,
-                          ...(row.price !== null ? { previewPrice: row.price } : {}),
-                          ...(row.changeRate !== null ? { previewChangeRate: row.changeRate } : {}),
-                        },
-                      })
-                    }
+                    onClick={() => openWatchRow(row)}
                   />
                 ))
               )}

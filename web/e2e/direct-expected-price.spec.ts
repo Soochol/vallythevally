@@ -166,7 +166,7 @@ test.describe("휴대폰의 장 시작 동시호가", () => {
     await expectPhonePrice(phone, "35,650", "+0.71%");
   });
 
-  for (const { screen, label } of [{ screen: "watch", label: "관심종목" }, { screen: "rank", label: "순위" }] as const) {
+  for (const { screen, label } of [{ screen: "home", label: "홈" }, { screen: "watch", label: "관심종목" }, { screen: "rank", label: "순위" }] as const) {
     for (const { name, id, options, expectedRate, tradedRate, trade } of PHONE_STOCKS) {
       test(`휴대폰 ${label} 줄의 ${name}이 예상체결가와 *로 바뀌고 첫 체결에 체결가로 돌아간다`, async ({ page, scenario, kiwoom, hub }) => {
         const phone = await openPhoneOpening({ page, scenario, kiwoom, hub }, screen, options);

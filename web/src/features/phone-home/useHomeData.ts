@@ -400,7 +400,7 @@ export function useHomeData({
     () =>
       rankedMovers.map((item) => {
         const liveQuote = liveQuotes.get(item.symbol);
-        if (liveQuote === undefined) return item;
+        if (liveQuote === undefined || liveQuote.source === "expected") return item;
         return {
           ...item,
           price: liveQuote.price,
