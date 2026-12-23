@@ -132,6 +132,12 @@ function canPatchDisplayWithDrawBars(
   return false;
 }
 
+function barsKeptAcross(prev: readonly Bar[], next: readonly Bar[]): readonly Bar[] {
+  const nextTimes = new Set(next.map((bar) => bar.t));
+  const kept = prev.filter((bar) => nextTimes.has(bar.t));
+  return kept.length > 0 ? kept : prev;
+}
+
 export class ChartTickReplay {
   private current: ActiveChartTickReplay | null = null;
   private knownBars: Bar[] = [];
@@ -313,6 +319,7 @@ export class ChartTickReplay {
     this.followState = "following";
 
     this.host.el.dataset.tickReplay = "active";
+    this.host.chart().timeScale().applyOptions({ shiftVisibleRangeOnNewBar: false });
     this.host.stopMicroFeeds();
     this.host.indicators().setReplayCursor(config.session.dayStartUnix * 1000 + config.engine.getFrame().cursorMs);
     let initialApplied = false;
@@ -365,6 +372,7 @@ export class ChartTickReplay {
     this.host.indicators().setReplayFuture(null);
     this.clearReplayDataset();
     delete this.host.el.dataset.tickReplay;
+    this.host.chart().timeScale().applyOptions({ shiftVisibleRangeOnNewBar: true });
   }
 
   canLoadPrior(): boolean {
@@ -702,7 +710,7 @@ export class ChartTickReplay {
           this.host.setBars(nextDisplay);
           if (plan.kind !== "noop") indicators.reset(plan.history);
           this.syncIndicatorFuture(projected, tr.futureBars);
-        });
+        }, barsKeptAcross(prevDisplay, nextDisplay));
       });
       const hoverTime = this.host.financialHoverTime();
       if (hoverTime !== null) this.host.setHoverIndex(barIndexAt(this.host.bars(), hoverTime));
