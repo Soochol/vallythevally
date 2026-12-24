@@ -113,6 +113,7 @@ pub enum OpsBoardKind {
     IntradayThemes,
     ViEvents,
     MarketOverview,
+    LivePrice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -122,6 +123,8 @@ pub struct OpsBoard {
     pub kind: OpsBoardKind,
     #[ts(type = "number | null")]
     pub as_of: Option<i64>,
+    #[ts(type = "number | null")]
+    pub trading_secs_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

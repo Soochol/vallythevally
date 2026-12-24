@@ -7,8 +7,8 @@ import {
   AGE_WARN_SECS,
   ageDisplay,
   attentionItems,
+  boardAgeDisplay,
   boardKindLabel,
-  boardWarnThreshold,
   formatCell,
   formatCount,
   formatFramesPerBatch,
@@ -108,7 +108,7 @@ function Figures({ status }: { readonly status: OpsStatus }) {
 }
 
 function SharedBoardRow({ board, generatedAt }: { readonly board: OpsBoard; readonly generatedAt: number }) {
-  const age = ageDisplay(generatedAt, board.asOf, boardWarnThreshold(board.kind));
+  const age = boardAgeDisplay(board, generatedAt);
   const label = boardKindLabel(board.kind);
   return (
     <tr>

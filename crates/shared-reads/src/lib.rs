@@ -245,6 +245,10 @@ impl Reads {
         server::calendar::is_trading_day(&self.collector_paths, day)
     }
 
+    pub fn trading_hours(&self, day: domain::KstDate) -> Option<server::calendar::TradingHours> {
+        self.is_trading_day(day).then(|| server::calendar::trading_hours_for(&self.collector_paths, day))
+    }
+
     pub async fn calendar_snapshot_async(&self, day: domain::KstDate) -> server::calendar::CalendarSnapshot {
         server::calendar::CalendarSnapshot::load_async(self.collector_paths.clone(), day).await
     }

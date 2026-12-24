@@ -61,9 +61,10 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
   sharedData: {
     state: "known",
     value: [
-      { kind: "rankings", asOf: OPS_GENERATED_AT - 120 },
-      { kind: "source_themes", asOf: OPS_GENERATED_AT - 30 },
-      { kind: "market_overview", asOf: null },
+      { kind: "rankings", asOf: OPS_GENERATED_AT - 120, tradingSecsSince: null },
+      { kind: "source_themes", asOf: OPS_GENERATED_AT - 30, tradingSecsSince: null },
+      { kind: "market_overview", asOf: null, tradingSecsSince: null },
+      { kind: "live_price", asOf: OPS_GENERATED_AT - 300, tradingSecsSince: 300 },
     ],
   },
   screenerCopy: {

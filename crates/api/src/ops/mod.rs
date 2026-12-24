@@ -1,6 +1,7 @@
 mod collector;
 mod single_flight;
 mod status;
+mod trading_secs;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
