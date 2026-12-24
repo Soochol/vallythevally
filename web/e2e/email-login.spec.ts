@@ -425,3 +425,19 @@ test("데스크톱 앱의 이메일로 로그인은 기본 브라우저를 열�
   expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
   await shot(page, "desktop-app-pc");
 });
+
+for (const { title, button, shown } of [
+  { title: "이메일", button: "이메일로 로그인", shown: "이 앱 버전은 이메일 로그인을 지원하지 않습니다. 앱을 업데이트하세요." },
+  { title: "Google", button: "Google로 로그인", shown: "지원하지 않는 로그인 방식입니다" },
+]) {
+  test(`옛 데스크톱 앱이 ${title} 로그인을 거절하면 무엇을 해야 하는지 알린다`, async ({ page, scenario }) => {
+    serveEmailLogin(scenario);
+    await page.addInitScript(() => {
+      Object.assign(window, { __TAURI_INTERNALS__: { invoke: async (command: string) => (command === "begin_login" ? Promise.reject("지원하지 않는 로그인 방식입니다") : undefined) } });
+    });
+    await page.goto("/");
+    await loginButton(page).click();
+    await loginDialog(page).getByRole("button", { name: button }).click();
+    await expect(loginDialog(page).getByRole("alert")).toHaveText(shown);
+  });
+}
