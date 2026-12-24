@@ -117,7 +117,7 @@ test("체결강도 추이선은 하루 분별 자료에 실시간 값을 이어 
   await page.getByTestId("trades-window").screenshot({ path: info.outputPath("strength-trend.png") });
 });
 
-test("큰 체결 강조 기준을 넘은 줄에도 바탕 띠가 없고 체결량만 600 굵기다", async ({ page, scenario }) => {
+test("큰 체결 강조 기준을 넘은 줄만 방향 색 띠가 깔리고 체결량이 600 굵기다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
@@ -126,7 +126,14 @@ test("큰 체결 강조 기준을 넘은 줄에도 바탕 띠가 없고 체결�
     const qty = node.querySelector<HTMLElement>(".tr-qty")!;
     const time = node.querySelector<HTMLElement>(".tr-time")!;
     const price = node.children[1] as HTMLElement;
+    const probe = document.createElement("i");
+    const tone = node.getAttribute("data-side") === "buy" ? "--up" : "--down";
+    probe.style.boxShadow = `inset 0 0 0 100vmax color-mix(in srgb, var(${tone}) var(--hl-strong), transparent)`;
+    document.body.append(probe);
+    const expectedBand = getComputedStyle(probe).boxShadow;
+    probe.remove();
     return {
+      expectedBand,
       highlighted: node.hasAttribute("data-hl"),
       shadow: style.boxShadow,
       background: style.backgroundColor,
@@ -137,19 +144,21 @@ test("큰 체결 강조 기준을 넘은 줄에도 바탕 띠가 없고 체결�
   }));
   expect(paints.filter((paint) => paint.highlighted)).toHaveLength(1);
   for (const paint of paints) {
-    expect(paint.shadow).toBe("none");
     expect(paint.background).toBe("rgba(0, 0, 0, 0)");
     expect(paint.timeWeight).not.toBe("600");
     expect(paint.priceWeight).not.toBe("600");
     if (paint.highlighted) {
+      expect(paint.shadow).toContain("inset");
+      expect(paint.shadow).toBe(paint.expectedBand);
       expect(paint.qtyWeight).toBe("600");
     } else {
+      expect(paint.shadow).toBe("none");
       expect(paint.qtyWeight).not.toBe("600");
     }
   }
 });
 
-test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 글자는 12px에 있으며 연동 창은 종목 줄이 없다", async ({ page, scenario }) => {
+test("큰 체결 줄은 왼쪽 끝부터 스크롤 막대 앞까지 곧은 면이고 글자는 12px에 있으며 연동 창은 종목 줄이 없다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
@@ -167,10 +176,10 @@ test("큰 체결 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
       hasToolbar: root.querySelector(".win-toolbar") !== null,
     };
   });
-  expect(look.left).toBe(4);
+  expect(look.left).toBe(0);
   expect(look.right).toBe(4);
   expect(look.textLeft).toBe(12);
-  expect(look.radius).toBe("4px");
+  expect(look.radius).toBe("0px");
   expect(look.hasToolbar).toBe(false);
 });
 

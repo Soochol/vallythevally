@@ -301,7 +301,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 [data-hl] { --hl-c:var(--text-3); --hl-tint:color-mix(in srgb, var(--hl-c) var(--hl-strong), transparent); --hl-cover:color-mix(in srgb, var(--hl-c) var(--hl-strong), var(--strip-cover)); }
 [data-hl][data-side=buy] { --hl-c:var(--up); }
 [data-hl][data-side=sell] { --hl-c:var(--down); }
-:is(.mw-trade, .hl-preview-chip, .ts-prev-r)[data-hl] { box-shadow:inset 0 0 0 100vmax var(--hl-tint); }
+:is(.tr-row, .mw-trade, .hl-preview-chip, .ts-prev-r)[data-hl] { box-shadow:inset 0 0 0 100vmax var(--hl-tint); }
 .mw-trade[data-hl] .mw-trade-qty { background:linear-gradient(var(--hl-tint), var(--hl-tint)), var(--strip-cover); box-shadow:-4px 0 0 var(--hl-cover); }
 [data-hl] :is(.tr-qty, .mw-trade-qty, .pg-change em) { font-weight:600; }
 
