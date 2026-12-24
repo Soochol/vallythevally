@@ -965,3 +965,20 @@ async fn a_mail_the_provider_may_have_counted_keeps_its_slot() {
     site.outbox.fail(None);
     assert_eq!(error_of(site.request(&mut browser, "counted@example.test").await).await, (429, "mail_limited".to_owned()));
 }
+
+#[tokio::test]
+async fn an_offer_whose_accounts_are_all_gone_is_treated_as_no_offer() {
+    let site = site().await;
+    let mut original = site.sign_in_by_email("closed@example.test").await;
+    site.external_profile("closed@example.test");
+    let mut browser = site.harness.browser();
+    assert_eq!(site.external(&mut browser, "google", "closed-google", "").await, site.login_page());
+    assert_eq!(original.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let sent = site.outbox.count();
+
+    assert!(offer_of(&mut browser).await.is_none());
+    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 404);
+    assert_eq!(site.outbox.count(), sent);
+    assert!(matches!(progress(browser.post("/v1/login-link/new-account", "{}").await).await, LoginProgress::Expired));
+    assert!(site.accounts().await.is_empty());
+}

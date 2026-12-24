@@ -30,7 +30,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
 
 async fn offer(State(state): Shared, headers: HeaderMap) -> Result<Json<LoginLinkOffer>, ApiError> {
     let (_, offer) = state.current_offer(&headers).await?.ok_or_else(ApiError::not_found)?;
-    let candidates = state.store.offer_candidates(&offer).await?;
+    let candidates = offer.candidate_providers();
     Ok(Json(LoginLinkOffer { verified: offer.method.provider, email: offer.email, candidates }))
 }
 

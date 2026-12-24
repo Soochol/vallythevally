@@ -51,6 +51,13 @@ pub(crate) struct LoginOffer {
     pub(crate) nickname: Option<String>,
     pub(crate) return_to: String,
     pub(crate) app_handoff: Option<String>,
+    candidates: Vec<(AccountId, LoginProvider)>,
+}
+
+impl LoginOffer {
+    pub(crate) fn candidate_providers(&self) -> Vec<LoginProvider> {
+        [LoginProvider::Email, LoginProvider::Google, LoginProvider::Naver].into_iter().filter(|provider| self.candidates.iter().any(|(_, candidate)| candidate == provider)).collect()
+    }
 }
 
 impl From<IdentityEntry> for Arrived {
@@ -156,11 +163,15 @@ fn offer_from(row: sqlx::sqlite::SqliteRow) -> Result<LoginOffer, sqlx::Error> {
         nickname: row.get("nickname"),
         return_to: row.get("return_to"),
         app_handoff: row.get("app_handoff"),
+        candidates: Vec::new(),
     })
 }
 
 async fn offer_in(connection: &mut SqliteConnection, offer_hash: &[u8], now: i64) -> Result<Option<LoginOffer>, sqlx::Error> {
-    sqlx::query(FIND_OFFER).bind(offer_hash).bind(now).fetch_optional(connection).await?.map(offer_from).transpose()
+    let Some(row) = sqlx::query(FIND_OFFER).bind(offer_hash).bind(now).fetch_optional(&mut *connection).await? else { return Ok(None) };
+    let mut offer = offer_from(row)?;
+    offer.candidates = candidates_in(connection, offer.method.provider, &offer.email).await?;
+    Ok((!offer.candidates.is_empty()).then_some(offer))
 }
 
 async fn delete_offer_in(connection: &mut SqliteConnection, offer_hash: &[u8]) -> Result<(), sqlx::Error> {
@@ -171,7 +182,7 @@ async fn delete_offer_in(connection: &mut SqliteConnection, offer_hash: &[u8]) -
 pub(super) async fn link_in(connection: &mut SqliteConnection, method: &VerifiedMethod, offer_hash: &[u8], now: i64) -> Result<Option<AccountId>, sqlx::Error> {
     let Some(offer) = offer_in(connection, offer_hash, now).await? else { return Ok(None) };
     let Some(account) = identity_in(connection, method).await? else { return Ok(None) };
-    let still_candidate = candidates_in(connection, offer.method.provider, &offer.email).await?.iter().any(|(candidate, _)| *candidate == account);
+    let still_candidate = offer.candidates.iter().any(|(candidate, _)| *candidate == account);
     if !still_candidate || identity_in(connection, &offer.method).await?.is_some() {
         return Ok(None);
     }
@@ -194,13 +205,8 @@ impl SqliteStore {
     }
 
     pub(crate) async fn login_offer(&self, offer_hash: &[u8], now: i64) -> Result<Option<LoginOffer>, sqlx::Error> {
-        sqlx::query(FIND_OFFER).bind(offer_hash).bind(now).fetch_optional(&self.readers).await?.map(offer_from).transpose()
-    }
-
-    pub(crate) async fn offer_candidates(&self, offer: &LoginOffer) -> Result<Vec<LoginProvider>, sqlx::Error> {
         let mut connection = self.readers.acquire().await?;
-        let found = candidates_in(&mut connection, offer.method.provider, &offer.email).await?;
-        Ok([LoginProvider::Email, LoginProvider::Google, LoginProvider::Naver].into_iter().filter(|provider| found.iter().any(|(_, candidate)| candidate == provider)).collect())
+        offer_in(&mut connection, offer_hash, now).await
     }
 
     pub(crate) async fn accept_offer_as_new_account(&self, offer_hash: Vec<u8>, rules: SignupRules) -> Result<Option<(LoginOffer, Arrived)>, sqlx::Error> {
