@@ -284,6 +284,16 @@ test("링크를 연 뒤 고를 것이 있으면 연결 선택 화면으로 간�
   expect(bodiesOf(scenario, "/v1/email-login/link")).toHaveLength(1);
 });
 
+test("이 기기에서 로그인했는데 고를 것이 있으면 연결 선택 화면으로 간다", async ({ page, scenario }) => {
+  serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+  progressReply(scenario, "/v1/email-login/link", { state: "other_browser", code: "482913" });
+  progressReply(scenario, "/v1/email-login/this-device", { state: "choose_link" });
+  await page.goto(`/login#token=${TOKEN}`);
+  await page.getByRole("button", { name: "이 기기에서 로그인" }).click();
+  await expect(page.getByRole("button", { name: "Google로 확인하고 연결" })).toBeVisible();
+  expect(bodiesOf(scenario, "/v1/email-login/this-device")).toEqual([{ token: TOKEN }]);
+});
+
 test("이메일로 로그인한 계정은 계정 메뉴와 내 정보에 이메일 로그인으로 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "email", createdAt: scenario.now / 1000, email: EMAIL });
   await page.goto("/chart");
