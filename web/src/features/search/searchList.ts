@@ -21,6 +21,15 @@ export interface SearchListOptions {
 
 export const GROUP_LABEL: Record<SearchGroup, string> = { watch: "관심종목", recent: "최근 본 종목", etf: "ETF", result: "검색 결과" };
 
+const FIRST_SYMBOL_LIMIT = 8;
+
+export function firstSymbolRows({ watch, recent }: { watch: readonly SymbolInfo[]; recent: readonly SymbolInfo[] }, currentCode: string | null): SearchRow[] {
+  const rowsOf = (infos: readonly SymbolInfo[], group: SearchGroup) =>
+    infos.filter(({ code }) => code !== currentCode).slice(0, FIRST_SYMBOL_LIMIT).map((info): SearchRow => ({ info, group }));
+  const recentRows = rowsOf(recent, "recent");
+  return recentRows.length > 0 ? recentRows : rowsOf(watch, "watch");
+}
+
 export function searchList(
   query: string,
   empty: { watch: SymbolInfo[]; recent: SymbolInfo[] },

@@ -533,31 +533,45 @@ describe("SearchDialog", () => {
     client.clear();
   });
 
-  it("데스크톱에서는 빈 입력에도 시장 거르기와 자주 쓰는 명령이 보이고 관심종목이 최근 본 종목보다 앞선다", () => {
+  it("데스크톱에서 검색어 지우기를 누르면 창을 닫지 않고 입력만 비우고 초점을 돌려준다", () => {
+    useSelectionStore.getState().openSearch("open");
+    const { client } = renderWithProviders(<SearchDialog />);
+    const input = screen.getByRole<HTMLInputElement>("combobox", { name: "종목 검색" });
+    expect(screen.queryByRole("button", { name: "검색어 지우기" })).toBeNull();
+
+    fireEvent.change(input, { target: { value: "한진칼" } });
+    fireEvent.click(screen.getByRole("button", { name: "검색어 지우기" }));
+
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(useSelectionStore.getState().dialog?.kind).toBe("search");
+    expect(screen.queryByRole("button", { name: "검색어 지우기" })).toBeNull();
+    client.clear();
+  });
+
+  it("데스크톱 빈 입력에서는 지금 보는 종목을 뺀 최근 본 종목만 보이고 직전 종목이 골라져 있으며 창 더하기가 뒤에 온다", () => {
     useWatchlistStore.getState().load(
       [{ id: "l1", name: "기본", symbols: ["035420"], groups: [{ id: "g1", name: "", symbols: ["035420"] }] }],
       1,
     );
-    useUiStore.setState((s) => ({ prefs: { ...s.prefs, recentSymbols: ["005930"] } }));
+    useUiStore.setState((s) => ({ prefs: { ...s.prefs, recentSymbols: ["005930", "000660"] } }));
     useSelectionStore.getState().openSearch("open");
 
     const client = createTestQueryClient();
-    client.setQueryData(["symbol", "005930"], SAMSUNG);
-    client.setQueryData(["symbol", "035420"], NAVER);
+    for (const info of CATALOG) client.setQueryData(["symbol", info.code], info);
     renderWithProviders(<SearchDialog />, { client });
 
     expect(screen.getByRole("group", { name: "시장 필터" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "검색 닫기" })).toBeTruthy();
-    expect(screen.getByText("자주 쓰는 명령")).toBeTruthy();
-    expect(screen.getByText("단축키 판 열기")).toBeTruthy();
+    expect(screen.queryByText("단축키 판 열기")).toBeNull();
     expect(screen.queryByRole("group", { name: "바로 가기" })).toBeNull();
 
     const listbox = screen.getByRole("listbox");
     const options = within(listbox).getAllByRole("option");
-    expect(options[0]?.textContent).toContain("NAVER");
-    expect(options[1]?.textContent).toContain("삼성전자");
-    expect(options[0]?.firstElementChild?.className).toContain("sr-only");
-    expect(options[0]?.querySelector('[title*="관심종목"]')).toBeTruthy();
+    expect(options.map((option) => option.getAttribute("data-symbol"))).toEqual(["000660"]);
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+    const quickWindows = within(listbox).getByRole("group", { name: "창 더하기" });
+    expect(options[0]!.compareDocumentPosition(quickWindows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     client.clear();
   });
 });

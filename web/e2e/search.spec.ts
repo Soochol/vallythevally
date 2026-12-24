@@ -96,7 +96,15 @@ test("초성 결과의 현재가·등락률·강조와 고른 한 종목의 추�
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
   await page.keyboard.press("/");
   await expect(dialog.getByRole("listbox")).toContainText("최근 본 종목");
-  await expect(dialog.getByRole("option").filter({ hasText: "005930" })).toHaveCount(1);
+  await expect(dialog.getByRole("option").filter({ hasText: "005930" })).toHaveCount(0);
+  await expect(dialog.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(cell(page)).not.toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
+  await page.keyboard.press("/");
+  await expect(dialog.getByRole("option").first()).toHaveAttribute("data-symbol", "005930");
+  await input.press("Enter");
+  await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 });
 
 test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추가한다", async ({ page }) => {
@@ -303,13 +311,15 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
         await input.fill("");
         await expect(dialog.getByRole("listbox")).toContainText("최근 본 종목");
         if (width >= 768) {
-          await expect(dialog.getByRole("option").filter({ hasText: "지표 추가" })).toBeVisible();
+          await expect(dialog.getByRole("group", { name: "창 더하기" })).toBeVisible();
+          await expect(dialog.getByRole("option").filter({ hasText: "005930" })).toHaveCount(0);
+          await expect(dialog.getByRole("option").first().getByLabel("현재가")).not.toHaveText("");
         } else {
           await expect(dialog.getByRole("group", { name: "바로 가기" })).toBeVisible();
           await expect(dialog.getByRole("option").filter({ hasText: "지표 추가" })).toHaveCount(0);
           await expect(dialog.getByRole("option").filter({ hasText: "단축키 판" })).toHaveCount(0);
+          await expect(dialog.getByRole("option").filter({ hasText: "005930" }).first().getByLabel("현재가")).not.toHaveText("—");
         }
-        await expect(dialog.getByRole("option").filter({ hasText: "005930" }).first().getByLabel("현재가")).not.toHaveText("—");
       }
       const bounds = await dialog.boundingBox();
       expect(bounds).not.toBeNull();
