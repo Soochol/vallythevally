@@ -25,6 +25,7 @@ import {
   tradingHoursForTime,
 } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
+import { visitorRealtimeClosed } from "./visitorGate";
 
 export const MAX_CALL_AUCTION_POINTS = 1_800;
 export const MAX_VI_POINTS = 300;
@@ -534,7 +535,7 @@ export class ExpectedHistoryStore {
   }
 
   hydrate(code: SymbolCode, venue: Venue): Promise<void> {
-    if (isIndexCode(code)) return Promise.resolve();
+    if (isIndexCode(code) || visitorRealtimeClosed()) return Promise.resolve();
     const cacheKey = `${code}:${venue}`;
     const pending = this.inFlight.get(cacheKey);
     if (pending !== undefined && pending.generation === this.resetGeneration) return pending.promise;

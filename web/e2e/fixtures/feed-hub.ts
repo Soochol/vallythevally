@@ -83,6 +83,8 @@ export class HubConnection {
   }
 }
 
+const VISITOR_CLOSED_CHANNELS: ReadonlySet<StreamRef["channel"]> = new Set<StreamRef["channel"]>(["brokers", "whales"]);
+
 export class FakeFeedHub {
   readonly connections: HubConnection[] = [];
   readonly issued: string[] = [];
@@ -216,7 +218,8 @@ export class FakeFeedHub {
       connection.streams.delete(key);
       return;
     }
-    const rejectReason = this.rejects.get(message.symbol);
+    const closedToVisitor = connection.ticket.startsWith("visitor-ticket") && VISITOR_CLOSED_CHANNELS.has(message.channel);
+    const rejectReason = closedToVisitor ? "unsupported_stream" : this.rejects.get(message.symbol);
     if (rejectReason !== undefined) {
       connection.sendText({ type: "rejected", channel: message.channel, venue: message.venue, symbol: message.symbol, reason: rejectReason });
       return;

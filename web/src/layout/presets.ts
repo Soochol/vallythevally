@@ -98,12 +98,11 @@ const VISITOR_DAILY_HEIGHT = 0.45;
 const VISITOR_ROW_GAP = 0.008;
 
 function visitorPlacement(area: Size): Placement {
-  const areaWidth = area.w;
-  const gap = WINDOW_GAP / areaWidth;
+  const gap = WINDOW_GAP / area.w;
   const tradesMin = contentMinSize("trades").w;
   const programMin = contentMinSize("program").w;
-  const middle = Math.max(VISITOR_BOOK_COLUMN, (tradesMin + programMin) / areaWidth + 2 * gap);
-  const ranking = Math.max(VISITOR_RANKING_COLUMN, contentMinSize("ranking").w / areaWidth);
+  const middle = Math.max(VISITOR_BOOK_COLUMN, (tradesMin + programMin) / area.w + 2 * gap);
+  const ranking = Math.max(VISITOR_RANKING_COLUMN, contentMinSize("ranking").w / area.w);
   const charts = 1 - middle - ranking;
   const tradesShare = tradesMin / (tradesMin + programMin);
   const trades = (middle - 2 * gap) * tradesShare;

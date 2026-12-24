@@ -5,13 +5,14 @@ import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import type { VisitorAccess } from "../src/api/generated/VisitorAccess";
 import type { FeedFrame } from "../src/api/generated/contract/FeedFrame";
+import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { isPublicHomeRead, isVisitorRead } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, reloadChart, shellAlert, test as base, windowHeaderById, type Scenario } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { addInput, closeAdd, kindOption, openAdd, switchOn } from "./indicator-ui";
 import { dragHeadTo, headSymbol } from "./window-grab";
 
 const SAMSUNG = "005930";
@@ -149,6 +150,18 @@ test("열린 등급의 /chart는 일봉·15분봉·10호가·체결·프로그�
   await expect(page.getByTestId("trade-row").first()).toBeVisible();
   await expect(page.getByTestId("program-row").first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("signed-out-1920.png") });
+});
+
+test("실시간 등급 방문자의 10호가에 VI가 보인다", async ({ page, scenario, hub }) => {
+  await visit(page, scenario, "realtime");
+  await expect.poll(() => hub.messages().some((message) => message.type === "subscribe" && message.channel === "vi")).toBe(true);
+
+  hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, {
+    channel: "vi",
+    data: { reset: true, rows: [{ code: SAMSUNG, market: "krx", active: true, direction: "up", triggerPrice: 193_600, base: 176_000, triggeredAtMs: at("10:00:01"), releasedAtMs: null }] },
+  });
+
+  await expect(canvasWindow(page, "book").getByText("상승 VI")).toBeVisible();
 });
 
 test("종목을 지정한 차트 주소는 그 종목으로 모든 창을 연다", async ({ page, scenario, hub }) => {
@@ -374,6 +387,30 @@ for (const [name, act] of MEMBER_ACTIONS) {
     await expect(page).toHaveURL(/\/chart/);
   });
 }
+
+test("방문자가 외국계 지표를 켜도 거래원 구독과 닫힌 조회를 보내지 않는다", async ({ page, scenario, hub }) => {
+  await visit(page, scenario, "realtime");
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  await chartFrame(page, 2).click({ position: { x: 300, y: 200 } });
+  await switchOn(page, "외국계 추정 순매수");
+  await closeAdd(page);
+
+  await expect.poll(() => pathsOf(scenario).some((path) => path.endsWith("/foreign-broker-series"))).toBe(true);
+  await expect.poll(() => hub.messages().some((message) => message.channel === "trades")).toBe(true);
+  expect(hub.messages().filter((message) => message.channel === "brokers")).toEqual([]);
+  expect(closedReads(scenario, "realtime")).toEqual([]);
+});
+
+test("차트만 연 등급에서 호가 지표를 켜면 로그인 창이 뜨고 호가 조회는 나가지 않는다", async ({ page, scenario }) => {
+  await visit(page, scenario, "charts");
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  await openAdd(page);
+  await addInput(page).fill("새 호가 벽");
+  await kindOption(page, "새 호가 벽").click();
+
+  await expect(loginDialog(page)).toBeVisible();
+  expect(closedReads(scenario, "charts")).toEqual([]);
+});
 
 test("등락 이유 뱃지와 문구는 로그인 없이 보이고 뉴스를 열면 로그인 창이 뜬다", async ({ page, scenario }) => {
   const since = Date.parse("2026-11-09T09:41:00+09:00") / 1000;

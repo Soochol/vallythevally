@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
+import { useServerModeStore } from "../api/serverMode";
 import { WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { useCommPanelStore } from "./commPanel";
 import { useDrawingSession } from "./drawingSession";
@@ -32,6 +33,12 @@ describe("방문자 로그인 문", () => {
 
   test.each([["workspace", true], ["home", true], ["heatmap", false], ["journal", false]])("%s 페이지 통과는 %s", (page, passes) => {
     expect(passVisitorGate({ page })).toBe(passes);
+  });
+
+  test.each([["charts", "quoteDepth", false], ["charts", "freshWall", false], ["charts", "quoteTotals", true], ["realtime", "quoteDepth", true], ["realtime", "freshWall", true]] as const)("%s 등급에서 %s 지표 통과는 %s", (visitorAccess, indicator, passes) => {
+    useServerModeStore.setState({ visitorAccess });
+    expect(passVisitorGate({ indicator })).toBe(passes);
+    expect(useLoginPromptStore.getState().open).toBe(!passes);
   });
 
   test("로그인한 사람은 어느 것도 막지 않는다", () => {

@@ -13,6 +13,8 @@ import {
   MAX_EXPECTED_SESSIONS,
   MAX_VI_POINTS,
 } from "./expectedHistory";
+import { useServerModeStore } from "../api/serverMode";
+import { usePersistStore } from "./persist";
 import { ViBook } from "./viBook";
 
 const SAMSUNG = "005930";
@@ -760,4 +762,16 @@ describe("ExpectedHistoryStore", () => {
     stopBook();
     stopTrades();
   });
+});
+
+test.each([["charts", 0], ["realtime", 1]] as const)("%s 등급 방문자는 예상 체결 기록을 %i번 조회한다", async (visitorAccess, reads) => {
+  usePersistStore.getState().setPhase({ kind: "visitor" });
+  useServerModeStore.setState({ visitorAccess });
+  const { store, fetcher } = setup();
+
+  await store.hydrate(SAMSUNG, "krx");
+
+  expect(fetcher).toHaveBeenCalledTimes(reads);
+  usePersistStore.getState().setPhase({ kind: "ready" });
+  useServerModeStore.setState({ visitorAccess: "closed" });
 });

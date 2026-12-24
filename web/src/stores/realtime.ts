@@ -239,13 +239,21 @@ export function startRealtime(mode: ServerModeKind): void {
 
 const closedFeedRoute: FeedRoute = { handles: () => true, subscribe: () => () => {} };
 
+const visitorFeedRoute = (feed: HubFeed): FeedRoute => {
+  const open = feedRouteWithFallback(hubFeedRoute(feed), restFeedRoute());
+  return {
+    handles: () => true,
+    subscribe: (request, sub, handler, continuity) => (request.kind === "brokers" ? closedFeedRoute : open).subscribe(request, sub, handler, continuity),
+  };
+};
+
 let visitorHubFeed: HubFeed | null = null;
 
 export function startVisitorRealtime(access: Exclude<VisitorAccess, "closed">): void {
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
   const feed = access === "realtime" && feedHubUrl ? (visitorHubFeed ??= startVisitorHubFeed(feedHubUrl)) : null;
-  const feeds = feed ? feedRouteWithFallback(hubFeedRoute(feed), restFeedRoute()) : closedFeedRoute;
+  const feeds = feed ? visitorFeedRoute(feed) : closedFeedRoute;
   installPublicMarketRoutes(marketSocket, { feeds, bars: publicBarFallback(feed && hubBarRoute(feed), feed, null) }, null);
   liveDays.route(feed);
   liveExpected.route(feed);
