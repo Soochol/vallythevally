@@ -55,6 +55,7 @@ export async function boot() {
   bootAbort = controller;
   const { setPhase } = usePersistStore.getState();
   try {
+    const visitorDraft = readVisitorDraft();
     const restored = await restore({
       uiState: () => withReadRetry((s) => fetchUiState(s), controller.signal),
       layouts: () => withReadRetry((s) => fetchLayouts(s), controller.signal),
@@ -62,7 +63,7 @@ export async function boot() {
       watchlists: () => withReadRetry((s) => fetchWatchlists(s), controller.signal),
       unsaved: readUnsaved,
       layoutDraft: readLayoutDraft,
-      firstLayout: () => readVisitorDraft()?.layout ?? null,
+      firstLayout: () => visitorDraft?.layout ?? null,
     });
     if (suspended || controller.signal.aborted) return;
     useLayoutStore.getState().load(restored.layout, {
@@ -70,7 +71,8 @@ export async function boot() {
       dirty: restored.layoutDirty,
       hasDraft: restored.layoutHasDraft,
     });
-    useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
+    const inheritedCell = restored.bootstrapLayout ? visitorDraft?.activeCell : null;
+    useSelectionStore.setState({ activeCell: inheritedCell ?? chartWindows(restored.layout)[0]!.id, hoveredCell: null });
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
     useWatchlistStore.getState().load(restored.watchlists);
     for (const notice of restored.watchlistNotices) {

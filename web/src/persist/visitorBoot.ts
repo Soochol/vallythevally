@@ -13,11 +13,14 @@ const WORKSPACE_TOP_AND_STATUS_BARS_PX = 92;
 function keepInBrowser(): void {
   const write = () => {
     const { prefs, extra } = useUiStore.getState();
-    writeVisitorDraft(useLayoutStore.getState().layout, prefs, extra);
+    writeVisitorDraft(useLayoutStore.getState().layout, useSelectionStore.getState().activeCell, prefs, extra);
   };
   useLayoutStore.subscribe((state, previous) => {
     if (state.dirty) state.markSaved();
     if (state.layout !== previous.layout) write();
+  });
+  useSelectionStore.subscribe((state, previous) => {
+    if (state.activeCell !== previous.activeCell) write();
   });
   useUiStore.subscribe((state, previous) => {
     if (state.prefs !== previous.prefs || state.extra !== previous.extra) write();
@@ -35,7 +38,7 @@ export function bootVisitor(): void {
   const ui = draft ? parseUiState(draft.ui) : { prefs: DEFAULT_UI_PREFS, extra: {} };
   const layout = draft?.layout ?? visitorLayout(ui.prefs.venue, { w: window.innerWidth - WORKSPACE_SIDE_BARS_PX, h: window.innerHeight - WORKSPACE_TOP_AND_STATUS_BARS_PX });
   useLayoutStore.getState().load(layout, { savedLayout: layout, dirty: false, hasDraft: false });
-  useSelectionStore.setState({ activeCell: chartWindows(layout)[0]!.id, hoveredCell: null });
+  useSelectionStore.setState({ activeCell: draft?.activeCell ?? chartWindows(layout)[0]!.id, hoveredCell: null });
   useUiStore.getState().load({ ...ui.prefs, lastLayoutId: layout.id }, ui.extra);
   keepInBrowser();
   followLastMinute();

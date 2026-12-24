@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
@@ -139,7 +140,7 @@ test("열린 등급의 /chart는 일봉·15분봉·10호가·체결·프로그�
   const share = (from: number, to: number) => Math.round(((to - from) / width) * 1000) / 10;
   const columns = [share(left, book.x), share(book.x, ranking.x), share(ranking.x, left + width)];
   const rows = [daily.height, minute.height].map((height) => Math.round((height / (daily.height + minute.height)) * 1000) / 10);
-  console.log(`방문자 처음 배치 1920x1080 가로 ${columns.join(":")} 세로 ${rows.join(":")}`);
+  expect([Math.round(width), Math.round(ranking.height)]).toEqual([1920 - 116, 1080 - 92]);
   expect(columns[0]).toBeGreaterThan(52);
   expect(columns[1]).toBeGreaterThan(19);
   expect(columns[1]).toBeLessThan(26);
@@ -240,7 +241,7 @@ test("차트만 연 등급은 허브에 붙지 않고 10호가·체결·프로�
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
 
   for (const id of ["book", "trades", "program"]) await expect(canvasWindow(page, id)).toContainText("로그인하면 실시간으로 볼 수 있습니다");
-  expect(pathsOf(scenario).filter((path) => /\/(order-book|quote-depth|trades|trades\/older|program-trades|fresh-walls|expected-history)$/.test(path))).toEqual([]);
+  expect(closedReads(scenario, "charts")).toEqual([]);
   expect(pathsOf(scenario)).not.toContain("/v1/visitor-tickets");
   expect(hub.connections).toHaveLength(0);
 
@@ -504,7 +505,7 @@ test("처음 화면을 열고 종목을 10번 바꾸는 동안 조회가 방문�
   }
 
   const operator = /^\/api\/(bars|bars\/jump|quotes|symbols\/[^/]+\/(program-series|day-summary|krx-close|fundamentals|order-book|trades|trades\/older|program-trades|investor-net-shares))$/;
-  const bucket = (name: string, requests: typeof seen, perSecond: number, burst: number) => {
+  const lowestTokens = (requests: typeof seen, perSecond: number, burst: number) => {
     let tokens = burst;
     let lowest = burst;
     let last = startedAt;
@@ -513,14 +514,79 @@ test("처음 화면을 열고 종목을 10번 바꾸는 동안 조회가 방문�
       last = request.at;
       lowest = Math.min(lowest, tokens);
     }
-    console.log(`${name} 요청 ${requests.length}건, 남은 토큰 최저 ${lowest.toFixed(1)}/${burst}`);
     return lowest;
   };
-  console.log(`방문자 요청 수: ${((Date.now() - startedAt) / 1000).toFixed(1)}초 동안 처음 화면 + 종목 10번`);
-  const byPath = new Map<string, number>();
-  for (const { path } of seen) byPath.set(path.replace(/\/symbols\/[^/]+/, "/symbols/{code}"), (byPath.get(path.replace(/\/symbols\/[^/]+/, "/symbols/{code}")) ?? 0) + 1);
-  console.log([...byPath].map(([path, count]) => `${path} ${count}`).join(", "));
-  expect(bucket("시세(초당 10)", seen.filter((request) => operator.test(request.path)), 10, 150)).toBeGreaterThan(0);
-  expect(bucket("공용(초당 15)", seen.filter((request) => !operator.test(request.path)), 15, 150)).toBeGreaterThan(0);
+  expect(lowestTokens(seen.filter((request) => operator.test(request.path)), 10, 150)).toBeGreaterThan(0);
+  expect(lowestTokens(seen.filter((request) => !operator.test(request.path)), 15, 150)).toBeGreaterThan(0);
   expect(hub.open()).toHaveLength(1);
+});
+
+test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열린다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(null);
+  scenario.publicMode.visitorAccess = "charts";
+  serveMarket(scenario);
+  scenario.on((url) => /^\/api\/symbols\/[^/]+$/.test(url.pathname), (request) => {
+    const code = symbolOf(new URL(request.url()));
+    return { body: { code, name: code === SAMSUNG ? "삼성전자" : `분포 ${code}`, kind: "common", market: "kospi", nxtEnabled: true } };
+  });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/");
+  await page.locator("[data-section='breadth']").scrollIntoViewIfNeeded();
+  const canvas = page.locator("canvas.home-swarm");
+  await expect(canvas).toHaveAttribute("data-settled", "true", { timeout: 15_000 });
+  const box = (await canvas.boundingBox())!;
+  let picked = "";
+  search: for (let y = 6; y < box.height; y += 8) {
+    for (let x = 6; x < box.width; x += 10) {
+      await page.mouse.move(box.x + x, box.y + y);
+      if ((await canvas.getAttribute("data-hot")) !== "true") continue;
+      picked = await canvas.locator("xpath=following-sibling::*[1]").innerText();
+      if (picked.includes("삼성전자")) continue;
+      await page.mouse.click(box.x + x, box.y + y);
+      break search;
+    }
+  }
+
+  await expect(page).toHaveURL(/\/chart/);
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  expect(picked).not.toBe("");
+  await expect(chartSymbol(page, 1)).toContainText("분포 ");
+});
+
+test("연동 색을 나눈 방문자 배치를 새 계정이 그대로 이어받는다", async ({ page, scenario }) => {
+  scenario.publicMode.documents.omitLayouts();
+  await visit(page, scenario, "charts");
+  await canvasWindow(page, "cell-1").locator(".link-dot").click();
+  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B / }).click();
+  await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
+  await typeSymbol(page, HYNIX);
+  await expect(chartSymbol(page, 1)).toContainText("삼성전자");
+  await expect(chartSymbol(page, 2)).toContainText("SK하이닉스");
+
+  await logIn(page, scenario);
+
+  await expect(page).toHaveURL(/\/chart$/);
+  await expect(chartSymbol(page, 2)).toContainText("SK하이닉스");
+  await expect(chartSymbol(page, 1)).toContainText("삼성전자");
+});
+
+test("실시간에서 켠 호가 지표가 남아도 차트만 연 등급은 닫힌 조회를 보내지 않는다", async ({ page, scenario }) => {
+  scenario.on(symbolRead("fresh-walls"), (request) => {
+    const url = new URL(request.url());
+    return { body: { symbol: symbolOf(url), date: url.searchParams.get("date") ?? "", source: "store", windowMs: 600_000, walls: [] } satisfies FreshWallsPage };
+  });
+  await visit(page, scenario, "realtime");
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  await chartFrame(page, 2).click({ position: { x: 300, y: 200 } });
+  await switchOn(page, "새 호가 벽");
+  await switchOn(page, "호가 잔량 히트맵");
+  await closeAdd(page);
+  await expect.poll(() => pathsOf(scenario).some((path) => path.endsWith("/fresh-walls"))).toBe(true);
+
+  scenario.publicMode.visitorAccess = "charts";
+  scenario.requests.length = 0;
+  await reloadChart(page);
+
+  await expect(chartFrame(page, 2).locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" })).toContainText("로그인 필요");
+  expect(closedReads(scenario, "charts")).toEqual([]);
 });

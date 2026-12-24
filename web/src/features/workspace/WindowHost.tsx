@@ -1,9 +1,7 @@
 import { lazy, memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useServerModeStore } from "../../api/serverMode";
 import type { WindowState } from "../../stores/layout";
-import { useIsVisitor } from "../../stores/persist";
-import { isRealtimeWindow } from "../../stores/visitorGate";
+import { isRealtimeWindow, useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
@@ -30,9 +28,7 @@ export const WindowHost = memo(
     useLayoutEffect(() => () => host.remove(), [host]);
     useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
-    const visitor = useIsVisitor();
-    const chartsOnly = useServerModeStore((s) => s.visitorAccess === "charts");
-    const loginOnly = visitor && chartsOnly && isRealtimeWindow(window.kind);
+    const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>

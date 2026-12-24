@@ -27,6 +27,7 @@ import { readVaultLocation } from "../vault-client/config";
 import { indexBarRoute } from "../session/indexBars";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../session/restFeeds";
 import { useServerCalendarStore, useServerModeStore } from "../api/serverMode";
+import { isVisitor } from "./persist";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { useAccountStore } from "./account";
 import { liveDays, type QuoteSource } from "./daySummary";
@@ -203,6 +204,8 @@ export function keepWorkspaceSeats(seats: WorkspaceSeats): void {
 }
 
 export function startRealtime(mode: ServerModeKind): void {
+  const { visitorAccess } = useServerModeStore.getState();
+  if (mode === "public" && isVisitor() && visitorAccess !== "closed") return startVisitorRealtime(visitorAccess);
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
   if (mode === "local") {

@@ -5,6 +5,8 @@ import type { QuoteEvent, WatchRoute } from "../feed/marketSocket";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
 import { bindEnginePort, bindPublicWatchRoute, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";
+import { useServerModeStore } from "../api/serverMode";
+import { usePersistStore } from "./persist";
 import { useRealtimeStopsStore } from "./realtimeStops";
 
 const fallbackFeeds: FeedRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
@@ -213,4 +215,21 @@ test("예상체결가 이벤트는 실시간을 못 받는 종목 목록을 지�
   emit({ type: "resync" });
   expect(limited()).toEqual([]);
   marketSocket.routeWatch(null);
+});
+
+test("방문 중에 서버 모드가 바로잡혀도 차트만 연 방문자의 실시간 경로는 닫혀 있다", async () => {
+  usePersistStore.getState().setPhase({ kind: "visitor" });
+  useServerModeStore.setState({ kind: "public", visitorAccess: "charts" });
+  const routeFeeds = vi.spyOn(marketSocket, "routeFeeds");
+  const events = vi.fn();
+
+  startRealtime("public");
+  const stop = (routeFeeds.mock.lastCall![0] as FeedRoute).subscribe({ symbol: "005930", kind: "micro" }, "s1", events);
+  await Promise.resolve();
+
+  expect(events).not.toHaveBeenCalled();
+  stop();
+  routeFeeds.mockRestore();
+  usePersistStore.getState().setPhase({ kind: "restoring" });
+  useServerModeStore.setState({ kind: "local", visitorAccess: "closed" });
 });

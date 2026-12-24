@@ -1,5 +1,6 @@
 import type { Layout } from "../api/generated/Layout";
-import type { EditableLayout } from "../stores/layout";
+import type { WindowId } from "../layout/kinds";
+import { chartWindows, type EditableLayout } from "../stores/layout";
 import { buildEditableLayout, readDraftWindows } from "./restore";
 import { toUiState, type UiExtra, type UiPrefs } from "./uiState";
 import { toWireWindow } from "./windowStates";
@@ -8,6 +9,7 @@ const KEY = "vv.visitor.workspace";
 
 export interface VisitorDraft {
   readonly layout: EditableLayout | null;
+  readonly activeCell: WindowId | null;
   readonly ui: unknown;
 }
 
@@ -24,16 +26,19 @@ export function readVisitorDraft(): VisitorDraft | null {
     const raw = localStorage.getItem(KEY);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isFields(parsed) ? { layout: layoutOf(parsed.layout), ui: parsed.ui } : null;
+    if (!isFields(parsed)) return null;
+    const layout = layoutOf(parsed.layout);
+    const active = layout && chartWindows(layout).find((chart) => chart.id === parsed.activeCell);
+    return { layout, activeCell: active?.id ?? null, ui: parsed.ui };
   } catch {
     return null;
   }
 }
 
-export function writeVisitorDraft(layout: EditableLayout, prefs: UiPrefs, extra: UiExtra): void {
+export function writeVisitorDraft(layout: EditableLayout, activeCell: WindowId, prefs: UiPrefs, extra: UiExtra): void {
   const { id, name, sync, windows, placement } = layout;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ layout: { id, name, sync, windows: windows.map(toWireWindow), placement }, ui: toUiState(prefs, extra) }));
+    localStorage.setItem(KEY, JSON.stringify({ layout: { id, name, sync, windows: windows.map(toWireWindow), placement }, activeCell, ui: toUiState(prefs, extra) }));
   } catch {
     return;
   }

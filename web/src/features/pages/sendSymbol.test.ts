@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { windowId, type WindowId } from "../../layout/kinds";
 import { LAST_LINK_STORAGE_KEY, readLastLink, writeLastLink } from "../../persist/lastLink";
 import { DEFAULT_LAYOUT, chartWindows, useLayoutStore } from "../../stores/layout";
+import { useServerModeStore } from "../../api/serverMode";
+import { useAccountStore } from "../../stores/account";
+import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { resolvePageTargetLink, sendSymbolToLinkedChart } from "./sendSymbol";
 
@@ -186,4 +189,25 @@ test("F3: setSymbol과 sendSymbolToLink는 잠긴 차트·잠긴 그룹에서 gr
   });
   expect(useLayoutStore.getState().groupSymbols.a).toBe("005930");
   expect(useLayoutStore.getState().groupSymbols.c).toBeUndefined();
+});
+
+test("차트를 연 서버에서 작업 화면을 열지 않은 로그아웃 방문자는 종목을 주소에 실어 이동한다", () => {
+  chartsLinked("a");
+  useLayoutStore.setState({ lockedWindows: [] });
+  useAccountStore.setState({ status: { state: "signed_out" } });
+  usePersistStore.getState().setPhase({ kind: "restoring" });
+  const visited: string[] = [];
+
+  sendSymbolToLinkedChart({ code: "000810" }, (to) => visited.push(to));
+  useServerModeStore.setState({ visitorAccess: "charts" });
+  sendSymbolToLinkedChart(SK, (to) => visited.push(to));
+  expect(symbols()).toEqual({ c0: "000810" });
+  usePersistStore.getState().setPhase({ kind: "visitor" });
+  sendSymbolToLinkedChart(SK, (to) => visited.push(to));
+
+  expect(visited).toEqual(["/chart", "/chart?symbol=000660", "/chart"]);
+  expect(symbols()).toEqual({ c0: "000660" });
+  usePersistStore.getState().setPhase({ kind: "restoring" });
+  useAccountStore.setState({ status: null });
+  useServerModeStore.setState({ visitorAccess: "closed" });
 });

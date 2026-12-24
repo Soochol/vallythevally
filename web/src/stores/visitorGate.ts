@@ -2,9 +2,9 @@ import { create } from "zustand";
 import { useServerModeStore } from "../api/serverMode";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowKind } from "../layout/kinds";
-import { isVisitor } from "./persist";
+import { isVisitor, useIsVisitor } from "./persist";
 
-export type MemberFeature = "layout" | "watchlist" | "drawing" | "replay" | "similar" | "community" | "settings";
+export type MemberFeature = "layout" | "watchlist" | "drawing" | "replay" | "community" | "settings";
 
 export type GatedAction = MemberFeature | { readonly window: WindowKind } | { readonly page: string } | { readonly indicator: IndicatorKind };
 
@@ -18,6 +18,11 @@ const REALTIME_INDICATORS: ReadonlySet<IndicatorKind> = new Set<IndicatorKind>([
 export const isRealtimeWindow = (kind: WindowKind): boolean => REALTIME_WINDOWS.has(kind);
 
 export const visitorRealtimeClosed = (): boolean => isVisitor() && useServerModeStore.getState().visitorAccess !== "realtime";
+
+export const useVisitorRealtimeClosed = (): boolean => {
+  const visitor = useIsVisitor();
+  return useServerModeStore((state) => state.visitorAccess !== "realtime") && visitor;
+};
 
 export const useLoginPromptStore = create<{ open: boolean }>()(() => ({ open: false }));
 
