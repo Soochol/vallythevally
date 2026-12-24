@@ -399,7 +399,7 @@ describe("허브 경로 가린 탭 체결·프로그램 연속성", () => {
     expect(w.hub.upstreamCount()).toBe(2);
   });
 
-  test("가린 탭의 종목 때문에 보이는 탭의 종목이 허브 200종목 몫에서 밀려나지 않는다", () => {
+  test("가린 탭의 종목 때문에 보이는 탭의 종목이 허브 100종목 몫에서 밀려나지 않는다", () => {
     let now = START;
     const sent: FeedClientMessage[] = [];
     const hub = new FeedHub({
@@ -437,7 +437,7 @@ describe("허브 경로 가린 탭 체결·프로그램 연속성", () => {
     expect(hiddenRejected).toHaveLength(50);
 
     const visibleTab2 = makePort();
-    const visibleSubset = visibleQuotes.slice(0, 170);
+    const visibleSubset = visibleQuotes.slice(0, ACCOUNT_SYMBOL_QUOTA - 30);
     hub.receive(visibleTab.port, { type: "bye" });
     hub.receive(hiddenTab.port, { type: "state", visible: true, wants: hiddenTrades });
     hub.receive(visibleTab2.port, { type: "state", visible: true, wants: visibleSubset, tiers });

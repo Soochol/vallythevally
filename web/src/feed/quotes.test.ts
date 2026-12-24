@@ -640,7 +640,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
   });
 
-  test("키 사용자의 히트맵 250종목은 직결 wants·직결 feed에 절대 들어가지 않고 허브에만 tier heatmap으로 최대 200종목 구독된다", async () => {
+  test("키 사용자의 히트맵 250종목은 직결 wants·직결 feed에 절대 들어가지 않고 허브에만 tier heatmap으로 최대 100종목 구독된다", async () => {
     const sym = (n: number) => String(n).padStart(6, "0");
     const heatmapSymbols = Array.from({ length: 250 }, (_, i) => sym(i));
     const h = createConnectedFeedHarness();
@@ -663,11 +663,11 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(limited).toEqual({ type: "watch_limited", symbols: heatmapSymbols.slice(ACCOUNT_SYMBOL_QUOTA).sort() });
   });
 
-  test("키 없는 사용자가 창·관심·히트맵 200초과를 열면 실제 FeedHub가 히트맵부터 잘라 200종목 이하만 구독한다", async () => {
+  test("키 없는 사용자가 창·관심·히트맵 100초과를 열면 실제 FeedHub가 히트맵부터 잘라 100종목 이하만 구독한다", async () => {
     const sym = (n: number) => String(n).padStart(6, "0");
     const windowSymbols = Array.from({ length: 10 }, (_, i) => sym(i));
-    const watchSymbols = Array.from({ length: 150 }, (_, i) => sym(100 + i));
-    const heatmapSymbols = Array.from({ length: 60 }, (_, i) => sym(500 + i));
+    const watchSymbols = Array.from({ length: 70 }, (_, i) => sym(100 + i));
+    const heatmapSymbols = Array.from({ length: 40 }, (_, i) => sym(500 + i));
 
     const h = createConnectedFeedHarness();
     for (const symbol of windowSymbols) h.feed.subscribe({ channel: "book", venue: "combined", symbol }, () => {});

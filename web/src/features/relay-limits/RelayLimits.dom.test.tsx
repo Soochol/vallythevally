@@ -66,7 +66,7 @@ afterEach(() => {
 test("키 없는 사용자의 상태 줄 칩은 한도를 보이고 누르면 설명과 키 등록 단추를 연다", () => {
   renderWithProviders(<RelayLimitChip />);
   const chip = screen.getByTestId("relay-limit-chip");
-  expect(chip.textContent).toBe("실시간 200종목까지");
+  expect(chip.textContent).toBe("실시간 100종목까지");
   expect(screen.queryByTestId("relay-limit-explanation")).toBeNull();
   fireEvent.click(chip);
   const explanation = screen.getByTestId("relay-limit-explanation");

@@ -858,7 +858,7 @@ describe("끊김과 이어 받기", () => {
   });
 });
 
-describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한다", () => {
+describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한다", () => {
   const sym = (n: number) => String(n).padStart(6, "0");
   const tradesOf = (n: number): StreamRef => ({ channel: "trades", venue: "combined", symbol: sym(n) });
   const bookOf = (n: number): StreamRef => ({ channel: "book", venue: "combined", symbol: sym(n) });
@@ -870,7 +870,7 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
   const extra = ACCOUNT_SYMBOL_QUOTA;
   const extra2 = ACCOUNT_SYMBOL_QUOTA + 1;
 
-  test("200종목 체결을 구독한 뒤 호가 창이 새 종목을 열면 가장 늦게 연 체결 종목이 밀려나 거절을 받고 호가가 구독된다", () => {
+  test("100종목 체결을 구독한 뒤 호가 창이 새 종목을 열면 가장 늦게 연 체결 종목이 밀려나 거절을 받고 호가가 구독된다", () => {
     const tab = new Tab();
     state(tab, true, quotaTrades());
     openWith(tab);
@@ -956,15 +956,15 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     expect(sentTypes("subscribe").slice(-2)).toEqual([sym(extra), sym(extra)]);
   });
 
-  test("창·관심·히트맵이 200을 넘으면 히트맵부터 잘리고 허브 구독은 200을 넘지 않는다", () => {
+  test("창·관심·히트맵이 100을 넘으면 히트맵부터 잘리고 허브 구독은 100을 넘지 않는다", () => {
     const tab = new Tab();
     const windowRefs: StreamRef[] = [
       ...Array.from({ length: 4 }, (_, i) => bookOf(i)),
       ...Array.from({ length: 3 }, (_, i) => barsOf(4 + i)),
       ...Array.from({ length: 3 }, (_, i) => tradesOf(7 + i)),
     ];
-    const watchRefs = Array.from({ length: 150 }, (_, i) => quoteOf(100 + i));
-    const heatmapRefs = Array.from({ length: 60 }, (_, i) => quoteOf(500 + i));
+    const watchRefs = Array.from({ length: 70 }, (_, i) => quoteOf(100 + i));
+    const heatmapRefs = Array.from({ length: 40 }, (_, i) => quoteOf(500 + i));
 
     const tiers: Record<StreamId, QuoteTier> = {};
     for (const ref of watchRefs) tiers[streamId(ref)] = "watch";
@@ -980,12 +980,12 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     for (const ref of watchRefs) expect(subscribed.has(ref.symbol)).toBe(true);
     const admittedHeatmap = heatmapRefs.filter((ref) => subscribed.has(ref.symbol));
     const rejectedHeatmap = heatmapRefs.filter((ref) => !subscribed.has(ref.symbol));
-    expect(admittedHeatmap).toHaveLength(40);
+    expect(admittedHeatmap).toHaveLength(20);
     expect(rejectedHeatmap).toHaveLength(20);
     const rejectedSymbols = tab.events().filter((e) => e.type === "rejected").map((e) => e.stream.symbol);
     expect(rejectedSymbols).toEqual(rejectedHeatmap.map((ref) => ref.symbol));
 
-    const extraWatch = Array.from({ length: 40 }, (_, i) => quoteOf(700 + i));
+    const extraWatch = Array.from({ length: 20 }, (_, i) => quoteOf(700 + i));
     for (const ref of extraWatch) tiers[streamId(ref)] = "watch";
     state(tab, true, [...heatmapRefs, ...watchRefs, ...extraWatch, ...windowRefs], tiers);
     const active = new Set<string>();
@@ -999,7 +999,7 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     for (const ref of extraWatch) expect(active.has(ref.symbol)).toBe(true);
   });
 
-  test("같은 종목이 창·관심·히트맵에 겹쳐도 계정 몫 200에서 1종목으로만 센다", () => {
+  test("같은 종목이 창·관심·히트맵에 겹쳐도 계정 몫 100에서 1종목으로만 센다", () => {
     const tabA = new Tab();
     const tabB = new Tab();
     const shared = 0;
@@ -1018,7 +1018,7 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     expect(tabB.events().some((e) => e.type === "rejected")).toBe(false);
   });
 
-  test("히트맵 250종목은 허브에 200종목만 구독하고 나머지 50종목은 subscription_limit으로 거절한다", () => {
+  test("히트맵 250종목은 허브에 100종목만 구독하고 나머지 150종목은 subscription_limit으로 거절한다", () => {
     const tab = new Tab();
     const heatmapRefs = Array.from({ length: 250 }, (_, i) => quoteOf(i));
     const tiers: Record<StreamId, QuoteTier> = {};
@@ -1030,7 +1030,7 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
     expect(sentTypes("unsubscribe")).toEqual([]);
     const rejected = tab.events().filter((e) => e.type === "rejected");
-    expect(rejected).toHaveLength(50);
+    expect(rejected).toHaveLength(150);
     expect(rejected.every((e) => e.reason === "subscription_limit")).toBe(true);
 
     const lateTab = new Tab();
