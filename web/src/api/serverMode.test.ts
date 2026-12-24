@@ -24,12 +24,32 @@ describe("서버 모드 해석", () => {
   });
 
   test("marketClosedToday는 boolean일 때 그대로 유지하고 생략·비불리언은 null로 해석한다", () => {
-    expect(parseServerModePayload({ mode: "public", marketClosedToday: true })).toEqual({ kind: "public", marketClosedToday: true });
-    expect(parseServerModePayload({ mode: "public", marketClosedToday: false })).toEqual({ kind: "public", marketClosedToday: false });
-    expect(parseServerModePayload({ mode: "public" })).toEqual({ kind: "public", marketClosedToday: null });
-    expect(parseServerModePayload({ mode: "local", marketClosedToday: true })).toEqual({ kind: "local", marketClosedToday: true });
-    expect(parseServerModePayload({ mode: "local", marketClosedToday: "true" })).toEqual({ kind: "local", marketClosedToday: null });
-    expect(parseServerModePayload(null)).toEqual({ kind: "local", marketClosedToday: null });
+    expect(parseServerModePayload({ mode: "public", marketClosedToday: true })).toEqual({ kind: "public", marketClosedToday: true, visitorAccess: "closed" });
+    expect(parseServerModePayload({ mode: "public", marketClosedToday: false })).toEqual({ kind: "public", marketClosedToday: false, visitorAccess: "closed" });
+    expect(parseServerModePayload({ mode: "public" })).toEqual({ kind: "public", marketClosedToday: null, visitorAccess: "closed" });
+    expect(parseServerModePayload({ mode: "local", marketClosedToday: true })).toEqual({ kind: "local", marketClosedToday: true, visitorAccess: "closed" });
+    expect(parseServerModePayload({ mode: "local", marketClosedToday: "true" })).toEqual({ kind: "local", marketClosedToday: null, visitorAccess: "closed" });
+    expect(parseServerModePayload(null)).toEqual({ kind: "local", marketClosedToday: null, visitorAccess: "closed" });
+  });
+});
+
+describe("방문자 등급", () => {
+  test.each([
+    ["charts", "charts"],
+    ["realtime", "realtime"],
+    ["closed", "closed"],
+    ["full", "closed"],
+    [true, "closed"],
+    [undefined, "closed"],
+  ])("visitorAccess %s는 %s로 읽는다", (sent, read) => {
+    expect(parseServerModePayload({ mode: "public", visitorAccess: sent }).visitorAccess).toBe(read);
+  });
+
+  test("다시 읽은 응답에서 등급이 빠지면 닫힌다", async () => {
+    await refreshServerMode(async () => ({ mode: "public", visitorAccess: "realtime" }));
+    expect(useServerModeStore.getState().visitorAccess).toBe("realtime");
+    await refreshServerMode(async () => ({ mode: "public" }));
+    expect(useServerModeStore.getState().visitorAccess).toBe("closed");
   });
 });
 
@@ -105,7 +125,7 @@ describe("서버 모드 읽기", () => {
       resolveFirst({ mode: "public", marketClosedToday: false });
       await vi.advanceTimersByTimeAsync(0);
       expect(calls).toBe(2);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true, visitorAccess: "closed" });
     } finally {
       stop();
     }
@@ -126,7 +146,7 @@ describe("서버 모드 읽기", () => {
     try {
       await vi.advanceTimersByTimeAsync(11_000);
       expect(calls).toBe(1);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: null });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: null, visitorAccess: "closed" });
 
       const mon000005 = Date.parse("2026-11-09T00:00:05+09:00");
       useServerClock.getState().observe(new Date(mon000005).toUTCString(), performance.now());
@@ -136,7 +156,7 @@ describe("서버 모드 읽기", () => {
 
       await vi.advanceTimersByTimeAsync(2_000);
       expect(calls).toBe(2);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true, visitorAccess: "closed" });
     } finally {
       stop();
     }
@@ -167,7 +187,7 @@ describe("서버 모드 읽기", () => {
 
       await vi.advanceTimersByTimeAsync(2_000);
       expect(calls).toBe(2);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false, visitorAccess: "closed" });
     } finally {
       stop();
     }
@@ -205,7 +225,7 @@ describe("서버 모드 읽기", () => {
 
       await vi.advanceTimersByTimeAsync(2_000);
       expect(calls).toBe(3);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false, visitorAccess: "closed" });
     } finally {
       stop();
     }
@@ -229,7 +249,7 @@ describe("서버 모드 읽기", () => {
 
       await vi.advanceTimersByTimeAsync(600);
       expect(calls).toHaveLength(1);
-      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true });
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: true, visitorAccess: "closed" });
 
       await vi.advanceTimersByTimeAsync(86_399_000);
       expect(calls).toHaveLength(1);

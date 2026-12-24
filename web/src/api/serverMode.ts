@@ -2,22 +2,22 @@ import { create } from "zustand";
 import { isValidTradingHours, type TradingHours, type TradingHoursByDate } from "../lib/marketSession";
 import type { ServerMode } from "./generated/ServerMode";
 import type { ServerModeKind } from "./generated/ServerModeKind";
+import type { VisitorAccess } from "./generated/VisitorAccess";
 
 export const SERVER_MODE_PATH = "/api/server-mode";
 
 export interface ServerModePayload {
   kind: ServerModeKind;
   marketClosedToday: boolean | null;
+  visitorAccess: VisitorAccess;
 }
 
-interface ServerModeStore {
-  kind: ServerModeKind;
-  marketClosedToday: boolean | null;
-}
+type ServerModeStore = ServerModePayload;
 
 export const useServerModeStore = create<ServerModeStore>()(() => ({
   kind: "local",
   marketClosedToday: null,
+  visitorAccess: "closed",
 }));
 
 export interface ServerCalendarState {
@@ -74,6 +74,10 @@ export const isPublicMode = (): boolean => useServerModeStore.getState().kind ==
 
 export const usePublicMode = (): boolean => useServerModeStore((s) => s.kind === "public");
 
+function visitorAccessOf(value: unknown): VisitorAccess {
+  return value === "charts" || value === "realtime" ? value : "closed";
+}
+
 export function tryParseServerModePayload(body: unknown): ServerModePayload | null {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
   const candidate = body as Partial<Record<keyof ServerMode, unknown>>;
@@ -83,11 +87,12 @@ export function tryParseServerModePayload(body: unknown): ServerModePayload | nu
   return {
     kind: candidate.mode,
     marketClosedToday: typeof closed === "boolean" ? closed : null,
+    visitorAccess: visitorAccessOf(candidate.visitorAccess),
   };
 }
 
 export function parseServerModePayload(body: unknown): ServerModePayload {
-  return tryParseServerModePayload(body) ?? { kind: "local", marketClosedToday: null };
+  return tryParseServerModePayload(body) ?? { kind: "local", marketClosedToday: null, visitorAccess: "closed" };
 }
 
 export function parseServerMode(body: unknown): ServerModeKind {
