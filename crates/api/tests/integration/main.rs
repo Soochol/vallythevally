@@ -9,6 +9,7 @@ mod community;
 mod community_level;
 mod community_retention;
 mod documents;
+mod email_login;
 mod email_migration;
 mod email_smtp;
 mod heatmap_catalog;

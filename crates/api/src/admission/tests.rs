@@ -95,7 +95,7 @@ async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_accoun
     assist_config.settings.min_interval_secs = 0;
     assist_config.min_account_age_secs = min_account_age_secs;
     let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysAnswers)), clock.clone());
-    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
+    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)), mail: None };
     let app = match guard {
         Some(guard) => crate::router_with_guard(config, store.clone(), signer, clock.clone(), extras, guard),
         None => crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras),
@@ -635,7 +635,7 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
     assist_config.breaker_failures = 1;
     assist_config.breaker_cooldown_secs = 600;
     let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysFails)), clock.clone());
-    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
+    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)), mail: None };
     let app = crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let server = Server { base, clock, store, idp, http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap(), _folder: folder };

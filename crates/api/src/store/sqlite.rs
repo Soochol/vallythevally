@@ -1,13 +1,14 @@
-use super::ai::AiQuotaKey;
 use super::attendance_cache::AttendanceCache;
 use super::audit_sqlite::append_audit_in;
 use super::change_hub::{ChangeHub, ChangeSubscription};
+use super::email_login_sqlite::purge_email_logins_in;
+use super::login_sqlite::{SignupRules, VerifiedMethod, enter_identity_in};
 use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
 use super::{AccountProfile, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
-use crate::secrets::{Secret, random_bytes, sha256, sha256_bytes};
+use crate::secrets::{Secret, sha256, sha256_bytes};
 use contract::audit::AuditEvent;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::session::LoginProvider;
@@ -186,6 +187,7 @@ impl SqliteStore {
                     .bind(now - SESSION_ABSOLUTE_SECONDS)
                     .execute(&mut *connection)
                     .await?;
+                purge_email_logins_in(connection, now).await?;
                 Ok(Verdict::Commit(()))
             })
         })
@@ -194,6 +196,10 @@ impl SqliteStore {
     }
 
     pub async fn insert_pending_login(&self, pending: NewPendingLogin<'_>, now: i64, limit: u32) -> Result<PendingLoginSlot, sqlx::Error> {
+        self.insert_pending_login_for(pending, None, now, limit).await
+    }
+
+    pub(crate) async fn insert_pending_login_for(&self, pending: NewPendingLogin<'_>, offer_hash: Option<Vec<u8>>, now: i64, limit: u32) -> Result<PendingLoginSlot, sqlx::Error> {
         let idp_state = pending.idp_state.to_owned();
         let provider = pending.provider;
         let browser_hash = sha256(pending.browser_secret);
@@ -202,7 +208,7 @@ impl SqliteStore {
         self.synced(move |connection| {
             Box::pin(async move {
                 let inserted = sqlx::query(
-                    "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, idp_code_verifier, expires_at) SELECT $1, $2, $3, $4, $5, $6 WHERE (SELECT COUNT(*) FROM pending_logins WHERE expires_at > $7) < $8 ON CONFLICT (idp_state) DO NOTHING",
+                    "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, idp_code_verifier, expires_at, offer_hash) SELECT $1, $2, $3, $4, $5, $6, $9 WHERE (SELECT COUNT(*) FROM pending_logins WHERE expires_at > $7) < $8 ON CONFLICT (idp_state) DO NOTHING",
                 )
                 .bind(idp_state)
                 .bind(provider.as_str())
@@ -212,6 +218,7 @@ impl SqliteStore {
                 .bind(now + PENDING_LOGIN_SECONDS)
                 .bind(now)
                 .bind(i64::from(limit))
+                .bind(offer_hash)
                 .execute(&mut *connection)
                 .await?
                 .rows_affected();
@@ -226,14 +233,14 @@ impl SqliteStore {
         let browser_hash = sha256(browser_secret);
         self.synced(move |connection| {
             Box::pin(async move {
-                let row = sqlx::query("DELETE FROM pending_logins WHERE idp_state = $1 AND provider = $2 AND browser_hash = $3 AND expires_at > $4 RETURNING nonce, idp_code_verifier")
+                let row = sqlx::query("DELETE FROM pending_logins WHERE idp_state = $1 AND provider = $2 AND browser_hash = $3 AND expires_at > $4 RETURNING nonce, idp_code_verifier, offer_hash")
                     .bind(idp_state)
                     .bind(provider.as_str())
                     .bind(browser_hash)
                     .bind(now)
                     .fetch_optional(&mut *connection)
                     .await?;
-                Ok(Verdict::Commit(row.map(|row| PendingLogin { nonce: row.get("nonce"), idp_code_verifier: row.get::<Option<String>, _>("idp_code_verifier").map(Secret::new) })))
+                Ok(Verdict::Commit(row.map(|row| PendingLogin { nonce: row.get("nonce"), idp_code_verifier: row.get::<Option<String>, _>("idp_code_verifier").map(Secret::new), offer_hash: row.get("offer_hash") })))
             })
         })
         .await
@@ -245,49 +252,9 @@ impl SqliteStore {
         if let Some(account) = existing.and_then(account_id) {
             return Ok(IdentityEntry::Existing(account));
         }
-        let subject = subject.to_owned();
-        let terms_version = terms_version.as_str().to_owned();
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(&subject).fetch_optional(&mut *connection).await?;
-                if let Some(account) = existing.and_then(account_id) {
-                    return Ok(Verdict::Commit(IdentityEntry::Existing(account)));
-                }
-                let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton = 1").fetch_optional(&mut *connection).await?;
-                let signup = match row {
-                    None => SignupSettings::default(),
-                    Some((gate, max_accounts)) => SignupSettings {
-                        gate: SignupGate::parse(&gate).ok_or_else(|| corrupt("service_settings.signup"))?,
-                        max_accounts: max_accounts.map(u32::try_from).transpose().map_err(decode_error)?,
-                    },
-                };
-                if signup.gate == SignupGate::Paused {
-                    return Ok(Verdict::Commit(IdentityEntry::Paused));
-                }
-                let max_accounts = signup.max_accounts.unwrap_or(default_max_accounts);
-                let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&mut *connection).await?;
-                if accounts >= i64::from(max_accounts) {
-                    return Ok(Verdict::Commit(IdentityEntry::Full));
-                }
-                let account = AccountId::from_bytes(random_bytes());
-                sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key, terms_version, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $3)")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(provider.as_str())
-                    .bind(now)
-                    .bind(AiQuotaKey::derive(provider, &subject).as_bytes().as_slice())
-                    .bind(&terms_version)
-                    .execute(&mut *connection)
-                    .await?;
-                sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
-                    .bind(provider.as_str())
-                    .bind(&subject)
-                    .bind(account.as_bytes().as_slice())
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(IdentityEntry::Created(account)))
-            })
-        })
-        .await
+        let method = VerifiedMethod { provider, subject: subject.to_owned() };
+        let rules = SignupRules { now, default_max_accounts, terms_version: terms_version.clone() };
+        self.synced(move |connection| Box::pin(async move { Ok(Verdict::Commit(enter_identity_in(connection, &method, &rules).await?)) })).await
     }
 
     pub async fn account_count(&self) -> Result<i64, sqlx::Error> {

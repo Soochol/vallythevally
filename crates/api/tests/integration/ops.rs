@@ -336,7 +336,7 @@ async fn front_with(reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider
         Some(provider) => api::script_assist::Assist::with_provider(Default::default(), Some(provider), harness.clock.clone()),
         None => api::script_assist::Assist::disabled(),
     };
-    let extras = api::Extras { reads, shutdown: tokio::sync::watch::channel(false).1, assist, connector: None };
+    let extras = api::Extras { reads, shutdown: tokio::sync::watch::channel(false).1, assist, connector: None, mail: None };
     let app = api::router_with_assist(config, harness.store.clone(), TicketSigner::from_seed(&common::TICKET_SEED).unwrap(), harness.clock.clone(), extras);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Front { operator: operator.on(base.clone()), plain: plain.on(base.clone()), base, harness }

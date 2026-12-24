@@ -157,6 +157,21 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "result_conflict", "이 주문에는 다른 결과가 이미 기록되어 있습니다")
     }
 
+    pub fn mail_limited(wait_secs: i64) -> Self {
+        Self {
+            retry_after_secs: Some(wait_secs),
+            ..Self::new(StatusCode::TOO_MANY_REQUESTS, "mail_limited", "메일을 여러 번 보냈습니다. 잠시 뒤 다시 받아 주세요.")
+        }
+    }
+
+    pub const fn mail_failed() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "mail_failed", "메일을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.")
+    }
+
+    pub const fn login_busy() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "login_busy", "로그인 요청이 많아 잠시 받지 않습니다. 잠시 뒤 다시 시작해 주세요.")
+    }
+
     pub const fn connector_unavailable() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "connector_unavailable", "지금은 앱 로그인을 확인할 수 없습니다")
     }

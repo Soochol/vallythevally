@@ -1,11 +1,15 @@
 use crate::admission::{AccountWrite, Admission, GuardSettings};
 use crate::admission::signup::Entry;
+use crate::mail::EmailDelivery;
+use crate::sign_in::OfferSecret;
+use crate::store::login_sqlite::{Arrival, Arrived, VerifiedMethod};
+use crate::store::FieldUpdate;
 use crate::clock::Clock;
 use crate::config::ApiConfig;
 use crate::error::ApiError;
-use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
+use crate::idp::{AuthorizeParams, CodeGrant, IdpClient, IdpIdentity};
 use crate::secrets::{Secret, random_bytes, random_string, s256_challenge, sha256};
-use crate::store::{DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
+use crate::store::{DeviceBind, NewPendingLogin, PendingLoginSlot, SessionRecord, Store};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
@@ -38,6 +42,9 @@ pub(crate) struct AppState {
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
+    pub(crate) email_cookie_name: &'static str,
+    pub(crate) offer_cookie_name: &'static str,
+    pub(crate) mail: Option<EmailDelivery>,
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) app_login: crate::app_login::AppLogin,
@@ -137,10 +144,11 @@ pub struct Extras {
     pub shutdown: tokio::sync::watch::Receiver<bool>,
     pub assist: crate::script_assist::Assist,
     pub connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
+    pub mail: Option<EmailDelivery>,
 }
 
 pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
-    router_with_assist(config, store, signer, clock, Extras { reads, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None })
+    router_with_assist(config, store, signer, clock, Extras { reads, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None, mail: None })
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
@@ -152,7 +160,7 @@ pub fn router_with_guard(config: ApiConfig, store: Store, signer: TicketSigner, 
 }
 
 fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission) -> Router {
-    let Extras { reads, shutdown, assist, connector } = extras;
+    let Extras { reads, shutdown, assist, connector, mail } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let source_budget = reads.as_deref().and_then(shared_reads::Reads::query_settings).map(|query| crate::read_limit::SourceBudget { per_second: query.per_second, burst: query.burst });
@@ -164,6 +172,9 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         signer,
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
+        email_cookie_name: if secure { "__Host-tikk_email" } else { "tikk_email" },
+        offer_cookie_name: if secure { "__Host-tikk_link" } else { "tikk_link" },
+        mail,
         read_limits: crate::read_limit::ReadLimits::with_source_budget(source_budget.unwrap_or_default()),
         vault_reads: crate::vault_blob::VaultReads::default(),
         app_login: crate::app_login::AppLogin::default(),
@@ -199,6 +210,9 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::app_login::routes())
+        .merge(crate::sign_in::routes())
+        .merge(crate::email_login::routes())
+        .merge(crate::login_link::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::ops::routes(state.clone()))
@@ -306,7 +320,7 @@ async fn no_store(response: Response) -> Response {
     response
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(COOKIE)
         .iter()
@@ -336,12 +350,20 @@ impl AppState {
         if self.config.public_url.is_secure() { "; Secure" } else { "" }
     }
 
+    pub(crate) fn cookie(&self, name: &str, value: &str, max_age: i64) -> String {
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.secure_suffix())
+    }
+
     pub(crate) fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
-        format!("{}{idp_state}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.login_cookie_prefix, self.secure_suffix())
+        self.cookie(&format!("{}{idp_state}", self.login_cookie_prefix), value, i64::from(max_age))
     }
 
     pub(crate) fn session_cookie(&self, value: &str, max_age: i64) -> String {
-        format!("{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.session_cookie_name, self.secure_suffix())
+        self.cookie(self.session_cookie_name, value, max_age)
+    }
+
+    pub(crate) fn login_cookie_value(&self, headers: &HeaderMap, idp_state: &str) -> Option<String> {
+        cookie_value(headers, &format!("{}{idp_state}", self.login_cookie_prefix))
     }
 
     fn session_token(&self, headers: &HeaderMap) -> Option<String> {
@@ -470,6 +492,14 @@ impl AppState {
             Some(refusal) => format!("{}/?login=error&reason={}", self.config.public_url.origin(), refusal.code()),
         }
     }
+
+    pub(crate) fn login_page(&self) -> String {
+        format!("{}/login", self.config.public_url.origin())
+    }
+
+    fn login_page_refusing(&self, refusal: Refusal) -> String {
+        format!("{}?login=error&reason={}", self.login_page(), refusal.code())
+    }
 }
 
 async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
@@ -511,9 +541,16 @@ pub(crate) async fn purge_once(state: &AppState) {
     }
 }
 
-async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Result<Response, ApiError> {
+async fn start_login(State(state): Shared, Path(provider): Path<String>, RawQuery(raw): RawQuery, headers: HeaderMap) -> Result<Response, ApiError> {
     let provider = state.enabled_provider(&provider)?;
     let now = state.clock.now_secs();
+    let connecting = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).any(|(key, value)| key == "link" && value == "1");
+    let offer_hash = if connecting {
+        let Some((offer_hash, _)) = state.current_offer(&headers).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))) };
+        Some(offer_hash)
+    } else {
+        None
+    };
     let idp_state = random_string(32);
     let browser_secret = random_string(32);
     let nonce = random_string(32);
@@ -523,7 +560,7 @@ async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Resu
     };
     let code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
     let pending = NewPendingLogin { idp_state: &idp_state, provider, browser_secret: &browser_secret, nonce: &nonce, idp_code_verifier: idp_code_verifier.as_deref() };
-    if state.store.insert_pending_login(pending, now, state.config.pending_login_limit).await? == PendingLoginSlot::Full {
+    if state.store.insert_pending_login_for(pending, offer_hash, now, state.config.pending_login_limit).await? == PendingLoginSlot::Full {
         return Ok(login_busy_page());
     }
     let authorize = state
@@ -549,6 +586,7 @@ enum Refusal {
     IdpFailed,
     AccountLimit,
     SignupPaused,
+    LinkMismatch,
 }
 
 impl Refusal {
@@ -558,6 +596,7 @@ impl Refusal {
             Refusal::IdpFailed => "idp_failed",
             Refusal::AccountLimit => "account_limit",
             Refusal::SignupPaused => "signup_paused",
+            Refusal::LinkMismatch => "link_mismatch",
         }
     }
 }
@@ -566,51 +605,76 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     let provider = state.enabled_provider(&provider)?;
     let query: HashMap<String, String> = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).into_owned().collect();
     let Some(idp_state) = query.get("state") else { return Ok(login_error_page()) };
-    let Some(browser_secret) = cookie_value(&headers, &format!("{}{idp_state}", state.login_cookie_prefix)) else { return Ok(login_error_page()) };
+    let Some(browser_secret) = state.login_cookie_value(&headers, idp_state) else { return Ok(login_error_page()) };
     let now = state.clock.now_secs();
-    let (pending, app_flow) = match state.app_login.take_pending(provider, idp_state, &browser_secret, now) {
-        Some((pending, app_flow)) => (pending, Some(app_flow)),
+    let (pending, app_handoff) = match state.app_login.take_pending(provider, idp_state, &browser_secret, now) {
+        Some((pending, handoff)) => (pending, Some(handoff.to_stored())),
         None => {
             let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
             (pending, None)
         }
     };
     let clear = state.login_cookie(idp_state, "", 0);
-    let admission = if query.contains_key("error") {
+    let identity = if query.contains_key("error") {
         Err(Refusal::Cancelled)
     } else if let Some(code) = query.get("code") {
         let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
-        match state.idp.identity(provider, grant).await {
-            Ok(identity) => match crate::admission::signup::enter(&state, provider, &identity.subject, now).await? {
-                Entry::Account(account) => {
-                    state.store.update_profile(account, identity.profile).await?;
-                    Ok(account)
-                }
-                Entry::Full => Err(Refusal::AccountLimit),
-                Entry::Paused => Err(Refusal::SignupPaused),
-            },
-            Err(failure) => {
-                tracing::warn!(provider = provider.as_str(), reason = failure.0, "IdP 로그인 실패");
-                Err(Refusal::IdpFailed)
-            }
-        }
+        state.idp.identity(provider, grant).await.map_err(|failure| {
+            tracing::warn!(provider = provider.as_str(), reason = failure.0, "IdP 로그인 실패");
+            Refusal::IdpFailed
+        })
     } else {
         Err(Refusal::IdpFailed)
     };
-    if let Some(app_flow) = app_flow {
-        return Ok(with_cookie(state.app_login.complete_callback(app_flow, provider, admission.map_err(Refusal::code), now, state.config.pending_login_limit), &clear));
-    }
-    let response = match admission {
-        Err(refusal) => redirect(&state.landing(Some(refusal))),
-        Ok(account) => {
-            let session = random_string(32);
-            state.store.insert_session(&session, account, now).await?;
-            state.store.append_audit(account, state.clock.now_ms(), None, AuditEvent::Login { provider }).await?;
-            tracing::info!(provider = provider.as_str(), account = %account.to_base64url(), "로그인");
-            with_cookie(redirect(&state.landing(None)), &state.session_cookie(&session, SESSION_ABSOLUTE_SECONDS))
-        }
+    let response = match (identity, pending.offer_hash) {
+        (Ok(identity), Some(offer_hash)) => connect_identity(&state, provider, identity, offer_hash).await?,
+        (Ok(identity), None) => sign_in_identity(&state, provider, identity, app_handoff).await?,
+        (Err(refusal), Some(_)) => redirect(&state.login_page_refusing(refusal)),
+        (Err(refusal), None) => refused_redirect(&state, provider, app_handoff.as_deref(), refusal),
     };
     Ok(with_cookie(response, &clear))
+}
+
+fn refused_redirect(state: &AppState, provider: LoginProvider, app_handoff: Option<&str>, refusal: Refusal) -> Response {
+    match app_handoff {
+        Some(stored) => state.app_redirect(stored, provider, Err(refusal.code())),
+        None => redirect(&state.landing(Some(refusal))),
+    }
+}
+
+async fn sign_in_identity(state: &AppState, provider: LoginProvider, identity: IdpIdentity, app_handoff: Option<String>) -> Result<Response, ApiError> {
+    let set = |field: &FieldUpdate| match field {
+        FieldUpdate::Set(value) => Some(value.clone()),
+        FieldUpdate::Clear | FieldUpdate::Keep => None,
+    };
+    let offer = OfferSecret::generate();
+    let arrival = Arrival {
+        method: VerifiedMethod { provider, subject: identity.subject },
+        email: set(&identity.profile.email),
+        nickname: set(&identity.profile.nickname),
+        return_to: "/".to_owned(),
+        app_handoff: app_handoff.clone(),
+        offer_hash: offer.hash(),
+    };
+    Ok(match state.store.arrive(arrival, state.signup_rules(state.clock.now_secs())).await? {
+        Arrived::Account(account) => {
+            state.store.update_profile(account, identity.profile).await?;
+            state.signed_in_redirect(account, provider, app_handoff.as_deref()).await?
+        }
+        Arrived::Offered => with_cookie(redirect(&state.login_page()), &state.offer_cookie(&offer)),
+        Arrived::Paused => refused_redirect(state, provider, app_handoff.as_deref(), Refusal::SignupPaused),
+        Arrived::Full => refused_redirect(state, provider, app_handoff.as_deref(), Refusal::AccountLimit),
+    })
+}
+
+async fn connect_identity(state: &AppState, provider: LoginProvider, identity: IdpIdentity, offer_hash: Vec<u8>) -> Result<Response, ApiError> {
+    let now = state.clock.now_secs();
+    let app_handoff = state.store.login_offer(&offer_hash, now).await?.and_then(|offer| offer.app_handoff);
+    let method = VerifiedMethod { provider, subject: identity.subject };
+    let Some(account) = state.store.link_offer(method, offer_hash, now).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))) };
+    state.store.update_profile(account, identity.profile).await?;
+    let response = state.signed_in_redirect(account, provider, app_handoff.as_deref()).await?;
+    Ok(with_cookie(response, &state.cleared_offer_cookie()))
 }
 
 #[derive(Serialize)]
