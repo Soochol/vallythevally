@@ -544,12 +544,13 @@ pub(crate) async fn purge_once(state: &AppState) {
 async fn start_login(State(state): Shared, Path(provider): Path<String>, RawQuery(raw): RawQuery, headers: HeaderMap) -> Result<Response, ApiError> {
     let provider = state.enabled_provider(&provider)?;
     let now = state.clock.now_secs();
-    let connecting = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).any(|(key, value)| key == "link" && value == "1");
-    let offer_hash = if connecting {
-        let Some((offer_hash, _)) = state.current_offer(&headers).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkExpired))) };
-        Some(offer_hash)
-    } else {
-        None
+    let chosen = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).find_map(|(key, value)| (key == "link").then(|| value.into_owned()));
+    let offer_hash = match chosen {
+        Some(id) => {
+            let Some((offer_hash, _)) = state.chosen_offer(&headers, &id).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkExpired))) };
+            Some(offer_hash)
+        }
+        None => None,
     };
     let idp_state = random_string(32);
     let browser_secret = random_string(32);

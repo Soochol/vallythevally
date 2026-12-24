@@ -1,6 +1,7 @@
 import type { AccountProvider } from "../api/accountTypes";
 import type { EmailLoginRequest } from "../api/generated/contract/EmailLoginRequest";
 import type { EmailLoginSent } from "../api/generated/contract/EmailLoginSent";
+import type { LoginLinkChoice } from "../api/generated/contract/LoginLinkChoice";
 import type { LoginLinkOffer } from "../api/generated/contract/LoginLinkOffer";
 import type { LoginProgress } from "../api/generated/contract/LoginProgress";
 import { LOGIN_PATH, safeReturnTo } from "../lib/loginLink";
@@ -70,7 +71,7 @@ const progressOf = async (path: string, body: unknown): Promise<LoginProgress> =
 export const submitEmailCode = (code: string) => progressOf(EMAIL_CODE_PATH, { code });
 export const followEmailLink = (token: string) => progressOf(EMAIL_LINK_PATH, { token });
 export const loginOnThisDevice = (token: string) => progressOf(THIS_DEVICE_PATH, { token });
-export const createSeparateAccount = () => progressOf(LINK_NEW_ACCOUNT_PATH, {});
+export const createSeparateAccount = (offerId: string) => progressOf(LINK_NEW_ACCOUNT_PATH, { id: offerId } satisfies LoginLinkChoice);
 
 export async function readLoginLinkOffer(): Promise<LoginLinkOffer | null> {
   const response = await fetch(LINK_OFFER_PATH, { headers: { Accept: "application/json" } });
@@ -103,7 +104,7 @@ async function postForMail(path: string, body: unknown, email: string): Promise<
 }
 
 export const requestEmailLogin = (request: EmailLoginRequest) => postForMail(EMAIL_LOGIN_PATH, request, request.email);
-export const requestLinkMail = (email: string) => postForMail(LINK_EMAIL_PATH, {}, email);
+export const requestLinkMail = (offer: Pick<LoginLinkOffer, "id" | "email">) => postForMail(LINK_EMAIL_PATH, { id: offer.id } satisfies LoginLinkChoice, offer.email);
 
 const PENDING_KEY = "vv.email-login";
 

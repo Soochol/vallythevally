@@ -252,6 +252,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<SignupRefusal>(),
         generated::<LoginProgress>(),
         generated::<LoginLinkOffer>(),
+        generated::<LoginLinkChoice>(),
     ]
 }
 

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use url::Url;
 
 const CLIENT_IP_HEADER: &str = "cf-connecting-ip";
+const CONNECT: &str = "?link";
 
 #[derive(Default)]
 struct Outbox {
@@ -106,6 +107,11 @@ async fn offer_id(browser: &mut Browser) -> String {
     offer["id"].as_str().unwrap_or("1").to_owned()
 }
 
+async fn choose(browser: &mut Browser, path: &str) -> reqwest::Response {
+    let body = json!({ "id": offer_id(browser).await }).to_string();
+    browser.post(path, &body).await
+}
+
 async fn offer_of(browser: &mut Browser) -> Option<LoginLinkOffer> {
     let url = format!("{}/v1/login-link", browser.base);
     let response = browser.get(&url).await;
@@ -152,8 +158,13 @@ impl Site {
         self.harness.idp.set_email_verified(Some(true));
     }
 
+    async fn connect_query(&self, browser: &mut Browser, query: &str) -> String {
+        if query == CONNECT { format!("?link={}", offer_id(browser).await) } else { query.to_owned() }
+    }
+
     async fn external(&self, browser: &mut Browser, provider: &str, subject: &str, query: &str) -> String {
         self.harness.idp.set_subject(subject);
+        let query = self.connect_query(browser, query).await;
         let start = browser.get(&format!("{}/v1/auth/{provider}/start{query}", self.harness.base)).await;
         let authorize = location(&start);
         if !authorize.path().ends_with("/authorize") {
@@ -166,6 +177,7 @@ impl Site {
     }
 
     async fn cancelled_external(&self, browser: &mut Browser, provider: &str, query: &str) -> String {
+        let query = self.connect_query(browser, query).await;
         let start = browser.get(&format!("{}/v1/auth/{provider}/start{query}", self.harness.base)).await;
         let state = location(&start).query_pairs().find(|(key, _)| key == "state").unwrap().1.into_owned();
         let done = browser.get(&format!("{}/v1/auth/{provider}/callback?error=access_denied&state={state}", self.harness.base)).await;
@@ -558,7 +570,7 @@ async fn a_registered_address_and_a_new_one_get_the_same_answer_and_nothing_reve
         answers.push((status, names, response.text().await.unwrap()));
         assert_eq!(browser.cookies.keys().collect::<Vec<_>>(), ["tikk_email"]);
         assert!(offer_of(&mut browser).await.is_none());
-        assert_eq!(site.external(&mut browser, "google", "anyone", "?link=1").await, site.login_error("link_expired"));
+        assert_eq!(site.external(&mut browser, "google", "anyone", CONNECT).await, site.login_error("link_expired"));
         let mail = site.outbox.last();
         assert_eq!(mail.connecting, None);
     }
@@ -581,7 +593,7 @@ async fn a_verified_new_email_matching_a_google_account_is_offered_the_choice_an
     assert!(offer.verified == LoginProvider::Email && offer.email == "person@example.test" && offer.candidates == [LoginProvider::Google]);
     assert_eq!(site.accounts().await.len(), 1);
 
-    assert_eq!(site.external(&mut browser, "google", "person-google", "?link=1").await, format!("{}chart?symbol=005930", site.home()));
+    assert_eq!(site.external(&mut browser, "google", "person-google", CONNECT).await, format!("{}chart?symbol=005930", site.home()));
     assert_eq!(session_of(&mut browser).await.unwrap().account, google_account);
     assert!(offer_of(&mut browser).await.is_none());
 
@@ -603,13 +615,14 @@ async fn the_offer_lists_naver_and_a_new_account_can_be_chosen_instead() {
     let mail = site.mail_for(&mut browser, "two@example.test").await;
     assert!(matches!(site.enter_code(&mut browser, &mail.code).await, LoginProgress::ChooseLink));
     assert_eq!(offer_of(&mut browser).await.unwrap().candidates, [LoginProvider::Naver]);
-    let chosen = progress(browser.post("/v1/login-link/new-account", "{}").await).await;
+    let choice = json!({ "id": offer_id(&mut browser).await }).to_string();
+    let chosen = progress(browser.post("/v1/login-link/new-account", &choice).await).await;
     assert!(is_signed_in(&chosen, "/chart?symbol=005930"));
     let view = session_of(&mut browser).await.unwrap();
     assert_ne!(view.account, naver_account);
     assert_eq!(view.email.as_deref(), Some("two@example.test"));
     assert!(offer_of(&mut browser).await.is_none());
-    assert!(matches!(progress(browser.post("/v1/login-link/new-account", "{}").await).await, LoginProgress::Expired));
+    assert!(matches!(progress(browser.post("/v1/login-link/new-account", &choice).await).await, LoginProgress::Expired));
     let mut again = site.sign_in_by_email("two@example.test").await;
     assert_eq!(session_of(&mut again).await.unwrap().account, view.account);
 }
@@ -628,7 +641,7 @@ async fn a_first_google_or_naver_login_matching_an_email_account_links_after_mai
         let offer = offer_of(&mut browser).await.unwrap();
         assert!(offer.verified == LoginProvider::parse(provider).unwrap() && offer.candidates == [LoginProvider::Email]);
 
-        let sent = browser.post("/v1/login-link/email", "{}").await;
+        let sent = choose(&mut browser, "/v1/login-link/email").await;
         assert_eq!(sent.status(), 200);
         let mail = site.outbox.last();
         assert_eq!(mail.to, "mailfirst@example.test");
@@ -654,7 +667,7 @@ async fn a_new_external_account_can_be_chosen_over_an_email_account() {
     site.harness.idp.set_nickname("별빛");
     let mut browser = site.harness.browser();
     assert_eq!(site.external(&mut browser, "naver", "apart-naver", "").await, site.login_page());
-    let chosen = progress(browser.post("/v1/login-link/new-account", "{}").await).await;
+    let chosen = progress(choose(&mut browser, "/v1/login-link/new-account").await).await;
     assert!(is_signed_in(&chosen, "/"));
     let view = session_of(&mut browser).await.unwrap();
     assert_eq!((view.provider, view.nickname.as_deref(), view.email.as_deref()), (LoginProvider::Naver, Some("별빛"), Some("apart@example.test")));
@@ -685,12 +698,12 @@ async fn a_matching_address_alone_changes_nothing_when_the_confirmation_is_cance
     let mail = site.mail_for(&mut browser, "victim@example.test").await;
     assert!(matches!(site.open_link(&mut browser, &mail).await, LoginProgress::ChooseLink));
 
-    assert_eq!(site.cancelled_external(&mut browser, "google", "?link=1").await, site.login_error("cancelled"));
+    assert_eq!(site.cancelled_external(&mut browser, "google", CONNECT).await, site.login_error("cancelled"));
     site.external_profile("elsewhere@example.test");
-    assert_eq!(site.external(&mut browser, "google", "unrelated-google", "?link=1").await, site.login_error("link_mismatch"));
+    assert_eq!(site.external(&mut browser, "google", "unrelated-google", CONNECT).await, site.login_error("link_mismatch"));
     site.external_profile("victim@example.test");
-    assert_eq!(site.external(&mut browser, "google", "never-seen-google", "?link=1").await, site.login_error("link_mismatch"));
-    assert_eq!(site.external(&mut browser, "naver", "never-seen-naver", "?link=1").await, site.login_error("link_mismatch"));
+    assert_eq!(site.external(&mut browser, "google", "never-seen-google", CONNECT).await, site.login_error("link_mismatch"));
+    assert_eq!(site.external(&mut browser, "naver", "never-seen-naver", CONNECT).await, site.login_error("link_mismatch"));
 
     assert!(session_of(&mut browser).await.is_none());
     assert_eq!(site.identities().await, identities);
@@ -705,7 +718,7 @@ async fn a_link_mail_for_an_account_that_stopped_matching_links_nothing() {
     site.external_profile("gone@example.test");
     let mut browser = site.harness.browser();
     assert_eq!(site.external(&mut browser, "google", "gone-google", "").await, site.login_page());
-    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 200);
+    assert_eq!(choose(&mut browser, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
     assert_eq!(original.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
 
@@ -724,7 +737,7 @@ async fn only_the_requesting_browser_finishes_a_link_so_opening_the_mail_elsewhe
     site.external_profile("target@example.test");
     let mut attacker = site.harness.browser();
     assert_eq!(site.external(&mut attacker, "naver", "attacker-naver", "").await, site.login_page());
-    assert_eq!(attacker.post("/v1/login-link/email", "{}").await.status(), 200);
+    assert_eq!(choose(&mut attacker, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
 
     let mut victim_phone = site.harness.browser();
@@ -746,17 +759,18 @@ async fn an_offer_expires_after_ten_minutes_but_stays_while_its_link_mail_is_usa
     let mut browser = site.harness.browser();
     assert_eq!(site.external(&mut browser, "google", "slow-google", "").await, site.login_page());
     site.harness.clock.advance_ms(480_000);
-    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 200);
+    assert_eq!(choose(&mut browser, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
     site.harness.clock.advance_ms(300_000);
     assert!(is_signed_in(&site.open_link(&mut browser, &mail).await, "/"));
 
     let mut forgotten = site.harness.browser();
     assert_eq!(site.external(&mut forgotten, "naver", "slow-naver", "").await, site.login_page());
+    let choice = json!({ "id": offer_id(&mut forgotten).await }).to_string();
     site.harness.clock.advance_ms(600_000);
     assert!(offer_of(&mut forgotten).await.is_none());
-    assert_eq!(forgotten.post("/v1/login-link/email", "{}").await.status(), 404);
-    assert!(matches!(progress(forgotten.post("/v1/login-link/new-account", "{}").await).await, LoginProgress::Expired));
+    assert_eq!(forgotten.post("/v1/login-link/email", &choice).await.status(), 404);
+    assert!(matches!(progress(forgotten.post("/v1/login-link/new-account", &choice).await).await, LoginProgress::Expired));
 }
 
 #[tokio::test]
@@ -779,7 +793,7 @@ async fn pausing_signup_and_the_account_cap_refuse_new_email_accounts_but_not_re
     site.external_profile("first@example.test");
     let mut external = site.harness.browser();
     assert_eq!(site.external(&mut external, "google", "first-google", "").await, site.login_page());
-    let refused = progress(external.post("/v1/login-link/new-account", "{}").await).await;
+    let refused = progress(choose(&mut external, "/v1/login-link/new-account").await).await;
     assert!(matches!(refused, LoginProgress::Refused { reason: SignupRefusal::SignupPaused }));
     assert!(offer_of(&mut external).await.is_some());
 }
@@ -894,7 +908,7 @@ async fn an_app_login_keeps_its_handoff_through_both_link_directions() {
     assert_eq!(system.post("/v1/email-login", &app_request("appjoin@example.test", &id)).await.status(), 200);
     let mail = site.outbox.last();
     assert!(matches!(site.open_link(&mut system, &mail).await, LoginProgress::ChooseLink));
-    let done = Url::parse(&site.external(&mut system, "google", "appjoin-google", "?link=1").await).unwrap();
+    let done = Url::parse(&site.external(&mut system, "google", "appjoin-google", CONNECT).await).unwrap();
     assert_eq!((done.host_str(), done.port()), (Some("127.0.0.1"), Some(41234)));
     let code = done.query_pairs().find(|(key, _)| key == "code").unwrap().1.into_owned();
     assert_eq!(finish_in_app(&site, &code).await.account, google_account);
@@ -907,7 +921,7 @@ async fn an_app_login_keeps_its_handoff_through_both_link_directions() {
     site.harness.idp.set_subject("appjoin-naver");
     let callback = location(&system.get(authorize.as_str()).await);
     assert_eq!(location(&system.get(callback.as_str()).await).to_string(), site.login_page());
-    assert_eq!(system.post("/v1/login-link/email", "{}").await.status(), 200);
+    assert_eq!(choose(&mut system, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
     let pairs = loopback_pairs(&site.open_link(&mut system, &mail).await);
     assert_eq!(finish_in_app(&site, &pairs["code"]).await.account, google_account);
@@ -933,7 +947,7 @@ async fn a_google_or_naver_login_never_rewrites_the_address_of_an_account_made_b
     site.external_profile("mine@example.test");
     let mut browser = site.harness.browser();
     assert_eq!(site.external(&mut browser, "naver", "n-mine", "").await, site.login_page());
-    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 200);
+    assert_eq!(choose(&mut browser, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
     assert!(is_signed_in(&site.open_link(&mut browser, &mail).await, "/"));
 
@@ -979,13 +993,14 @@ async fn an_offer_whose_accounts_are_all_gone_is_treated_as_no_offer() {
     site.external_profile("closed@example.test");
     let mut browser = site.harness.browser();
     assert_eq!(site.external(&mut browser, "google", "closed-google", "").await, site.login_page());
+    let choice = json!({ "id": offer_id(&mut browser).await }).to_string();
     assert_eq!(original.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
     let sent = site.outbox.count();
 
     assert!(offer_of(&mut browser).await.is_none());
-    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 404);
+    assert_eq!(browser.post("/v1/login-link/email", &choice).await.status(), 404);
     assert_eq!(site.outbox.count(), sent);
-    assert!(matches!(progress(browser.post("/v1/login-link/new-account", "{}").await).await, LoginProgress::Expired));
+    assert!(matches!(progress(browser.post("/v1/login-link/new-account", &choice).await).await, LoginProgress::Expired));
     assert!(site.accounts().await.is_empty());
 }
 
@@ -997,7 +1012,7 @@ async fn confirming_with_google_or_naver_returns_to_the_screen_that_asked_for_th
     let mut browser = site.harness.browser();
     let mail = site.mail_for(&mut browser, "back@example.test").await;
     assert!(matches!(site.open_link(&mut browser, &mail).await, LoginProgress::ChooseLink));
-    let landed = site.external(&mut browser, "google", "back-google", "?link=1").await;
+    let landed = site.external(&mut browser, "google", "back-google", CONNECT).await;
     assert_eq!(landed, format!("{}/chart?symbol=005930", site.harness.base));
     assert!(session_of(&mut browser).await.is_some());
 }

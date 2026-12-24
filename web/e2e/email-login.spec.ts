@@ -8,6 +8,7 @@ import { PHONE } from "./phone";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const EMAIL = "me@example.test";
+const OFFER_ID = "synthetic-offer-id-00000000000000000000000";
 const TOKEN = "synthetic-link-token-0000000000000000000000";
 
 const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
@@ -238,7 +239,7 @@ for (const { device, use } of DEVICES) {
 
     for (const { provider, name } of [{ provider: "google", name: "Google" }, { provider: "naver", name: "네이버" }] as const) {
       test(`이메일을 확인한 뒤 ${name} 계정이 있으면 확인하고 연결하거나 새 계정을 고른다`, async ({ page, scenario }) => {
-        serveOffer(scenario, { verified: "email", email: EMAIL, candidates: [provider] });
+        serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: [provider] });
         await page.goto("/login");
         await expect(page.getByRole("heading", { name: "이미 쓰던 계정이 있습니다" })).toBeVisible();
         await expect(page.getByText(`${EMAIL} 주소로 만든 ${name} 계정이 있습니다.`)).toBeVisible();
@@ -248,12 +249,12 @@ for (const { device, use } of DEVICES) {
         const started = page.waitForRequest((request) => pathOf(request) === `/v1/auth/${provider}/start`);
         scenario.reply(`/v1/auth/${provider}/start`, { body: {} });
         await page.getByRole("button", { name: `${name}로 확인하고 연결` }).click();
-        expect(new URL((await started).url()).search).toBe("?link=1");
+        expect(new URL((await started).url()).search).toBe(`?link=${OFFER_ID}`);
       });
     }
 
     test("외부 로그인을 확인한 뒤에는 메일 숫자로 연결한다", async ({ page, scenario }) => {
-      serveOffer(scenario, { verified: "google", email: EMAIL, candidates: ["email"] });
+      serveOffer(scenario, { id: OFFER_ID, verified: "google", email: EMAIL, candidates: ["email"] });
       scenario.on("/v1/login-link/email", () => ({ body: { expiresAt: scenario.now / 1000 + 600 } }));
       progressReply(scenario, "/v1/email-login/code", { state: "signed_in", returnTo: "/" });
       await page.goto("/login");
@@ -262,13 +263,13 @@ for (const { device, use } of DEVICES) {
       await shot(page, `link-code-${device}`);
       await codeInput(page).fill("482913");
       await expect(loginButton(page)).toHaveCount(0);
-      expect(bodiesOf(scenario, "/v1/login-link/email")).toEqual([{}]);
+      expect(bodiesOf(scenario, "/v1/login-link/email")).toEqual([{ id: OFFER_ID }]);
     });
   });
 }
 
 test("숫자를 넣었는데 고를 것이 있으면 연결 선택 화면으로 간다", async ({ page, scenario }) => {
-  serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+  serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
   progressReply(scenario, "/v1/email-login/code", { state: "choose_link" });
   await sendMail(page);
   await codeInput(page).fill("482913");
@@ -277,7 +278,7 @@ test("숫자를 넣었는데 고를 것이 있으면 연결 선택 화면으로 
 });
 
 test("링크를 연 뒤 고를 것이 있으면 연결 선택 화면으로 간다", async ({ page, scenario }) => {
-  serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+  serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
   progressReply(scenario, "/v1/email-login/link", { state: "choose_link" });
   await page.goto(`/login#token=${TOKEN}`);
   await expect(page.getByRole("button", { name: "Google로 확인하고 연결" })).toBeVisible();
@@ -285,7 +286,7 @@ test("링크를 연 뒤 고를 것이 있으면 연결 선택 화면으로 간�
 });
 
 test("이 기기에서 로그인했는데 고를 것이 있으면 연결 선택 화면으로 간다", async ({ page, scenario }) => {
-  serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+  serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
   progressReply(scenario, "/v1/email-login/link", { state: "other_browser", code: "482913" });
   progressReply(scenario, "/v1/email-login/this-device", { state: "choose_link" });
   await page.goto(`/login#token=${TOKEN}`);
@@ -307,12 +308,13 @@ test("이메일로 로그인한 계정은 계정 메뉴와 내 정보에 이메�
 });
 
 test("새 계정 만들기는 로그인해 첫 화면으로 간다", async ({ page, scenario }) => {
-  serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+  serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
   progressReply(scenario, "/v1/login-link/new-account", { state: "signed_in", returnTo: "/" });
   await page.goto("/login");
   await page.getByRole("button", { name: "새 계정 만들기" }).click();
   await expect(loginButton(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
+  expect(bodiesOf(scenario, "/v1/login-link/new-account")).toEqual([{ id: OFFER_ID }]);
 });
 
 for (const { reason, text } of [
@@ -320,7 +322,7 @@ for (const { reason, text } of [
   { reason: "cancelled", text: "로그인을 취소했습니다" },
 ]) {
   test(`연결 실패 ${reason}는 선택 화면 안에 알린다`, async ({ page, scenario }) => {
-    serveOffer(scenario, { verified: "email", email: EMAIL, candidates: ["google"] });
+    serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
     await page.goto(`/login?login=error&reason=${reason}`);
     await expect(page.getByRole("alert")).toHaveText(text);
     await expect(page.getByRole("button", { name: "Google로 확인하고 연결" })).toBeEnabled();
@@ -358,7 +360,7 @@ for (const { title, pathname, button, reply } of [
   { title: "새 계정 만들기를", pathname: "/v1/login-link/new-account", button: "새 계정 만들기", reply: { body: { state: "expired" } satisfies LoginProgress } },
 ]) {
   test(`${title} 누를 때 제안이 사라졌으면 처음부터 다시 로그인하라고 알린다`, async ({ page, scenario }) => {
-    serveOffer(scenario, { verified: "google", email: EMAIL, candidates: ["email"] });
+    serveOffer(scenario, { id: OFFER_ID, verified: "google", email: EMAIL, candidates: ["email"] });
     scenario.reply(pathname, reply);
     await page.goto("/login");
     await page.getByRole("button", { name: button }).click();

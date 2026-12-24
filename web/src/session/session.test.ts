@@ -103,7 +103,7 @@ describe("로그인 상태 읽기", () => {
 test("로그인 시작 경로는 provider마다 하나다", () => {
   expect(loginStartPath("google")).toBe("/v1/session/google/start");
   expect(loginStartPath("naver")).toBe("/v1/session/naver/start");
-  expect(linkStartPath("naver")).toBe("/v1/auth/naver/start?link=1");
+  expect(linkStartPath("naver", "offer_-1")).toBe("/v1/auth/naver/start?link=offer_-1");
 });
 
 describe("catalogEditor 세션 권한 반영", () => {

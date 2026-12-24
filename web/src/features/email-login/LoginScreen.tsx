@@ -133,8 +133,8 @@ function LinkFollow({ token, onRestart }: { readonly token: string; readonly onR
 }
 
 function LinkOffer({ offer, failure }: { readonly offer: LoginLinkOffer; readonly failure: string | null }) {
-  const mail = useMailLogin({ request: () => requestLinkMail(offer.email), restores: (pending) => pending.email === offer.email });
-  const separate = useMutation({ mutationFn: () => progressOrNavigate(createSeparateAccount()) });
+  const mail = useMailLogin({ request: () => requestLinkMail(offer), restores: (pending) => pending.email === offer.email });
+  const separate = useMutation({ mutationFn: () => progressOrNavigate(createSeparateAccount(offer.id)) });
   const [leaving, setLeaving] = useState(false);
 
   if (mail.gone || separate.data?.state === "expired") return <OfferGone />;
@@ -170,7 +170,7 @@ function LinkOffer({ offer, failure }: { readonly offer: LoginLinkOffer; readonl
                 disabled={busy}
                 onClick={() => {
                   setLeaving(true);
-                  window.location.assign(linkStartPath(candidate));
+                  window.location.assign(linkStartPath(candidate, offer.id));
                 }}
               >
                 {EXTERNAL_WITH_PARTICLE[candidate]} 확인하고 연결

@@ -10,6 +10,8 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use contract::audit::AuditEvent;
 use contract::email_login::{LoginMethods, LoginProgress, SignupRefusal};
 use contract::session::LoginProvider;
@@ -32,6 +34,10 @@ impl OfferSecret {
     pub(crate) fn hash(&self) -> Vec<u8> {
         sha256(&self.0)
     }
+}
+
+pub(crate) fn offer_id(offer_hash: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(offer_hash)
 }
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
@@ -76,6 +82,10 @@ impl AppState {
         let Some(hash) = self.offer_hash(headers) else { return Ok(None) };
         let offer = self.store.login_offer(&hash, self.clock.now_secs()).await?;
         Ok(offer.map(|offer| (hash, offer)))
+    }
+
+    pub(crate) async fn chosen_offer(&self, headers: &HeaderMap, id: &str) -> Result<Option<(Vec<u8>, LoginOffer)>, ApiError> {
+        Ok(self.current_offer(headers).await?.filter(|(offer_hash, _)| offer_id(offer_hash) == id))
     }
 
     pub(crate) async fn open_session(&self, account: AccountId, provider: LoginProvider) -> Result<String, ApiError> {

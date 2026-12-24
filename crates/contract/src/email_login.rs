@@ -69,7 +69,15 @@ pub enum LoginProgress {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct LoginLinkOffer {
+    pub id: String,
     pub verified: LoginProvider,
     pub email: String,
     pub candidates: Vec<LoginProvider>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct LoginLinkChoice {
+    pub id: String,
 }

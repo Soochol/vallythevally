@@ -16,7 +16,7 @@ export const APP_LOGIN_FINISH_PATH = "/v1/app-login/finish";
 
 export const loginStartPath = (provider: ExternalProvider): string => `/v1/session/${provider}/start`;
 
-export const linkStartPath = (provider: ExternalProvider): string => `/v1/auth/${provider}/start?link=1`;
+export const linkStartPath = (provider: ExternalProvider, offerId: string): string => `/v1/auth/${provider}/start?link=${encodeURIComponent(offerId)}`;
 
 export interface AppLoginHandoff {
   readonly code: string;
