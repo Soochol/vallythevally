@@ -57,6 +57,7 @@ import { type ThemeChoice } from "./themeQuickEdit";
 import { useThemeSelection } from "./themeSelection";
 import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
+import { PriceTableTimeContext } from "./useLiveQuote";
 import "./heatmapPage.css";
 
 export interface HeatmapSection {
@@ -353,6 +354,7 @@ export function HeatmapPage() {
 
   const latest = useFreshestTime(displayBoard?.asOf ?? null, codes);
   const failed = board.isError;
+  const priceTableTime = publicMode ? displayBoard?.asOf ?? null : null;
   const lastText = latest === null ? "—" : formatKstClockSeconds(latest);
   const refreshSeconds = heatmapBoardRefreshMs(publicMode) / 1000;
   const freshness = failed ? `받지 못함 · 마지막 ${lastText}` : latest === null ? "시세를 기다리는 중" : `시세 ${lastText} 기준 · 자리는 ${refreshSeconds}초마다 바꿈`;
@@ -392,7 +394,7 @@ export function HeatmapPage() {
     failed ? (
       <ErrorState message="히트맵 보드를 받지 못했습니다" retry={retry}>
         <p className="hm-error-cause">{cause}</p>
-        <p className="hm-error-cause">{refreshSeconds}초마다 자동으로 다시 받습니다</p>
+        <p className="hm-error-cause">장중에는 {refreshSeconds}초마다 자동으로 다시 받습니다</p>
       </ErrorState>
     ) : (
       <HeatmapSkeleton />
@@ -472,7 +474,7 @@ export function HeatmapPage() {
 
   if (!desktop) {
     return (
-      <>
+      <PriceTableTimeContext value={priceTableTime}>
         <PhoneHeatmapView
           scopeRef={scopeRef}
           activeView={settings.view}
@@ -508,7 +510,7 @@ export function HeatmapPage() {
           onImportWatchlist={actions.importFromWatchlist}
         />
         {dialogs}
-      </>
+      </PriceTableTimeContext>
     );
   }
 
@@ -518,42 +520,44 @@ export function HeatmapPage() {
       fullWidth
       freshness={noThemes ? undefined : desktopFreshness}
     >
-      <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
-        {!noThemes && (
-          <div className="hm-sticky-head">
-            {settled && (
-              <HeatmapOverview
-                themes={displayBoard.themes}
-                stale={failed}
-                showsHeadline={zoomedSection === null}
+      <PriceTableTimeContext value={priceTableTime}>
+        <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
+          {!noThemes && (
+            <div className="hm-sticky-head">
+              {settled && (
+                <HeatmapOverview
+                  themes={displayBoard.themes}
+                  stale={failed}
+                  showsHeadline={zoomedSection === null}
+                />
+              )}
+              <HeatmapToolbar
+                settings={settings}
+                onChange={patchSettings}
+                zoomed={zoomedSection !== null}
+                tradedState={settled ? traded : "known"}
+                themeCount={sections.length}
+                query={query}
+                searchMatchCount={searchMatchCount}
+                searchInputRef={searchInputRef}
+                onQueryChange={setQuery}
+                onCreateTheme={actions.create}
+                onImportWatchlist={actions.importFromWatchlist}
+                catalog={catalog}
+                catalogUpdated={catalogUpdated}
+                onOpenCatalogImport={catalog ? openCatalogImport : undefined}
+                catalogEditor={catalogEditor}
+                publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
+                onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
+                autoUpdate={autoUpdate}
+                names={nameOf}
               />
-            )}
-            <HeatmapToolbar
-              settings={settings}
-              onChange={patchSettings}
-              zoomed={zoomedSection !== null}
-              tradedState={settled ? traded : "known"}
-              themeCount={sections.length}
-              query={query}
-              searchMatchCount={searchMatchCount}
-              searchInputRef={searchInputRef}
-              onQueryChange={setQuery}
-              onCreateTheme={actions.create}
-              onImportWatchlist={actions.importFromWatchlist}
-              catalog={catalog}
-              catalogUpdated={catalogUpdated}
-              onOpenCatalogImport={catalog ? openCatalogImport : undefined}
-              catalogEditor={catalogEditor}
-              publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
-              onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
-              autoUpdate={autoUpdate}
-              names={nameOf}
-            />
-          </div>
-        )}
-        {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
-        <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
-      </div>
+            </div>
+          )}
+          {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.</Notice>}
+          <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
+        </div>
+      </PriceTableTimeContext>
       {dialogs}
     </PageFrame>
   );

@@ -30,8 +30,8 @@ const BOARD = {
 
 const heldQuote: NonNullable<WatchQuote["quote"]> = { symbol: "005930", price: 109_000, change: 9_000, changeRate: 9, volume: 1, t: 1_794_185_000, source: "realtime", venue: "combined" };
 
-function openHeatmap(path: string, held: Pick<WatchQuote, "stale" | "limited">) {
-  const row: WatchQuote = { quote: heldQuote, ...held };
+function openHeatmap(path: string, held: Pick<WatchQuote, "stale" | "limited">, quote: Partial<typeof heldQuote> = {}) {
+  const row: WatchQuote = { quote: { ...heldQuote, ...quote }, ...held };
   vi.spyOn(quoteBook, "get").mockReturnValue(row);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -70,8 +70,17 @@ describe.each([
   });
 });
 
+test.each([
+  ["조회로 받은 값", { source: "polled", t: BOARD.asOf + 1 }],
+  ["보드보다 오래된 체결", { t: BOARD.asOf - 11 }],
+] as const)("%s은 새 보드 값을 가리지 않는다", async (_, quote) => {
+  const view = openHeatmap("/heatmap?view=board&zoom=semi", { stale: false, limited: false }, quote);
+
+  expect(await view.findByRole("button", { name: "삼성전자 +2.00%" })).toBeTruthy();
+});
+
 test("이어지는 실시간 값은 보드 값 위에 보인다", async () => {
-  const view = openHeatmap("/heatmap?view=board&zoom=semi", { stale: false, limited: false });
+  const view = openHeatmap("/heatmap?view=board&zoom=semi", { stale: false, limited: false }, { t: BOARD.asOf + 1 });
 
   expect(await view.findByRole("button", { name: "삼성전자 +9.00%" })).toBeTruthy();
 });

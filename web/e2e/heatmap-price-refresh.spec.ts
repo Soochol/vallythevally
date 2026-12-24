@@ -43,6 +43,7 @@ interface Market {
   boards(): number;
   themes(): HeatmapThemes;
   raise(points: number): void;
+  pass(seconds: number): void;
 }
 
 function openMarket(scenario: Scenario, themes: HeatmapTheme[]): Market {
@@ -54,6 +55,8 @@ function openMarket(scenario: Scenario, themes: HeatmapTheme[]): Market {
   for (const code of codes) if (!known.has(code)) scenario.market.symbols.push({ code, name: nameOf(code), kind: "common", market: "kospi", nxtEnabled: false });
   const stored = () => scenario.publicMode.documents.body("heatmap_themes", "main") as HeatmapThemes;
   const priceOf = (rate: number) => Math.round(100_000 + rate * 1_000);
+  const snapshotRates = new Map(rates);
+  let boardAt = BOARD_AT;
   let boards = 0;
   scenario.on("/api/heatmap/board", (request) => {
     boards += 1;
@@ -62,13 +65,13 @@ function openMarket(scenario: Scenario, themes: HeatmapTheme[]): Market {
       const rate = rates.get(code);
       return rate === undefined ? null : { symbol: code, name: nameOf(code), price: priceOf(rate), changeRate: rate, tradedMillionWon: 1_000 };
     };
-    return { body: boardOf(stored(), memberOf, order, BOARD_AT) };
+    return { body: boardOf(stored(), memberOf, order, boardAt) };
   });
   scenario.on("/api/quotes", (request) => {
     const symbols = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",");
     return {
       body: symbols.flatMap((symbol) => {
-        const rate = rates.get(symbol);
+        const rate = snapshotRates.get(symbol);
         return rate === undefined ? [] : [{ symbol, price: priceOf(rate), change: rate * 1_000, changeRate: rate, volume: 1_000, tradedMillionWon: 1_000, t: BOARD_AT, source: "polled", venue: "combined" }];
       }),
     };
@@ -80,6 +83,9 @@ function openMarket(scenario: Scenario, themes: HeatmapTheme[]): Market {
     raise: (points) => {
       for (const [code, rate] of rates) rates.set(code, rate + points);
     },
+    pass: (seconds) => {
+      boardAt += seconds;
+    },
   };
 }
 
@@ -90,6 +96,7 @@ async function open(page: Page, scenario: Scenario, path: string): Promise<void>
 
 async function nextRefresh(page: Page, market: Market): Promise<void> {
   const before = market.boards();
+  market.pass(REFRESH_MS / 1_000);
   await page.clock.runFor(REFRESH_MS);
   await expect.poll(() => market.boards()).toBeGreaterThan(before);
 }
@@ -163,6 +170,52 @@ test("테마를 확대하면 그 테마 종목만 허브 실시간으로 받고,
   await expect.poll(() => tileLabels(page)).toEqual(expectedLabels(market));
 });
 
+const zoomIn = async (page: Page, hub: FakeFeedHub, theme: HeatmapTheme): Promise<void> => {
+  await main(page).locator(`[data-zoom-trigger="${theme.id}"]`).first().click();
+  await expect.poll(() => subscribedStocks(hub)).toEqual([...theme.symbols].sort());
+};
+
+for (const venue of ["combined", "nxt"] as const) {
+  test(`확대한 테마에서 첫 체결이 오기 전의 칸은 보드의 새 값을 보인다 (${venue})`, async ({ page, scenario, hub }) => {
+    const themes = themesOf(18);
+    const market = openMarket(scenario, themes);
+    const code = themes[1]!.symbols[0]!;
+    const boardLabel = () => `${nameOf(code)} ${percent(market.rates.get(code)!)}`;
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue });
+    await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+    market.raise(3);
+    await nextRefresh(page, market);
+    await expect(tile(page, code)).toHaveAccessibleName(boardLabel());
+
+    await zoomIn(page, hub, themes[1]!);
+    await nextRefresh(page, market);
+    await expect(tile(page, code)).toHaveAccessibleName(boardLabel());
+    market.raise(3);
+    await nextRefresh(page, market);
+    await expect(tile(page, code)).toHaveAccessibleName(boardLabel());
+  });
+}
+
+test("다시 확대했을 때 허브가 들고 있던 옛 체결이 새 보드 값을 가리지 않는다", async ({ page, scenario, hub }) => {
+  const themes = themesOf(18);
+  const market = openMarket(scenario, themes);
+  const code = themes[1]!.symbols[0]!;
+  await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+  await zoomIn(page, hub, themes[1]!);
+  hubTrade(hub, code, { atMs: scenario.now + 1_000, price: 109_000, previousClose: 100_000 });
+  await expect(tile(page, code)).toHaveAccessibleName(`${nameOf(code)} +9.00%`);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => subscribedStocks(hub)).toEqual([]);
+  market.raise(3);
+  for (let refresh = 0; refresh < 3; refresh += 1) await nextRefresh(page, market);
+  const boardLabel = `${nameOf(code)} ${percent(market.rates.get(code)!)}`;
+  await expect(tile(page, code)).toHaveAccessibleName(boardLabel);
+
+  await zoomIn(page, hub, themes[1]!);
+  await nextRefresh(page, market);
+  await expect(tile(page, code)).toHaveAccessibleName(boardLabel);
+});
+
 test("직접 만든 테마도 같은 주기로 갱신된다", async ({ page, scenario }) => {
   const market = openMarket(scenario, themesOf(18));
   const code = "200001";
@@ -202,7 +255,7 @@ test("다시 받기가 실패하면 받아 둔 값을 남기고 자동으로 다
   });
   market.raise(3);
   await page.clock.runFor(REFRESH_MS);
-  await expect(main(page)).toContainText("마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.");
+  await expect(main(page)).toContainText("마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.");
   await expect(row).toContainText("+1.00%");
 
   failing = false;

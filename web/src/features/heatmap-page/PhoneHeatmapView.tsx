@@ -415,7 +415,7 @@ export function PhoneHeatmapView({
         {settled && failed && (
           <div className="phone-hm-notice">
             <Notice tone="warning" action={{ label: "다시 시도", onClick: onRetry }}>
-              {cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.
+              {cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.
             </Notice>
           </div>
         )}
@@ -425,7 +425,7 @@ export function PhoneHeatmapView({
             <div className="phone-hm-empty">
               <ErrorState message="히트맵 보드를 받지 못했습니다" retry={onRetry}>
                 <p className="hm-error-cause">{cause}</p>
-                <p className="hm-error-cause">{heatmapBoardRefreshMs(publicMode) / 1000}초마다 자동으로 다시 받습니다</p>
+                <p className="hm-error-cause">장중에는 {heatmapBoardRefreshMs(publicMode) / 1000}초마다 자동으로 다시 받습니다</p>
               </ErrorState>
             </div>
           ) : (
