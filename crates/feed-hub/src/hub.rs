@@ -67,7 +67,7 @@ impl Registry {
 }
 
 struct Conn {
-    subscriber: Subscriber,
+    quota_owner: QuotaOwner,
     outbox: Outbox,
     cursors: HashMap<StreamKey, Option<Sequence>>,
     stock_cursors: usize,
@@ -227,7 +227,7 @@ impl Hub {
     }
 
     pub fn connect(&mut self, id: ConnId, subscriber: impl Into<Subscriber>, outbox: Outbox) {
-        self.conns.insert(id, Conn { subscriber: subscriber.into(), outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
+        self.conns.insert(id, Conn { quota_owner: QuotaOwner::of(subscriber.into(), id), outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
         self.stats.set_connections(self.conns.len());
     }
 
@@ -238,14 +238,14 @@ impl Hub {
     pub fn set_collected(&mut self, collected: Arc<HashSet<SymbolCode>>) {
         let registry = &self.registry;
         let outside = |key: &StreamKey| counts_toward_quota(key.channel) && !collected.contains(registry.code(key.symbol));
-        for (id, conn) in &mut self.conns {
+        for conn in self.conns.values_mut() {
             let dropped: Vec<StreamKey> = conn.cursors.keys().filter(|key| outside(key)).copied().collect();
             for key in dropped {
                 conn.remove_cursor(&key);
                 if let Some(stream) = self.streams.get_mut(&key) {
                     stream.unwatch();
                 }
-                self.quota.release(QuotaOwner::of(conn.subscriber, *id), key.symbol);
+                self.quota.release(conn.quota_owner, key.symbol);
                 conn.outbox.push(text(&FeedServerMessage::Rejected { channel: key.channel, venue: key.venue, symbol: registry.code(key.symbol).clone(), reason: FeedRejectReason::NotCollected }));
                 self.demand_changed = true;
             }
@@ -262,7 +262,7 @@ impl Hub {
                 stream.unwatch();
             }
             if counts_toward_quota(key.channel) {
-                self.quota.release(QuotaOwner::of(conn.subscriber, id), key.symbol);
+                self.quota.release(conn.quota_owner, key.symbol);
             }
         }
         if !conn.cursors.is_empty() {
@@ -287,8 +287,8 @@ impl Hub {
         match message {
             FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
                 let Some(conn) = self.conns.get(&id) else { return };
-                let owner = QuotaOwner::of(conn.subscriber, id);
-                let closed_to_visitor = matches!(conn.subscriber, Subscriber::Visitor(_)) && !opens_to_visitors(channel);
+                let owner = conn.quota_owner;
+                let closed_to_visitor = matches!(owner, QuotaOwner::VisitorConnection(_)) && !opens_to_visitors(channel);
                 let whales_off = channel == FeedChannel::Whales && !self.config.whales_enabled;
                 if !is_supported_stream(channel, venue, &symbol) || closed_to_visitor || whales_off {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
@@ -338,7 +338,7 @@ impl Hub {
                         stream.unwatch();
                     }
                     if counts_toward_quota(channel) {
-                        self.quota.release(QuotaOwner::of(conn.subscriber, id), key.symbol);
+                        self.quota.release(conn.quota_owner, key.symbol);
                     }
                     self.demand_changed = true;
                 }

@@ -50,14 +50,14 @@ impl From<TicketHolder> for Subscriber {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum QuotaOwner {
     Account(AccountId),
-    Connection(ConnId),
+    VisitorConnection(ConnId),
 }
 
 impl QuotaOwner {
     pub fn of(subscriber: Subscriber, conn: ConnId) -> QuotaOwner {
         match subscriber {
             Subscriber::Account(account) => QuotaOwner::Account(account),
-            Subscriber::Visitor(_) => QuotaOwner::Connection(conn),
+            Subscriber::Visitor(_) => QuotaOwner::VisitorConnection(conn),
         }
     }
 }

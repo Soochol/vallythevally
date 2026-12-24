@@ -48,11 +48,7 @@ pub struct ConnectionLimits {
 
 impl ConnectionLimits {
     pub fn visitor_capacity(&self) -> usize {
-        let total = self.max_connections.get();
-        match self.max_visitor_connections {
-            Some(visitors) => visitors.get().min(total - 1),
-            None => DEFAULT_MAX_VISITOR_CONNECTIONS.min(total / 2),
-        }
+        self.max_visitor_connections.map_or(DEFAULT_MAX_VISITOR_CONNECTIONS.min(self.max_connections.get() / 2), NonZeroUsize::get)
     }
 }
 

@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { tradingHoursForTime } from "../../lib/marketSession";
 import { useMarketIndex } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
@@ -56,9 +55,6 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const breadthInView = useInView(breadthRef);
   const stocks = useHomeStocks(rankingInView || breadthInView);
   const sendSymbol = useSendSymbol();
-  const navigate = useNavigate();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  const opensWorkspace = useServerModeStore((s) => s.visitorAccess !== "closed") && desktop;
 
   const change = useCallback(
     (patch: MarketUrlPatch) => {
@@ -100,10 +96,9 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
         useSelectionStore.getState().showToast(RANK_UNLISTED_TEXT);
         return;
       }
-      if (signedOut && opensWorkspace) navigate(`/chart?symbol=${encodeURIComponent(row.code)}`);
-      else sendSymbol({ code: row.code, name: row.name });
+      sendSymbol({ code: row.code, name: row.name });
     },
-    [navigate, opensWorkspace, sendSymbol, signedOut],
+    [sendSymbol],
   );
 
   return (
