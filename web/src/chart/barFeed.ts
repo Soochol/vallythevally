@@ -109,6 +109,10 @@ function isOlderThanHeld(h: History, b: Bar): boolean {
   return newest !== null && b.t < newest;
 }
 
+function leftOpenBy(h: History, b: Bar): Bar | null {
+  return h.current !== null && hasDisplayCurrent(h) && h.current.t < b.t ? h.current : null;
+}
+
 const isNewestClosed = (h: History, b: Bar): boolean => h.bars[h.bars.length - 1]?.t === b.t;
 
 function replaceLast(bars: Bar[], b: Bar): Bar[] {
@@ -128,6 +132,8 @@ function withConfirmed(h: History, b: Bar): History {
   const bars = last?.t === b.t ? replaceLast(h.bars, b) : h.bars.concat(b);
   return { ...h, bars, current: h.current && h.current.t <= b.t ? null : h.current };
 }
+
+const SETTLE_PAGE_BARS = 10;
 
 export type FetchedPage = BarsPage & { readonly seeking?: boolean };
 
@@ -420,7 +426,38 @@ export class BarFeed {
 
   private applyLive(h: History, b: Bar): void {
     if (isOlderThanHeld(h, b)) return;
-    this.history = withLive(h, b);
+    const left = leftOpenBy(h, b);
+    if (left === null) {
+      this.history = withLive(h, b);
+      this.listener.live(this.history, b);
+      return;
+    }
+    const gen = this.generation;
+    const kept = withConfirmed(h, left);
+    this.history = kept;
+    this.listener.confirmed(kept, left);
+    if (gen !== this.generation) return;
+    this.history = withLive(kept, b);
     this.listener.live(this.history, b);
+    if (gen === this.generation) this.settleLeft(left);
+  }
+
+  private settleLeft(left: Bar): void {
+    const { key, generation: gen } = this;
+    if (!key) return;
+    this.fetchPage({ ...key, limit: SETTLE_PAGE_BARS }, this.abort.signal).then(
+      (page) => {
+        const h = this.history;
+        if (gen !== this.generation || !h) return;
+        const settled = page.bars.find((bar) => bar.t === left.t);
+        if (!settled) return;
+        const held = new Set(displayBars(h).map((bar) => bar.t));
+        const missed = page.bars.some((bar) => bar.t > left.t && isOlderThanHeld(h, bar) && !held.has(bar.t));
+        if (missed || !isNewestClosed(h, settled)) return this.reload();
+        this.history = withConfirmed(h, settled);
+        this.listener.confirmed(this.history, settled);
+      },
+      () => {},
+    );
   }
 }

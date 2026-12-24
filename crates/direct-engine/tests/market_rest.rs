@@ -919,6 +919,24 @@ fn empty_order_book_json() -> String {
 }
 
 #[test]
+fn latest_minute_page_keeps_the_bar_that_just_closed_while_it_waits_for_late_trades() {
+    let mut rig = Rig::at(kst_ms(2026, 11, 9, 10, 1, 1));
+    rig.add_authed_key(1);
+    let query = |before| MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before, limit: 10, regular_hours: false };
+    let body = minute_bars_json(&[("20261109100100", "71200"), ("20261109100000", "71100"), ("20261109095900", "71000")]);
+
+    let call = http_calls(&rig.query(1, query(None))).pop().unwrap();
+    let during_grace: BarsPage = ok_dto(&rig.reply(call.id, answer(&body)), 1);
+    assert_eq!(during_grace.bars.iter().map(|bar| bar.c).collect::<Vec<_>>(), vec![71000.0, 71100.0]);
+    assert_eq!(during_grace.current.unwrap().c, 71200.0);
+
+    rig.now_ms += 1_100;
+    let call = http_calls(&rig.query(2, query(None))).pop().unwrap();
+    let after_grace: BarsPage = ok_dto(&rig.reply(call.id, answer(&body)), 2);
+    assert_eq!(after_grace.bars.iter().map(|bar| bar.c).collect::<Vec<_>>(), vec![71000.0, 71100.0]);
+}
+
+#[test]
 fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
     let base_ms = kst_ms(2026, 11, 9, 10, 1, 0);
     let mut rig = Rig::at(base_ms);

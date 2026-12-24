@@ -433,6 +433,14 @@ export class MinuteStore {
     return this.retainedFromMs !== null && this.retainedFromMs <= bucketMs;
   }
 
+  tradedBuckets(fromMs: number, untilMs: number, minutes: number): number[] {
+    const buckets = new Set<number>();
+    for (const start of this.minutes.keys()) {
+      if (start >= fromMs && start < untilMs) buckets.add(bucketOf(start, minutes));
+    }
+    return [...buckets].sort((a, b) => a - b);
+  }
+
   bar(bucketMs: number, minutes: number): Bar | null {
     const endMs = bucketMs + minutes * 60_000;
     let first: MinuteBar | null = null;
@@ -602,12 +610,20 @@ export class HubBarEvents {
         return this.open(store, bucketMs);
       }
       const closed = this.barOf(store, previous);
-      if (closed) this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: closed });
+      if (closed) this.confirm(closed);
+      for (const passed of store.tradedBuckets(previous + this.periodMinutes * 60_000, bucketMs, this.periodMinutes)) {
+        const bar = store.bar(passed, this.periodMinutes);
+        if (bar) this.confirm(bar);
+      }
     }
     this.bucketMs = bucketMs;
     if (!this.knows(store, bucketMs)) return;
     const bar = this.barOf(store, bucketMs);
     if (bar) this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+  }
+
+  private confirm(bar: Bar): void {
+    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
   }
 
   private restart(): void {
