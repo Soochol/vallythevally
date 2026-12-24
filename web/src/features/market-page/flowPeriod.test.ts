@@ -4,9 +4,11 @@ import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, isShortOf, receive
 const day = (date: string, tradeValueEok: number) => ({ date, tradeValueEok });
 
 describe("flowPeriod", () => {
-  it("모든 7개 기간의 허용 단위와 기본 단위가 규칙과 같다", () => {
+  it("모든 9개 기간의 허용 단위와 기본 단위가 규칙과 같다", () => {
     const expected: Record<FlowPeriod, readonly FlowUnit[]> = {
       today: ["day"],
+      "5": ["day"],
+      "10": ["day"],
       "20": ["day"],
       "60": ["day", "week"],
       "120": ["day", "week"],

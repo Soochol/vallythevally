@@ -1,7 +1,7 @@
 import { detailAmount, detailButton, lineEnd, marketCol, periodGroup, periodPick, revealCard, section, unitGroup } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
-test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
+test("단위 조각은 기간 조각보다 왼쪽에 고정되고 9개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/home");
   const controls = periodPick(page);
@@ -11,6 +11,8 @@ test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을
 
   const periods = [
     { label: "오늘", pressedUnit: "일", enabledUnits: ["일"] },
+    { label: "5일", pressedUnit: "일", enabledUnits: ["일"] },
+    { label: "10일", pressedUnit: "일", enabledUnits: ["일"] },
     { label: "20일", pressedUnit: "일", enabledUnits: ["일"] },
     { label: "60일", pressedUnit: "일", enabledUnits: ["일", "주"] },
     { label: "120일", pressedUnit: "일", enabledUnits: ["일", "주"] },
@@ -116,7 +118,7 @@ test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔�
   await expect(section(page, "turnoverCredit")).toBeVisible();
 });
 
-test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 세부 주체 9칸과 차익·비차익 합계가 나오고, 일부 날만 있으면 날 수를 보이며, 세부 주체를 켜면 양 시장 기간 그래프에 선과 값이 표시된다", async ({ page, scenario }, testInfo) => {
+test("기간을 5일·10일·20일·60일·120일·1년·3년·5년으로 바꾸면 세부 주체 9칸과 차익·비차익 합계가 나오고, 일부 날만 있으면 날 수를 보이며, 세부 주체를 켜면 양 시장 기간 그래프에 선과 값이 표시된다", async ({ page, scenario }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const isoDay = (index: number) => new Date(Date.UTC(2021, 0, 1 + index)).toISOString().slice(0, 10);
@@ -159,6 +161,8 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 세부 �
       const market = parsed.searchParams.get("market") === "kosdaq" ? "kosdaq" : "kospi";
       const period = parsed.searchParams.get("period") ?? "20";
       const counts: Record<string, [number, number]> = {
+        "5": [5, 5],
+        "10": [10, 10],
         "20": [20, 20],
         "60": [60, 38],
         "120": [120, 120],
@@ -180,6 +184,13 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 세부 �
 
   await page.goto("/home");
   const detailSection = section(page, "leaders");
+
+  for (const [label, expectedFin] of [["5일", "+50억"], ["10일", "+100억"]] as const) {
+    await periodGroup(page).getByRole("button", { name: label, exact: true }).click();
+    await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText(expectedFin);
+    await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveCount(0);
+  }
+  await periodPick(page).screenshot({ path: testInfo.outputPath("period-pick.png") });
 
   await periodGroup(page).getByRole("button", { name: "20일", exact: true }).click();
   await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText("+200억");

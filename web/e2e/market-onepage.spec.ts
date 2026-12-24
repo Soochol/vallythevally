@@ -121,7 +121,7 @@ test.describe("1440×900 한 장 구성", () => {
     expect((await bar(page).boundingBox())!.height).toBeLessThanOrEqual(48);
     await expect(bar(page).getByRole("group", { name: "기간" })).toHaveCount(0);
     expect(await unitGroup(page).getByRole("button").allTextContents()).toEqual(["일", "주", "월"]);
-    expect(await periodGroup(page).getByRole("button").allTextContents()).toEqual(["오늘", "20일", "60일", "120일", "1년", "3년", "5년"]);
+    expect(await periodGroup(page).getByRole("button").allTextContents()).toEqual(["오늘", "5일", "10일", "20일", "60일", "120일", "1년", "3년", "5년"]);
 
     await expect(page.getByTestId("market-summary")).toHaveCount(0);
     await expect(viewButton(page, "돈의 흐름")).toHaveAttribute("aria-current", "true");
