@@ -46,6 +46,13 @@
   100% { background-color: transparent; }
 }
 
+@keyframes flash-revealed {
+  0%, 15% { background-color: color-mix(in srgb, var(--accent-soft) calc(var(--flash-strength) * 100%), transparent); }
+  100% { background-color: transparent; }
+}
+
+li[data-revealed] { animation: flash-revealed var(--flash-note) ease-out; }
+
 @keyframes pulse-edge {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse-color, var(--accent)) 55%, transparent); }
   100% { box-shadow: 0 0 0 var(--size-3) transparent; }

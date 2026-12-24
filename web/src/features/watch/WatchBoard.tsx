@@ -29,6 +29,7 @@ import { assignWatchCell } from "./watchGridActions";
 import { commitWatchRow, createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRowAfterRemoval, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { WatchSpotMenu, type WatchSpotMenuState } from "./WatchSpotMenu";
+import { useWatchRevealStore } from "./watchReveal";
 import { type MemoHead, type WatchSectionSlice } from "./watchVirtual";
 import "./watch.css";
 
@@ -37,6 +38,18 @@ const LIST_DROP_ACTIVE = "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] s
 
 const findRowLine = (board: HTMLElement | null, key: string): HTMLElement | undefined =>
   [...(board?.querySelectorAll<HTMLElement>("li[data-row]") ?? [])].find((line) => line.dataset.row === key);
+
+function highlightRowLine(line: HTMLElement): void {
+  delete line.dataset.revealed;
+  void line.offsetWidth;
+  line.dataset.revealed = "";
+  const settle = (event: AnimationEvent) => {
+    if (event.target !== line) return;
+    line.removeEventListener("animationend", settle);
+    delete line.dataset.revealed;
+  };
+  line.addEventListener("animationend", settle);
+}
 
 const sliceStyle = ({ paddingTop, paddingBottom }: WatchSectionSlice) =>
   paddingTop > 0 || paddingBottom > 0 ? { paddingTop, paddingBottom } : undefined;
@@ -124,7 +137,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
     else if (at.bottom > room.top + board.clientHeight) board.scrollTop += at.bottom - room.top - board.clientHeight;
   }, [boardRef, framed]);
 
-  const revealRow = useCallback((key: string, focus: boolean) => {
+  const revealRow = useCallback((key: string, arrival: "focus" | "highlight") => {
     const cell = rowBoard.cells.findIndex((rows) => rows.some((row) => rowKey(row) === key));
     if (cell < 0) return;
     revealCell(cell);
@@ -132,13 +145,19 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
       const line = findRowLine(boardRef.current, key);
       const scroller = line?.closest<HTMLElement>("[data-watch-scroller]");
       if (!line || !scroller) return false;
-      if (focus) line.querySelector<HTMLElement>("[data-main]")?.focus({ preventScroll: true });
+      if (arrival === "focus") line.querySelector<HTMLElement>("[data-main]")?.focus({ preventScroll: true });
+      else highlightRowLine(line);
       revealElementInScroller(scroller, line);
       return true;
     };
     if (!settle() && handles.current.get(cell)?.revealRow(key)) requestAnimationFrame(settle);
   }, [boardRef, rowBoard, revealCell]);
-  const focusRowByKey = useCallback((key: string) => revealRow(key, true), [revealRow]);
+  const focusRowByKey = useCallback((key: string) => revealRow(key, "focus"), [revealRow]);
+  const revealSymbol = useCallback((listId: string, code: string) => {
+    const cell = cellLists.findIndex((list) => list?.id === listId);
+    const row = cell < 0 ? undefined : rowBoard.cells[cell]?.find((candidate) => candidate.code === code);
+    if (row) revealRow(rowKey(row), "highlight");
+  }, [cellLists, rowBoard, revealRow]);
 
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
   useLayoutEffect(() => {
@@ -171,11 +190,16 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
       }
     }
     knownSymbols.current = next;
-    if (added === null) return;
-    const cell = cellLists.findIndex((list) => list?.id === added.listId);
-    const row = cell < 0 ? undefined : rowBoard.cells[cell]?.find(({ code }) => code === added.code);
-    if (row) revealRow(rowKey(row), false);
-  }, [cellLists, rowBoard, revealRow]);
+    if (added !== null) revealSymbol(added.listId, added.code);
+  }, [cellLists, revealSymbol]);
+
+  const revealRequest = useWatchRevealStore((s) => s.request);
+  const handledReveal = useRef(revealRequest);
+  useEffect(() => {
+    if (revealRequest === null || handledReveal.current === revealRequest) return;
+    handledReveal.current = revealRequest;
+    revealSymbol(revealRequest.listId, revealRequest.code);
+  }, [revealRequest, revealSymbol]);
 
   const [menu, setMenu] = useState<WatchRowMenuState | null>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);

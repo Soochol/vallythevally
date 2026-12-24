@@ -489,7 +489,7 @@ test("겹치는 그룹 행은 정렬·빼기·이동에서 서로 독립적이�
 
 const withGroups = (): Watchlist => ({ id: "L", name: "기본", symbols: ["1", "2"], groups: [{ id: "g", name: "반도체", symbols: ["1"] }, { id: "h", name: "2차전지", symbols: ["2"] }] });
 
-test("첫 그룹(defaultPutGroup)에 넣고 이미 그 그룹에 있으면 바꾸지 않는다", () => {
+test("묶음을 골라 넣고 이미 그 묶음에 있으면 바꾸지 않는다", () => {
   const added = putSymbol(withGroups(), "3", "g");
   expect(added).toMatchObject({ outcome: "added", list: { symbols: ["1", "2", "3"], groups: [{ id: "g", symbols: ["1", "3"] }, { id: "h", symbols: ["2"] }] } });
   assertGrouped(added.list);
@@ -672,8 +672,7 @@ test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
   assertGrouped(l);
   l = createGroupWithSymbols(l, "g1", "반도체", ["2", "4"]).list;
   assertGrouped(l);
-  expect(defaultPutGroup(l, "g1")).toBe("g1");
-  expect(defaultPutGroup(l, "gone")).toBe("g0");
+  expect(defaultPutGroup(l)).toBe("g1");
   l = editMemo(l, "g1", { name: "칩", icon: undefined, color: undefined });
   assertGrouped(l);
   l = moveGroupBefore(l, "g1", "g0");
