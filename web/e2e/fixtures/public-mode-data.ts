@@ -158,6 +158,7 @@ export class PublicMode {
     const method = request.method();
     if (pathname === "/api/server-mode" && method === "GET") return { body: { mode: this.kind } };
     if (this.kind !== "public") return null;
+    if (pathname === "/v1/login-methods" && method === "GET") return { body: { methods: ["google", "naver"] } };
     if (pathname === "/v1/session" && method === "GET") return this.session ? { body: this.session } : refusal(401, "signed_out", "로그인이 필요합니다");
     if (pathname === "/v1/session/logout" && method === "POST") return this.signOut();
     if (pathname === "/v1/account" && method === "DELETE") return this.signOut();
