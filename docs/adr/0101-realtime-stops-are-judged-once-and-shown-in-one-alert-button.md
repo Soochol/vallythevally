@@ -18,5 +18,5 @@
 
 ## 이 ADR이 고치는 것
 
-- [ADR 0091](0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md): "자리 없음 표시"의 줄별 "실시간 자리 없음"·"실시간 아님" 문구를 없앤다. 공개 모드의 되풀이 조회 금지는 현재가와 히트맵에 그대로 두고, 끊긴 동안의 호가주문창 호가만 예외로 한다.
+- [ADR 0091](0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md): "자리 없음 표시"의 줄별 "실시간 자리 없음"·"실시간 아님" 문구를 없앤다. 공개 모드의 되풀이 조회 금지는 현재가에 그대로 두고, 끊긴 동안의 호가주문창 호가만 예외로 한다.
 - [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)와 [ADR 0003](0003-market-data-is-a-cache.md): 자리를 받지 못한 관심종목 줄에 "실시간 아님"을 보인다는 부분을 없앤다.

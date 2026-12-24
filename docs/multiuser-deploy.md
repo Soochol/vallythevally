@@ -215,7 +215,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 - `TIKK_FEED_TAP_DIR`: 수집기 `--hub-tap` 폴더의 절대 경로(필수). 노드는 증권사에 접속하지 않으므로 증권사 키를 두지 않는다.
 - `TIKK_FEED_COLLECTOR_PLAN_DIR`: 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로(필수).
 - `TIKK_FEED_SHARED_DIR`: 수집기가 기록하는 공용 자료 폴더의 절대 경로(선택, 예 `/srv/tikk/shared`). 비워 두면 `WHALE:ALL` 구독을 거절한다.
-- `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 200): 노드 프로세스마다 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
+- `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 100): 노드 프로세스마다 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
 - `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 받지 않는다. env에 남아 있으면 노드가 시작을 거부한다.
 
 ### 수집기와 함께 놓는 조건
