@@ -144,7 +144,7 @@ test("groupSymbolForLink는 개별 고정 종목이 아니라 그룹에 실존�
       { id: windowId("trades"), link: "b", kind: "trades" },
     ],
   });
-  expect(groupSymbolForLink(state().layout, "b", state().groupSymbols)).toBeNull();
+  expect(groupSymbolForLink(state().layout, "b", state().groupSymbols)).toBe("005930");
   expect(seedSymbolForWindow(state().layout, windowId("order"), windowId("cell-0"), state().groupSymbols)).toBe("035420");
 });
 

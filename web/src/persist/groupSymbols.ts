@@ -20,7 +20,7 @@ function isSymbolCode(value: unknown): value is SymbolCode {
   return typeof value === "string" && SYMBOL_CODE_PATTERN.test(value);
 }
 
-function chartlessFollowsLinks(layout: EditableLayout): Set<LinkColor> {
+export function chartlessFollowsLinks(layout: EditableLayout): Set<LinkColor> {
   const chartLinks = new Set<LinkColor>();
   const followsLinks = new Set<LinkColor>();
   for (const window of layout.windows) {

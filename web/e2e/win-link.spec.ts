@@ -4,7 +4,8 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout } from "./harness";
+import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, expectSaved, fixedWait, openChart, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout } from "./harness";
+import { chartHead } from "./chart-head";
 import { clickHead } from "./window-grab";
 
 const SCREENS = path.resolve("../target/ux-screens");
@@ -513,13 +514,17 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
 test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목 가져오기와 종목 검색으로 바로 복구한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
-    chart("cell-0", "a", "005930", "D"),
+    chart("cell-0", "a", "IDX:001", "D"),
     { id: "order", link: "d", kind: "order", venue: "combined" },
     { id: "trades", link: "e", kind: "trades" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   replyOrderFeeds(scenario, ["005930", "035720"]);
   await page.goto("/chart");
+  await drawn(cell(page, 1), /^칸 1: 코스피 일$/);
+  await chartHead(page, 1).locator("[data-inline-symbol-trigger]").click();
+  await page.getByTestId("inline-symbol-input").fill("005930");
+  await page.getByTestId("inline-symbol-input").press("Enter");
   await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
 
   await frameOf(page, "order").locator(".window-panel").dispatchEvent("pointerdown");
@@ -579,4 +584,50 @@ test("연동 글자는 캔버스 창 머리에서 창 이름보다 왼쪽에 놓
     const title = await boxOf(canvasHead.locator("[data-head-slot=title] > *").first());
     expect(dot.x + dot.width).toBeLessThanOrEqual(title.x + 1);
   }
+});
+
+const GROUP_SYMBOLS_KEY = `vv.group-symbols.${DEFAULT_LAYOUT_ID}`;
+const documentWrites = (scenario: Scenario) =>
+  scenario.requests
+    .filter((request) => request.method() !== "GET" && /^\/api\/(layouts|ui-state|watchlists)(\/|$)/.test(new URL(request.url()).pathname))
+    .map((request) => `${request.method()} ${new URL(request.url()).pathname}`);
+
+function chartlessGroup(scenario: Scenario) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    chart("cell-0", "a", "000660", "D"),
+    chart("cell-1", "b", "005930", "D"),
+    { id: "book", link: "c", kind: "book" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+}
+
+test("묶음 종목 기록이 없는 새 브라우저에서는 차트 없는 연동 색의 창이 첫 차트의 종목으로 열리고 계정 문서를 저장하지 않는다", async ({ page, scenario, browser }) => {
+  chartlessGroup(scenario);
+  replyOrderFeeds(scenario, ["000660"]);
+  await openChart(page);
+  await pollSaved(() => documentWrites(scenario)).toContain("PUT /api/ui-state");
+  await expectSaved(page);
+  await page.close();
+
+  const newBrowser = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    await scenario.install(newBrowser);
+    const newPage = await newBrowser.newPage();
+    const writesBefore = documentWrites(scenario).length;
+    await openChart(newPage);
+    await expect(newPage.getByTestId("book-window")).toHaveAttribute("data-symbol", "000660");
+    await fixedWait(newPage, 1_500, "자동 저장 디바운스(1초)가 지나도 계정 문서 저장 요청이 나가지 않는지 본다");
+    expect(documentWrites(scenario).slice(writesBefore)).toEqual([]);
+  } finally {
+    await newBrowser.close();
+  }
+});
+
+test("묶음 종목 기록이 있는 브라우저에서는 차트 없는 연동 색의 창이 기록한 종목으로 열린다", async ({ page, scenario }) => {
+  chartlessGroup(scenario);
+  replyOrderFeeds(scenario, ["035420"]);
+  await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [GROUP_SYMBOLS_KEY, JSON.stringify({ v: 1, symbols: { c: "035420" } })] as const);
+  await openChart(page);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
 });

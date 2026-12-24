@@ -347,6 +347,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
     revision: watchlists.revision + 1,
   });
   serve(scenario);
+  scenario.reply((url) => url.pathname === "/api/symbols/000660/program-trades", { body: { symbol: "000660", points: [], skippedRows: 0 } });
   await start(page);
 
   await activateWindow(page, "관심종목");
