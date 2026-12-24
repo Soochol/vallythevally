@@ -45,6 +45,12 @@ pub(crate) enum Arrived {
     Full,
 }
 
+pub(crate) enum Linking {
+    Linked(AccountId),
+    OfferGone,
+    OtherAccount,
+}
+
 pub(crate) struct LoginOffer {
     pub(crate) method: VerifiedMethod,
     pub(crate) email: String,
@@ -179,16 +185,16 @@ async fn delete_offer_in(connection: &mut SqliteConnection, offer_hash: &[u8]) -
     Ok(())
 }
 
-pub(super) async fn link_in(connection: &mut SqliteConnection, method: &VerifiedMethod, offer_hash: &[u8], now: i64) -> Result<Option<AccountId>, sqlx::Error> {
-    let Some(offer) = offer_in(connection, offer_hash, now).await? else { return Ok(None) };
-    let Some(account) = identity_in(connection, method).await? else { return Ok(None) };
-    let still_candidate = offer.candidates.iter().any(|(candidate, _)| *candidate == account);
-    if !still_candidate || identity_in(connection, &offer.method).await?.is_some() {
-        return Ok(None);
+pub(super) async fn link_in(connection: &mut SqliteConnection, method: &VerifiedMethod, offer_hash: &[u8], now: i64) -> Result<Linking, sqlx::Error> {
+    let Some(offer) = offer_in(connection, offer_hash, now).await? else { return Ok(Linking::OfferGone) };
+    if identity_in(connection, &offer.method).await?.is_some() {
+        return Ok(Linking::OfferGone);
     }
+    let found = identity_in(connection, method).await?;
+    let Some(account) = found.filter(|account| offer.candidates.iter().any(|(candidate, _)| candidate == account)) else { return Ok(Linking::OtherAccount) };
     insert_identity_in(connection, &offer.method, account).await?;
     delete_offer_in(connection, offer_hash).await?;
-    Ok(Some(account))
+    Ok(Linking::Linked(account))
 }
 
 impl SqliteStore {
@@ -200,7 +206,7 @@ impl SqliteStore {
         self.synced(move |connection| Box::pin(async move { Ok(Verdict::Commit(arrive_in(connection, &arrival, &rules).await?)) })).await
     }
 
-    pub(crate) async fn link_offer(&self, method: VerifiedMethod, offer_hash: Vec<u8>, now: i64) -> Result<Option<AccountId>, sqlx::Error> {
+    pub(crate) async fn link_offer(&self, method: VerifiedMethod, offer_hash: Vec<u8>, now: i64) -> Result<Linking, sqlx::Error> {
         self.synced(move |connection| Box::pin(async move { Ok(Verdict::Commit(link_in(connection, &method, &offer_hash, now).await?)) })).await
     }
 

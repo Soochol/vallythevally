@@ -2,7 +2,7 @@ use crate::admission::{AccountWrite, Admission, GuardSettings};
 use crate::admission::signup::Entry;
 use crate::mail::EmailDelivery;
 use crate::sign_in::OfferSecret;
-use crate::store::login_sqlite::{Arrival, Arrived, VerifiedMethod};
+use crate::store::login_sqlite::{Arrival, Arrived, Linking, VerifiedMethod};
 use crate::store::FieldUpdate;
 use crate::clock::Clock;
 use crate::config::ApiConfig;
@@ -546,7 +546,7 @@ async fn start_login(State(state): Shared, Path(provider): Path<String>, RawQuer
     let now = state.clock.now_secs();
     let connecting = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).any(|(key, value)| key == "link" && value == "1");
     let offer_hash = if connecting {
-        let Some((offer_hash, _)) = state.current_offer(&headers).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))) };
+        let Some((offer_hash, _)) = state.current_offer(&headers).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkExpired))) };
         Some(offer_hash)
     } else {
         None
@@ -587,6 +587,7 @@ enum Refusal {
     AccountLimit,
     SignupPaused,
     LinkMismatch,
+    LinkExpired,
 }
 
 impl Refusal {
@@ -597,6 +598,7 @@ impl Refusal {
             Refusal::AccountLimit => "account_limit",
             Refusal::SignupPaused => "signup_paused",
             Refusal::LinkMismatch => "link_mismatch",
+            Refusal::LinkExpired => "link_expired",
         }
     }
 }
@@ -671,7 +673,11 @@ async fn connect_identity(state: &AppState, provider: LoginProvider, identity: I
     let now = state.clock.now_secs();
     let (app_handoff, return_to) = state.store.login_offer(&offer_hash, now).await?.map_or_else(|| (None, "/".to_owned()), |offer| (offer.app_handoff, offer.return_to));
     let method = VerifiedMethod { provider, subject: identity.subject };
-    let Some(account) = state.store.link_offer(method, offer_hash, now).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))) };
+    let account = match state.store.link_offer(method, offer_hash, now).await? {
+        Linking::Linked(account) => account,
+        Linking::OfferGone => return Ok(redirect(&state.login_page_refusing(Refusal::LinkExpired))),
+        Linking::OtherAccount => return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))),
+    };
     state.store.update_profile(account, identity.profile).await?;
     let response = state.signed_in_redirect(account, provider, &return_to, app_handoff.as_deref()).await?;
     Ok(with_cookie(response, &state.cleared_offer_cookie()))

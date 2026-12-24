@@ -65,6 +65,14 @@ function Unreachable({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
+function OfferGone() {
+  return (
+    <Notice title="로그인하지 못했습니다" action={<button type="button" className="btn-primary el-button" onClick={() => window.location.assign("/")}>다시 로그인</button>}>
+      <p className="el-text">시간이 지났습니다. 처음부터 다시 로그인하세요.</p>
+    </Notice>
+  );
+}
+
 function MailStart({ appLogin }: { readonly appLogin: string | null }) {
   const mail = useMailLogin({
     request: (email) => requestEmailLogin({ email, returnTo: "/", appLogin }),
@@ -129,6 +137,8 @@ function LinkOffer({ offer, failure }: { readonly offer: LoginLinkOffer; readonl
   const separate = useMutation({ mutationFn: () => progressOrNavigate(createSeparateAccount()) });
   const [leaving, setLeaving] = useState(false);
 
+  if (mail.gone || separate.data?.state === "expired") return <OfferGone />;
+
   if (mail.pending !== null) {
     return (
       <Notice title="메일을 확인하세요">
@@ -140,8 +150,7 @@ function LinkOffer({ offer, failure }: { readonly offer: LoginLinkOffer; readonl
   const busy = leaving || mail.busy || separate.isPending;
   const candidates = offer.candidates.map((candidate) => PROVIDER_NAME[candidate]).join("·");
   const refusal = separate.data?.state === "refused" ? loginFailureText(separate.data.reason) : null;
-  const gone = separate.data?.state === "expired" ? "시간이 지났습니다. 처음부터 다시 로그인하세요." : null;
-  const problem = mail.problem ?? refusal ?? gone ?? (separate.isError ? "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요." : null) ?? failure;
+  const problem = mail.problem ?? refusal ?? (separate.isError ? "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요." : null) ?? failure;
 
   return (
     <Notice
@@ -185,7 +194,7 @@ function LinkChoice() {
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   if (offer.isError) return <Unreachable onRetry={() => void offer.refetch()} />;
   if (offer.data === undefined) return <Waiting />;
-  if (offer.data === null) return <Navigate to="/" replace />;
+  if (offer.data === null) return failure === null ? <Navigate to="/" replace /> : <OfferGone />;
   return <LinkOffer offer={offer.data} failure={failure} />;
 }
 

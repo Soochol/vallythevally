@@ -1,4 +1,4 @@
-use super::login_sqlite::{Arrival, Arrived, SignupRules, VerifiedMethod, arrive_in, link_in};
+use super::login_sqlite::{Arrival, Arrived, Linking, SignupRules, VerifiedMethod, arrive_in, link_in};
 use super::sqlite::SqliteStore;
 use super::sqlite_writer::Verdict;
 use contract::session::LoginProvider;
@@ -199,8 +199,8 @@ impl SqliteStore {
                 let linking = row.offer_hash.as_deref().filter(|_| requested_here);
                 let arrived = match linking {
                     Some(linking) => match link_in(connection, &method, linking, rules.now).await? {
-                        Some(account) => Arrived::Account(account),
-                        None => return Ok(Verdict::Rollback(EmailVerification::Expired)),
+                        Linking::Linked(account) => Arrived::Account(account),
+                        Linking::OfferGone | Linking::OtherAccount => return Ok(Verdict::Rollback(EmailVerification::Expired)),
                     },
                     None => {
                         let arrival = Arrival {

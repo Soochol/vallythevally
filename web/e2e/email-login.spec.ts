@@ -336,6 +336,36 @@ test("연결 제안이 없으면 /login은 첫 화면으로 보낸다", async ({
   await expect(loginButton(page)).toBeVisible();
 });
 
+const EXPIRED_OFFER = "시간이 지났습니다. 처음부터 다시 로그인하세요.";
+const NOT_FOUND = { status: 404, body: { code: "not_found", message: "" } } as const;
+
+async function expectRestart(page: Page) {
+  await expect(page.getByText(EXPIRED_OFFER)).toBeVisible();
+  await page.getByRole("button", { name: "다시 로그인" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(loginButton(page)).toBeVisible();
+}
+
+test("만료돼 사라진 연결 제안은 그 화면에서 처음부터 다시 로그인하라고 알린다", async ({ page, scenario }) => {
+  serveEmailLogin(scenario);
+  scenario.reply("/v1/login-link", NOT_FOUND);
+  await page.goto("/login?login=error&reason=link_expired");
+  await expectRestart(page);
+});
+
+for (const { title, pathname, button, reply } of [
+  { title: "연결 메일을", pathname: "/v1/login-link/email", button: "메일로 확인하고 연결", reply: NOT_FOUND },
+  { title: "새 계정 만들기를", pathname: "/v1/login-link/new-account", button: "새 계정 만들기", reply: { body: { state: "expired" } satisfies LoginProgress } },
+]) {
+  test(`${title} 누를 때 제안이 사라졌으면 처음부터 다시 로그인하라고 알린다`, async ({ page, scenario }) => {
+    serveOffer(scenario, { verified: "google", email: EMAIL, candidates: ["email"] });
+    scenario.reply(pathname, reply);
+    await page.goto("/login");
+    await page.getByRole("button", { name: button }).click();
+    await expectRestart(page);
+  });
+}
+
 test("앱 로그인 화면은 이메일 입력부터 보이고 숫자를 넣으면 앱으로 넘긴다", async ({ page, scenario }) => {
   serveEmailLogin(scenario);
   const handoff = "http://127.0.0.1:53111/callback?code=synthetic";

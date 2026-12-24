@@ -23,6 +23,7 @@ const MAIL_FAILURE_TEXT: Readonly<Record<MailFailure, string>> = {
   mail_failed: "메일을 보내지 못했습니다. 잠시 뒤 다시 시도하세요.",
   disabled: "지금은 메일 로그인을 쓸 수 없습니다.",
   invalid: "이메일 주소를 확인하세요.",
+  gone: "시간이 지났습니다. 처음부터 다시 로그인하세요.",
   unreachable: UNREACHABLE_TEXT,
 };
 
@@ -38,6 +39,7 @@ export interface MailLogin {
   readonly codeState: CodeState;
   readonly problem: string | null;
   readonly busy: boolean;
+  readonly gone: boolean;
   readonly resendReady: boolean;
   setDraft(email: string): void;
   send(email: string): Promise<void>;
@@ -55,6 +57,7 @@ export function useMailLogin({ request, restores = () => true, failureText }: Op
   const [codeState, setCodeState] = useState<CodeState>("open");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);
   const [resendReady, setResendReady] = useState(false);
   const inFlight = useRef(false);
 
@@ -90,6 +93,10 @@ export function useMailLogin({ request, restores = () => true, failureText }: Op
   const send = (email: string) => once(async () => {
     const outcome = await request(email);
     if (outcome.kind === "failed") {
+      if (outcome.failure === "gone") {
+        forgetPendingMail();
+        setGone(true);
+      }
       setProblem(failureText?.[outcome.failure] ?? MAIL_FAILURE_TEXT[outcome.failure]);
       return;
     }
@@ -140,6 +147,7 @@ export function useMailLogin({ request, restores = () => true, failureText }: Op
     codeState,
     problem,
     busy,
+    gone,
     resendReady,
     setDraft,
     send,

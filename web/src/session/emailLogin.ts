@@ -23,7 +23,7 @@ export interface PendingMail {
   readonly expiresAtMs: number;
 }
 
-export type MailFailure = "limited" | "mail_failed" | "disabled" | "invalid" | "unreachable";
+export type MailFailure = "limited" | "mail_failed" | "disabled" | "invalid" | "gone" | "unreachable";
 
 export type MailOutcome =
   | { readonly kind: "sent"; readonly pending: PendingMail }
@@ -81,6 +81,7 @@ export async function readLoginLinkOffer(): Promise<LoginLinkOffer | null> {
 async function mailFailureOf(response: Response): Promise<MailFailure> {
   if (response.status === 429) return "limited";
   if (response.status === 503) return "mail_failed";
+  if (response.status === 404) return "gone";
   if (response.status !== 400) return "unreachable";
   const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
   return body?.code === "provider_disabled" ? "disabled" : "invalid";

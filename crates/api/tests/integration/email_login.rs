@@ -100,6 +100,12 @@ async fn session_of(browser: &mut Browser) -> Option<SessionView> {
     }
 }
 
+async fn offer_id(browser: &mut Browser) -> String {
+    let url = format!("{}/v1/login-link", browser.base);
+    let offer: serde_json::Value = browser.get(&url).await.json().await.unwrap();
+    offer["id"].as_str().unwrap_or("1").to_owned()
+}
+
 async fn offer_of(browser: &mut Browser) -> Option<LoginLinkOffer> {
     let url = format!("{}/v1/login-link", browser.base);
     let response = browser.get(&url).await;
@@ -552,7 +558,7 @@ async fn a_registered_address_and_a_new_one_get_the_same_answer_and_nothing_reve
         answers.push((status, names, response.text().await.unwrap()));
         assert_eq!(browser.cookies.keys().collect::<Vec<_>>(), ["tikk_email"]);
         assert!(offer_of(&mut browser).await.is_none());
-        assert_eq!(site.external(&mut browser, "google", "anyone", "?link=1").await, site.login_error("link_mismatch"));
+        assert_eq!(site.external(&mut browser, "google", "anyone", "?link=1").await, site.login_error("link_expired"));
         let mail = site.outbox.last();
         assert_eq!(mail.connecting, None);
     }
@@ -994,4 +1000,50 @@ async fn confirming_with_google_or_naver_returns_to_the_screen_that_asked_for_th
     let landed = site.external(&mut browser, "google", "back-google", "?link=1").await;
     assert_eq!(landed, format!("{}/chart?symbol=005930", site.harness.base));
     assert!(session_of(&mut browser).await.is_some());
+}
+
+#[tokio::test]
+async fn an_offer_that_ran_out_is_reported_as_expired_rather_than_as_the_wrong_account() {
+    let site = site().await;
+    site.sign_in_by_email("ranout@example.test").await;
+    site.external_profile("ranout@example.test");
+    let mut browser = site.harness.browser();
+    assert_eq!(site.external(&mut browser, "google", "ranout-google", "").await, site.login_page());
+    let link = format!("?link={}", offer_id(&mut browser).await);
+
+    site.harness.clock.advance_ms(540_000);
+    let start = browser.get(&format!("{}/v1/auth/google/start{link}", site.harness.base)).await;
+    let idp = browser.get(location(&start).as_str()).await;
+    site.harness.clock.advance_ms(61_000);
+    let done = browser.get(location(&idp).as_str()).await;
+    assert_eq!(location(&done).to_string(), site.login_error("link_expired"));
+
+    assert_eq!(site.external(&mut browser, "google", "ranout-google", &link).await, site.login_error("link_expired"));
+    assert!(session_of(&mut browser).await.is_none());
+}
+
+#[tokio::test]
+async fn acting_on_an_offer_the_browser_no_longer_holds_never_touches_the_newer_one() {
+    let site = site().await;
+    site.sign_in_by_email("tab1@example.test").await;
+    site.sign_in_by_email("tab2@example.test").await;
+    let mut browser = site.harness.browser();
+    site.external_profile("tab1@example.test");
+    assert_eq!(site.external(&mut browser, "google", "tab1-google", "").await, site.login_page());
+    let first = offer_id(&mut browser).await;
+    site.external_profile("tab2@example.test");
+    assert_eq!(site.external(&mut browser, "google", "tab2-google", "").await, site.login_page());
+    let second = offer_id(&mut browser).await;
+    assert_ne!(first, second);
+    let (sent, accounts) = (site.outbox.count(), site.accounts().await);
+
+    let stale = json!({ "id": first }).to_string();
+    assert_eq!(browser.post("/v1/login-link/email", &stale).await.status(), 404);
+    assert!(matches!(progress(browser.post("/v1/login-link/new-account", &stale).await).await, LoginProgress::Expired));
+    assert_eq!(site.external(&mut browser, "google", "tab1-google", &format!("?link={first}")).await, site.login_error("link_expired"));
+    assert_eq!((site.outbox.count(), site.accounts().await), (sent, accounts));
+
+    let fresh = json!({ "id": second }).to_string();
+    assert_eq!(browser.post("/v1/login-link/email", &fresh).await.status(), 200);
+    assert_eq!(site.outbox.last().to, "tab2@example.test");
 }
