@@ -32,7 +32,7 @@ const PULSE_FRAMES: Keyframe[] = [
 ];
 const HELD_RING: Keyframe[] = [{ outline: "2px solid var(--accent)" }, { outline: "2px solid var(--accent)" }];
 const WARNING_SURFACE: Keyframe[] = [{ backgroundColor: "var(--warning-soft)" }, { backgroundColor: "var(--warning-soft)" }];
-const SESSION_LABEL_ON_WARNING: Keyframe[] = [{ color: "var(--text-2)" }, { color: "var(--text-2)" }];
+const SECONDS_ON_WARNING: Keyframe[] = [{ color: "var(--text-2)" }, { color: "var(--text-2)" }];
 
 function playOnChip(chip: HTMLElement | null, frames: Keyframe[], duration: number): void {
   if (chip === null || typeof chip.animate !== "function") return;
@@ -96,7 +96,7 @@ export function SessionMoments({ nowSec, session, closedToday }: { readonly nowS
     if (moment === "regular-open") playOnChip(chip, reducesMotion() ? HELD_RING : PULSE_FRAMES, reducesMotion() ? held : PULSE_MS);
     else {
       playOnChip(chip, WARNING_SURFACE, held);
-      playOnChip(chip?.querySelector<HTMLElement>(".topbar-clock-session") ?? null, SESSION_LABEL_ON_WARNING, held);
+      playOnChip(chip?.querySelector<HTMLElement>(".topbar-clock-seconds") ?? null, SECONDS_ON_WARNING, held);
     }
     setNote({ moment, text: moment === "regular-open" ? OPEN_NOTE : AUCTION_NOTE });
     const timer = setTimeout(() => setNote(null), held);

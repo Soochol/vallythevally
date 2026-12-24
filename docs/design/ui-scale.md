@@ -9,7 +9,7 @@
 | 면 3단 | `--surface` `--raised` `--overlay` | 창 · 올린 면(버튼·고른 조각) · 뜨는 면. 차트 바탕 `--chart-bg`는 창 면과 같은 값이고, 창 면은 작업 영역 바탕 `--page-bg`보다 1.04~1.06:1만큼 밝다. 창은 테두리 없이 면 대비와 8px 간격(`--island-gap: var(--s2)`, `DOCK_GAP = 8`)으로 나눈다([ADR 0089](../adr/0089-windows-share-one-surface-slightly-lighter-than-the-workspace.md)). |
 | 선 3단 | `--line-subtle` `--line` `--line-strong` | 페이지의 열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리, 관심종목 칸 사이 · 고른 고리. 간격이나 면 대비로 나뉘는 곳과 작업 영역 창 안의 줄 사이에는 선을 두지 않는다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | `--text`(제목·값·본문 강조) · `--text-2`(본문·보조 값·축 눈금·범례·보합 값) · `--text-3`(이름표·단위·설명·열 머리). `--accent`는 면·선·초점 고리용 잉크이며 글자색으로 쓰지 않는다. |
-| 페이지 바탕 | `--page-bg` `--page-well` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 종목 찾기 칸은 `--raised`. 입력 칸처럼 파인 자리와 휴대폰의 바탕은 `--bg`다. 카드 없는 페이지에 남기는 옅은 면은 `--text` 5%를 `--page-bg`에 섞은 `--page-well`이다. |
+| 페이지 바탕 | `--page-bg` `--page-well` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 찾기 단추의 키 모양은 `--raised`. 입력 칸처럼 파인 자리와 휴대폰의 바탕은 `--bg`다. 카드 없는 페이지에 남기는 옅은 면은 `--text` 5%를 `--page-bg`에 섞은 `--page-well`이다. |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
 | 캔들 색 | `--candle-up` `--candle-down` `--candle-up-dim` `--candle-down-dim` `--candle-up-vol-dim` `--candle-down-vol-dim` | 캔들과 거래량 막대. 두 테마 모두 `--candle-up`·`--candle-down`은 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). 복기 재생 시각 뒤 봉에 쓰는 `*-dim` 4개는 캔들 색을 차트 바탕 `--chart-bg`와 sRGB 비율(캔들 30%, 거래량 14%)로 섞은 불투명 단색이다. |

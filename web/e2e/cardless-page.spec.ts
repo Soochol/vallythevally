@@ -161,7 +161,7 @@ for (const theme of THEMES) {
     const find = await tokenColor(page, "--raised");
     expect(new Set([shared, base, windowColor, find]).size).toBe(4);
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
-    await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
+    await expect.poll(() => backgroundOf(page, ".shell-search-key")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
@@ -178,7 +178,7 @@ for (const theme of THEMES) {
     await expect(page.locator("[data-cardless]")).toHaveCount(0);
     await expectSurfaces(page, [...FRAME_SURFACES, ".drawing-toolbar"], shared);
     await expectSurfaces(page, [".window-frame", ".window-frame[data-kind=chart]"], windowColor);
-    await expect.poll(() => backgroundOf(page, ".shell-search")).toBe(find);
+    await expect.poll(() => backgroundOf(page, ".shell-search-key")).toBe(find);
 
     await rail.getByRole("link", { name: "홈", exact: true }).click();
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
