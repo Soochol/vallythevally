@@ -941,12 +941,32 @@ async fn each_visitor_connection_has_its_own_hundred_symbols() {
 }
 
 #[tokio::test]
-async fn visitors_cannot_watch_whales() {
+async fn visitors_watch_only_the_channels_of_the_chart_screen() {
+    let channels = [
+        (FeedChannel::Trades, "005930", true),
+        (FeedChannel::Book, "005930", true),
+        (FeedChannel::Quote, "005930", true),
+        (FeedChannel::Bars, "005930", true),
+        (FeedChannel::Index, "IDX:001", true),
+        (FeedChannel::Program, "005930", true),
+        (FeedChannel::Brokers, "005930", false),
+        (FeedChannel::AfterHours, "005930", true),
+        (FeedChannel::Vi, VI_STREAM_SYMBOL, true),
+        (FeedChannel::Whales, WHALE_STREAM_SYMBOL, false),
+        (FeedChannel::Expected, "005930", true),
+    ];
+    assert_eq!(channels.map(|(channel, ..)| channel), FeedChannel::ALL);
     let running = start_with(HubConfig { whales_enabled: true, ..HubConfig::default() }, ConnectionLimits::default()).await;
     let mut visitor = connect(&running, &visitor_ticket(1)).await.unwrap();
-    let refused = send_subscribe(&mut visitor, FeedChannel::Whales, "WHALE:ALL").await;
-    assert!(is_rejected(&refused, FeedRejectReason::UnsupportedStream), "{refused:?}");
     let mut account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
-    let watched = send_subscribe(&mut account, FeedChannel::Whales, "WHALE:ALL").await;
-    assert!(matches!(watched, FeedServerMessage::Subscribed { .. }), "{watched:?}");
+    for (channel, symbol, open) in channels {
+        let watched = send_subscribe(&mut account, channel, symbol).await;
+        assert!(matches!(watched, FeedServerMessage::Subscribed { .. }), "{channel:?} {watched:?}");
+        let reply = send_subscribe(&mut visitor, channel, symbol).await;
+        if open {
+            assert!(matches!(reply, FeedServerMessage::Subscribed { .. }), "{channel:?} {reply:?}");
+        } else {
+            assert!(is_rejected(&reply, FeedRejectReason::UnsupportedStream), "{channel:?} {reply:?}");
+        }
+    }
 }

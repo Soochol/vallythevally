@@ -10,7 +10,7 @@ use contract::ticket::AccountId;
 use feed_ingest::tap::{MAX_LOG_ITEMS, format_bounded_list};
 
 use crate::outbox::{Outbound, Outbox};
-use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, QuotaOwner, Subscriber, SymbolQuota, counts_toward_quota};
+use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, QuotaOwner, Subscriber, SymbolQuota, counts_toward_quota, opens_to_visitors};
 use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
@@ -288,8 +288,9 @@ impl Hub {
             FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
                 let Some(conn) = self.conns.get(&id) else { return };
                 let owner = QuotaOwner::of(conn.subscriber, id);
-                let whales_closed = !self.config.whales_enabled || matches!(conn.subscriber, Subscriber::Visitor(_));
-                if !is_supported_stream(channel, venue, &symbol) || (channel == FeedChannel::Whales && whales_closed) {
+                let closed_to_visitor = matches!(conn.subscriber, Subscriber::Visitor(_)) && !opens_to_visitors(channel);
+                let whales_off = channel == FeedChannel::Whales && !self.config.whales_enabled;
+                if !is_supported_stream(channel, venue, &symbol) || closed_to_visitor || whales_off {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
                     return;
                 }

@@ -11,6 +11,21 @@ pub fn counts_toward_quota(channel: FeedChannel) -> bool {
     channel.is_stock()
 }
 
+pub fn opens_to_visitors(channel: FeedChannel) -> bool {
+    match channel {
+        FeedChannel::Trades
+        | FeedChannel::Book
+        | FeedChannel::Quote
+        | FeedChannel::Bars
+        | FeedChannel::Index
+        | FeedChannel::Program
+        | FeedChannel::AfterHours
+        | FeedChannel::Vi
+        | FeedChannel::Expected => true,
+        FeedChannel::Brokers | FeedChannel::Whales => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Subscriber {
     Account(AccountId),
