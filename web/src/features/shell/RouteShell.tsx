@@ -7,7 +7,6 @@ import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
 import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
-import { pathOfPage } from "../page-rail/pages";
 import { useLoginReturn } from "../../stores/loginReturn";
 import { SunsetNotice } from "../sunset/SunsetNotice";
 import { lazyDialog } from "./lazyDialog";
@@ -40,10 +39,9 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
       typeof window !== "undefined"
       && typeof window.matchMedia === "function"
       && window.matchMedia(DESKTOP_QUERY).matches,
-    onHome: () => {
-      const homePath = pathOfPage("home");
-      if (typeof window === "undefined" || window.location.pathname !== homePath) {
-        navigate(homePath, { replace: true });
+    onReturn: (path) => {
+      if (typeof window === "undefined" || window.location.pathname + window.location.search !== path) {
+        navigate(path, { replace: true });
       }
     },
   });

@@ -14,6 +14,7 @@ import { layoutReceipt } from "./layoutReceipt";
 import { restore } from "./restore";
 import { clearLayoutDraft, clearUnsaved, readLayoutDraft, readUnsaved } from "./unsaved";
 import { DEFAULT_UI_PREFS } from "./uiState";
+import { clearVisitorDraft, readVisitorDraft } from "./visitorDraft";
 
 export const OFFLINE_MESSAGE = "서버에 연결하지 못해 기본 화면으로 열었습니다. 바꾼 것은 저장하지 않습니다";
 
@@ -61,6 +62,7 @@ export async function boot() {
       watchlists: () => withReadRetry((s) => fetchWatchlists(s), controller.signal),
       unsaved: readUnsaved,
       layoutDraft: readLayoutDraft,
+      firstLayout: () => readVisitorDraft()?.layout ?? null,
     });
     if (suspended || controller.signal.aborted) return;
     useLayoutStore.getState().load(restored.layout, {
@@ -99,7 +101,12 @@ export async function boot() {
     };
     document.addEventListener("visibilitychange", visibilityListener);
     setPhase({ kind: "ready" });
-    if (restored.bootstrapLayout) void autosave.savers.layout.save({ force: true, allowClean: true });
+    if (!restored.bootstrapLayout) clearVisitorDraft();
+    else {
+      void autosave.savers.layout.save({ force: true, allowClean: true }).then((result) => {
+        if (result.kind === "saved") clearVisitorDraft();
+      });
+    }
     if (restored.uiDirty) autosave.savers.ui.changed();
     if (restored.watchlistDirty) autosave.savers.watchlist.changed();
   } catch (e) {

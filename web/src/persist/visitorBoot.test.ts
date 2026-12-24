@@ -59,6 +59,26 @@ test("바꾼 배치와 설정은 브라우저에만 남고 새로 열면 이어�
   expect(fetched).not.toHaveBeenCalled();
 });
 
+test("저장한 레이아웃이 없는 계정의 첫 화면은 방문자 배치를 이어받는다", async () => {
+  const visitor = await openVisitorTab();
+  visitor.layout.getState().setSymbol(visitor.layout.getState().layout.windows[0]!.id, { code: "000660" });
+  const { restore } = await import("./restore");
+  const { readVisitorDraft } = await import("./visitorDraft");
+  const account = {
+    uiState: async () => ({ revision: 0 }),
+    layouts: async () => [],
+    layout: async () => { throw new Error("저장한 레이아웃이 없다"); },
+    watchlists: async () => ({ revision: 0, lists: [] }),
+    unsaved: () => null,
+  };
+
+  const restored = await restore({ ...account, firstLayout: () => readVisitorDraft()?.layout ?? null });
+
+  expect(restored.bootstrapLayout).toBe(true);
+  expect(restored.layout.windows.map((w) => w.kind)).toEqual(["chart", "chart", "book", "trades", "program", "ranking"]);
+  expect(restored.layout.windows.flatMap((w) => (w.kind === "chart" ? [w.symbol] : []))).toEqual(["000660", "000660"]);
+});
+
 test.each(["{", JSON.stringify({ layout: { id: "x", windows: [] } })])("읽을 수 없는 저장본 %s은 처음 배치로 연다", async (raw) => {
   memory.set("vv.visitor.workspace", raw);
   const { layout } = await openVisitorTab();

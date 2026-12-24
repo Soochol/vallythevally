@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
-import { safeReturnTo } from "../../lib/loginLink";
 import { requestEmailLogin } from "../../session/emailLogin";
+import { loginReturnTarget, markLoginStarted } from "../../stores/loginReturn";
+import { isVisitor } from "../../stores/persist";
 import { useLoginMethods } from "../email-login/useLoginMethods";
 import { useMailLogin } from "../email-login/useMailLogin";
 import { LoginPopover } from "./LoginPopover";
@@ -9,7 +10,10 @@ import { useLoginStart } from "./useLoginStart";
 export function useLoginPanel() {
   const methods = useLoginMethods();
   const mail = useMailLogin({
-    request: (email) => requestEmailLogin({ email, returnTo: safeReturnTo(window.location.pathname + window.location.search), appLogin: null }),
+    request: (email) => {
+      if (isVisitor()) markLoginStarted();
+      return requestEmailLogin({ email, returnTo: loginReturnTarget(), appLogin: null });
+    },
     followsOtherTabs: true,
   });
   const { leaving, error, login } = useLoginStart();
