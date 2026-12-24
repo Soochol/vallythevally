@@ -22,7 +22,7 @@ const overlapBundle = Buffer.from(
 async function seedAndOpen(page: Page, scenario: Parameters<Parameters<typeof test>[2]>[0]["scenario"]) {
   scenario.publicMode.enable(SESSION);
   scenario.documents.saveWatchlists({ revision: 50, lists: [{ id: "wl-keep", name: "유지 목록", symbols: ["035420"], groups: [] }] });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

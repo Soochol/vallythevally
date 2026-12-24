@@ -359,7 +359,7 @@ export async function openPlan(page: Page, scenario: Scenario, plan: Plan = TWO_
     revision: layout.revision + 1,
   });
   await page.setViewportSize(plan.viewport ?? { width: 2200, height: 1500 });
-  await page.goto("/");
+  await page.goto("/chart");
   for (const window of plan.windows.filter((w) => w.kind === "chart")) {
     await expect(chartRegion(page, window.id)).toHaveAttribute("aria-busy", "false");
   }

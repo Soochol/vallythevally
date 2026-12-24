@@ -34,7 +34,7 @@ async function openPhone(page: Page) {
 
 async function startPhone(scenario: Scenario, page: Page, screens: Screen[]) {
   await store(scenario, screens);
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhone(page);
 }
 

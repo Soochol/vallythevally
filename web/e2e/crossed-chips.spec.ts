@@ -117,7 +117,7 @@ test.describe("낮은 10호가 창 동시호가", () => {
     } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
     await page.setViewportSize({ width: 1440, height: 508 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "10호가");
     await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.top = "0px"; el.style.height = "422px"; });

@@ -61,7 +61,7 @@ for (const themeKey of THEME_KEYS) {
       await useLook(page, themeKey, density);
       seedWatchlist(scenario);
       serveTape(scenario);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await shot(page, `${look}-workspace`);
     });
@@ -71,7 +71,7 @@ for (const themeKey of THEME_KEYS) {
       serveOrderBook(scenario);
       serveTape(scenario);
       addWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "trades", link: null, kind: "trades" }]);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await activateWindowById(page, "book");
       await expect(page.getByTestId("book-window")).toBeVisible();
@@ -82,7 +82,7 @@ for (const themeKey of THEME_KEYS) {
       await useLook(page, themeKey, density);
       seedWatchlist(scenario);
       serveTape(scenario);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       const frame = canvasWindow(page, "watchlist");
       await expect(frame).toContainText("삼성전자");
@@ -92,7 +92,7 @@ for (const themeKey of THEME_KEYS) {
     test(`촬영: ${look} 홈 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       serveMarketRankings(scenario);
-      await page.goto("/home");
+      await page.goto("/");
       await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
       await shot(page, `${look}-market`);
     });

@@ -43,7 +43,7 @@ function seed(scenario: Scenario, source: Period, follower: Period, symbol = "00
 }
 
 async function ready(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   for (const n of [1, 2]) await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.chartProbes?.length ?? 0)).toBeGreaterThanOrEqual(2);
   await page.evaluate(() => document.fonts.ready);
@@ -174,7 +174,7 @@ function seedCharts(scenario: Scenario, charts: ScopeChart[], crosshairSync?: Cr
 }
 
 async function readyAll(page: Page, count: number) {
-  await page.goto("/");
+  await page.goto("/chart");
   for (let n = 1; n <= count; n++) await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.chartProbes?.length ?? 0)).toBeGreaterThanOrEqual(count);
   await page.evaluate(() => document.fonts.ready);

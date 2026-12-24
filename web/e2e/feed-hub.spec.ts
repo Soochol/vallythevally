@@ -51,7 +51,7 @@ function marketWindows(scenario: Scenario) {
 
 async function showTab(page: Page, name: RegExp, testId: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, name);
   await expect(page.getByTestId(testId)).toBeVisible();
@@ -165,7 +165,7 @@ test("분 차트의 봉 갱신은 허브 분봉으로 받고 기존 소켓에는
   const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = cell(page).locator("[data-bar-count]");
   await expect(chart).toHaveAttribute("data-bar-count", String(history.length));
@@ -196,7 +196,7 @@ test.describe("일봉 이상", () => {
     scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
     await page.clock.install({ time: scenario.now });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const chart = cell(page).locator("[data-bar-count]");
     await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
@@ -327,7 +327,7 @@ test.describe("확장 실시간 채널", () => {
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     const watch = page.getByRole("complementary", { name: "관심종목" });
     const stockRow = watch.locator(`li[data-code="${CODE}"]`);
     const indexRow = watch.locator('li[data-code="IDX:001"]');
@@ -368,7 +368,7 @@ test.describe("확장 실시간 채널", () => {
     const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: "IDX:001", venue: "combined", period: "1m", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
     scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     const chart = cell(page).locator("[data-bar-count]");
     await expect(chart).toHaveAttribute("data-bar-count", "3");
     await expect.poll(() => subscribes(hub, INDEX).length).toBe(1);
@@ -405,7 +405,7 @@ test.describe("확장 실시간 채널", () => {
         if (url.pathname === "/api/bars" && url.searchParams.get("limit") === "2") polls.push(url.search);
       });
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await pickDesktopVenue(page, label);
       const stream: StreamRef = { channel: "bars", venue, symbol: CODE };
@@ -448,7 +448,7 @@ test.describe("확장 실시간 채널", () => {
     }));
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     const watch = page.getByRole("complementary", { name: "관심종목" });
     const stockRow = watch.locator(`li[data-code="${CODE}"]`);
     await expect(stockRow).toContainText("70,000");
@@ -502,8 +502,8 @@ test.describe("확장 실시간 채널", () => {
   test("공개 모드 로그아웃 화면에서는 허브 연결과 입장권 발급을 시도하지 않는다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(null);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
-    await expect(page).toHaveURL(/\/home$/);
+    await page.goto("/chart");
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(page.locator("[data-section='river']")).toBeVisible();
     expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/tickets")).toHaveLength(0);
@@ -537,7 +537,7 @@ test.describe("확장 실시간 채널", () => {
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, date: "2026-11-09", points: [], truncated: false } });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(page.getByTestId("trades-window")).toBeVisible();
     await expect(page.getByTestId("program-window")).toBeVisible();

@@ -42,7 +42,7 @@ function serve(scenario: Scenario, all: Bar[], gate: Promise<void> = Promise.res
 
 async function open(page: Page, barCount: number) {
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(barCount));
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
 }

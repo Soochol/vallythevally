@@ -29,7 +29,7 @@ async function boxOf(target: Locator) {
 test("로그아웃 확인창을 열고 닫아도 뒤의 로그아웃·계정 삭제 단추는 같은 자리에 있고 초점이 돌아온다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openAccountTab(page);
 
@@ -58,7 +58,7 @@ test("로그아웃 확인창을 열고 닫아도 뒤의 로그아웃·계정 삭
 test("계정 삭제는 계정 삭제를 입력해야 누를 수 있고 네이버 안내를 함께 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openAccountTab(page);
 

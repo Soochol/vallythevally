@@ -95,7 +95,7 @@ function linkedChart(scenario: Scenario) {
 
 async function openBrokersWindow(page: Page, scenario: Scenario) {
   linkedChart(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^거래원 입체분석/);
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);

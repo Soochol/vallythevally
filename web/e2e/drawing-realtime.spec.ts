@@ -40,7 +40,7 @@ test("drawings survive realtime updates, series replacement, resync and controll
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const unsubscribes = () => scenario.live.messages.filter(message => message.type === "unsubscribe").length;
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toContain("005930");
   await pushPrice(scenario, page, 201_000, "100001");
@@ -108,11 +108,11 @@ test("drawings survive realtime updates, series replacement, resync and controll
   const oldMirror = (await chart.locator(".drawing-mirror").elementHandle())!;
   const beforeDisposal = unsubscribes();
   await page.evaluate(() => {
-    history.pushState(null, "", "/controller-remount");
+    history.pushState(null, "", "/?symbol=005930");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await expect.poll(() => oldMirror.evaluate((element) => element.isConnected)).toBe(false);
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(unsubscribes).toBeGreaterThan(beforeDisposal);
   await expectDrawing();

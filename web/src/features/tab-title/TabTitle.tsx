@@ -8,6 +8,7 @@ import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { pageOfPath } from "../page-rail/pages";
 import { useConnectionView } from "../status/ConnectionIndicator";
 import { useUnseenFill } from "./useUnseenFill";
 import { composeTitle, faviconDotOf, faviconHref, TITLE_REFRESH_MS, type TitleSymbol } from "./title";
@@ -34,7 +35,7 @@ export function TabTitle() {
   const tone = useConnectionView().tone;
   const cellId = useSelectionStore((s) => s.activeCell);
   const code = useCell(cellId).symbol;
-  const showsSymbol = useRef(window.location.pathname === "/").current;
+  const showsSymbol = useRef(pageOfPath(window.location.pathname) === "workspace").current;
 
   useFaviconDot(faviconDotOf(tone, unseenFill));
 

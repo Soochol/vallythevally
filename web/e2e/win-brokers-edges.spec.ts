@@ -29,7 +29,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
     ...layout.windows.filter((w) => w.kind !== "chart"),
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^거래원 입체분석/);
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
@@ -122,7 +122,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
     revision: layout.revision + 1,
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers").length).toBe(1);
   const firstSub = scenario.live.messages.findLast((m) => m.type === "subscribe_feed" && m.kind === "brokers");

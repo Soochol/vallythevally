@@ -30,7 +30,7 @@ async function action(page: Page, code: string, name: string) {
 test("13종목이 52px 두 줄로 세로 스크롤 없이 보인다", async ({ scenario, page }) => {
   const symbols = ["005930", "086520", "005935", "000020", "000810", "000815", "0030R0", "900110", "0004Y0", "021045", "03481K", "159910", "0205H0"];
   await seed(scenario, symbols);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "0205H0")).toContainText("에스케이증권제14호기업인수목적");
   const list = panel(page).getByRole("list");
@@ -54,7 +54,7 @@ test("13종목이 52px 두 줄로 세로 스크롤 없이 보인다", async ({ s
 test("찾을 수 없는 종목 줄의 접근성 이름에 찾을 수 없음이 남는다", async ({ scenario, page }) => {
   await seed(scenario, ["005930", "999999"]);
   scenario.reply("/api/symbols/999999", { status: 404, body: { error: { code: "unknown_symbol", message: "없는 종목입니다" } } });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const main = row(page, "999999").locator("[data-main]");
   await expect(main).toHaveAccessibleName("999999 찾을 수 없음");
 });
@@ -65,7 +65,7 @@ test("그룹이 있는 넓은 패널에서도 열 머리와 값 칸의 오른쪽
   scenario.documents.saveWatchlists({ revision: lists.revision + 1, lists: lists.lists.map((l, i) => (i === 0 ? { ...l, groups: [{ id: "g1", name: "첫째", symbols: ["005930"] }] } : l)) });
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(row(page, "005930")).toContainText("삼성전자");
   await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "600px"; });
   await expect(panel(page)).toHaveJSProperty("clientWidth", 600);
@@ -80,7 +80,7 @@ test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 1440px 화�
   await page.route("**/api/symbols/005490", (route) => route.fulfill({ json: { code: "005490", name: "POSCO홀딩스", market: "kospi", kind: "common", nxtEnabled: false } }));
   await page.route("**/api/symbols/207940", (route) => route.fulfill({ json: { code: "207940", name: "삼성바이오로직스", market: "kospi", kind: "common", nxtEnabled: false } }));
   await page.route("**/api/quotes?*", (route) => route.fulfill({ json: symbols.map((symbol, i) => ({ symbol, price: i === 0 ? 1296000 : 50300, change: i % 2 ? -300 : 300, changeRate: i % 2 ? -29.99 : 1.5, volume: 1000, t: 1793952000, source: "polled" })) }));
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(row(page, "0000D0")).toContainText("50,300");
   await expect(row(page, "0205H0")).toContainText("에스케이증권제14호기업인수목적");
   await expect(row(page, "207940")).toContainText("삼성바이오로직스");
@@ -121,7 +121,7 @@ test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 1440px 화�
 
 test("되돌리기 직전 최신 조회가 실패하면 서버 목록을 바꾸지 않고 알린다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
@@ -136,7 +136,7 @@ test("되돌리기 직전 최신 조회가 실패하면 서버 목록을 바꾸�
 
 test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   let failed = false;
   await page.route("**/api/watchlists", (route) => {
@@ -156,12 +156,12 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
 
 test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 메모도 남는다", async ({ scenario, page, context }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
-  await other.goto("/");
+  await other.goto("/chart");
   await action(other, "005935", "위에 빈칸/메모 추가");
   await other.getByRole("textbox", { name: "메모 글자" }).press("Enter");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
@@ -174,12 +174,12 @@ test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 
 
 test("다른 탭이 같은 목록을 바꾸면 빼기를 Ctrl+Z로 되돌리지 않는다", async ({ scenario, page, context }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
-  await other.goto("/");
+  await other.goto("/chart");
   await expect(row(other, "005935")).toBeVisible();
   await row(other, "005935").locator("[data-main]").press("Alt+ArrowUp");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["005935", "005930"]);
@@ -192,7 +192,7 @@ test("다른 탭이 같은 목록을 바꾸면 빼기를 Ctrl+Z로 되돌리지 
 test("우클릭 메뉴의 종목코드 복사는 코드를 클립보드에 넣고 알린다", async ({ scenario, page, context, baseURL }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "종목코드 복사");
   await expect(page.getByRole("status").getByText("종목코드를 복사했습니다: 086520")).toBeVisible();
@@ -201,7 +201,7 @@ test("우클릭 메뉴의 종목코드 복사는 코드를 클립보드에 넣�
 
 test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지원한다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
@@ -229,7 +229,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
 
 test("빼기 알림은 원래 위치를 복원하고 다른 편집 뒤에는 되돌리지 않는다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935"]);
@@ -243,7 +243,7 @@ test("빼기 알림은 원래 위치를 복원하고 다른 편집 뒤에는 되
 
 test("관심종목 줄에는 종목 코드가 보이지 않는다", async ({ scenario, page }) => {
   await seed(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "005935")).toBeVisible();
   for (const code of ["005930", "086520", "005935"]) {
@@ -268,7 +268,7 @@ for (const height of [860, 360, 300, 240]) {
     test(`관심종목 창은 높이 ${height}px에서 ${grouped ? "그룹 있는" : "그룹 없는"} 목록이 많아도 목록 칸만 스크롤한다`, async ({ scenario, page }) => {
       await seedCrowded(scenario, grouped);
       await page.setViewportSize({ width: 1440, height });
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await expect(row(page, crowded[0]!)).toBeVisible();
       expect(await overflowOf(page)).toBe(0);
@@ -281,7 +281,7 @@ for (const height of [860, 360, 300, 240]) {
 test("관심종목 창이 낮아도 패널은 넘치지 않고 목록 칸만 줄어든다", async ({ scenario, page }) => {
   await seedCrowded(scenario, false);
   await page.setViewportSize({ width: 1440, height: 360 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator('[data-canvas-window="watchlist"]')).toBeVisible();
   expect(await overflowOf(page)).toBe(0);
@@ -291,7 +291,7 @@ test("관심종목 창이 낮아도 패널은 넘치지 않고 목록 칸만 줄
 test("목록 맨 위를 보다가 종목을 넣으면 넣은 줄이 보이도록 목록 칸만 스크롤한다", async ({ scenario, page }) => {
   await seedCrowded(scenario, false);
   await page.setViewportSize({ width: 1440, height: 360 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(scrollerOf(page)).toHaveJSProperty("scrollTop", 0);
   await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" }).click();
@@ -313,7 +313,7 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사 피커를
       { id: "next", name: "내일 볼 것", symbols: ["035420"], groups: [{ id: "g3", name: "", symbols: ["035420"] }] },
     ],
   });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(row(page, "005930")).toContainText("삼성전자");
   await row(page, "005930").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });

@@ -17,7 +17,7 @@ test.beforeEach(({ screener }) => { screener.showResult(currentResult()); });
 
 async function prepare(scenario: Scenario, page: Page, open = openScreener) {
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await open(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await waitForUpdateToFinish(page);
@@ -158,7 +158,7 @@ for (const width of [1440, 1024, 390, 360, 320]) {
 
 test("이전된 조건식은 안내 없이 열리고 편집·저장·새로 고침 뒤에도 범위를 유지한다", async ({ scenario, page }) => {
   scenario.documents.saveScreens({ revision: 12, screens: [{ ...screen, conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 3 }] }] });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expandEditor(page);
   await expect(panel(page).getByRole("list", { name: "조건" })).toContainText(/최근\s*3봉\s*이내에/);
@@ -241,7 +241,7 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
     })),
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rows(page)).toHaveCount(baseline.rows.length);
@@ -273,7 +273,7 @@ test("폭 384px에서 프로그램·고래·VI 열이 함께 보이고 큰 금�
   screener.showStatus(readyStatus());
   const baseline = currentResult();
   screener.showResult({ ...baseline, rows: baseline.rows.map((row) => ({ ...row, name: "삼성전자", programNetMillionWon: -888_800, whaleNetMillionWon: 888_800, viCount: 12 })) });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rows(page)).toHaveCount(baseline.rows.length);
@@ -310,7 +310,7 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
     })),
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await maximizeWindow(page, "스크리너");
   await expect(rows(page)).toHaveCount(baseline.rows.length);

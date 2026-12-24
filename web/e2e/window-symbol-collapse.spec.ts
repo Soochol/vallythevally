@@ -71,7 +71,7 @@ async function openTarget(page: Page, scenario: Scenario, scene: WindowScene, li
   });
   const state = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...state, placementMode: "canvas", revision: state.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await scene.ready(page, scenario);
   const frame = canvasWindow(page, targetWindow.id);
   await expect(frame).toBeVisible();
@@ -109,7 +109,7 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
   test("차트 머리는 종목명으로 시작하고 이동평균 5 20 60 120 한 줄에서 숫자를 누르면 해당 설정이 열린다", async ({ page, scenario }, info) => {
     await useLook(page, "editorial-dark", "compact");
     serveMarketData(scenario);
-    await openChart(page, "/?symbol=005930");
+    await openChart(page, "/chart?symbol=005930");
 
     await expect(chartSymbol(page)).toHaveAccessibleName("삼성전자");
 

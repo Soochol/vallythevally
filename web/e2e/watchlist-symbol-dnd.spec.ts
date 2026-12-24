@@ -56,7 +56,7 @@ const chartCell = (page: Page, id: string) => page.locator(`[data-canvas-window=
 
 test("관심종목에서 연동 차트에 드롭하면 같은 연동 그룹 차트가 모두 변경된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "086520")).toBeVisible();
 
   const chartPanel = page.locator('[data-canvas-window="chart-1"] .window-panel');
@@ -68,7 +68,7 @@ test("관심종목에서 연동 차트에 드롭하면 같은 연동 그룹 차�
 
 test("관심종목에서 연동 보조창에 드롭하면 고정 없이 연동 그룹 전체가 변경된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "005935")).toBeVisible();
 
   const bookBody = page.locator('[data-canvas-window="book-1"] .window-panel');
@@ -81,7 +81,7 @@ test("관심종목에서 연동 보조창에 드롭하면 고정 없이 연동 �
 
 test("명시적으로 고정된 보조창에 드롭하면 종목이 바뀌지 않는다", async ({ scenario, page }) => {
   await seedLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "086520")).toBeVisible();
 
   const pinnedBody = page.locator('[data-canvas-window="book-pinned"] .window-panel');
@@ -93,7 +93,7 @@ test("명시적으로 고정된 보조창에 드롭하면 종목이 바뀌지 �
 
 test("관심종목에서 호가 미니 그리드 창에 드롭하면 첫 빈 칸에 들어가고 칸에 드롭하면 그 칸만 바뀐다", async ({ scenario, page }) => {
   await seedLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "086520")).toBeVisible();
 
   const matrixBody = page.locator('[data-canvas-window="tape_matrix"] .window-panel');
@@ -109,7 +109,7 @@ test("관심종목에서 호가 미니 그리드 창에 드롭하면 첫 빈 칸
 
 test("관심종목 내부 드래그 순서 변경이 기존대로 동작한다", async ({ scenario, page }) => {
   await seedLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "005935")).toBeVisible();
 
   await dragSymbolTo(watchRow(page, "005935"), watchRow(page, "005930"));
@@ -140,7 +140,7 @@ test("관심종목 같은 묶음에서 아래로 끌어 놓으면 선이 보인 
     revision: currentWatchlists.revision + 1,
     lists: [{ id: "main", name: "기본", symbols: ["005930", "086520", "005935", "000660", "035420", "035720"] }],
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "035720")).toBeVisible();
 
   const rowOrder = () =>
@@ -168,7 +168,7 @@ test("연동 끔 상태의 관심종목에서 종목 클릭 시 외부 차트는
     revision: current.revision + 1,
     windows: current.windows.map((w) => (w.id === "watchlist" ? { ...w, link: null } : w)),
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchRow(page, "086520")).toBeVisible();
 
   await watchRow(page, "086520").locator("button[data-main]").click();

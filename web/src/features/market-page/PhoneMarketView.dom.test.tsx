@@ -361,5 +361,5 @@ test("데스크톱 뷰포트에서는 주소의 보기를 지닌 채 홈으로 �
   renderViewport(<><MarketPage /><Landed /></>, { desktop: true, route: "/market?view=breadth" });
 
   expect(screen.queryByTestId("phone-market-screen")).toBeNull();
-  expect(screen.getByRole("status").textContent).toBe("/home?view=breadth");
+  expect(screen.getByRole("status").textContent).toBe("/?view=breadth");
 });

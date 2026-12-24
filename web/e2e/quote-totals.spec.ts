@@ -59,7 +59,7 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -130,7 +130,7 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
 
@@ -175,7 +175,7 @@ test("호가비 스위치를 끄면 마우스를 올린 봉의 호가비만 사�
     },
   );
 
-  await openChart(page, "/?symbol=005930&period=5m");
+  await openChart(page, "/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const totalsRow = page.locator("[data-indicator-row='qt']");
   const values = totalsRow.locator("[data-indicator-values]");
@@ -237,7 +237,7 @@ test("매도·매수 따로를 고르면 두 총잔량이 각각 보이고 한�
     },
   );
 
-  await openChart(page, "/?symbol=005930&period=5m");
+  await openChart(page, "/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const totalsRow = page.locator("[data-indicator-row='qt']");
   const values = totalsRow.locator("[data-indicator-values]");
@@ -272,7 +272,7 @@ test("서버에 호가 자료 폴더가 없으면 자료 폴더 미설정 안내
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -387,7 +387,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 두 가지�
   );
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const totalsRow = page.locator("[data-indicator-row='qt']");
   await expect(totalsRow).toContainText("총잔량 금액");
@@ -550,7 +550,7 @@ test.describe("호가비 지표", () => {
       },
     );
 
-    await page.goto("/?symbol=005930&period=5m");
+    await page.goto("/chart?symbol=005930&period=5m");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     const dialog = await openAdd(page);

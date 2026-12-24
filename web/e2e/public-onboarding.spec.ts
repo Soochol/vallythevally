@@ -172,7 +172,7 @@ test("펼쳐 보기에서 틀로 새 레이아웃을 만들면 목록이 2개가
   scenario.publicMode.enable(SESSION);
   registerPublicMarketFixtures(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await createLayout(page);
@@ -194,7 +194,7 @@ test("1280px와 390px에서 가로 넘침이 없다", async ({ page, scenario })
   scenario.publicMode.enable(SESSION);
   registerPublicMarketFixtures(scenario);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(desktopOverflow).toBeLessThanOrEqual(0);
@@ -209,7 +209,7 @@ test("관심종목 문서가 없는 계정은 시총 대표 10종목을 보여 �
   scenario.publicMode.enable(SESSION);
   scenario.publicMode.documents.omit("watchlists");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const watchlist = page.getByRole("complementary", { name: "관심종목" });
@@ -225,7 +225,7 @@ test("기본 관심종목에서 한 종목을 지우면 9종목이 저장되고 
   scenario.publicMode.enable(SESSION);
   scenario.publicMode.documents.omit("watchlists");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const watchlist = page.getByRole("complementary", { name: "관심종목" });
   const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
@@ -245,7 +245,7 @@ test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이
   scenario.publicMode.enable(SESSION);
   scenario.documents.saveWatchlists({ revision: 5, lists: [{ id: "empty-list", name: "기본", symbols: [], groups: [] }] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const watchlist = page.getByRole("complementary", { name: "관심종목" });
   const packGroup = watchlist.getByRole("group", { name: "관심종목 묶음 넣기" });
@@ -280,7 +280,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   const gateway = await SyntheticGateway.install(context, appOrigin);
   await showDirectMeta(context, gateway);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const tour = page.getByTestId("coach-tour");
@@ -329,7 +329,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
 
   await tour.locator("[data-coach-shield]").click();
-  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).pathname).toBe("/chart");
   await expect(tour).toHaveAttribute("data-coach-step", "settings");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`8 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
@@ -348,7 +348,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
 test("다음·이전·Esc 건너뛰기가 동작하고 새로고침 뒤 다시 뜨지 않으며 일반 탭에서 다시 볼 수 있다", async ({ page, scenario }) => {
   seedFreshPublicAccount(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const tour = page.getByTestId("coach-tour");
@@ -394,7 +394,7 @@ test("관심종목 창이 없는 레이아웃에서는 가운데 카드로 폴�
     Object.assign({ lastLayoutId: DEFAULT_LAYOUT_ID, theme: "dark" as const, revision: 5 }, { coach: "pending" }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const tour = page.getByTestId("coach-tour");
@@ -428,7 +428,7 @@ test("관심종목 창이 없는 레이아웃에서는 가운데 카드로 폴�
 test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 뜨지 않는다", async ({ page, scenario }) => {
   seedFreshPublicAccount(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("coach-tour")).toHaveCount(0);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("pending");
@@ -451,7 +451,7 @@ test("히트맵 페이지의 시스템 설정에서 화면 안내 다시 보기�
   await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();
 
   await expect(settingsDialog).toHaveCount(0);
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/chart");
   const tour = page.getByTestId("coach-tour");
   await expect(tour).toBeVisible();
   await expect(tour).toHaveAttribute("data-coach-step", "search");
@@ -463,7 +463,7 @@ test("히트맵 페이지의 시스템 설정에서 화면 안내 다시 보기�
 test("투어 중 버튼은 Space로 누를 수 있고 1단계 안내에 맞춰 투어를 닫은 뒤 /로 종목 검색을 연다", async ({ page, scenario }) => {
   seedFreshPublicAccount(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const tour = page.getByTestId("coach-tour");

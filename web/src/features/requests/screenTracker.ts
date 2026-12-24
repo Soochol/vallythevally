@@ -1,4 +1,6 @@
-let previousPathname = "/";
+import { pathOfPage } from "../page-rail/pages";
+
+let previousPathname = pathOfPage("workspace");
 let previousSearch = "";
 
 export function recordVisitedScreen(pathname: string, search: string = ""): void {
@@ -12,6 +14,6 @@ export function getPreviousScreenLocation(): { readonly pathname: string; readon
 }
 
 export function resetVisitedScreen(): void {
-  previousPathname = "/";
+  previousPathname = pathOfPage("workspace");
   previousSearch = "";
 }

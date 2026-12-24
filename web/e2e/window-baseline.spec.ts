@@ -190,7 +190,7 @@ async function openScene(page: Page, scenario: Scenario, scene: WindowScene, siz
   await scene.prepare(page, scenario);
   const windows = scene.window.id === CHART_WINDOW.id ? [CHART_WINDOW] : [CHART_WINDOW, scene.window];
   placeOnCanvas(scenario, windows, scene.window.id, size);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-canvas-window]").first()).toBeVisible();
   await scene.ready(page, scenario);
   const frame = canvasWindow(page, scene.window.id);
@@ -464,7 +464,7 @@ test.describe("1440x900 기본 배치", () => {
     const state = scenario.documents.uiState();
     scenario.documents.saveUiState({ ...state, placementMode: "dock", revision: state.revision + 1 });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await chartReady(page);
 
     const groups = await page.locator("[data-dock-group]").evaluateAll((elements) =>

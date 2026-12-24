@@ -48,7 +48,7 @@ async function waitChartReady(page: Page) {
 
 async function open(page: Page) {
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await waitChartReady(page);
 }
 

@@ -1090,7 +1090,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   scenario.reply((url) => url.pathname === "/api/symbols/000660/fundamentals", { body: { symbol: "000660", upperLimit: null, lowerLimit: null } });
   for (const symbol of [CODE, "000660"]) scenario.on((url) => url.pathname === `/api/symbols/${symbol}/trades`, (request) => ({ body: { symbol, venue: new URL(request.url()).searchParams.get("venue") ?? "combined", trades: [], skippedRows: 0 } }));
   await page.setViewportSize({ width: 1440, height: 1500 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (!waitForWindow) return;
   if (rightEdgeWidth === null) await activateWindow(page, "호가주문");
@@ -1129,7 +1129,7 @@ export async function openNormalOrderRig(page: Page, scenario: Scenario, withBoo
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, (request) => ({ body: { symbol: CODE, venue: new URL(request.url()).searchParams.get("venue") ?? "combined", trades: [], skippedRows: 0 } }));
   if (fixedClock) await page.clock.setFixedTime(new Date(scenario.now));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const normalWin = page.getByTestId("normal-order-window");
   await expect(normalWin).toBeVisible();

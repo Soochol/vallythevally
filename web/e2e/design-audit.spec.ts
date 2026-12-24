@@ -63,9 +63,9 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       serveMarketRankings(scenario);
     },
     views: [
-      { name: "market-flow", open: openUrl("/home?view=flow") },
-      { name: "market-rotation", open: openUrl("/home?view=rotation") },
-      { name: "market-breadth", open: openUrl("/home?view=breadth") },
+      { name: "market-flow", open: openUrl("/?view=flow") },
+      { name: "market-rotation", open: openUrl("/?view=rotation") },
+      { name: "market-breadth", open: openUrl("/?view=breadth") },
     ],
   },
   {

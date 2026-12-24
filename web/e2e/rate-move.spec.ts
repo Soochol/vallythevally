@@ -26,7 +26,7 @@ async function openCanvas(page: Page, scenario: Scenario): Promise<void> {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   await page.setViewportSize({ width: 1440, height: 1300 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await orderConnected(page);
   await expect(page.getByTestId("price-ladder")).toHaveCount(2);

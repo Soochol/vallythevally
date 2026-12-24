@@ -132,7 +132,7 @@ test("가격 패널 지표는 세로 한 줄씩 전체 이름으로 쌓이고 �
     }),
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await waitReady(page);
 
   const c = cell(page);
@@ -214,7 +214,7 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
     }),
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await waitReady(page);
 
   const c = cell(page);
@@ -295,7 +295,7 @@ test("가격 패널 지표 이름 버튼에서 Alt+ArrowDown·Alt+ArrowUp으로 
     }),
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await waitReady(page);
 
   const ma5Edit = cell(page).locator('[data-indicator-row="ma5"] [data-indicator-edit]');
@@ -330,7 +330,7 @@ test("가격 패널에 겹친 거래량은 목록 안에서 순서를 바꾸고 
     }),
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await waitReady(page);
 
   const c = cell(page);
@@ -398,7 +398,7 @@ test("데스크톱 두 차트에서 호버한 차트만 지표·비교 값과 �
     twoChartPlacement(["cell-0", "cell-1"]),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await waitReady(page, 1);
   await waitReady(page, 2);
 

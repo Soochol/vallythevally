@@ -139,7 +139,7 @@ async function openDirectTwoKeys(page: Page, context: BrowserContext, scenario: 
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" }, bars: { history: 5, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
   await seedVaultKeys(page, [KEY_ONE, KEY_TWO]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(2);
   await activateWindow(page, /^10호가/);
@@ -199,7 +199,7 @@ test("측정 표시가 없으면 __tikkMeasure 버퍼를 만들지 않는다 @me
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" } });
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(1);
   expect(await page.evaluate(() => "__tikkMeasure" in window)).toBe(false);
@@ -212,7 +212,7 @@ test("직결 시세 구간 분해: 한 종목 한가함 @measure", async ({ page
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" }, bars: { history: 5, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(1);
 
@@ -386,7 +386,7 @@ test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과
 test("허브 경로의 호가가 화면에 반영되는 시간(비교) @measure", async ({ page, scenario, hub }) => {
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, /^10호가/);
   await expect(page.getByTestId("book-window")).toBeVisible();

@@ -110,7 +110,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     await page.addInitScript(installAxisProbe);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(viewport.width < 768 ? "/?screen=stock&code=000660" : "/");
+    await page.goto(viewport.width < 768 ? "/?screen=stock&code=000660" : "/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContainEqual(expect.stringMatching(/^−[\d.]+조$/));
     for (const period of ["Y", "Q"] as const) {
@@ -189,7 +189,7 @@ test("가격보다 오래된 재무자료를 먼저 받아도 첫 가격 봉부�
   scenario.reply(url => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "000660" && url.searchParams.get("period") === "Y", { body: chartDisplayBars("Y", 2) });
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installAxisProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "2");
   await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContainEqual(expect.stringMatching(/^−[\d.]+조$/));
@@ -213,7 +213,7 @@ test("가격보다 오래된 재무자료를 먼저 받아도 첫 가격 봉부�
 
 test("빠른 응답(<400ms) 동안에는 차트 로딩 판 자체가 보이지 않고 400ms 이후에 나타난다", async ({ page, scenario }) => {
   const held = scenario.hold((url) => url.pathname === "/api/bars");
-  await page.goto("/");
+  await page.goto("/chart");
   await held.received;
 
   const cover = cell(page).locator('[role="status"][aria-label="차트 불러오는 중"]');

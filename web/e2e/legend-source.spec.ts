@@ -88,7 +88,7 @@ test("all legend owners bound native main and shifted future fields without hove
   await installLegendSourceProbe(page, true);
   seed(scenario, { indicators: priceIndicators, panels: [], compare: ["000660"], showOhlcChange: true });
   await page.setViewportSize({ width: 1440, height: 1200 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(cell(page).locator('[data-indicator-row="ichi"] > span.font-medium')).toBeEmpty();
   await expect.poll(() => page.evaluate(() => window.legendSources.pendingWorkers.length)).toBeGreaterThan(0);
@@ -182,7 +182,7 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   const small = [...weekly.bars, ...(weekly.current ? [weekly.current] : [])].map((bar) => ({ ...bar, o: 1, h: 2, l: 1, c: 1, v: 1 }));
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "W", { body: { ...weekly, bars: small.slice(0, -1), current: small.at(-1), nextBefore: null } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(count));
   await boundedFields(page);
@@ -217,7 +217,7 @@ for (const compare of [[], ["005930"]]) test(`range changes without actual compa
   await page.addInitScript(installChartProbe);
   await installLegendSourceProbe(page);
   seed(scenario, { indicators: [], panels: [], compare });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const before = await page.evaluate(() => ({ ...window.legendSources.counts }));
   await page.evaluate(() => {

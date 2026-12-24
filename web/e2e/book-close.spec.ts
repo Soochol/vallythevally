@@ -34,7 +34,7 @@ function prepareBook(scenario: Scenario) {
 }
 
 async function gotoBook(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await canvasWindow(page, "book").evaluate((el) => { el.style.left = "960px"; el.style.width = "380px"; });

@@ -32,7 +32,7 @@ async function openDefault(page: Page, scenario: Scenario, theme = "editorial-da
   await useLook(page, theme);
   seedWatchlist(scenario);
   serveMarketData(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.locator("li[data-code='000660']").first()).toContainText("SK하이닉스");
 }

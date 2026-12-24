@@ -61,7 +61,7 @@ async function chooseMinute(group: Locator, label: "120분" | "240분") {
 test.describe("데스크톱 120분·240분", () => {
   test("분봉 메뉴에 120분(8)·240분(9)이 잘림 없이 보이고 주식 거래소별·지수로 봉을 그린다", async ({ page }) => {
     const requested = recordBarRequests(page);
-    await openChart(page, "/?symbol=005930");
+    await openChart(page, "/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
     const periods = chartPeriods(page);
@@ -110,7 +110,7 @@ test.describe("데스크톱 120분·240분", () => {
 
   test("지수도 120분봉·240분봉으로 그린다", async ({ page }) => {
     const requested = recordBarRequests(page);
-    await openChart(page, "/?symbol=IDX:001&period=120m");
+    await openChart(page, "/chart?symbol=IDX:001&period=120m");
     await expectAlignedLongMinuteBars(page, requested, "코스피 120분", { symbol: "IDX:001", venue: null, period: "120m" }, 7_200);
     await chooseMinute(chartPeriods(page), "240분");
     await expectAlignedLongMinuteBars(page, requested, "코스피 240분", { symbol: "IDX:001", venue: null, period: "240m" }, 14_400);
@@ -122,7 +122,7 @@ test.describe("데스크톱 120분·240분", () => {
   ] as const) {
     test(`${label}을 고른 레이아웃은 새로고침 뒤에도 유지된다`, async ({ page }) => {
       const requested = recordBarRequests(page);
-      await openChart(page, "/?symbol=005930");
+      await openChart(page, "/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
       await chooseMinute(chartPeriods(page), label);
       await expectAlignedLongMinuteBars(page, requested, `삼성전자 통합 ${label}`, { symbol: "005930", venue: "combined", period }, spanSec);
@@ -150,7 +150,7 @@ test.describe("휴대폰 390px 120분·240분", () => {
 
   test("분봉 선택기에서 120분·240분을 잘림 없이 고르고 봉을 그리며 새로고침 뒤에도 유지한다", async ({ page }) => {
     const requested = recordBarRequests(page);
-    await openChart(page, "/?symbol=005930");
+    await openChart(page, "/chart?symbol=005930");
     const nav = page.getByRole("navigation", { name: "봉 주기" });
     const minuteChip = nav.locator('[data-period-chip="minute"]');
 

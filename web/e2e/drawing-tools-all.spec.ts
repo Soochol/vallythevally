@@ -424,7 +424,7 @@ test.describe("봉을 읽는 도구", () => {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     };
 
-    await page.goto(`/?symbol=${SYMBOL}`);
+    await page.goto(`/chart?symbol=${SYMBOL}`);
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await pollSaved(async () => scenario.live.subscriptions().map((s) => s.symbol)).toContain(SYMBOL);
 

@@ -53,7 +53,7 @@ test("공개 모드에서 검색한 패턴을 저장·목록·삭제하면 계�
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: searchResponse() }));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-result-count")).toContainText("1건");
@@ -97,7 +97,7 @@ test("공개 모드에서 검색 한도(429)에 걸리면 남은 시간을 세�
     return { body: searchResponse() };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   const notice = page.getByTestId("similar-error");

@@ -83,8 +83,8 @@ const horizontalOverflow = (page: Page) => page.evaluate(() => ({
 test.describe("1440×900", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("로컬 모드 데스크톱 /home에서는 돈의 흐름부터 ETF·고래까지 구획이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
-    await page.goto("/home");
+  test("로컬 모드 데스크톱 첫 주소에서는 돈의 흐름부터 ETF·고래까지 구획이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
+    await page.goto("/");
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(landing(page)).toHaveCount(0);
     await expect(loginButton(page)).toHaveCount(0);
@@ -101,10 +101,10 @@ test.describe("1440×900", () => {
     expect(overflow).toBeLessThanOrEqual(1440);
   });
 
-  test("데스크톱 로그아웃은 /home을 보이고 로그인 단추가 창을 열며 Esc·바깥 클릭으로 닫힌다", async ({ page, scenario }) => {
+  test("데스크톱 로그아웃은 시장을 보이고 로그인 단추가 창을 열며 Esc·바깥 클릭으로 닫힌다", async ({ page, scenario }) => {
     scenario.publicMode.enable(null);
-    await page.goto("/");
-    await expect(page).toHaveURL(/\/home$/);
+    await page.goto("/chart");
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(landing(page)).toHaveCount(0);
     await expect(loginButton(page)).toHaveAttribute("aria-expanded", "false");
@@ -132,7 +132,7 @@ test.describe("390×844", () => {
 
   test("가로 스크롤이 없고 여덟 장 제목·주석 숨김·로그인 창 단추가 화면 폭 안에 들어온다", async ({ page, scenario }) => {
     scenario.publicMode.enable(null);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(landing(page)).toBeVisible();
     await expect(page.locator(".landing-rail")).not.toBeVisible();
     await expect(annotations(page)).not.toBeVisible();
@@ -171,7 +171,7 @@ test.describe("390×844", () => {
   test("움직임 줄이기도 가로 스크롤이 없다", async ({ page, scenario }) => {
     scenario.publicMode.enable(null);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(story(page)).toHaveCSS("position", "static");
     for (const name of HEADINGS) {
       const heading = page.getByRole("heading", { name });
@@ -186,7 +186,7 @@ test.describe("390×844", () => {
 });
 
 test("local_only: 랜딩이 없다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(page.getByRole("region", { name: /^칸 1: / })).toHaveAttribute("aria-busy", "false");
   await expect(landing(page)).toHaveCount(0);
 });

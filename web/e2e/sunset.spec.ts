@@ -9,7 +9,7 @@ const KIS_KEY = { broker: "kis" as const, label: ALIAS, appKey: "SYNTH-KIS-SUNSE
 
 async function openApp(page: import("@playwright/test").Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

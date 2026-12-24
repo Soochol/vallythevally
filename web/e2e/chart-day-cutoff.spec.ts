@@ -60,7 +60,7 @@ async function frames(page: Page) {
 }
 
 async function ready(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.chartProbes?.length ?? 0)).toBeGreaterThanOrEqual(1);
   await page.evaluate(() => document.fonts.ready);

@@ -30,7 +30,7 @@ function seedRanking(scenario: Scenario) {
 
 async function open(page: Page) {
   await page.clock.install();
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -143,7 +143,7 @@ test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서�
 test("관심종목과 순위 숫자, 설정 글은 끌어도 선택되지 않는다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   seedRanking(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rankRow(page)).toBeVisible();
   await expect(watchName(page, "005930")).toBeVisible();
   expect(await dragAcross(page, rankRow(page).locator("[data-col]").first())).toBe("");
@@ -158,7 +158,7 @@ test("관심종목과 순위 숫자, 설정 글은 끌어도 선택되지 않는
 test("검색 입력칸, 여러 줄 입력과 오류 자세히 글은 끌어서 선택된다", async ({ page, scenario }) => {
   const stopped: ApiError = { error: { code: "kiwoom_auth_failed", message: "인증에 실패했습니다", reason: "auth_blocked", retryAt: null, manualActionRequired: true } };
   scenario.reply("/api/bars", { status: 503, body: stopped });
-  await page.goto("/");
+  await page.goto("/chart");
   const detail = (await openShellAlert(page)).locator("p");
   const selected = await dragAcross(page, detail);
   expect(selected.length).toBeGreaterThan(5);

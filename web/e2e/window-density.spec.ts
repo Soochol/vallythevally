@@ -227,7 +227,7 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const win = page.getByTestId("brokers-window");
   await expect(win).toBeVisible();
@@ -293,7 +293,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await activateWindowById(page, "investors");
@@ -369,7 +369,7 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await activateWindowById(page, "tape_matrix");
@@ -423,7 +423,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await activateWindowById(page, "brokers");
@@ -492,7 +492,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openSystemSettings(page);
@@ -565,7 +565,7 @@ test.describe("390×844 폰 셸 세그먼트 44px 터치 타깃 회귀(F2)", () 
   test.use(PHONE);
 
   test("폰 시스템 설정 화면 탭의 색상 모드 그림(다크·화이트)이 폭·높이 44px 이상이다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "화면 설정");
     const dlg = page.getByRole("dialog", { name: "시스템 설정" });

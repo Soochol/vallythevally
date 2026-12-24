@@ -84,7 +84,7 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
   };
   scenario.documents.saveLayout({ ...layout, placement: { v: 1, dock, canvas: null }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "dock" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(frame(page, "cell-0")).toBeVisible();
   await expect(header(page, "cell-0")).toHaveAccessibleName("차트 창 머리");
@@ -180,7 +180,7 @@ test("두 차트의 저장되지 않은 기본 배치는 캔버스로 열려 세
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const first = layout.windows.find((window) => window.kind === "chart")!;
   scenario.documents.saveLayout({ ...layout, windows: [first, { ...first, id: "cell-1" }, ...layout.windows.filter((window) => window.kind !== "chart")], placement: { v: 1, dock: null, canvas: null }, revision: layout.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(frame(page, "cell-1")).toBeVisible();
   await expect(header(page, "cell-0")).toHaveAccessibleName("차트 1 창 머리");
@@ -197,7 +197,7 @@ test("두 차트의 저장되지 않은 기본 배치는 캔버스로 열려 세
 
 test("포털 안의 차트와 관심종목 내용을 실제로 누르면 그 창이 앞으로 온다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await chart.evaluate((element) => element.setAttribute("data-retained-probe", "body-activation"));
@@ -214,7 +214,7 @@ test("포털 안의 차트와 관심종목 내용을 실제로 누르면 그 창
 
 test("활성 차트를 닫은 알림의 되돌리기 한 번은 남은 차트가 다른 창 뒤에 있어도 원래 창과 자리를 돌린다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await clickHead(page, header(page, "cell-1"));
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
@@ -232,7 +232,7 @@ test("활성 차트를 닫은 알림의 되돌리기 한 번은 남은 차트가
 
 test("크게 본 차트 위에서도 위 막대가 기존 관심종목을 드러낸다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const before = saved(scenario).canvas!.rects;
   const original = await boxOf(frame(page, "cell-1"));
@@ -248,7 +248,7 @@ test("크게 본 차트 위에서도 위 막대가 기존 관심종목을 드러
 
 test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막대는 창 밖에 그대로 있으며 다음 창 요청이 크게 보기를 끝낸다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await clickHead(page, header(page, "cell-1"));
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
@@ -273,7 +273,7 @@ test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막
 test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보인다", async ({ page, scenario }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await drag(page, header(page, "cell-1"), 40, 40, false);
   await expect(stage(page)).toHaveAttribute("data-canvas-dragging", "");
@@ -296,7 +296,7 @@ test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보�
 test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창의 그림자도 남으며 떨어진 자리에 놓으면 사라진다", async ({ page, scenario }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const shadowOf = (id: string) => frame(page, id).evaluate((element) => getComputedStyle(element).boxShadow);
   const raised = await shadowOf("cell-1");
@@ -316,7 +316,7 @@ test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창�
 
 test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조작은 최소 크기에서 멈춰 한 번 저장한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const first = await boxOf(frame(page, "cell-0"));
   const second = await boxOf(frame(page, "cell-1"));
@@ -357,7 +357,7 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
 
 test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 닫기 되돌리기가 작동한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => overlapCount(page)).toBe(1);
   await screenshot(page, "overlap");
@@ -405,7 +405,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
 
 test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리며 닫은 차트는 도킹에서도 빠진다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await addFromTopbar(page, "차트");
   await expect(page.locator("[data-canvas-window]")).toHaveCount(4);
@@ -437,7 +437,7 @@ test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리
 
 test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 취소는 저장하거나 드로잉하지 않는다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await header(page, "cell-0").focus();
   const before = await boxOf(frame(page, "cell-0"));
@@ -476,7 +476,7 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
 
 test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 단축키 판은 창 위에 뜬다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().map((entry) => entry.symbol).sort()).toEqual(["000660", "005930"]);
   const first = chartOf(cell(page)), second = chartOf(cell(page, 2));
@@ -523,7 +523,7 @@ test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시
 test("캔버스 설정이어도 휴대폰은 전용 셸과 종목 화면을 유지한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
@@ -542,7 +542,7 @@ test("옛 layoutMode 도킹 설정이 남아 있어도 캔버스 배치가 저�
   const ui = { ...scenario.documents.uiState(), layoutMode: "dock" };
   scenario.documents.saveUiState(ui);
   const before = saved(scenario).canvas;
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-dock-group]")).toHaveCount(0);
   await expect(frame(page, "cell-0")).toBeVisible();
@@ -554,7 +554,7 @@ test("옛 layoutMode 도킹 설정이 남아 있어도 캔버스 배치가 저�
 
 test("포인터 취소·캡처 상실·초점 상실·작업 영역 변경은 임시 배치를 버리고 입력막을 치운다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const original = await boxOf(frame(page, "cell-1"));
   for (const reason of ["pointercancel", "capture", "blur"]) {
@@ -588,7 +588,7 @@ const loseCapture = (target: Locator) => target.evaluate((element) => {
 
 test("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기를 확정 없이 끝내 창이 제자리에 있고 저장도 바뀌지 않는다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const original = await boxOf(frame(page, "cell-1"));
   const persisted = saved(scenario).canvas;
@@ -611,7 +611,7 @@ test("다른 창 근처로 끌면 8px 간격으로 달라붙고 0px로는 달라
   const canvas = { rects: { "cell-0": { x: .04, y: .08, w: .32, h: .5 }, "cell-1": { x: .52, y: .08, w: .32, h: .5 } }, order: ["cell-0", "cell-1"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const left = await boxOf(frame(page, "cell-0"));
   const right = await boxOf(frame(page, "cell-1"));
@@ -638,7 +638,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   const canvas = { rects: { watchlist: { x: .02, y: .22, w: .18, h: .45 }, "cell-0": { x: .28, y: .22, w: .4, h: .45 } }, order: ["watchlist", "cell-0"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const corners = [
@@ -706,7 +706,7 @@ test("8px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   const canvas = { rects: { "cell-0": { x: .04, y: .08, w: .32, h: .5 }, "cell-1": { x: .52, y: .08, w: .32, h: .5 } }, order: ["cell-1", "cell-0"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
   const leftInitial = await boxOf(frame(page, "cell-0"));
@@ -747,7 +747,7 @@ test("8px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
 test("항상 위를 켠 창은 다른 일반 창을 눌러도 위에 머물고 끄면 일반 창 순서로 돌아간다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
   const zIndexOf = (id: string) => frame(page, id).evaluate((el) => Number(el.style.zIndex));

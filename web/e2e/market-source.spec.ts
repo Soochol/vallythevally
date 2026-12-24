@@ -42,7 +42,7 @@ const BROKER_NAMES = /키움|한투|한국투자|점검/;
 
 async function openRanking(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rankingWindow(page)).toBeVisible();
 }
 
@@ -61,7 +61,7 @@ test("시세 공급원이 한투이고 순위를 키움에서 받으면 순위 �
 
 test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 칸 머리마다 '증권사 1'이 붙고, 키움이면 붙지 않는다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_SOURCE_KIWOOM_FEED;
-  await page.goto("/home");
+  await page.goto("/");
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("증권사 1");
   await expect(
@@ -143,7 +143,7 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
 
 test("시세 공급원이 무엇이든 위 막대 연결 표시에 증권사 이름이 없다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
@@ -152,7 +152,7 @@ test("시세 공급원이 무엇이든 위 막대 연결 표시에 증권사 이
 test("한투 시세 공급원이 연결 안 함이면 위 막대와 차트 안내가 한투를 말하고 키움 키 안내가 아니다", async ({ page, scenario }) => {
   scenario.live.marketSource = { ...KIS_MARKET_SOURCE, state: "disconnected" };
   scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(statusBar(page).getByRole("button", { name: /시세에 연결하지 않았습니다/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
 });
@@ -161,7 +161,7 @@ test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 
   const features: MarketSourceStatus["features"] = MARKET_FEATURES.filter((feature) => feature !== "minuteBars");
   scenario.live.marketSource = { ...KIWOOM_MARKET_SOURCE, features };
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   const periods = chartPeriods(page);
   const minute = periods.getByRole("button", { name: "분봉", exact: true });
   await expect(minute).toHaveAttribute("aria-disabled", "true");
@@ -192,7 +192,7 @@ screenerTest.describe("스크리너 갱신", () => {
     scenario.live.marketSource = KIS_MARKET_SOURCE;
     screener.showStatus(readyStatus());
     scenario.documents.saveScreens({ screens: [{ id: "high", name: "고점", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 60, recentBars: 1 }] }], revision: 1 });
-    await page.goto("/");
+    await page.goto("/chart");
     await openScreener(page);
     await expect(screenerPanel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
     await rerun(page);

@@ -241,7 +241,7 @@ async function bootDirectReady(page: Page, kiwoom: SyntheticKiwoom, owners: { of
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => owners.of("claim").length).toBeGreaterThanOrEqual(1);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);

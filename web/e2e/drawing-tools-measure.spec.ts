@@ -125,7 +125,7 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   const traded = (symbol: string) => scenario.market.page({ symbol }).bars.some((b) => b.v > 0);
   const symbol = traded("IDX:001") ? "IDX:001" : "005930";
   expect(traded(symbol), `${symbol} 봉의 거래량`).toBe(true);
-  await page.goto(symbol === "IDX:001" ? "/" : `/?symbol=${symbol}`);
+  await page.goto(symbol === "IDX:001" ? "/chart" : `/chart?symbol=${symbol}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const saved = () => scenario.documents.drawings(symbol);
   const one = async (tool: string) => {
@@ -241,7 +241,7 @@ const minuteBasis = (period: string) => `${period.slice(0, -1)}분봉 기준`;
 const textsOf = async (page: Page, id: string) => (await mirror(page)).find((m) => m.id === id)?.texts;
 
 async function placeProfile(page: Page, scenario: Scenario) {
-  await page.goto(`/?symbol=${FINE_SYMBOL}`);
+  await page.goto(`/chart?symbol=${FINE_SYMBOL}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   expect(fineRequests(scenario)).toEqual([]);
   await pickTool(page, "측정", "구간 거래량 프로파일");

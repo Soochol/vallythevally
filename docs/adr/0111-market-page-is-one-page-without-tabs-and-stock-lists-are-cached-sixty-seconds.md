@@ -1,6 +1,6 @@
 # 시장 종합은 탭 없는 한 페이지이고 종목 목록은 키움 목록 TR을 60초 캐시로 부른다
 
-시장 종합은 네 탭으로 나뉘어 있었다. 탭마다 1화면이 넘고 칸마다 틀이 달라 한눈에 읽기 어려웠다. 구획의 차례와 배치는 [ADR 0127](0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)이 고쳤고, 데스크톱의 `/market`은 `/home`으로 간다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 페이지를 한 장으로 합쳐 맨 위에 코스피·코스닥·코스피200 선물 세 시장 그래프를 나란히 두고, 기관 세부 순매수 구획과 종목 목록 두 구획(순매수 상위 종목, 특징 종목)을 세로로 쌓는다.
+시장 종합은 네 탭으로 나뉘어 있었다. 탭마다 1화면이 넘고 칸마다 틀이 달라 한눈에 읽기 어려웠다. 구획의 차례와 배치는 [ADR 0127](0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)이 고쳤고, 데스크톱의 `/market`은 `/`로 간다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 페이지를 한 장으로 합쳐 맨 위에 코스피·코스닥·코스피200 선물 세 시장 그래프를 나란히 두고, 기관 세부 순매수 구획과 종목 목록 두 구획(순매수 상위 종목, 특징 종목)을 세로로 쌓는다.
 
 ## 정한 것
 

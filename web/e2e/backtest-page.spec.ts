@@ -314,7 +314,7 @@ test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선�
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   const traced: string[] = [];
   serveBacktest(scenario, traced);
-  await page.goto("/");
+  await page.goto("/chart");
   await cell(page, 2).click();
   await page.goto("/backtest");
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
@@ -340,7 +340,7 @@ test("차트에서 열기는 작업 영역의 연동 색 차트로 간다", asyn
   await openTable(page);
   await page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[data-code="000660"]').first().press("Enter");
   await page.getByRole("button", { name: "차트에서 열기" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });
 

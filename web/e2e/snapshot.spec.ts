@@ -107,7 +107,7 @@ async function openSamsung(page: Page, scenario: Scenario, name = "삼성전자"
       await route.fulfill({ status: response.status ?? 200, json: { ...scenario.market.symbols.find(value => value.code === "005930"), name } });
     });
   }
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-label", `칸 1: ${name} 통합 일`);
   const chart = chartOf(cell(page));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

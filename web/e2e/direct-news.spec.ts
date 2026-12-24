@@ -123,7 +123,7 @@ async function bootDirectReady(
   } else {
     await page.clock.setFixedTime(new Date(scenarioNow));
   }
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => owners.of("claim").length).toBeGreaterThanOrEqual(1);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
@@ -302,7 +302,7 @@ test("키 없는 공개 모드 사용자는 프론트도어로 오늘·전체·�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date(scenario.now));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addNewsWindow(page);
@@ -390,7 +390,7 @@ test("키움 외 증권사 키만 있는 공개 모드 사용자는 프론트도
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date(scenario.now));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const win = newsWindow(page);

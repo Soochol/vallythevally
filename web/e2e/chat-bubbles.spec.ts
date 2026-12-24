@@ -200,7 +200,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       },
     }));
 
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     await expect(win).toBeVisible();
@@ -250,7 +250,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       ],
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     await expect(win).toContainText("결정적 아바타 확인");
@@ -344,7 +344,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       ],
     });
 
-    await page.goto("/?symbol=000660");
+    await page.goto("/chart?symbol=000660");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
@@ -398,7 +398,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       await scenario.install(contextB);
       const pageB = await contextB.newPage();
 
-      await Promise.all([page.goto("/"), pageB.goto("/")]);
+      await Promise.all([page.goto("/chart"), pageB.goto("/chart")]);
       await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
       await pageB.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
 
@@ -459,7 +459,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       ],
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
 
@@ -637,7 +637,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       ],
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     const mine = win.locator(".ch-m[data-message-id='2']");
@@ -673,7 +673,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
         ],
       });
 
-      await page.goto("/");
+      await page.goto("/chart");
       await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
       const win = page.getByTestId("chat-window");
       const mine = win.locator(".ch-m[data-message-id='1']");
@@ -721,7 +721,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       ],
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     await expect(win).toContainText("문제 메시지 1");
@@ -784,7 +784,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
       });
       void regularFixture;
       const regularPage = await regularContext.newPage();
-      await regularPage.goto("/");
+      await regularPage.goto("/chart");
       await regularPage
         .getByRole("navigation", { name: "옆 막대" })
         .getByRole("button", { name: /^채팅/ })
@@ -810,7 +810,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     new CommunityFixture(scenario, { accountId: "acct-me", nickname: "내계정" });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     await expect(win).toBeVisible();

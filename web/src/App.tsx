@@ -1,6 +1,6 @@
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect, useRef } from "react";
-import { useLocation } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { useCommunityLiveSync } from "./features/community/useCommunityLiveSync";
 import { preloadWorkspaceOverview } from "./features/overview/preload";
 import { WorkspaceStage } from "./features/overview/WorkspaceStage";
@@ -11,13 +11,13 @@ import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
-import { isCardlessPage, isContentPage, pageOfPath, usesPageBackground, type PageId } from "./features/page-rail/pages";
+import { formerChartAddressTarget, useCurrentPage } from "./features/page-rail/currentPage";
+import { isCardlessPage, isContentPage, usesPageBackground, type PageId } from "./features/page-rail/pages";
 import { recordVisitedScreen } from "./features/requests/screenTracker";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost, preloadChartPops } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./chart/settingsHistory";
-import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
@@ -65,11 +65,10 @@ const isAnySoundEnabled = (): boolean => {
 
 export function ChartRoute() {
   const { pathname, search } = useLocation();
-  const rawPage = pageOfPath(pathname) ?? "workspace";
-  const page: PageId = rawPage;
+  const page = useCurrentPage();
+  const chartAddress = formerChartAddressTarget(page, search);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
-  const showLandingOverlay = !desktop && page === "home";
   useRefetchNamesOnConnect();
   useEffect(() => {
     recordVisitedScreen(pathname, search);
@@ -77,10 +76,10 @@ export function ChartRoute() {
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
+  if (chartAddress !== null) return <Navigate to={chartAddress} replace />;
   return (
-    <RouteShell overlaysEnabled={!restoring} accountDialogs={!showLandingOverlay}>
+    <RouteShell overlaysEnabled={!restoring} accountDialogs>
       {restoring ? <ShellSkeleton restoring={restoring} pageBackground={desktop && usesPageBackground(page)} /> : <ChartScreen page={page} />}
-      {showLandingOverlay && <div className="fixed inset-0 z-[var(--z-dialog)] bg-bg"><Landing /></div>}
     </RouteShell>
   );
 }
@@ -154,7 +153,6 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
 function ChartScreen({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const hideShellForLanding = !desktop && page === "home";
 
   useCommunityLiveSync();
   useHiddenWorkspaceKeys(!onWorkspace);
@@ -176,13 +174,9 @@ function ChartScreen({ page }: { page: PageId }) {
 
   return (
     <div
-      inert={hideShellForLanding}
       data-page-bg={desktop && usesPageBackground(page) ? "" : undefined}
       data-cardless={desktop && isCardlessPage(page) ? "" : undefined}
-      className={
-        "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg" +
-        (hideShellForLanding ? " invisible" : "")
-      }
+      className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg"
     >
       <ConnectionViewHost />
       <RealtimeStopHost />

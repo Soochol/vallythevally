@@ -40,7 +40,7 @@ async function open(page: Page, scenario: Scenario, period = "D", shape: BarShap
     scenario.reply("/api/bars", { body: { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null } });
   }
   if (period === "Y") new FinancialFixture(scenario);
-  await openChart(page, `/?symbol=005930&period=${period}`);
+  await openChart(page, `/chart?symbol=005930&period=${period}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => plotted(page)).toBe(DEFAULT_PLOTTED_SERIES[period]);
   return errors;
@@ -287,7 +287,7 @@ test.describe("축 표시 회귀", () => {
     );
     await resizeChart(page, { viewport: { width: 390, height: 844 }, layout: "칸", url: "/?screen=stock&code=000660&period=Y" });
     await assertAxisRendered(page);
-    await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역", url: "/" });
+    await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역", url: "/chart" });
   });
 
   test("확대한 원화 조 눈금은 높은 패널과 크기 변경 뒤에도 서로 다르다", async ({ page, scenario }) => {
@@ -316,7 +316,7 @@ test.describe("실시간 눈금 캐시", () => {
   test("축 범위가 같은 0B 체결 뒤에도 눈금은 겹치지 않고 거래량의 마지막 값을 축에 붙이지 않는다", async ({ page, scenario }) => {
     await page.addInitScript(installChartProbe);
     await page.addInitScript(installAxisProbe);
-    await openChart(page, "/?symbol=005930");
+    await openChart(page, "/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toContain("005930");
     await assertAxisRendered(page);

@@ -23,7 +23,7 @@ async function saveShot(page: Page, filename: string): Promise<void> {
   await page.screenshot({ path: path.join(EVIDENCE_DIR, filename), fullPage: true });
 }
 
-test("데스크톱 /home은 돈의 흐름·등락 분포·업종·순위·커뮤니티를 가로 넘침 없이 그린다", async ({
+test("데스크톱 첫 주소는 돈의 흐름·등락 분포·업종·순위·커뮤니티를 가로 넘침 없이 그린다", async ({
   page,
   scenario,
 }) => {
@@ -61,7 +61,7 @@ test("데스크톱 /home은 돈의 흐름·등락 분포·업종·순위·커뮤
   void community;
   serveMarketRankings(scenario);
 
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   await expect(home).toBeVisible();
   await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
@@ -117,7 +117,7 @@ test("커뮤니티의 게시판 링크는 고른 분류로 이동하고, 순위 
 }) => {
   void new CommunityFixture(scenario, { posts: [makeSamplePost({ id: "p-more-1", title: "코스피 반도체 업황", category: "analysis", symbols: [] })] });
   serveMarketRankings(scenario);
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   const communitySection = homeSection(home, "community");
   for (const [tabLabel, expectedUrl] of [
@@ -128,7 +128,7 @@ test("커뮤니티의 게시판 링크는 고른 분류로 이동하고, 순위 
     await communitySection.locator("a.home-more-link").click();
     await expect(page).toHaveURL(expectedUrl);
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장", exact: true }).click();
-    await expect(page).toHaveURL(/\/home$/);
+    await expect(page).toHaveURL(/\/$/);
   }
 
   const ranking = homeSection(home, "ranking");
@@ -137,7 +137,7 @@ test("커뮤니티의 게시판 링크는 고른 분류로 이동하고, 순위 
   await expect(hynixRow).toBeVisible();
   await hynixRow.click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 });
@@ -222,7 +222,7 @@ test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내
   );
 
   const posts = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/community/posts");
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   await expect(home).toBeVisible();
   await posts;
@@ -248,11 +248,11 @@ test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내
 });
 
 const SIGNED_OUT_ROUTE_SLICES = [
-  { name: "홈·주요 화면", routes: ["/", "/home", "/market", "/heatmap"] },
+  { name: "홈·주요 화면", routes: ["/chart", "/home", "/market", "/heatmap"] },
   { name: "보조·커뮤니티 화면", routes: ["/etf", "/journal", "/backtest", "/board"] },
 ] as const;
 
-const ALL_SIGNED_OUT_ROUTES = ["/", "/home", "/market", "/heatmap", "/etf", "/journal", "/backtest", "/board"] as const;
+const ALL_SIGNED_OUT_ROUTES = ["/chart", "/home", "/market", "/heatmap", "/etf", "/journal", "/backtest", "/board"] as const;
 
 test("로그아웃 데스크톱 리다이렉트 묶음은 대상 경로 8개를 빠짐없이 담는다", () => {
   const flat = SIGNED_OUT_ROUTE_SLICES.flatMap((slice) => slice.routes);
@@ -263,14 +263,14 @@ test("로그아웃 데스크톱 리다이렉트 묶음은 대상 경로 8개를 
 });
 
 for (const slice of SIGNED_OUT_ROUTE_SLICES) {
-  test(`공개 모드 로그아웃 데스크톱(${slice.name})은 어느 경로로 와도 /home으로 보내고 로그인 단추와 홈 섹션을 보인다`, async ({
+  test(`공개 모드 로그아웃 데스크톱(${slice.name})은 어느 경로로 와도 /로 보내고 로그인 단추와 홈 섹션을 보인다`, async ({
     page,
     scenario,
   }) => {
     scenario.publicMode.enable(null);
     for (const route of slice.routes) {
       await page.goto(route);
-      await expect(page).toHaveURL(/\/home$/);
+      await expect(page).toHaveURL(/\/$/);
       const home = page.getByTestId("logged-in-home");
       await expect(home).toBeVisible();
       await expect(page.getByTestId("landing")).toHaveCount(0);
@@ -289,7 +289,7 @@ for (const slice of SIGNED_OUT_ROUTE_SLICES) {
   });
 }
 
-test("공개 모드 로그아웃 데스크톱 /home은 구획 실자료를 모두 2xx로 불러오고 금지 API를 부르지 않는다", async ({
+test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 모두 2xx로 불러오고 금지 API를 부르지 않는다", async ({
   page,
   scenario,
 }) => {
@@ -318,8 +318,8 @@ test("공개 모드 로그아웃 데스크톱 /home은 구획 실자료를 모�
     }
   });
 
-  await page.goto("/home");
-  await expect(page).toHaveURL(/\/home$/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/$/);
   const home = page.getByTestId("logged-in-home");
   await expect(home).toBeVisible();
   await expect(page.getByTestId("landing")).toHaveCount(0);
@@ -389,7 +389,7 @@ test("공개 모드 로그아웃 데스크톱 /home은 구획 실자료를 모�
   await saveShot(page, "signed-out-home-desktop.png");
 });
 
-test("공개 모드 로그인 뒤 데스크톱은 /home으로 이동하고, 이미 로그인된 채 /로 오면 작업 영역을 유지하며, 모바일은 /에 남는다", async ({
+test("공개 모드 로그인 뒤 데스크톱은 /의 시장을 보고, 이미 로그인된 채 /chart로 오면 작업 영역을 유지하며, 모바일은 /에 남는다", async ({
   page,
   browser,
   scenario,
@@ -400,21 +400,21 @@ test("공개 모드 로그인 뒤 데스크톱은 /home으로 이동하고, 이�
     return { status: 302, headers: { location: "/" }, text: "" };
   });
 
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/home$/);
+  await page.goto("/chart");
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByTestId("landing")).toHaveCount(0);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await page.getByRole("button", { name: "Google로 로그인", exact: true }).click();
 
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByTestId("account-menu-button")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
 
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/chart");
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const mobileContext = await browser.newContext(PHONE);
@@ -466,7 +466,7 @@ test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 �
 }) => {
   seedHomeBrief(scenario);
 
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   const ranking = homeSection(home, "ranking");
   const samsungRow = ranking.locator("[data-home-ranking-list='tradeAmount'] [data-home-symbol='005930']");
@@ -589,13 +589,13 @@ for (const viewport of [
   }
 }
 
-test("종목 분포는 창 크기 전환 뒤 스스로 커지지 않고, 1024px에서 순위가 두 열로 접히며 휴대폰은 랜딩을 그대로 보인다", async ({
+test("종목 분포는 창 크기 전환 뒤 스스로 커지지 않고, 1024px에서 순위가 두 열로 접히며 휴대폰 폭에서는 휴대폰 시장을 보인다", async ({
   page,
   scenario,
 }) => {
   seedHomeBrief(scenario);
 
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   const swarm = homeSection(home, "breadth").locator(".home-swarm");
   await homeSection(home, "breadth").scrollIntoViewIfNeeded();
@@ -627,7 +627,7 @@ test("종목 분포는 창 크기 전환 뒤 스스로 커지지 않고, 1024px�
 
   await page.setViewportSize(PHONE.viewport);
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(PHONE.viewport.width);
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),

@@ -38,7 +38,7 @@ test.beforeEach(async ({ page }) => {
 
 async function ready(page: Page, scenario: Scenario, first: Period = "D", second: Period = "W") {
   seed(scenario, first, second);
-  await page.goto("/");
+  await page.goto("/chart");
   for (const n of [1, 2]) {
     await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page, n))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

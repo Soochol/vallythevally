@@ -152,8 +152,8 @@ test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·
   scenario.publicMode.enable(null);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/home$/);
+  await page.goto("/chart");
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByTestId("landing")).toHaveCount(0);
 
@@ -168,7 +168,7 @@ test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   const landing = page.getByTestId("landing");
   await expect(landing).toBeVisible();
 
@@ -202,7 +202,7 @@ test("가입 중지와 가입 상한 로그인 실패 사유는 로그인 창을
     const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("status")).toHaveText(expected);
-    await expect(page).toHaveURL(/\/home$/);
+    await expect(page).toHaveURL(/\/$/);
   }
 });
 
@@ -218,7 +218,7 @@ test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 �
   );
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await page.getByTestId("account-menu-button").click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
 

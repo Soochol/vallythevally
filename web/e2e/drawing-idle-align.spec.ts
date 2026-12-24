@@ -94,7 +94,7 @@ async function openSeeded(page: Page, scenario: Scenario): Promise<DrawingPoint[
   const points = seedTrendline(scenario);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => maxDrift(page, points)).toBeLessThanOrEqual(1);
   return points;

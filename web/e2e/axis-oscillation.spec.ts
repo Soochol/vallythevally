@@ -51,7 +51,7 @@ test("7자리 경계 봉에서도 108만 축약이나 우측 Y축 폭 진동이 
     body: { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null },
   });
 
-  await page.goto("/?symbol=005930&period=D");
+  await page.goto("/chart?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.evaluate(() => document.fonts.ready);
 
@@ -169,7 +169,7 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
 
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installAxisProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.evaluate(() => document.fonts.ready);
   await expect.poll(() => page.evaluate(() => window.chartProbe.chart.panes()[1]?.getSeries().every((s) => s.data().length > 0))).toBe(true);

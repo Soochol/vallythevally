@@ -43,7 +43,7 @@ async function open(page: Page, scenario: Scenario, count: number) {
   await installLegendSourceProbe(page);
   seed(scenario, count);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
@@ -143,7 +143,7 @@ async function openGuard(page: Page, scenario: Scenario, period: Period) {
   await page.addInitScript(installChartProbe);
   seedGuardPeriod(scenario, period);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930" && value.period === period)).toBe(true);

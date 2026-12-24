@@ -13,7 +13,7 @@ const width = (page: Page) => page.getByRole("toolbar", { name: "드로잉 스�
 
 async function open(page: Page) {
   const loaded = page.waitForResponse((response) => response.url().includes("/api/drawings?") && response.request().method() === "GET");
-  await page.goto("/");
+  await page.goto("/chart");
   await (await loaded).finished();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 }

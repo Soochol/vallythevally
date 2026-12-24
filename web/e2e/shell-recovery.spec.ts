@@ -6,7 +6,7 @@ for (const initialFailure of [true, false]) {
     await page.route("**/api/bars?*", (route) => new URL(route.request().url()).searchParams.get("venue") === "krx"
       ? route.fulfill({ status: 503, json: { error: { code: "kiwoom_unavailable", message: "시험용 KRX 조회 실패" } } })
       : route.fallback());
-    await page.goto(initialFailure ? "/?symbol=005930&venue=krx" : "/?symbol=005930");
+    await page.goto(initialFailure ? "/chart?symbol=005930&venue=krx" : "/chart?symbol=005930");
     if (!initialFailure) {
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
@@ -29,7 +29,7 @@ const LONG_NAME = "TIGER 엔비디아미국채커버드콜밸런스(합성) 장�
 test("긴 ETF 이름은 범례에서 잘리고 탭을 누를 수 있다", async ({ page, scenario }, info) => {
   scenario.reply("/api/symbols/0000D0", { body: { code: "0000D0", name: LONG_NAME, kind: "etf", market: "kospi", nxtEnabled: false } });
   await page.setViewportSize({ width: 800, height: 768 });
-  await page.goto("/?symbol=0000D0");
+  await page.goto("/chart?symbol=0000D0");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /TIGER 엔비디아미국채커버드콜밸런스\(합성\) 장기 보유/);
   await activateWindow(page, "스크리너");

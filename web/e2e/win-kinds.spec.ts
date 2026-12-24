@@ -47,7 +47,7 @@ for (const { kind, name } of KINDS) {
   test(`${name} 창은 창 더하기에서 열리고 연동 색을 따르며 두 번째가 만들어진다`, async ({ page, scenario }) => {
     twoLinkedCharts(scenario);
     emptyTrades(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await addWindow(page, name);
@@ -78,7 +78,7 @@ for (const { kind, name } of KINDS) {
 
 test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 점을 보이며 둘 더하면 보이는 제목은 번호 없이 접근성 이름만 순위 1·순위 2가 되고 기본 순위가 저장된다", async ({ page, scenario }) => {
   const defaultRanking = { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, "순위");
@@ -116,7 +116,7 @@ test("지수 종목을 따르는 시세 창은 주식만 보인다고 알린다"
     windows: layout.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" } : w)),
     revision: layout.revision + 1,
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "10호가");
   await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
@@ -126,7 +126,7 @@ test("지수 종목을 따르는 시세 창은 주식만 보인다고 알린다"
 test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창에서는 마지막 사용 색을 따른다", async ({ page, scenario }) => {
   twoLinkedCharts(scenario);
   emptyTrades(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await clickHead(page, headOf(page, "cell-1"));
@@ -143,7 +143,7 @@ test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창�
 test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 있다", async ({ page, scenario }) => {
   twoLinkedCharts(scenario);
   emptyTrades(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const { name } of KINDS) await addWindow(page, name);
   await saveLayout(page);
@@ -153,7 +153,7 @@ test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 
 });
 
 test("개체 목록은 창 더하기 메뉴와 드로잉 도구 막대 어디에도 없고 캔버스 하단 막대도 없다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openWindowPicker(page);
   await expect(windowKind(page, "관심종목")).toBeVisible();

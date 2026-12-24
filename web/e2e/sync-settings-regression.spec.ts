@@ -18,7 +18,7 @@ async function mirror(page: Page) {
   return JSON.parse(await chartOf(cell(page)).locator('.drawing-mirror').getAttribute('data-drawings') ?? '[]');
 }
 async function open(page: Page) {
-  await page.goto('/');
+  await page.goto('/chart');
   await expect(chartOf(cell(page))).toHaveAttribute('data-bar-count', /^[1-9]\d*$/);
 }
 async function draw(page: Page) {
@@ -86,7 +86,7 @@ test('late PUT response must not allow undo to delete newer other-tab work', asy
   await draw(page); await putAccepted;
   const initial=(await drawings(scenario))[0]!;
   const other=await page.context().newPage();
-  await other.goto("/"); await expect.poll(async ()=>(await mirror(other)).length).toBe(1);
+  await other.goto("/chart"); await expect.poll(async ()=>(await mirror(other)).length).toBe(1);
   await selectLine(other);
   await selectOption(other.getByRole('toolbar',{name:'드로잉 스타일'}).getByLabel('선 굵기'), '4');
   await pollSaved(async ()=>(await drawings(scenario))[0]?.style).toMatchObject({line:{width:4}});

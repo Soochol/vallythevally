@@ -7,7 +7,7 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 const numbersOf = (path: string) => [...path.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((match) => ({ x: Number(match[1]), y: Number(match[2]) }));
 
 test("scope=kosdaq 쿼리로 열어도 코스피·코스닥·선물 3열 카드가 모두 정상 표시된다", async ({ page }) => {
-  await page.goto("/home?scope=kosdaq");
+  await page.goto("/?scope=kosdaq");
   await expect(marketCol(page, "kospi").getByTestId("index-level")).toHaveText("2,650.12");
   await expect(marketCol(page, "kospi").getByTestId("card-breadth")).toContainText("상승 520");
   await expect(marketCol(page, "kosdaq").getByTestId("index-level")).toHaveText("850.50");
@@ -38,7 +38,7 @@ test.describe("장 초반 09:36", () => {
       },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const kospi = marketCol(page, "kospi");
     const levelPlot = kospi.locator('.mk-mcol-plot[data-kind="level"]');
     const flowPlot = kospi.locator('.mk-mcol-plot[data-kind="flow"]');
@@ -95,7 +95,7 @@ test.describe("장 마감 15:30", () => {
   test.use({ clockStart: "20261109153000", viewport: { width: 1440, height: 900 } });
 
   test("코스피 카드의 오늘 지수 선은 하루치 정규장 분봉을 08:00~20:00 축의 정규장 구간에 그려 지수 칸 높이 안에서 오르내린다", async ({ page }) => {
-    await page.goto("/home");
+    await page.goto("/");
     const levelPlot = marketCol(page, "kospi").locator('.mk-mcol-plot[data-kind="level"]');
     const path = levelPlot.locator('.mk-line[data-line="level"]');
     await expect(path).toHaveAttribute("d", /^M/);
@@ -115,7 +115,7 @@ test.describe("장 마감 15:30", () => {
 });
 
 test("코스피 카드의 지수 칸 축은 카드 머리의 지수 값과 같은 자리 수준이다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByTestId("index-level")).toHaveText("2,650.12");
   const level = await kospi.getByTestId("index-level").innerText();
@@ -129,7 +129,7 @@ test("코스피 카드의 지수 칸 축은 카드 머리의 지수 값과 같�
 
 test("지수 봉을 받지 못해도 누적선은 그리고 지수 선만 비운다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/bars", { status: 503, body: { error: { code: "kiwoom_unavailable", message: "지연", reason: null, retryAt: null, manualActionRequired: false } } });
-  await page.goto("/home");
+  await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect(kospi.getByText("지수 선을 받지 못했습니다")).toHaveCount(1);
@@ -139,7 +139,7 @@ test("지수 봉을 받지 못해도 누적선은 그리고 지수 선만 비운
 
 test("지수 종목 수가 없어도 지수와 거래대금은 정상이고 오르내림 막대는 없으며 보합과 상·하한가는 빈 값이다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kospi", { body: indexCardWithoutBreadth("kospi") });
-  await page.goto("/home");
+  await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByTestId("index-level")).toHaveText("2,650.12");
   const status = kospi.getByTestId("card-status");
@@ -166,7 +166,7 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/home");
+  await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
   await expect(kospi.getByRole("img", { name: "코스피 11/06 마감 기준 누적 순매수" })).toBeVisible();
@@ -223,7 +223,7 @@ test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NX
     },
   });
 
-  await page.goto("/home");
+  await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.locator(".mk-premarket-tag")).toHaveText("NXT 장전");
   await expect(kospi.getByTestId("snapshot-fallback-badge")).toHaveCount(0);
@@ -257,7 +257,7 @@ test.describe("거래일 06:30 초기화 상태", () => {
       );
     }
 
-    await page.goto("/home");
+    await page.goto("/");
     const kospi = marketCol(page, "kospi");
     await expect(kospi.locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-empty-flow')).toHaveText("");
     await expect(kospi.locator(".mk-line")).toHaveCount(0);
@@ -290,7 +290,7 @@ test.describe("장전 08:05 표본", () => {
       { body: { symbol: "IDX:001", venue: null, period: "1m", bars: [], current: null, nextBefore: null, seq: null } },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const kospi = marketCol(page, "kospi");
     await expect(kospi.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
     await expect(kospi.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveCount(0);
@@ -336,7 +336,7 @@ test.describe("장후 16:00 확장 표본", () => {
       { body: { symbol: "IDX:001", venue: null, period: "1m", bars, current: null, nextBefore: null, seq: null } },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const kospi = marketCol(page, "kospi");
     const levelPath = kospi.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]');
     const flowPath = kospi.locator('.mk-mcol-plot[data-kind="flow"] .mk-line[data-line="foreign"]');
@@ -362,7 +362,7 @@ test.describe("장후 16:00 확장 표본", () => {
 
 test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고 장중 테마 구획은 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/home");
+  await page.goto("/");
   await expect(marketCol(page, "kospi")).toBeVisible();
 
   const leaders = section(page, "leaders");
@@ -405,7 +405,7 @@ test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)�
     () => ({ status: 404, body: { error: { code: "not_prepared", message: "특징 종목 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }),
   );
 
-  await page.goto("/home");
+  await page.goto("/");
   await expect(marketCol(page, "kospi")).toBeVisible();
 
   for (const id of ["leaders", "breadth"] as const) {

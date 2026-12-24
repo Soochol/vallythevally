@@ -207,7 +207,7 @@ test("등락 이유 행을 누르면 작업 영역 차트로 이동해 종목과
   await section.scrollIntoViewIfNeeded();
   await section.locator("[data-home-move-reason-list='up'] [data-home-symbol='000660']").click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
   await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveText("왜 올랐지?");

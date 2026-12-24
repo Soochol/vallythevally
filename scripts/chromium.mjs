@@ -37,7 +37,7 @@ try {
       if (mode === 'ui') {
         const verifyDisplay = await installDartDisplay(context, base);
         result.phase = 'navigation';
-        await page.goto(base + '/?symbol=005930&period=Y');
+        await page.goto(base + '/chart?symbol=005930&period=Y');
         result.phase = 'chart';
         const cell = page.getByRole('region', { name: /^칸 1: / });
         await expect(cell).toHaveAttribute('aria-busy', 'false', { timeout: 45000 });

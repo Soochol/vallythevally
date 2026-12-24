@@ -46,14 +46,14 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   serveBacktest(scenario);
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const chartTopbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   await expect(chartTopbar).toBeVisible();
   await expect(chartTopbar.getByRole("combobox", { name: "거래소" })).toHaveCount(0);
   await expect(chartTopbar.locator(".venue-picker")).toHaveCount(0);
-  await expect(chartTopbar.getByRole("link", { name: "tikk", exact: true })).toHaveAttribute("href", "/home");
+  await expect(chartTopbar.getByRole("link", { name: "tikk", exact: true })).toHaveAttribute("href", "/");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   await expect(rail).toBeVisible();
@@ -76,7 +76,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   await saveEvidence(page, "desktop-chart-layer.png");
 
   const pagePaths = [
-    ["/home", "시장"],
+    ["/", "시장"],
     ["/heatmap", "히트맵"],
     ["/etf", "ETF"],
     ["/journal", "매매 복기"],
@@ -92,7 +92,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
     const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
-    await expect(brandLink).toHaveAttribute("href", "/home");
+    await expect(brandLink).toHaveAttribute("href", "/");
     await expect(brandLink).toHaveAttribute("title", "시장으로 이동");
     const siteNav = page.getByRole("navigation", { name: "사이트 메뉴" });
 
@@ -100,7 +100,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
     await expect(page.locator(".site-nav")).toHaveCount(0);
     await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
 
-    if (routePath === "/home") {
+    if (routePath === "/") {
       await expect(siteToolbar.getByRole("button", { name: "커뮤니티", exact: true })).toHaveCount(0);
       await expect(page.getByTestId("logged-in-home")).toBeVisible();
       await saveEvidence(page, "desktop-page-home.png");
@@ -128,9 +128,9 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
       };
     });
     const nonOpPage = await nonOpContext.newPage();
-    await nonOpPage.goto("/");
+    await nonOpPage.goto("/chart");
     await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
-    await nonOpPage.goto("/home");
+    await nonOpPage.goto("/");
     await expect(nonOpPage.getByRole("navigation", { name: "사이트 메뉴" })).toHaveCount(0);
     await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
   } finally {
@@ -411,7 +411,7 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
     ],
   });
 
-  await page.goto("/home");
+  await page.goto("/");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
@@ -464,7 +464,7 @@ test("게시판 사이드 시트 기본 half·드래그 스냅·작업 영역 �
     posts: [makeSamplePost({ id: "drag-post-1", title: "폭 조절 점검 글", body: "끌어서 폭을 바꿉니다." })],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const workspace = page.getByRole("main", { name: "작업 영역" });
@@ -541,7 +541,7 @@ test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
@@ -623,7 +623,7 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
     ],
   });
 
-  await page.goto("/home");
+  await page.goto("/");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
@@ -632,10 +632,10 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
 
   await boardBtn.click();
   await expect(panel).toBeVisible();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
 
   await panel.getByRole("button", { name: /두 번째 전략 글/ }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("두 번째 전략 글의 핵심 요약 본문입니다.");
   await expect(panel.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
 
@@ -654,7 +654,7 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
   await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await rail.getByRole("button", { name: /^소식/ }).click();
   await expect(panel).toBeVisible();
@@ -674,7 +674,7 @@ test("레일 사이드 시트: 1280px 이상 push 밀어냄과 1280px 미만 ove
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
@@ -719,7 +719,7 @@ test("중요 공지 띠 '소식에서 보기' 클릭 시 소식 시트에서 해
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const banner = page.getByTestId("important-notice-banner");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("긴급 시스템 점검 공지");
@@ -768,7 +768,7 @@ test("소식의 댓글은 누르면 그 글로 가고 전체 메시지는 그 �
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const newsBtn = page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^소식/ });
   const panel = page.getByTestId("comm-panel");
@@ -808,7 +808,7 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const bannerA = page.getByTestId("important-notice-banner");
   await expect(bannerA).toBeVisible();
   await expect(bannerA).toContainText("긴급 시장 공지");
@@ -842,7 +842,7 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
   try {
     await scenario.install(contextB);
     const pageB = await contextB.newPage();
-    await pageB.goto("/");
+    await pageB.goto("/chart");
     await expect(pageB.getByRole("navigation", { name: "옆 막대" })).toBeVisible();
     await pollSaved(() =>
       scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/community/inbox").length,
@@ -879,7 +879,7 @@ test("두 브라우저 컨텍스트 실시간 채팅 SSE 전달과 300자 제한
     await scenario.install(contextB);
     const pageB = await contextB.newPage();
 
-    await Promise.all([page.goto("/"), pageB.goto("/")]);
+    await Promise.all([page.goto("/chart"), pageB.goto("/chart")]);
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     await pageB.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
 
@@ -913,7 +913,7 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   new CommunityFixture(scenario, { nickname: "테스터" });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
@@ -1025,7 +1025,7 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/home");
+  await page.goto("/");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });

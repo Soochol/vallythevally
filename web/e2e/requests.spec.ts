@@ -91,7 +91,7 @@ function sampleSeeds(now: number): readonly SeedRequest[] {
 test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청사항을 옆 판으로 열고 페이지로 넓힌다", async ({ page, scenario }) => {
   new RequestsFixture(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const common = rail.locator('[data-group="common"]');
@@ -102,7 +102,7 @@ test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청�
 
   await item.click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(item).toHaveAttribute("aria-pressed", "true");
   const panel = page.getByTestId("comm-panel");
   await expect(panel.getByRole("heading", { name: "새 요청" })).toBeVisible();
@@ -247,7 +247,7 @@ test("운영자 답변이 오면 소식 알림으로 해당 요청을 열고 추
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   fixture.replyAsOperator("r-user-1", "종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");
 
@@ -261,7 +261,7 @@ test("운영자 답변이 오면 소식 알림으로 해당 요청을 열고 추
   await expect(notifRow).toBeVisible();
   await notifRow.click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(rail.getByRole("button", { name: /^요청사항/ })).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toContainText("답변 옴");
   await expect(panel).toContainText("종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");

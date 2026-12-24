@@ -52,7 +52,7 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const withoutKey = await openLogoutConfirm(page);
@@ -89,12 +89,12 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   await page.screenshot({ path: testInfo.outputPath("logout-confirm-with-key.png") });
 
   await withKey.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => owners.of("claim").length).toBe(2);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(2);
@@ -113,7 +113,7 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await storeVaultKey(page, KEY_TWO);
 
@@ -134,14 +134,14 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   await expect(confirm).toContainText("다른 계정 키와 서버 동기화 묶음은 남습니다.");
 
   await confirm.getByRole("button", { name: "키 지우고 로그아웃", exact: true }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   expect(gateway.blob).not.toBeNull();
   expect(gateway.blobRequests.filter((req) => req.method === "DELETE")).toHaveLength(0);
 
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const settingsA = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -154,13 +154,13 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   const logoutA = await openLogoutConfirm(page);
   await expect(logoutA.getByRole("switch", { name: "이 기기에서 키도 지우기" })).toHaveCount(0);
   await logoutA.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 
   activeAccount = ACCOUNT_B;
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.tokenRequests.filter((req) => req.appKey === KEY_TWO.appKey).length).toBe(1);
   await openSystemSettings(page);
@@ -187,7 +187,7 @@ test("키 삭제가 실패하면 로그아웃하지 않고 로그인 상태를 �
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
@@ -221,7 +221,7 @@ test("미체결 주문이 있으면 건수와 유지 안내를 보이고 0건이
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await storeVaultKey(page, KEY_ONE);
   await page.reload();

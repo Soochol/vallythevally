@@ -123,7 +123,7 @@ async function expectSurfaces(page: Page, selectors: readonly string[], color: s
 }
 
 async function openHome(page: Page): Promise<void> {
-  await page.goto("/home?view=disclosures");
+  await page.goto("/?view=disclosures");
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".iv-market")).toHaveCount(2);
@@ -186,7 +186,7 @@ for (const theme of THEMES) {
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
   });
 
-  for (const path of ["/", "/home"]) {
+  for (const path of ["/chart", "/"]) {
     test(`${theme}: ${path}를 처음 여는 동안 뼈대 화면도 같은 바탕이다`, async ({ page, scenario }) => {
       await useLook(page, theme);
       const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));

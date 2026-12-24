@@ -71,7 +71,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
     ...layout.windows.filter((w) => w.kind !== "chart"),
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^거래원 입체분석/);
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
@@ -162,7 +162,7 @@ test("날짜 이동과 동기화 버튼이 없고 차트의 호가 복기 막대
   });
   seedSplitWithChart(scenario, "5m", bars5m);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+100");
   await expect(window_(page).getByRole("button", { name: "이전 관측일" })).toHaveCount(0);
@@ -236,7 +236,7 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
   });
   seedSplitWithChart(scenario, "5m", bars5m);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -335,7 +335,7 @@ test("KRX 단독 아카이브 거래원 응답은 호가 복기 상태 줄과 �
   });
   seedSplitWithChart(scenario, "5m", bars5m);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 

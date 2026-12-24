@@ -96,7 +96,7 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const popover = await openChartSettings(page, "봉 · 선");
@@ -132,7 +132,7 @@ for (const showLegend of [true, false]) {
       }),
     });
     await page.addInitScript(installChartProbe);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expectOhlcMatches(page, bars.at(-1)!, bars.at(-2)!);
 
@@ -190,7 +190,7 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectOhlcMatches(page, dailyBars.at(-1)!, dailyBars.at(-2)!);
 
@@ -234,7 +234,7 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
   });
 
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectOhlcMatches(page, min5Bars.at(-1)!, min5Bars.at(-2)!);
 

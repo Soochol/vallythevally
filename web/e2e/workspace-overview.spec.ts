@@ -41,7 +41,7 @@ function seed(scenario: Scenario) {
 
 async function openOverview(page: Page, scenario: Scenario) {
   seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await trigger(page).click();
   await expect(overview(page).getByRole("button", { name: "기본", exact: true })).toBeFocused();

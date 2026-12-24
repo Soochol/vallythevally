@@ -15,7 +15,7 @@ function watchSamsung(scenario: Scenario) {
 test("탭 제목에 활성 종목의 현재가와 등락이 들어가고 새 시세가 오면 1초 안에 따라간다", async ({ page, scenario }) => {
   watchSamsung(scenario);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect.poll(() => page.title()).toBe("삼성전자 +1.59% 70,100");
 
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(69_000, -1_000, -0.58)] });
@@ -26,7 +26,7 @@ test("탭 제목에 활성 종목의 현재가와 등락이 들어가고 새 시
 test("관심종목에서 뺀 활성 종목은 굳은 시세 대신 이름만 제목에 남는다", async ({ page, scenario }) => {
   watchSamsung(scenario);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect.poll(() => page.title()).toBe("삼성전자 +1.59% 70,100");
   const panel = page.getByRole("complementary", { name: "관심종목" });
   await panel.locator('li[data-code="005930"]').click({ button: "right" });
@@ -44,13 +44,13 @@ test("모의 투자 환경이면 같은 제목 앞에 모의 접두가 붙는다
   scenario.reply((url) => url.pathname === "/api/system/settings", { body: { ...DEFAULT_SYSTEM_SETTINGS, environment: "mock" } });
   watchSamsung(scenario);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect.poll(() => page.title()).toBe("[모의] 삼성전자 +1.59% 70,100");
 });
 
 test("시세 구독이 없는 종목은 요청을 늘리지 않고 이름만 제목에 붙인다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect.poll(() => page.title()).toBe("삼성전자");
   expect(
     scenario.requests.filter((request) => {
@@ -62,7 +62,7 @@ test("시세 구독이 없는 종목은 요청을 늘리지 않고 이름만 제
 
 test("차트가 아닌 페이지의 제목에는 종목이 들어가지 않는다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
-  await page.goto("/home");
+  await page.goto("/");
   await expect(page.getByTestId("topbar-clock")).toBeVisible();
   await page.clock.fastForward(2000);
   expect(await page.title()).toBe("tikk");
@@ -70,7 +70,7 @@ test("차트가 아닌 페이지의 제목에는 종목이 들어가지 않는�
 
 test("인터넷이 끊기면 파비콘에 점이 생기고 돌아오면 사라진다", async ({ page, scenario, context }) => {
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   const dot = page.locator("link[data-tab-title-dot]");
   await expect(page.locator("footer.status-bar").getByRole("status").first()).toHaveText("실시간 연결됨");
   await expect(dot).toHaveCount(0);

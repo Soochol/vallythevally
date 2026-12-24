@@ -106,7 +106,7 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   await page.setViewportSize({ width: 1440, height: 900 });
   setupPreMarketMocks(scenario);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, "장전 동시호가");
@@ -226,7 +226,7 @@ test("공개 모드에서도 장전 동시호가 창이 열려 공개 리스너�
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   await expect(page.getByTestId("premarket-window")).toBeVisible();
   await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
@@ -235,7 +235,7 @@ test("공개 모드에서도 장전 동시호가 창이 열려 공개 리스너�
 
 test("기본 지수 레이아웃에서 장전 동시호가 창을 열어도 빈 종목 정보 요청을 보내지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, "장전 동시호가");
@@ -259,7 +259,7 @@ test("관심종목 클릭으로 장전 동시호가 창의 종목이 연동된�
   );
   scenario.documents.saveWatchlists({ ...wl, lists: nextLists, revision: wl.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, "장전 동시호가");
@@ -337,7 +337,7 @@ test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하�
   );
 
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+2.00%");
 
@@ -393,7 +393,7 @@ test("단일 포인트 날짜 시리즈는 호버 없이도 SVG 원 마커로 �
     }),
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   const marker = page.getByTestId("premarket-single-point-20261127");
   await expect(marker).toBeVisible();
@@ -462,7 +462,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   );
 
   await page.clock.install({ time: Date.parse("2026-11-27T08:15:00+09:00") });
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
 
   await expect(page.getByTestId("premarket-pending-badge")).toBeVisible();
@@ -533,7 +533,7 @@ test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고
   );
 
   await page.clock.install({ time: Date.parse("2026-11-27T08:55:00+09:00") });
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   const win = page.getByTestId("premarket-window");
   await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
@@ -557,7 +557,7 @@ test.describe("주말·휴장일 최근 수집일 표기", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     setupPreMarketMocks(scenario);
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await addWindow(page, "장전 동시호가");
 
@@ -578,7 +578,7 @@ const PREMARKET_MIN_WIDTH = 420;
 async function openPreMarket(page: Page, scenario: Scenario) {
   await page.setViewportSize({ width: 1440, height: 900 });
   setupPreMarketMocks(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "장전 동시호가");
   const win = page.getByTestId("premarket-window");
@@ -843,7 +843,7 @@ test("비교 기간을 전환하는 동안 이전 차트를 유지해 스켈레�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   const win = page.getByTestId("premarket-window");
   await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
@@ -894,7 +894,7 @@ test("최소 폭 420px에서도 실시간 배지와 비교 칩이 잘리지 않�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   const win = page.getByTestId("premarket-window");
   await expect(win.getByTestId("premarket-live-badge")).toBeVisible();
@@ -938,7 +938,7 @@ test("장전 예상체결 자료가 없는 종목은 통일된 빈 상태를 보
     () => ({ body: { symbol: "005930", days: [] } }),
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await tabOf(page, "premarket").click();
   const win = page.getByTestId("premarket-window");
   await expect(win).toContainText("이 종목은 자료가 없습니다");

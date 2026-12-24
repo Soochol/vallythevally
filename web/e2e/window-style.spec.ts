@@ -222,7 +222,7 @@ async function openScene(page: Page, scenario: Scenario, scene: WindowScene, the
   await page.clock.setFixedTime(clockMs(scene.clockStart ?? CLOCK));
   await scene.prepare(page, scenario);
   placeOnCanvas(scenario, scene.window.id === CHART_WINDOW.id ? [CHART_WINDOW] : [CHART_WINDOW, scene.window], scene.window.id, size);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-canvas-window]").first()).toBeVisible();
   await scene.ready(page, scenario);
   const frame = page.locator(`[data-canvas-window="${scene.window.id}"]`);

@@ -19,7 +19,7 @@ const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolv
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test("첫 구획은 누가 팔고 누가 받았는지 한 문장으로 말하고 양쪽 투자자와 가운데 업종을 함께 보인다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   await expect(river(page).getByTestId("river-headline")).toContainText("개인이 판 1.6조 원어치를");
   await expect(river(page).getByTestId("river-headline")).toContainText("외국인과 기관이 받았습니다");
   await expect(bank(page, "institution", "sell")).toContainText("1,015억");
@@ -31,7 +31,7 @@ test("첫 구획은 누가 팔고 누가 받았는지 한 문장으로 말하고
 });
 
 test("업종에 손을 올리면 그 업종의 투자자별 순매수를 읽어 주고, 누르면 손을 떼도 남으며 다시 누르면 처음 안내로 돌아온다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   const electronics = block(page, /^전기전자/);
   await expect(readout(page)).toContainText("왼쪽은 판 쪽, 오른쪽은 산 쪽입니다");
   await electronics.hover();
@@ -49,14 +49,14 @@ test("업종에 손을 올리면 그 업종의 투자자별 순매수를 읽어 
 });
 
 test("투자자에 초점을 두면 많이 사거나 판 업종을 읽어 준다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   await bank(page, "institution", "sell").focus();
   await expect(readout(page)).toContainText("기관이 많이 판 업종");
   await expect(readout(page)).toContainText("전기전자 800억");
 });
 
 test("코스닥을 고르면 문장과 업종이 코스닥으로 바뀐다", async ({ page, scenario }) => {
-  await page.goto("/home");
+  await page.goto("/");
   const markets = river(page).getByRole("region", { name: "시장 고르기" });
   await expect(markets.getByRole("button", { name: /^코스피/ })).toHaveAttribute("aria-pressed", "true");
   await expect(markets).toContainText("코스피200 선물");
@@ -67,7 +67,7 @@ test("코스닥을 고르면 문장과 업종이 코스닥으로 바뀐다", asy
 });
 
 test("표로 보기를 누르면 두 시장의 업종 순위 표가 열리고 업종을 누르면 순환 지도에서 그 업종이 강조된다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   const toggle = river(page).getByRole("button", { name: "표로 보기" });
   await toggle.click();
   const kospi = river(page).getByRole("table", { name: "코스피 업종 순위" });
@@ -91,7 +91,7 @@ test("업종별 수급을 받지 못하면 강 자리에만 오류와 다시 시
     (url) => failing && url.pathname === "/api/market-overview/sectors",
     () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "지연", reason: null, retryAt: null, manualActionRequired: false } } }),
   );
-  await page.goto("/home");
+  await page.goto("/");
   await expect(river(page).getByRole("alert")).toContainText("잠시 뒤 다시 시도하세요");
   await expect(river(page).getByRole("region", { name: "시장 고르기" })).toContainText("2,650.12");
   await expect(section(page, "top").getByTestId("card-breadth").first()).toBeVisible();
@@ -105,13 +105,13 @@ test("업종별 수급이 모두 0이면 빈 그림 대신 아직 집계가 없�
   if (card.flows.status !== "ok") throw new Error("expected ok flows fixture");
   const flows = card.flows.value.map((flow) => ({ ...flow, foreignEok: 0, institutionEok: 0, individualEok: 0 }));
   scenario.reply((url) => url.pathname === "/api/market-overview/sectors", { body: { ...card, flows: { status: "ok", value: flows } } });
-  await page.goto("/home");
+  await page.goto("/");
   await expect(river(page)).toContainText("아직 집계된 업종별 수급이 없습니다");
   await expect(plot(page)).toHaveCount(0);
 });
 
 test("강의 점은 평소에 흐르고 동작 줄이기를 켠 기기에서는 멈춰 있다", async ({ page }) => {
-  await page.goto("/home");
+  await page.goto("/");
   await expect(block(page, /^전기전자/)).toBeVisible();
   const moving = await dropPixels(page);
   await expect.poll(async () => (await dropPixels(page)) !== moving).toBe(true);

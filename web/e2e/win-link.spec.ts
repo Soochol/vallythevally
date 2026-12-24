@@ -40,7 +40,7 @@ async function drawn(chartCell: Locator, label: RegExp) {
 }
 
 async function ready(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
   await drawn(cell(page, 2), /^칸 2: 삼성전자 .* 주$/);
   await drawn(cell(page, 3), /^칸 3: SK하이닉스 .* 일$/);
@@ -138,12 +138,12 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
 
 test("주소로 연 종목은 같은 색의 차트로 퍼지고, venue는 앱 전체 거래소를 바꾼다", async ({ page, scenario }) => {
   linkedCharts(scenario, "nxt");
-  await page.goto("/?symbol=000660");
+  await page.goto("/chart?symbol=000660");
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 통합 일$/);
   await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 주$/);
   await expect(toast(page, "연동")).toHaveCount(0);
 
-  await page.goto("/?symbol=005935&venue=nxt");
+  await page.goto("/chart?symbol=005935&venue=nxt");
   await expectDesktopVenue(page, "NXT");
   await drawn(cell(page, 1), /^칸 1: 삼성전자우 통합 일$/);
   await drawn(cell(page, 2), /^칸 2: 삼성전자우 통합 주$/);
@@ -270,7 +270,7 @@ test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않�
     revision: layout.revision + 1,
   });
   replyOrderFeeds(scenario, ["005930"]);
-  await page.goto("/");
+  await page.goto("/chart");
   await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
 
   const cases = [
@@ -419,7 +419,7 @@ test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 �
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { status: 503, body: { error: { code: "internal", message: "호가 없음", reason: null, retryAt: null, manualActionRequired: false } } });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
-  await page.goto("/");
+  await page.goto("/chart");
 
   await clickHead(page, headOf(page, "book"));
   const bookDot = dotOf(page, "book");
@@ -438,7 +438,7 @@ test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 �
 test("가장 좁은 데스크톱 폭 768px에서도 견본 팝오버가 화면 안에 든다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await page.setViewportSize({ width: 768, height: 740 });
-  await page.goto("/");
+  await page.goto("/chart");
   const dot = dotOf(page, "watchlist");
   await dot.click();
   const menu = swatchMenu(page);
@@ -475,7 +475,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   replyOrderFeeds(scenario, ["000660", "005930"]);
-  await page.goto("/");
+  await page.goto("/chart");
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 .* 일$/);
   await drawn(cell(page, 2), /^칸 2: 삼성전자 .* 일$/);
 
@@ -519,7 +519,7 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   replyOrderFeeds(scenario, ["005930", "035720"]);
-  await page.goto("/");
+  await page.goto("/chart");
   await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
 
   await frameOf(page, "order").locator(".window-panel").dispatchEvent("pointerdown");
@@ -553,7 +553,7 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
     { id: "order", link: null, kind: "order", venue: "combined" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await drawn(cell(page, 1), /^칸 1: 코스피 일$/);
 
   await clickHead(page, headOf(page, "order"));

@@ -66,7 +66,7 @@ test("직결 주문창의 호가 사다리도 체결창·10호가와 함께 체�
   pinQuote(scenario, "005930", 100_000, 1_000);
   await page.clock.setFixedTime(new Date(scenario.now));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await expect(page.getByTestId("book-window")).toBeVisible();

@@ -20,7 +20,7 @@ test("불러온 첫 봉보다 과거의 점이 있는 드로잉은 과거 봉을
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === SYMBOL && !url.searchParams.has("before"), { body: recent });
   const olderRequest = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === SYMBOL && url.searchParams.has("before"));
 
-  await page.goto("/");
+  await page.goto("/chart");
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-first-bar-t", String(first));
   const box = (await chart.boundingBox())!;

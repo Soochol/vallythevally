@@ -44,7 +44,7 @@ test("후행스팬이 있는 칸에서 체결을 흘려도 모든 선의 update�
   });
   await seedLayout(scenario, "1m", [{ id: "i1", spec: ICHIMOKU_FOR_30_MINUTE_BARS, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }], []);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = page.locator('[data-indicator-row="i1"]');
   await expect(row).toContainText("일목균형표 3 5 8 6");
@@ -93,7 +93,7 @@ test("열기만 하면 v1 차트 설정을 서버에 쓰지 않고, 기본 거�
   });
   const saved: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   expect(firstChart(saved).chartSettings).toMatchObject({ v: 1, indicators: [] });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-indicator-row]")).toHaveCount(1);
   await expect(page.locator("[data-indicator-row]", { hasText: "거래량" })).toHaveCount(1);
@@ -135,7 +135,7 @@ for (const wasmDelay of [0, 80]) {
       };
       requestAnimationFrame(tick);
     });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => page.evaluate(() => window.volumeFrames.some(f => f.volume > 0))).toBe(true);
     if (wasmDelay > 0) await pollSaved(() => wasmRequests).toBeGreaterThan(0);
@@ -159,7 +159,7 @@ const ma = (id: string, period: number) => ({ id, spec: { kind: "ma", method: "s
 
 test("설정값이 틀린 지표는 그리지 않고 설정 오류를 남기며, 같은 칸의 다른 지표는 그린다", async ({ page, scenario }) => {
   await seedLayout(scenario, "D", [ma("bad", 0), ma("good", 5)], []);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator('[data-indicator-row="bad"]')).toContainText("설정 오류");
   await expect(page.locator('[data-indicator-row="good"]')).toContainText(/\d/);
@@ -170,7 +170,7 @@ test("wasm을 받지 못해도 봉과 기본 거래량은 그리고 다른 지�
   await seedLayout(scenario, "D", [ma("m", 5), { id: "v", spec: { kind: "volume", maPeriod: null }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } }], [{ id: "p", stretch: 0.25 }]);
   await page.addInitScript(installFrameProbe);
   await page.context().route("**/*.wasm", (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
   await expect(page.locator('[data-indicator-row="m"]')).toContainText("계산 오류");
@@ -185,7 +185,7 @@ test("일목균형표를 띄운 채 과거로 스크롤해도 다가갈 때마�
   page.on("request", (r) => {
     if (r.url().includes("/api/bars") && r.url().includes("before=")) older.push(r.url());
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await expect(page.locator('[data-indicator-row="i1"]')).toContainText(/\d/);
@@ -203,7 +203,7 @@ test("이동평균선을 띄운 채 과거로 끌면 워커 응답 전에도 선
   await seedLayout(scenario, "D", [ma("m", 5)], [], "086520");
   await page.addInitScript(installFrameProbe);
   await page.addInitScript(holdWorkerReplies);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const row = page.locator('[data-indicator-row="m"]');
@@ -297,7 +297,7 @@ test.describe("체결 없던 분 뒤", () => {
     ], [{ id: "p1", stretch: 0.25 }]);
     await page.addInitScript(installFrameProbe);
     await page.addInitScript(countWorkerReplies);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const drawn = async () => {
       const snap = await series(page);
@@ -347,7 +347,7 @@ test.describe("체결 없던 분 뒤", () => {
 test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토큰을 저장하고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
   const saved = async () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.filter((i) => i.spec.kind === "ma").map((i) => i.style.colors);
   const baseMaColors = [["ind-1"], ["ind-2"], ["ind-3"], ["ind-4"]];
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const query of ["이평 9", "이평 11"]) await addTyped(page, query);
   await closeAdd(page);
@@ -406,7 +406,7 @@ test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구�
     [],
   );
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const ichimokuState = async () => {
@@ -491,7 +491,7 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
     [],
   );
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const readState = async () => {
@@ -644,7 +644,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   await seedLayout(scenario, "1m", [], []);
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
 
@@ -720,7 +720,7 @@ test("일목균형표가 켜진 분봉 차트 초기 로드에서 워커 응답�
   );
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
@@ -741,7 +741,7 @@ test("일목균형표가 켜진 분봉 차트 초기 로드에서 워커 응답�
 });
 
 test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 화이트 모드에서 원본을 보존한 채 대비 보정되어 표시된다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openAdd(page);
   const chips = page.getByRole("dialog", { name: "지표 더하기", exact: true }).getByRole("group", { name: "이동평균 기간" });

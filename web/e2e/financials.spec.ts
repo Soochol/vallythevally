@@ -77,7 +77,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript(installFrameProbe);
-    await page.goto("/?symbol=005930&period=Q");
+    await page.goto("/chart?symbol=005930&period=Q");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     if (phone) {
       await addPhoneFinancials(page);
@@ -197,7 +197,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
         }
       }, seededSettings);
     }
-    await page.goto(phone ? "/?screen=stock&code=005930" : "/");
+    await page.goto(phone ? "/?screen=stock&code=005930" : "/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "revenue")).toContainText("받지 않음");
     await choosePeriod(page, phone, "분기");
@@ -235,9 +235,9 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
 test.describe("재무지원 경계", () => {
   test("종목·종류·거래소 전환은 설정을 유지하고 우선주 DPS와 ETF·지수를 안내", async ({ page, scenario }) => {
     const settings = await seed(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     for (const symbol of ["005935", "0000D0", "IDX:001", "000020", "005930"]) {
-      await page.goto(`/?symbol=${symbol}`);
+      await page.goto(`/chart?symbol=${symbol}`);
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       if (symbol === "005935") {
         await expect(row(page, "dps")).toContainText("확인 완료");
@@ -258,16 +258,16 @@ test.describe("재무지원 경계", () => {
   test("처음 회사 조회가 실패해도 가격과 다른 회사는 사용할 수 있다", async ({ page, scenario, financial }) => {
     financial.forSymbol("005930", { status: "failed", failure: "remote", series: [] });
     await seed(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "revenue")).toContainText("조회 실패");
     await expect(row(page, "revenue")).not.toContainText("저장 자료 유지");
     await expect(row(page, "ma")).toBeVisible();
-    await page.goto("/?symbol=000020");
+    await page.goto("/chart?symbol=000020");
     await expect(row(page, "revenue")).toContainText("확인 완료");
     await expect(row(page, "revenue")).toContainText("3월 결산");
     financial.forSymbol("005930", {});
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("확인 완료");
   });
@@ -284,7 +284,7 @@ test.describe("재무지원 경계", () => {
       await held;
       await route.fulfill({ status: response.status ?? 200, json: response.body });
     });
-    await page.goto("/");
+    await page.goto("/chart");
     await received;
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await page.getByTitle(SEARCH_BUTTON_TITLE).click();
@@ -302,7 +302,7 @@ test.describe("재무지원 경계", () => {
     financial.show("edge");
     await seed(scenario, "Q", ["Y"]);
     await page.addInitScript(installFrameProbe);
-    await page.goto("/");
+    await page.goto("/chart");
       await pollSaved(async () => (await data(financial, "005930", "Q")).status).toBe("ready");
     await expect(row(page, "revenue")).toContainText("3월 결산");
     await expect(page.locator("[data-indicator-row]").filter({ hasText: "3월 결산" })).toHaveCount(1);
@@ -331,7 +331,7 @@ test.describe("재무지원 경계", () => {
 test("서버에 재무자료가 없어도 가격과 기술지표를 사용하고 재무 설정은 유지한다", async ({ page, scenario, financial }) => {
   financial.show("ready", { status: "not_configured", series: [] });
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "revenue")).toContainText("이 서버에 재무자료가 없습니다");
   await expect(row(page, "ma")).toBeVisible();
@@ -342,7 +342,7 @@ test("서버에 재무자료가 없어도 가격과 기술지표를 사용하고
 });
 
 test("재무지표를 켜면 재무자료 상태가 보이고 끄면 함께 사라진다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930&period=Q");
+  await page.goto("/chart?symbol=005930&period=Q");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const status = page.getByLabel("재무자료 상태");
   const revenueRow = page.locator("[data-indicator-row]").filter({ hasText: "매출액" });

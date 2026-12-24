@@ -56,7 +56,7 @@ function replyBars(scenario: Scenario, closeOf: (daysAgo: number) => number, dir
 async function openChart(page: Page) {
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installLabelProbe);
-  await page.goto("/?symbol=005930&period=D");
+  await page.goto("/chart?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 }
@@ -101,7 +101,7 @@ test("지표 패널은 축에 마지막 값 꼬리표를 붙이지 않는다", a
 
 test("봉 조회가 수동 조치를 요구하는 오류면 칸 안의 시스템 설정 열기로 시스템 설정을 연다", async ({ page, scenario }) => {
   scenario.reply("/api/bars", { status: 503, body: stopped });
-  await page.goto("/");
+  await page.goto("/chart");
   const alert = cell(page).getByRole("alert");
   await expect(alert).toContainText("등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요");
   await expect(alert).not.toContainText("[8050]");
@@ -112,7 +112,7 @@ test("봉 조회가 수동 조치를 요구하는 오류면 칸 안의 시스템
 
 test("오류 상태의 다시 시도는 테두리 있는 버튼이고 칸 가운데에 놓인다", async ({ page, scenario }) => {
   scenario.reply("/api/bars", { status: 503, body: unavailable });
-  await page.goto("/");
+  await page.goto("/chart");
   const retry = cell(page).getByRole("alert").getByRole("button", { name: "다시 시도" });
   await expect(retry).toBeVisible();
   expect(await retry.evaluate((node) => { const style = getComputedStyle(node); return { width: style.borderTopWidth, style: style.borderTopStyle }; })).toEqual({ width: "1px", style: "solid" });
@@ -123,7 +123,7 @@ test("오류 상태의 다시 시도는 테두리 있는 버튼이고 칸 가운
 
 test("불러오는 중 글자는 0.4초가 지나야 보이고 그 안에 응답이 오면 끝내 보이지 않는다", async ({ page, scenario }) => {
   const held = scenario.hold((url) => url.pathname === "/api/bars");
-  await page.goto("/");
+  await page.goto("/chart");
   await held.received;
   const label = cell(page).getByText("차트 불러오는 중", { exact: true });
   await expect(cell(page)).toHaveAttribute("aria-busy", "true");

@@ -24,7 +24,7 @@ async function openWatchlist(page: Page, scenario: Scenario) {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols: ["005930"] } : list), revision: current.revision + 1 });
   scenario.reply("/api/quotes", { body: [quote(50_000, 1000, 2.04)] });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(row(page).locator("[data-main]")).toHaveAccessibleName("삼성전자 50,000 +1,000 +2.04%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
 }

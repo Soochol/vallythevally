@@ -110,7 +110,7 @@ async function exposed(target: Locator) {
 
 test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로고침으로 이어간다", async ({ page, scenario }, testInfo) => {
   seed(scenario, 1);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await addChart(page);
   await addChart(page);
@@ -165,7 +165,7 @@ test("연동 차트와 창 범위 드로잉은 캔버스 이동·겹침과 닫�
   scenario.documents.saveLayout({ ...base, windows: base.windows.map((window) => ["cell-0", "cell-1", "watchlist"].includes(window.id) ? { ...window, link: "a" } : window) });
   const drawingId = "01900000-0000-7000-8000-0000000000d8";
   scenario.documents.saveDrawing({ id: drawingId, symbol: "035420", tool: "hline", points: [{ t: NOV9, price: 70_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "cell", layoutId: DEFAULT_LAYOUT_ID, windowId: "cell-1" }, revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 2);
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="035420"] [data-main]').click();
   await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);
@@ -191,7 +191,7 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
   const bars = Array.from({ length: 80 }, (_, i) => ({ ...bar(70_000 + i * 10), t: NOV9 - (79 - i) * 86400 }));
   scenario.reply("/api/bars", { body: { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null } satisfies BarsPage });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 8);
   await runCommand(page, "가지런히 놓기");
   await pollSaved(() => scenario.live.subscriptions().length).toBe(8);
@@ -216,7 +216,7 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
 
 test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마지막 배치를 저장한다", async ({ page, scenario }) => {
   seed(scenario, 1);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const pending = scenario.hold((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT");
   await chooseLink(page, head(page, "cell-0").getByRole("button", { name: /^연동 색:/ }), "A");
@@ -254,11 +254,11 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
 
 test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰지 않는다", async ({ page, context, scenario }) => {
   seed(scenario, 1);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const second = await context.newPage();
   await second.clock.install({ time: new Date("2030-01-01T00:00:00+09:00") });
-  await second.goto("/");
+  await second.goto("/chart");
   await ready(second);
   await addChart(second);
   await ready(second, 2);
@@ -280,7 +280,7 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
 
 test("빈 옛 placement는 기본으로 열고 첫 배치 편집을 새 모양으로 저장한다", async ({ page, scenario }) => {
   seed(scenario, 1);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(head(page, "watchlist")).toBeVisible();
   const before = scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`);
@@ -299,7 +299,7 @@ for (const viewport of VIEWPORTS) {
   test(`${viewport.width}x${viewport.height}에서 위 막대·드로잉·창 머리를 모두 쓴다`, async ({ page, scenario }, testInfo) => {
     seed(scenario, 1);
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/chart");
     await ready(page);
     await noScroll(page);
     const area = page.getByRole("main", { name: "작업 영역" });
@@ -333,7 +333,7 @@ for (const viewport of VIEWPORTS) {
 
 test("차트 넷과 옆 창의 배치를 두 화면 크기로 기록한다", async ({ page, scenario }, testInfo) => {
   seed(scenario, 4);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 4);
   await runCommand(page, "가지런히 놓기");
   await atSizes(page, testInfo, "canvas-four-charts");
@@ -342,7 +342,7 @@ test("차트 넷과 옆 창의 배치를 두 화면 크기로 기록한다", asy
 
 test("기본 휴대폰 화면과 데스크톱 캔버스의 여러 차트는 활성 칸 하나를 그린다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(topbar(page)).toBeHidden();
   await noScroll(page);
@@ -353,7 +353,7 @@ test("기본 휴대폰 화면과 데스크톱 캔버스의 여러 차트는 활�
   await noScroll(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   seed(scenario, 3);
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 3);
   await clickHead(page, head(page, "cell-2"));
   await expect(frame(page, "cell-2")).toHaveAttribute("data-active-cell", "");
@@ -375,7 +375,7 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   seed(scenario, 1);
   const base = scenario.documents.layout();
   scenario.documents.saveLayout({ ...base, id: "01900000-0000-7000-8000-0000000000b8", name: "복기" });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await page.keyboard.press("/");
   await expect(windowPicker(page).getByRole("combobox")).toBeFocused();
@@ -422,7 +422,7 @@ for (const media of [
     seed(scenario, 2);
     const session = await context.newCDPSession(page);
     await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: media.motion }, { name: "prefers-reduced-transparency", value: media.transparency }] });
-    await page.goto("/");
+    await page.goto("/chart");
     await ready(page, 2);
     expect(await page.evaluate(() => [matchMedia("(prefers-reduced-motion: reduce)").matches, matchMedia("(prefers-reduced-transparency: reduce)").matches])).toEqual([media.motion === "reduce", media.transparency === "reduce"]);
     await linked(page, "cell-0");
@@ -448,7 +448,7 @@ test("가려진 창 머리에 초점을 두면 드러나고 닫은 뒤 보이는
     canvas: { rects: { "cell-0": rect, "cell-1": rect, screener: rect }, order: ["cell-0", "cell-1", "screener"] },
     dock: null,
   } });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 2);
   await focusInView(head(page, "cell-1"));
   await exposed(head(page, "cell-1"));
@@ -468,7 +468,7 @@ for (const destination of ["button", "input", "body"] as const) {
       dock: null,
     } });
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930", "000660"], groups: [] }] });
-    await page.goto("/");
+    await page.goto("/chart");
     await ready(page);
     if (destination === "input") {
       await frame(page, "watchlist").locator("li[data-code] [data-main]").last().click({ button: "right" });
@@ -506,7 +506,7 @@ for (const closing of ["screener", "cell-1"] as const) {
       canvas: { rects: Object.fromEntries(original.map((window) => [window.id, rect])), order: original.map((window) => window.id) },
       dock: null,
     } });
-    await page.goto("/");
+    await page.goto("/chart");
     await ready(page, closing === "cell-1" ? 2 : 1);
     await focusInView(head(page, closing));
     await exposed(head(page, closing));
@@ -538,7 +538,7 @@ test("키보드에서 뒤 창의 크기 조작으로 넘어가 취소해도 순�
     v: 1, canvas: { rects: { "cell-0": rear, whale: rear, screener: front }, order: ["cell-0", "whale", "screener"] },
     dock: null,
   } });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await focusInView(layoutTrigger(page));
   const beforeStyle = await frame(page, "whale").getAttribute("style");

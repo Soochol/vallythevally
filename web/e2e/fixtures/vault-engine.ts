@@ -94,7 +94,7 @@ export async function saveVaultKey(page: Page, key: { broker?: Broker; label: st
 
 export async function openVaultWithTwoKeys(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await mountVault(page);
   await saveVaultKey(page, KEY_ONE);

@@ -16,7 +16,7 @@ const SINCE_MS = Date.parse("2026-12-06T10:05:00+09:00");
 async function openWithKey(page: Page, withBook = true) {
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (withBook) {
     await activateWindow(page, /^10호가/);
@@ -112,7 +112,7 @@ test("키움이 IP를 거절하면 키움 묶음만 저절로 펼쳐지고 IP �
     { broker: "toss", label: "토스 1", appKey: "SYNTH-TOSS-APPKEY", appSecret: "SYNTH-TOSS-SECRET" },
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" }).getByRole("button", { name: "확인" }).click();
   await activateWindow(page, /^10호가/);
@@ -302,7 +302,7 @@ test("키움·한국투자·토스 계좌는 증권사별 묶음으로 나뉘고
     { broker: "toss", label: "토스 1", appKey: "SYNTH-TOSS-APPKEY", appSecret: "SYNTH-TOSS-SECRET" },
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" }).getByRole("button", { name: "확인" }).click();
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(2);
@@ -370,7 +370,7 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await accountMenuButton(page).click();
   await expect(keyCard(page)).toContainText("시세 연결 키 없음");
@@ -437,7 +437,7 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
 

@@ -43,7 +43,7 @@ test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -91,7 +91,7 @@ test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘�
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -179,7 +179,7 @@ test.describe("과거 보기 새 호가 벽", () => {
     );
 
     await page.clock.setFixedTime(new Date(scenario.now));
-    await page.goto("/?symbol=005930&period=5m");
+    await page.goto("/chart?symbol=005930&period=5m");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     const dialog = await openAdd(page);

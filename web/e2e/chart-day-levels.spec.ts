@@ -108,7 +108,7 @@ function seedMinuteChart(
 
 async function openSeededChart(page: Page) {
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

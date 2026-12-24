@@ -85,7 +85,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test("AC1: 3개 시장 카드가 정해진 순서로 나란히 서고 코스피200 선물 카드에 월물·가격·등락·가격선·수급·현황이 보인다", async ({ page }, testInfo) => {
-    await page.goto("/home");
+    await page.goto("/");
     const cards = section(page, "top").locator("article.mk-mcol");
     await expect(cards).toHaveCount(3);
     expect(await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-market-col")))).toEqual([
@@ -114,7 +114,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       { body: buildFullDayFuturesIntraday() },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     await detailButton(page, "bank").click();
     await expect(detailButton(page, "bank")).toHaveAttribute("aria-pressed", "true");
 
@@ -175,7 +175,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const periodGroup = periodOf(page);
     await expect(periodGroup).toBeVisible();
     await expect(periodGroup.getByRole("button")).toHaveText(["오늘", "5일", "10일", "20일", "60일", "120일", "1년", "3년", "5년"]);
@@ -231,7 +231,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "60",
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const periodGroup = periodOf(page);
     const cardEl = futuresCard(page);
     const foreignLegend = lineEnd(cardEl, "foreign");
@@ -279,7 +279,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       { body: withoutPrice },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const cardEl = futuresCard(page);
     await expect(cardEl.getByTestId("futures-price")).toHaveText("—");
     await expect(cardEl.getByTestId("futures-change")).toHaveText("—");
@@ -311,7 +311,7 @@ for (const [clockStart, statusCode, label] of [
 
     test(`선물 카드 머리가 ${label} 상태를 보인다`, async ({ page, scenario }) => {
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
       const cardTag = futuresCard(page).locator("[data-futures-status]");
       await expect(cardTag).toHaveAttribute("data-futures-status", statusCode);
       await expect(cardTag).toHaveText(label);
@@ -456,7 +456,7 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
       () => ({ body: nightArrived ? { ...dayPayload, futuresNight: nightPayload } : dayPayload }),
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const cardEl = futuresCard(page);
     const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
@@ -528,7 +528,7 @@ test.describe("2413 AC3: 아침 야간 마감에서 주간 첫 체결 자동 전
       }),
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const cardEl = futuresCard(page);
     const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
@@ -602,7 +602,7 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
       },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const cardEl = futuresCard(page);
     const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("564.40");
@@ -665,7 +665,7 @@ test.describe("2413 AC4·AC5·AC7: 주간 중 야간 토글", () => {
       { body: { ...today, futuresNight: lastNight } },
     );
 
-    await page.goto("/home");
+    await page.goto("/");
     const cardEl = futuresCard(page);
     const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
@@ -724,7 +724,7 @@ for (const [label, clockStart, serverMode] of [
         { body: dayPayload },
       );
 
-      await page.goto("/home");
+      await page.goto("/");
       const cardEl = futuresCard(page);
       await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
       await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveCount(0);

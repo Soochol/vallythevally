@@ -92,7 +92,7 @@ function makeQuarterYearPage(period: "Q" | "Y", count: number): BarsPage {
 test("일봉 차트에서 오른쪽 여백 프리셋과 직접 입력 클램핑이 즉시 반영된다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(installChartProbe);
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expectRightMargin(page, 6);
 
   await openChartSettings(page, "시간");
@@ -151,7 +151,7 @@ test("일목균형표가 켜져 있으면 구름 바닥 30봉을 보장하고 40
   });
 
   await page.addInitScript(installChartProbe);
-  await openChart(page, "/");
+  await openChart(page, "/chart");
   await expectRightMargin(page, 30);
 
   await openChartSettings(page, "시간");
@@ -200,7 +200,7 @@ test("분기·연봉 자동 첫 화면은 오른쪽 여백 설정과 무관하�
   });
 
   await page.addInitScript(installChartProbe);
-  await openChart(page, "/");
+  await openChart(page, "/chart");
   await expectRightMargin(page, 2.4);
 
   await openChartSettings(page, "시간");
@@ -246,7 +246,7 @@ test("과거 구간을 보는 중에는 오른쪽 여백 변경이 화면을 옮
   });
 
   await page.addInitScript(installChartProbe);
-  await openChart(page, "/");
+  await openChart(page, "/chart");
   await expectRightMargin(page, 6);
 
   await openChartSettings(page, "시간");
@@ -330,7 +330,7 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
   });
 
   await page.addInitScript(installChartProbe);
-  await openChart(page, "/");
+  await openChart(page, "/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expectRightMargin(page, 6, 1);
   await expectRightMargin(page, 6, 2);

@@ -51,7 +51,7 @@ test("수정주가 감지 시 refetch_started 안내와 Refetch 진행 바가 �
     return { body: { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result: highResult() } };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await expect(updateBand(page)).toContainText("자동 · 수정 이력 다시 받기");
@@ -90,7 +90,7 @@ test("재조회 후 불일치 지속 종목은 비차단 Amber 스트립으로 �
     return { body: readyStatus() };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(updateBand(page)).toBeHidden();
   await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
@@ -122,7 +122,7 @@ test("대량 감지로 자동 업데이트가 억제된 경우 UpdateBand와 경
   screener.updateTo(readyStatus());
   screener.showResult(highResult());
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(updateBand(page)).toContainText("수정 이력 확인이 필요합니다 (25종목)");
   await expect(updateBand(page)).toContainText("20종목을 넘어 자동 업데이트를 건너뛰었습니다");

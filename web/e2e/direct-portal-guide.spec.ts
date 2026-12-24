@@ -20,7 +20,7 @@ const test = base.extend<{ gateway: SyntheticGateway }>({
 
 async function openKiwoomConnect(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const settings = await openKeyStartFromMenu(page);
   await newAccountButton(settings).click();

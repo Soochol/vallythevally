@@ -343,7 +343,7 @@ const BOTTOM_BAR_APPLY_GROUPS: readonly { name: string; cases: readonly [string,
 
 for (const group of BOTTOM_BAR_APPLY_GROUPS) test(`하단 바 모두 적용 버튼 문구는 ${group.name} 프로필에 맞춰 바뀐다`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   for (const [periodBtn, applyLabel] of group.cases) {
@@ -510,7 +510,7 @@ test("우측 패널에서 모두 적용한 지표는 새로고침 뒤에도 남�
 
 test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 프로필 6종에 맞춰 바뀐다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
@@ -536,7 +536,7 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
 test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본값 복원·모두 적용·주기 전환에 영향받지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openChartSettings(page, "시간");
@@ -580,7 +580,7 @@ test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장
 
 test("시간 탭의 주기 전환 날짜 유지 스위치는 새로고침 뒤에도 켜져 있고 끄면 저장된다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openChartSettings(page, "시간");

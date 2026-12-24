@@ -41,7 +41,7 @@ function seedWithTrades(scenario: Scenario) {
 }
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(rows(page).first()).toBeVisible();
 }
@@ -304,7 +304,7 @@ test.describe("360px 모바일 폭", () => {
 
   test("목록 밀도 슬라이더가 가로 스크롤 없이 표시되고 조작할 수 있다", async ({ scenario, page }) => {
     seed(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "화면 설정");
     await expect(densitySlider(page)).toBeVisible();

@@ -108,7 +108,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
     return { body: makeResponse(req.postDataJSON() as PatternSimilarRequest) };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
 
   await page.getByTestId("similar-empty-recent-5").click();
@@ -187,7 +187,7 @@ test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 
     body: makeResponse(req.postDataJSON() as PatternSimilarRequest),
   }));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-result-count")).toContainText("8건");
@@ -222,7 +222,7 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
       body: makeResponse(req.postDataJSON() as PatternSimilarRequest),
     }));
 
-    await page.goto("/");
+    await page.goto("/chart");
     await openSimilarWindow(page);
     await page.getByTestId("similar-empty-recent-5").click();
     await expect(page.getByTestId("similar-result-count")).toHaveText("8건");

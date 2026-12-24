@@ -5,13 +5,13 @@ import { startServerModeMidnightRefresh } from "./session/serverModeLoad";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from "react-router";
 import type { SymbolInfo } from "./api/generated/SymbolInfo";
 import { symbolInfoQuery } from "./api/queries";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
-import { ALL_PAGES, BOARD_DETAIL_PATH, JOURNAL_ANALYTICS_PATH, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
+import { ALL_PAGES, BOARD_DETAIL_PATH, FORMER_HOME_PATH, JOURNAL_ANALYTICS_PATH, pathOfPage, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
 import { initJournalHistoryCacheLifecycle } from "./journal/historyCache";
@@ -69,6 +69,11 @@ startServerModeMidnightRefresh(undefined, {
 
 const registeredPages = ALL_PAGES;
 
+function FormerHomeRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: pathOfPage("home"), search }} replace />;
+}
+
 const router = createBrowserRouter([
   {
     element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>,
@@ -80,6 +85,7 @@ const router = createBrowserRouter([
     ],
   },
   { path: "/collector", element: <ShellErrorBoundary><Suspense fallback={null}><CollectorPage /></Suspense></ShellErrorBoundary> },
+  { path: FORMER_HOME_PATH, element: <FormerHomeRedirect /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 

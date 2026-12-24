@@ -65,7 +65,7 @@ async function openBrokerSettings(page: Page) {
 
 async function startDirectSettings(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openBrokerSettings(page);
 }
@@ -444,7 +444,7 @@ test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 
     (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }).__TAURI_INTERNALS__ = {};
   });
   await appPage.setViewportSize({ width: 1440, height: 900 });
-  await appPage.goto("/");
+  await appPage.goto("/chart");
   await expect(cell(appPage)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(appPage);
   const settingsTab = dialog(appPage).getByRole("tab", { name: /^증권사 · 계좌/ });

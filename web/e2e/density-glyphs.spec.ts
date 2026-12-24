@@ -23,7 +23,7 @@ test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 �
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: ["005930", "000660"] }] });
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("complementary", { name: "관심종목" }).evaluate((el) => { el.style.flex = "none"; el.style.width = "382px"; });
 
@@ -41,7 +41,7 @@ test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글�
   const windows: LayoutWindow[] = [...layout.windows, { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 1, cells: [{ symbol: CODE }] } }];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindowById(page, "tape_matrix");
   const card = page.getByTestId("tape-cell-0");

@@ -304,7 +304,7 @@ export async function navigateUntilResponse(page: Page, apiPath: string, navigat
   }
 }
 
-export const openChart = (page: Page, url = "/") => navigateUntilResponse(page, "/api/bars", () => page.goto(url));
+export const openChart = (page: Page, url = "/chart") => navigateUntilResponse(page, "/api/bars", () => page.goto(url));
 
 export const reloadChart = (page: Page) => navigateUntilResponse(page, "/api/bars", () => page.reload());
 

@@ -14,7 +14,7 @@ const paint = (target: Locator) => target.evaluate((el) => {
 });
 
 async function openWorkspace(page: Page): Promise<Locator> {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   return page.getByRole("toolbar", { name: "차트 도구 막대" });
 }

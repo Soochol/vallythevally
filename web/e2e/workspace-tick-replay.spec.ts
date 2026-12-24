@@ -631,7 +631,7 @@ test.beforeEach(async ({ page }) => {
 test("분봉 차트 우클릭 메뉴는 수집일에 틱 복기 2항목을 맨 앞에 활성으로, 미수집일에는 비활성 사유와 함께 보인다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const collectedMenu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
@@ -660,7 +660,7 @@ test("분봉 차트 우클릭 메뉴는 수집일에 틱 복기 2항목을 맨 �
 test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주문 잠금·분봉 주기 전환을 동기화하고 차트 하단을 가리지 않는다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   const api = seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWin(page)).toBeVisible();
   await orderConnected(page);
@@ -835,7 +835,7 @@ test("아카이브 날짜에서 틱 복기를 시작하면 전일 종가가 맞�
       olderRequests += 1;
     }
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await rightClickBar(page, at(ARCHIVE_MIDNIGHT, 9, 0));
@@ -883,7 +883,7 @@ test("아카이브 날짜에서 틱 복기를 시작하면 전일 종가가 맞�
 test("실시간 복귀 버튼, Esc 키, 연동 그룹 종목 변경으로 틱 복기가 즉시 종료되고 실시간으로 돌아온다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
 
@@ -1007,7 +1007,7 @@ test("이 날 처음부터 틱 복기는 장전 첫 수집 틱(08:00~)에서 시
 
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario, { meta: nxtMeta, spanStart: 480, spanBytes: nxtSpanBytes });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
@@ -1066,7 +1066,7 @@ test("틱 복기 재생 중에 과거로 스크롤해도 1년 이내 과거 분�
     }
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
@@ -1107,7 +1107,7 @@ test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 
   await page.addInitScript(installFrameProbe);
   seedSixWindowLayout(scenario, settingsWithMa);
   seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const maRow = cell(page).locator('[data-indicator-row="ma3"]');
@@ -1190,7 +1190,7 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
     (res) => new URL(res.url()).pathname === `/api/symbols/${CODE}/brokers`,
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await brokersLoaded;
   await expect(page.getByText("거래원 불러오는 중")).toHaveCount(0);
@@ -1232,7 +1232,7 @@ test("통합 복기 탐색 중 막대의 높이·재생 버튼 위치·시각 �
       trades: [[542, 9 * 3600 + 2 * 60 + 45, 71_100, 120]],
     },
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const bar = replayToolbar(page);
@@ -1372,7 +1372,7 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
       });
     }
   };
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pickDesktopVenue(page, "KRX");
   await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
@@ -1421,7 +1421,7 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
 test("틱 복기 재생 중에는 마지막 봉 오른쪽 빈 영역을 가리켜도 재생 시각의 자료가 유지된다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
   await menu.getByRole("menuitem", { name: /이 시각부터 틱 복기/ }).click();
@@ -1449,7 +1449,7 @@ test("틱 복기 시작 시 보던 범위를 유지하고, 화면을 옮기면 �
   }));
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario, { bars1m: [...manyPriorBars, ...BARS_1M.slice(3)] });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const readRange = () =>
@@ -1492,7 +1492,7 @@ test("틱 복기 시작 시 보던 범위를 유지하고, 화면을 옮기면 �
 test("흐린 뒤 봉을 가리키면 범례에 값과 재생 시각 이후 이름표를 보이고, 복기 설정에서 숨김으로 바꾸면 뒤 봉만 사라지며 새로고침 후 유지된다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 0));
@@ -1551,7 +1551,7 @@ test("아카이브 날짜의 전일 종가가 차트 전날 종가와 다르면 
   seedTickReplayMarket(scenario, {
     archiveMeta: { ...ARCHIVE_META, previousClose: 35_000 },
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await rightClickBar(page, at(ARCHIVE_MIDNIGHT, 9, 0));
@@ -1588,7 +1588,7 @@ for (const { name, midnight } of RANGE_KEPT_CASES) {
       bars1m: [...PRIOR_DAY_BARS, ...BARS_1M.slice(1)],
       nextBefore: null,
     });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     const showRange = (range: { from: number; to: number }) =>

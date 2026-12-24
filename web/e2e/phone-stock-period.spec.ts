@@ -91,7 +91,7 @@ test("폰에서 종목·주기·지표를 바꿔도 PC 작업 영역의 활성 �
     revision: ui.revision + 1,
   });
 
-  await page.goto("/?screen=stock&code=000660");
+  await page.goto("/chart?screen=stock&code=000660");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   const nav = page.getByTestId("phone-chart-toolbar").getByRole("navigation", { name: "봉 주기" });

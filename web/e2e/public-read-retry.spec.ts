@@ -105,7 +105,7 @@ test("공개 모드 첫 화면에서 /api·/v1 GET마다 첫 응답이 429여도
   });
   await page.setViewportSize({ width: 1600, height: 900 });
   const navStart = Date.now();
-  await page.goto("/");
+  await page.goto("/chart");
 
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="005930"]')).toContainText("70,000");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

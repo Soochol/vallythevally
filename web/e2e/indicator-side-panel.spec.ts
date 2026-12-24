@@ -35,7 +35,7 @@ function seedThreePanes(scenario: Scenario) {
 }
 
 async function open(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

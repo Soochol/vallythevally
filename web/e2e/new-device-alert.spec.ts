@@ -26,7 +26,7 @@ test("다른 기기가 키를 내려받으면 위 막대에서 알리고, 내가
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await saveThenOtherDownload(page, gateway);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(shellAlert(page)).toHaveText("새 기기 확인");
@@ -51,7 +51,7 @@ test("내가 아니라고 답하면 다른 기기 로그아웃과 서버의 키 
   await seedVaultKeys(page, [KEY_ONE]);
   await saveThenOtherDownload(page, gateway);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(shellAlert(page)).toHaveText("새 기기 확인");
   let panel = await openShellAlert(page);
   await panel.getByRole("button", { name: "내가 아님" }).click();
@@ -77,7 +77,7 @@ test("두 기기가 기다릴 때 내가 했음을 두 번 눌러도 보인 기�
   await showDirectMeta(context);
   gateway.otherDeviceKeys = ["THIEF", "MY-PHONE"];
   await saveThenOtherDownload(page, gateway);
-  await page.goto("/");
+  await page.goto("/chart");
   const panel = await openShellAlert(page);
   await panel.getByRole("button", { name: "내가 했음" }).dblclick();
   const confirmed = () => page.evaluate((account) => (JSON.parse(localStorage.getItem(`tikk.vault-sync.devices.${account}`)!) as { confirmed: string[] }).confirmed, ACCOUNT);
@@ -93,7 +93,7 @@ test.describe("휴대폰", () => {
   test("휴대폰에서도 알림과 할 일이 넘치지 않는다", async ({ page, context, gateway }, testInfo) => {
     await showDirectMeta(context);
     await saveThenOtherDownload(page, gateway);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(shellAlert(page)).toHaveAccessibleName("새 기기 확인");
     const panel = await openShellAlert(page);
     await expectNoHorizontalScroll(page);

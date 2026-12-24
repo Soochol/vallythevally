@@ -98,7 +98,7 @@ test("하단 지수 티커는 국내·미국·미국 선물을 8초마다 돌려
   seedTickerData(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const ticker = tickerOf(page);
@@ -142,7 +142,7 @@ test("움직임 줄이기 설정에서는 슬라이드 전환 레이어 없이 �
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const ticker = tickerOf(page);
@@ -158,7 +158,7 @@ for (const width of [1440, 1280, 1024]) {
     seedTickerData(scenario);
     await page.setViewportSize({ width, height: 900 });
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     const ticker = tickerOf(page);
@@ -203,7 +203,7 @@ test("지수 티커는 옆 막대와 열린 사이드 시트 아래로 들어가
   scenario.reply("/v1/community/posts", { body: { notices: [], posts: [], total: 0, hasMore: false } });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(tickerOf(page)).toContainText("2,650.12");
 
@@ -240,7 +240,7 @@ test("비작업 페이지에서도 상태 줄에 data-rail이 설정되고 지�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
 
-  for (const [path, mainName] of [["/home", "시장"], ["/board", "게시판"]] as const) {
+  for (const [path, mainName] of [["/", "시장"], ["/board", "게시판"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
     await expect(tickerOf(page)).toContainText("2,650.12");

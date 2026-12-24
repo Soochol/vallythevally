@@ -25,8 +25,8 @@ function listenerOnlyForbidden(scenario: Scenario) {
 
 test("Google·네이버 단추는 브라우저 로그인 시작 경로로 최상위 이동하고 로그인 전에는 금지 API를 부르지 않는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/home$/);
+  await page.goto("/chart");
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(landing(page)).toHaveCount(0);
   expect(scenario.requests.filter((r) => pathOf(r) === "/v1/session")).toHaveLength(1);
@@ -44,7 +44,7 @@ test("Google·네이버 단추는 브라우저 로그인 시작 경로로 최상
 test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이 동작한다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   serveRankings(scenario, { rows: () => rankingRows(30), pageSize: 30 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   expect(scenario.requests.map(pathOf)).toContain("/api/bars");
@@ -62,7 +62,7 @@ test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남�
   scenario.publicMode.enable(SESSION);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930", "086520", "000660"] }] });
   const rows = () => page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect.poll(rows).toEqual(["005930", "086520", "000660"]);
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000660"] [data-main]').press("Alt+ArrowUp");
   await pollSaved(() => watchlistSymbols(scenario)).toEqual(["005930", "000660", "086520"]);
@@ -127,7 +127,7 @@ test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 �
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
   marketWindowsLayout(scenario);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("key-gate")).toHaveCount(1);
@@ -171,7 +171,7 @@ test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 
   });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const order = page.getByTestId("order-window");
   const gate = order.getByTestId("key-gate");
@@ -214,7 +214,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
       return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes("005930");
     });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   const row = page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="005930"]');
   await expect(row).toContainText("50,000");
   await expect(row).not.toContainText("실시간");
@@ -237,7 +237,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 설정 창은 저절로 열리지 않으며 키 등록 시작에서 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 데스크톱은 /의 시장을 보이고 설정 창은 저절로 열리지 않으며 키 등록 시작에서 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
   const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
   const audits = await OrderAuditDesk.install(context, VAULT_ORIGIN);
@@ -251,8 +251,8 @@ test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 �
       sessionStorage.setItem("vv.login-started", "1");
     });
 
-    await page.goto("/");
-    await expect(page).toHaveURL(/\/home$/);
+    await page.goto("/chart");
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
@@ -301,7 +301,7 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
     await expect(journalNotice).toContainText("증권사 키를 등록하면 매매 복기를 볼 수 있습니다");
     await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const orderGate = page.getByTestId("key-gate");
     await expect(orderGate).toContainText("주문하려면 증권사 키를 연결하세요");
@@ -330,7 +330,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 
   scenario.documents.deleteLayout(DEFAULT_LAYOUT_ID);
   scenario.publicMode.enable(SESSION);
   serveRankings(scenario, { rows: () => rankingRows(10), pageSize: 10 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
   await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(1);
@@ -392,7 +392,7 @@ test("공개 모드에서 고래 창은 원천 미연결 시 무한 로딩 대�
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("whale-window");
   await expect(win).toBeVisible();

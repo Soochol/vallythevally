@@ -37,7 +37,7 @@ async function open(page: Page, scenario: Scenario) {
   await seed(scenario);
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "ma")).toContainText("이동평균");
   await expect.poll(() => maLine(page).then((line) => line?.data.length ?? 0)).toBeGreaterThan(0);
@@ -283,7 +283,7 @@ test.describe("범례 패널 회귀", () => {
     scenario.documents.saveLayout({ ...saved, revision: saved.revision + 1, windows: withFirstChart(saved, { symbol: "005930", venue: "combined", period: "D", chartSettings }) });
     await page.setViewportSize({ width: 1440, height });
     await page.addInitScript(installChartProbe);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(8);
     await expect.poll(() => page.evaluate(() => window.chartProbe?.chart.panes().length)).toBe(7);

@@ -182,7 +182,7 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
   await showDirectMeta(page.context());
   await page.setViewportSize({ width: 1920, height: 1000 });
   if (!options.keyless) await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, /^10호가/);
   const app: OpeningApp = {

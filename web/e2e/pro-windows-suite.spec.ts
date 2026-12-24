@@ -46,7 +46,7 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
       },
     }));
   }
-  await page.goto("/");
+  await page.goto("/chart");
   await addWindow(page, "테마 리더보드");
   await expect(page.getByTestId("themes-window")).toBeVisible();
 
@@ -154,7 +154,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
     }));
   };
 
-  await page.goto("/");
+  await page.goto("/chart");
 
   await activateWindowById(page, "ranking");
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(28);
@@ -250,7 +250,7 @@ test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내�
   }));
 
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await activateWindowById(page, "themes");
 
   const win = page.getByTestId("themes-window");

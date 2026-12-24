@@ -43,7 +43,7 @@ test("앞 저장이 끝나기 전에 탭을 닫아도 마지막 편집이 HTTP�
   const origin = `http://127.0.0.1:${address.port}`;
   try {
     await useUiStateEndpoint(context, origin);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await expectSaved(page);
     await pickDesktopVenue(page, "KRX");
@@ -58,7 +58,7 @@ test("앞 저장이 끝나기 전에 탭을 닫아도 마지막 편집이 HTTP�
       await scenario.install(fresh);
       await useUiStateEndpoint(fresh, origin);
       const reopened = await fresh.newPage();
-      await reopened.goto("/?symbol=005930");
+      await reopened.goto("/chart?symbol=005930");
       await expectDesktopVenue(reopened, "NXT");
       await expect(cell(reopened)).toHaveAttribute("aria-label", "칸 1: 삼성전자 NXT 일");
     } finally { await fresh.close(); }

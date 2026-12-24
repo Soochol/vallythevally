@@ -53,6 +53,12 @@ describe("요청사항 화면 진단 정보", () => {
     expect(getPreviousScreenLabel()).toBe("히트맵");
 
     recordVisitedScreen("/");
+    expect(getPreviousScreenLabel()).toBe("시장");
+
+    recordVisitedScreen("/", "?screen=watch");
+    expect(getPreviousScreenLabel()).toBe("관심종목");
+
+    recordVisitedScreen("/chart");
     expect(getPreviousScreenLabel()).toBe("차트");
 
     recordVisitedScreen("/unknown");

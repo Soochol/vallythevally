@@ -4,14 +4,14 @@ import { cell, chartOf, dragTowardPast, expect, test, openShellAlert } from "./h
 const stopped: ApiError = { error: { code: "kiwoom_auth_failed", message: "인증에 실패했습니다 [8050] 지정단말기 인증에 실패했습니다", reason: "auth_blocked", retryAt: null, manualActionRequired: true } };
 
 test("주소의 없는 종목은 알림으로 알리고 칸은 그대로 둔다", async ({ page }) => {
-  await page.goto("/?symbol=999999");
+  await page.goto("/chart?symbol=999999");
   await expect(page.getByText("주소의 종목 999999를 찾을 수 없습니다")).toBeVisible();
   await expect(cell(page)).not.toHaveAttribute("aria-label", /999999/);
 });
 
 test("인증 중단 응답은 위 막대 경고와 칸에 이유를 보이고 다시 시도를 감춘다", async ({ page, scenario }) => {
   scenario.reply("/api/bars", { status: 503, body: stopped });
-  await page.goto("/");
+  await page.goto("/chart");
   const detail = await openShellAlert(page);
   await expect(detail).toContainText("등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요");
   await expect(detail).not.toContainText(/\[8050\]|키움|지정단말기/);
@@ -27,7 +27,7 @@ test("과거 페이지를 받지 못하면 칸에 알리고, 다시 시도로 �
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.has("before"), request => failed
     ? { status: 503, body: { error: { code: "kiwoom_unavailable", message: "과거 자료 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } }
     : { body: scenario.market.page({ symbol: "086520", before: Number(new URL(request.url()).searchParams.get("before")) }) });
-  await page.goto("/?symbol=086520");
+  await page.goto("/chart?symbol=086520");
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-bar-count", "500");
   const alert = cell(page).getByRole("alert");

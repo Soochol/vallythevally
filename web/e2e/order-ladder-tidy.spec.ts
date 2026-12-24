@@ -73,7 +73,7 @@ async function openDockedPair(
     revision: layout.revision + 1,
   });
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await orderConnected(page);
   await expect(page.getByTestId("order-window").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);

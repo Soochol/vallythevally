@@ -52,7 +52,7 @@ const amountOf = (page: Page, code: string) => rowOf(page, code).locator('[data-
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
 }
 
@@ -703,7 +703,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
 
-  await page.goto("/?symbol=086520");
+  await page.goto("/chart?symbol=086520");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
   await activateWindow(page, "순위");
@@ -711,7 +711,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
 
-  await page.goto("/?symbol=086520");
+  await page.goto("/chart?symbol=086520");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
   await activateWindow(page, "순위");

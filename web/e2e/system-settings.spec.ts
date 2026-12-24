@@ -15,7 +15,7 @@ const connectionSentence = /실시간 연결됨|(?:장 마감|휴장): 체결 �
 const noHorizontalScroll = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
 async function openDesktop(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -44,6 +44,7 @@ test("상태 줄의 연결 문장, Alt+쉼표, 명령 찾기로도 열린다", a
   await expect(dialog(page)).toHaveCount(0);
 
   await page.keyboard.press("/");
+  await page.getByRole("combobox", { name: "종목 검색" }).fill(">시스템 설정");
   await page.getByRole("option", { name: /시스템 설정/ }).click();
   await expect(dialog(page)).toBeVisible();
 });
@@ -175,7 +176,7 @@ test.describe("360px 폭", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
   test("목록 → 내용 → 목록이 되고 초점이 돌아오며 가로 스크롤이 없다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "화면 설정");
     await expect(dialog(page)).toBeVisible();
@@ -209,7 +210,7 @@ test.describe("360px 폭", () => {
   test("상태 줄로 열면 목록을 건너뛰고 키움 연결 내용이 바로 보인다", async ({ page, scenario }) => {
     scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "연결 안 됨" };
     scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toBeVisible();
     await page.locator(".phone-stock-conn-row").getByRole("status").getByRole("button").first().click();
     await expect(dialog(page).getByRole("heading", { name: "증권사 · 계좌" })).toBeFocused();

@@ -22,7 +22,7 @@ A journey covers only the sub-features its file marks with its name. Report the 
 
 ## Not covered
 
-- Pages `/home`, `/etf`, `/backtest`, `/journal`, `/heatmap`. They open in the sandbox, but mostly show empty or error states because the stand-in has no data for them.
+- Pages `/`, `/etf`, `/backtest`, `/journal`, `/heatmap`. They open in the sandbox, but mostly show empty or error states because the stand-in has no data for them.
 - The book replay screen (`web/src/features/book-replay`), orders, the phone layout, and `crates/collector`.
 - The multi-user front door (`crates/api`, `crates/feed-hub`): login, community, chat. This sandbox runs `vally-server` only.
 - Financials (DART) need real or `dart-smoke` data; see `web.py live` in `docs/web-checks.md`.

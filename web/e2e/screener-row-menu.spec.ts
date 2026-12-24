@@ -32,7 +32,7 @@ test.beforeEach(async ({ scenario, screener, page }) => {
     ],
   });
   screener.showResult(result);
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);

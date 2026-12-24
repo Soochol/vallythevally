@@ -33,7 +33,7 @@ async function settledViewport(page: Page) {
 async function controlledReload(page: Page, scenario: Scenario, order: "bars-first" | "drawings-first", takeover?: () => Promise<void>) {
   const bars = scenario.hold("/api/bars");
   const docs = scenario.hold("/api/drawings");
-  await page.goto("/");
+  await page.goto("/chart");
   const [request] = await Promise.all([bars.received, docs.received]);
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
   const body = scenario.market.page({ symbol: "IDX:001", period: "D", venue: null, limit: Number(new URL(request.url()).searchParams.get("limit") ?? 500), before: null });

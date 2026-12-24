@@ -43,7 +43,7 @@ async function openTradesWindow(page: Page, scenario: Scenario): Promise<string>
   const windows: LayoutWindow[] = [{ id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(page.getByTestId("trades-window")).toBeVisible();
@@ -302,7 +302,7 @@ test("첫 쪽을 받은 뒤 종목을 바꾸면 앞 종목의 이어 받기 응�
   const windows: LayoutWindow[] = [chart("cell-0", "005930"), chart("cell-1", "000660"), ...layout.windows.filter((w) => w.kind !== "chart"), { id: "trades", link: null, kind: "trades" }];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
@@ -462,7 +462,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: Array.from({ length: 12 }, (_, index) => printOf(index + 1)), skippedRows: 0 } });
     pinQuote(scenario, "005930", 70_000, 1000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "체결");
     await expect(page.getByTestId("trade-row").first()).toBeVisible();
@@ -742,7 +742,7 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
   pinQuote(scenario, "005930", 100_000, 1_000);
   await page.clock.setFixedTime(new Date(scenario.now));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await expect(page.getByTestId("book-window")).toBeVisible();
@@ -841,7 +841,7 @@ test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르�
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");

@@ -29,7 +29,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test("레이아웃 응답을 붙잡은 동안 틀 뼈대가 보이고 응답을 풀면 같은 자리에 실제 화면이 온다", async ({ page, scenario }) => {
   const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));
-  await page.goto("/");
+  await page.goto("/chart");
   await held.received;
   const skeleton = SKELETON(page);
   await expect(skeleton).toBeVisible();
@@ -59,7 +59,7 @@ test("응답이 바로 오면 불러오는 중 글자가 한 번도 보이지 �
     new MutationObserver(() => { if (document.querySelector("[data-shell-skeleton]")) seen.skeleton = true; }).observe(document, { childList: true, subtree: true });
     document.addEventListener("animationstart", (event) => { if (event.target instanceof Element && event.target.closest(".shell-skeleton-status")) seen.label = true; }, true);
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(TOPBAR(page)).toBeVisible();
   await expect(page.getByText("마지막 화면을 불러오는 중…", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { restoringProbe: { skeleton: boolean; label: boolean } }).restoringProbe)).toEqual({ skeleton: true, label: false });
@@ -67,7 +67,7 @@ test("응답이 바로 오면 불러오는 중 글자가 한 번도 보이지 �
 
 test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기가 페이지를 다시 연다", async ({ page }) => {
   await failRenderUntilRecovered(page);
-  await page.goto("/");
+  await page.goto("/chart");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
   await expect(screen.getByRole("button", { name: "기본 화면으로 열기", exact: true })).toBeVisible();
@@ -84,7 +84,7 @@ test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기�
 test("기본 화면으로 열기는 마지막 레이아웃을 건너뛰고 저장된 문서를 건드리지 않는다", async ({ page, scenario }) => {
   const stored = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   await failRenderUntilRecovered(page);
-  await page.goto("/");
+  await page.goto("/chart");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
   await recoverRender(page);

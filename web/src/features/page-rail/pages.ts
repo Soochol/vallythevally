@@ -7,7 +7,7 @@ export interface PageEntry {
 }
 
 export const RAIL_PAGES = [
-  { id: "workspace", path: "/", label: "작업 영역" },
+  { id: "workspace", path: "/chart", label: "작업 영역" },
   { id: "market", path: "/market", label: "시장" },
   { id: "heatmap", path: "/heatmap", label: "히트맵" },
   { id: "etf", path: "/etf", label: "ETF" },
@@ -18,7 +18,7 @@ export const RAIL_PAGES = [
   { id: "ops", path: "/ops", label: "운영" },
 ] as const satisfies readonly PageEntry[];
 
-export const HOME_PAGE = { id: "home", path: "/home", label: "시장" } as const satisfies PageEntry;
+export const HOME_PAGE = { id: "home", path: "/", label: "시장" } as const satisfies PageEntry;
 
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
@@ -47,6 +47,7 @@ export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): 
 export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
   SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
+export const FORMER_HOME_PATH = "/home";
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 export const BOARD_DETAIL_PATH = "/board/:postId";
 export const REQUESTS_DETAIL_PATH = "/requests/:requestId";

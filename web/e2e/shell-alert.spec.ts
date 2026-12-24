@@ -52,7 +52,7 @@ directTest("IP가 등록되지 않으면 위 막대 경고에서 IP 확인·등�
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(shellAlert(page)).toHaveText("IP 등록 필요");
@@ -73,7 +73,7 @@ directTest("IP가 등록되지 않으면 위 막대 경고에서 IP 확인·등�
 for (const width of [1440, 1280, 1100]) {
   test(`너비 ${width}에서 경고가 생겨도 위 막대의 다른 버튼은 움직이지 않고, 1280 미만에서는 아이콘만 보인다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
     const positions = () => bar.locator("button:not([data-testid=shell-alert])").evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().x)));

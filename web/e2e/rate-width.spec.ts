@@ -38,7 +38,7 @@ async function canvasWith(page: Page, scenario: Scenario, rects: Record<string, 
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   await page.setViewportSize({ width: 1440, height: 1500 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await orderConnected(page);
   await expect(rows(win(page))).toHaveCount(20);

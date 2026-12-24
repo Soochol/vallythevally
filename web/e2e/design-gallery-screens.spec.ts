@@ -25,7 +25,7 @@ async function openDefault(page: Page, scenario: Scenario, theme = "editorial-da
   await useLook(page, theme);
   seedWatchlist(scenario);
   serveMarketData(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.locator("li[data-code='000660']").first()).toContainText("SK하이닉스");
 }
@@ -80,7 +80,7 @@ test("d02 차트·호가·체결·프로그램과 차트 설정 @measure", async
   seedWatchlist(scenario);
   serveMarketData(scenario);
   addWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "trades", link: null, kind: "trades" }, { id: "program", link: null, kind: "program" }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await activateWindowById(page, "book");
   await expect(page.getByTestId("book-window")).toContainText("70,000");
@@ -111,7 +111,7 @@ for (const [batch, kinds] of Object.entries(WINDOW_BATCHES)) {
     serveMarketData(scenario);
     serveWindowData(scenario);
     addWindows(scenario, marketWindows(...kinds));
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await chartReady(page);
     for (const kind of kinds) await expect(canvasWindow(page, `w-${kind}`)).toBeAttached();
     await shot(page, `d04-windows-${batch}`);
@@ -130,7 +130,7 @@ test("d04 창 묶음 a와 거래원·순위 창 @measure", async ({ page, scenar
   serveMarketData(scenario);
   serveRankings(scenario);
   addWindows(scenario, [...marketWindows("brokers"), RANKING_WINDOW]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(canvasWindow(page, "w-ranking")).toBeAttached();
   await shot(page, "d04-windows-a");
@@ -178,7 +178,7 @@ test("d06 시스템 설정 @measure", async ({ page, scenario }) => {
 
 test("d07 토스트와 없는 종목 @measure", async ({ page }) => {
   await useLook(page);
-  await page.goto("/?symbol=999999");
+  await page.goto("/chart?symbol=999999");
   await expect(page.getByText("999999").first()).toBeVisible();
   await shot(page, "d07-toast");
 });
@@ -193,7 +193,7 @@ const PAGES: readonly (readonly [string, string])[] = [
   ["journal", "/journal"],
   ["journal-analytics", "/journal/analytics"],
   ["backtest", "/backtest"],
-  ["home", "/home"],
+  ["home", "/"],
 ];
 
 async function openPage(page: Page, scenario: Scenario, name: string, url: string): Promise<void> {
@@ -229,7 +229,7 @@ for (const [name, url] of PAGES) {
 
 test("e06 홈 화이트 @measure", async ({ page, scenario }) => {
   await useLook(page, "editorial-light");
-  await openPage(page, scenario, "home", "/home");
+  await openPage(page, scenario, "home", "/");
   await shot(page, "e06-market-light");
 });
 
@@ -254,7 +254,7 @@ for (const [name, url] of LIGHT_PAGES) {
 
 test("d09 소개와 로그인 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
-  await page.goto("/");
+  await page.goto("/chart");
   const login = page.getByRole("button", { name: "로그인", exact: true }).first();
   await expect(login).toBeVisible();
   await shot(page, "d09-landing");
@@ -265,7 +265,7 @@ test("d09 소개와 로그인 @measure", async ({ page, scenario }) => {
 
 test("d10 공개 모드 계정 메뉴와 계정 설정 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, nickname: "하늘", email: "sky@example.test" } as never);
-  await page.goto("/");
+  await page.goto("/chart");
   await chartReady(page);
   await shot(page, "d10-public-workspace");
   await accountMenuButton(page).click();
@@ -320,7 +320,7 @@ const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKe
 test("e02 키 없음 안내와 설정 @measure", async ({ page, scenario }) => {
   await useLook(page);
   scenario.live.kiwoomLink = NO_KEY;
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(page.getByRole("region", { name: "시세 연결 안내" }).first()).toBeVisible();
   await shot(page, "e02-no-key");
   await openSystemSettings(page);
@@ -330,7 +330,7 @@ test("e02 키 없음 안내와 설정 @measure", async ({ page, scenario }) => {
 test("e03 시세 중단 경고와 차트 끊김 @measure", async ({ page, scenario }) => {
   await useLook(page);
   scenario.reply("/api/bars", maintenanceReply(Date.parse("2026-11-09T10:00:30+09:00") / 1000));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator('[data-testid="shell-alert"][data-alert="outage"]')).toBeVisible();
   await expect(cell(page).getByRole("alert")).toBeVisible();
   await shot(page, "e03-outage");

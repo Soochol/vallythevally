@@ -7,7 +7,7 @@ import { panel, rows, updateBand, waitForUpdateToFinish, rerun } from "./screene
 import { activateWindow, barTimes, canvasWindow, cell, chartOf, dragTowardPast, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 test("초성으로 찾은 종목을 열고 과거로 끌면 과거 봉이 앞에 붙는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByTitle(SEARCH_BUTTON_TITLE).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -39,7 +39,7 @@ test("검색어를 바꾼 뒤 새 결과가 오기 전에는 Enter가 이전 결
     await route.fallback();
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   await page.getByTitle(SEARCH_BUTTON_TITLE).click();
@@ -64,7 +64,7 @@ test("검색어를 바꾼 뒤 새 결과가 오기 전에는 Enter가 이전 결
 });
 
 test("초성 결과의 현재가·등락률·강조와 고른 한 종목의 추세가 보인다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -108,7 +108,7 @@ test("초성 결과의 현재가·등락률·강조와 고른 한 종목의 추�
 });
 
 test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추가한다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -131,7 +131,7 @@ test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추�
 });
 
 test("시장 필터와 > 명령 모드에서 명령을 실행한다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -160,7 +160,7 @@ test("일부 시세 누락·추세 실패에도 다른 종목과 명령을 계�
     await route.fulfill({ json: quotes.filter((q: { symbol: string }) => q.symbol !== "006400") });
   });
   await page.route((url) => url.pathname === "/api/bars" && url.searchParams.get("limit") === "60", (route) => route.fulfill({ status: 503, json: { code: "unavailable", message: "시험 실패" } }));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -180,7 +180,7 @@ test("시장 표시는 값이 없는 줄도 있는 줄과 같은 왼쪽 끝에 �
     const quotes = (response.body ?? []) as { symbol: string }[];
     await route.fulfill({ json: quotes.filter((q: { symbol: string }) => q.symbol !== "006400") });
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -204,7 +204,7 @@ test("시장 표시는 값이 없는 줄도 있는 줄과 같은 왼쪽 끝에 �
 });
 
 test("ETF 필터로 결과가 없으면 전체에서 찾기가 보이고 누르면 결과가 나온다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -220,7 +220,7 @@ test("ETF 필터로 결과가 없으면 전체에서 찾기가 보이고 누르�
 });
 
 test("명령 모드의 명령 아이콘은 서로 다르고 미리보기 칸은 접히며 바닥 안내는 실행과 닫기뿐이다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -240,7 +240,7 @@ test.describe("검색에서 스크리너 실행", () => {
     screenerScenario(scenario);
     scenario.documents.saveScreens({ revision: 1, screens: [{ id: "search-run", name: "검색에서 실행", markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] }] });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const chartLabel = await cell(page).getAttribute("aria-label");
     await activateWindow(page, "관심종목");
@@ -280,7 +280,7 @@ test.describe("검색에서 스크리너 실행", () => {
 for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
   test(`검색 입력·빈 입력 화면은 ${width}×${height} 안에 들어간다`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.goto(width < 768 ? "/?screen=stock&code=000660" : "/");
+    await page.goto(width < 768 ? "/?screen=stock&code=000660" : "/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("/");
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -341,7 +341,7 @@ test("화면에 보이는 결과만 묶어서 시세를 묻고 스크롤하면 �
     if (codes.some((code) => code.startsWith("99"))) batches.push(codes);
     return route.fulfill({ json: [] });
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -358,7 +358,7 @@ test("화면에 보이는 결과만 묶어서 시세를 묻고 스크롤하면 �
 });
 
 test("Tab은 검색 안에 머물고 필터 버튼의 Enter는 종목을 열지 않는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const opener = page.getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true });
   await opener.click();
@@ -385,7 +385,7 @@ test("시세의 첫 실패는 다시 받고 도중 실패에도 종목 열기를
   await page.route("**/api/quotes?*", (route) => failQuotes
     ? route.fulfill({ status: 503, json: { code: "unavailable", message: "시세 시험 실패" } })
     : route.fallback());
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -406,7 +406,7 @@ test("시세의 첫 실패는 다시 받고 도중 실패에도 종목 열기를
 });
 
 test("관심종목 용도로 연 검색은 바닥 줄의 Enter 안내가 넣기이며 차트를 바꾸지 않고 창을 닫지 않는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const watchlist = page.getByRole("complementary", { name: "관심종목", exact: true });
@@ -430,7 +430,7 @@ test("관심종목 용도로 연 검색은 바닥 줄의 Enter 안내가 넣기�
 const star = (option: Locator, action: string) => option.locator(`[title="${action} · Ctrl+↵"], [aria-description="${action} · Ctrl+↵"]`);
 
 test("검색 별을 누르면 창을 닫지 않고 관심종목에 넣고 빼며 활성 칸을 바꾸지 않는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -456,7 +456,7 @@ test("검색 별을 누르면 창을 닫지 않고 관심종목에 넣고 빼며
 });
 
 test("+종목으로 연 검색에서도 별이 같은 일을 하고 창은 열린 채 남는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const watchlist = page.getByRole("complementary", { name: "관심종목", exact: true });
@@ -480,7 +480,7 @@ test("종류가 ETN인 종목은 검색 결과에 종류 이름 ETN과 함께 �
   const etn = { code: "520100", name: "합성 레버리지 ETN", market: "kospi", kind: "etn", nxtEnabled: false };
   scenario.on("/api/symbols", request => ({ body: (new URL(request.url()).searchParams.get("q") ?? "") === "520100" ? [etn] : [] }));
   scenario.reply("/api/symbols/520100", { body: etn });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByTitle(SEARCH_BUTTON_TITLE).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });

@@ -339,7 +339,7 @@ async function installSurrogateSite(
 
   await context.route(`${HTTPS_APP_ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/" || url.pathname === "/index.html") {
+    if (url.pathname === "/" || url.pathname === "/chart" || url.pathname === "/index.html") {
       return route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
@@ -482,7 +482,7 @@ test("W1 리눅스 대리: TikkDesktop UA·/app/vault.html·앱 CSP에서 Shared
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(String(error)));
 
-  await page.goto(`${HTTPS_APP_ORIGIN}/`);
+  await page.goto(`${HTTPS_APP_ORIGIN}/chart`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
   expect(await page.evaluate(() => navigator.userAgent)).toContain(`TikkDesktop/${DESKTOP_VERSION}`);
   await waitVaultReady(page);
@@ -576,7 +576,7 @@ test("W3 리눅스 대리: https 페이지의 금고 iframe·SharedWorker에서 
   });
   page.on("pageerror", (error) => pageErrors.push(String(error)));
 
-  await page.goto(`${HTTPS_APP_ORIGIN}/`);
+  await page.goto(`${HTTPS_APP_ORIGIN}/chart`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
   await waitVaultReady(page);
 

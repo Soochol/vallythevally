@@ -138,7 +138,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
     },
   );
 
-  await page.goto("/?symbol=005930&period=D");
+  await page.goto("/chart?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -252,7 +252,7 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await pickChartPeriod(page, "5분");
@@ -294,7 +294,7 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(3);
   const widthBefore = await plotWidth(page);

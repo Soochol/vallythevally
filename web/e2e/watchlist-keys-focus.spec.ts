@@ -40,7 +40,7 @@ function seedWatchlist(scenario: Scenario, symbols: string[]) {
 test("시스템 설정이 열려 있으면 방향키가 뒤쪽 관심종목을 바꾸지 않는다", async ({ scenario, page }) => {
   scenario.live.kiwoomLink = NO_KEY;
   seedWatchlist(scenario, FOUR);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520")).toContainText("에코프로");
   await expect(row(page, "005935")).toContainText("삼성전자우");
@@ -85,7 +85,7 @@ test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관�
     },
   });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520")).toContainText("에코프로");
   await expect(row(page, "005935")).toContainText("삼성전자우");
@@ -159,7 +159,7 @@ test("관심종목 창이 둘이면 마지막으로 누른 창의 그룹만 움�
     },
   });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520", "watchlist")).toContainText("에코프로");
   await expect(row(page, "005935", "watchlist-2")).toContainText("삼성전자우");

@@ -24,7 +24,7 @@ async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page:
     windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
   });
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPanel(page);
   await expect(screenChooser(page)).toHaveText(SCREEN_NAME);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -63,7 +63,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     const url = new URL(req.url());
     if (url.pathname === "/api/bars") barRequests.push(`${url.searchParams.get("symbol")}:${url.searchParams.get("venue")}:${url.searchParams.get("period")}`);
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await test.step("빈 저장소에서 처음 받기", async () => {
@@ -209,7 +209,7 @@ test("시가총액 줄이나 줄마다 다른 봉 주기가 든 조건식도 편
   const mixed: Screen = { id: "mixed", name: "주봉 섞임", markets: ["kosdaq"], exclude: [], conditions: [newHigh("D", "high", 60, 1), newHigh("W", "close", 52, 1)] };
   const traded: Screen = { id: "traded", name: "신고거래대금", markets: [], exclude: [], conditions: [newHigh("D", "traded_value", 60, 1)] };
   scenario.documents.saveScreens({ screens: [capped, mixed, traded], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   const edit = async (name: string) => {
     await screenChooser(page).click();
@@ -269,7 +269,7 @@ test("패널 머리는 줄마다 그 줄의 봉 주기로 조건을 풀고, 시�
   const mixed: Screen = { id: "mixed", name: "주봉 신고가와 일봉 신고거래량", markets: ["kosdaq"], exclude: ["managed", "etf"], conditions: [newHigh("W", "close", 52, 1), newHigh("D", "volume", 60, 5)] };
   const plain: Screen = { id: "plain", name: "전 종목 신고가", markets: [], exclude: [], conditions: [newHigh("M", "high", 12, 1)] };
   scenario.documents.saveScreens({ screens: [mixed, plain], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expandEditor(page);
 
@@ -316,7 +316,7 @@ test.describe("20:00 뒤", () => {
   test("오늘 자료를 받는 안내와 완료 날짜를 보이고, 다음 관측일이 있으면 업데이트를 제안한다", async ({ screener, page }) => {
     const previous = { ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-04", todayAvailable: false };
     screener.updateTo({ ...previous, update: { phase: "backfill", done: 2, total: 10, error: null, full: false, origin: "manual" } });
-    await page.goto("/");
+    await page.goto("/chart");
     await openScreener(page);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await expect(panel(page).getByRole("status")).toContainText(/과거 이력 이어 받기[\s\S]*오늘 자료까지 받습니다\./);
@@ -338,7 +338,7 @@ test.describe("20:00 뒤", () => {
 });
 
 test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소와 완료 상태의 제외 종목 안내와 결과를 표시한다", async ({ screener, page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
   const dialog = editor(page, "새 조건식");
@@ -382,7 +382,7 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
 
 test("운영자 확인이 필요한 업데이트 오류는 이유만 보이고 다시 시도를 숨기며 새 현황에서는 처음 받기를 표시한다", async ({ screener, page }) => {
   screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, origin: "manual", error: { ...runError("키움 응답 형식이 예상과 다릅니다. 운영자가 확인하고 서버를 다시 켤 때까지 요청을 멈춥니다", "protocol").error, manualActionRequired: true } } });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   const stopped = panel(page).getByRole("alert");
@@ -409,7 +409,7 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
     const retryAt = Math.floor(scenario.now / 1000) + 30;
     screener.updateTo(stopped(retryAt));
     await ahead.clock.install({ time: scenario.now + 60_000 });
-    await ahead.goto("/");
+    await ahead.goto("/chart");
     await openScreener(ahead);
     await updateBand(ahead).getByRole("button", { name: "처음 받기" }).click();
     const behindContext = await browser.newContext();
@@ -451,7 +451,7 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
     let holding = true;
     const held = scenario.hold(url => url.pathname === "/api/bars" && holding);
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     const request = await held.received;
     holding = false;
     const query = new URL(request.url()).searchParams;
@@ -480,7 +480,7 @@ test.describe("휴대폰 390px", () => {
       windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
     });
     scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
-    await page.goto("/");
+    await page.goto("/chart");
     await openPhoneScreener(page);
     await expect(page.getByTestId("phone-header-title")).toHaveText(SCREEN_NAME);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -512,7 +512,7 @@ for (const width of [320, 360]) {
     test.use({ viewport: { width, height: 844 } });
 
     test("편집 대화상자는 모든 종류와 판정에서 모든 칸이 가로 스크롤 없이 화면 안에 보인다", async ({ page }) => {
-      await page.goto("/");
+      await page.goto("/chart");
       await openPhoneScreener(page);
       await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "내 조건식", exact: true }).click();
       await page.getByRole("button", { name: "새 조건식", exact: true }).click();
@@ -594,7 +594,7 @@ test("연동 색이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차
   screener.showStatus(readyStatus());
   screener.showResult(resultRows([["110010", "가상전자", "11-06"], ["110020", "가상화학", "11-06"], ["110030", "가상바이오", "11-06"]]));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const initialChart = await cell(page).getAttribute("aria-label");
   await openScreener(page);
@@ -625,7 +625,7 @@ test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위�
   });
   screener.showResult(resultRows(many));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rows(page).first()).toBeVisible();
@@ -657,7 +657,7 @@ test("전체 다시 받기는 시스템 설정의 일봉 저장소에서 확인�
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
   screener.showStatus(readyStatus());
   screener.updateTo(readyStatus());
-  await page.goto("/");
+  await page.goto("/chart");
   await openDataStorageSettings(page);
   await storageSection(page).getByRole("button", { name: "전체 다시 받기…", exact: true }).click();
   const requested = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/screener/update");
@@ -675,7 +675,7 @@ test("결과 목록을 아래로 스크롤해도 종목 수 줄이 그대로 보
   const many = Array.from({ length: 40 }, (_, i) => [`1104${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const);
   screener.showResult(resultRows(many));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rows(page).first()).toBeVisible();
@@ -700,7 +700,7 @@ test("사본 모드에서 결과가 없으면 자료 업데이트 상태를 단�
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
   screener.showStatus({ ...base, writer: { state: "updating", at: 1_762_420_000 } });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(writer).toHaveAttribute("data-writer-state", "updating");
   await expect(writer).toContainText("자료 업데이트 중");
@@ -732,7 +732,7 @@ for (const { state, label } of WRITER_STATES) {
     scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
     screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
     screener.showResult(highResult());
-    await page.goto("/");
+    await page.goto("/chart");
     await openScreener(page);
     await rerun(page);
     await expect(rows(page)).toHaveCount(4);
@@ -768,7 +768,7 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     const body = request.postDataJSON();
     sentConditions.push(("screen" in body ? body.screen : body).conditions);
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expandEditor(page);
   const dialog = editor(page, "조건식 편집");

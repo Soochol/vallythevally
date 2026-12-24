@@ -234,7 +234,7 @@ test("유사 패턴 사례를 띄운 6,000봉 일봉 차트를 3초간 끄는 �
   serveScenario(scenario, history, matches);
 
   await page.addInitScript(installPerfHarness);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(BAR_COUNT));
   await expect.poll(() => page.evaluate(() => window.perfHarness.charts.length)).toBeGreaterThan(0);
   await page.evaluate(() => window.perfHarness.perfHarnessReleaseMapHook());

@@ -37,7 +37,7 @@ for (const history of ["짧은 이력", "끌어서 이동한 이력"]) {
         if (new URL(request.url()).pathname.startsWith("/api/drawings") && request.method() !== "GET") mutations.push(request.method());
       });
       await page.addInitScript(installChartProbe);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await expect.poll(() => chartOf(cell(page)).locator(".drawing-mirror").getAttribute("data-drawings")).toContain(marker.id);
       if (history === "끌어서 이동한 이력") {
@@ -79,7 +79,7 @@ for (const action of ["십자선", "휠 확대", "끌기"]) {
       return route.fulfill({ json: { symbol: query.get("symbol"), venue: query.get("venue"), period: query.get("period"), bars, current: null, nextBefore: null, seq: null } });
     });
     await page.setViewportSize({ width: 800, height: 768 });
-    await page.goto("/?symbol=0000D0");
+    await page.goto("/chart?symbol=0000D0");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "150");
     const ohlcRow = cell(page).locator("[data-ohlc]");
@@ -134,7 +134,7 @@ test("수평선 도구가 켜져도 지표 범례 버튼은 조작하고 드로�
     indicators: [...parsed.indicators, { id: "control-ma", spec: { kind: "ma", method: "ema", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
   };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings: settings }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await saved(scenario);
   const mutations: string[] = [];

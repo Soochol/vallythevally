@@ -96,7 +96,7 @@ test("장중 보이는 창은 60초마다 당일 묶음만 폴링해 오늘 행�
 
   await page.clock.install({ time: scenario.now });
   setupInvestorsLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("investors-window");
   const todayRow = win.locator('[data-testid="investors-row"][data-day="2026-11-09"]');
@@ -145,7 +145,7 @@ test("숨은 일별 투자자 창은 60초가 지나도 당일 폴링 요청을 
 
   await page.clock.install({ time: scenario.now });
   setupInvestorsLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
 
   await expect(page.getByTestId("investors-table")).toBeVisible();
   await expect.poll(() => requests.length).toBe(1);
@@ -194,7 +194,7 @@ test("공용 모드에서 키움 키 없이 열리고 365일 하한에 닿으면
 
   await page.clock.install({ time: scenario.now });
   setupInvestorsLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("investors-window");
   const scroller = win.getByTestId("investors-scroller");
@@ -263,7 +263,7 @@ test("공용 모드 429 retryAt 동안 중복 요청을 막고 시간이 지나�
 
   await page.clock.install({ time: scenario.now });
   setupInvestorsLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("investors-window");
   const errorBox = win.getByTestId("investors-error");
@@ -299,7 +299,7 @@ test("로컬 모드에서 키움 미연결(503 kiwoom_unavailable)이면 연결 
 
   await page.clock.install({ time: scenario.now });
   setupInvestorsLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
 
   const gate = page.getByTestId("investors-connect-gate");
   await expect(gate).toBeVisible();

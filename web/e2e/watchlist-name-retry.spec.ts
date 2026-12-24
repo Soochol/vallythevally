@@ -23,7 +23,7 @@ test("공개 모드에서 이름 조회가 IP 한도(429)에 걸려도 스크롤
       return { body: { code, name: nameOf(code), kind: "common", market: "kospi", nxtEnabled: false } };
     },
   );
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(row(page, CODES[0]!)).toContainText(nameOf(CODES[0]!));
   expect(askedAt).toEqual([]);
 

@@ -31,7 +31,7 @@ test("replacement consumes queued rollover in both real series and retains newer
     if (message.type === "bar") delivered.push(message.bar.c);
   });
   await page.addInitScript(installFrameProbe);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const box = (await chart.boundingBox())!;
@@ -124,7 +124,7 @@ test("history-only snapshots remain identical across every main series style", a
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(installFrameProbe);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => { const all = await series(page); return all.length === 2 && all.every((s) => s.data.length > 0); }).toBe(true);
   const before = await series(page);

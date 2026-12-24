@@ -51,7 +51,7 @@ test.beforeEach(async ({ page, scenario }) => {
     scenario.documents.saveDrawing(marker);
 
   }
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "500");
   await expect.poll(async () => (await positions(page)).length).toBe(2);
 });

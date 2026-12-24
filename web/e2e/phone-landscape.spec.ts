@@ -151,7 +151,7 @@ test.describe("태블릿 가로 1024×768 터치", () => {
   test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true });
 
   test("높이 30rem 이상 터치 환경은 데스크톱 위 막대를 유지한다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "옆 막대" })).toBeVisible();
     await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
@@ -162,7 +162,7 @@ test.describe("데스크톱 낮은 창 1440×300 마우스", () => {
   test.use({ viewport: { width: 1440, height: 300 }, hasTouch: false });
 
   test("정밀 포인터 낮은 창은 데스크톱 위 막대를 유지한다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
     await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
   });

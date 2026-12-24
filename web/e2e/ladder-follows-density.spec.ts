@@ -166,7 +166,7 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
     orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "auto", rate: true },
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
 

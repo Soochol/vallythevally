@@ -11,7 +11,7 @@ import { expandDock, mirror, settledMirror } from "./drawing-probe";
 const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("IDX:001");
 
 test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리기를 사용한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const chart = await chartOf(cell(page)).boundingBox();
@@ -108,7 +108,7 @@ const drawingMenu = (page: Page) => page.getByRole("menu", { name: "드로잉 �
 
 test("고른 드로잉의 우클릭 메뉴에는 숨기기가 없고 잠금과 지우기가 있다", async ({ page, scenario }) => {
   const trend = await seedTrend(scenario, false);
-  await page.goto("/");
+  await page.goto("/chart");
   const at = await bodyOf(page, trend.id);
   await page.mouse.click(at.x, at.y, { button: "right" });
   await expect(drawingMenu(page)).toBeVisible();
@@ -119,7 +119,7 @@ test("고른 드로잉의 우클릭 메뉴에는 숨기기가 없고 잠금과 �
 
 test("차트 빈 곳 우클릭 메뉴의 모든 드로잉 숨기기를 켜고 끄면 드로잉이 숨었다 돌아온다", async ({ page, scenario }) => {
   const trend = await seedTrend(scenario, false);
-  await page.goto("/");
+  await page.goto("/chart");
   await bodyOf(page, trend.id);
   const frame = (await chartOf(cell(page)).boundingBox())!;
   const openMenu = async () => {
@@ -139,7 +139,7 @@ test("차트 빈 곳 우클릭 메뉴의 모든 드로잉 숨기기를 켜고 �
 
 test("서버가 hidden이 true로 내려준 드로잉도 차트에 그려지고 고를 수 있다", async ({ page, scenario }) => {
   const trend = await seedTrend(scenario, true);
-  await page.goto("/");
+  await page.goto("/chart");
   const at = await bodyOf(page, trend.id);
   await expect.poll(async () => (await mirror(page)).map((m) => m.id)).toEqual([trend.id]);
   await page.mouse.click(at.x, at.y);

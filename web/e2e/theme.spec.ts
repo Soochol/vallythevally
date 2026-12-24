@@ -22,7 +22,7 @@ function paintedColorOf(el: Element): string {
 }
 
 test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페이지 이동 뒤에도 유지된다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(root(page)).toHaveAttribute("data-theme", "dark");
 
@@ -43,7 +43,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await expect(root(page)).toHaveAttribute("data-theme", "light");
   await expect(root(page)).toHaveAttribute("data-density", "normal");
 
-  await page.goto("/home");
+  await page.goto("/");
   await expect(root(page)).toHaveAttribute("data-theme", "light");
 });
 
@@ -74,7 +74,7 @@ test("호가 가림 면은 불투명(알파 1)이고 체결 열 머리는 스크
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
     body: { symbol: "005930", venue: "combined", trades: [{ time: "10:00:01", price: 70_000, quantity: 10, exchange: "krx" }], skippedRows: 0 },
   });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
 
   await activateWindowById(page, "book");
   await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.width = "380px"; });
@@ -102,7 +102,7 @@ for (const retired of ["carbon", "glass", "forest", "bento"]) {
           sessionStorage.setItem("seeded", "1");
         }
       }, `${retired}-${mode}`);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await expect(root(page)).toHaveAttribute("data-theme", mode);
       await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe(`editorial-${mode}`);
@@ -134,7 +134,7 @@ async function selectedShadows(page: Page): Promise<string[]> {
 }
 
 test("고른 상태 표기는 면만 쓰고 안쪽 선을 두르지 않는다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const shadows = await selectedShadows(page);
   expect(shadows).toHaveLength(SELECTED_PROBES.length);
@@ -154,7 +154,7 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
     const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.5, h: 0.8 }, trades: { x: 0.6, y: 0.04, w: 0.35, h: 0.8 } };
     scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas: { rects, order: ["trades", "cell-0"] } }, revision: layout.revision + 1 });
     await page.addInitScript((value) => localStorage.setItem("vally.theme", value), theme);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const frame = (id: string) => page.locator(`[data-canvas-window="${id}"]`);
     const outline = (id: string) => frame(id).evaluate((el) => {

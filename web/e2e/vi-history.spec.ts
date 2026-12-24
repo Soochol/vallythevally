@@ -95,7 +95,7 @@ directTest("호가주문창에서 종목을 전환했다 돌아와도 VI 예상�
   setupSymbolApi(scenario, SAMSUNG, 70_000);
   setupSymbolApi(scenario, HYNIX, 200_000);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
   await orderConnected(page);
@@ -167,7 +167,7 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   setupSymbolApi(scenario, SAMSUNG, 70_000);
   setupSymbolApi(scenario, HYNIX, 200_000);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);
@@ -210,7 +210,7 @@ test("combined 보기에서 이전 해제 KRX VI가 남아 있어도 활성 NXT 
   setupSymbolApi(scenario, SAMSUNG, 70_000);
   setupSymbolApi(scenario, HYNIX, 200_000);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);

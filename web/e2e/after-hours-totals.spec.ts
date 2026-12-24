@@ -63,7 +63,7 @@ async function open(page: Page, scenario: Scenario, target: Target, options: Ope
     return;
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await canvasWindow(page, "book").evaluate((el) => {
@@ -443,7 +443,7 @@ for (const target of ["book", "order"] as const) {
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.clock.setFixedTime(new Date(scenario.now));
-        await page.goto("/");
+        await page.goto("/chart");
         await expect(cell(page)).toHaveAttribute("aria-busy", "false");
         if (target === "order") await activateWindow(page, "호가주문");
         const clock = clockOf(page, target);
@@ -481,7 +481,7 @@ for (const target of ["book", "order"] as const) {
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.clock.setFixedTime(new Date(scenario.now));
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       if (target === "order") {
         await activateWindow(page, "호가주문");

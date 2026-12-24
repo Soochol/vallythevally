@@ -150,7 +150,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWindow(page)).toBeVisible();
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
@@ -225,7 +225,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
 test("available=false면 스위치가 보이지 않고 10호가창이 지금과 같다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   await expect(replayToggle(page)).toHaveCount(0);
@@ -240,7 +240,7 @@ test("수집 호가가 끊긴 봉은 바닥 시계에 끊김 표시와 구간을
   seedBookReplay(scenario, CODE, [REPLAY_DAY]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_DAY });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -269,7 +269,7 @@ test("새로고침하면 호가 복기가 꺼지고 10호가창은 실시간으�
   seedBookReplay(scenario, CODE, [REPLAY_DAY]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_DAY });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
   await expect(exploreToolbar(page)).toBeVisible();
@@ -335,7 +335,7 @@ test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그
     { body: pastReplay },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -412,7 +412,7 @@ test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준�
     { body: pastReplay },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -469,7 +469,7 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -504,7 +504,7 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
 
 test("공개 모드에서도 공개 리스너에 복기 권한을 묻고 권한이 없으면 스위치가 보이지 않는다", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
   await pollSaved(() => scenario.requests.map((request) => new URL(request.url()).pathname)).toContain("/api/book-replay/access");
   await expect(replayToggle(page)).toHaveCount(0);
@@ -546,7 +546,7 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -589,7 +589,7 @@ test("KRX 단독 아카이브 수집본을 가리키면 10호가 상태 줄에 K
   seedBookReplay(scenario, CODE, [archiveDay]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: archiveDay });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -639,7 +639,7 @@ test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있�
   seedBookReplay(scenario, CODE, [missingDay, { ...REPLAY_DAY }], ["20261123"]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: missingDay });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -668,7 +668,7 @@ test("수집된 날이 없는 미수집 종목은 통일된 빈 상태 문구를
   seedBookReplay(scenario, CODE, [missingSymbolDay]);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: missingSymbolDay });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 

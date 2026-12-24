@@ -33,7 +33,7 @@ function seedSingle(scenario: Scenario, symbols: string[], groups: WatchGroup[])
 }
 
 async function openWatchSearch(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(panel(page).locator('li[data-code="005930"]')).toContainText("삼성전자");
   await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" }).click();
   await expect(input(page)).toBeFocused();
@@ -51,7 +51,7 @@ test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창�
     { id: "g1", name: "반도체", symbols: ["005930"] },
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await panel(page).getByRole("button", { name: "메모 2차전지", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
   await expect(pill(page, "기본 · 2차전지 위")).toBeVisible();
@@ -69,7 +69,7 @@ test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창�
 
 test("종목 줄의 위에 종목 추가는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
   seedSingle(scenario, ["005930", "086520"], [{ id: "g1", name: "", symbols: ["005930", "086520"] }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(panel(page).locator('li[data-code="086520"]')).toContainText("에코프로");
   await panel(page).locator('li[data-code="086520"] [data-main]').click({ button: "right" });
   await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
@@ -222,7 +222,7 @@ test("휴대폰 폭에서도 알약이 바닥에 보이고 바닥 줄이 넘치�
     { id: "L2", name: longName, symbols: ["086520"], groups: [{ id: "g2", name: "", symbols: ["086520"] }] },
   ]);
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhoneMenuItem(page, "관심종목");
   await page.getByTestId("phone-site-header").getByRole("button", { name: "관심종목에 넣기" }).click();
   const bar = dialog(page).locator("div.border-t").last();

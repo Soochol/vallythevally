@@ -8,7 +8,7 @@ const AT_1000 = Date.parse("2026-11-09T10:00:00+09:00") / 1000;
 const bar = (t: number, c: number): Bar => ({ t, o: c, h: c, l: c, c, v: 1000 });
 
 test("일봉 현재 봉과 재연결 상태를 표시하고 연결 회복 뒤 갱신을 이어간다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const chart = chartOf(cell(page));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().some(value => value.symbol === "005930")).toBe(true);
@@ -35,7 +35,7 @@ test("확정 분봉 뒤 새 현재 봉을 받고 기존 봉과 함께 표시한�
     const url = new URL(response.url());
     return url.pathname === "/api/bars" && url.searchParams.has("before");
   });
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   const firstPage = (await (await first).json()) as { bars: unknown[]; current: unknown | null };
   const firstCount = firstPage.bars.length + (firstPage.current ? 1 : 0);
   await older;
@@ -54,11 +54,11 @@ test("확정 분봉 뒤 새 현재 봉을 받고 기존 봉과 함께 표시한�
 });
 
 test("실시간 중단 상태에서도 HTTP 조회 차트와 주기 전환을 유지한다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
   await expect(shellAlert(page)).toHaveText("실시간 멈춤");
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count"))).toBeGreaterThan(0);
   await expect(shellAlert(page)).toHaveText("실시간 멈춤");
@@ -71,7 +71,7 @@ test("실시간이 멈추면 위 막대 경고의 단추 하나로 서버를 다
     scenario.live.status({ realtime: "live", since: AT_1000, backfilling: false });
     return { status: 204 };
   });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
   await expect(shellAlert(page)).toHaveText("실시간 멈춤");
@@ -81,7 +81,7 @@ test("실시간이 멈추면 위 막대 경고의 단추 하나로 서버를 다
 });
 
 test("둘째 탭에 HTTP 페이지보다 늦게 온 옛 subscribed가 새 봉을 되돌리지 않는다", async ({ page, scenario, context }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const second = await context.newPage();
   const data = scenario.market.page({ symbol: "005930" });
@@ -94,7 +94,7 @@ test("둘째 탭에 HTTP 페이지보다 늦게 온 옛 subscribed가 새 봉을
       if (input.type === "subscribe") sendOld = () => socket.send(JSON.stringify({ type: "subscribed", sub: input.sub, seq: 10, current: bar(NOV9, 201_000) } satisfies ServerMessage));
     });
   });
-  await second.goto("/?symbol=005930");
+  await second.goto("/chart?symbol=005930");
   const chart = chartOf(cell(second));
   await expect(chart).toHaveAttribute("data-last-close", "202000");
   sendOld();

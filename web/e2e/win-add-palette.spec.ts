@@ -23,7 +23,7 @@ test.beforeEach(async ({ page, scenario }) => {
 });
 
 test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 색 안내가 없다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openGroupPalette(page);
@@ -41,7 +41,7 @@ test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 �
 });
 
 test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 첫 항목을 더하며 없는 검색어는 안내를 보인다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openGroupPalette(page);
@@ -64,7 +64,7 @@ test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 �
 });
 
 test("팔레트에서 아래·좌우·위 화살표로 두 열 목록을 오가고 맨 위에서 입력란으로 돌아간다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openGroupPalette(page);
@@ -114,7 +114,7 @@ test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 차트 
   });
 
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.evaluate(() => {
     document.documentElement.setAttribute("data-density", "normal");

@@ -56,7 +56,7 @@ async function open(page: Page, scenario: Scenario, count: number): Promise<numb
   await installLegendSourceProbe(page);
   const previous = seed(scenario, count);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(count));
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
@@ -140,7 +140,7 @@ test("체결로 자릿수가 늘었다 준 뒤 투영 필드 폭과 가격 패�
     (req) => ({ body: pages[new URL(req.url()).searchParams.get("symbol") ?? ""]! }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "120");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
@@ -218,7 +218,7 @@ test("조회 값 제거, 과거 봉 추가, 비교 왼쪽 끝 이동, 멈춤, �
     { body: { symbol: "000660", venue: "combined", period: "D", bars: allCompare.slice(0, -1), current: allCompare.at(-1)!, nextBefore: null, seq: null } satisfies BarsPage },
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "110");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);

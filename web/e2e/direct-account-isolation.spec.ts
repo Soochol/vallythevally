@@ -39,7 +39,7 @@ async function logoutViaMenu(page: Page): Promise<void> {
   const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "로그아웃" }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 }
@@ -51,7 +51,7 @@ test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
@@ -66,7 +66,7 @@ test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 
 
   activeAccount = ACCOUNT_B;
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await fixedWait(page, 600, "계정 B 로그인 뒤 A의 키로 토큰·소켓·키 주인·주문 요청이 나가지 않음을 확인하려면 잠시 지켜봐야 한다");
 
@@ -88,7 +88,7 @@ test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 
   await logoutViaMenu(page);
   activeAccount = ACCOUNT_A;
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect.poll(() => owners.of("claim").length).toBe(2);
@@ -110,7 +110,7 @@ test("옛 비격리 금고 키는 첫 로그인 계정 A로 옮겨지고 계정 
   await seedVaultKeys(page, [KEY_ONE]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect.poll(() => owners.of("claim").length).toBe(1);
@@ -120,7 +120,7 @@ test("옛 비격리 금고 키는 첫 로그인 계정 A로 옮겨지고 계정 
   await logoutViaMenu(page);
   activeAccount = ACCOUNT_B;
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await fixedWait(page, 600, "마이그레이션 뒤 계정 B에서 A의 키로 요청이 나가지 않음을 확인하려면 잠시 지켜봐야 한다");
 
@@ -132,7 +132,7 @@ test("옛 비격리 금고 키는 첫 로그인 계정 A로 옮겨지고 계정 
   await logoutViaMenu(page);
   activeAccount = ACCOUNT_A;
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect.poll(() => owners.of("claim").length).toBe(2);
@@ -152,7 +152,7 @@ test("금고의 /v1/session 조회가 실패하면 키를 노출·사용·마이
   await seedVaultKeys(page, [KEY_ONE]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await fixedWait(page, 600, "금고 세션 조회 실패 시 토큰·소켓·키 주인 요청이 0건인지 확인하려면 잠시 지켜봐야 한다");
 

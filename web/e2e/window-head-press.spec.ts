@@ -39,7 +39,7 @@ function seedTwoDockedCharts(scenario: Scenario): void {
 
 test("본문이 머리에 넣은 도구 사이 빈 곳을 끌면 창이 앞으로 나오며 움직인다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   const frame = canvasWindow(page, "watchlist");
   await expect(frame.getByTestId("watch-array-btn")).toBeVisible();
   const before = (await frame.boundingBox())!;
@@ -56,7 +56,7 @@ test("본문이 머리에 넣은 도구 사이 빈 곳을 끌면 창이 앞으�
 
 test("도킹한 차트의 머리 글자를 누르면 그 차트가 고른 칸이 된다", async ({ page, scenario }) => {
   seedTwoDockedCharts(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const second = page.locator('[data-dock-window="cell-1"]');
   await expect(second).not.toHaveAttribute("data-active-cell");
@@ -69,7 +69,7 @@ test("도킹한 차트의 머리 글자를 누르면 그 차트가 고른 칸이
 });
 
 test("키보드로 머리 단추에 가도 초점 테두리가 없다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const period = chartPeriods(page).getByRole("button", { name: "주", exact: true });
   await expect(period).toHaveCSS("box-shadow", "none");

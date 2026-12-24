@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Profiler } from "react";
+import { Profiler, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { type WindowId, windowId } from "../../layout/kinds";
@@ -19,6 +19,8 @@ import { registerPhoneChart, registerPhoneSurface } from "../surface/surfacePort
 import { ChartReplayBar } from "./ChartReplayBar";
 import { scopeKeyOfChart } from "./scope";
 import { TickReplayHost } from "./TickReplayHost";
+
+const renderOnChart = (ui: ReactElement) => renderWithProviders(ui, { route: "/chart" });
 
 const SYMBOL = "005930" as SymbolCode;
 const DATE = "20261125";
@@ -163,7 +165,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     const fake = startActiveReplayWithFakeEngine(chart.id);
     const customButtonArrow = vi.fn();
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div role="toolbar" data-testid="replay-toolbar" tabIndex={-1} />
@@ -235,7 +237,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     const chart = prepareWorkspaceLayout();
     const fake = startActiveReplayWithFakeEngine(chart.id);
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -281,7 +283,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     });
     useSelectionStore.setState({ activeCell: chart.id });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
@@ -334,7 +336,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     });
     useSelectionStore.setState({ activeCell: chart.id });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
@@ -366,7 +368,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       const key = keyOfCell(chart.id);
       useReplayStore.getState().open(key, chart.id, SYMBOL);
       useSelectionStore.setState({ activeCell: chart.id });
-      const exploreView = renderWithProviders(
+      const exploreView = renderOnChart(
         <>
           <TickReplayHost />
           <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
@@ -391,7 +393,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
 
       resetReplayStores();
       const fake = startActiveReplayWithFakeEngine(chart.id);
-      const tickView = renderWithProviders(
+      const tickView = renderOnChart(
         <>
           <TickReplayHost />
           <div role="toolbar" data-testid="tick-toolbar" tabIndex={-1} />
@@ -425,7 +427,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     const unregisterWatch = registerListWindow(watchId);
     const unregisterRanking = registerListWindow(rankingId);
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div role="toolbar" data-testid="tick-toolbar" tabIndex={-1} />
@@ -510,7 +512,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       openStock: vi.fn(),
       openScreener: vi.fn(),
     });
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="phone-home-area" tabIndex={-1} />
@@ -536,7 +538,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     const fake = startActiveReplayWithFakeEngine(chart.id);
     const onRender = vi.fn();
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <Profiler id="tick-replay-host" onRender={onRender}>
         <TickReplayHost />
       </Profiler>,
@@ -597,7 +599,7 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     expect(groupA.key).toBe("link:a");
     expect(groupB.key).toBe("link:b");
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -634,7 +636,7 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     const groupB = startActiveReplayWithFakeEngine(second);
     useSelectionStore.setState({ activeCell: first });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -667,7 +669,7 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     useLayoutStore.getState().setLink(unlinked, null, unlinked);
     useSelectionStore.setState({ activeCell: unlinked });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -699,7 +701,7 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     const groupA = startActiveReplayWithFakeEngine(first, HYNIX);
     useSelectionStore.setState({ activeCell: second });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -777,7 +779,7 @@ describe("TickReplayHost 그룹별 키보드 라우팅", () => {
     useReplayStore.getState().open("link:a", first, HYNIX);
     useSelectionStore.setState({ activeCell: second });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="canvas-area" tabIndex={-1} />
@@ -814,7 +816,7 @@ describe("TickReplayHost 스페이스 규칙", () => {
     });
   }
 
-  async function waitForMeta(view: ReturnType<typeof renderWithProviders>) {
+  async function waitForMeta(view: ReturnType<typeof renderOnChart>) {
     await waitFor(() => {
       const queries = view.client.getQueryCache().getAll();
       expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("meta"))).toBe(true);
@@ -827,7 +829,7 @@ describe("TickReplayHost 스페이스 규칙", () => {
     const fake = startActiveReplayWithFakeEngine(chart.id);
     setPausedControl(fake, 9 * 3600 + 7 * 60, false);
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <ChartReplayBar replayKey={fake.key} />
@@ -858,7 +860,7 @@ describe("TickReplayHost 스페이스 규칙", () => {
     const chart = prepareWorkspaceLayout();
     const fake = startActiveReplayWithFakeEngine(chart.id);
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <ChartReplayBar replayKey={fake.key} />
@@ -902,7 +904,7 @@ describe("TickReplayHost 스페이스 규칙", () => {
       close: 71_000,
     });
 
-    const view = renderWithProviders(
+    const view = renderOnChart(
       <>
         <TickReplayHost />
         <div data-testid="phone-area" tabIndex={-1} />
