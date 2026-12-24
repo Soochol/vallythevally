@@ -211,7 +211,7 @@ impl SqliteStore {
                         arrive_in(connection, &arrival, &rules).await?
                     }
                 };
-                sqlx::query("DELETE FROM email_logins WHERE browser_hash = $1 AND id <= $2").bind(&row.browser_hash).bind(row.id).execute(&mut *connection).await?;
+                sqlx::query("DELETE FROM email_logins WHERE browser_hash = $1 AND email = $2 AND id <= $3").bind(&row.browser_hash).bind(&row.email).bind(row.id).execute(&mut *connection).await?;
                 Ok(Verdict::Commit(EmailVerification::Verified {
                     arrived,
                     return_to: if requested_here { row.return_to } else { "/".to_owned() },

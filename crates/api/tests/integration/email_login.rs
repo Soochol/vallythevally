@@ -904,3 +904,15 @@ async fn an_app_login_keeps_its_handoff_through_both_link_directions() {
     assert_eq!(finish_in_app(&site, &pairs["code"]).await.account, google_account);
     assert_eq!(site.account_of("naver", "appjoin-naver").await, google_account);
 }
+
+#[tokio::test]
+async fn signing_in_ends_only_the_older_requests_for_the_same_address() {
+    let site = site().await;
+    let mut browser = site.harness.browser();
+    let elsewhere = site.mail_for(&mut browser, "one@example.test").await;
+    let older = site.mail_for(&mut browser, "two@example.test").await;
+    let used = site.mail_for(&mut browser, "two@example.test").await;
+    assert!(is_signed_in(&site.open_link(&mut browser, &used).await, "/chart?symbol=005930"));
+    assert!(matches!(site.open_link(&mut browser, &older).await, LoginProgress::Expired));
+    assert!(is_signed_in(&site.open_link(&mut browser, &elsewhere).await, "/chart?symbol=005930"));
+}
