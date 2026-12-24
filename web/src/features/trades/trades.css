@@ -7,7 +7,7 @@
 .tr-head, .tr-row { display:grid; grid-template-columns:72px 1fr 1fr; align-items:center; padding:0 var(--win-pad-x); }
 .tr-head { flex:none; }
 .tr-head span:nth-child(n+2), .tr-row > span:nth-child(n+2) { text-align:right; }
-.tr-row { position:relative; box-sizing:border-box; height:var(--tape-row-h); margin-inline:var(--s1) calc(var(--s1) - var(--scrollbar-w)); padding-inline:calc(var(--win-pad-x) - var(--s1)); border-radius:var(--r-s); font-size:var(--fs-row); }
+.tr-row { position:relative; box-sizing:border-box; height:var(--tape-row-h); padding-right:calc(var(--win-pad-x) - var(--scrollbar-w)); font-size:var(--fs-row); }
 .tr-row:hover { background:var(--hover); }
 .tr-time { color:var(--text-2); }
 .tr-row[data-side=buy] .tr-qty { color:var(--up); }
@@ -41,7 +41,7 @@
 @container tr (width < 240px) {
   .tr-head, .tr-row { grid-template-columns:66px 1fr 1.12fr; }
   .tr-head { padding-inline:var(--s1) calc(var(--s1) + var(--s0)); }
-  .tr-row { margin-inline:var(--s0) 0; padding-inline:var(--s0); }
+  .tr-row { padding-inline:var(--s1) var(--s0); }
 }
 .tr-gap { display:flex; align-items:center; justify-content:center; box-sizing:border-box; height:var(--tape-row-h); padding:0 var(--win-pad-x); background:var(--raised); overflow:hidden; color:var(--text-3); font-size:var(--fs-row-note); white-space:nowrap; }
 .tr-older { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--win-gap); box-sizing:border-box; min-height:calc(var(--row-h) + var(--s1)); padding:var(--win-gap) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-note); text-align:center; }
