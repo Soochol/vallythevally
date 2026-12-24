@@ -38,6 +38,13 @@ async fn run() -> Result<(), String> {
         }
     };
     tracing::info!(enabled = mail.is_some(), "이메일 로그인");
+    if settings.visitor_realtime_without_charts {
+        tracing::warn!("TIKK_API_VISITOR_CHARTS=1이 없어 TIKK_API_VISITOR_REALTIME은 쓰지 않습니다");
+    }
+    if settings.config.visitor_access == browser_contract::VisitorAccess::Realtime && settings.guard.client_ip_header.is_none() {
+        tracing::warn!("TIKK_API_CLIENT_IP_HEADER가 없어 방문자를 모두 한 주소로 셉니다");
+    }
+    tracing::info!(access = ?settings.config.visitor_access, "방문자 공개");
     let app = api::router_with_guard(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, shutdown, assist, connector, mail }, settings.guard);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");

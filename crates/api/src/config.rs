@@ -1,4 +1,5 @@
 use crate::secrets::Secret;
+use browser_contract::VisitorAccess;
 use contract::ticket::AccountId;
 use std::collections::HashSet;
 use std::fmt;
@@ -105,6 +106,7 @@ pub struct ApiConfig {
     pub catalog_editors: HashSet<AccountId>,
     pub operator: OperatorConfig,
     pub catalog_token: Option<Secret>,
+    pub visitor_access: VisitorAccess,
 }
 
 pub const DEFAULT_OPS_HUB_TIMEOUT: Duration = Duration::from_secs(2);

@@ -2,6 +2,7 @@ use crate::config::*;
 use crate::mail::{MailSettings, SmtpSecurity, SmtpSettings};
 use crate::secrets::Secret;
 use crate::store::GroupCommit;
+use browser_contract::VisitorAccess;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use std::collections::HashMap;
@@ -22,6 +23,7 @@ pub struct Settings {
     pub assist: crate::script_assist::config::AssistConfig,
     pub guard: crate::admission::GuardSettings,
     pub mail: Option<MailSettings>,
+    pub visitor_realtime_without_charts: bool,
 }
 
 pub struct OperatorKiwoomKey {
@@ -91,6 +93,37 @@ fn mail_settings(values: &HashMap<String, String>) -> Result<Option<MailSettings
         from: required("TIKK_API_MAIL_FROM")?.parse().map_err(|_| ConfigError("TIKK_API_MAIL_FROM은 메일 주소여야 합니다".into()))?,
     };
     Ok(Some(MailSettings { smtp, daily_limit }))
+}
+
+const VISITOR_CHARTS_NAME: &str = "TIKK_API_VISITOR_CHARTS";
+const VISITOR_REALTIME_NAME: &str = "TIKK_API_VISITOR_REALTIME";
+
+struct VisitorSwitches {
+    charts: bool,
+    realtime: bool,
+}
+
+impl VisitorSwitches {
+    fn from_values(values: &HashMap<String, String>) -> Result<VisitorSwitches, ConfigError> {
+        let switch = |name: &str| match values.get(name).map(String::as_str) {
+            None | Some("" | "0") => Ok(false),
+            Some("1") => Ok(true),
+            Some(_) => Err(ConfigError(format!("{name}는 0 또는 1입니다"))),
+        };
+        Ok(VisitorSwitches { charts: switch(VISITOR_CHARTS_NAME)?, realtime: switch(VISITOR_REALTIME_NAME)? })
+    }
+
+    fn access(&self) -> VisitorAccess {
+        match (self.charts, self.realtime) {
+            (false, _) => VisitorAccess::Closed,
+            (true, false) => VisitorAccess::Charts,
+            (true, true) => VisitorAccess::Realtime,
+        }
+    }
+
+    fn realtime_without_charts(&self) -> bool {
+        self.realtime && !self.charts
+    }
 }
 
 impl Settings {
@@ -167,6 +200,7 @@ impl Settings {
             collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
             ..OperatorConfig::default()
         };
+        let visitors = VisitorSwitches::from_values(values)?;
         let config = ApiConfig {
             public_url,
             google,
@@ -178,6 +212,7 @@ impl Settings {
             catalog_editors,
             operator,
             catalog_token,
+            visitor_access: visitors.access(),
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
@@ -250,7 +285,7 @@ impl Settings {
             )));
         }
         let mail = mail_settings(values)?;
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, account_server, assist, guard, mail })
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, account_server, assist, guard, mail, visitor_realtime_without_charts: visitors.realtime_without_charts() })
     }
 
     pub async fn check_stored_signup(&self, store: &crate::store::Store) -> Result<(), ConfigError> {

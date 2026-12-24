@@ -82,6 +82,7 @@ async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_accoun
         internal_token: Some(Secret::new(TOKEN)),
         catalog_editors: HashSet::new(),
         catalog_token: None,
+        visitor_access: Default::default(),
         operator: crate::config::OperatorConfig::default(),
     };
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
@@ -620,6 +621,7 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
         internal_token: Some(Secret::new(TOKEN)),
         catalog_editors: HashSet::new(),
         catalog_token: None,
+        visitor_access: Default::default(),
         operator: crate::config::OperatorConfig::default(),
     };
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");

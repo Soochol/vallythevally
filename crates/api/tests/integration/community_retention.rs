@@ -217,6 +217,7 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
         catalog_editors: Default::default(),
         operator: Default::default(),
         catalog_token: None,
+        visitor_access: Default::default(),
     };
     config.operator.accounts.insert(operator_account);
 

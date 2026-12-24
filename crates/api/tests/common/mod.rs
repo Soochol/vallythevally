@@ -78,6 +78,7 @@ pub struct Options {
     pub connector: Option<Arc<dyn api::connector::ConnectorVerifier>>,
     pub guard: Option<api::admission::GuardSettings>,
     pub mail: Option<api::mail::EmailDelivery>,
+    pub visitor_access: browser_contract::VisitorAccess,
 }
 
 pub struct AssistSetup {
@@ -87,7 +88,7 @@ pub struct AssistSetup {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { max_accounts: 100, reads: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, connector: None, guard: None, mail: None }
+        Options { max_accounts: 100, reads: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, connector: None, guard: None, mail: None, visitor_access: Default::default() }
     }
 }
 
@@ -128,6 +129,7 @@ impl Harness {
             catalog_editors: options.catalog_editors,
             operator: Default::default(),
             catalog_token: options.catalog_token.map(Secret::new),
+            visitor_access: options.visitor_access,
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();

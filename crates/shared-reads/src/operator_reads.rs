@@ -24,7 +24,7 @@ pub fn reaches_operator_key(path: &str) -> bool {
     QUERY_POOL_READS.iter().chain([&PROGRAM_SERIES]).any(|route| serves(route, path))
 }
 
-fn serves(route: &str, path: &str) -> bool {
+pub fn serves(route: &str, path: &str) -> bool {
     let mut asked = path.split('/');
     let every_part_fits = route.split('/').all(|part| asked.next().is_some_and(|segment| if part.starts_with('{') { !segment.is_empty() } else { part == segment }));
     every_part_fits && asked.next().is_none()
