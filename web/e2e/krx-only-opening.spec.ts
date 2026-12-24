@@ -3,27 +3,20 @@ import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBla
 import { cell, expect, shellAlert } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
+const PREMARKET_TRADED: DayPrices = { open: "-", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
 
 for (const clock of ["08:37:00", "08:45:00"]) {
   test.describe(`${clock} 장전`, () => {
     test.use({ clockStart: tradingStamp(clock) });
     const name = clock.slice(0, 5).replace(":", "");
 
-    test(`${clock} KRX 전용 ETF 관심종목 줄은 현재가·전일대비·등락률을 비우고 장전 시간외 종가 체결이 와도 채우지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
+    test(`${clock} KRX 전용 ETF 관심종목 줄은 현재가·전일대비·등락률·거래대금을 비우고 장전 시간외 종가 체결이 와도 채우지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
       const app = await openOpening({ page, scenario, kiwoom, hub });
       await expectBlankPriceCells(app);
-      sendTrade(app, "08:35:00", 35_400, 20_000);
-      await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText(/^7(\.\d)?억$/);
+      sendTrade(app, "08:35:00", 35_400, 2_600_000);
+      await expectDayPrices(app, null, PREMARKET_TRADED);
       await expectBlankPriceCells(app);
       await captureOpening(app, `watch-${name}`);
-    });
-
-    test(`${clock} KRX 전용 ETF 관심종목 줄의 거래대금은 받은 값을 그대로 보인다`, async ({ page, scenario, kiwoom, hub }) => {
-      const app = await openOpening({ page, scenario, kiwoom, hub });
-      const tradedValue = app.row.locator('[data-cell="tradedValue"]');
-      await expect(tradedValue).toHaveText("885억");
-      sendTrade(app, "08:35:00", 35_400, 2_600_000);
-      await expect(tradedValue).toHaveText("920억");
     });
 
     test(`${clock} 새로 연 10호가창·호가주문창은 전날 마감 호가의 10단 가격과 잔량을 비운다`, async ({ page, scenario, kiwoom, hub }) => {
@@ -109,20 +102,18 @@ test.describe("당일 동시호가가 오지 않는 종목", () => {
   test("08:49 전에 온 호가로는 열리지 않고 08:50 뒤와 09:00 뒤에도 빈 채로 남는다", async ({ page, scenario, kiwoom, hub }) => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub });
-    const today: DayPrices = { open: "-", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
     sendBook(app, "08:48:30", 35_700, 35_700);
     sendTrade(app, "08:39:00", 35_400, 2_600_000);
-    await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("920억");
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app, today);
+    await expectBlankLadders(app, PREMARKET_TRADED);
 
     await page.clock.fastForward(minutes(3));
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app, today);
+    await expectBlankLadders(app, PREMARKET_TRADED);
 
     await page.clock.fastForward(minutes(10));
     await expectBlankPriceCells(app);
-    await expectBlankLadders(app, today);
+    await expectBlankLadders(app, PREMARKET_TRADED);
     await captureOpening(app, "no-data-0901");
   });
 });
