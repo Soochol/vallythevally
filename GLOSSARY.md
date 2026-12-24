@@ -356,7 +356,11 @@ _Avoid_: 전략, 조건, 자동 주문
 
 **사용자**:
 이 도구를 쓰는 사람. 여러 명이고, 각자 **계정** 하나로 로그인한다. 로컬 전용 모드의 사용자도 사용자다.
-_Avoid_: 회원, 유저, 방문자, 고객, 운영자
+_Avoid_: 회원, 유저, 고객, 운영자
+
+**방문자**:
+**공개 모드**에서 로그인하지 않고 화면을 보는 사람. **계정**과 **셋업**이 없어 **사용자**와 구별한다. 시장 화면을 보고, 서버가 차트를 공개하면 데스크톱 작업 영역도 쓴다. 배치는 브라우저에만 남는다([ADR 0137](docs/adr/0137-signed-out-visitors-use-the-real-workspace-behind-two-server-switches.md)).
+_Avoid_: 비회원, 손님, 익명 사용자
 
 **계정**:
 사용자 한 사람의 신원 하나. 이메일·Google·네이버 가운데 하나로 만들고, 로그인 수단은 `(provider, subject)`로 식별한다. 이메일이 같다는 것만으로 계정을 잇지 않으며, 사용자가 두 수단을 같은 브라우저에서 확인했을 때만 한 계정에 더한다([ADR 0136](docs/adr/0136-email-login-uses-a-mail-link-and-a-code-and-never-links-accounts-by-itself.md)). 정문 `tikk-api`의 Google·네이버 로그인은 이름(닉네임)·이메일을 선택값으로 받아 계정 행에 두고 화면 표시·알림·계정 찾기·연결 후보 제안에만 쓴다(퇴역한 `account-server`는 고유 번호만 썼다). 계정에는 **셋업**이 붙는다. 키움 키와 시세는 계정에 붙지 않는다.
@@ -492,7 +496,7 @@ _Avoid_: 파일 꼬리 읽기
 _Avoid_: 허브 종목
 
 **허브 몫**:
-**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. 창·관심종목·**테마 확대**의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. **방문자**에게는 연결 하나에 100개를 준다. 창·관심종목·**테마 확대**의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 구독 한도, 쿼터
 
 **키 주인**:
@@ -508,7 +512,7 @@ _Avoid_: 읽기 전용 계좌
 _Avoid_: 키 끄기, 시세 키 고르기
 
 **입장권**:
-`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt`), **계정** ID, **기기 서명 키** 지문을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**는 `api`의 공개키로만 검증한다.
+`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt`), **계정** ID, **기기 서명 키** 지문을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**는 `api`의 공개키로만 검증한다. **방문자**의 입장권에는 계정과 기기 서명 키 대신 되돌릴 수 없는 주소 값이 들고 기기 서명 없이 발급한다([ADR 0137](docs/adr/0137-signed-out-visitors-use-the-real-workspace-behind-two-server-switches.md)).
 _Avoid_: 세션, 접근토큰, API 키
 
 **기기 서명 키**:

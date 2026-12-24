@@ -22,7 +22,7 @@
 - 첫 주소가 시장인 이유는 로그인 여부와 상관없이 데스크톱의 첫 화면을 같게 하고, 주소가 화면 이름과 맞게 하기 위해서다. 예전 주소 `/home`과 종목이 붙은 `/?symbol=`은 새 주소로 넘긴다(`web/src/features/page-rail/currentPage.ts`, `web/src/main.tsx`).
 - 새로 고침·뒤로 가기·북마크가 그대로 된다. 세로 메뉴와 로고는 같은 탭에서 그 주소로 이동하는 링크다.
 - 페이지 안의 보기 선택(시장·기간, 색 범위, ETF 코드·탭 등)은 주소의 query에 둔다. 새 저장 모델을 만들지 않는다. 작업 영역 밖에서는 `?symbol=`·`?period=`로 활성 칸을 여는 규칙(`useOpenFromAddress`)과 단축키가 꺼진다. 그래서 페이지의 query를 가로채지 않는다.
-- 로그아웃 상태에서는 화면 폭과 상관없이 어느 주소로 와도 `/`의 시장을 본다. `/collector`와 모르는 주소는 지금처럼 둔다.
+- 로그아웃 상태에서는 어느 주소로 와도 `/`의 시장을 본다. 서버가 차트를 공개하면 데스크톱의 `/chart`는 작업 화면을 연다([ADR 0137](0137-signed-out-visitors-use-the-real-workspace-behind-two-server-switches.md)). `/collector`와 모르는 주소는 그대로 둔다.
 
 ## 작업 영역은 숨기기만 한다
 
