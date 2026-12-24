@@ -35,9 +35,9 @@ describe("방문자 로그인 문", () => {
     expect(passVisitorGate({ page })).toBe(passes);
   });
 
-  test.each([["charts", "quoteDepth", false], ["charts", "freshWall", false], ["charts", "quoteTotals", true], ["realtime", "quoteDepth", true], ["realtime", "freshWall", true]] as const)("%s 등급에서 %s 지표 통과는 %s", (visitorAccess, indicator, passes) => {
+  test.each([["charts", false], ["realtime", true]] as const)("%s 등급에서 실시간 호가가 필요한 일의 통과는 %s", (visitorAccess, passes) => {
     useServerModeStore.setState({ visitorAccess });
-    expect(passVisitorGate({ indicator })).toBe(passes);
+    expect(passVisitorGate("realtime")).toBe(passes);
     expect(useLoginPromptStore.getState().open).toBe(!passes);
   });
 
