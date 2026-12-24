@@ -9,6 +9,7 @@ mod global_indices;
 pub mod hub;
 mod job;
 pub(crate) mod lane;
+pub mod live_price;
 pub mod live_tap;
 pub mod micro;
 pub mod minute;

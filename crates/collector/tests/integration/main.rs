@@ -34,6 +34,7 @@ mod shared_flow;
 mod shared_flow_edges;
 mod shared_jobs;
 mod shared_kis;
+mod shared_live_price;
 mod shared_market_events;
 mod shared_micro;
 mod shared_minute;

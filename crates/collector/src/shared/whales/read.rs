@@ -128,7 +128,7 @@ mod tests {
         let mut seen = Vec::new();
         let reading = read_trade_and_minute_frame(frame, |_| {}, |_| {}, |trade| {
             seen.push((trade.symbol.to_owned(), trade.sec, trade.side, trade.price_won, trade.qty, trade.amount_won, trade.venue));
-        })
+        }, |_| {})
         .unwrap();
         assert_eq!(
             seen,

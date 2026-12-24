@@ -7,6 +7,11 @@ use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::TapParseStats;
 use super::lane::{Frame, LaneFeed, LaneItem, LaneQueue, REPORT_EVERY, delayed_interval, finish_task, lane};
+use super::live_price::{
+    FLUSH_EVERY as PRICE_FLUSH_EVERY, LivePriceStats, LivePriceStore,
+    read::{RawPrice, price_from_fields},
+    task::Aggregator as PriceAggregator,
+};
 use super::minute::{
     FLUSH_EVERY as MINUTE_FLUSH_EVERY, MinuteStats, MinuteStore,
     read::{RawTick, mentions_minute_type, tick_from_fields},
@@ -40,6 +45,7 @@ pub(crate) fn read_trade_and_minute_frame(
     mut on_tick: impl FnMut(RawTick<'_>),
     mut on_trade: impl FnMut(RawTrade<'_>),
     mut on_whale: impl FnMut(RawWhaleTrade<'_>),
+    mut on_price: impl FnMut(RawPrice<'_>),
 ) -> Result<CombinedReading, serde_json::Error> {
     let mut reading = CombinedReading::default();
     let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
@@ -65,6 +71,9 @@ pub(crate) fn read_trade_and_minute_frame(
             let cumulative_value = values.cumulative_value.as_deref();
             let exchange = values.exchange.as_deref();
             if instrument == MinuteInstrument::Stock {
+                if let Some(price) = price_from_fields(item, &values) {
+                    on_price(price);
+                }
                 match trade_from_fields(item, time, price, quantity) {
                     Some(trade) => {
                         reading.trades += 1;
@@ -112,11 +121,12 @@ pub(crate) struct TradeStores {
     pub(crate) minutes: Option<Box<dyn MinuteStore>>,
     pub(crate) trades: Option<Box<dyn TradeMinuteStore>>,
     pub(crate) whales: Option<Box<dyn WhaleStore>>,
+    pub(crate) prices: Option<Box<dyn LivePriceStore>>,
 }
 
 impl TradeStores {
     pub(crate) fn is_empty(&self) -> bool {
-        self.minutes.is_none() && self.trades.is_none() && self.whales.is_none()
+        self.minutes.is_none() && self.trades.is_none() && self.whales.is_none() && self.prices.is_none()
     }
 }
 
@@ -125,6 +135,7 @@ pub(crate) struct TradeStats {
     pub(crate) minutes: Arc<MinuteStats>,
     pub(crate) trades: Arc<TradeMinuteStats>,
     pub(crate) whales: Arc<WhaleStats>,
+    pub(crate) prices: Arc<LivePriceStats>,
 }
 
 pub(crate) struct TradeWorker {
@@ -149,10 +160,12 @@ pub(crate) fn spawn(stores: TradeStores, wall: Arc<dyn WallClock>, now_ms: i64, 
         minutes: Arc::new(MinuteStats::counting_drops_in(dropped.clone())),
         trades: Arc::new(TradeMinuteStats::counting_drops_in(dropped.clone())),
         whales: Arc::new(WhaleStats::counting_drops_in(dropped)),
+        prices: Arc::new(LivePriceStats::default()),
     };
     let lane = TradeLane {
         minutes: stores.minutes.map(|store| MinuteAggregator::new(store, now_ms, stats.minutes.clone())),
-        trades: stores.trades.map(|store| TradeAggregator::new(store, wall, stats.trades.clone())),
+        trades: stores.trades.map(|store| TradeAggregator::new(store, wall.clone(), stats.trades.clone())),
+        prices: stores.prices.map(|store| PriceAggregator::new(store, wall, stats.prices.clone())),
         whales: stores.whales.map(|store| WhaleAggregator::new(store, stats.whales.clone())),
         parse_stats,
     };
@@ -164,6 +177,7 @@ struct TradeLane {
     minutes: Option<MinuteAggregator>,
     trades: Option<TradeAggregator>,
     whales: Option<WhaleAggregator>,
+    prices: Option<PriceAggregator>,
     parse_stats: Arc<TapParseStats>,
 }
 
@@ -172,6 +186,7 @@ impl TradeLane {
         let mut minute_flush = delayed_interval(MINUTE_FLUSH_EVERY);
         let mut trade_tick = delayed_interval(TRADE_TICK_EVERY);
         let mut whale_flush = delayed_interval(WHALE_FLUSH_EVERY);
+        let mut price_flush = delayed_interval(PRICE_FLUSH_EVERY);
         let mut report = delayed_interval(REPORT_EVERY);
         if let Some(minutes) = self.minutes.as_mut() {
             minutes.open_day(KstTime::from_unix_ms(now_ms).date).await;
@@ -200,6 +215,12 @@ impl TradeLane {
                         minutes.flush().await;
                     }
                 }
+                _ = price_flush.tick(), if self.prices.is_some() => {
+                    self.take_queued(&mut queue).await;
+                    if let Some(prices) = self.prices.as_mut() {
+                        prices.flush().await;
+                    }
+                }
                 _ = report.tick() => self.report(),
             }
         }
@@ -214,6 +235,9 @@ impl TradeLane {
         if let Some(whales) = self.whales.as_mut() {
             whales.flush().await;
             whales.finish().await;
+        }
+        if let Some(prices) = self.prices.as_mut() {
+            prices.flush().await;
         }
         self.report();
     }
@@ -235,6 +259,9 @@ impl TradeLane {
         let recv_ms = frame.recv_ms;
         if let Some(minutes) = self.minutes.as_mut() {
             minutes.prepare_day(recv_ms).await;
+        }
+        if let Some(prices) = self.prices.as_mut() {
+            prices.prepare_day(recv_ms).await;
         }
         let mut open_trades = None;
         if let Some(trades) = self.trades.as_mut()
@@ -258,6 +285,11 @@ impl TradeLane {
             |whale| {
                 if let Some(whales) = self.whales.as_mut() {
                     whales.push_whale(recv_ms, whale);
+                }
+            },
+            |price| {
+                if let Some(prices) = self.prices.as_mut() {
+                    prices.apply(recv_ms, &price);
                 }
             },
         );
@@ -296,6 +328,9 @@ impl TradeLane {
         }
         if let Some(whales) = self.whales.as_ref() {
             whales.report();
+        }
+        if let Some(prices) = self.prices.as_ref() {
+            prices.report();
         }
     }
 }

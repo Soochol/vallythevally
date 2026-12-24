@@ -6,6 +6,7 @@ use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::flow::{self, FLOW_KINDS, FileFlowStore, FlowFeed, FlowWorker};
 use super::hub::{self, HubFeed, HubStats, HubTapSetting, HubWorker};
+use super::live_price::{FileLivePriceStore, LivePriceStats, LivePriceStore};
 use super::micro::{self, MicroFeed, MicroWorker};
 use super::minute::{FileMinuteStore, MinuteStats, MinuteStore, read::mentions_minute_type};
 use super::quotes::{self, QuoteFeed, QuoteWorker};
@@ -23,6 +24,7 @@ pub struct LiveTapConfig {
     pub trades: Option<Box<dyn TradeMinuteStore>>,
     pub micro: Option<FileFlowStore>,
     pub whales: Option<Box<dyn WhaleStore>>,
+    pub prices: Option<Box<dyn LivePriceStore>>,
     pub hub: Option<HubTapSetting>,
 }
 
@@ -38,7 +40,8 @@ impl LiveTapConfig {
             quotes: Some(dir.clone()),
             trades: Some(Box::new(FileTradeMinuteStore::new(dir.clone(), key.clone()))),
             micro: Some(FileFlowStore::new(dir.clone(), key.clone())),
-            whales: Some(Box::new(FileWhaleStore::new(dir, key.clone()))),
+            whales: Some(Box::new(FileWhaleStore::new(dir.clone(), key.clone()))),
+            prices: Some(Box::new(FileLivePriceStore::new(dir, key.clone()))),
             hub: None,
         }
     }
@@ -55,6 +58,7 @@ impl LiveTapConfig {
             && self.trades.is_none()
             && self.micro.is_none()
             && self.whales.is_none()
+            && self.prices.is_none()
             && self.hub.is_none()
     }
 }
@@ -136,6 +140,9 @@ pub fn measure_tap_frames(frames: &[(i64, &str)]) -> TapParseMeasure {
                 },
                 |whale| {
                     std::hint::black_box(&whale);
+                },
+                |price| {
+                    std::hint::black_box(&price);
                 },
             );
             let _ = std::hint::black_box(parsed);
@@ -251,6 +258,10 @@ impl LiveTapWorker {
         self.trade_stats().map(|stats| stats.whales.clone())
     }
 
+    pub fn price_stats(&self) -> Option<Arc<LivePriceStats>> {
+        self.trade_stats().map(|stats| stats.prices.clone())
+    }
+
     fn trade_stats(&self) -> Option<&TradeStats> {
         self.trades.as_ref().map(TradeWorker::stats)
     }
@@ -300,7 +311,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
     }
     let now_ms = wall_clock.now_ms();
     let parse_stats = Arc::new(TapParseStats::default());
-    let stores = TradeStores { minutes: config.minutes, trades: config.trades, whales: config.whales };
+    let stores = TradeStores { minutes: config.minutes, trades: config.trades, whales: config.whales, prices: config.prices };
     let (trade_feed, trade_worker) = if stores.is_empty() {
         (None, None)
     } else {
@@ -419,6 +430,7 @@ mod tests {
             |tick| ticks.push((tick.symbol.to_owned(), tick.instrument, tick.volume)),
             |trade| trades.push((trade.code.to_owned(), trade.price, trade.quantity)),
             |whale| whales.push((whale.symbol.to_owned(), whale.amount_won)),
+            |_| {},
         )
         .unwrap();
         assert_eq!(
@@ -450,6 +462,7 @@ mod tests {
             trades: Some(Box::new(MemTradeStore(trade_out.clone()))),
             micro: None,
             whales: Some(Box::new(FileWhaleStore::new(tmp.path().to_owned(), key.clone()))),
+            prices: None,
             hub: None,
         };
         let (feed, worker) = spawn_live_tap(config, key, Arc::new(FixedWall(base_ms))).unwrap();
@@ -553,6 +566,7 @@ mod tests {
             |tick| c_events.borrow_mut().push(format!("tick:{tick:?}")),
             |trade| c_events.borrow_mut().push(format!("trade:{trade:?}")),
             |whale| c_events.borrow_mut().push(format!("whale:{whale:?}")),
+            |_| {},
         ) {
             Ok(r) => serde_json::json!({
                 "ok": {
