@@ -353,3 +353,21 @@ async fn a_stock_that_stops_arriving_moves_to_the_next_snapshot_without_any_mark
     data.poll_once(tmp.path()).await;
     assert_eq!(row_of(&data, Venue::Combined, "000660"), silent);
 }
+
+#[tokio::test]
+async fn a_krx_trade_that_arrives_after_a_later_nxt_trade_still_updates_krx() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_venues(tmp.path(), unix(10, 0, 0), &[row("005930", unix(9, 59, 0))]);
+    let clock = Clock::frozen(at(DATE, 10, 0, 5));
+    let (feed, worker) = tap(LiveTapConfig::for_shared_dir(tmp.path().to_path_buf(), &key()), &clock);
+    offer(&feed, &clock, &[trade("005930", "100001", "+10500", "+500", "2000", "KRX")]);
+    offer(&feed, &clock, &[trade("005930", "100003", "+10700", "+700", "2200", "NXT")]);
+    offer(&feed, &clock, &[trade("005930", "100002", "+10600", "+600", "2100", "KRX")]);
+    drop(feed);
+    worker.finish().await;
+    let data = polled(tmp.path()).await;
+    let shown = Venue::ALL.map(|venue| (venue, row_of(&data, venue, "005930").current_won));
+    for (venue, won) in shown {
+        assert_eq!(won, if venue == Venue::Krx { 10_600 } else { 10_700 }, "{venue:?}");
+    }
+}

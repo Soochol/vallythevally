@@ -31,17 +31,22 @@ impl Day {
             traded_million_won: price.traded_million_won,
         };
         let held = self.stocks.entry(price.code.to_owned()).or_insert_with(|| LiveStockPrices { code: price.code.to_owned(), combined, krx: None, nxt: None });
-        if held.combined.trade.order() > trade.order() {
-            return false;
+        let newest_combined = held.combined.trade.order() <= trade.order();
+        if newest_combined {
+            held.combined = combined;
         }
-        held.combined = combined;
-        match price.exchange {
-            Exchange::Krx => held.krx = Some(trade),
-            Exchange::Nxt => held.nxt = Some(trade),
-            Exchange::Unstated => {}
+        let exchange = match price.exchange {
+            Exchange::Krx => Some(&mut held.krx),
+            Exchange::Nxt => Some(&mut held.nxt),
+            Exchange::Unstated => None,
+        };
+        let newest_exchange = exchange.filter(|last| last.is_none_or(|last| last.order() <= trade.order()));
+        let applied = newest_combined || newest_exchange.is_some();
+        if let Some(last) = newest_exchange {
+            *last = Some(trade);
         }
-        self.changed = true;
-        true
+        self.changed |= applied;
+        applied
     }
 
     pub(super) fn unsaved(&self) -> Option<Vec<LiveStockPrices>> {

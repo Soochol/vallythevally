@@ -11,6 +11,7 @@ use super::parts::{Part, PartFolder, read_part};
 use super::snapshot::{IndexRow, SnapshotBody, SnapshotRow};
 
 const SNAPSHOT_PERIOD_SECS: i64 = 30;
+const CLOCK_SKEW_SECS: i64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,7 +94,8 @@ impl LiveStockPrices {
 impl LiveCombinedPrice {
     fn overlay(&self, row: &mut SnapshotRow, day: &str, snapshot_as_of: i64) -> Option<i64> {
         let LiveVenuePrice { current_won, at, day_volume } = self.trade;
-        if !supersedes(at, row, snapshot_as_of) {
+        let snapshot_is_later_in_the_same_second = row.traded_at == Some(at) && row.volume > day_volume;
+        if snapshot_is_later_in_the_same_second || !supersedes(at, row, snapshot_as_of) {
             return None;
         }
         day.clone_into(&mut row.day);
@@ -111,7 +113,7 @@ impl LiveCombinedPrice {
 
 fn supersedes(at: i64, row: &SnapshotRow, snapshot_as_of: i64) -> bool {
     match row.traded_at {
-        Some(traded_at) if traded_at <= snapshot_as_of && traded_at != at => at > traded_at,
+        Some(traded_at) if traded_at <= snapshot_as_of + CLOCK_SKEW_SECS && traded_at != at => at > traded_at,
         _ => snapshot_as_of - at < SNAPSHOT_PERIOD_SECS,
     }
 }
@@ -364,6 +366,28 @@ mod tests {
                 assert_eq!(row_of(&data, venue, "005930").current_won, if live_wins { 10_500 } else { 10_000 }, "{name} {venue:?}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_larger_day_volume_wins_within_the_same_second() {
+        for (snapshot_volume, live_wins) in [(1_600, false), (1_500, true), (1_400, true)] {
+            let tmp = tempfile::tempdir().unwrap();
+            write_board(tmp.path(), Venue::Combined, AS_OF + 1, vec![SnapshotRow { volume: snapshot_volume, ..row("005930", Some(AS_OF)) }]);
+            write_live(tmp.path(), DAY, "collect-01", vec![live("005930", 10_500, AS_OF, 1_500)]);
+            let data = polled(tmp.path()).await;
+            let shown = row_of(&data, Venue::Combined, "005930");
+            assert_eq!((shown.current_won, shown.volume), if live_wins { (10_500, 1_500) } else { (10_000, snapshot_volume) }, "시세 거래량 {snapshot_volume}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_trade_slightly_ahead_of_as_of_is_not_covered_by_an_older_trade() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_board(tmp.path(), Venue::Combined, AS_OF, vec![row("005930", Some(AS_OF + 1))]);
+        write_live(tmp.path(), DAY, "collect-01", vec![live("005930", 10_500, AS_OF - 20, 900)]);
+        let data = polled(tmp.path()).await;
+        let shown = row_of(&data, Venue::Combined, "005930");
+        assert_eq!((shown.current_won, shown.volume, shown.traded_at), (10_000, 1_000, Some(AS_OF + 1)));
     }
 
     #[tokio::test]
