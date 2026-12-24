@@ -9,6 +9,7 @@ pub mod futures_days;
 mod global_indices;
 mod jsonl;
 pub mod krx_minutes;
+mod live_prices;
 mod market_lists;
 mod micro_live;
 pub mod micro_minutes;
@@ -20,6 +21,7 @@ mod quote_cell_book;
 mod quote_minutes;
 mod rankings;
 mod overview;
+mod parts;
 mod snapshot;
 mod symbol_flow;
 mod symbols;
@@ -68,7 +70,8 @@ pub use rankings::{
     ConditionEntry, ConditionState, DEFAULT_PAGES, DEFAULT_PERIOD_SECS, FirstPages, MergedCondition, MergedRankings, RankingsBoard, RankingsPartBody, ReceivedRanking, SharedRankingRow, broker_of_part,
     condition_key, default_rankings, part_path, read_own_part, to_api_broker,
 };
-pub use write::{FeedWriter, write_snapshot, write_snapshot_at};
+pub use write::{FeedWriter, replace_snapshot_at, write_snapshot, write_snapshot_at};
+pub use live_prices::{LiveCombinedPrice, LivePriceBoard, LivePricesBody, LiveStockPrices, LiveVenuePrice, MergedLivePrices, PriceTable, live_price_path, price_table, read_own_live_prices};
 pub use overview::{CardSlot, CardValue, CreditDaysBoard, DaySamples, FlowDaysBoard, FuturesDaysBoard, Ledger, LedgerBoard, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, Sample, SampleBoard, SampleValue, filter_market_samples, sample_day_of_file};
 pub use symbol_flow::{
     FLOW_FORMAT_VERSION, FlowBlock, FlowCursor, FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, SYMBOL_FLOW_FOLDER, complete_jsonl_prefix, flow_folder, flow_links_dir,
@@ -210,6 +213,8 @@ pub struct SharedData {
     dir: OnceLock<PathBuf>,
     snapshot_stale_limit: OnceLock<Duration>,
     pub rankings: RankingsBoard,
+    pub live_prices: LivePriceBoard,
+    price_tables: live_prices::PriceTables,
     pub market_samples: SampleBoard,
     pub futures_days: FuturesDaysBoard,
     pub flow_days: FlowDaysBoard,
@@ -231,6 +236,8 @@ impl SharedData {
             snapshot_nxt: Board::new(DataKind::SnapshotNxt),
             symbols: Board::new(DataKind::Symbols),
             rankings: RankingsBoard::new(),
+            live_prices: LivePriceBoard::new(),
+            price_tables: Default::default(),
             kiwoom_themes: Board::new(DataKind::KiwoomThemes),
             intraday_themes: Board::new(DataKind::IntradayThemes),
             vi_events: Board::new(DataKind::ViEvents),
@@ -280,6 +287,7 @@ impl SharedData {
             DataKind::Minute => self.minutes.day().is_some(),
             DataKind::QuoteCellLive => self.quote_cells.day().is_some(),
             DataKind::Rankings => self.rankings.current().is_some(),
+            DataKind::LivePrice => self.live_prices.current().is_some(),
             DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => false,
         }
     }
@@ -323,6 +331,17 @@ impl SharedData {
         }
     }
 
+    pub fn price_table(&self, venue: Venue) -> Option<Arc<PriceTable>> {
+        self.price_tables.current(venue)
+    }
+
+    fn refresh_price_tables(&self) {
+        let live = self.live_prices.current();
+        for venue in Venue::ALL {
+            self.price_tables.refresh(venue, self.snapshot(venue).current(), live.clone());
+        }
+    }
+
     pub fn start(self: &Arc<Self>, settings: Option<&SharedDataSettings>) -> Option<tokio::task::JoinHandle<()>> {
         let settings = settings?.clone();
         self.enable(settings.dir.clone());
@@ -357,6 +376,7 @@ impl SharedData {
             data.flow_days.poll(&dir);
             data.credit_days.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
+            data.refresh_price_tables();
         })
         .await
         {
@@ -385,6 +405,7 @@ impl SharedData {
             DataKind::Minute => self.minutes.poll(dir),
             DataKind::QuoteCellLive => self.quote_cells.poll(dir),
             DataKind::Rankings => self.rankings.poll(dir),
+            DataKind::LivePrice => self.live_prices.poll(dir),
             DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => {}
         }
     }
@@ -393,6 +414,7 @@ impl SharedData {
         match kind {
             DataKind::Probe => self.probe.errors() + self.probe_feed.errors(),
             DataKind::Rankings => self.rankings.errors(),
+            DataKind::LivePrice => self.live_prices.errors(),
             DataKind::KiwoomThemes => self.kiwoom_themes.errors(),
             DataKind::IntradayThemes => self.intraday_themes.errors(),
             DataKind::ViEvents => self.vi_events.errors(),
@@ -417,6 +439,7 @@ impl SharedData {
         match kind {
             DataKind::Probe => self.probe.age_secs(now),
             DataKind::Rankings => self.rankings.age_secs(now),
+            DataKind::LivePrice => self.live_prices.age_secs(now),
             DataKind::KiwoomThemes => self.kiwoom_themes.age_secs(now),
             DataKind::IntradayThemes => self.intraday_themes.age_secs(now),
             DataKind::ViEvents => self.vi_events.age_secs(now),

@@ -151,6 +151,11 @@ pub(crate) struct TradeFields<'a> {
     pub(crate) quantity: Option<Cow<'a, str>>,
     pub(crate) cumulative_value: Option<Cow<'a, str>>,
     pub(crate) exchange: Option<Cow<'a, str>>,
+    pub(crate) change: Option<Cow<'a, str>>,
+    pub(crate) cumulative_volume: Option<Cow<'a, str>>,
+    pub(crate) open: Option<Cow<'a, str>>,
+    pub(crate) high: Option<Cow<'a, str>>,
+    pub(crate) low: Option<Cow<'a, str>>,
 }
 
 impl<'de> RealValues<'de> for TradeFields<'de> {
@@ -168,6 +173,21 @@ impl<'de> RealValues<'de> for TradeFields<'de> {
                 let mut fields = TradeFields::default();
                 let mut wrong_type = false;
                 while let Some(BorrowedKey(key)) = map.next_key::<BorrowedKey<'de>>()? {
+                    let price_only = match key.as_ref() {
+                        "11" => Some(&mut fields.change),
+                        "13" => Some(&mut fields.cumulative_volume),
+                        "16" => Some(&mut fields.open),
+                        "17" => Some(&mut fields.high),
+                        "18" => Some(&mut fields.low),
+                        _ => None,
+                    };
+                    if let Some(target) = price_only {
+                        *target = match map.next_value::<LenientFieldStr<'de>>()? {
+                            LenientFieldStr::Str(text) => Some(text),
+                            LenientFieldStr::Absent | LenientFieldStr::WrongType => None,
+                        };
+                        continue;
+                    }
                     let target = match key.as_ref() {
                         "20" => &mut fields.time,
                         "10" => &mut fields.price,

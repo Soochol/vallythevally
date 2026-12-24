@@ -1,12 +1,11 @@
-import { type ShownPrice, shownPriceOf } from "../../lib/expectedQuote";
+import { shownPriceOf } from "../../lib/expectedQuote";
 import { useQueryClient } from "@tanstack/react-query";
-import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
 import { nameLines, tileLabel, type TileLabel } from "../../lib/heat/tileLabel";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { quoteBook } from "../../stores/realtime";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
@@ -20,6 +19,7 @@ import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import type { TileRect } from "./treemap";
 import { type Size, useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import { useLiveQuote } from "./useLiveQuote";
 
 export const MAP_WIDTH = 160;
 export const MAP_HEIGHT = 90;
@@ -71,12 +71,6 @@ interface TileProps {
   consumeLongPress(): boolean;
 }
 
-function useShownPrice(row: SnapshotRow): ShownPrice {
-  const { code } = row;
-  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
-  return shownPriceOf(useSyncExternalStore(subscribe, () => quoteBook.get(code)).quote, row);
-}
-
 const Tile = memo(function Tile({
   themeId,
   row,
@@ -98,7 +92,7 @@ const Tile = memo(function Tile({
   onTouchEnd,
   consumeLongPress,
 }: TileProps) {
-  const { changeRate: rate, expected } = useShownPrice(row);
+  const { changeRate: rate, expected } = shownPriceOf(useLiveQuote(row.code), row);
   const text = rate === null ? "–" : formatPercent(rate);
   return (
     <button
@@ -191,9 +185,7 @@ interface TileSheetProps {
 
 function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRemove, onClose }: TileSheetProps) {
   const titleId = useId();
-  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
-  const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
-  const { price, changeRate: rate, expected } = shownPriceOf(quote, row);
+  const { price, changeRate: rate, expected } = shownPriceOf(useLiveQuote(row.code), row);
   const side = rate === null ? "none" : rateSide(rate);
   const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "full");
   const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;

@@ -395,8 +395,12 @@ _Avoid_: 공유 데이터, 공통 시세
 _Avoid_: 키 분담표, 일 목록
 
 **오늘 시세 스냅샷**:
-장중 30초마다 전 종목의 오늘 시세를 한 번 받아 최신 하나만 덮어쓰는 **공용 자료**. 스크리너의 오늘 요약과 히트맵 지도가 이것을 쓴다. 이 자료를 만드는 일은 뒤 작업이 더한다.
+장중 30초마다 전 종목의 오늘 시세를 한 번 받아 최신 하나만 덮어쓰는 **공용 자료**. 스크리너의 오늘 요약이 이것을 쓰고, **가격표**의 바탕이 된다.
 _Avoid_: 전 종목 시세 캐시
+
+**가격표**:
+**오늘 시세 스냅샷**에 **감독 데몬**이 받은 종목의 마지막 체결 가격을 덮은 거래소별 전 종목 시세(`PriceTable`). 히트맵 보드가 읽는다. 채울 수 없는 값과 받지 않는 종목은 스냅샷의 값 그대로다([ADR 0136](docs/adr/0136-heatmap-reads-a-price-table-of-live-prices-over-the-snapshot.md)).
+_Avoid_: 실시간 시세표, 히트맵 캐시
 
 **분 호가**:
 한 종목의 1분 동안 10호가를 거래소(통합·KRX·NXT)별 종가 사다리(`close`), 총잔량 최대 시점 사다리(`peak`), 가격별 최대 잔량 사다리(`priceMax`)로 줄인 **공용 자료**. **단일가 호가**는 종가와 표시(`singlePrice`)에만 남기고 두 최댓값에서는 뺀다. 수집기가 장중(`quote-minutes-live/`)과 닫힌 날(`quote-minutes/`) 파일로 만들고 서버는 요청한 종목만 읽는다([ADR 0050](docs/adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md)).
@@ -488,7 +492,7 @@ _Avoid_: 파일 꼬리 읽기
 _Avoid_: 허브 종목
 
 **허브 몫**:
-**시세 허브**가 계정 하나에 주는 서로 다른 주식 200개. 창·관심종목·히트맵의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. 창·관심종목·**테마 확대**의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 구독 한도, 쿼터
 
 **키 주인**:
@@ -544,7 +548,7 @@ _Avoid_: 다열 모드, 관심종목 배치, 관심종목 컬럼(컬럼은 가�
 _Avoid_: 히트맵 그룹, 섹션, 종목군
 
 **테마 확대**:
-히트맵 페이지에서 테마 하나를 골라 큰 지도와 옆 종목 목록(요약·편집 조작 포함)을 나란히 보는 화면(`?zoom=<테마 id>`). 리스트 보기와 히트맵 보기 어느 쪽에서든 테마 칩·확대 버튼으로 들어가고, Esc·전체 테마 버튼·브라우저 뒤로 가기로 원래 보기로 돌아온다.
+히트맵 페이지에서 테마 하나를 골라 큰 지도와 옆 종목 목록(요약·편집 조작 포함)을 나란히 보는 화면(`?zoom=<테마 id>`). 리스트 보기와 히트맵 보기 어느 쪽에서든 테마 칩·확대 버튼으로 들어가고, Esc·전체 테마 버튼·브라우저 뒤로 가기로 원래 보기로 돌아온다. **공개 모드**에서는 확대한 테마의 종목만 실시간으로 받고, 전체 보기는 **가격표**를 5초마다 받는다([ADR 0136](docs/adr/0136-heatmap-reads-a-price-table-of-live-prices-over-the-snapshot.md)).
 _Avoid_: 테마 상세, 드릴다운, 확대 모달
 
 **통합 지도**:
@@ -706,7 +710,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(200개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(100개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **실시간 멈춤**:

@@ -1,14 +1,11 @@
 import { shownPriceOf } from "../../lib/expectedQuote";
-import { useMemo, useSyncExternalStore } from "react";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
-import { quoteBook } from "../../stores/realtime";
 import { type TileReadout, usePointedTile } from "./tileReadout";
+import { useLiveQuote } from "./useLiveQuote";
 
 function PointedTile({ row, themeName, themeTraded }: TileReadout) {
-  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
-  const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
-  const { price, changeRate: rate, expected } = shownPriceOf(quote, row);
+  const { price, changeRate: rate, expected } = shownPriceOf(useLiveQuote(row.code), row);
   const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
   return (
     <>

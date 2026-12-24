@@ -30,10 +30,11 @@ pub enum DataKind {
     MarketFeatured,
     GlobalIndices,
     UsIndexFutures,
+    LivePrice,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 19] = [
+    pub const ALL: [DataKind; 20] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -53,6 +54,7 @@ impl DataKind {
         DataKind::MarketFeatured,
         DataKind::GlobalIndices,
         DataKind::UsIndexFutures,
+        DataKind::LivePrice,
     ];
 
     pub fn folder(self) -> &'static str {
@@ -76,6 +78,7 @@ impl DataKind {
             DataKind::MarketFeatured => "market-featured",
             DataKind::GlobalIndices => "global-indices",
             DataKind::UsIndexFutures => "us-index-futures",
+            DataKind::LivePrice => "live-price",
         }
     }
 }

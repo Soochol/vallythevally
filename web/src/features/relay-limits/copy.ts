@@ -1,6 +1,7 @@
+import { ACCOUNT_SYMBOL_QUOTA } from "../../feed/hub";
 import type { RelayLimitReason } from "../../stores/relayLimits";
 
-export const RELAY_SYMBOL_LIMIT = 200;
+export const RELAY_SYMBOL_LIMIT = ACCOUNT_SYMBOL_QUOTA;
 export const RELAY_CANDIDATE_COUNT = 760;
 export const RELAY_BATCH_SECONDS = 0.1;
 export const RELAY_BOOK_DEPTH = 10;

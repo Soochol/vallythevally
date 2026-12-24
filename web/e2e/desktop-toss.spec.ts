@@ -360,12 +360,12 @@ test("웹의 토스 단독 사용자는 앱 전용 잠금 계좌로 보이고 �
 
   expect(tossBridge.restRequests).toEqual([]);
   expect(tossBridge.sockets).toEqual([]);
-  await expect(page.getByTestId("relay-limit-chip")).toHaveText("실시간 200종목까지");
+  await expect(page.getByTestId("relay-limit-chip")).toHaveText("실시간 100종목까지");
   await expect(page.getByRole("region", { name: "주문하려면 증권사 키를 연결하세요" })).toBeVisible();
   await expect.poll(() => hub.messages().some((m) => m.type === "subscribe" && m.symbol === CODE)).toBe(true);
 });
 
-test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안에서 직결하고 넘친 종목은 허브로 넘기지 않으며 지수·VI·고래·히트맵은 허브를 쓴다", async ({
+test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안에서 직결하고 넘친 종목은 허브로 넘기지 않으며 지수·VI·고래·확대한 히트맵 테마는 허브를 쓴다", async ({
   page,
   context,
   scenario,
@@ -447,7 +447,7 @@ test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안
   await expect(page.getByTestId("whale-window")).toBeVisible();
   await expect.poll(() => hubStreams(hub).some((stream) => stream.startsWith("whales|"))).toBe(true);
 
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?zoom=T1");
   await expect.poll(() => hub.messages().some((m) => m.type === "subscribe" && m.channel === "quote" && m.symbol === "300001")).toBe(true);
 });
 

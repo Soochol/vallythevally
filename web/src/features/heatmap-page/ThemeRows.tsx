@@ -1,9 +1,8 @@
 import { shownPriceOf } from "../../lib/expectedQuote";
-import { type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
-import { quoteBook } from "../../stores/realtime";
 import { GripIcon, MoreIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
@@ -11,6 +10,7 @@ import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
 import { PhoneHeatmapRow } from "./PhoneHeatmapListParts";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
+import { useLiveQuote } from "./useLiveQuote";
 import type { SortMode } from "./settings";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
@@ -93,9 +93,7 @@ const lowerHalf = (event: DragEvent<HTMLElement>) => {
 };
 
 function useLiveRowQuote(row: SnapshotRow) {
-  const { code } = row;
-  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
-  const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
+  const quote = useLiveQuote(row.code);
   return { quote: quote ?? null, ...shownPriceOf(quote, row) };
 }
 

@@ -279,7 +279,7 @@ mod tests {
 
     async fn take(agg: &mut Aggregator, recv_ms: i64, text: Utf8Bytes) {
         agg.prepare_day(recv_ms).await;
-        let reading = read_trade_and_minute_frame(text.as_str(), |tick| agg.apply_tick(&tick), |_| {}, |_| {}).unwrap();
+        let reading = read_trade_and_minute_frame(text.as_str(), |tick| agg.apply_tick(&tick), |_| {}, |_| {}, |_| {}).unwrap();
         agg.record_skipped(reading.minute_skipped);
     }
 

@@ -249,7 +249,7 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   useKeyPresenceStore.getState().setEngine("ready");
   useKeyPresenceStore.getState().receiveKeys([]);
   renderWithProviders(<StatusBar />, { client });
-  expect(within(footer()).getByTestId("relay-limit-chip").textContent).toBe("실시간 200종목까지");
+  expect(within(footer()).getByTestId("relay-limit-chip").textContent).toBe("실시간 100종목까지");
   expect(within(footer()).queryByTestId("direct-seat-chip")).toBeNull();
   client.clear();
 });

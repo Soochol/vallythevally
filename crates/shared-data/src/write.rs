@@ -12,17 +12,33 @@ pub fn write_snapshot<B: Serialize>(dir: &Path, header: Header, body: B) -> io::
 }
 
 pub fn write_snapshot_at<B: Serialize>(path: PathBuf, header: Header, body: B) -> io::Result<PathBuf> {
-    let folder = path.parent().expect("자료 파일은 종류 폴더 안에 있다");
+    let (file, temporary) = write_beside(&path, header, body)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, &path)?;
+    File::open(folder_of(&path))?.sync_all()?;
+    Ok(path)
+}
+
+pub fn replace_snapshot_at<B: Serialize>(path: PathBuf, header: Header, body: B) -> io::Result<PathBuf> {
+    let (file, temporary) = write_beside(&path, header, body)?;
+    drop(file);
+    std::fs::rename(&temporary, &path)?;
+    Ok(path)
+}
+
+fn folder_of(path: &Path) -> &Path {
+    path.parent().expect("자료 파일은 종류 폴더 안에 있다")
+}
+
+fn write_beside<B: Serialize>(path: &Path, header: Header, body: B) -> io::Result<(File, PathBuf)> {
+    let folder = folder_of(path);
     std::fs::create_dir_all(folder)?;
     let temporary = folder.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("data"), std::process::id()));
     let bytes = serde_json::to_vec(&Envelope { header, body }).map_err(io::Error::other)?;
     let mut file = File::create(&temporary)?;
     file.write_all(&bytes)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&temporary, &path)?;
-    File::open(folder)?.sync_all()?;
-    Ok(path)
+    Ok((file, temporary))
 }
 
 pub struct FeedWriter {

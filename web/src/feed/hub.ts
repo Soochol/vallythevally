@@ -71,7 +71,7 @@ type Link =
   | { readonly kind: "backoff"; readonly cancel: () => void; readonly reason?: FeedCloseReason }
   | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
 
-export const ACCOUNT_SYMBOL_QUOTA = 200;
+export const ACCOUNT_SYMBOL_QUOTA = 100;
 const HIDDEN_QUOTA_OFFSET = 100;
 
 export const QUOTE_TIER_PRIORITY: Readonly<Record<QuoteTier, number>> = {

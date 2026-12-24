@@ -67,7 +67,7 @@ mod tests {
 
     fn ticks_of(text: &str) -> (Vec<Seen>, u64) {
         let mut seen = Vec::new();
-        let reading = read_trade_and_minute_frame(text, |tick| seen.push((tick.symbol.to_owned(), tick.instrument, tick.exchange, tick.sec, tick.price, tick.volume, tick.cumulative_value)), |_| {}, |_| {}).unwrap();
+        let reading = read_trade_and_minute_frame(text, |tick| seen.push((tick.symbol.to_owned(), tick.instrument, tick.exchange, tick.sec, tick.price, tick.volume, tick.cumulative_value)), |_| {}, |_| {}, |_| {}).unwrap();
         assert_eq!(reading.minute_ticks, seen.len() as u64);
         (seen, reading.minute_skipped)
     }
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_frame_is_an_error_and_other_frames_are_empty() {
-        assert!(read_trade_and_minute_frame("not json", |_| {}, |_| {}, |_| {}).is_err());
+        assert!(read_trade_and_minute_frame("not json", |_| {}, |_| {}, |_| {}, |_| {}).is_err());
         assert_eq!(ticks_of(r#"{"trnm":"PING"}"#), (Vec::new(), 0));
     }
 

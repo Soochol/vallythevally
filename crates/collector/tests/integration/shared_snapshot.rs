@@ -19,18 +19,18 @@ use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, Transpo
 use shared_data::{DataKind, SharedData};
 use tokio::time::{Instant, sleep};
 
-const STOCKS: usize = 250;
+pub(crate) const STOCKS: usize = 250;
 const EVEN_ARE_ON_NXT: usize = STOCKS / 2;
 
-fn day(date: u32) -> KstDate {
+pub(crate) fn day(date: u32) -> KstDate {
     KstDate::parse_yyyymmdd(&date.to_string()).unwrap()
 }
 
-fn at(date: u32, hour: u32, minute: u32, second: u32) -> KstTime {
+pub(crate) fn at(date: u32, hour: u32, minute: u32, second: u32) -> KstTime {
     kst(day(date), hour, minute, second)
 }
 
-fn code_of(index: usize) -> String {
+pub(crate) fn code_of(index: usize) -> String {
     format!("{}", 100_000 + index)
 }
 
@@ -62,7 +62,7 @@ struct Call {
     stk_cd: Option<String>,
 }
 
-struct FakeKiwoom {
+pub(crate) struct FakeKiwoom {
     origin: Instant,
     calls: Mutex<Vec<Call>>,
     failing: AtomicBool,
@@ -72,7 +72,7 @@ struct FakeKiwoom {
 }
 
 impl FakeKiwoom {
-    fn new() -> Arc<FakeKiwoom> {
+    pub(crate) fn new() -> Arc<FakeKiwoom> {
         Arc::new(FakeKiwoom { origin: Instant::now(), calls: Mutex::default(), failing: AtomicBool::new(false), blank_traded: AtomicBool::new(false), no_whole_index: AtomicBool::new(false), omitted: Mutex::default() })
     }
 
@@ -80,11 +80,11 @@ impl FakeKiwoom {
         self.calls.lock().unwrap().iter().filter(|call| call.api == api).map(|call| (call.at, call.stk_cd.clone())).collect()
     }
 
-    fn total(&self) -> usize {
+    pub(crate) fn total(&self) -> usize {
         self.calls.lock().unwrap().len()
     }
 
-    fn per_tick(&self) -> Vec<usize> {
+    pub(crate) fn per_tick(&self) -> Vec<usize> {
         let mut buckets: Vec<usize> = Vec::new();
         for call in self.calls.lock().unwrap().iter() {
             let bucket = (call.at.as_secs() / 30) as usize;
@@ -149,17 +149,17 @@ impl Transport for FakeKiwoom {
     }
 }
 
-fn rest_of(fake: &Arc<FakeKiwoom>, clock: &Clock) -> KiwoomRest {
+pub(crate) fn rest_of(fake: &Arc<FakeKiwoom>, clock: &Clock) -> KiwoomRest {
     let auth = KiwoomAuth::new(Secret::new("key".into()), Secret::new("secret".into()), None);
     KiwoomRest::with_send_spacing(fake.clone(), auth, clock.clone(), Duration::ZERO)
 }
 
-struct Folder {
+pub(crate) struct Folder {
     root: tempfile::TempDir,
 }
 
 impl Folder {
-    fn with_listing(dates: &[u32]) -> Folder {
+    pub(crate) fn with_listing(dates: &[u32]) -> Folder {
         let root = tempfile::tempdir().unwrap();
         let stocks: Vec<ListedStock> = (0..STOCKS).map(|index| ListedStock { code: code_of(index), nxt_enabled: index % 2 == 0, exchange_traded: false }).collect();
         for date in dates {
@@ -168,7 +168,7 @@ impl Folder {
         Folder { root }
     }
 
-    fn shared(&self) -> PathBuf {
+    pub(crate) fn shared(&self) -> PathBuf {
         self.root.path().join("shared")
     }
 
@@ -183,7 +183,7 @@ impl Folder {
     }
 }
 
-fn job_loop(job: &Arc<SnapshotJob>, date: u32, slice: Slice, options: Value) -> JobLoop {
+pub(crate) fn job_loop(job: &Arc<SnapshotJob>, date: u32, slice: Slice, options: Value) -> JobLoop {
     JobLoop { job: job.clone(), observation_date: day(date), period: Duration::from_secs(30), slice, peers: Vec::new(), options }
 }
 
