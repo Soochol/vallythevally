@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { FooterClock } from "./parts";
+import { FooterClock } from "./LadderFooter";
 
 resetDomAfterEach();
 afterEach(() => {

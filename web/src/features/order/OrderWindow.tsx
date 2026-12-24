@@ -16,7 +16,7 @@ import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
-import { LadderFooter, TotalFigure } from "../market-window/parts";
+import { LadderFooter, TotalFigure } from "../market-window/LadderFooter";
 import { type InfoPager, type LadderFooterModel, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { useLadderReplayFills, useLadderView } from "../market-window/useLadderView";
 import { EmptyState, ErrorState } from "../overlay/State";
