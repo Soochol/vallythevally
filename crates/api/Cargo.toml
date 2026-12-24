@@ -28,6 +28,7 @@ contract = { path = "../contract" }
 domain = { path = "../domain" }
 futures-util = "0.3"
 getrandom = "0.3"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form", "json"] }
 serde = { version = "1", features = ["derive"] }
 shared-data = { path = "../shared-data" }
@@ -47,6 +48,7 @@ url = "2"
 test-features = { path = "../test-features" }
 tempfile = "3"
 fake-idp = { path = "../fake-idp" }
+openssl = "0.10"
 ring = "0.17"
 
 [lints]

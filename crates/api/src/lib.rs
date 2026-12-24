@@ -12,6 +12,7 @@ mod error;
 mod idp;
 mod internal_orders;
 mod key_owner;
+pub mod mail;
 pub mod ops;
 mod orders_user;
 mod public_home_reads;
