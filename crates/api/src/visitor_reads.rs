@@ -39,53 +39,6 @@ pub(crate) fn is_visitor_read(access: VisitorAccess, method: &Method, path: &str
 mod tests {
     use super::*;
 
-    const CHART_READS: [&str; 18] = [
-        "/api/symbols",
-        "/api/symbols/005930",
-        "/api/symbol-logos",
-        "/api/bars",
-        "/api/bars/jump",
-        "/api/quotes",
-        "/api/symbols/005930/quote-totals",
-        "/api/symbols/005930/program-series",
-        "/api/symbols/005930/day-summary",
-        "/api/symbols/005930/krx-close",
-        "/api/symbols/005930/after-hours",
-        "/api/symbols/005930/fundamentals",
-        "/api/symbols/005930/financials",
-        "/api/symbols/005930/tick-cvd",
-        "/api/symbols/005930/tape-velocity",
-        "/api/symbols/005930/foreign-broker-series",
-        "/api/symbols/005930/investor-net-shares",
-        "/api/symbols/005930/move-reason",
-    ];
-
-    const REALTIME_READS: [&str; 7] = [
-        "/api/symbols/005930/order-book",
-        "/api/symbols/005930/quote-depth",
-        "/api/symbols/005930/trades",
-        "/api/symbols/005930/trades/older",
-        "/api/symbols/005930/program-trades",
-        "/api/symbols/005930/fresh-walls",
-        "/api/symbols/005930/expected-history",
-    ];
-
-    fn opened(access: VisitorAccess, path: &str) -> bool {
-        is_visitor_read(access, &Method::GET, path)
-    }
-
-    #[test]
-    fn each_level_opens_its_own_reads_and_the_levels_below() {
-        for path in CHART_READS {
-            assert_eq!((opened(VisitorAccess::Closed, path), opened(VisitorAccess::Charts, path), opened(VisitorAccess::Realtime, path)), (false, true, true), "{path}");
-        }
-        for path in REALTIME_READS {
-            assert_eq!((opened(VisitorAccess::Closed, path), opened(VisitorAccess::Charts, path), opened(VisitorAccess::Realtime, path)), (false, false, true), "{path}");
-        }
-        assert!(is_visitor_read(VisitorAccess::Charts, &Method::POST, "/api/rankings"));
-        assert_eq!(CHART_READS.len() + REALTIME_READS.len() + 1, VISITOR_READS.len());
-    }
-
     #[test]
     fn everything_outside_the_table_stays_closed() {
         for (method, path) in [

@@ -46,7 +46,7 @@ async fn front(visitor_access: VisitorAccess, client_ip_header: bool) -> Front {
     let screener_copy = shared.path().join("screener-copy.duckdb");
     operator.export_copy(&screener_copy).unwrap();
     let query = QuerySettings { socket, per_second: 1_000, burst: 1_000 };
-    let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
+    let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: Some(shared.path().join("financials.db")), screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
     let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(shared.path()).await;
     let guard = client_ip_header.then(|| GuardSettings { client_ip_header: Some(IP_HEADER.parse().unwrap()), legal_ready: false });
@@ -94,7 +94,7 @@ impl Stranger {
     }
 }
 
-const CHART_READS: [&str; 18] = [
+const CHART_READS: [&str; 19] = [
     "/api/symbols?q=%EC%82%BC%EC%84%B1",
     "/api/symbols/005930",
     "/api/symbol-logos?symbols=005930",
@@ -107,6 +107,7 @@ const CHART_READS: [&str; 18] = [
     "/api/symbols/005930/krx-close",
     "/api/symbols/005930/after-hours?date=20261109&session=close",
     "/api/symbols/005930/fundamentals",
+    "/api/symbols/005930/financials",
     "/api/symbols/005930/tick-cvd?period=15m",
     "/api/symbols/005930/tape-velocity?period=15m",
     "/api/symbols/005930/foreign-broker-series?period=15m",
