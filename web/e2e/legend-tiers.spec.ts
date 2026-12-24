@@ -287,6 +287,30 @@ test("화면 내 최고 글자는 범례 글자와 겹치지 않는다", async (
   expect(await page.evaluate((time) => window.chartProbe.chart.timeScale().timeToCoordinate(time) !== null, toChartTime(source.bars[peak]!.t))).toBe(true);
 });
 
+test("범례 값이 숨은 동안 최고 글자는 화살표 바로 위에 있고 값이 보이면 겹치지 않게 비켜난다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  const source: BarsPage = scenario.market.page({ symbol: "005930", venue: "combined", period: "D", limit: 500 });
+  const peak = source.bars.length - 80;
+  const bars = source.bars.map((bar, i) => (i === peak ? { ...bar, h: Math.round(bar.h * 2) } : bar));
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", () => ({ body: { ...source, bars } }));
+  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(6), showExtremes: true, visibleBars: 120 })]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chart");
+  await ready(page);
+  await page.mouse.move(1, 1);
+  const chart = (await stable(page)).chart;
+  const offset = async () => {
+    const { dot, label } = await extremeLabel(page);
+    return Math.abs(label.x + label.width / 2 - dot.x - dot.width / 2);
+  };
+  await expect.poll(offset).toBeLessThanOrEqual(1);
+
+  await page.mouse.move(chart.x + chart.width / 2, chart.y + chart.height / 2);
+  await expect.poll(offset).toBeGreaterThan(20);
+  const { label } = await extremeLabel(page);
+  expect(isApart(label, (await stable(page)).legendTexts)).toBe(true);
+});
+
 test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범례가 커져도 화면 내 최고 꼬리표는 범례를 다시 피한다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   await installLegendSourceProbe(page, true);

@@ -332,30 +332,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--win-gap);
-  padding: var(--s1) calc(var(--win-gap) + var(--s0)) 0;
+  padding: 0 calc(var(--win-gap) + var(--s0));
   font-size: var(--fs-row-sub);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
-}
-.tm-ratio-bar {
-  position: absolute;
-  top: 0;
-  left: calc(var(--win-gap) + var(--s0));
-  right: calc(var(--win-gap) + var(--s0));
-  height: var(--s1);
-  display: flex;
-  overflow: hidden;
-  border-radius: var(--s0);
-  background: var(--line);
-  pointer-events: none;
-}
-.tm-ratio-ask {
-  background: var(--down);
-}
-.tm-ratio-bid {
-  background: var(--up);
 }
 .tm-foot-side {
   display: inline-flex;
@@ -366,10 +348,6 @@
 }
 .tm-foot-side b {
   font-weight: 500;
-}
-.tm-foot-mid {
-  flex: none;
-  color: var(--text-3);
 }
 .tm-card-status {
   flex: none;
@@ -408,11 +386,6 @@
 }
 @container tm-card (width < 210px) {
   .tm-foot-label {
-    display: none;
-  }
-}
-@container tm-card (width < 176px) {
-  .tm-foot-mid {
     display: none;
   }
 }

@@ -10,7 +10,6 @@ import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
-import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { ClockIcon, CloseIcon, MoreIcon } from "../../ui/icons";
 import { clearCellMatchedDay } from "../jump/matchedDayAction";
 import { Popover } from "../../ui/Popover";
@@ -215,8 +214,6 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const cell = useCell(cellId);
-  const settingsModified = useChartSettingsModified(cell);
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const { layout, pastView, replaySlot } = useChartHeadLayout(root, cellId, variant);
@@ -244,7 +241,6 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"}
             data-testid="chart-head-more"
             data-chart-panel-more={cellId}
-            data-modified={settingsModified ? "true" : undefined}
             aria-label="차트 도구"
             title="창이 좁아 접은 차트 도구"
             aria-haspopup="true"
@@ -254,7 +250,6 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             onClick={() => (calendarFolded && calendarOpen && !menuOpen ? closeCalendar() : setOpen((now) => !now))}
           >
             <MoreIcon size={14} />
-            <span aria-hidden="true" className="dock-chart-settings-dot" />
           </button>
           {menuOpen ? (
             <Popover

@@ -197,9 +197,9 @@ test("한투가 받는 예상체결 순위는 관리종목 빼기가 꺼지고 �
 
   const { client } = renderWithProviders(<RankingWindow id={windowId("rk-exp")} />);
   fireEvent.click(await screen.findByRole("button", { name: "조건" }));
-  const managed = within(screen.getByRole("dialog", { name: "순위 조건" })).getByRole("button", { name: "관리종목 빼기" }) as HTMLButtonElement;
+  const managed = within(screen.getByRole("dialog", { name: "순위 조건" })).getByRole("switch", { name: "관리종목 빼기" }) as HTMLButtonElement;
   expect(managed.disabled).toBe(true);
-  expect(managed.getAttribute("aria-pressed")).toBe("false");
+  expect(managed.getAttribute("aria-checked")).toBe("false");
   expect(managed.getAttribute("title")).toBe("지금 시세에서는 고를 수 없습니다");
   client.clear();
 });

@@ -16,6 +16,7 @@ export interface LiveStatusProps {
   statusTestId?: string;
   dotTestId?: string;
   className?: string;
+  quiet?: boolean;
   onToggle(): void;
 }
 
@@ -30,17 +31,18 @@ export function LiveStatus({
   statusTestId,
   dotTestId,
   className = "",
+  quiet = false,
   onToggle,
 }: LiveStatusProps) {
   const state: LiveStatusState = failure !== null ? "failed" : loading ? "loading" : live ? "live" : "idle";
   const title = failure !== null ? `받지 못했습니다 · ${failure}` : loading ? loadingLabel : stopped ? "멈춤" : undefined;
   const toggleLabel = stopped ? "이어 받기" : "멈추기";
   return (
-    <span className={className ? `ui-live-status ${className}` : "ui-live-status"} data-testid={statusTestId}>
+    <span className={className ? `ui-live-status ${className}` : "ui-live-status"} data-quiet={quiet && state === "live" ? "" : undefined} data-testid={statusTestId}>
       <span className="ui-live-dot" data-testid={dotTestId} data-state={state} title={title} aria-hidden="true" />
       {fetchedAt !== null && (
         <>
-          <span>
+          <span className="ui-live-time">
             <span className="sr-only">받은 시각 </span>
             {formatClock(fetchedAt)}
           </span>

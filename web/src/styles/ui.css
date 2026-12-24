@@ -11,7 +11,7 @@
 .ui-dialog-row { display:grid; grid-template-columns:92px minmax(0, 1fr); align-items:start; gap:var(--ctrl-gap); }
 .ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctl-m); }
 .ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); padding:var(--ui-field-py, var(--size-8)) var(--ui-field-px, var(--size-8)); font-size:var(--ui-fs-b, inherit); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.ui-field:focus { border-color:var(--accent); box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
+.ui-field:not(button):focus { border-color:var(--accent); box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
 .ui-field:disabled { border-color:var(--line-subtle); background:transparent; color:var(--text-3); }
 .ui-field-cell .ui-field { padding-right:var(--size-120); }
 .ui-field[aria-invalid=true] { border-color:var(--warning); }

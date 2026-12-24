@@ -110,7 +110,7 @@ test.describe("정규장 마감 뒤", () => {
     const closeDaily = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/krx-close`);
     await openBook(page, scenario);
     await closeDaily.received;
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("-");
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("—");
     const before = await infoRowTops(page);
 
     closeDaily.reply({ body: { symbol: CODE, date: "2026-11-09", price: 171_700 } satisfies SymbolKrxClose });

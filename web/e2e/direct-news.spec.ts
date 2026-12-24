@@ -678,7 +678,7 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   expect(dates).toEqual(["2026-11-09", "2026-11-07", "2026-11-06", "2026-11-05"]);
 
   await expect(win.locator('.news-day[data-date="2026-11-09"] .news-return')).toHaveText("0.00%");
-  await expect(win.locator('.news-day[data-date="2026-11-06"] .news-return')).toHaveText("-4.00%");
+  await expect(win.locator('.news-day[data-date="2026-11-06"] .news-return')).toHaveText("−4.00%");
   await expect(win.locator('.news-day[data-date="2026-11-05"] .news-return')).toHaveText("+5.00%");
   await expect(win.locator('.news-day[data-date="2026-11-07"] .win-tag')).toHaveText("휴장");
 

@@ -26,7 +26,6 @@ export interface SummaryActor {
 }
 
 export interface PeriodSummary {
-  readonly requestedDays: number;
   readonly actualDays: number;
   readonly actors: readonly [SummaryActor, SummaryActor, SummaryActor];
 }
@@ -90,7 +89,6 @@ export function summarizePeriod(
     };
   };
   return {
-    requestedDays,
     actualDays: slice.length,
     actors: [build(0), build(1), build(2)],
   };

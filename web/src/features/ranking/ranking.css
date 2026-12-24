@@ -13,11 +13,11 @@
 .rk-changed { display:flex; flex:1; justify-content:flex-end; gap:var(--win-gap); min-width:0; overflow:hidden; }
 .rk-mini { flex:none; padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); background:var(--raised); font-size:var(--fs-row-sub); line-height:calc(var(--win-chip-h) + 2px); color:var(--text-2); white-space:nowrap; }
 .rk-condition-button { flex:none; gap:var(--s1); }
+.rk-condition-button, .rk-foot > .btn { margin-right:calc(-1 * var(--ctrl-pad-x)); }
 .rk-popover { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:max-content; max-width:calc(100vw - var(--s5)); }
 .rk-conditions { display:flex; flex-direction:column; gap:var(--ctrl-gap); }
 .rk-field { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); font-size:var(--ctrl-fs-s); color:var(--text-2); }
 .rk-field .ui-field { min-height:var(--ctl-m); min-width:120px; padding-block:0; font-size:var(--ctrl-fs-s); }
-.rk-toggles { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap-s); padding-top:var(--ctrl-gap); border-top:1px solid var(--line); }
 .rk-failure { color:var(--danger); }
 .rk-body { display:flex; flex:1; flex-direction:column; min-height:0; }
 .rk-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding:0 var(--s1); outline:none; }

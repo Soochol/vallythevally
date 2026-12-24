@@ -423,7 +423,7 @@ test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽
   expect(look.firstBackground, note).not.toBe("rgba(0, 0, 0, 0)");
 });
 
-test("호가 칸 격자의 좌우 바깥 여백은 12px이고 비율 막대는 칸 안쪽 여백만큼 들어가 4px 높이이며 합계는 라벨이 앞에 온다", async ({ page, scenario }) => {
+test("호가 칸 격자의 좌우 바깥 여백은 12px이고 합계 줄은 막대와 비율 없이 매도·매수 수량만 보인다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   pinQuote(scenario, "005930", BASE);
   await page.goto("/chart");
@@ -432,26 +432,17 @@ test("호가 칸 격자의 좌우 바깥 여백은 12px이고 비율 막대는 �
   const look = await tapeWindow(page).evaluate((root) => {
     const body = root.querySelector(".tm-body")!.getBoundingClientRect();
     const cards = [...root.querySelectorAll("[data-tape-cell]")].map((el) => el.getBoundingClientRect());
-    const foot = root.querySelector("[data-tape-cell] .tm-card-foot")!;
-    const footBox = foot.getBoundingClientRect();
-    const bar = foot.querySelector(".tm-ratio-bar")!.getBoundingClientRect();
     const totals = root.querySelector("[data-testid=tape-totals-0]")!;
     return {
       left: cards[0]!.left - body.left,
       right: body.right - cards.at(-1)!.right,
-      barHeight: bar.height,
-      barLeft: bar.left - footBox.left,
-      barRight: footBox.right - bar.right,
       totals: (totals.textContent ?? "").replace(/\s+/g, " "),
     };
   });
   const note = JSON.stringify(look);
   expect(look.left, note).toBe(12);
   expect(look.right, note).toBe(12);
-  expect(look.barHeight, note).toBe(4);
-  expect(look.barLeft, note).toBe(look.barRight);
-  expect(look.barLeft, note).toBeGreaterThan(0);
-  expect(look.totals, note).toMatch(/^매도\s?[\d,]+.*매수\s?[\d,]+$/);
+  expect(look.totals, note).toMatch(/^매도\s?[\d,]+매수\s?[\d,]+$/);
 });
 
 test("360×260 최소 창에서 상단 바와 칸 가로 넘침이 없고 종목명 폭이 보장된다", async ({ page, scenario }) => {

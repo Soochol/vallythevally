@@ -204,9 +204,6 @@ export const TapeCell = memo(function TapeCell({
 
   const askTotal = view?.totalAsk ?? 0;
   const bidTotal = view?.totalBid ?? 0;
-  const totalSum = askTotal + bidTotal;
-  const askPct = totalSum > 0 ? (askTotal / totalSum) * 100 : 50;
-  const bidPct = 100 - askPct;
 
   const name = info?.name ?? code;
   const number = index + 1;
@@ -375,16 +372,9 @@ export const TapeCell = memo(function TapeCell({
         </div>
       ) : show.totals ? (
         <div className="tm-card-foot" data-testid={`tape-totals-${index}`}>
-          <div className="tm-ratio-bar" aria-hidden="true">
-            <i className="tm-ratio-ask" style={{ width: `${askPct}%` }} />
-            <i className="tm-ratio-bid" style={{ width: `${bidPct}%` }} />
-          </div>
           <span className="tm-foot-side">
             <span className="tm-foot-label">매도</span>
             <b className="tm-down">{formatQuantity(askTotal)}</b>
-          </span>
-          <span className="tm-foot-mid">
-            {totalSum > 0 ? `매수 ${Math.round(bidPct)}%` : "—"}
           </span>
           <span className="tm-foot-side">
             <span className="tm-foot-label">매수</span>

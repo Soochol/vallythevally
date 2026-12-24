@@ -102,6 +102,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
             loadingLabel="순위를 받는 중"
             statusTestId="ranking-status"
             dotTestId="ranking-live"
+            quiet
             onToggle={() => setStopped(!stopped)}
           />
         </WindowHeadOr>}

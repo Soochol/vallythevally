@@ -29,7 +29,7 @@ test("발동가를 모르면 계산값을 발동 칸에 두고 값을 모르면 
   expect(row(page2({ ...VI, triggered: { direction: "up", price: null } }), 2)).toEqual({ label: "상승VI 발동", value: "77,000", tone: "warning" });
   for (const vi of [null, undefined, { up: null, down: null, triggered: null }]) {
     const lines = page2(vi);
-    expect([row(lines, 2), row(lines, 3)]).toEqual([{ label: "상승VI", value: "-", tone: null }, { label: "하락VI", value: "-", tone: null }]);
+    expect([row(lines, 2), row(lines, 3)]).toEqual([{ label: "상승VI", value: "—", tone: null }, { label: "하락VI", value: "—", tone: null }]);
   }
 });
 

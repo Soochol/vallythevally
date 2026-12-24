@@ -19,7 +19,7 @@ test("시세 쪽 칸을 바꾸면 그 칸만 다른 값이 되고 시가·고가
     ["시가", "+0.14%", "up"],
     ["고가", "+1.43%", "up"],
     ["저가", "−1.43%", "down"],
-    ["종가", "-", null],
+    ["종가", "—", null],
     ["평균가", "70,300", "up"],
     ["동시간비", "93.95%", null],
     ["회전율", "2.47%", null],
@@ -35,8 +35,8 @@ test("종목 쪽 칸을 바꾸면 상·하한까지 남은 폭과 상장주식�
   expect(shown(lines)).toEqual([
     ["상한까지", "+29.45%", "up"],
     ["하한까지", "−30.30%", "down"],
-    ["상승VI", "-", null],
-    ["하락VI", "-", null],
+    ["상승VI", "—", null],
+    ["하락VI", "—", null],
     ["상장주식", "5,000만주", null],
   ]);
 });
@@ -44,7 +44,7 @@ test("종목 쪽 칸을 바꾸면 상·하한까지 남은 폭과 상장주식�
 test("모르는 값으로 바꾼 칸은 대시다", () => {
   for (const [page, keys] of [[0, PAGE_0], [1, PAGE_1]] as const) {
     const lines = quoteInfoItems(page, unknown, new Set(keys));
-    expect(lines.every((line) => line.kind === "item" && line.item.value === "-" && line.item.tone === null)).toBe(true);
+    expect(lines.every((line) => line.kind === "item" && line.item.value === "—" && line.item.tone === null)).toBe(true);
     expect(lines.length).toBeGreaterThan(0);
   }
 });
@@ -87,6 +87,6 @@ test("KRX종가는 저가 아래에 한 줄로 나오고 시가·고가·저가�
 test("KRX종가를 몰라도 칸은 대시로 남는다", () => {
   for (const input of [known, { ...known, krxClose: null }]) {
     expect(quoteInfoItems(0, input).map((line) => line.key)).toEqual(["open", "high", "low", "close", "base", "volume", "value"]);
-    expect(shown(quoteInfoItems(0, input)).at(3)).toEqual(["KRX종가", "-", null]);
+    expect(shown(quoteInfoItems(0, input)).at(3)).toEqual(["KRX종가", "—", null]);
   }
 });

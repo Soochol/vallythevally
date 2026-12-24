@@ -49,6 +49,7 @@
 .wh-col-trade-net { width: 92px; }
 
 .wh-table thead {
+  --colhead-line: transparent;
   position: sticky;
   top: 0;
   z-index: 1;

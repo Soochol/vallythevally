@@ -48,6 +48,11 @@
   overflow: hidden;
 }
 
+.sim-ref-svg,
+.sim-thumb-svg {
+  margin-left: calc(-1 * var(--s1));
+}
+
 .sim-ref-preview:disabled {
   cursor: default;
 }
@@ -84,6 +89,7 @@
   align-items: center;
   gap: var(--s1);
   margin-left: auto;
+  margin-right: calc(-1 * var(--ctrl-pad-x));
 }
 
 
@@ -124,6 +130,7 @@
 }
 
 .sim-toggles {
+  margin-inline: calc(-1 * min(var(--s2), var(--win-pad-x)));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -168,6 +175,10 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.sim-list-wrap > .win-toolbar {
+  padding-right: calc(var(--s0) * 3);
 }
 
 .sim-list-title {
@@ -296,6 +307,7 @@
 
 
 .sim-star-btn {
+  margin-right: calc(-1 * var(--s1));
   color: var(--text-3);
 }
 

@@ -108,7 +108,7 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   const info = page.getByTestId("ladder-info");
   await expect(info).toHaveCount(7);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "-", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "—", "69,000", "123만", "864억"]);
   await expect(info.filter({ hasText: "시가" }).locator("b")).toHaveAttribute("data-tone", "up");
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
 
@@ -209,7 +209,7 @@ test("정보란 넘김 단추는 초점을 지키며 Enter·Space로 바뀐다",
 
 test("고가·저가가 없으면 대시로 보이고 정보란 높이와 아래 점 자리는 그대로다", async ({ page, scenario }) => {
   await open(page, scenario, 70000, 1000, [], { high: null, low: null });
-  await expect(infoValues(page)).toHaveText(["69,900", "-", "-", "-", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "—", "—", "—", "69,000", "123만", "864억"]);
   const card = (await infoCard(page).boundingBox())!;
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   expect(Math.abs((await center(infoDots(page).nth(0))).y - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
@@ -747,6 +747,19 @@ test("10호가 창을 폭 280px까지 줄이면 W0이라 사다리 체결 칸을
     expect(part.gap, note).toBeGreaterThanOrEqual(5.99);
     expect(part.scroll, note).toBe(true);
   }
+});
+
+test("좁은 10호가 창의 짧은 잔량은 막대 끝에서 4px 떨어진다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  await bookGroup(page).evaluate((element) => { element.style.width = "280px"; });
+  await expect.poll(async () => (await bookGroup(page).boundingBox())!.width).toBe(280);
+  await expect(book(page).locator(".mw-qty-value")).toHaveCount(20);
+  const gaps = await book(page).locator(".mw-qty:has(> .mw-qty-value)").evaluateAll((cells) => cells.map((cell) => {
+    const outer = cell.getBoundingClientRect();
+    const inner = cell.querySelector(".mw-qty-value")!.getBoundingClientRect();
+    return Math.round(cell.getAttribute("data-side") === "ask" ? outer.right - inner.right : inner.left - outer.left);
+  }));
+  expect(new Set(gaps)).toEqual(new Set([4]));
 });
 
 test("교차 호가에서 같은 가격은 매도 줄과 매수 줄로 나뉘고 현재가 행은 하나다", async ({ page, scenario }) => {

@@ -66,7 +66,7 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 정보란 넘김 왕복 유�
   await waitFor(() => expect(infoSlotEl("시가")?.textContent).toContain("69,900"));
 
   fireEvent.click(infoSlotEl("거래량")!);
-  expect(infoSlotEl("동시간비")?.textContent).toContain("-");
+  expect(infoSlotEl("동시간비")?.textContent).toContain("—");
 
   await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
   await act(async () => {
@@ -144,8 +144,8 @@ test("정규장 VI 발동 시 예상가와 수량이 보이고 해제 뒤 KRX �
   const offView = renderWithProviders(<BookWindow id={windowId("book")} />);
   await offView.findByTestId("price-ladder");
   fireEvent.click(offView.getByRole("button", { name: "종목 정보 보기" }));
-  await waitFor(() => expect(infoSlotEl("상승VI")?.textContent).toContain("-"));
-  expect(infoSlotEl("하락VI")?.textContent).toContain("-");
+  await waitFor(() => expect(infoSlotEl("상승VI")?.textContent).toContain("—"));
+  expect(infoSlotEl("하락VI")?.textContent).toContain("—");
   expect(offEnv.daySummaryCalls("krx")).toBe(0);
   offView.client.clear();
   offView.unmount();

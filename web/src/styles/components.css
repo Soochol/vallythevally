@@ -111,6 +111,10 @@
   .ui-live-dot[data-state="loading"] { background:var(--warning); }
   .ui-live-dot[data-state="failed"] { background:var(--danger); }
   .ui-live-pause { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
+  .ui-live-status[data-quiet]:not(:has([data-stale=true])) > :is(.ui-live-dot, .ui-live-time) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  @media (hover:hover) and (pointer:fine) {
+    :is(.window-frame, .dock-window-host, .dock-tabs):not(:hover, :focus-within) .ui-live-status[data-quiet] > .ui-live-pause { opacity:0; }
+  }
 
   .ui-mode-bar { box-sizing:border-box; display:inline-flex; align-items:center; gap:var(--size-6); height:var(--size-32); padding:0 var(--size-5); border:var(--size-1) solid var(--line); border-radius:var(--r-m); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); line-height:1; white-space:nowrap; user-select:none; transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
   .ui-mode-bar[data-draggable="true"] { cursor:grab; touch-action:none; }

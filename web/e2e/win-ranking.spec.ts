@@ -75,26 +75,26 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   await expect(page.getByRole("tab", { name: "거래대금", selected: true })).toBeVisible();
   await openConditions(page);
   await expect(field(page, "거래소")).toHaveAttribute("data-value", "combined");
-  await expect(page.getByRole("button", { name: "관리종목 빼기" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveAttribute("aria-checked", "false");
   await closeConditions(page);
 
   await page.getByRole("tab", { name: "등락", exact: true }).click();
   await expect(page.getByRole("tab", { name: "상승률", selected: true })).toBeVisible();
   await openConditions(page);
-  await expect(page.getByRole("button", { name: "상·하한가 포함" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveAttribute("aria-checked", "true");
   await expect(field(page, "거래대금")).toHaveAttribute("data-value", "any");
   await pickChoice(page, "시장", "kosdaq");
   await pickChoice(page, "거래소", "krx");
-  await page.getByRole("button", { name: "관리종목 빼기" }).click();
-  await page.getByRole("button", { name: "상·하한가 포함" }).click();
+  await page.getByRole("switch", { name: "관리종목 빼기" }).click();
+  await page.getByRole("switch", { name: "상·하한가 포함" }).click();
   await closeConditions(page);
   await expect(page.getByTestId("ranking-conditions").locator(".rk-mini")).toHaveText(["시장 코스닥", "거래소 KRX", "상·하한가 포함 끔", "관리종목 빼기"]);
   await page.getByRole("tab", { name: "하락률" }).click();
   await openConditions(page);
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
   await expect(field(page, "거래소")).toHaveAttribute("data-value", "krx");
-  await expect(page.getByRole("button", { name: "관리종목 빼기" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "상·하한가 포함" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveAttribute("aria-checked", "true");
   await closeConditions(page);
 
   await page.getByRole("tab", { name: "호가", exact: true }).click();
@@ -104,14 +104,14 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   await expect(page.getByRole("menu", { name: "순위 시장", exact: true }).getByRole("menuitemradio")).toHaveText(["코스피", "코스닥"]);
   await page.keyboard.press("Escape");
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
-  await expect(page.getByRole("button", { name: "상·하한가 포함" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveCount(0);
   await closeConditions(page);
 
   await page.getByRole("tab", { name: "수급", exact: true }).click();
   await expect(page.getByRole("tab", { name: "투자자별 순매수", selected: true })).toBeVisible();
   await openConditions(page);
   await expect(field(page, "거래소")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "관리종목 빼기" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveCount(0);
   await pickChoice(page, "투자자", "foreignFirm");
   await closeConditions(page);
   await page.getByRole("tab", { name: "프로그램" }).click();
@@ -382,7 +382,7 @@ test("조건을 바꾸면 pages 1 요청이 나가고 표가 맨 위로 간다",
   await expect(rows(page)).toHaveCount(200);
   await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
   await openConditions(page);
-  await page.getByRole("button", { name: "우선주 빼기" }).click();
+  await page.getByRole("switch", { name: "우선주 빼기" }).click();
   await expect.poll(() => server.calls().length).toBe(3);
   expect(server.calls()[2]).toEqual({ ranking: { ...TRADE_AMOUNT, excludes: { etfEtn: true, preferred: true } }, pages: 1, trigger: "user" });
   await expect(rows(page)).toHaveCount(100);
@@ -415,7 +415,7 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
 
   serveRankings(scenario, { rows: () => [] });
   await openConditions(page);
-  await page.getByRole("button", { name: "우선주 빼기" }).click();
+  await page.getByRole("switch", { name: "우선주 빼기" }).click();
   await expect(window.getByText("순위가 비어 있습니다")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
   const foot = page.getByTestId("ranking-foot");

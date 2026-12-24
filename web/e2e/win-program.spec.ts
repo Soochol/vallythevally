@@ -254,8 +254,10 @@ test("프로그램 구독 거절은 바닥 상태 자리에 표시하고 링크 
   await expect(rowsOf(page)).toHaveCount(1);
 
   const slot = page.getByTestId("program-status-slot");
+  await expect(slot).toHaveCSS("height", "0px");
   await emitLive(scenario, (sub) => ({ type: "sub_error", sub, code: "realtime_limit" }));
   await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 종목 수를 넘어 프로그램이 갱신되지 않습니다");
+  await expect(slot).not.toHaveCSS("height", "0px");
 
   await emitLive(scenario, (sub) => ({ type: "feed_subscribed", sub, kind: "program" }));
   await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
