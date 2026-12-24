@@ -11,7 +11,7 @@ use contract::ticket::AccountId;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::Arc;
 
-pub(crate) const TERMS_VERSION: &str = "2026-12-28";
+pub(crate) const TERMS_VERSION: &str = "2027-01-01";
 pub(crate) const ACCOUNTS_NEEDING_LEGAL_NOTICE: u32 = 100;
 const SIGNUP_BODY_LIMIT: usize = 1024;
 

@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use contract::audit::AuditEvent;
 use contract::session::{ApiErrorBody, LoginProvider};
 use contract::ticket::AccountId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use subtle::ConstantTimeEq;
@@ -74,10 +74,36 @@ impl CodeChallenge {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct AppHandoff {
     port: LoopbackPort,
     state: AppStateToken,
     challenge: CodeChallenge,
+    ends_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredHandoff {
+    port: u16,
+    state: String,
+    challenge: String,
+    ends_at: i64,
+}
+
+impl AppHandoff {
+    pub(crate) fn to_stored(&self) -> String {
+        let stored = StoredHandoff { port: self.port.get(), state: self.state.as_str().to_owned(), challenge: self.challenge.as_str().to_owned(), ends_at: self.ends_at };
+        serde_json::to_string(&stored).expect("앱 넘겨주기 직렬화")
+    }
+
+    pub(crate) fn from_stored(text: &str) -> Option<Self> {
+        let stored: StoredHandoff = serde_json::from_str(text).ok()?;
+        Some(Self { port: LoopbackPort::parse(&stored.port.to_string())?, state: AppStateToken::parse(&stored.state)?, challenge: CodeChallenge::parse(&stored.challenge)?, ends_at: stored.ends_at })
+    }
+
+    pub(crate) fn ends_by(stored: Option<&str>, latest: i64) -> i64 {
+        stored.and_then(Self::from_stored).map_or(latest, |handoff| latest.min(handoff.ends_at))
+    }
 }
 
 struct PendingAppRow {
@@ -86,7 +112,6 @@ struct PendingAppRow {
     nonce: String,
     idp_code_verifier: Option<Secret>,
     handoff: AppHandoff,
-    expires_at: i64,
 }
 
 struct HandoffCodeRow {
@@ -112,7 +137,7 @@ impl AppLogin {
 
     fn insert_pending(&self, idp_state: String, row: PendingAppRow, now: i64, limit: u32) -> bool {
         let mut tables = self.tables();
-        tables.pending.retain(|_, existing| existing.expires_at > now);
+        tables.pending.retain(|_, existing| existing.handoff.ends_at > now);
         tables.codes.retain(|_, existing| existing.expires_at > now);
         if tables.pending.len() >= limit as usize || tables.pending.contains_key(&idp_state) {
             return false;
@@ -123,13 +148,21 @@ impl AppLogin {
 
     pub(crate) fn take_pending(&self, provider: LoginProvider, idp_state: &str, browser_secret: &str, now: i64) -> Option<(PendingLogin, AppHandoff)> {
         let mut tables = self.tables();
-        tables.pending.retain(|_, row| row.expires_at > now);
+        tables.pending.retain(|_, row| row.handoff.ends_at > now);
         let row = tables.pending.get(idp_state)?;
-        if row.provider != provider || !bool::from(row.browser_hash.ct_eq(&sha256(browser_secret))) || row.expires_at <= now {
+        if row.provider != provider || !bool::from(row.browser_hash.ct_eq(&sha256(browser_secret))) || row.handoff.ends_at <= now {
             return None;
         }
         let row = tables.pending.remove(idp_state)?;
-        Some((PendingLogin { nonce: row.nonce, idp_code_verifier: row.idp_code_verifier }, row.handoff))
+        Some((PendingLogin { nonce: row.nonce, idp_code_verifier: row.idp_code_verifier, offer_hash: None }, row.handoff))
+    }
+
+    fn peek_email_pending(&self, id: &str, browser_secret: &str, now: i64) -> Option<AppHandoff> {
+        let mut tables = self.tables();
+        tables.pending.retain(|_, row| row.handoff.ends_at > now);
+        let row = tables.pending.get(id)?;
+        let matches = row.provider == LoginProvider::Email && bool::from(row.browser_hash.ct_eq(&sha256(browser_secret)));
+        matches.then(|| row.handoff.clone())
     }
 
     fn issue_code(&self, account: AccountId, provider: LoginProvider, challenge: CodeChallenge, now: i64, limit: u32) -> Option<String> {
@@ -154,24 +187,32 @@ impl AppLogin {
         (row.expires_at > now).then_some(row)
     }
 
-    pub(crate) fn complete_callback(
+    pub(crate) fn handoff_location(
         &self,
         handoff: AppHandoff,
         provider: LoginProvider,
         admission: Result<AccountId, &'static str>,
         now: i64,
         limit: u32,
-    ) -> Response {
+    ) -> Option<String> {
         match admission {
-            Err(reason) => redirect(&loopback_done_url(handoff.port, &[("error", reason), ("state", handoff.state.as_str())])),
+            Err(reason) => Some(loopback_done_url(handoff.port, &[("error", reason), ("state", handoff.state.as_str())])),
             Ok(account) => {
-                let Some(code) = self.issue_code(account, provider, handoff.challenge, now, limit) else {
-                    return login_busy_page();
-                };
+                let code = self.issue_code(account, provider, handoff.challenge, now, limit)?;
                 tracing::info!(provider = provider.as_str(), account = %account.to_base64url(), "앱 로그인 코드 발급");
-                redirect(&loopback_done_url(handoff.port, &[("code", &code), ("state", handoff.state.as_str())]))
+                Some(loopback_done_url(handoff.port, &[("code", &code), ("state", handoff.state.as_str())]))
             }
         }
+    }
+}
+
+impl AppState {
+    pub(crate) fn pending_app_email_login(&self, headers: &HeaderMap, id: &str) -> Option<String> {
+        if !(STATE_MIN_LEN..=STATE_MAX_LEN).contains(&id.len()) || !is_base64url(id) {
+            return None;
+        }
+        let browser_secret = self.login_cookie_value(headers, id)?;
+        self.app_login.peek_email_pending(id, &browser_secret, self.clock.now_secs()).map(|handoff| handoff.to_stored())
     }
 }
 
@@ -262,7 +303,7 @@ struct StartRequest {
 }
 
 impl StartRequest {
-    fn parse(raw_query: Option<String>) -> Result<Self, ApiError> {
+    fn parse(raw_query: Option<String>, now: i64) -> Result<Self, ApiError> {
         let query = unique_pairs(raw_query.unwrap_or_default().as_bytes())?;
         let provider = query.get("provider").filter(|value| !value.is_empty()).ok_or_else(|| ApiError::invalid_request("provider가 필요합니다"))?;
         let port = query
@@ -277,7 +318,7 @@ impl StartRequest {
             .get("challenge")
             .and_then(|value| CodeChallenge::parse(value))
             .ok_or_else(|| ApiError::invalid_request("challenge 형식이 맞지 않습니다"))?;
-        Ok(Self { provider: provider.clone(), handoff: AppHandoff { port, state, challenge } })
+        Ok(Self { provider: provider.clone(), handoff: AppHandoff { port, state, challenge, ends_at: now + PENDING_LOGIN_SECONDS } })
     }
 }
 
@@ -324,15 +365,18 @@ fn parse_finish_body(kind: FinishContentType, body: &Bytes) -> Result<FinishRequ
 }
 
 async fn start(State(state): Shared, RawQuery(raw): RawQuery) -> Result<Response, ApiError> {
-    let request = StartRequest::parse(raw)?;
-    let provider = state.enabled_provider(&request.provider)?;
     let now = state.clock.now_secs();
+    let request = StartRequest::parse(raw, now)?;
+    if LoginProvider::parse(&request.provider) == Some(LoginProvider::Email) {
+        return start_email(&state, request.handoff, now);
+    }
+    let provider = state.enabled_provider(&request.provider)?;
     let idp_state = random_string(32);
     let browser_secret = random_string(32);
     let nonce = random_string(32);
     let idp_code_verifier = match provider {
         LoginProvider::Google => Some(random_string(32)),
-        LoginProvider::Naver => None,
+        LoginProvider::Naver | LoginProvider::Email => None,
     };
     let idp_code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
     let pending = PendingAppRow {
@@ -341,7 +385,6 @@ async fn start(State(state): Shared, RawQuery(raw): RawQuery) -> Result<Response
         nonce: nonce.clone(),
         idp_code_verifier: idp_code_verifier.map(Secret::new),
         handoff: request.handoff,
-        expires_at: now + PENDING_LOGIN_SECONDS,
     };
     if !state.app_login.insert_pending(idp_state.clone(), pending, now, state.config.pending_login_limit) {
         return Ok(login_busy_page());
@@ -351,6 +394,26 @@ async fn start(State(state): Shared, RawQuery(raw): RawQuery) -> Result<Response
         .authorize_url(provider, AuthorizeParams { state: &idp_state, nonce: &nonce, code_challenge: idp_code_challenge.as_deref() })
         .ok_or_else(ApiError::provider_disabled)?;
     Ok(with_cookie(redirect(authorize.as_str()), &state.login_cookie(&idp_state, &browser_secret, LOGIN_COOKIE_SECONDS)))
+}
+
+fn start_email(state: &AppState, handoff: AppHandoff, now: i64) -> Result<Response, ApiError> {
+    if !state.offers_login(LoginProvider::Email) {
+        return Err(ApiError::provider_disabled());
+    }
+    let id = random_string(32);
+    let browser_secret = random_string(32);
+    let pending = PendingAppRow {
+        provider: LoginProvider::Email,
+        browser_hash: sha256(&browser_secret),
+        nonce: String::new(),
+        idp_code_verifier: None,
+        handoff,
+    };
+    if !state.app_login.insert_pending(id.clone(), pending, now, state.config.pending_login_limit) {
+        return Ok(login_busy_page());
+    }
+    let page = format!("{}?app={id}", state.login_page());
+    Ok(with_cookie(redirect(&page), &state.login_cookie(&id, &browser_secret, LOGIN_COOKIE_SECONDS)))
 }
 
 async fn finish(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {

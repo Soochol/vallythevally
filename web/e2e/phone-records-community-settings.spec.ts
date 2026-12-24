@@ -502,8 +502,7 @@ test("AC8: 휴대폰 로그인 시트가 화면 아래에 붙어 열리고 Googl
   expect(sheetBox.y + sheetBox.height).toBeGreaterThanOrEqual(840);
   await expect(sheet.getByRole("button", { name: "Google로 로그인", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "네이버 로그인", exact: true })).toBeVisible();
-  await expect(sheet).toContainText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.");
-  await expect(sheet).toContainText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.");
+  await expect(sheet).toContainText("계속하면 이용약관과 개인정보처리방침에 동의합니다.");
 
   const termsBox = (await sheet.getByRole("link", { name: "이용약관", exact: true }).boundingBox())!;
   const privacyBox = (await sheet.getByRole("link", { name: "개인정보처리방침", exact: true }).boundingBox())!;

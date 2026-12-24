@@ -11,6 +11,7 @@ import { symbolInfoQuery } from "./api/queries";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
+import { holdLoginToken, LOGIN_PATH } from "./lib/loginLink";
 import { ALL_PAGES, BOARD_DETAIL_PATH, FORMER_HOME_PATH, JOURNAL_ANALYTICS_PATH, pathOfPage, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
@@ -23,6 +24,7 @@ import { useAccountStore } from "./stores/account";
 import { usePersistStore } from "./stores/persist";
 import { readNxtEnabledFrom, startRealtime } from "./stores/realtime";
 
+const LoginScreen = lazy(() => import("./features/email-login/LoginScreen").then((module) => ({ default: module.LoginScreen })));
 const CollectorPage = lazy(() => import("./features/collector-board/CollectorPage").then((module) => ({ default: module.CollectorPage })));
 
 installAppApiSession(scriptCompiles);
@@ -43,6 +45,8 @@ if (loginFailure) {
   history.replaceState(history.state, "", loginFailure.cleaned);
   useAccountStore.getState().showLoginFailure(loginFailure.text);
 }
+
+holdLoginToken(new URL(location.href), history);
 
 const serverMode = await serverModeProbe;
 
@@ -84,6 +88,7 @@ const router = createBrowserRouter([
       { path: REQUESTS_DETAIL_PATH },
     ],
   },
+  { path: LOGIN_PATH, element: <ShellErrorBoundary><Suspense fallback={null}><LoginScreen /></Suspense></ShellErrorBoundary> },
   { path: "/collector", element: <ShellErrorBoundary><Suspense fallback={null}><CollectorPage /></Suspense></ShellErrorBoundary> },
   { path: FORMER_HOME_PATH, element: <FormerHomeRedirect /> },
   { path: "*", element: <Navigate to="/" replace /> },

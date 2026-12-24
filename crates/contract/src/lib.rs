@@ -3,6 +3,7 @@ pub mod client_device;
 pub mod broker_profile;
 pub mod device;
 pub mod documents;
+pub mod email_login;
 pub mod envelope;
 pub mod feed;
 pub mod gateway;

@@ -30,7 +30,15 @@ async fn run() -> Result<(), String> {
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let assist = api::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
     tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
-    let app = api::router_with_guard(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, shutdown, assist, connector }, settings.guard);
+    let mail = match settings.mail.as_ref() {
+        None => None,
+        Some(mail) => {
+            let mailer = api::mail::SmtpMailer::new(&mail.smtp).map_err(|failure| failure.reason.to_owned())?;
+            Some(api::mail::EmailDelivery { mailer: Arc::new(mailer), daily_limit: mail.daily_limit })
+        }
+    };
+    tracing::info!(enabled = mail.is_some(), "이메일 로그인");
+    let app = api::router_with_guard(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, shutdown, assist, connector, mail }, settings.guard);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

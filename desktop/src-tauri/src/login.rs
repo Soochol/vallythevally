@@ -28,7 +28,7 @@ use tokio::task::JoinHandle;
 
 const MIN_LOOPBACK_PORT: u16 = 1024;
 const MAX_CONCURRENT_CALLBACK_CONNECTIONS: usize = 8;
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 const CALLBACK_CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_REQUEST_BYTES: usize = 8192;
 const TOKEN_BYTES: usize = 32;
@@ -50,6 +50,7 @@ const BROWSER_OPEN_ERROR: &str = "기본 브라우저를 열 수 없습니다";
 pub enum LoginProvider {
     Google,
     Naver,
+    Email,
 }
 
 impl LoginProvider {
@@ -57,6 +58,7 @@ impl LoginProvider {
         match raw {
             "google" => Ok(Self::Google),
             "naver" => Ok(Self::Naver),
+            "email" => Ok(Self::Email),
             _ => Err(UNSUPPORTED_PROVIDER_ERROR),
         }
     }
@@ -65,6 +67,7 @@ impl LoginProvider {
         match self {
             Self::Google => "google",
             Self::Naver => "naver",
+            Self::Email => "email",
         }
     }
 }
@@ -398,9 +401,13 @@ mod tests {
     }
 
     #[test]
-    fn provider_parser_accepts_only_google_and_naver() {
+    fn provider_parser_accepts_only_google_naver_and_email() {
         assert_eq!(LoginProvider::parse("google"), Ok(LoginProvider::Google));
         assert_eq!(LoginProvider::parse("naver"), Ok(LoginProvider::Naver));
+        assert_eq!(LoginProvider::parse("email"), Ok(LoginProvider::Email));
+        for provider in [LoginProvider::Google, LoginProvider::Naver, LoginProvider::Email] {
+            assert_eq!(LoginProvider::parse(provider.as_str()), Ok(provider));
+        }
         assert!(LoginProvider::parse("github").is_err());
         assert!(LoginProvider::parse("").is_err());
     }

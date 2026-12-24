@@ -57,7 +57,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/privacy.html");
   await expect(page.getByRole("heading", { level: 1, name: "개인정보처리방침" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveText("준비 중");
@@ -73,6 +73,10 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.getByText(/1년 동안 보관한 뒤 삭제/)).toBeVisible();
   await expect(page.getByText("Cloudflare, Inc.")).toBeVisible();
   await expect(page.getByText("Anthropic, PBC")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "로그인 메일 발송 업체(시작 전 이 표에 이름을 적습니다)" })).toBeVisible();
+  await expect(page.getByText(/이메일 로그인 정보/)).toBeVisible();
+  await expect(page.getByText(/해시 형태로 24시간 보관/)).toBeVisible();
+  await expect(page.getByText(/10분 동안만 쓰고 지웁니다/)).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: /만 14세 미만/ })).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await shot(page, "legal-privacy-1440.png");
@@ -80,10 +84,11 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/terms.html");
   await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
   await expect(page.locator("[data-legal-pending]")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "4. 커뮤니티(게시판·채팅)" })).toBeVisible();
+  await expect(page.getByText(/이메일 주소 또는 Google·네이버 계정으로 로그인/)).toBeVisible();
   await expect(page.getByText(/신고가 3건 쌓인 게시글/)).toBeVisible();
   await expect(page.getByText(/가입 후 24시간/)).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "7. 투자 판단과 주문의 책임" })).toBeVisible();
@@ -124,13 +129,13 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
         privacyOfficer: "홍길동",
         contactEmail: "privacy@example.test",
         address: "서울특별시 중구 예시로 1",
-        effectiveDate: "2026-12-28",
+        effectiveDate: "2027-01-01",
       }),
     }),
   );
 
   await page.goto("/privacy.html");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("예시 운영 주체");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("홍길동");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:privacy@example.test");
@@ -159,7 +164,7 @@ test("로그아웃 로그인 창과 모바일 시장 하단에서 이용약관·
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const desktopDialog = page.getByRole("dialog", { name: "로그인", exact: true });
   await expect(desktopDialog).toBeVisible();
-  await expect(desktopDialog.getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
+  await expect(desktopDialog.getByText("계속하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
   await expect(desktopDialog.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
   await expect(desktopDialog.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
   await shot(page, "legal-landing-login-1440.png");
@@ -174,7 +179,7 @@ test("로그아웃 로그인 창과 모바일 시장 하단에서 이용약관·
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
+  await expect(dialog.getByText("계속하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
   await expect(dialog.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
   await expect(dialog.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
   await shot(page, "legal-landing-login-390.png");

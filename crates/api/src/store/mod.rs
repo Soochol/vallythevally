@@ -6,8 +6,10 @@ mod attendance_sqlite;
 mod audit_sqlite;
 mod change_hub;
 mod documents_sqlite;
+pub(crate) mod email_login_sqlite;
 mod key_owner;
 mod key_owner_sqlite;
+pub(crate) mod login_sqlite;
 mod order_intents;
 mod order_intents_sqlite;
 mod session_cache;
@@ -66,6 +68,7 @@ pub enum PendingLoginSlot {
 pub struct PendingLogin {
     pub nonce: String,
     pub idp_code_verifier: Option<Secret>,
+    pub offer_hash: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -12,11 +12,14 @@ doctest = false
 [dependencies]
 broker-io = { path = "../broker-io", features = ["testing"] }
 futures-util = "0.3"
+idna = "1"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["logging"] }
 rustix = { version = "1", features = ["process", "fs", "net"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 subtle = "2"
 tokio = { version = "1", features = ["test-util", "process", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging"] }
 tracing-log = "0.2"
 
 [build-dependencies]

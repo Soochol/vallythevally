@@ -1,4 +1,5 @@
 use crate::config::*;
+use crate::mail::{MailSettings, SmtpSecurity, SmtpSettings};
 use crate::secrets::Secret;
 use crate::store::GroupCommit;
 use base64::Engine;
@@ -20,6 +21,7 @@ pub struct Settings {
     pub account_server: Option<crate::connector::AccountServerUrl>,
     pub assist: crate::script_assist::config::AssistConfig,
     pub guard: crate::admission::GuardSettings,
+    pub mail: Option<MailSettings>,
 }
 
 pub struct OperatorKiwoomKey {
@@ -31,6 +33,8 @@ pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
 pub const DEFAULT_SNAPSHOT_STALE_SECS: u32 = 120;
 pub const DEFAULT_QUERY_PER_SECOND: u32 = crate::read_limit::OPERATOR_READS_PER_SEC as u32;
 pub const DEFAULT_QUERY_BURST: u32 = crate::read_limit::OPERATOR_READ_BURST as u32;
+pub const DEFAULT_SMTP_PORT: u16 = 587;
+pub const DEFAULT_MAIL_DAILY_LIMIT: u32 = 300;
 
 fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> {
     let path = std::path::PathBuf::from(value);
@@ -59,6 +63,34 @@ fn group_commit(values: &HashMap<String, String>) -> Result<GroupCommit, ConfigE
         Some("off") => Err(ConfigError("TIKK_API_DB_GROUP_WAIT_MS는 TIKK_API_DB_GROUP_COMMIT=off와 함께 쓰지 않습니다".into())),
         Some(_) => Err(ConfigError("TIKK_API_DB_GROUP_COMMIT는 on 또는 off여야 합니다".into())),
     }
+}
+
+fn mail_settings(values: &HashMap<String, String>) -> Result<Option<MailSettings>, ConfigError> {
+    let get = |name: &str| values.get(name).filter(|value| !value.is_empty()).map(String::as_str);
+    let required = |name: &str| get(name).ok_or_else(|| ConfigError(format!("{name}가 필요합니다(TIKK_API_SMTP_HOST를 준 경우)")));
+    let Some(host) = get("TIKK_API_SMTP_HOST") else { return Ok(None) };
+    let security = match get("TIKK_API_SMTP_SECURITY") {
+        None | Some("starttls") => SmtpSecurity::Starttls,
+        Some("tls") => SmtpSecurity::Tls,
+        Some(_) => return Err(ConfigError("TIKK_API_SMTP_SECURITY는 starttls 또는 tls여야 합니다".into())),
+    };
+    let port = match get("TIKK_API_SMTP_PORT") {
+        None => DEFAULT_SMTP_PORT,
+        Some(value) => value.parse().ok().filter(|port| *port > 0).ok_or_else(|| ConfigError("TIKK_API_SMTP_PORT를 읽을 수 없습니다".into()))?,
+    };
+    let daily_limit = match get("TIKK_API_MAIL_DAILY_LIMIT") {
+        None => DEFAULT_MAIL_DAILY_LIMIT,
+        Some(value) => value.parse().ok().filter(|limit| *limit > 0).ok_or_else(|| ConfigError("TIKK_API_MAIL_DAILY_LIMIT는 1 이상의 정수여야 합니다".into()))?,
+    };
+    let smtp = SmtpSettings {
+        host: host.to_owned(),
+        port,
+        security,
+        username: required("TIKK_API_SMTP_USERNAME")?.to_owned(),
+        password: Secret::new(required("TIKK_API_SMTP_PASSWORD")?),
+        from: required("TIKK_API_MAIL_FROM")?.parse().map_err(|_| ConfigError("TIKK_API_MAIL_FROM은 메일 주소여야 합니다".into()))?,
+    };
+    Ok(Some(MailSettings { smtp, daily_limit }))
 }
 
 impl Settings {
@@ -217,7 +249,8 @@ impl Settings {
                 crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
             )));
         }
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, account_server, assist, guard })
+        let mail = mail_settings(values)?;
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, account_server, assist, guard, mail })
     }
 
     pub async fn check_stored_signup(&self, store: &crate::store::Store) -> Result<(), ConfigError> {

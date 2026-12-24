@@ -14,7 +14,7 @@ export function HomeLead({ leadRef, onLeave }: { readonly leadRef: RefObject<HTM
           <button ref={loginRef} type="button" className="home-lead-login" aria-expanded={prompt.openedBy !== null && prompt.openedBy === loginRef.current} onClick={(event) => prompt.toggle(event.currentTarget)}>
             로그인하고 시작하기
           </button>
-          <p className="home-lead-note">Google 또는 네이버 계정으로 시작합니다</p>
+          <p className="home-lead-note">처음이면 로그인할 때 계정이 만들어집니다</p>
         </>
       )}
       <button type="button" className="home-lead-down" aria-label="시장 화면으로 내려가기" onClick={onLeave}>

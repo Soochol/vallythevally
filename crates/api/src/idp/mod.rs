@@ -55,6 +55,7 @@ impl IdpClient {
         match provider {
             Provider::Google => self.google.is_some(),
             Provider::Naver => self.naver.is_some(),
+            Provider::Email => false,
         }
     }
 
@@ -63,6 +64,7 @@ impl IdpClient {
         match provider {
             Provider::Google => self.google.as_ref().map(|config| google::authorize_url(config, &redirect_uri, params)),
             Provider::Naver => self.naver.as_ref().map(|config| naver::authorize_url(config, &redirect_uri, params)),
+            Provider::Email => None,
         }
     }
 
@@ -77,6 +79,7 @@ impl IdpClient {
                 let config = self.naver.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
                 naver::identity(&self.http, config, &redirect_uri, grant).await?
             }
+            Provider::Email => return Err(IdpFailure("외부 로그인 방식이 아니다")),
         };
         if identity.subject.is_empty() || identity.subject.len() > 255 {
             return Err(IdpFailure("subject 형식이 맞지 않는다"));

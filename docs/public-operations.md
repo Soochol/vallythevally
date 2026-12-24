@@ -12,6 +12,35 @@
 
 - **클라이언트 IP**: IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 직접 입구와 터널 입구 모두에서 그 헤더를 덮어쓴다. 거절하면 `journalctl`에 `IP 요청 한도로 거절했습니다` 경고가 IP마다 분당 한 번 남는다. 누적 수는 `GET /v1/ops/status`의 `reads.rejections`에서 `client_ip`다.
 
+## 이메일 로그인 메일 발송(`tikk-api`)
+
+비밀번호 없이 메일의 링크와 숫자로 로그인한다([ADR 0136](adr/0136-email-login-uses-a-mail-link-and-a-code-and-never-links-accounts-by-itself.md)). `TIKK_API_SMTP_HOST`가 비어 있으면 이메일 방식이 꺼지고 로그인 화면에는 Google·네이버만 보인다.
+
+| 값 | 뜻 |
+|---|---|
+| `TIKK_API_SMTP_HOST` | 발송 업체의 SMTP 호스트 |
+| `TIKK_API_SMTP_PORT` | 기본 `587` |
+| `TIKK_API_SMTP_SECURITY` | `starttls`(기본)나 `tls`(보통 465). 평문 전송은 없다 |
+| `TIKK_API_SMTP_USERNAME`, `TIKK_API_SMTP_PASSWORD` | 발송 전용 자격 |
+| `TIKK_API_MAIL_FROM` | 보내는 사람. 예: `tikk <login@tikk.trading>` |
+| `TIKK_API_MAIL_DAILY_LIMIT` | 서버 전체의 24시간 발송 상한. 기본 `300`. 업체의 하루 한도보다 작게 둔다 |
+
+호스트를 주면 사용자 이름·비밀번호·보내는 사람이 모두 있어야 시작한다. 비밀번호는 env 파일에만 둔다.
+
+- **발송 한도.** 24시간 상한과 별도로 주소마다 시간당 5통, 클라이언트 IP마다 시간당 20통이다. `TIKK_API_CLIENT_IP_HEADER`를 켜지 않으면 모든 요청이 한 IP로 세어져 서버 전체가 시간당 20통이 된다. 업체가 받지 않은 것이 확실한 메일(연결·TLS 실패, SMTP 4xx)은 한도에서 빼고, 5xx 거절과 시간 초과는 센다.
+- **확인.** 보내지 못하면 사용자는 503 `mail_failed`를 받고 `journalctl`에 `로그인 메일을 보내지 못했습니다` 경고가 남는다. 업체의 응답 원문은 기록하지 않으므로 거절 이유는 업체의 발송 기록에서 본다.
+- **끄기.** 호스트를 비우고 재시작한다. 이메일로만 가입한 계정은 다시 켤 때까지 새로 로그인하지 못한다.
+
+### 발신 도메인 인증(SPF·DKIM·DMARC)
+
+켜기 전에 `TIKK_API_MAIL_FROM` 도메인의 DNS에 세 가지를 넣는다. 값은 발송 업체가 도메인 등록 화면에서 준다.
+
+1. **SPF.** 도메인의 `v=spf1` TXT 레코드에 업체의 `include:`를 넣는다. SPF 레코드는 도메인마다 하나이므로 이미 있으면 그 줄에 더한다.
+2. **DKIM.** 업체가 준 selector의 `<selector>._domainkey` TXT나 CNAME을 그대로 넣고, 업체 화면에서 서명이 켜졌는지 확인한다.
+3. **DMARC.** `_dmarc` TXT에 `v=DMARC1; p=none; rua=mailto:<보고 받을 주소>`를 넣는다. 보고에서 정상 메일이 모두 통과하는 것을 확인한 뒤 `p=quarantine`, `p=reject` 순서로 올린다.
+
+넣은 뒤 Gmail과 네이버 메일로 로그인 메일을 한 번씩 받아 원문의 `Authentication-Results`에서 `spf=pass`, `dkim=pass`, `dmarc=pass`를 확인하고 스팸함에 들어가지 않는지 본다.
+
 ## 데스크톱 앱 로그인 넘겨주기(`tikk-api`)
 
 데스크톱 앱은 기본 브라우저와 루프백 PKCE로 웹 세션을 넘겨받는다(`/v1/app-login/*`, `crates/api`). IdP에 등록한 callback 주소는 그대로 둔다. 로그인 도중 `tikk-api`가 재시작되면 진행 중이던 흐름은 무효가 되어 앱에서 다시 로그인한다.

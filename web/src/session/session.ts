@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AccountProvider, AccountStatus, SyncStatus } from "../api/accountTypes";
+import type { AccountProvider, AccountStatus, ExternalProvider, SyncStatus } from "../api/accountTypes";
 import type { Role } from "../api/generated/contract/Role";
 import { ApiRequestError } from "../api/http";
 import { useServerClock } from "../api/serverClock";
@@ -14,7 +14,9 @@ export const LOGOUT_OTHERS_PATH = "/v1/session/logout-others";
 export const ACCOUNT_PATH = "/v1/account";
 export const APP_LOGIN_FINISH_PATH = "/v1/app-login/finish";
 
-export const loginStartPath = (provider: AccountProvider): string => `/v1/session/${provider}/start`;
+export const loginStartPath = (provider: ExternalProvider): string => `/v1/session/${provider}/start`;
+
+export const linkStartPath = (provider: ExternalProvider, offerId: string): string => `/v1/auth/${provider}/start?link=${encodeURIComponent(offerId)}`;
 
 export interface AppLoginHandoff {
   readonly code: string;
@@ -46,7 +48,7 @@ export async function finishAppLogin(handoff: AppLoginHandoff, fetcher: typeof f
 
 const NO_SYNC: SyncStatus = { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null };
 
-const isProvider = (value: unknown): value is AccountProvider => value === "google" || value === "naver";
+export const isProvider = (value: unknown): value is AccountProvider => value === "google" || value === "naver" || value === "email";
 
 const KNOWN_ROLES = ["operator", "catalog_editor"] as const satisfies readonly Role[];
 

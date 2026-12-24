@@ -3,7 +3,7 @@ import type { AvatarMark } from "./avatarMark";
 import type { AccountMenuView } from "./accountMenuView";
 import "./account-menu.css";
 
-const PROVIDER_LETTER = { naver: "N", google: "G" } as const;
+const PROVIDER_LETTER = { naver: "N", google: "G", email: "@" } as const;
 
 interface Props {
   mark: AvatarMark;

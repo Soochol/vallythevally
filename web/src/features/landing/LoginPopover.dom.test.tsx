@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import type { AccountProvider } from "../../api/accountTypes";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
+import type { MailOutcome } from "../../session/emailLogin";
 import { THEME_KEYS } from "../../persist/theme";
 import { parseThemeProperties } from "../../styles/colorMath";
 import landingCss from "../../styles/landing.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { useMailLogin } from "../email-login/useMailLogin";
 import { LoginPopover } from "./LoginPopover";
 
 resetDomAfterEach();
@@ -20,6 +22,8 @@ function Harness({
   error = null,
   leaving = null,
   desktopApp = false,
+  methods = ["google", "naver"],
+  request = async () => ({ kind: "failed", failure: "unreachable" }),
 }: {
   onLogin(provider: AccountProvider): void;
   onClose?: () => void;
@@ -27,12 +31,15 @@ function Harness({
   error?: string | null;
   leaving?: AccountProvider | null;
   desktopApp?: boolean;
+  methods?: readonly AccountProvider[];
+  request?(email: string): Promise<MailOutcome>;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
+  const mail = useMailLogin({ request });
   return (
     <>
       <button ref={anchor} type="button">열기</button>
-      <LoginPopover anchor={anchor} failure={failure} leaving={leaving} error={error} desktopApp={desktopApp} onLogin={onLogin} onClose={onClose} />
+      <LoginPopover anchor={anchor} failure={failure} leaving={leaving} error={error} desktopApp={desktopApp} methods={methods} mail={mail} onLogin={onLogin} onClose={onClose} />
     </>
   );
 }
@@ -52,7 +59,7 @@ function stubPhoneMatchMedia() {
 }
 
 describe("LoginPopover", () => {
-  test("Google과 네이버 로그인 버튼을 렌더링하고 네이버 버튼에 심볼 SVG와 클릭 전달을 갖춘다", () => {
+  test("Google·네이버만 켜지면 큰 로그인 버튼을 렌더링하고 네이버 버튼에 심볼 SVG와 클릭 전달을 갖춘다", () => {
     installDomShims();
     const onLogin = vi.fn();
     render(<Harness onLogin={onLogin} />);
@@ -74,17 +81,61 @@ describe("LoginPopover", () => {
     expect(onLogin.mock.calls).toEqual([["naver"], ["google"]]);
   });
 
-  test("Google과 네이버 로그인의 수집 정보와 약관·개인정보처리방침 동의 안내를 표시한다", () => {
+  test("로그인 창은 약관·개인정보처리방침 링크가 든 동의 안내를 보인다", () => {
     installDomShims();
     render(<Harness onLogin={vi.fn()} />);
 
-    expect(screen.getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeTruthy();
-    expect(screen.queryByText(/Google 로그인은 고유 번호만 받습니다/)).toBeNull();
     const termsLink = screen.getByRole("link", { name: "이용약관" });
-    const privacyLink = screen.getByRole("link", { name: "개인정보처리방침" });
     expect(termsLink.getAttribute("href")).toBe("/terms.html");
-    expect(privacyLink.getAttribute("href")).toBe("/privacy.html");
-    expect(termsLink.closest("p")?.textContent).toBe("로그인하면 이용약관과 개인정보처리방침에 동의합니다.");
+    expect(screen.getByRole("link", { name: "개인정보처리방침" }).getAttribute("href")).toBe("/privacy.html");
+    expect(termsLink.closest("p")?.textContent).toBe("계속하면 이용약관과 개인정보처리방침에 동의합니다. 처음이면 계정이 만들어집니다. 만 14세 미만은 가입할 수 없습니다.");
+    expect(screen.queryByText(/서로 다른 계정/)).toBeNull();
+  });
+
+  test("이메일 방식이 없으면 이메일 칸 없이 Google·네이버만 보인다", () => {
+    installDomShims();
+    render(<Harness onLogin={vi.fn()} methods={["google", "naver"]} />);
+
+    expect(screen.queryByRole("textbox", { name: "이메일" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "메일로 계속하기" })).toBeNull();
+  });
+
+  test("이메일 방식만 켜져 있으면 Google·네이버 단추가 없다", () => {
+    installDomShims();
+    render(<Harness onLogin={vi.fn()} methods={["email"]} />);
+
+    expect(screen.getByRole("textbox", { name: "이메일" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Google로 로그인" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "네이버 로그인" })).toBeNull();
+    expect(screen.queryByText("또는")).toBeNull();
+  });
+
+  test("이메일 모양이 될 때까지 계속하기는 눌리지 않고, 누르면 다듬은 주소로 메일을 요청한다", async () => {
+    installDomShims();
+    const request = vi.fn(async (): Promise<MailOutcome> => ({ kind: "failed", failure: "mail_failed" }));
+    render(<Harness onLogin={vi.fn()} methods={["email", "google", "naver"]} request={request} />);
+    const input = screen.getByRole("textbox", { name: "이메일" });
+    const next = screen.getByRole("button", { name: "메일로 계속하기" }) as HTMLButtonElement;
+
+    fireEvent.change(input, { target: { value: "me@example" } });
+    expect(next.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "  me@example.test " } });
+    await act(async () => {
+      fireEvent.click(next);
+    });
+
+    expect(request).toHaveBeenCalledWith("me@example.test");
+    expect(screen.getByRole("alert").textContent).toBe("메일을 보내지 못했습니다. 잠시 뒤 다시 시도하세요.");
+  });
+
+  test("데스크톱 앱에서는 이메일 칸 대신 이메일로 로그인 단추가 email 방식을 넘긴다", () => {
+    installDomShims();
+    const onLogin = vi.fn();
+    render(<Harness onLogin={onLogin} desktopApp methods={["email", "google", "naver"]} />);
+
+    expect(screen.queryByRole("textbox", { name: "이메일" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "이메일로 로그인" }));
+    expect(onLogin.mock.calls).toEqual([["email"]]);
   });
 
   test("데스크톱 앱과 브라우저에서 로그인 진행 안내 문구가 알맞고 금지어가 없다", () => {
@@ -110,7 +161,7 @@ describe("LoginPopover", () => {
     }
   });
 
-  test("폰에서는 바텀 시트로 열리고 48px 로그인 버튼, 동의·수집 안내, 44px 약관 링크를 렌더링한다", () => {
+  test("폰에서는 바텀 시트로 열리고 48px 로그인 버튼, 동의 안내, 44px 약관 링크를 렌더링한다", () => {
     stubPhoneMatchMedia();
     const onLogin = vi.fn();
     const onClose = vi.fn();
@@ -141,9 +192,7 @@ describe("LoginPopover", () => {
     fireEvent.click(naverButton);
     expect(onLogin.mock.calls).toEqual([["google"], ["naver"]]);
 
-    expect(within(sheet).getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeTruthy();
-    expect(within(sheet).getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeTruthy();
-    expect(within(sheet).getByText("Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.")).toBeTruthy();
+    expect(within(sheet).getByText(/계속하면 이용약관과 개인정보처리방침에 동의합니다/)).toBeTruthy();
 
     const termsLink = within(sheet).getByRole("link", { name: "이용약관" });
     const privacyLink = within(sheet).getByRole("link", { name: "개인정보처리방침" });
