@@ -6,7 +6,7 @@ import { type StripTotals, stripTotals } from "../book/bookModel";
 import { type AfterHoursTotals, tradesAlongsideNxt } from "../book/sessionWindows";
 import { formatQuantity } from "./format";
 
-export type TotalsChoice = "clock" | "afterHours";
+export type TotalsChoice = "regular" | "afterHours";
 
 export type FooterReplay =
   | { readonly kind: "live" }
@@ -14,8 +14,8 @@ export type FooterReplay =
   | { readonly kind: "none"; readonly at: UnixSeconds | null; readonly gap: boolean };
 
 export type FooterView =
-  | { readonly kind: "clock"; readonly session: AfterHoursSession }
-  | { readonly kind: "fixedClock" }
+  | { readonly kind: "regular"; readonly session: AfterHoursSession }
+  | { readonly kind: "fixedRegular" }
   | { readonly kind: "afterHours"; readonly session: AfterHoursSession }
   | { readonly kind: "replay"; readonly at: UnixSeconds; readonly gap: boolean };
 
@@ -29,12 +29,12 @@ export interface FooterViewInput {
 
 export function footerViewOf({ replay, venue, nxtEnabled, shown, choice }: FooterViewInput): FooterView {
   if (replay.kind === "past") return { kind: "replay", at: replay.at, gap: false };
-  if (replay.kind === "none") return replay.at !== null ? { kind: "replay", at: replay.at, gap: replay.gap } : { kind: "fixedClock" };
-  if (venue === "nxt") return { kind: "fixedClock" };
+  if (replay.kind === "none") return replay.at !== null ? { kind: "replay", at: replay.at, gap: replay.gap } : { kind: "fixedRegular" };
+  if (venue === "nxt") return { kind: "fixedRegular" };
   const session = shown.slot.session;
   const showsAfterHoursByDefault = shown.live && nxtEnabled !== null && !tradesAlongsideNxt(venue, nxtEnabled);
-  const wanted = choice ?? (showsAfterHoursByDefault ? "afterHours" : "clock");
-  return wanted === "afterHours" ? { kind: "afterHours", session } : { kind: "clock", session };
+  const wanted = choice ?? (showsAfterHoursByDefault ? "afterHours" : "regular");
+  return wanted === "afterHours" ? { kind: "afterHours", session } : { kind: "regular", session };
 }
 
 export function footerTotals(view: FooterView, regular: StripTotals, afterHours: AfterHoursTotals | null): StripTotals {

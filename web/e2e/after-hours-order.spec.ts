@@ -303,7 +303,7 @@ test.describe("호가주문창 시간외 칸 15:45", () => {
     expect(writesTo(api, "cancel")[1]!.body).toMatchObject({ orderNo: "0000203" });
   });
 
-  test("누르면 수량 칸의 수량으로 시간외 주문이 나가고 시계 보기는 정규장 주문만 센다", async ({ page, scenario }) => {
+  test("누르면 수량 칸의 수량으로 시간외 주문이 나가고 정규장 보기는 정규장 주문만 센다", async ({ page, scenario }) => {
     const api = await open(page, scenario);
     await win(page).getByLabel("수량").fill("12");
     await cell(page, "buy").click();
@@ -312,20 +312,20 @@ test.describe("호가주문창 시간외 칸 15:45", () => {
     await expect(status(page)).toContainText("장후 시간외 매수 12주 접수");
 
     await win(page).getByTestId("footer-clock").click();
-    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
     await expect(cell(page, "sell")).toHaveText("3 (1)");
     await expect(cell(page, "buy")).toHaveText("0 (0)");
     await expect(win(page).getByTestId("order-chip")).toHaveCount(1);
     await expect(cell(page, "sell")).not.toHaveAttribute("data-ah-order");
   });
 
-  test("금액 프리셋은 시간외 보기에서 종가 기준이고 시계로 돌아오면 현재가 기준으로 다시 셈한다", async ({ page, scenario }) => {
+  test("금액 프리셋은 시간외 보기에서 종가 기준이고 정규장으로 돌아오면 현재가 기준으로 다시 셈한다", async ({ page, scenario }) => {
     await open(page, scenario, []);
     const row = win(page).getByTestId("order-quantity-row");
     const input = win(page).getByLabel("수량");
     const preset = win(page).getByRole("button", { name: "1,000만" });
     await win(page).getByTestId("footer-clock").click();
-    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
     await preset.click();
     await expect(input).toHaveValue("142");
     const pickedShadow = await preset.evaluate((el) => getComputedStyle(el).boxShadow);
@@ -437,7 +437,7 @@ test.describe("호가주문창 바닥줄 가운데 맞춤", () => {
   const lopsided = [afterHoursOrder("0000201", "sell", "post", 50), afterHoursOrder("0000202", "buy", "post", 3), openOrder("0000204", "sell", BASE + 200, 143), openOrder("0000205", "buy", BASE - 200, 1798)];
 
   for (const width of [null, 900] as const) {
-    test(`좌우 칸 폭이 달라도 시계와 시간외 글자가 바닥줄 가운데에 있다 (${width === null ? "기본 폭" : "넓은 창"})`, async ({ page, scenario }) => {
+    test(`좌우 칸 폭이 달라도 정규장과 시간외 글자가 바닥줄 가운데에 있다 (${width === null ? "기본 폭" : "넓은 창"})`, async ({ page, scenario }) => {
       ordersOn(scenario);
       tradingApi(scenario, lopsided);
       krxClose(scenario);
@@ -448,10 +448,10 @@ test.describe("호가주문창 바닥줄 가운데 맞춤", () => {
       await expect(win(page).getByTestId("order-total-sell")).toHaveText("매도 50 (1)");
       await expectCentered(`호가주문창 시간외 보기 ${label}`, win(page));
       await win(page).getByTestId("footer-clock").click();
-      await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+      await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
       await expect(win(page).getByTestId("order-total-sell")).toHaveText("143 (1)");
       await expect(win(page).getByTestId("order-total-buy")).toHaveText("1,798 (1)");
-      await expectCentered(`호가주문창 시계 보기 ${label}`, win(page));
+      await expectCentered(`호가주문창 정규장 보기 ${label}`, win(page));
     });
   }
 });
@@ -459,7 +459,7 @@ test.describe("호가주문창 바닥줄 가운데 맞춤", () => {
 plainTest.describe("10호가창 바닥줄 가운데 맞춤", () => {
   plainTest.use({ clockStart: "20261118100000" });
 
-  plainTest("좌우 총잔량 폭이 달라도 시계가 바닥줄 가운데에 있다", async ({ page, scenario }) => {
+  plainTest("좌우 총잔량 폭이 달라도 정규장 글자가 바닥줄 가운데에 있다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const chart: LayoutWindow = { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS };
     const windows: LayoutWindow[] = [chart, ...layout.windows.filter((w) => w.kind !== "chart"), { id: "book", link: null, kind: "book" }];
@@ -479,6 +479,6 @@ plainTest.describe("10호가창 바닥줄 가운데 맞춤", () => {
     });
     const book = page.getByTestId("book-window");
     await plainExpect(book.getByTestId("footer-clock")).toBeVisible();
-    await expectCentered("10호가창 시계 보기", book);
+    await expectCentered("10호가창 정규장 보기", book);
   });
 });

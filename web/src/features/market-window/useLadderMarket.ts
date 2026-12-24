@@ -148,7 +148,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   );
   const afterHoursTotals = useAfterHoursTotals({ code, shown, feed: feed.afterHours, asking: footerView.kind === "afterHours" && liveEnabled && !isIndexCode(code) });
   const { chooseTotals } = pager;
-  const toggleTotals = useCallback(() => chooseTotals(footerView.kind === "afterHours" ? "clock" : "afterHours"), [chooseTotals, footerView.kind]);
+  const toggleTotals = useCallback(() => chooseTotals(footerView.kind === "afterHours" ? "regular" : "afterHours"), [chooseTotals, footerView.kind]);
   const footerStrip = useMemo(() => footerTotals(footerView, resolved.totals, afterHoursTotals), [footerView, resolved.totals, afterHoursTotals]);
   const footer = useMemo<LadderFooterModel>(() => ({ view: footerView, totals: footerStrip, toggle: toggleTotals }), [footerView, footerStrip, toggleTotals]);
 

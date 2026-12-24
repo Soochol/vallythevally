@@ -155,7 +155,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(bookWindow(page)).toBeVisible();
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(exploreToolbar(page)).toHaveCount(0);
 
@@ -218,7 +218,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
 });
 
@@ -231,7 +231,7 @@ test("available=false면 스위치가 보이지 않고 10호가창이 지금과 
   await expect(replayToggle(page)).toHaveCount(0);
   await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
 });
 
 test("수집 호가가 끊긴 봉은 바닥 시계에 끊김 표시와 구간을 보이고 총잔량과 현재가를 비운다", async ({ page, scenario }) => {
@@ -285,7 +285,7 @@ test("새로고침하면 호가 복기가 꺼지고 10호가창은 실시간으�
   await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   expect(scenario.documents.uiPrefs().bookReplay).not.toBe(true);
 });

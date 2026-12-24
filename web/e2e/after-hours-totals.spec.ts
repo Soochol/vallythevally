@@ -101,13 +101,12 @@ const clockOf = (page: Page, target: Target): Locator => TARGETS[target].root(pa
 const askOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].ask);
 const bidOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].bid);
 const stripOf = (page: Page, target: Target): Locator => TARGETS[target].root(page).getByTestId(TARGETS[target].totals);
-const CLOCK_TEXT = /^\d{2}:\d{2}:\d{2}$/;
 
 for (const target of ["book", "order"] as const) {
   const T = TARGETS[target];
   const test = TESTS[target];
 
-  test.describe(`${T.title} 가운데 시계`, () => {
+  test.describe(`${T.title} 가운데 보기 단추`, () => {
     test.use({ clockStart: "20261118083500" });
 
     test("누르면 장전 시간외 잔량과 정규 총잔량을 오가고 키보드로도 같다", async ({ page, scenario }) => {
@@ -129,15 +128,14 @@ for (const target of ["book", "order"] as const) {
       await shoot(T.root(page), `${target}-1-after-hours`);
 
       await clock.click();
-      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(clock).toHaveAttribute("data-view", "regular");
       await expect(clock).not.toHaveAttribute("aria-pressed");
-      await expect(clock).toHaveText(CLOCK_TEXT);
-      await expect(clock.locator("time")).toHaveCount(1);
+      await expect(clock).toHaveText("정규장");
       await expect(askOf(page, target)).toHaveText("1,000");
       await expect(bidOf(page, target)).toHaveText("3,000");
       await expect(askOf(page, target)).toHaveAttribute("data-source", "regular");
       await expect(T.root(page).getByRole("img", { name: "매도 총잔량 1,000", exact: true })).toBeVisible();
-      await expect(T.root(page).getByRole("button", { name: /^서버 시각 \d{2}:\d{2}:\d{2} · 누르면 장전 시간외 종가 잔량$/ })).toBeVisible();
+      await expect(T.root(page).getByRole("button", { name: "정규장 총잔량 보는 중 · 누르면 장전 시간외 종가 잔량", exact: true })).toBeVisible();
       expect((await stripOf(page, target).boundingBox())!.height).toBe(height);
       await shoot(T.root(page), `${target}-2-regular`);
 
@@ -146,11 +144,11 @@ for (const target of ["book", "order"] as const) {
       await expect(clock).toHaveText("장전 시간외");
       await expect(askOf(page, target)).toHaveText("13,770");
       await page.keyboard.press("Enter");
-      await expect(clock).toHaveText(CLOCK_TEXT);
+      await expect(clock).toHaveText("정규장");
       await expect(askOf(page, target)).toHaveText("1,000");
     });
 
-    test("KRX 전용 종목을 통합 보기로 열면 시간외 시계가 기본이고 새 프레임이 올 때마다 조회 없이 값이 바뀐다", async ({ page, scenario }) => {
+    test("KRX 전용 종목을 통합 보기로 열면 시간외 보기가 기본이고 새 프레임이 올 때마다 조회 없이 값이 바뀐다", async ({ page, scenario }) => {
       const close = afterHoursClose(scenario, () => null);
       await open(page, scenario, target, { venue: "combined", nxtEnabled: false });
       await expect(clockOf(page, target)).toHaveAttribute("data-view", "after-hours");
@@ -229,7 +227,7 @@ for (const slot of PAST_SLOTS) {
       await open(page, scenario, "book", { nxtEnabled: false, closedDays: slot.closedDays });
       expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBeNull();
       const clock = clockOf(page, "book");
-      await expect(clock).toHaveText(CLOCK_TEXT);
+      await expect(clock).toHaveText("정규장");
       expect(close.asked()).toEqual([]);
 
       await clock.click();
@@ -292,14 +290,14 @@ interface DefaultView {
   readonly clockStart: string;
   readonly venue: Venue;
   readonly nxtEnabled: boolean;
-  readonly shows: "after-hours" | "clock";
+  readonly shows: "after-hours" | "regular";
 }
 
 const DEFAULT_VIEWS: readonly DefaultView[] = [
   { name: "KRX 전용 종목 08:35는 시간외", clockStart: "20261118083500", venue: "combined", nxtEnabled: false, shows: "after-hours" },
-  { name: "KRX 전용 종목 10:00은 시계", clockStart: "20261118100000", venue: "combined", nxtEnabled: false, shows: "clock" },
-  { name: "NXT 거래 종목의 통합 보기 08:35는 시계", clockStart: "20261118083500", venue: "combined", nxtEnabled: true, shows: "clock" },
-  { name: "NXT 거래 종목의 통합 보기 10:00은 시계", clockStart: "20261118100000", venue: "combined", nxtEnabled: true, shows: "clock" },
+  { name: "KRX 전용 종목 10:00은 정규장", clockStart: "20261118100000", venue: "combined", nxtEnabled: false, shows: "regular" },
+  { name: "NXT 거래 종목의 통합 보기 08:35는 정규장", clockStart: "20261118083500", venue: "combined", nxtEnabled: true, shows: "regular" },
+  { name: "NXT 거래 종목의 통합 보기 10:00은 정규장", clockStart: "20261118100000", venue: "combined", nxtEnabled: true, shows: "regular" },
   { name: "NXT 거래 종목의 KRX 보기 08:35는 시간외", clockStart: "20261118083500", venue: "krx", nxtEnabled: true, shows: "after-hours" },
 ];
 
@@ -313,7 +311,7 @@ for (const view of DEFAULT_VIEWS) {
       const clock = clockOf(page, "book");
       await expect(clock).toHaveAttribute("data-view", view.shows);
       await clock.click();
-      await expect(clock).toHaveAttribute("data-view", view.shows === "clock" ? "after-hours" : "clock");
+      await expect(clock).toHaveAttribute("data-view", view.shows === "regular" ? "after-hours" : "regular");
       await clock.click();
       await expect(clock).toHaveAttribute("data-view", view.shows);
     });
@@ -323,7 +321,7 @@ for (const view of DEFAULT_VIEWS) {
 plainTest.describe("NXT 보기", () => {
   plainTest.use({ clockStart: "20261118083500" });
 
-  plainTest("시간외로 바꿀 수 없고 시계만 보이며 KRX로 돌아오면 누른 선택이 남아 있다", async ({ page, scenario }) => {
+  plainTest("시간외로 바꿀 수 없고 정규장만 보이며 KRX로 돌아오면 누른 선택이 남아 있다", async ({ page, scenario }) => {
     afterHoursClose(scenario, () => null);
     await open(page, scenario, "book", { nxtEnabled: true });
     const clock = clockOf(page, "book");
@@ -331,12 +329,12 @@ plainTest.describe("NXT 보기", () => {
     await expect(clock).toHaveAttribute("data-view", "after-hours");
 
     await pickDesktopVenue(page, "NXT");
-    await expect(clock).toHaveAttribute("data-view", "clock");
-    await expect(clock).toHaveText(CLOCK_TEXT);
-    expect(await clock.evaluate((el) => el.tagName)).toBe("TIME");
+    await expect(clock).toHaveAttribute("data-view", "regular");
+    await expect(clock).toHaveText("정규장");
+    expect(await clock.evaluate((el) => el.tagName)).toBe("SPAN");
     await expect(page.getByTestId("book-window").getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
     await clock.click({ force: true });
-    await expect(clock).toHaveAttribute("data-view", "clock");
+    await expect(clock).toHaveAttribute("data-view", "regular");
     await expect(askOf(page, "book")).toHaveAttribute("data-source", "regular");
 
     await pickDesktopVenue(page, "KRX");
@@ -371,14 +369,14 @@ for (const target of ["book", "order"] as const) {
     const outer = rect(footer);
     const [left, right] = sides.map(rect) as [DOMRect, DOMRect];
     const middle = rect(clock);
-    if (left.right > middle.left + 0.5) findings.push(`왼쪽 묶음이 시계를 가린다 ${left.right} > ${middle.left}`);
-    if (middle.right > right.left + 0.5) findings.push(`시계가 오른쪽 묶음을 가린다 ${middle.right} > ${right.left}`);
+    if (left.right > middle.left + 0.5) findings.push(`왼쪽 묶음이 가운데 글자를 가린다 ${left.right} > ${middle.left}`);
+    if (middle.right > right.left + 0.5) findings.push(`가운데 글자가 오른쪽 묶음을 가린다 ${middle.right} > ${right.left}`);
     if (left.left < outer.left - 0.5 || right.right > outer.right + 0.5) findings.push("묶음이 줄 밖으로 나간다");
     for (const side of sides) {
       for (const child of side.children) if (rect(child).right > rect(side).right + 0.5 || rect(child).left < rect(side).left - 0.5) findings.push(`${child.className || child.tagName}이 묶음 밖으로 나간다`);
     }
     for (const el of [...footer.querySelectorAll<HTMLElement>(".mw-footer-side b"), clock]) if (el.scrollWidth > el.clientWidth + 1) findings.push(`${el.textContent}가 잘린다`);
-    if (clock.getClientRects().length === 0) findings.push("시계가 보이지 않는다");
+    if (clock.getClientRects().length === 0) findings.push("가운데 글자가 보이지 않는다");
     return findings;
   });
 
@@ -395,7 +393,7 @@ for (const target of ["book", "order"] as const) {
   test.describe(`${T.title} 시간외 구간이 끝날 때`, () => {
     test.use({ clockStart: "20261118084050" });
 
-    test("누르지 않은 창은 08:41에 시계로 돌아간다", async ({ page, scenario }) => {
+    test("누르지 않은 창은 08:41에 정규장으로 돌아간다", async ({ page, scenario }) => {
       afterHoursClose(scenario, () => null);
       await open(page, scenario, target, { venue: "combined", nxtEnabled: false, ticking: true });
       const clock = clockOf(page, target);
@@ -404,7 +402,7 @@ for (const target of ["book", "order"] as const) {
       await expect(askOf(page, target)).toHaveText("700");
 
       await page.clock.fastForward(25_000);
-      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(clock).toHaveAttribute("data-view", "regular");
       await expect(askOf(page, target)).toHaveAttribute("data-source", "regular");
     });
 
@@ -413,7 +411,7 @@ for (const target of ["book", "order"] as const) {
       await open(page, scenario, target, { venue: "combined", nxtEnabled: false, ticking: true });
       const clock = clockOf(page, target);
       await clock.click();
-      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(clock).toHaveAttribute("data-view", "regular");
       await clock.click();
       await expect(clock).toHaveAttribute("data-view", "after-hours");
       await emitAfterHours(scenario, { t: kstSeconds("2026-11-18", "08:40:45"), askQty: 700, bidQty: 800 });
@@ -429,7 +427,7 @@ for (const target of ["book", "order"] as const) {
   test.describe(`${T.title} 가장 작은 크기`, () => {
     test.use({ clockStart: "20261118100000" });
 
-    test("8자리 잔량과 함께 시계 단추가 보이고 전환해도 줄 높이와 다른 줄 위치가 같다", async ({ page, scenario }) => {
+    test("8자리 잔량과 함께 보기 단추가 보이고 전환해도 줄 높이와 다른 줄 위치가 같다", async ({ page, scenario }) => {
       afterHoursClose(scenario, () => null);
       scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: false } });
       minimalCanvas(scenario);
@@ -453,8 +451,8 @@ for (const target of ["book", "order"] as const) {
       expect({ w: Math.round(size.width), h: Math.round(size.height) }).toEqual(target === "book" ? { w: 200, h: 516 } : { w: 280, h: 576 });
 
       const clock = clockOf(page, target);
-      await expect(clock).toHaveAttribute("data-view", "clock");
-      expect(await clock.evaluate((el) => (el as HTMLElement).innerText)).toMatch(/^\d{2}:\d{2}$/);
+      await expect(clock).toHaveAttribute("data-view", "regular");
+      expect(await clock.evaluate((el) => (el as HTMLElement).innerText)).toBe("정규장");
       expect(await footerFindings(strip)).toEqual([]);
       const before = await rowsOf(page);
       await shoot(frame, `${target}-3-min-regular`);
@@ -471,7 +469,7 @@ for (const target of ["book", "order"] as const) {
 
       await expect(T.root(page).getByRole("button", { name: /누르면 정규장 총잔량/ })).toBeVisible();
       await clock.click();
-      await expect(clock).toHaveAttribute("data-view", "clock");
+      await expect(clock).toHaveAttribute("data-view", "regular");
       expect(await rowsOf(page)).toEqual(before);
     });
   });

@@ -497,7 +497,7 @@ test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재�
   expect(currentBox.height).toBeLessThanOrEqual(currentRow.height - 2);
   expect(currentBox.y).toBeGreaterThan(currentRow.y);
   expect(currentBox.y + currentBox.height).toBeLessThan(currentRow.y + currentRow.height);
-  await expect(page.getByTestId("footer-clock")).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+  await expect(page.getByTestId("footer-clock")).toHaveText("정규장");
 });
 
 test("총잔량 띠가 사다리 아래에 있고 정보 6항목이 카드 안 사다리 1~10행 자리에 있다", async ({ page, scenario }) => {
