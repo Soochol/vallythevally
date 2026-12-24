@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop } from "../../layout/canvas/arrange";
 import { toRatio, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type ResizeHandle } from "../../layout/canvas/snap";
@@ -18,6 +18,7 @@ import {
   applyArrowGeometry,
   ARROWS,
   type GestureCursor,
+  type GesturePress,
   isInteractiveTarget,
   minimumWindowNotice,
   minSizeFor,
@@ -26,6 +27,7 @@ import {
   RESIZE_CURSOR,
   topologyOf,
   usePointerGesture,
+  windowGrabButton,
 } from "./windowGesture";
 
 type Operation = { kind: "move" } | { kind: "resize"; handle: ResizeHandle };
@@ -145,17 +147,17 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     setMaximization((current) => current?.window === window.id && current.base === base ? null : { window: window.id, base });
     focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
   };
-  const press = (event: PointerEvent<HTMLDivElement>, window: WindowState, operation: Operation) => {
+  const press = (event: GesturePress, window: WindowState, operation: Operation) => {
     if (event.button !== 0 || !event.isPrimary || maximized || gesture.current().kind !== "idle") return;
-    if (operation.kind === "move" && isInteractiveTarget(event.target)) return;
+    const grabButton = operation.kind === "move" ? windowGrabButton(event.target) : null;
+    if (operation.kind === "move" && grabButton === null && isInteractiveTarget(event.target)) return;
     const state = useLayoutStore.getState();
     if (state.layout.placement.canvas !== canvas) return;
-    event.preventDefault();
+    if (operation.kind === "resize") event.preventDefault();
     event.stopPropagation();
-    const header = document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`);
-    focusWithoutActivation(header);
+    if (operation.kind === "resize") focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`), { focusVisible: false });
     const rect = rectsForArea(canvas, refs, area)[window.id]!;
-    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, rect, area, expected: canvas, session: state.session, topology, capture: event.currentTarget };
+    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, rect, area, expected: canvas, session: state.session, topology, capture: grabButton ?? (event.currentTarget as HTMLElement) };
     const next = bringToFront(canvas, window.id);
     pendingRef.current = { next, atMinimum: false };
     setDraft(next);
@@ -182,6 +184,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   const bindings = (window: WindowState): FrameBindings => ({
     activate: (event) => {
       const target = event.target;
+      if (!maximized && windowGrabButton(target)) { press(event, window, { kind: "move" }); return; }
       if (target instanceof Element && (target.closest("[data-resize-handle], [data-skip-canvas-activate]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
       choose(window);
       const state = useLayoutStore.getState();

@@ -7,7 +7,6 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
   hasMinuteConditions,
   isRankColumn,
-  kstDateFromUnix,
   matchedDateText,
   SCREENER_COLUMN_LABEL,
   type ResultSort,
@@ -26,7 +25,7 @@ import { addRowToCompare } from "../list/symbolRowMenu";
 import { TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns, isPairRowColumn, screenerColumnWidth } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, isPairRowColumn, matchedColumnSpan, screenerColumnWidth } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
   LIST_MARK_WIDTH,
@@ -248,7 +247,7 @@ export const ResultTable = memo(function ResultTable({
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
-  const edgePx = densitySpec(density).winPadXPx;
+  const { winPadXPx: edgePx, rowFontPx } = densitySpec(density);
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
@@ -417,12 +416,8 @@ export const ResultTable = memo(function ResultTable({
     [screen.conditions, extraColumns, hiddenAutoColumns],
   );
   const activeExtra = useMemo(() => (fittedExtra ?? computedExtra).filter((column) => !isPairRowColumn(column)), [fittedExtra, computedExtra]);
-  const isMinuteResult = hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined);
-  const asOfYear = asOf.slice(0, 4);
-  const hasPrevYearMinute = useMemo(
-    () => rows.some((row) => row.matchedAt !== undefined && kstDateFromUnix(row.matchedAt).slice(0, 4) !== asOfYear),
-    [rows, asOfYear],
-  );
+  const matched = useMemo(() => matchedColumnSpan(rows, asOf, hasMinuteConditions(screen)), [rows, asOf, screen]);
+  const isMinuteResult = matched !== "day";
   const columns = useMemo<readonly { key: ResultSortKey; label: string }[]>(
     () => [
       { key: "name", label: "종목" },
@@ -470,7 +465,7 @@ export const ResultTable = memo(function ResultTable({
       <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
       <col />
       {activeExtra.map((col) => (
-        <col key={col} style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP }} />
+        <col key={col} style={{ width: screenerColumnWidth(col, matched, rowFontPx) + LIST_COLUMN_GAP }} />
       ))}
       <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + edgePx }} />
     </colgroup>

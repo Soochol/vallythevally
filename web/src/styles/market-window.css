@@ -7,7 +7,6 @@
 button.mw-strip-clock { box-sizing:border-box; height:var(--ctl-s); border:0; border-radius:var(--r-s); background:transparent; font-family:inherit; line-height:1; cursor:pointer; user-select:none; transition:background-color var(--dur-fast) var(--ease); }
 button.mw-strip-clock:hover { background:var(--hover); color:var(--text); }
 button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(--text); font-weight:600; }
-button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .mw-strip-clock[data-view="replay"] { color:var(--text); }
 .mw-strip-clock[data-view="replay"] .mw-strip-clock-sec { color:var(--text-3); font-size:var(--fs-xs); }
 .mw-strip-clock-date { color:var(--text-3); }
@@ -115,7 +114,6 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 }
 .mw-card > .mw-card-flip { flex:1 0 var(--mw-row-h, 24px); height:auto; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; padding:0; border:0; background:transparent; cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
 .mw-card > .mw-card-flip:hover { background:var(--hover); }
-.mw-card-flip:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; border-radius:0; }
 .mw-card-dots { display:flex; align-items:center; justify-content:center; gap:var(--s2); height:var(--mw-row-h, 24px); }
 .mw-card-dots i { width:6px; height:6px; border-radius:50%; background:var(--line-strong); }
 .mw-card-flip:hover .mw-card-dots i { background:var(--text-3); }
@@ -132,7 +130,6 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 }
 button.mw-card-row { width:100%; text-align:left; cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
 button.mw-card-row:hover { background:var(--hover); }
-button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; border-radius:0; }
 .mw-box-layer { position:absolute; z-index:2; left:0; right:0; display:grid; box-sizing:border-box; padding:0 var(--win-pad-x); pointer-events:none; }
 .mw-box { grid-column:1; min-width:0; min-height:0; pointer-events:auto; }
 .mw-tbox { --trade-gap:calc(var(--s1) + var(--s0)); container-type:inline-size; display:flex; flex-direction:column; height:100%; }
@@ -312,7 +309,6 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .inline-sym-trigger[draggable="true"] { cursor:grab; }
 .inline-sym-trigger[draggable="true"]:active { cursor:grabbing; }
 .inline-sym-trigger:hover { background:var(--hover); box-shadow:0 0 0 2px var(--hover); }
-.inline-sym-trigger:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
 .mw-head .inline-sym-trigger { display:inline-flex; align-items:center; height:var(--ctl-s); }
 .inline-sym-chart { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inline-sym-pop { width:260px; max-width:calc(100vw - 24px); }

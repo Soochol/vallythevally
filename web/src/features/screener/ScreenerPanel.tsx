@@ -63,7 +63,7 @@ import type { KeyboardFocusRequest } from "./ResultTable";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { PastResultSortMenu, ResultSortMenu } from "./ResultSortMenu";
 import { ResultSummary } from "./ResultSummary";
-import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
+import { matchedColumnSpan, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useResultColumns } from "./useResultColumns";
 import { Results, type ScreenerTableSlotProps } from "./ScreenerResults";
 import { NoScreen, StatusErrorBand, UpdateBand, writerNotice, WriterStatus } from "./ScreenerStatusBands";
@@ -363,7 +363,8 @@ export function ScreenerPanel({
       ];
   const panelItems: MenuItem[] = viewItems.length > 0 ? [{ kind: "separator" }, ...viewItems] : [];
   const pairRows = surface?.renderTable === undefined;
-  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows });
+  const matched = useMemo(() => (result ? matchedColumnSpan(rows, result.asOf, minute) : "day"), [result, rows, minute]);
+  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows, matched });
   const setSort = useScreenerStore((s) => s.setSort);
   const minuteResult = result?.minuteBasis !== undefined || minute;
   const summary = isPast

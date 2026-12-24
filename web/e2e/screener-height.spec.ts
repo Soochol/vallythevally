@@ -142,6 +142,7 @@ for (const { width, height } of surfaces) {
     await writeFile(info.outputPath("keyboard-geometry.json"), JSON.stringify(keyboardGeometry, null, 2));
     if (width >= 768) expect((await page.getByRole("toolbar", { name: "차트 도구 막대" }).boundingBox())?.y).toBeCloseTo(8, 0);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("keyboard-selection.png"), fullPage: true });
+    if (width >= 768) await cell(page).hover();
     await resultSummary(page).scrollIntoViewIfNeeded();
     await expect(resultSummary(page)).toBeInViewport();
     await expect(resultSummary(page)).toHaveText(original!);

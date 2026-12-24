@@ -14,7 +14,6 @@
 .rv-market { display: flex; flex-direction: column; align-items: flex-start; width: 196px; padding: var(--s3) var(--s4); border-radius: var(--r-l); color: var(--text); text-align: left; transition: background-color var(--dur) var(--ease); }
 .rv-market:hover { background: var(--hover); }
 .rv-market[aria-pressed="true"] { background: var(--page-well); }
-.rv-market:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rv-market-name { color: var(--text-2); font-size: var(--fs-b); }
 .rv-market-level { font-size: var(--fs-xl); font-weight: 500; line-height: 1.2; letter-spacing: -0.03em; }
 .rv-market-change { font-size: var(--fs-b); font-weight: 500; }
@@ -47,7 +46,6 @@
 .rv-bank[data-size="l"] b { font-size: var(--rv-bank-size); }
 .rv-block { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: var(--r-s); color: var(--text); white-space: nowrap; transform: translateY(-50%); transition: opacity var(--dur) var(--ease); }
 .rv-block[data-strong="true"]:not([data-shape="thin"]) { color: var(--tile-ink-strong); }
-.rv-block:focus-visible, .rv-bank:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rv-block-tag { display: inline-flex; gap: var(--s2); font-size: var(--fs-s); line-height: 18px; }
 .rv-block-tag b { font-weight: 500; }
 .rv-block[data-shape="tall"] .rv-block-tag { flex-direction: column; align-items: center; gap: 0; font-size: var(--fs-xl); font-weight: 500; line-height: 1.2; letter-spacing: -0.03em; }

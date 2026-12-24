@@ -31,7 +31,6 @@
 .xh-ended-chip { flex:none; display:inline-flex; align-items:center; height:var(--win-chip-h); padding:0 var(--win-gap); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-row-sub); font-weight:500; line-height:1; white-space:nowrap; cursor:pointer; }
 .xh-ended-chip:hover { background:var(--hover); color:var(--text); }
 .xh-ended-chip[aria-expanded=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--text); }
-.xh-ended-chip:focus-visible { outline:var(--size-1) solid var(--accent); outline-offset:calc(-1 * var(--size-1)); }
 .od-ladder[data-dragging] { user-select:none; }
 .od-ladder[data-dragging], .od-ladder[data-dragging] * { cursor:grabbing; }
 .od-ladder[data-drag-verdict=blocked], .od-ladder[data-drag-verdict=blocked] *, .od[data-drag-source=total] .od-footer, .od[data-drag-source=total] .od-footer * { cursor:not-allowed; }
@@ -446,7 +445,6 @@
 .od-xhead:not([data-ended])::after { content:""; position:absolute; left:0; bottom:0; width:100%; height:var(--size-2); background:var(--xh-tone); transform:scaleX(var(--xh-progress, 0)); transform-origin:left; pointer-events:none; }
 .od-xhead-main { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:var(--s2); height:100%; padding:0 0 0 var(--win-pad-x); border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; overflow:hidden; }
 .od-xhead-main:hover { background:var(--hover); }
-.od-xhead-main:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:calc(-1 * var(--size-2)); }
 .od-xhead-chevron { flex:none; display:inline-flex; margin-left:auto; color:var(--text-3); }
 .od-xhead-main[aria-expanded=true] > .od-xhead-chevron { transform:rotate(180deg); }
 .od-xhead .od-xbar-badge { flex:none; padding:0; background:transparent; font-size:var(--ctrl-fs-s); font-weight:500; }
@@ -520,7 +518,6 @@
 .xh-outcome-dot { stroke:var(--text); stroke-width:1.5; }
 .xh-icon-btn { flex:none; display:inline-flex; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border:0; border-radius:var(--r-s); background:transparent; color:var(--text-2); cursor:pointer; }
 .xh-icon-btn:hover { background:var(--hover); color:var(--text); }
-.xh-icon-btn:focus-visible { outline:var(--size-1) solid var(--accent); outline-offset:calc(-1 * var(--size-1)); }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .od-qty-input { font-size:var(--fs-l); }

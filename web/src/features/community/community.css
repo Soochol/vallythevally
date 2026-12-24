@@ -215,11 +215,6 @@
   text-underline-offset: 3px;
 }
 
-.comm-author-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .phone-board-detail-meta .comm-author-btn::after,
 .phone-board-comment-item .comm-author-btn::after {
   content: "";
@@ -311,11 +306,6 @@
 
 .comm-news-item:hover {
   background: var(--hover);
-}
-
-.comm-news-item:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
 }
 
 .comm-news-icon {

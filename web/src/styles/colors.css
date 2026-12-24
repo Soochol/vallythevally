@@ -57,7 +57,6 @@
 .color-cell[data-dashed] { background-image:repeating-linear-gradient(90deg, transparent 0 var(--s1), var(--chart-bg) var(--s1) calc(var(--s1) + var(--s0))); }
 .color-cell[aria-pressed=true] { box-shadow:0 0 0 var(--size-2) var(--surface),0 0 0 var(--size-4) var(--text); }
 .color-cell:hover { outline:var(--size-1) solid var(--text-2); outline-offset:var(--size-1); }
-.color-cell:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:var(--size-2); }
 .color-table-foot { display:flex; align-items:center; gap:var(--ctrl-gap); }
 .color-table-foot>.ui-field { display:inline-flex; flex:1; align-items:center; gap:var(--ctrl-gap); min-width:0; }
 .color-table-foot>.ui-field>span { font-size:var(--ctrl-fs-sub); color:var(--text-3); }

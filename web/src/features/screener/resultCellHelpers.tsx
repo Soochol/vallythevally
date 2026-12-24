@@ -101,7 +101,7 @@ export function renderExtraContent(
     const val = row.tradedMillionWon;
     if (val === undefined) return <span className="text-text-3">—</span>;
     return (
-      <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+      <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
         {showBars && maxes.traded > 0 && (
           <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
         )}
@@ -113,7 +113,7 @@ export function renderExtraContent(
     const val = row.programNetMillionWon;
     if (val === undefined) return <span className="text-text-3">—</span>;
     return (
-      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
         {showBars && maxes.program > 0 && val !== 0 && (
           <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
         )}
@@ -125,7 +125,7 @@ export function renderExtraContent(
     const val = row.whaleNetMillionWon;
     if (val === undefined) return <span className="text-text-3">—</span>;
     return (
-      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
         {showBars && maxes.whale > 0 && val !== 0 && (
           <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
         )}

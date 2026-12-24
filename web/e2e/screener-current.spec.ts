@@ -258,6 +258,43 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
   await expect(pop).toContainText("창이 좁아 숨김");
 });
 
+test("폭 384px에서 프로그램·고래·VI 열이 함께 보이고 큰 금액과 네 글자 종목명이 잘리지 않는다", async ({ scenario, screener, page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const flowScreen: Screen = {
+    ...screen,
+    conditions: [
+      ...screen.conditions,
+      { kind: "program_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "whale_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "vi_triggered", days: 1, minCount: 1 },
+    ],
+  };
+  scenario.documents.saveScreens({ screens: [flowScreen], revision: 1 });
+  screener.showStatus(readyStatus());
+  const baseline = currentResult();
+  screener.showResult({ ...baseline, rows: baseline.rows.map((row) => ({ ...row, name: "삼성전자", programNetMillionWon: -888_800, whaleNetMillionWon: 888_800, viCount: 12 })) });
+  await page.goto("/");
+  await openScreener(page);
+  await rerun(page);
+  await expect(rows(page)).toHaveCount(baseline.rows.length);
+  await panel(page).locator("xpath=ancestor::*[@data-canvas-window]").evaluate((frame) => {
+    frame.style.left = "0px";
+    frame.style.width = "384px";
+  });
+  for (const name of ["프로그램", "고래", "VI"]) await expect(results(page).getByRole("columnheader", { name, exact: true })).toBeVisible();
+  const table = results(page).locator("[data-screener-scroll]");
+  await info.attach("narrow-columns", { body: await table.screenshot({ path: info.outputPath("columns.png") }), contentType: "image/png" });
+  expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const clipped = await rowOf(page, "110010").evaluate((row) => [...row.querySelectorAll<HTMLElement>("td b, td span.overflow-hidden > span:last-child")].filter((element) => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    const drawn = text.getBoundingClientRect();
+    const room = (element.tagName === "B" ? element : element.parentElement!).getBoundingClientRect();
+    return drawn.left < room.left - 0.5 || drawn.right > room.right + 0.5 || text.getClientRects().length > 1;
+  }).map((element) => element.textContent));
+  expect(clipped).toEqual([]);
+});
+
 test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설정에서 켜면 숫자를 바로 보여 준다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });

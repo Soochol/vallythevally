@@ -1,8 +1,11 @@
 import { useRef, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
+import type { ScreenerResult } from "../../api/generated/ScreenerResult";
+import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import {
   isMinutePeriod,
   isRankColumn,
+  kstDateFromUnix,
   RANK_COLUMN,
   SCREENER_COLUMN_LABEL,
   SCREENER_EXTRA_COLUMNS,
@@ -12,37 +15,51 @@ import { useScreenerStore } from "../../stores/screener";
 import { SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
-import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_MIN, LIST_PRICE_WIDTH } from "../list/listRow";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_PRICE_WIDTH } from "../list/listRow";
 import { PopGroup, PopoverFrame, PopSwitchRow, PopToggle } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
-  rankTradedValue: 92,
-  rankVolume: 92,
-  rankGain: 92,
-  rankLoss: 92,
+  rankTradedValue: 76,
+  rankVolume: 76,
+  rankGain: 76,
+  rankLoss: 76,
   tradedMillionWon: 64,
-  programNetMillionWon: 74,
-  whaleNetMillionWon: 74,
-  viCount: 44,
+  programNetMillionWon: 64,
+  whaleNetMillionWon: 64,
+  viCount: 32,
   matchedDate: 54,
 };
+
+export const SCREENER_NAME_MIN = 52;
+const BASE_ROW_FONT_PX = 14;
+
+export type MatchedColumnSpan = "day" | "minute" | "minuteWithYear";
+
+export function matchedColumnSpan(rows: readonly ScreenerRow[], asOf: ScreenerResult["asOf"], minuteConditions: boolean): MatchedColumnSpan {
+  const asOfYear = asOf.slice(0, 4);
+  if (rows.some((row) => row.matchedAt !== undefined && kstDateFromUnix(row.matchedAt).slice(0, 4) !== asOfYear)) return "minuteWithYear";
+  return minuteConditions || rows.some((row) => row.matchedAt !== undefined) ? "minute" : "day";
+}
 
 export const MINUTE_MATCH_WIDTH = 72;
 export const MINUTE_PREV_YEAR_MATCH_WIDTH = 112;
 
-export function screenerColumnWidth(column: ScreenerExtraColumn, minute = false, hasPrevYearMinute = false): number {
-  if (column === "matchedDate") {
-    if (hasPrevYearMinute) return MINUTE_PREV_YEAR_MATCH_WIDTH;
-    if (minute) return MINUTE_MATCH_WIDTH;
-  }
-  return SCREENER_EXTRA_WIDTH[column];
+export function screenerColumnWidth(column: ScreenerExtraColumn, matched: MatchedColumnSpan = "day", rowFontPx = BASE_ROW_FONT_PX): number {
+  if (column === "matchedDate" && matched !== "day") return matched === "minuteWithYear" ? MINUTE_PREV_YEAR_MATCH_WIDTH : MINUTE_MATCH_WIDTH;
+  return Math.ceil(SCREENER_EXTRA_WIDTH[column] * Math.max(1, rowFontPx / BASE_ROW_FONT_PX));
 }
 
-export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number, edgePx = LIST_EDGE): readonly ScreenerExtraColumn[] {
+export interface ScreenerFitMetrics {
+  readonly edgePx?: number;
+  readonly rowFontPx?: number;
+  readonly matched?: MatchedColumnSpan;
+}
+
+export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number, { edgePx = LIST_EDGE, rowFontPx = BASE_ROW_FONT_PX, matched = "day" }: ScreenerFitMetrics = {}): readonly ScreenerExtraColumn[] {
   if (width <= 0) return chosen;
-  const baseWidth = edgePx * 2 + LIST_MARK_WIDTH + LIST_COLUMN_GAP + LIST_NAME_MIN + LIST_COLUMN_GAP + LIST_PRICE_WIDTH;
-  const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP, 0);
+  const baseWidth = edgePx * 2 + LIST_MARK_WIDTH + LIST_COLUMN_GAP + SCREENER_NAME_MIN + LIST_COLUMN_GAP + LIST_PRICE_WIDTH;
+  const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + screenerColumnWidth(column, matched, rowFontPx) + LIST_COLUMN_GAP, 0);
   return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => baseWidth + extraWidth(kept) <= width });
 }
 

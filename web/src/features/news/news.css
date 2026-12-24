@@ -93,12 +93,6 @@
   background: var(--hover);
 }
 
-.news-date-chip-btn:focus-visible,
-.news-date-chip-x:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .news-search {
   display: flex;
   flex: 0 1 8.5rem;
@@ -178,11 +172,6 @@
   background: var(--hover);
 }
 
-.news-day-bar:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .news-day-label {
   font-weight: 500;
 }
@@ -240,11 +229,6 @@
 
 .news-item[data-open] .news-row:hover {
   background: transparent;
-}
-
-.news-row:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
 }
 
 .news-row-time {

@@ -22,6 +22,7 @@ import {
   applyArrowGeometry,
   ARROWS,
   type GestureCursor,
+  type GesturePress,
   isInteractiveTarget,
   minimumWindowNotice,
   minSizeFor,
@@ -30,6 +31,7 @@ import {
   RESIZE_CURSOR,
   topologyOf,
   usePointerGesture,
+  windowGrabButton,
 } from "./windowGesture";
 
 export type TabMenu = { window: WindowId; x: number; y: number };
@@ -332,17 +334,19 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     if (!enabled) setMenu(null);
   }, [dock, session, topology, space?.area.w, space?.area.h, enabled]);
 
-  const press = (event: PointerEvent<HTMLElement>, window: WindowState, operation: Operation) => {
+  const press = (event: GesturePress, window: WindowState, operation: Operation) => {
     if (!enabled || event.button !== 0 || !event.isPrimary || gesture.current().kind !== "idle" || !space) return;
-    if (operation.kind === "float-move" && isInteractiveTarget(event.target)) return;
+    const grabButton = operation.kind === "float-move" ? windowGrabButton(event.target) : null;
+    if (operation.kind === "float-move" && grabButton === null && isInteractiveTarget(event.target)) return;
+    const pressed = event.currentTarget as HTMLElement;
     const area = workArea(space.area.w, space.area.h);
     const state = useLayoutStore.getState();
     if (!area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const tabOp = isTabOperation(operation);
-    const capture = tabOp ? root.current! : event.currentTarget;
-    const tab = tabOp ? event.currentTarget.parentElement : null;
+    const capture = tabOp ? root.current! : grabButton ?? pressed;
+    const tab = tabOp ? pressed.parentElement : null;
     const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip: tab ? event.clientX - tab.getBoundingClientRect().left : 0, tabWidth: tab?.offsetWidth ?? 0 };
-    focusWithoutActivation(event.currentTarget);
+    if (operation.kind !== "float-move") focusWithoutActivation(pressed, { focusVisible: false });
     gesture.begin(start);
     if (!tabOp) {
       chooseDockWindow(window.id);
@@ -406,6 +410,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       activate: (event) => {
         if (!enabled || gesture.current().kind !== "idle") return;
         const target = event.target;
+        if (rect && windowGrabButton(target)) { press(event, window, { kind: "float-move", floatId: float.id, rect }); return; }
         if (target instanceof Element) {
           if (target.closest("[data-resize-handle]")) return;
           if (target.closest("[data-tab-window]") && !target.closest(".dock-tab-close, .link-dot")) return;

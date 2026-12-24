@@ -33,7 +33,6 @@
 .mk-nav-btn { display: inline-flex; flex: none; align-items: center; height: var(--ctl-m); padding: 0 var(--s3); border-radius: var(--r-m); color: var(--text-3); font-size: var(--fs-b); font-weight: 500; white-space: nowrap; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mk-nav-btn:hover { color: var(--text); }
 .mk-nav-btn[aria-current="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
-.mk-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mk-summary { display: flex; flex: 1 1 0; align-items: baseline; gap: var(--s4); min-width: 0; overflow: hidden; font-size: var(--fs-s); white-space: nowrap; }
 .mk-bar .page-frame-freshness { flex: none; margin-left: auto; }
 .mk-summary-item { display: inline-flex; align-items: baseline; gap: var(--s1); }
@@ -280,7 +279,6 @@
 .mk-turnover li { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; }
 .mk-turnover i { display: block; width: 100%; max-width: 24px; border-radius: var(--r-s) var(--r-s) 0 0; background: var(--text-3); }
 .mk-turnover li[data-today="true"] i { background: var(--accent); }
-.mk-turnover li:focus-visible { outline: 2px solid var(--accent); }
 .mk-turnover-tip { position: absolute; bottom: 100%; left: 50%; z-index: var(--z-sticky); display: none; padding: var(--s1) var(--s2); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--overlay); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
 .mk-turnover li:hover .mk-turnover-tip, .mk-turnover li:focus-visible .mk-turnover-tip { display: block; }
 .mk-turnover-average { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--text-2); pointer-events: none; }
@@ -339,7 +337,6 @@
 .mk-rrg-row { width: 100%; height: var(--ctl-m); border: 0; background: transparent; color: var(--text); font-size: var(--fs-s); font-weight: 400; text-align: left; cursor: pointer; }
 .mk-rrg-row:hover, .mk-rrg-row[data-hot="true"] { background: var(--hover); }
 .mk-rrg-row[data-selected="true"] { background: var(--accent-soft); font-weight: 600; }
-.mk-rrg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mk-rrg-swatch { display: block; width: 12px; height: 12px; border-radius: var(--r-s); background: transparent; box-shadow: var(--ring-strong); }
 .mk-rrg-swatch[data-trail-slot] { background: var(--rrg-ink); box-shadow: none; }
 .mk-rrg-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

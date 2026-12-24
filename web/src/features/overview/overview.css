@@ -7,7 +7,6 @@
 .ov-row { display:flex; flex:none; align-items:center; gap:var(--s2); min-height:calc(var(--ctl-l) + var(--s3)); pointer-events:auto; }
 .ov-name { min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-xl); font-weight:500; line-height:1.4; letter-spacing:-0.01em; text-align:left; text-overflow:ellipsis; white-space:nowrap; transition:color var(--dur-fast) var(--ease); }
 .ov-row[data-picked] .ov-name { color:var(--text); font-weight:600; }
-.ov-name:focus-visible { outline:none; }
 .ov-now { flex:none; color:var(--text-2); font-size:var(--fs-s); }
 .ov-dirty { flex:none; width:var(--s2); height:var(--s2); border-radius:var(--r-round); background:var(--warning); }
 .ov-name-tools { display:inline-flex; flex:none; gap:var(--s0); margin-left:auto; }

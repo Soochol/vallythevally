@@ -133,12 +133,6 @@
   background: var(--hover);
 }
 
-.bl-row:focus-visible,
-.bl-mini:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .bl-main {
   display: flex;
   align-items: center;
@@ -413,11 +407,6 @@
   margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s1)) calc(-1 * var(--s1));
 }
 
-.board-detail-av-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .board-detail-meta > .ch-av {
   margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s1)) calc(-1 * var(--s1));
 }
@@ -446,11 +435,6 @@
 .board-fact-symbol:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.board-fact-symbol:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
 }
 
 .board-fact-rate {

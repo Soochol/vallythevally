@@ -75,7 +75,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control data-save-shown={saveShown || undefined} className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <WindowHeadOr windowId={windowId ?? null} slot="title"><fieldset ref={chooser} disabled={busy} className="contents">
-        <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
+        <ScreenerMenu label={CHOOSER} items={chooserItems} grabsWindow={windowId != null}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
       {summary}</WindowHeadOr>
       {saveShown && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}

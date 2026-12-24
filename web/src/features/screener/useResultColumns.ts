@@ -5,24 +5,25 @@ import { densitySpec } from "../../persist/density";
 import { useScreenerStore } from "../../stores/screener";
 import { useDensity } from "../../stores/ui";
 import { type Fitted, useFitted } from "../list/useFitted";
-import { activeScreenerColumns, fitScreenerColumns, isPairRowColumn } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, fitScreenerColumns, isPairRowColumn, type MatchedColumnSpan } from "./ScreenerColumnPicker";
 
 export interface ResultColumnLayout {
   readonly fitToWidth: boolean;
   readonly pairRows: boolean;
+  readonly matched: MatchedColumnSpan;
 }
 
-export function useResultColumns(panel: RefObject<HTMLElement | null>, conditions: readonly Condition[], { fitToWidth, pairRows }: ResultColumnLayout): Fitted<ScreenerExtraColumn> {
+export function useResultColumns(panel: RefObject<HTMLElement | null>, conditions: readonly Condition[], { fitToWidth, pairRows, matched }: ResultColumnLayout): Fitted<ScreenerExtraColumn> {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const chosen = useMemo(
     () => activeScreenerColumns(conditions, extraColumns, hiddenAutoColumns).filter((column) => !(pairRows && isPairRowColumn(column))),
     [conditions, extraColumns, hiddenAutoColumns, pairRows],
   );
-  const edgePx = densitySpec(useDensity()).winPadXPx;
+  const { winPadXPx: edgePx, rowFontPx } = densitySpec(useDensity());
   const fit = useCallback(
-    (columns: readonly ScreenerExtraColumn[], width: number) => (fitToWidth ? fitScreenerColumns(columns, width, edgePx) : columns),
-    [edgePx, fitToWidth],
+    (columns: readonly ScreenerExtraColumn[], width: number) => (fitToWidth ? fitScreenerColumns(columns, width, { edgePx, rowFontPx, matched }) : columns),
+    [edgePx, rowFontPx, matched, fitToWidth],
   );
   return useFitted(panel, chosen, fit);
 }

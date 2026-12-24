@@ -12,12 +12,12 @@ export function revealTab(target: HTMLElement) {
   else if (tab.right > area.right) strip.scrollLeft += tab.right - area.right;
 }
 
-export function focusWithoutActivation(target: HTMLElement | null) {
+export function focusWithoutActivation(target: HTMLElement | null, options: FocusOptions = {}) {
   if (!target) return;
   revealTab(target);
   const alreadyMarked = programmaticFocus.has(target);
   programmaticFocus.add(target);
-  try { target.focus({ preventScroll: true }); }
+  try { target.focus({ preventScroll: true, ...options }); }
   finally { if (!alreadyMarked) programmaticFocus.delete(target); }
 }
 

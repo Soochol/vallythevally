@@ -383,7 +383,7 @@ test("칸 거래소 메뉴는 앱 전체 따름·통합·KRX·NXT를 보이고 �
   await expect(cellAt(page, 1).getByTestId("tape-venue-1")).toHaveText("통합");
 });
 
-test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 첫 행의 초점 고리는 잘리지 않는다", async ({ page, scenario }) => {
+test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 초점이 있는 첫 행은 테두리 없이 배경으로 드러난다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/");
   await cellAt(page, 0).getByTestId("tape-venue-0").click();
@@ -393,7 +393,6 @@ test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽
   await page.keyboard.press("Shift");
   const look = await menu.evaluate((root) => {
     const body = root.querySelector(".pop-frame-body") as HTMLElement;
-    const bodyBox = body.getBoundingClientRect();
     const bodyStyle = getComputedStyle(body);
     const items = [...root.querySelectorAll(".ui-menu-item")];
     const hints = [...root.querySelectorAll(".ui-menu-hint")];
@@ -407,9 +406,8 @@ test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽
       itemRights: items.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
       hintRights: hints.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
       hintWeights: items.map((el) => ({ checked: el.getAttribute("aria-checked") === "true", itemWeight: getComputedStyle(el).fontWeight, hintWeight: el.querySelector(".ui-menu-hint") ? getComputedStyle(el.querySelector(".ui-menu-hint")!).fontWeight : null })),
-      firstTop: first.getBoundingClientRect().top - bodyBox.top,
-      outlineOffset: parseFloat(ring.outlineOffset),
-      outlineWidth: parseFloat(ring.outlineWidth),
+      firstOutline: ring.outlineStyle,
+      firstBackground: ring.backgroundColor,
     };
   });
   const note = JSON.stringify(look);
@@ -421,8 +419,8 @@ test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽
   expect(look.rowInset, note).toBeGreaterThan(0);
   expect(look.itemWidths[0]!, note).toBe(look.contentWidth + 2 * look.rowInset);
   expect(new Set(look.hintRights).size, note).toBe(1);
-  expect(look.outlineOffset, note).toBeLessThan(0);
-  expect(look.firstTop - (look.outlineOffset + look.outlineWidth), note).toBeGreaterThanOrEqual(0);
+  expect(look.firstOutline, note).toBe("none");
+  expect(look.firstBackground, note).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("호가 칸 격자의 좌우 바깥 여백은 12px이고 비율 막대는 칸 안쪽 여백만큼 들어가 4px 높이이며 합계는 라벨이 앞에 온다", async ({ page, scenario }) => {

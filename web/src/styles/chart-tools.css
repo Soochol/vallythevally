@@ -7,7 +7,6 @@
 .cs-foot-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); width:100%; }
 .cs-dock-pills { display:grid; flex:none; grid-template-columns:repeat(3, minmax(0, 1fr)); width:auto; margin:var(--ctrl-pad-x) var(--ctrl-pad) 0; }
 .cs-dock-pill { min-width:0; gap:var(--s1); padding:0 var(--s1); font-size:var(--ctrl-fs-sub); }
-.cs-dock-pill:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .cs-dock-pill .cs-mod-dot { display:none; }
 .cs-dock-pill[data-modified=true] .cs-mod-dot { display:block; }
 .cs-content { grid-row:1; grid-column:2; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:transparent; }
@@ -40,7 +39,6 @@
 .cs-level-row[data-off=true] .cs-level-name { color:var(--text-2); }
 .cs-level-color { display:inline-flex; align-items:center; gap:var(--s1); min-width:0; width:100%; height:var(--ctl-s); padding:0 var(--s1); border:1px solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text); font-size:var(--ctrl-fs-sub); cursor:pointer; }
 .cs-level-color:hover:not(:disabled) { border-color:var(--line-strong); }
-.cs-level-color:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .cs-level-color:disabled { color:var(--text-off); cursor:not-allowed; }
 .cs-level-swatch { width:12px; height:12px; flex:none; border-radius:var(--r-s); box-shadow:inset 0 0 0 1px var(--line-strong); }
 .cs-level-color:disabled .cs-level-swatch { box-shadow:inset 0 0 0 1px var(--line-subtle); }
@@ -120,7 +118,6 @@
 .crp-head { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap-s); height:calc(var(--ctl-l) + 2px); padding:0 var(--ctrl-pad-x); border-bottom:1px solid var(--line-subtle); }
 .crp-tabs { flex:1; width:auto; min-width:0; }
 .crp-tab { flex:1; min-width:0; gap:var(--s1); }
-.crp-tab:focus-visible { outline:none; box-shadow:var(--ring-focus); }
 .crp-mod-dot { display:none; width:6px; height:6px; flex:none; border-radius:var(--r-round); background:var(--accent); }
 .crp-tab[data-modified=true] .crp-mod-dot { display:block; }
 .crp-close { flex:none; }

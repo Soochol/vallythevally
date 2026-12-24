@@ -146,6 +146,7 @@ export function WatchListPicker({ register, windowId, cellIndex, lists, slots, i
         aria-expanded={open}
         data-watch-list-picker={cellIndex}
         data-head={inWindowHead ? "" : undefined}
+        data-window-grab={inWindowHead ? "" : undefined}
         className="watch-list-picker"
         onClick={() => setMode((was) => (was.kind === "closed" ? { kind: "menu" } : CLOSED))}
       >

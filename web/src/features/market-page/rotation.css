@@ -22,7 +22,6 @@
 .rt-head { fill: var(--rt-ink); stroke: var(--page-bg); stroke-width: 1.4; pointer-events: none; }
 .rt-hit { fill: transparent; outline: none; }
 .rt-mark-top { pointer-events: none; }
-.rt-hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
 .rt-mark[data-dimmed="true"] { opacity: 0.12; }
 .rt-label { fill: var(--text); font-size: var(--fs-s); font-weight: 500; paint-order: stroke; stroke: var(--page-bg); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
 .rt-tip { position: absolute; z-index: var(--z-sticky); display: grid; gap: var(--s0); padding: var(--s2) var(--s3); border-radius: var(--r-l); background: var(--overlay); box-shadow: var(--shadow-s); font-size: var(--fs-s); white-space: nowrap; pointer-events: none; }

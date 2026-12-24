@@ -8,7 +8,6 @@
   .hk-cap[data-kind="modifier"] { color: var(--text-2); font-weight: 500; }
   .hk-cap:hover { box-shadow: var(--ring-strong); }
   .hk-cap[aria-pressed="true"] { background: var(--accent); box-shadow: none; color: var(--accent-ink); font-weight: 600; }
-  .hk-cap:focus-visible { box-shadow: var(--ring-focus); outline: none; }
   .hk-info { align-self: center; min-width: 0; }
   .hk-info b { display: block; margin-top: var(--s1); font-weight: 500; }
   .hk-info p { margin: var(--s1) 0 0; font-size: var(--fs-s); color: var(--text-2); }
@@ -34,7 +33,6 @@
   .hk-key:has(.hk-key-remove:is(:hover, :focus-visible)) { box-shadow: var(--ring-strong); }
   .hk-key:has(.hk-key-remove:is(:hover, :focus-visible)) .ui-kbd { text-decoration: line-through; color: var(--text-3); }
   .hk-key-remove { border-radius: 0 var(--r-s) var(--r-s) 0; color: var(--text-3); transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-  .hk-key-remove:focus-visible { outline: none; box-shadow: var(--ring-focus); }
   .hk-key-add { color: var(--text-3); font-weight: 400; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   .hk-key-add:hover { box-shadow: var(--ring-strong); }
   .hk-recording { color: var(--text); }
