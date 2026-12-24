@@ -480,8 +480,15 @@ async fn a_failed_send_answers_mail_failed_and_leaves_the_earlier_mail_usable() 
     assert!(is_signed_in(&site.enter_code(&mut browser, &mail.code).await, "/chart?symbol=005930"));
 }
 
-fn digit_runs(line: &str) -> impl Iterator<Item = &str> {
-    line.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty())
+fn whole_numbers(line: &str) -> impl Iterator<Item = &str> {
+    line.split(|c: char| !c.is_ascii_digit() && c != '.').filter_map(|run| run.split('.').next()).filter(|run| !run.is_empty())
+}
+
+#[test]
+fn a_code_in_a_log_line_is_found_while_a_duration_fraction_is_not() {
+    let numbers = |line: &'static str| whole_numbers(line).collect::<Vec<_>>();
+    assert_eq!(numbers("code=064333 elapsed=1.064333ms"), ["064333", "1"]);
+    assert_eq!(numbers("숫자 064333."), ["064333"]);
 }
 
 #[tokio::test]
@@ -521,7 +528,7 @@ async fn neither_the_link_token_nor_the_code_is_written_to_the_database_or_the_l
     let spaced = format!("{} {}", &mail.code[..3], &mail.code[3..]);
     for line in written.lines() {
         let message = line.split_once(' ').map_or(line, |(_, rest)| rest);
-        assert!(!digit_runs(message).any(|run| run == mail.code) && !message.contains(&spaced), "{line}");
+        assert!(!whole_numbers(message).any(|run| run == mail.code) && !message.contains(&spaced), "{line}");
     }
 }
 
