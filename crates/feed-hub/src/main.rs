@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use axum::serve::ListenerExt;
 use contract::ingest::HubDemand;
 use feed_hub::collected::{COLLECTED_POLL, spawn_collected_watcher};
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
@@ -35,6 +36,11 @@ async fn run() -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
     let limits = ConnectionLimits { max_connections: settings.max_connections, max_connections_per_account: settings.max_connections_per_account };
+    let listener = listener.tap_io(|stream| {
+        if let Err(error) = stream.set_nodelay(true) {
+            tracing::warn!(%error, "브라우저 연결에 TCP_NODELAY를 켜지 못했다");
+        }
+    });
     axum::serve(listener, router(hub, settings.ticket_key, SystemNow, limits)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
 }
 

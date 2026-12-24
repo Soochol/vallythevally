@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
+
+const NO_LATENCY = { within10Ms: 0, within50Ms: 0, within200Ms: 0, within1000Ms: 0, slower: 0 };
 import {
   AGE_WARN_SECS,
   ageDisplay,
@@ -99,7 +101,7 @@ const HEALTHY: OpsStatus = {
   screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 600 } },
   upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
   assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
-  hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true } },
+  hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true, receivedToQueued: NO_LATENCY, queuedToWritten: NO_LATENCY } },
   generatedAt: NOW,
 };
 
@@ -122,7 +124,7 @@ describe("확인할 것", () => {
       ...HEALTHY,
       upstream: { state: "known", value: { phase: "outage", observedAt: NOW - 301 } },
       screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 90_000 } },
-      hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 3, tap: { planLoaded: false, collectedSymbols: 0, interruptedStreams: 2 }, whaleSource: false } },
+      hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 3, tap: { planLoaded: false, collectedSymbols: 0, interruptedStreams: 2 }, whaleSource: false, receivedToQueued: NO_LATENCY, queuedToWritten: NO_LATENCY } },
     };
     expect(attentionItems(status).map((item) => item.id)).toEqual(["upstream-phase", "upstream-age", "screener-copy", "hub-streams", "hub-dropped", "hub-plan"]);
   });

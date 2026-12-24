@@ -783,3 +783,25 @@ test("레이아웃별 초안은 dirty/조용한 초안을 구분해 복원하고
   expect([dirtyOlderBase.layoutDirty, dirtyOlderBase.layoutHasDraft, dirtyOlderBase.discardedLayoutDraft]).toEqual([true, true, false]);
   expect(dirtyOlderBase.baseRevision).toBe(10);
 });
+
+test("관심종목 응답이 늦어도 레이아웃은 UI 상태를 받자마자 요청한다", async () => {
+  const base = sources();
+  const asked: string[] = [];
+  let answerWatchlists: () => void = () => {};
+  const restoring = restore({
+    ...base,
+    layout: (id) => {
+      asked.push(id);
+      return base.layout(id);
+    },
+    watchlists: async () => {
+      await new Promise<void>((resolve) => {
+        answerWatchlists = resolve;
+      });
+      return base.watchlists();
+    },
+  });
+  await vi.waitFor(() => expect(asked).toEqual(["L1"]));
+  answerWatchlists();
+  expect((await restoring).watchlists).toEqual(SERVER_LISTS);
+});

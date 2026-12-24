@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use axum::body::Bytes;
 use contract::feed::FeedCloseReason;
@@ -22,9 +23,14 @@ impl Outbound {
     }
 }
 
+pub(crate) struct Queued {
+    pub(crate) item: Outbound,
+    pub(crate) queued_at: Instant,
+}
+
 #[derive(Default)]
 struct Queue {
-    items: VecDeque<Outbound>,
+    items: VecDeque<Queued>,
     bytes: usize,
     closed: bool,
 }
@@ -45,16 +51,20 @@ impl Outbox {
             }
             queue.closed = matches!(item, Outbound::Close(_));
             queue.bytes += item.len();
-            queue.items.push_back(item);
+            queue.items.push_back(Queued { item, queued_at: Instant::now() });
         }
         self.0.1.notify_one();
     }
 
     pub fn pop(&self) -> Option<Outbound> {
+        self.pop_queued().map(|queued| queued.item)
+    }
+
+    pub(crate) fn pop_queued(&self) -> Option<Queued> {
         let mut queue = self.queue();
-        let item = queue.items.pop_front()?;
-        queue.bytes -= item.len();
-        Some(item)
+        let queued = queue.items.pop_front()?;
+        queue.bytes -= queued.item.len();
+        Some(queued)
     }
 
     pub fn bytes(&self) -> usize {

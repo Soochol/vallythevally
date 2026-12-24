@@ -50,6 +50,7 @@ export type HubLinkState = "pending" | "open" | "lost";
 export type WorkerMessage =
   | { readonly type: "event"; readonly event: HubEvent }
   | { readonly type: "need_ticket" }
+  | { readonly type: "outdated" }
   | { readonly type: "socket"; readonly state: HubLinkState };
 
 export const TAB_HEARTBEAT_MS = 10_000;

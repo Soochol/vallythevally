@@ -21,6 +21,7 @@ import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
+import { loadScreenPart, ScreenPartBoundary } from "./features/shell/screenPart";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
 import { StatusBar } from "./features/status/StatusBar";
@@ -54,9 +55,9 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-const LazyCommPanel = lazy(() => import("./features/community/CommPanel").then((module) => ({ default: module.CommPanel })));
-const LazyChatWindow = lazy(() => import("./features/community/ChatWindow").then((module) => ({ default: module.ChatWindow })));
-const LazyImportantNoticeBanner = lazy(() => import("./features/community/ImportantNoticeBanner").then((module) => ({ default: module.ImportantNoticeBanner })));
+const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
+const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
+const LazyImportantNoticeBanner = lazy(() => loadScreenPart(() => import("./features/community/ImportantNoticeBanner")).then((module) => ({ default: module.ImportantNoticeBanner })));
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
@@ -117,9 +118,11 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {importantBanner !== null && (
             <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
-              <Suspense fallback={null}>
-                <LazyImportantNoticeBanner />
-              </Suspense>
+              <ScreenPartBoundary>
+                <Suspense fallback={null}>
+                  <LazyImportantNoticeBanner />
+                </Suspense>
+              </ScreenPartBoundary>
             </div>
           )}
           <div ref={shellBodyRef} className="comm-shell-body relative flex min-h-0 min-w-0 flex-1">
@@ -133,14 +136,18 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               {shownPage && <PageStage page={shownPage} />}
             </div>
             {commPanelOpen && (
-              <Suspense fallback={null}>
-                <LazyCommPanel page={page} containerRef={shellBodyRef} />
-              </Suspense>
+              <ScreenPartBoundary>
+                <Suspense fallback={null}>
+                  <LazyCommPanel page={page} containerRef={shellBodyRef} />
+                </Suspense>
+              </ScreenPartBoundary>
             )}
             {chatOpen && (
-              <Suspense fallback={null}>
-                <LazyChatWindow containerRef={shellBodyRef} />
-              </Suspense>
+              <ScreenPartBoundary>
+                <Suspense fallback={null}>
+                  <LazyChatWindow containerRef={shellBodyRef} />
+                </Suspense>
+              </ScreenPartBoundary>
             )}
           </div>
         </div>

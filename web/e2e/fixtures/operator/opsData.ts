@@ -88,6 +88,8 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
       framesDropped: 0,
       tap: { planLoaded: true, collectedSymbols: 2400, interruptedStreams: 0 },
       whaleSource: true,
+      receivedToQueued: { within10Ms: 0, within50Ms: 0, within200Ms: 0, within1000Ms: 0, slower: 0 },
+      queuedToWritten: { within10Ms: 0, within50Ms: 0, within200Ms: 0, within1000Ms: 0, slower: 0 },
     },
   },
   generatedAt: OPS_GENERATED_AT,

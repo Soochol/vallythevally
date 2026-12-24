@@ -1,6 +1,38 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use contract::ops::{OpsHubStatus, OpsTapStatus};
+use contract::ops::{OpsFeedLatency, OpsHubStatus, OpsTapStatus};
+
+#[derive(Debug, Default)]
+struct LatencyCounts {
+    within_10_ms: AtomicU64,
+    within_50_ms: AtomicU64,
+    within_200_ms: AtomicU64,
+    within_1000_ms: AtomicU64,
+    slower: AtomicU64,
+}
+
+impl LatencyCounts {
+    fn count(&self, elapsed_ms: u64) {
+        let bucket = match elapsed_ms {
+            0..=10 => &self.within_10_ms,
+            11..=50 => &self.within_50_ms,
+            51..=200 => &self.within_200_ms,
+            201..=1000 => &self.within_1000_ms,
+            _ => &self.slower,
+        };
+        bucket.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn status(&self) -> OpsFeedLatency {
+        OpsFeedLatency {
+            within_10_ms: self.within_10_ms.load(Ordering::Relaxed),
+            within_50_ms: self.within_50_ms.load(Ordering::Relaxed),
+            within_200_ms: self.within_200_ms.load(Ordering::Relaxed),
+            within_1000_ms: self.within_1000_ms.load(Ordering::Relaxed),
+            slower: self.slower.load(Ordering::Relaxed),
+        }
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct HubStats {
@@ -12,6 +44,8 @@ pub struct HubStats {
     plan_loaded: AtomicBool,
     collected_symbols: AtomicU32,
     interrupted_streams: AtomicU32,
+    received_to_queued: LatencyCounts,
+    queued_to_written: LatencyCounts,
 }
 
 fn gauge(value: usize) -> u32 {
@@ -49,6 +83,14 @@ impl HubStats {
         }
     }
 
+    pub(crate) fn count_received_to_queued(&self, elapsed_ms: u64) {
+        self.received_to_queued.count(elapsed_ms);
+    }
+
+    pub(crate) fn count_queued_to_written(&self, elapsed_ms: u64) {
+        self.queued_to_written.count(elapsed_ms);
+    }
+
     pub fn status(&self) -> OpsHubStatus {
         OpsHubStatus {
             connections: self.connections.load(Ordering::Relaxed),
@@ -61,6 +103,8 @@ impl HubStats {
                 interrupted_streams: self.interrupted_streams.load(Ordering::Relaxed),
             },
             whale_source: self.whale_source,
+            received_to_queued: self.received_to_queued.status(),
+            queued_to_written: self.queued_to_written.status(),
         }
     }
 }
@@ -141,6 +185,19 @@ mod tests {
         assert_eq!(dropped_while_lagging(HubConfig::default(), FeedChannel::AfterHours, |n| after_hours(u64::from(n))), (2, 3));
         assert_eq!(dropped_while_lagging(HubConfig::default(), FeedChannel::Trades, trade), (5, 0));
         assert_eq!(dropped_while_lagging(HubConfig { ring_frames: 2, ..HubConfig::default() }, FeedChannel::Trades, trade), (2, 4));
+    }
+
+    #[test]
+    fn a_frame_counts_once_by_how_long_it_took_to_reach_the_outboxes() {
+        let (mut hub, _outbox) = subscribed(HubConfig::default(), FeedChannel::Trades);
+        for received_at_ms in [10_000, 9_950, 9_800, 9_000, 8_999, 10_005] {
+            hub.ingest(trade(1));
+            hub.ingest(IngestEvent::FrameEnd { received_at_ms });
+        }
+        hub.flush_ready();
+        hub.count_queued_frames(10_000);
+        hub.count_queued_frames(99_000);
+        assert_eq!(hub.stats().status().received_to_queued, OpsFeedLatency { within_10_ms: 2, within_50_ms: 1, within_200_ms: 1, within_1000_ms: 1, slower: 1 });
     }
 
     #[test]

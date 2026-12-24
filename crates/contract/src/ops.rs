@@ -189,6 +189,26 @@ pub struct OpsHubStatus {
     pub frames_dropped: u64,
     pub tap: OpsTapStatus,
     pub whale_source: bool,
+    #[serde(default)]
+    pub received_to_queued: OpsFeedLatency,
+    #[serde(default)]
+    pub queued_to_written: OpsFeedLatency,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsFeedLatency {
+    #[ts(type = "number")]
+    pub within_10_ms: u64,
+    #[ts(type = "number")]
+    pub within_50_ms: u64,
+    #[ts(type = "number")]
+    pub within_200_ms: u64,
+    #[ts(type = "number")]
+    pub within_1000_ms: u64,
+    #[ts(type = "number")]
+    pub slower: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

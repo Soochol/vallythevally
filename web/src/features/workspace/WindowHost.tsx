@@ -1,6 +1,7 @@
 import { memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
+import { ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
@@ -27,9 +28,11 @@ export const WindowHost = memo(
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>
-          <Suspense fallback={null}>
-            <Content id={window.id} />
-          </Suspense>
+          <ScreenPartBoundary fallback={<ScreenPartFailure />}>
+            <Suspense fallback={null}>
+              <Content id={window.id} />
+            </Suspense>
+          </ScreenPartBoundary>
         </WindowVisibleProvider>
       ) : null,
       host,

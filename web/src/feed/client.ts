@@ -44,7 +44,9 @@ const ACCUMULATED_CHANNELS: ReadonlySet<FeedChannel> = new Set<FeedChannel>(["tr
 export class HubFeed {
   private readonly wants = new Map<StreamId, Want>();
   private readonly linkWatchers = new Set<(state: HubLinkState) => void>();
+  private readonly outdatedWatchers = new Set<() => void>();
   private linkState: HubLinkState = "pending";
+  private outdated = false;
   private gone = false;
   private pending: Promise<void> | null = null;
   private batchDepth = 0;
@@ -135,6 +137,12 @@ export class HubFeed {
     return () => this.linkWatchers.delete(listener);
   }
 
+  watchOutdated(listener: () => void): () => void {
+    this.outdatedWatchers.add(listener);
+    if (this.outdated) listener();
+    return () => this.outdatedWatchers.delete(listener);
+  }
+
   private replay(want: Want, handler: (event: HubEvent) => void): void {
     if (want.rejected !== null && want.handlers.has(handler)) handler(want.rejected);
     if (want.subscribed && want.handlers.has(handler)) handler({ type: "subscribed", stream: want.ref });
@@ -220,6 +228,11 @@ export class HubFeed {
         ).finally(() => {
           this.pending = null;
         });
+        return;
+      case "outdated":
+        if (this.outdated) return;
+        this.outdated = true;
+        for (const listener of this.outdatedWatchers) listener();
         return;
       case "socket":
         if (message.state !== "open") {

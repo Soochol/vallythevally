@@ -9,7 +9,7 @@ use axum::routing::get;
 use common::{Browser, Device, Harness, START_SECS};
 use contract::audit::{AuditEvent, AuditPage};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalogPublish};
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsFeedLatency, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
 use contract::session::SessionView;
 use contract::ticket::{AccountId, TicketSigner};
 use contract::SymbolCode;
@@ -271,6 +271,8 @@ const HUB: OpsHubStatus = OpsHubStatus {
     frames_dropped: 1,
     tap: OpsTapStatus { plan_loaded: true, collected_symbols: 7, interrupted_streams: 0 },
     whale_source: true,
+    received_to_queued: OpsFeedLatency { within_10_ms: 40, within_50_ms: 1, within_200_ms: 1, within_1000_ms: 0, slower: 0 },
+    queued_to_written: OpsFeedLatency { within_10_ms: 42, within_50_ms: 0, within_200_ms: 0, within_1000_ms: 0, slower: 0 },
 };
 
 struct FakeHub {

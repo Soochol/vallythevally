@@ -365,6 +365,7 @@ fn source_state_transitions_log_interrupted_and_restored() {
         stream.write_all(&tap_record(base_ms + 1_000, TAP_FRAME, &trade_frame("005930", "093001", 71_000))).await.unwrap();
         let data = timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
         assert!(matches!(data, IngestEvent::Data { .. }), "{data:?}");
+        assert_eq!(timeout(Duration::from_secs(5), events.recv()).await.unwrap(), Some(IngestEvent::FrameEnd { received_at_ms: base_ms + 1_000 }));
 
         stream.write_all(&tap_record(base_ms + 2_000, TAP_LINK_DOWN, "")).await.unwrap();
         let down = timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
@@ -448,6 +449,7 @@ fn source_state_transitions_coalesce_within_one_second() {
         stream.write_all(&tap_record(base_ms + 1_000, TAP_FRAME, &trade_frame("000001", "093001", 71_000))).await.unwrap();
         let data = timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
         assert!(matches!(data, IngestEvent::Data { .. }), "{data:?}");
+        assert_eq!(timeout(Duration::from_secs(5), events.recv()).await.unwrap(), Some(IngestEvent::FrameEnd { received_at_ms: base_ms + 1_000 }));
 
         stream.write_all(&tap_record(base_ms + 2_000, TAP_LINK_DOWN, "")).await.unwrap();
         for _ in 0..20 {

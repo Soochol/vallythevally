@@ -5,6 +5,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 
 
@@ -750,6 +751,39 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertEqual(failed.returncode, 1)
         self.assertEqual(len(self.restart_calls()), 1)
         self.assertIn("라이브 Caddy를 이전 설정으로 되돌리지 못했습니다", failed.stderr)
+
+
+    def publish_assets(self, *names):
+        assets = self.root / "web" / "dist" / "assets"
+        shutil.rmtree(assets, ignore_errors=True)
+        assets.mkdir()
+        for name in names:
+            (assets / name).write_text(name)
+
+    def test_assets_of_the_replaced_release_stay_for_open_tabs_until_they_expire(self):
+        served = self.web_dir / "assets"
+        self.publish_assets("app-a.js", "shared.js")
+        self.assertEqual(self.install().returncode, 0)
+        a_month_ago = time.time() - 30 * 86400
+        os.utime(served / "app-a.js", (a_month_ago, a_month_ago))
+
+        self.publish_assets("app-b.js", "shared.js")
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual({path.name for path in served.iterdir()}, {"app-a.js", "app-b.js", "shared.js"})
+
+        os.utime(served / "app-a.js", (a_month_ago, a_month_ago))
+        self.publish_assets("app-c.js", "shared.js")
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual({path.name for path in served.iterdir()}, {"app-b.js", "app-c.js", "shared.js"})
+
+    def test_a_failed_release_leaves_the_served_assets_and_their_list_alone(self):
+        self.publish_assets("app-a.js")
+        self.assertEqual(self.install().returncode, 0)
+        self.publish_assets("app-b.js")
+        self.curl_fails.touch()
+        self.assertEqual(self.install().returncode, 1)
+        self.assertEqual({path.name for path in (self.web_dir / "assets").iterdir()}, {"app-a.js"})
+        self.assertEqual(Path(str(self.web_dir) + ".assets-live").read_text(), "./app-a.js\n")
 
 
 if __name__ == "__main__":

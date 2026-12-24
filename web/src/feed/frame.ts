@@ -90,6 +90,7 @@ const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const UTF8_ENCODER = new TextEncoder();
 
 export class FrameDecodeError extends Error {}
+export class UnknownFrameVersionError extends FrameDecodeError {}
 export class FrameEncodeError extends Error {}
 
 function tag<T>(table: readonly T[], value: number, offset: number, field: string): T {
@@ -430,7 +431,7 @@ export function decodeFeedFrame(bytes: ArrayBuffer | ArrayBufferView): FeedFrame
   const view = bytes instanceof ArrayBuffer ? new DataView(bytes) : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const r = new Reader(view);
   const version = r.u8();
-  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION && version !== WHALE_FRAME_VERSION && version !== BOOK_RANGE_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
+  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION && version !== WHALE_FRAME_VERSION && version !== BOOK_RANGE_FRAME_VERSION) throw new UnknownFrameVersionError(`프레임 형식 ${version}을 모른다`);
   const kind = tag(KINDS, r.u8(), 1, "kind");
   const channel = tag(CHANNELS, r.u8(), 1, "channel");
   if (version === WHALE_FRAME_VERSION && channel !== "whales") throw new FrameDecodeError(`${channel} 채널은 프레임 형식 ${version}을 쓰지 않는다`);

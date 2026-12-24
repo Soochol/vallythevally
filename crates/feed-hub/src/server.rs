@@ -80,6 +80,10 @@ impl HubHandle {
     }
 }
 
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+}
+
 fn epoch_seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
@@ -120,6 +124,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                 }
             }
             hub.flush_ready();
+            hub.count_queued_frames(unix_ms());
         }
     });
     (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)), stats }, task)
@@ -303,6 +308,12 @@ pub fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
     }
 }
 
+fn count_written(stats: &HubStats, queued_at: &mut Vec<std::time::Instant>) {
+    for at in queued_at.drain(..) {
+        stats.count_queued_to_written(u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX));
+    }
+}
+
 async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     let id = hub.next_id();
     let outbox = Outbox::default();
@@ -312,13 +323,14 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     let started = Instant::now();
     let (mut sink, mut source) = socket.split();
     let writer_outbox = outbox.clone();
+    let writer_stats = hub.stats();
     let writer = tokio::spawn(async move {
         let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            let mut unflushed = 0;
-            while let Some(item) = writer_outbox.pop() {
-                let message = match item {
+            let mut unflushed = Vec::with_capacity(WRITES_PER_FLUSH);
+            while let Some(queued) = writer_outbox.pop_queued() {
+                let message = match queued.item {
                     Outbound::Text(text) => Message::Text(text.into()),
                     Outbound::Binary(bytes) => Message::Binary(bytes),
                     Outbound::Close(reason) => {
@@ -330,18 +342,19 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
                 if let Some(outcome) = timed(sink.feed(message), "send_error", "send_timeout").await {
                     return outcome;
                 }
-                unflushed += 1;
-                if unflushed == WRITES_PER_FLUSH {
+                unflushed.push(queued.queued_at);
+                if unflushed.len() == WRITES_PER_FLUSH {
                     if let Some(outcome) = timed(sink.flush(), "send_error", "send_timeout").await {
                         return outcome;
                     }
-                    unflushed = 0;
+                    count_written(&writer_stats, &mut unflushed);
                 }
             }
-            if unflushed > 0
-                && let Some(outcome) = timed(sink.flush(), "send_error", "send_timeout").await
-            {
-                return outcome;
+            if !unflushed.is_empty() {
+                if let Some(outcome) = timed(sink.flush(), "send_error", "send_timeout").await {
+                    return outcome;
+                }
+                count_written(&writer_stats, &mut unflushed);
             }
             tokio::select! {
                 () = writer_outbox.ready() => {}

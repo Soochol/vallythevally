@@ -116,6 +116,7 @@ pub struct Hub {
     resync_flushes: u32,
     changed: HashSet<StreamKey>,
     joined: Vec<(ConnId, StreamKey)>,
+    frames_received_at_ms: Vec<i64>,
 }
 
 const RESYNC_LOG_FLUSHES: u32 = 10;
@@ -213,6 +214,7 @@ impl Hub {
             resync_flushes: 0,
             changed: HashSet::new(),
             joined: Vec::new(),
+            frames_received_at_ms: Vec::new(),
         }
     }
 
@@ -349,6 +351,7 @@ impl Hub {
                 self.stream(key).absorb(data);
                 self.changed.insert(key);
             }
+            IngestEvent::FrameEnd { received_at_ms } => self.frames_received_at_ms.push(received_at_ms),
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
                 if key.channel == FeedChannel::Whales || state == SourceState::Interrupted {
@@ -362,6 +365,12 @@ impl Hub {
                     conn.outbox.push(message.clone());
                 }
             }
+        }
+    }
+
+    pub fn count_queued_frames(&mut self, now_ms: i64) {
+        for received_at_ms in self.frames_received_at_ms.drain(..) {
+            self.stats.count_received_to_queued(u64::try_from(now_ms.saturating_sub(received_at_ms)).unwrap_or(0));
         }
     }
 

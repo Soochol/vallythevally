@@ -142,6 +142,37 @@ describe("탭 여럿이 소켓 하나를 나눈다", () => {
   });
 });
 
+describe("모르는 프레임 버전", () => {
+  const withVersion = (frame: FeedFrame, version: number): ArrayBuffer => {
+    const bytes = encodeFeedFrame(frame).slice();
+    bytes[0] = version;
+    return bytes.buffer;
+  };
+  const outdatedCount = (tab: Tab) => tab.got.filter((m) => m.type === "outdated").length;
+
+  test("새 버전 프레임이 오면 모든 탭에 한 번만 알리고, 늦게 붙은 탭에도 알린다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().on.binary(withVersion(trades(1, 70_000, "snapshot"), 250));
+    socket().on.binary(withVersion(trades(2, 70_100), 250));
+    expect(outdatedCount(a)).toBe(1);
+    const b = new Tab();
+    state(b, true, [TRADES]);
+    state(b, true, [TRADES, BOOK]);
+    expect(outdatedCount(b)).toBe(1);
+  });
+
+  test("깨진 프레임은 새 버전으로 보지 않는다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.binary(encodeFeedFrame(trades(1, 70_000)).slice(0, 5).buffer);
+    expect(outdatedCount(a)).toBe(0);
+  });
+});
+
 describe("분봉 스트림", () => {
   test("늦게 붙은 탭은 쌓인 분봉을 합친 스냅샷을 받고, 받기 범위가 바뀌면 옛 분봉을 버린다", () => {
     const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
