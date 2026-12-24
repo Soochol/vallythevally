@@ -19,7 +19,7 @@ use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{Broker, DataKind, FeedWriter, Header, IndexRow, MinuteBar, MinuteInstrument, MinuteVenue, SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, minute_path, write_snapshot};
+use server::shared_data::{Broker, DataKind, FeedWriter, Header, IndexRow, LiveCombinedPrice, LivePricesBody, LiveStockPrices, LiveVenuePrice, MinuteBar, MinuteInstrument, MinuteVenue, SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, live_price_path, minute_path, price_table, replace_snapshot_at, write_snapshot};
 use server::symbols::{Directory, SymbolDirectory};
 use tower::ServiceExt;
 
@@ -585,4 +585,162 @@ async fn operator_nxt_board_reads_kiwoom_for_symbols_whose_combined_snapshot_is_
     let members: Vec<&str> = board["themes"][0]["members"].as_array().unwrap().iter().map(|m| m["symbol"].as_str().unwrap()).collect();
     assert!(members.contains(&"005930") && members.contains(&"042700"), "{board}");
     assert!(!h.kiwoom.calls_of("ka10095").is_empty());
+}
+
+fn live(code: &str, current: u64, base: u64, traded_million: u64) -> LiveStockPrices {
+    let trade = LiveVenuePrice { current_won: current, at: unix(10, 0, 50), day_volume: 900 };
+    let combined = LiveCombinedPrice { trade, base_won: base, open_won: Some(base), high_won: Some(current), low_won: Some(base), traded_million_won: Some(traded_million) };
+    LiveStockPrices { code: code.into(), combined, krx: None, nxt: None }
+}
+
+fn venue_price(current: u64) -> Option<LiveVenuePrice> {
+    Some(LiveVenuePrice { current_won: current, at: unix(10, 0, 50), day_volume: 900 })
+}
+
+fn write_live(dir: &Path, key: &str, stocks: Vec<LiveStockPrices>) {
+    let header = Header::new(DataKind::LivePrice, day(), unix(10, 0, 50), unix(10, 0, 50), sources());
+    replace_snapshot_at(live_price_path(dir, &day().yyyymmdd(), key), header, LivePricesBody { stocks }).unwrap();
+}
+
+fn members(board: &Value) -> Vec<(&str, f64, f64, u64)> {
+    board["themes"][0]["members"].as_array().unwrap().iter().map(|m| (m["symbol"].as_str().unwrap(), m["price"].as_f64().unwrap(), m["changeRate"].as_f64().unwrap(), m["tradedMillionWon"].as_u64().unwrap())).collect()
+}
+
+#[tokio::test]
+async fn the_board_shows_each_venues_live_price_while_quotes_and_the_screener_keep_the_snapshot() {
+    let h = Harness::start(true).await;
+    h.themes(chip_theme()).await;
+    write_boards(&h.shared);
+    h.poll().await;
+    assert_eq!(members(&h.ok("/api/heatmap/board").await)[0], ("005930", 51_000.0, 2.0, 5_000));
+
+    write_live(&h.shared, "collect-01", vec![LiveStockPrices { krx: venue_price(52_000), ..live("005930", 52_000, 50_000, 5_500) }]);
+    write_live(&h.shared, "collect-02", vec![LiveStockPrices { nxt: venue_price(99_500), ..live("042700", 99_500, 100_000, 80) }, live("000660", 111_000, 100_000, 60)]);
+    h.poll().await;
+
+    let combined = h.ok("/api/heatmap/board").await;
+    assert_eq!(members(&combined), [("005930", 52_000.0, 4.0, 5_500), ("000660", 111_000.0, 11.0, 60), ("042700", 99_500.0, -0.5, 80)]);
+    assert_eq!(combined["asOf"], unix(10, 0, 50));
+    let krx = h.ok("/api/heatmap/board?venue=krx").await;
+    assert_eq!(members(&krx), [("005930", 52_000.0, 4.0, 5_000), ("000660", 109_000.0, 9.0, 50), ("042700", 99_000.0, -1.0, 30)], "KRX 체결만 KRX 값을 바꾸고 거래대금은 시세 그대로");
+    let nxt = h.ok("/api/heatmap/board?venue=nxt").await;
+    assert_eq!(members(&nxt), [("005930", 51_500.0, 3.0, 700), ("042700", 99_500.0, -0.5, 80)], "NXT 비대상은 통합 값, NXT 대상은 NXT 체결만");
+
+    let Ok(public_board) = board_within(&h.state, &query(&[]), HeatmapThemes { themes: vec![HeatmapTheme { id: "CHIP".into(), name: "반도체".into(), symbols: vec![SymbolCode("005930".into())] }], revision: Revision(0) }).await else { panic!("공개 보드가 실패했다") };
+    assert_eq!(public_board.themes[0].members[0].price, 52_000.0);
+
+    for (venue, price) in [("combined", 51_000.0), ("krx", 51_000.0), ("nxt", 51_500.0)] {
+        let quotes = h.ok(&format!("/api/quotes?symbols=005930&venue={venue}")).await;
+        assert_eq!(prices(&quotes), priced(&[("005930", price, venue)]), "스크리너가 읽는 시세는 전 종목 시세 그대로");
+    }
+    assert_eq!(h.kiwoom.total(), 0);
+}
+
+const WHOLE_MARKET: usize = 4_344;
+const THEMES: usize = 52;
+const THEME_STOCKS: usize = 453;
+const LIVE_STOCKS: usize = 450;
+const LIVE_KEYS: usize = 3;
+const SAMPLES: usize = 201;
+
+fn market_code(index: usize) -> String {
+    format!("{:06}", 100_000 + index)
+}
+
+fn on_nxt(index: usize) -> bool {
+    index % 6 == 0
+}
+
+fn market_row(index: usize) -> SnapshotRow {
+    let base = 1_000 + (index as u64 * 7_919) % 400_000;
+    let current = base + (index as u64 * 31) % (base / 10 + 1);
+    SnapshotRow { code: market_code(index), day: day().yyyymmdd(), current_won: current, base_won: base, open_won: base, high_won: current, low_won: base, volume: 10_000 + (index as u64 * 104_729) % 9_000_000, traded_million_won: (index as u64 * 1_299_709) % 500_000, traded_at: Some(unix(9, 59, 0)) }
+}
+
+fn market_live(index: usize, tick: u64) -> LiveStockPrices {
+    let row = market_row(index);
+    let trade = LiveVenuePrice { current_won: row.current_won + tick, at: unix(10, 0, 50), day_volume: row.volume + tick };
+    let combined = LiveCombinedPrice { trade, base_won: row.base_won, open_won: Some(row.open_won), high_won: Some(row.high_won + tick), low_won: Some(row.low_won), traded_million_won: Some(row.traded_million_won + tick) };
+    LiveStockPrices { code: row.code, combined, krx: Some(trade), nxt: on_nxt(index).then_some(trade) }
+}
+
+fn write_market_live(dir: &Path, tick: u64) {
+    for key in 0..LIVE_KEYS {
+        write_live(dir, &format!("collect-{key:02}"), (0..LIVE_STOCKS).filter(|index| index % LIVE_KEYS == key).map(|index| market_live(index, tick)).collect());
+    }
+}
+
+fn median_and_p95(mut samples: Vec<Duration>) -> String {
+    samples.sort_unstable();
+    let ms = |at: usize| samples[at].as_secs_f64() * 1_000.0;
+    format!("중앙값 {:.2}ms p95 {:.2}ms", ms(samples.len() / 2), ms((samples.len() * 95).div_ceil(100) - 1))
+}
+
+async fn board_bytes(app: &Router, encoding: &str) -> Vec<u8> {
+    let request = Request::builder().uri("/api/heatmap/board").header("accept-encoding", encoding).body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let sent = response.headers().get("content-encoding").map_or("identity", |value| value.to_str().unwrap()).to_owned();
+    assert_eq!(sent, encoding);
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+#[ignore]
+async fn measure_the_board_of_453_stocks_and_the_price_table_rebuild() {
+    let h = Harness::start(true).await;
+    let info = |index: usize| SymbolInfo { symbol: Symbol::parse(&market_code(index)).unwrap(), name: format!("측정종목{index}"), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: on_nxt(index) };
+    h.state.symbols.replace(Directory::build((0..WHOLE_MARKET).map(info).collect()));
+    let themes: Vec<Value> = (0..THEMES)
+        .map(|theme| json!({"id": format!("T{theme:02}"), "name": format!("측정 테마 {theme}"), "symbols": (0..THEME_STOCKS).filter(|index| index % THEMES == theme).map(market_code).collect::<Vec<_>>()}))
+        .collect();
+    h.themes(Value::Array(themes)).await;
+    for (kind, listed) in [(DataKind::SnapshotKrx, false), (DataKind::SnapshotCombined, false), (DataKind::SnapshotNxt, true)] {
+        write_board(&h.shared, kind, unix(10, 0, 30), (0..WHOLE_MARKET).filter(|index| !listed || on_nxt(*index)).map(market_row).collect(), vec![kospi()]);
+    }
+    write_market_live(&h.shared, 1);
+    h.poll().await;
+
+    let board = h.ok("/api/heatmap/board").await;
+    let shown: usize = board["themes"].as_array().unwrap().iter().map(|theme| theme["members"].as_array().unwrap().len()).sum();
+    assert_eq!((board["themes"].as_array().unwrap().len(), shown, board["asOf"].as_i64()), (THEMES, THEME_STOCKS, Some(unix(10, 0, 50))));
+
+    let raw = board_bytes(&h.app, "identity").await;
+    println!("가격표: 통합 {}종목, 실시간 {LIVE_STOCKS}종목(키 {LIVE_KEYS}개), 보드 {THEMES}테마 {shown}칸", h.state.shared_data.price_table(domain::Venue::Combined).unwrap().stocks.len());
+    for encoding in ["identity", "gzip", "br"] {
+        for _ in 0..10 {
+            board_bytes(&h.app, encoding).await;
+        }
+        let mut samples = Vec::with_capacity(SAMPLES);
+        let mut size = 0;
+        for _ in 0..SAMPLES {
+            let started = std::time::Instant::now();
+            size = board_bytes(&h.app, encoding).await.len();
+            samples.push(started.elapsed());
+        }
+        println!("GET /api/heatmap/board {encoding}: {size}바이트, {} ({SAMPLES}회)", median_and_p95(samples));
+    }
+    println!("zstd 3단계: {}바이트", zstd::encode_all(raw.as_slice(), 3).unwrap().len());
+
+    let data = &h.state.shared_data;
+    let live = data.live_prices.current().unwrap();
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for _ in 0..SAMPLES {
+        let started = std::time::Instant::now();
+        for venue in domain::Venue::ALL {
+            std::hint::black_box(price_table(venue, &data.snapshot(venue).current().unwrap(), Some(&live)));
+        }
+        samples.push(started.elapsed());
+    }
+    println!("가격표 세 거래소 다시 만들기: {} ({SAMPLES}회)", median_and_p95(samples));
+
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for tick in 0..SAMPLES {
+        write_market_live(&h.shared, 2 + tick as u64);
+        let started = std::time::Instant::now();
+        h.poll().await;
+        samples.push(started.elapsed());
+    }
+    println!("조각이 바뀐 poll_once 한 번(조각 읽기, 가격표 세 개, 다른 자료 확인): {} ({SAMPLES}회)", median_and_p95(samples));
+    assert_eq!(h.kiwoom.total(), 0);
 }
