@@ -47,4 +47,12 @@ test.describe("휴대폰", () => {
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   });
+
+  test("차트 주소는 마지막으로 본 종목의 차트를 연다", async ({ page }) => {
+    await page.goto("/?screen=stock&code=000660&section=info");
+    await expect(page.locator("[data-phone-pane='stock']")).toBeVisible();
+    await page.goto("/chart");
+    await expect(page.locator("[data-phone-pane='stock'] [data-section='chart']")).toBeVisible();
+    await expect(cell(page)).toHaveAttribute("aria-label", /SK하이닉스/);
+  });
 });

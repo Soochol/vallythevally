@@ -214,7 +214,7 @@ test("작은 데스크톱 창에서도 문서가 넘치지 않는다", async ({ 
 
 test("휴대폰 화면은 홈·사이트 머리와 종목 페이지의 머리·봉 주기 칩·차트를 보인다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
+  await page.goto("/");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(workspace(page)).toHaveCount(0);

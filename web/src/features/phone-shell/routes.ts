@@ -223,7 +223,7 @@ export function isPhoneScreenName(value: string | null | undefined): value is Ph
 
 export function parsePhoneRoute(
   search: string,
-  options: { readonly hasHomeScreen: boolean },
+  options: { readonly hasHomeScreen: boolean; readonly opensChart?: boolean },
 ): PhoneRoute {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
@@ -258,12 +258,15 @@ export function parsePhoneRoute(
     return { kind: "screen", screen: legacyTab, section };
   }
 
+  const stockSection = section ?? (options.opensChart ? "chart" : null);
   const legacySymbol = params.get("symbol");
   if (legacySymbol) {
     return list
-      ? { kind: "stock", symbol: legacySymbol, section, list }
-      : { kind: "stock", symbol: legacySymbol, section };
+      ? { kind: "stock", symbol: legacySymbol, section: stockSection, list }
+      : { kind: "stock", symbol: legacySymbol, section: stockSection };
   }
+
+  if (options.opensChart) return { kind: "stock", symbol: null, section: stockSection };
 
   return options.hasHomeScreen
     ? { kind: "screen", screen: "home", section: null }

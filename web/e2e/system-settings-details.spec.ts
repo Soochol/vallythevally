@@ -286,7 +286,7 @@ test.describe("휴대폰", () => {
     await showDirectMeta(context, gateway);
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
     await seedVaultKeys(page, [KEY_ONE]);
-    await page.goto("/chart");
+    await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     const keySwitch = (await page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` }).boundingBox())!;
@@ -327,7 +327,7 @@ test.describe("가로 휴대폰", () => {
     await showDirectMeta(context, gateway);
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
     await seedVaultKeys(page, [KEY_ONE]);
-    await page.goto("/chart");
+    await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }).click();
