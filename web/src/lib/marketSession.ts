@@ -7,11 +7,11 @@ export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular
 
 export const SESSION_LABEL: Readonly<Record<MarketSession, string>> = {
   closed: "장 마감",
-  preMarket: "장전",
+  preMarket: "프리마켓",
   openingAuction: "장전 동시호가",
   regular: "정규장",
   closingAuction: "장후 동시호가",
-  nxtAfter: "NXT 애프터",
+  nxtAfter: "애프터마켓",
 };
 
 const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;

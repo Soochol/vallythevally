@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { FooterClock } from "./parts";
+import { FooterClock } from "./LadderFooter";
 
 resetDomAfterEach();
 afterEach(() => {
@@ -12,8 +12,8 @@ afterEach(() => {
 const unixKst = (iso: string) => Date.parse(`${iso}+09:00`) / 1000;
 
 test.each([
-  [{ kind: "afterHours", session: "pre" }, /^장전 시간외 종가 잔량 보는 중 · 누르면 정규장 총잔량/],
-  [{ kind: "regular", session: "post" }, /^정규장 총잔량 보는 중 · 누르면 장후 시간외 종가 잔량/],
+  [{ kind: "afterHours", session: "pre" }, /^장전 시간외 종가 잔량 보는 중 · 누르면 호가 총잔량/],
+  [{ kind: "regular", session: "post", now: "afterMarket" }, /^애프터마켓 · 누르면 장후 시간외 종가 잔량/],
 ] as const)("가운데 보기 단추는 상태를 이름에만 담고 aria-pressed를 쓰지 않는다 (%j)", (view, name) => {
   installDomShims();
   render(<FooterClock view={view} ask={1} bid={2} onToggle={() => {}} />);

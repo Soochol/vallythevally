@@ -9,7 +9,7 @@ import { useShownRejection } from "../market-window/feedStatus";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
-import { LadderFooter, TotalFigure } from "../market-window/parts";
+import { LadderFooter, TotalFigure } from "../market-window/LadderFooter";
 import { PriceLadder } from "../market-window/PriceLadder";
 import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";

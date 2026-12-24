@@ -1382,7 +1382,7 @@ test.describe("수요일 08:35 시간외 종가 잔량", () => {
     await expect(page.getByTestId("order-total-sell")).toHaveText("매도");
     await page.getByTestId("footer-clock").click();
     await expect(page.getByTestId("order-total-ask")).toHaveAttribute("data-source", "regular");
-    await expect(page.getByTestId("footer-clock")).toHaveText("정규장");
+    await expect(page.getByTestId("footer-clock")).toHaveText("장전 동시호가", { useInnerText: true });
   });
 });
 

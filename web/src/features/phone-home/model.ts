@@ -54,7 +54,7 @@ export function resolveConnectionBadge(input: {
     return { kind: "live", label: SESSION_LABEL.regular };
   }
   if (input.phase === "preMarket") {
-    return { kind: "live", label: SESSION_LABEL.preMarket };
+    return { kind: "live", label: "장전" };
   }
   if (input.phase === "closed") {
     return { kind: "delayed", label: SESSION_LABEL.closed };

@@ -8,7 +8,7 @@ import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useShownRejection } from "../market-window/feedStatus";
-import { LadderFooter, TotalFigure } from "../market-window/parts";
+import { LadderFooter, TotalFigure } from "../market-window/LadderFooter";
 import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { type InfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { useLadderView } from "../market-window/useLadderView";

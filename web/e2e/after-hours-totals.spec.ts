@@ -123,19 +123,19 @@ for (const target of ["book", "order"] as const) {
       await expect(askOf(page, target)).toHaveAttribute("data-source", "after-hours");
       await expect(T.root(page).getByRole("img", { name: "장전 시간외 매도 총잔량 13,770", exact: true })).toHaveText("13,770");
       await expect(T.root(page).getByRole("img", { name: "장전 시간외 매수 총잔량 0", exact: true })).toHaveText("0");
-      await expect(T.root(page).getByRole("button", { name: "장전 시간외 종가 잔량 보는 중 · 누르면 정규장 총잔량", exact: true })).toBeVisible();
+      await expect(T.root(page).getByRole("button", { name: "장전 시간외 종가 잔량 보는 중 · 누르면 호가 총잔량", exact: true })).toBeVisible();
       const height = (await stripOf(page, target).boundingBox())!.height;
       await shoot(T.root(page), `${target}-1-after-hours`);
 
       await clock.click();
       await expect(clock).toHaveAttribute("data-view", "regular");
       await expect(clock).not.toHaveAttribute("aria-pressed");
-      await expect(clock).toHaveText("정규장");
+      await expect(clock).toHaveText("장전 동시호가", { useInnerText: true });
       await expect(askOf(page, target)).toHaveText("1,000");
       await expect(bidOf(page, target)).toHaveText("3,000");
       await expect(askOf(page, target)).toHaveAttribute("data-source", "regular");
       await expect(T.root(page).getByRole("img", { name: "매도 총잔량 1,000", exact: true })).toBeVisible();
-      await expect(T.root(page).getByRole("button", { name: "정규장 총잔량 보는 중 · 누르면 장전 시간외 종가 잔량", exact: true })).toBeVisible();
+      await expect(T.root(page).getByRole("button", { name: "장전 동시호가 · 누르면 장전 시간외 종가 잔량", exact: true })).toBeVisible();
       expect((await stripOf(page, target).boundingBox())!.height).toBe(height);
       await shoot(T.root(page), `${target}-2-regular`);
 
@@ -144,7 +144,7 @@ for (const target of ["book", "order"] as const) {
       await expect(clock).toHaveText("장전 시간외");
       await expect(askOf(page, target)).toHaveText("13,770");
       await page.keyboard.press("Enter");
-      await expect(clock).toHaveText("정규장");
+      await expect(clock).toHaveText("장전 동시호가", { useInnerText: true });
       await expect(askOf(page, target)).toHaveText("1,000");
     });
 
@@ -199,17 +199,18 @@ for (const target of ["book", "order"] as const) {
 interface PastSlot {
   readonly name: string;
   readonly clockStart: string;
+  readonly now: string;
   readonly date: string;
   readonly session: "pre" | "post";
   readonly closedDays?: readonly string[];
 }
 
 const PAST_SLOTS: readonly PastSlot[] = [
-  { name: "수요일 10:00은 당일 장전 값", clockStart: "20261118100000", date: "20261118", session: "pre" },
-  { name: "수요일 17:00은 당일 장후 값", clockStart: "20261118170000", date: "20261118", session: "post" },
-  { name: "다음 거래일 08:10은 전 거래일 장후 값", clockStart: "20261119081000", date: "20261118", session: "post" },
-  { name: "토요일은 금요일 장후 값", clockStart: "20261121110000", date: "20261120", session: "post" },
-  { name: "공휴일 다음 날 08:10은 공휴일을 건너뛴 거래일 장후 값", clockStart: "20261120081000", date: "20261118", session: "post", closedDays: ["20261119"] },
+  { name: "수요일 10:00은 당일 장전 값", clockStart: "20261118100000", now: "정규장", date: "20261118", session: "pre" },
+  { name: "수요일 17:00은 당일 장후 값", clockStart: "20261118170000", now: "애프터마켓", date: "20261118", session: "post" },
+  { name: "다음 거래일 08:10은 전 거래일 장후 값", clockStart: "20261119081000", now: "장 시작 전", date: "20261118", session: "post" },
+  { name: "토요일은 금요일 장후 값", clockStart: "20261121110000", now: "휴장", date: "20261120", session: "post" },
+  { name: "공휴일 다음 날 08:10은 공휴일을 건너뛴 거래일 장후 값", clockStart: "20261120081000", now: "장 시작 전", date: "20261118", session: "post", closedDays: ["20261119"] },
 ];
 
 const LAST_FRAME = { pre: "08:40:58", post: "15:59:58" } as const;
@@ -227,7 +228,7 @@ for (const slot of PAST_SLOTS) {
       await open(page, scenario, "book", { nxtEnabled: false, closedDays: slot.closedDays });
       expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBeNull();
       const clock = clockOf(page, "book");
-      await expect(clock).toHaveText("정규장");
+      await expect(clock).toHaveText(slot.now, { useInnerText: true });
       expect(close.asked()).toEqual([]);
 
       await clock.click();
@@ -296,7 +297,7 @@ interface DefaultView {
 const DEFAULT_VIEWS: readonly DefaultView[] = [
   { name: "KRX 전용 종목 08:35는 시간외", clockStart: "20261118083500", venue: "combined", nxtEnabled: false, shows: "after-hours" },
   { name: "KRX 전용 종목 10:00은 정규장", clockStart: "20261118100000", venue: "combined", nxtEnabled: false, shows: "regular" },
-  { name: "NXT 거래 종목의 통합 보기 08:35는 정규장", clockStart: "20261118083500", venue: "combined", nxtEnabled: true, shows: "regular" },
+  { name: "NXT 거래 종목의 통합 보기 08:35는 호가 총잔량", clockStart: "20261118083500", venue: "combined", nxtEnabled: true, shows: "regular" },
   { name: "NXT 거래 종목의 통합 보기 10:00은 정규장", clockStart: "20261118100000", venue: "combined", nxtEnabled: true, shows: "regular" },
   { name: "NXT 거래 종목의 KRX 보기 08:35는 시간외", clockStart: "20261118083500", venue: "krx", nxtEnabled: true, shows: "after-hours" },
 ];
@@ -321,7 +322,7 @@ for (const view of DEFAULT_VIEWS) {
 plainTest.describe("NXT 보기", () => {
   plainTest.use({ clockStart: "20261118083500" });
 
-  plainTest("시간외로 바꿀 수 없고 정규장만 보이며 KRX로 돌아오면 누른 선택이 남아 있다", async ({ page, scenario }) => {
+  plainTest("시간외로 바꿀 수 없고 프리마켓만 보이며 KRX로 돌아오면 누른 선택이 남아 있다", async ({ page, scenario }) => {
     afterHoursClose(scenario, () => null);
     await open(page, scenario, "book", { nxtEnabled: true });
     const clock = clockOf(page, "book");
@@ -330,7 +331,7 @@ plainTest.describe("NXT 보기", () => {
 
     await pickDesktopVenue(page, "NXT");
     await expect(clock).toHaveAttribute("data-view", "regular");
-    await expect(clock).toHaveText("정규장");
+    await expect(clock).toHaveText("프리마켓", { useInnerText: true });
     expect(await clock.evaluate((el) => el.tagName)).toBe("SPAN");
     await expect(page.getByTestId("book-window").getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
     await clock.click({ force: true });
@@ -393,7 +394,7 @@ for (const target of ["book", "order"] as const) {
   test.describe(`${T.title} 시간외 구간이 끝날 때`, () => {
     test.use({ clockStart: "20261118084050" });
 
-    test("누르지 않은 창은 08:41에 정규장으로 돌아간다", async ({ page, scenario }) => {
+    test("누르지 않은 창은 08:41에 호가 총잔량으로 돌아간다", async ({ page, scenario }) => {
       afterHoursClose(scenario, () => null);
       await open(page, scenario, target, { venue: "combined", nxtEnabled: false, ticking: true });
       const clock = clockOf(page, target);
@@ -423,6 +424,48 @@ for (const target of ["book", "order"] as const) {
       await expect(bidOf(page, target)).toHaveText("800");
     });
   });
+
+  for (const { clockStart, name, short } of [
+    { clockStart: "20261118153500", name: "애프터 동시호가", short: "동시" },
+    { clockStart: "20261118170000", name: "애프터마켓", short: "애프터" },
+  ]) {
+    test.describe(`${T.title} 가장 작은 크기의 ${name}`, () => {
+      test.use({ clockStart });
+
+      test("장 이름을 줄여 쓰고 창을 넓혀 온 이름이 보여도 8자리 잔량과 겹치지 않는다", async ({ page, scenario }) => {
+        afterHoursClose(scenario, () => null);
+        scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true } });
+        minimalCanvas(scenario);
+        if (target === "order") {
+          ordersOn(scenario);
+          tradingApi(scenario);
+          await seedDirectRig(page, scenario);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.clock.setFixedTime(new Date(scenario.now));
+        await page.goto("/");
+        await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+        if (target === "order") await activateWindow(page, "호가주문");
+        const clock = clockOf(page, target);
+        await expect(clock).toHaveText(short, { useInnerText: true });
+        await expect(clock).toHaveAttribute("title", new RegExp(`^${name} · 누르면`));
+        await expect(askOf(page, target)).toHaveText("98,765,432");
+        expect(await footerFindings(stripOf(page, target))).toEqual([]);
+        await shoot(canvasWindow(page, target), `${target}-5-min-${short}`);
+        const overlaps: string[] = [];
+        for (const width of [300, 312, 330, 345, 360, 380, 400, 420, 440]) {
+          await canvasWindow(page, target).evaluate((el, px) => {
+            el.style.width = `${px}px`;
+          }, width);
+          await expect.poll(async () => Math.round((await canvasWindow(page, target).boundingBox())!.width)).toBe(width);
+          for (const finding of await footerFindings(stripOf(page, target))) overlaps.push(`${width}px ${await clock.innerText()}: ${finding}`);
+        }
+        expect(overlaps).toEqual([]);
+        await expect(clock).toHaveText(name, { useInnerText: true });
+        await shoot(canvasWindow(page, target), `${target}-6-wide-${short}`);
+      });
+    });
+  }
 
   test.describe(`${T.title} 가장 작은 크기`, () => {
     test.use({ clockStart: "20261118100000" });
@@ -467,7 +510,7 @@ for (const target of ["book", "order"] as const) {
       expect(await rowsOf(page)).toEqual(before);
       await shoot(frame, `${target}-4-min-after-hours`);
 
-      await expect(T.root(page).getByRole("button", { name: /누르면 정규장 총잔량/ })).toBeVisible();
+      await expect(T.root(page).getByRole("button", { name: /누르면 호가 총잔량/ })).toBeVisible();
       await clock.click();
       await expect(clock).toHaveAttribute("data-view", "regular");
       expect(await rowsOf(page)).toEqual(before);
