@@ -192,7 +192,8 @@
   .od-preset { flex:0 1 auto; min-width:0; }
   .od-footer .mw-footer-side { gap:var(--size-3); }
   .od-footer .mw-footer-side b { font-size:var(--fs-xs); }
-  .od-footer :is(.mw-strip-clock-lead, .mw-strip-clock-sec) { display:none; }
+  .od-footer :is(.mw-strip-clock-lead, .mw-strip-clock-sec, .mw-strip-session-full) { display:none; }
+  .od-footer .mw-strip-session-short { display:inline; }
 }
 @container od (width < 320px) {
   .od-qty-field { min-width:var(--size-42); max-width:var(--size-54); }

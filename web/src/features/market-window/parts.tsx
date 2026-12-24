@@ -6,6 +6,7 @@ import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt } from "../book-replay/ReplayStrip";
 import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
+import { FOOTER_SESSION_NAME, type FooterSession } from "./footerSession";
 import { formatQuantity } from "./format";
 import { type FooterView, type TotalSide, totalLabel } from "./footerView";
 import type { WindowId } from "../../layout/kinds";
@@ -27,6 +28,17 @@ function ClockText({ clock }: { clock: string }) {
     <>
       <span>{clock.slice(0, MINUTE_TEXT_LENGTH)}</span>
       <span className="mw-strip-clock-sec">{clock.slice(MINUTE_TEXT_LENGTH)}</span>
+    </>
+  );
+}
+
+function SessionText({ session }: { session: FooterSession }) {
+  const { full, short } = FOOTER_SESSION_NAME[session];
+  if (full === short) return full;
+  return (
+    <>
+      <span className="mw-strip-session-full">{full}</span>
+      <span className="mw-strip-session-short">{short}</span>
     </>
   );
 }
@@ -73,7 +85,7 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
   if (view.kind === "afterHours") {
     const session = AFTER_HOURS_SESSION_LABEL[view.session];
     const [lead, name] = session.split(" ");
-    const label = `${session} 종가 잔량 보는 중 · 누르면 정규장 총잔량`;
+    const label = `${session} 종가 잔량 보는 중 · 누르면 호가 총잔량`;
     return (
       <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="after-hours" data-session={view.session} onClick={onToggle}>
         <span className="mw-strip-clock-lead">{lead} </span>
@@ -82,16 +94,16 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
     );
   }
   if (view.kind === "regular") {
-    const label = `정규장 총잔량 보는 중 · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
+    const label = `${FOOTER_SESSION_NAME[view.now].full} · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
     return (
-      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="regular" onClick={onToggle}>
-        정규장
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="regular" data-session={view.now} onClick={onToggle}>
+        <SessionText session={view.now} />
       </button>
     );
   }
   return (
-    <span className="mw-strip-clock" title={withRatio("총잔량")} data-testid="footer-clock" data-view="regular">
-      정규장
+    <span className="mw-strip-clock" title={withRatio(FOOTER_SESSION_NAME[view.now].full)} data-testid="footer-clock" data-view="regular" data-session={view.now}>
+      <SessionText session={view.now} />
     </span>
   );
 }

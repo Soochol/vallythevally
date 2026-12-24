@@ -19,6 +19,7 @@ import type { LastTrade, TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
+import { footerSessionOf } from "./footerSession";
 import { type FooterView, footerTotals, footerViewOf, type TotalsChoice } from "./footerView";
 import type { ResolvedLadderMarket } from "./ladderMarket";
 import { useMarketMoment } from "./marketMoment";
@@ -130,6 +131,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const replayKind = replay.kind;
   const replayAt = replayKind === "live" ? null : replay.at;
   const replayGap = isReplayGap(replay);
+  const footerSession = footerSessionOf({ now: nowSeconds, hours, closedToday, venue, symbol: symbolInfo });
   const footerView = useMemo(
     () =>
       footerViewOf({
@@ -143,8 +145,9 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         nxtEnabled: nxtEnabledKnown,
         shown,
         choice: pager.totalsChoice,
+        now: footerSession,
       }),
-    [replayKind, replayAt, replayGap, venue, nxtEnabledKnown, shown, pager.totalsChoice],
+    [replayKind, replayAt, replayGap, venue, nxtEnabledKnown, shown, pager.totalsChoice, footerSession],
   );
   const afterHoursTotals = useAfterHoursTotals({ code, shown, feed: feed.afterHours, asking: footerView.kind === "afterHours" && liveEnabled && !isIndexCode(code) });
   const { chooseTotals } = pager;

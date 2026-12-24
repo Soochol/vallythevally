@@ -126,7 +126,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toHaveAttribute("data-tone", "closed");
       await expect(freshness).toContainText("휴장 · 12/04 마감 기준");
       await expect(freshness).not.toContainText("받지 못함");
-      await expect(freshness).not.toContainText("NXT 애프터");
+      await expect(freshness).not.toContainText("애프터마켓");
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
 
@@ -350,7 +350,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       failRefetch = true;
       await page.clock.runFor(10_000);
       const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
-      await expect(clock.locator(".topbar-clock-session")).toHaveText("장전");
+      await expect(clock.locator(".topbar-clock-session")).toHaveText("프리마켓");
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");
       await expect(freshness).not.toContainText("장 마감");
