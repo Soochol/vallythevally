@@ -42,8 +42,8 @@ async function journal(page: Page, id: string) {
 for (const offset of [0, -60_000]) {
   test(`failed DELETE survives another tab's old PUT acknowledgement with clock offset ${offset}`, async ({ page, scenario }, info) => {
     const other = await page.context().newPage();
-    await open(page, "/");
-    await open(other, "/");
+    await open(page, "/chart");
+    await open(other, "/chart");
     const now = Date.now();
     await page.evaluate((time) => { Date.now = () => time; }, now);
 

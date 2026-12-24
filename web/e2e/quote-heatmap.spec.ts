@@ -83,7 +83,7 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
     },
   );
 
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const baseline = await countHeatmapPixels(page);

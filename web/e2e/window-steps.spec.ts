@@ -28,7 +28,7 @@ const shot = async (page: Page, info: TestInfo, id: string, name: string) =>
   info.attach(name, { body: await frame(page, id).screenshot(), contentType: "image/png" });
 
 test("모든 창 본문은 win 크기 컨테이너이고 size 격리 뒤에도 창 높이를 그대로 채운다", async ({ page }, info) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const hosts = await page.locator(".window-panel > .dock-window-host").evaluateAll((els) => els.map((el) => {
     const style = getComputedStyle(el);
@@ -49,7 +49,7 @@ test("모든 창 본문은 win 크기 컨테이너이고 size 격리 뒤에도 �
 test("상승률 순위는 창이 좁아져도 등락률과 등락 금액을 오른쪽에, 현재가를 종목명 아래에 보인다", async ({ page, scenario }, info) => {
   serveRankings(scenario, { rows: () => rankingRows(30).map((row) => ({ ...row, figures: { kind: "movers", priceChange: 12_300, volume: 3_210_000 } })) });
   seedCanvas(scenario, GAINERS);
-  await page.goto("/");
+  await page.goto("/chart");
   const ranking = frame(page, "ranking");
   const first = ranking.getByTestId("ranking-row").first();
   await expect(first).toBeVisible();
@@ -75,7 +75,7 @@ test("관심종목은 W0 폭에서 낮은 순위 열을 숨기고 열 설정과 
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: ["005930", "000660"] }] });
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program", "whale"], revision: ui.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   const watch = frame(page, "watchlist");
   const template = () => watch.locator('[aria-hidden="true"][style*="grid-template-columns"]').first().evaluate((el) => (el as HTMLElement).style.gridTemplateColumns);
 

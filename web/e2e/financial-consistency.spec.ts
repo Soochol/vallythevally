@@ -62,7 +62,7 @@ async function coordinates(page: Page, time = kst("2024-01-01")) {
   return { candleX: await page.evaluate((t) => window.chartProbe.chart.timeScale().timeToCoordinate(t), toChartTime(time)), drawX: (await mirror(page)).find((d) => d.id === markerId)?.points[0]?.x };
 }
 async function open(page: Page) {
-  await page.addInitScript(installFrameProbe); await page.addInitScript(installChartProbe); await page.goto("/");
+  await page.addInitScript(installFrameProbe); await page.addInitScript(installChartProbe); await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => !!window.chartProbe)).toBe(true);
   await expect.poll(async () => (await coordinates(page)).drawX).not.toBeUndefined();
@@ -216,7 +216,7 @@ test.describe("같은 재무 키의 응답 순서", () => {
     await seed(scenario);
     await page.clock.install({ time: scenario.now });
     await page.addInitScript(installFrameProbe);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page)).toContainText("확인 완료");
     await expect.poll(() => series(page)).not.toEqual([]);
     const annual = await series(page);

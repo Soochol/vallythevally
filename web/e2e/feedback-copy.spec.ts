@@ -19,7 +19,7 @@ test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } 
 test("순위가 비어 있으면 바닥에 범위와 끝 문구 없이 받은 순위가 없다는 말만 남긴다", async ({ page, scenario }) => {
   serveRankings(scenario, { rows: () => [] });
   rankingLayout(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   const window = page.getByTestId("ranking-window");
   await expect(window.getByText("순위가 비어 있습니다")).toBeVisible();
   const foot = window.getByTestId("ranking-foot");

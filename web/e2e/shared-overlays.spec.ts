@@ -35,7 +35,7 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
   await opener.click(); await page.keyboard.press("Escape"); await expect(opener).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const periods = chartPeriods(page);
   const minutes = periods.getByRole("button", { name: "분봉", exact: true });
@@ -79,7 +79,7 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
 });
 
 test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인한다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await cell(page).focus();
   await page.keyboard.press("i");
@@ -121,7 +121,7 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
 });
 
 test("되돌릴 수 있는 드로잉 삭제는 공통 알림에서 복원한다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const bounds = await cell(page).boundingBox();
   expect(bounds).not.toBeNull();

@@ -145,7 +145,7 @@ test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가�
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7) })]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "compact");
   const pill = cell(page).getByRole("button", { name: /^지표 7/ });
@@ -178,7 +178,7 @@ test("여덟 칸에서는 범례가 가격 패널의 30%를 넘지 않고 날짜
   const ids = Array.from({ length: 8 }, (_, i) => `cell-${i}`);
   seedCharts(scenario, ids.map((id) => chartWindow(id, { indicators: movingAverages(5) })), { rows: [ids.slice(0, 4), ids.slice(4)] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   for (let n = 1; n <= 8; n++) await ready(page, n);
   await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "minimal");
   const measured = await stable(page, 1);
@@ -201,7 +201,7 @@ test("폭 280px 칸의 범례는 한 줄과 지표 알약이고 알약을 누르
   })], { keepOthers: true });
   saveChartShare(scenario, 0.22);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const pill = cell(page).getByRole("button", { name: /^지표 4/ });
   await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "minimal");
@@ -225,7 +225,7 @@ test("십자선을 열 번 움직여도 범례 단계와 가격 패널 위 여�
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7) })]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const before = await stable(page);
   await page.evaluate(() => {
@@ -275,7 +275,7 @@ test("화면 내 최고 글자는 범례 글자와 겹치지 않는다", async (
     showExtremes: true,
   })]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(cell(page).locator('.chart-legend [data-indicator-row="ma240"] > span.font-medium')).not.toBeEmpty();
   const measured = await stable(page);
@@ -302,7 +302,7 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
     showExtremes: true,
   })]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   await expect(cell(page).locator('[data-indicator-row="ma240"] > span.font-medium')).toBeEmpty();
   await expect.poll(() => page.evaluate(() => window.legendSources.pendingWorkers.length)).toBeGreaterThan(0);
@@ -343,7 +343,7 @@ test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스�
   seedCharts(scenario, [chartWindow("cell-0", { visibleBars: 50 }, "D"), chartWindow("cell-1", { visibleBars: 50, indicators: movingAverages(4) }, "5m")], { rows: [["cell-0", "cell-1"]] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date("2026-11-09T10:00:00+09:00"));
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 1);
   await ready(page, 2);
 
@@ -444,7 +444,7 @@ test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 �
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(2) }, "D"), chartWindow("cell-1", { indicators: movingAverages(2) }, "5m")], { rows: [["cell-0", "cell-1"]] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 1);
   await ready(page, 2);
   for (const n of [1, 2]) {
@@ -470,7 +470,7 @@ test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접�
     ],
   }, "D")]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
   const current = cell(page);
   const foldBox = current.locator("[data-indicator-fold-box]");
@@ -519,7 +519,7 @@ test("두 차트 칸 중 한 칸만 지표를 접어도 다른 칸은 펼쳐진 
     { rows: [["cell-0", "cell-1"]] },
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page, 1);
   await ready(page, 2);
 
@@ -561,7 +561,7 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(3) }, "D")]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);
@@ -616,7 +616,7 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(4) }, "D")]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);
@@ -665,7 +665,7 @@ test("좁은 폭에서 넘쳐 최소 단계가 된 3개 지표를 드롭다운�
   }, "D")], { keepOthers: true });
   saveChartShare(scenario, 0.25);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);
@@ -756,7 +756,7 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   seedCharts(scenario, [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: bundle }]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);
@@ -852,7 +852,7 @@ test("좁은 폭 최소 단계에서 열린 지표 목록은 Escape와 단축키
   saveChartShare(scenario, 0.22);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);
@@ -914,7 +914,7 @@ test("가격 오버레이 지표가 1~3개인 주·일·월봉에서도 접기 �
   seedCharts(scenario, [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "W", chartSettings: bundle }]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await ready(page);
 
   const current = cell(page);

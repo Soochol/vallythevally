@@ -15,7 +15,7 @@ const visibleDrawings = (page: Page) => cell(page).locator("[data-drawings]").ev
 });
 
 async function horizontalLine(page: Page, scenario: Scenario) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const bounds = await cell(page).boundingBox();
   if (!bounds) throw new Error("차트 영역이 없습니다");
@@ -47,7 +47,7 @@ test("차트 안 굵기 메뉴의 방향키와 Esc는 드로잉 좌표·선택�
 });
 
 test("조건식 배경 누르기는 한 표면만 닫고 중첩 메뉴 아래 미저장 이름을 보존한다", async ({ page }) => {
-  await page.goto("/?symbol=005930"); await openScreener(page);
+  await page.goto("/chart?symbol=005930"); await openScreener(page);
   await panel(page).getByRole("button", { name: "새 조건식", exact: true }).click();
   const editor = sentenceEditor(page);
   await renameScreen(editor, "남겨 둘 조건식");
@@ -129,7 +129,7 @@ test.describe("재무 자료의 중첩 DOM 메뉴", () => {
     const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "Y", chartSettings: { v: 2, style: "candle", scale: "normal", compare: [], indicators: [{ id: "revenue", spec: { kind: "revenue" }, panel: "revenue", visible: true, style: { colors: ["ind-2"], width: 1 } }], panels: [{ id: "revenue", stretch: 0.3 }] } }) });
     new FinancialFixture(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     const row = page.locator('[data-indicator-row="revenue"]');
     await expect(row).toContainText("확인 완료");
     const summary = row.locator("summary");

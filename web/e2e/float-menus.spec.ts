@@ -9,7 +9,7 @@ const chartMenu = (page: Page) => page.getByRole("menu", { name: "드로잉 메�
 const drawings = (page: Page) => cell(page).locator("[data-drawings]").evaluate((node) => JSON.parse((node as HTMLElement).dataset.drawings ?? "[]") as { tool: string }[]);
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -160,7 +160,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   scenario.documents.saveUiState({ ...state, pinnedMinutes: ["5m", "60m"], recentSymbols: ["005930"], revision: state.revision + 1 });
   const layout = scenario.documents.layout();
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "10m" }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const periods = chartPeriods(page);
   const minutes = periods.getByRole("button", { name: "분봉", exact: true });

@@ -43,7 +43,7 @@ async function marketColBoxes(page: Page) {
 }
 
 async function loaded(page: Page) {
-  await page.goto("/home");
+  await page.goto("/");
   await expect(section(page, "river").getByTestId("river-headline")).toBeVisible();
   for (const col of MARKET_COLS) {
     await expect(marketCol(page, col)).toBeVisible();
@@ -156,7 +156,7 @@ test.describe("1440×900 한 장 구성", () => {
 
   for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "sectors"], ["breadth", "breadth"], ["ranking", "ranking"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
     test(`?view=${value}로 열면 ${id} 구획에서 시작한다`, async ({ page }) => {
-      await page.goto(`/home?view=${value}`);
+      await page.goto(`/?view=${value}`);
       await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
       if (id === "river") {
         await expect.poll(() => scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
@@ -169,7 +169,7 @@ test.describe("1440×900 한 장 구성", () => {
   }
 
   test("페이지를 열자마자 멀리 있는 보기를 눌러도 그 단추가 바로 켜지고 구획이 다 채워진 뒤에도 켜져 있다", async ({ page }) => {
-    await page.goto("/home");
+    await page.goto("/");
     await viewButton(page, "공시").click();
     await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
     await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeInViewport();
@@ -178,7 +178,7 @@ test.describe("1440×900 한 장 구성", () => {
   });
 
   test("화면 끝에 있어 위로 끝까지 올라오지 않는 구획도 고른 보기가 켜져 있고, 직접 스크롤하면 맨 아래 구획이 켜진다", async ({ page }) => {
-    await page.goto("/home?view=funds");
+    await page.goto("/?view=funds");
     await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
     await expect(section(page, "funds")).toBeInViewport();
     await expect(viewButton(page, "ETF·고래")).toHaveAttribute("aria-current", "true");
@@ -466,7 +466,7 @@ test.describe("1440×900 한 장 구성", () => {
   });
 
   test("특징 종목은 등락 구획이 화면 가까이 올 때까지 요청하지 않는다", async ({ page, scenario }) => {
-    await page.goto("/home");
+    await page.goto("/");
     await expect(marketCol(page, "kospi")).toBeVisible();
     await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
     const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
@@ -525,7 +525,7 @@ test.describe("정규장 중 머리 줄", () => {
 
   test("정상 상태의 신선도 줄에는 세션 이름과 갱신 주기가 없다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
-    await page.goto("/home");
+    await page.goto("/");
     const freshness = page.getByRole("status", { name: "자료 신선도" });
     await expect(freshness).toHaveAttribute("data-tone", "ok");
     await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "regular");

@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("창 더하기에서 차트를 고르면 종목·주기만 물려받고 기본 설정인 둘째 차트가 생기고 활성 칸이 되며 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "차트");
   await expect(cell(page, 2)).toBeVisible();
@@ -78,7 +78,7 @@ test("창 더하기에서 차트를 고르면 종목·주기만 물려받고 기
 });
 
 test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누르면 돌아온다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "스크리너");
   await expect(windowHeader(page, "스크리너")).toBeVisible();
@@ -93,7 +93,7 @@ test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누�
 });
 
 test("관심종목·스크리너 창을 닫으면 차트만 남고, 하나뿐인 차트는 닫을 수 없다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const name of ["관심종목", "스크리너"]) await clickWindowAction(closeButton(page, name));
   await expect(frames(page)).toHaveCount(1);
@@ -110,7 +110,7 @@ test("이 칸 범위의 드로잉이 있는 차트 창을 닫으면 같은 종�
   twoSamsungCharts(scenario);
   const drawing: DrawingInput = { id: "01900000-0000-7000-8000-0000000000d1", symbol: "005930", tool: "hline", points: [{ t: NOV9, price: 70_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "cell", layoutId: DEFAULT_LAYOUT_ID, windowId: "cell-1" }, revision: 3 };
   scenario.documents.saveDrawing(drawing);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await drawingsOf(page, 2)).length).toBe(1);
   await expect.poll(async () => (await drawingsOf(page, 1)).length).toBe(0);
@@ -132,7 +132,7 @@ test("재시도를 기다리는 드로잉 편집이 있는 차트 창을 닫아�
   cellDrawing(scenario);
   let puts = 0;
   scenario.on((url, request) => url.pathname.startsWith("/api/drawings/") && request.method() === "PUT" && puts++ === 0, () => unavailable);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
@@ -145,7 +145,7 @@ test("재시도를 기다리는 드로잉 편집이 있는 차트 창을 닫아�
 test("저장 전에 차트 창을 닫고 새로고침해도 저장 뒤 그 드로잉이 이 레이아웃 범위로 보인다", async ({ page, scenario }) => {
   twoSamsungCharts(scenario);
   cellDrawing(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", unavailable);
   await clickWindowAction(closeButton(page, "차트 2"));
@@ -161,7 +161,7 @@ test("저장 전에 차트 창을 닫고 새로고침해도 저장 뒤 그 드�
 test("저장 전에 시작한 드로잉 읽기가 늦게 끝나도 저장 뒤 다시 읽어 이 레이아웃 범위로 보인다", async ({ page, scenario }) => {
   twoSamsungCharts(scenario);
   cellDrawing(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await drawingsOf(page, 2)).length).toBe(1);
   const before = scenario.documents.drawings("005930");
@@ -182,7 +182,7 @@ test("저장 전에 닫은 차트 창을 되돌리면 그 창의 드로잉 편�
   let puts = 0;
   scenario.on((url, request) => url.pathname.startsWith("/api/drawings/") && request.method() === "PUT" && puts++ === 0, () => unavailable);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
@@ -197,7 +197,7 @@ test("새 차트 창에 이 칸 범위로 그린 드로잉은 레이아웃을 �
   twoSamsungCharts(scenario);
   const state = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, newScope: "cell" }, revision: state.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "차트");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
@@ -217,7 +217,7 @@ test("새 차트 창에 이 칸 범위로 그린 드로잉은 레이아웃을 �
 
 test("닫기 버튼은 창 머리에서 연동 색 점에 가리지 않고 버튼 전체가 눌린다", async ({ page, scenario }) => {
   twoSamsungCharts(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await runCommand(page, "가지런히 놓기");
   const buttons = page.locator("[data-window-header]").getByRole("button", { name: /닫기$/ });
@@ -272,7 +272,7 @@ test("앞 레이아웃 저장이 끝나기 전에 차트 창을 더하고 그 �
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let layoutPuts = 0;
   scenario.on((url, request) => isPut("/api/layouts/")(url, request) && layoutPuts++ === 0, async (request) => { await gate; return { body: scenario.documents.saveLayout(request.postDataJSON()) }; });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "스크리너");
   await clickWindowAction(closeButton(page, "스크리너"));
@@ -294,7 +294,7 @@ test("서버가 끊긴 동안 더한 차트 창에 그리고 새로고침해도 
   let down = false;
   scenario.on((url, request) => down && (isPut("/api/layouts/")(url, request) || isPut("/api/drawings/")(url, request)), () => unavailable);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   down = true;
   await addWindow(page, "차트");
@@ -323,7 +323,7 @@ test("드로잉 저장이 오가는 중에 그 차트 창을 닫아도 실패 �
     return scenario.documents.hasScope(value.scope) ? { body: scenario.documents.saveDrawing(value) } : { status: 400, body: { error: { code: "bad_request", message: "드로잉 범위의 차트 창이 없습니다", reason: null, retryAt: null, manualActionRequired: false } } };
   });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
@@ -347,7 +347,7 @@ for (const edit of ["새 드로잉", "탭을 고른 뒤 잠그기"] as const) {
       return { status: 400, body: { error: { code: "bad_request", message: "group: at most 100 characters", reason: null, retryAt: null, manualActionRequired: false } } };
     });
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
     if (edit === "새 드로잉") await drawLine(page, 2);
     else {
@@ -371,7 +371,7 @@ test("닫기 저장의 응답이 오기 전에 되돌리고 그 창에 그려도
     return { body };
   });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await clickWindowAction(closeButton(page, "차트 2"));
   const firstResponse = page.waitForResponse((r) => isPut("/api/layouts/")(new URL(r.url()), r.request()));
@@ -395,7 +395,7 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
   twoSamsungCharts(scenario);
   drawInCells(scenario);
   scenario.on((url, request) => isPut("/api/layouts/")(url, request), () => unavailable);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "스크리너");
   await clickWindowAction(closeButton(page, "스크리너"));
@@ -437,7 +437,7 @@ test("새 창 레이아웃이 서버에 닿기 전에 그린 드로잉은 레이
     return scenario.documents.hasScope(value.scope) ? { body: scenario.documents.saveDrawing(value) } : scopeRejected;
   });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "차트");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -475,7 +475,7 @@ test("서버가 반영하고 연결이 끊긴 닫기 저장 뒤 되돌려 그린
     return scenario.documents.hasScope(value.scope) ? { body: scenario.documents.saveDrawing(value) } : scopeRejected;
   });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await clickWindowAction(closeButton(page, "차트 2"));
   await page.keyboard.press("Control+s");
@@ -528,7 +528,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
     return known ? { body: scenario.documents.saveDrawing(value) } : scopeRejected;
   });
   await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await drawLine(page, 2);
   await pollSaved(() => drawingPuts).toBe(1);
@@ -549,7 +549,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
 });
 
 test("검색의 창 더하기와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   await expect(windowPicker(page).getByRole("combobox")).toBeFocused();

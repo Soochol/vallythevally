@@ -117,7 +117,7 @@ test("순위 창에서 메모와 종목 행에 드롭하면 강조 뒤 그 자�
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rankingRow(page, "000660")).toBeVisible();
 
   await hoverDrag(page, rankingRow(page, "000660"), watchMemoRow(page, "2차전지"), 0.75);
@@ -144,7 +144,7 @@ test("순위 창에서 이미 있는 종목을 다른 메모 아래에 드롭하
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rankingRow(page, "005930")).toBeVisible();
 
   await rankingRow(page, "005930").dragTo(watchMemoRow(page, "2차전지"), LOWER_HALF);
@@ -166,7 +166,7 @@ test("스크리너 결과 행의 종목명에서 관심종목 메모와 차트�
   ]);
   screener.showResult(result);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);
   await rerun(page);
@@ -188,7 +188,7 @@ test("스크리너 결과 행의 종목명에서 관심종목 메모와 차트�
 test("빈 관심종목과 목록 아래 빈 바닥에 순위 종목을 드롭할 수 있다", async ({ scenario, page }) => {
   seedRankingWatchLayout(scenario, [], []);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rankingRow(page, "000660")).toBeVisible();
   await expect(watchPanel(page).getByText("관심종목이 없습니다")).toBeVisible();
 

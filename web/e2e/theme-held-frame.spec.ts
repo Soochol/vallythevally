@@ -17,7 +17,7 @@ test("lime dark keeps main and volume coherent when a held rollover frame resume
     if (message.type === "bar") delivered.push(message.bar.c);
   });
   await page.addInitScript(installFrameProbe);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await pickChartPeriod(page, "1분");

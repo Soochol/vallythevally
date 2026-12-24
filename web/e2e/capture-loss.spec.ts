@@ -36,7 +36,7 @@ function seedCanvas(scenario: Scenario) {
 test.describe("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기를 끝낸다", () => {
   test("캔버스 창 머리", async ({ page, scenario }) => {
     seedCanvas(scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
     await pressAndMove(page, header(page, "cell-1"), 100, 80);
     await expect(stage(page)).toHaveAttribute("data-canvas-dragging", "");

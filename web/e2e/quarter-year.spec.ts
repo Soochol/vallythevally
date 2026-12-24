@@ -66,7 +66,7 @@ for (const phone of [false, true]) {
         for (const { period } of PERIODS) seedBars(scenario, period, index);
         const symbol = index ? "IDX:001" : "005930";
         const name = index ? "코스피" : "삼성전자 통합";
-        await page.goto(`/?symbol=${symbol}`);
+        await page.goto(`/chart?symbol=${symbol}`);
         await ready(page, `${name} 일`);
         const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : chartPeriods(page);
         for (const { period, label } of PERIODS) {
@@ -135,7 +135,7 @@ for (const { period, label, bar } of PERIODS) {
     const drawing: DrawingInput = { id: "01900000-0000-7000-8000-000000000158", symbol: "005930", tool: "trendline", points: [{ t: kst("2025-01-01"), price: 100_000 }, { t: kst("2026-01-01"), price: 101_000 }], text: null, style: {}, locked: false, hidden: false, periods: [period], z: 1, group: null, scope: { kind: "symbol" }, revision: 1 };
     scenario.documents.saveDrawing(drawing);
     await page.addInitScript(installFrameProbe);
-    await page.goto("/");
+    await page.goto("/chart");
     const verify = async () => {
       await ready(page, `삼성전자 통합 ${label}`);
       const compare = cell(page).locator('[data-compare-row="IDX:001"]');
@@ -180,7 +180,7 @@ for (const { period, label, bar } of PERIODS) {
   test(`${bar} 최초 조회 실패는 빈 차트와 재시도를 보이며 다른 종목은 사용할 수 있다`, async ({ page, scenario }) => {
     const match = (url: URL) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === period;
     const first = scenario.hold(match);
-    await page.goto(`/?symbol=005930&period=${period}`);
+    await page.goto(`/chart?symbol=005930&period=${period}`);
     await first.received;
     await expect(cell(page)).toHaveAttribute("aria-busy", "true");
     first.reply({ status: 503, body: FAILURE });
@@ -189,10 +189,10 @@ for (const { period, label, bar } of PERIODS) {
     await expect(alert).not.toContainText("1501");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "0");
     seedBars(scenario, period, true);
-    await page.goto(`/?symbol=IDX:001&period=${period}`);
+    await page.goto(`/chart?symbol=IDX:001&period=${period}`);
     await ready(page, `코스피 ${label}`);
     scenario.reply(match, { status: 503, body: FAILURE });
-    await page.goto(`/?symbol=005930&period=${period}`);
+    await page.goto(`/chart?symbol=005930&period=${period}`);
     await expect(alert).toBeVisible();
     const retry = scenario.hold(match);
     await alert.getByRole("button", { name: "다시 시도" }).click();
@@ -208,7 +208,7 @@ for (const { period, label, bar } of PERIODS) {
     scenario.reply(url => url.pathname === "/api/bars" && !url.searchParams.has("before"), { body: initial });
     const pastMatch = (url: URL) => url.pathname === "/api/bars" && url.searchParams.has("before");
     const past = scenario.hold(pastMatch);
-    await page.goto(`/?symbol=005930&period=${period}`);
+    await page.goto(`/chart?symbol=005930&period=${period}`);
     await ready(page, `삼성전자 통합 ${label}`);
     const chart = chartOf(cell(page));
     await expect(chart).toHaveAttribute("data-bar-count", "501");
@@ -232,7 +232,7 @@ for (const { period, label, bar } of PERIODS) {
 
 test("월·분기·년 주기를 앞뒤로 이동하고 연봉에서 다음 이동이 멈춘다", async ({ page, scenario }) => {
   for (const { period } of PERIODS) seedBars(scenario, period);
-  await page.goto("/?symbol=005930&period=M");
+  await page.goto("/chart?symbol=005930&period=M");
   await ready(page, "삼성전자 통합 월");
   for (const label of ["분기", "년", "년"]) {
     await page.keyboard.press("]");

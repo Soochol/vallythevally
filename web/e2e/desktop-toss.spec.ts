@@ -244,7 +244,7 @@ test("앱에서 토스 지정가·시장가·정정·전량취소와 capability 
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect.poll(() => tossBridge.restRequests.some((req) => req.path === "/oauth2/token")).toBe(true);
@@ -400,7 +400,7 @@ test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안
 
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await activateWindow(page, /^10호가/);
@@ -473,7 +473,7 @@ test("토스 단독 사용자는 관심종목 75종목 상한이 적용되며 �
 
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => tossBridge.sockets.length).toBeGreaterThan(0);
 
@@ -504,7 +504,7 @@ test("토스 WebSocket이 auth-revoked를 보내면 자동 재발급 없이 안�
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(1);
   await expect.poll(() => tossBridge.liveSocket() !== undefined).toBe(true);
@@ -667,7 +667,7 @@ test("토스 키가 401 invalid_client로 거절되면 키 확인 필요를 보�
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(1);
 

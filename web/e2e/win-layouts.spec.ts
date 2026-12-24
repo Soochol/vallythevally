@@ -47,7 +47,7 @@ test("긴 레이아웃 이름도 좁은 화면의 펼쳐 보기 안에 들어온
   scenario.documents.saveLayout({ ...scenario.documents.layout(), name, revision: 1 });
   for (const width of [768, 800, 1024]) {
     await page.setViewportSize({ width, height: 700 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(trigger(page)).toHaveAccessibleName(`레이아웃: ${name}`);
     await openOverview(page);
@@ -61,7 +61,7 @@ test("긴 레이아웃 이름도 좁은 화면의 펼쳐 보기 안에 들어온
 });
 
 test("다른 이름으로 저장은 초안을 새 레이아웃으로 저장하고 원본은 마지막 저장 판 그대로 남긴다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^차트/);
   await expect(cell(page, 2)).toBeVisible();
@@ -97,7 +97,7 @@ test("다른 이름으로 저장은 초안을 새 레이아웃으로 저장하�
 });
 
 test("이름 규칙과 서버 거절을 표시하고 이름 바꾸기·지우기 뒤 목록을 갱신한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await saveLayoutAs(page, "복기");
   const duplicate = await nameLayout(page, "이름 바꾸기", " 기본 ");
@@ -128,7 +128,7 @@ test("이 레이아웃 범위의 드로잉이 있으면 지우기를 거절하�
   const id = "01900000-0000-7000-8000-0000000000b1";
   scenario.documents.saveLayout({ ...base, id, name: "복기", revision: 1 });
   scenario.documents.saveDrawing({ id: "01900000-0000-7000-8000-0000000000d1", symbol: "005930", tool: "hline", points: [{ t: 1, price: 70_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "layout", layoutId: id }, revision: 3 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await choose(page, "복기");
   await action(page, "지우기");
@@ -139,7 +139,7 @@ test("이 레이아웃 범위의 드로잉이 있으면 지우기를 거절하�
 });
 
 test("서버에 더 새 판이 있을 때 저장하면 충돌 확인창이 뜨고 덮어쓰기와 서버 판 열기가 각각 동작한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(canvasWindow(page, "trades")).toBeVisible();
@@ -182,7 +182,7 @@ for (const unavailable of [false, true]) {
   test(`지우기 응답을 잃어도 저장을 재개하기 전에 존재 여부를 확인한다: ${unavailable ? "확인 연결도 끊김" : "바로 확인"}`, async ({ page, scenario }) => {
     const id = "01900000-0000-7000-8000-0000000000b1";
     scenario.documents.saveLayout({ ...scenario.documents.layout(), id, name: "복기", revision: 1 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     let canCheck = !unavailable;
     scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "GET", () => canCheck
@@ -216,7 +216,7 @@ test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기�
   const base = scenario.documents.layout();
   const placement = { v: 1, dock: { root: { kind: "split", dir: "row", ratio: 0.3, first: { kind: "group", id: "side", tabs: ["watchlist", "screener"], active: "watchlist" }, second: { kind: "group", id: "chart", tabs: ["cell-0"], active: "cell-0" } }, floats: [] }, canvas: null };
   scenario.documents.saveLayout({ ...base, placement, revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await canvasWindow(page, "cell-0").boundingBox();
   await activateWindow(page, "스크리너");
@@ -234,7 +234,7 @@ test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기�
 
 test("펼쳐 보기를 키보드로 열고 고르고 닫으며 초점이 차트 단추로 돌아온다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: "01900000-0000-7000-8000-0000000000b1", name: "복기", revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).focus();
   await page.keyboard.press("Enter");
@@ -257,7 +257,7 @@ const SECOND_LAYOUT = "01900000-0000-7000-8000-0000000000b1";
 
 test("레이아웃은 저장한 차례로 늘어서고 지금 레이아웃이 표시된다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: SECOND_LAYOUT, name: "복기", revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openOverview(page);
   await expectLayoutOrder(page, ["기본", "복기"]);
@@ -268,7 +268,7 @@ test("레이아웃은 저장한 차례로 늘어서고 지금 레이아웃이 �
 });
 
 test("레이아웃 목록을 읽지 못해도 펼쳐 보기는 열려 있고 초점이 차트 단추로 돌아온다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const reading = scenario.hold("/api/layouts");
   await trigger(page).focus();
@@ -286,7 +286,7 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
   test(`지우기 확인을 키보드로 마친 뒤 레이아웃 버튼에 초점을 돌린다: ${outcome}`, async ({ page, scenario }) => {
     scenario.documents.saveLayout({ ...scenario.documents.layout(), id: "01900000-0000-7000-8000-0000000000b1", name: "복기", revision: 1 });
     if (outcome === "거절") scenario.documents.saveDrawing({ id: "01900000-0000-7000-8000-0000000000d1", symbol: "005930", tool: "hline", points: [{ t: 1, price: 70_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "layout", layoutId: DEFAULT_LAYOUT_ID }, revision: 3 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await trigger(page).focus();
     await page.keyboard.press("Enter");
@@ -309,7 +309,7 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
 
 test("열지 않은 레이아웃의 이름 바꾸기·사본 만들기·지우기는 지금 화면과 초안을 그대로 둔다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: SECOND_LAYOUT, name: "복기", revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
@@ -335,7 +335,7 @@ test("열지 않은 레이아웃의 이름 바꾸기·사본 만들기·지우�
 });
 
 test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 초점을 유지한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const open = async (kind: "다른 이름으로 저장" | "이름 바꾸기") => {
     await expect(trigger(page)).toBeFocused();
@@ -394,7 +394,7 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
 });
 
 test("다른 이름으로 저장으로 화면을 바꾸는 동안 입력과 거절 사유를 지키고 완료 뒤 버튼에 초점을 돌린다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await action(page, "다른 이름으로 저장");
   const popover = menu(page);
@@ -421,7 +421,7 @@ for (const roundTrip of [false, true]) {
     const id = "01900000-0000-7000-8000-0000000000b1";
     scenario.documents.saveLayout({ ...scenario.documents.layout(), id, name: "복기", revision: 1 });
     const pending = scenario.hold("/api/symbols/005930");
-    await page.goto("/?symbol=005930&period=W");
+    await page.goto("/chart?symbol=005930&period=W");
     await pending.received;
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await choose(page, "복기");
@@ -437,7 +437,7 @@ for (const roundTrip of [false, true]) {
 
 test("연결 없이 기본 화면으로 열면 펼쳐 보기에서 이름 바꾸기·저장·지우기를 막는다", async ({ page, scenario }) => {
   scenario.reply("/api/ui-state", { status: 503, body: { error: { code: "internal", message: "연결 끊김" } } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("status").filter({ hasText: "서버에 연결하지 못해 기본 화면으로 열었습니다" }).first()).toBeVisible();
   await openOverview(page);
   for (const name of ["이름 바꾸기", "다른 이름으로 저장", "지우기", "다시 저장"]) await expect(menu(page).getByRole("button", { name, exact: true })).toBeDisabled();
@@ -460,7 +460,7 @@ test("옆 레이아웃의 배치 그림을 한 번 받아 캐시한다", async (
     revision: 2,
   };
   scenario.documents.saveLayout(otherLayout);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const previewRequests = () => scenario.requests.filter((request) => request.method() === "GET" && new URL(request.url()).pathname === `/api/layouts/${otherId}`);
@@ -484,7 +484,7 @@ test("옆 레이아웃의 배치 그림을 한 번 받아 캐시한다", async (
 });
 
 test("낮은 화면에서도 이름 입력과 오류 문구가 펼쳐 보기 안에 보인다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const height of [640, 410]) {
     await page.setViewportSize({ width: 1024, height });
@@ -501,7 +501,7 @@ test("낮은 화면에서도 이름 입력과 오류 문구가 펼쳐 보기 안
 });
 
 test("레이아웃 편집은 자동 저장하지 않고 변경됨을 표시하며 저장 버튼·Ctrl+S·되돌리기로 반영하거나 취소한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
 
@@ -552,7 +552,7 @@ test("레이아웃 편집은 자동 저장하지 않고 변경됨을 표시하�
 
 test("종목·봉 주기만 바꾸면 변경됨이 꺼진 채 브라우저 초안으로 새로고침 뒤 복원되고 다음 저장 때 함께 남는다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await symbol(page, "005930");
@@ -574,7 +574,7 @@ test("종목·봉 주기만 바꾸면 변경됨이 꺼진 채 브라우저 초�
 });
 
 test("저장하지 않은 변경은 새로고침 뒤에도 초안과 변경됨 상태로 유지된다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(canvasWindow(page, "trades")).toBeVisible();
@@ -589,7 +589,7 @@ test("저장하지 않은 변경은 새로고침 뒤에도 초안과 변경됨 �
 test("변경이 있을 때 다른 레이아웃으로 바꾸면 취소·저장 안 하고 바꾸기·저장하고 바꾸기 세 갈래가 동작한다", async ({ page, scenario }) => {
   const secondId = "01900000-0000-7000-8000-0000000000b1";
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: secondId, name: "복기", revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, /^체결/);
@@ -625,7 +625,7 @@ test("변경이 있을 때 다른 레이아웃으로 바꾸면 취소·저장 �
 });
 
 test("이름 바꾸기·새 레이아웃·지우기는 현재 초안을 서버에 저장하지 않고 바로 반영한다", async ({ page, scenario }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(canvasWindow(page, "trades")).toBeVisible();

@@ -131,7 +131,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
       }),
     );
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
     await orderConnected(page);
@@ -209,7 +209,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
       }),
     );
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
     await orderConnected(page);
@@ -267,7 +267,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
       }),
     );
 
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await switchSymbol(page, HYNIX);
     await activateWindow(page, "호가주문");

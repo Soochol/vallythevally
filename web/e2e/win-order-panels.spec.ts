@@ -301,7 +301,7 @@ async function openNarrowest(page: Page, scenario: Scenario, { rate = false, lad
   const canvas = { rects: { "cell-0": { x: 0.8, y: 0, w: 0.2, h: 0.2 }, order: { x: 0.01, y: 0.01, w: 0.1, h: 0.95 }, book: { x: 0.45, y: 0.01, w: 0.1, h: 0.95 } }, order: ["cell-0", "order", "book"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity, rate } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("ladder-strength")).toHaveCount(2);
   await expect(page.getByTestId("summary-quantity")).toContainText("1,234,567");
@@ -556,7 +556,7 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate: true } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ladderRows(page)).toHaveCount(20);
   await expect(page.getByTestId("summary-quantity")).toContainText("120");
@@ -1894,7 +1894,7 @@ test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 �
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), density: "compact", placementMode: "canvas" });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("summary-quantity")).toContainText("120");
   expect(Math.round((await page.locator('[data-canvas-window="order"]').boundingBox())!.width)).toBe(280);

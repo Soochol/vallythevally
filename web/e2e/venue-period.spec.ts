@@ -43,7 +43,7 @@ async function choose(group: Locator, name: string) {
 test.describe("데스크톱", () => {
   test("거래소와 봉 주기를 바꾸면 칸이 그 봉을 그린다", async ({ page }) => {
     const expectCellShows = watchCell(page, "005930");
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     const periods = chartPeriods(page);
     await expectCellShows("삼성전자 통합 일", "combined", "D");
 
@@ -62,7 +62,7 @@ test.describe("데스크톱", () => {
 
   test("NXT에서 거래되지 않는 종목은 NXT를 눌러도 통합 봉을 그리고 위 막대는 NXT로 남는다", async ({ page }) => {
     const expectCellShows = watchCell(page, "005935");
-    await page.goto("/?symbol=005935");
+    await page.goto("/chart?symbol=005935");
     await expectCellShows("삼성전자우 통합 일", "combined", "D");
     await pickDesktopVenue(page, "NXT");
     await expectDesktopVenue(page, "NXT");
@@ -76,7 +76,7 @@ test.describe("휴대폰 390px", () => {
 
   test("봉 주기 칩과 거래소를 바꾸면 칸이 그 봉을 그린다", async ({ page }) => {
     const expectCellShows = watchCell(page, "005930");
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expectCellShows("삼성전자 통합 일", "combined", "D");

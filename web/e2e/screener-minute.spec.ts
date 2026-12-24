@@ -36,7 +36,7 @@ function minuteResult(): ScreenerResult {
 
 test("분봉 조건을 만들고 보관 봉 초과를 막으며 확정/현재 봉 옵션을 저장한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
@@ -91,7 +91,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   page.on("request", (req) => {
     if (new URL(req.url()).pathname === "/api/screener/live") runCount += 1;
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await expect(rows(page)).toHaveCount(2);
@@ -140,7 +140,7 @@ test("공용 자료 없음과 수집 지연 오류를 분봉 전용 안내로 �
     conditions: [{ kind: "new_high", period: "5m", recentBars: 1, field: "high", n: 20 }],
   };
   scenario.documents.saveScreens({ screens: [minuteScreen], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await waitForUpdateToFinish(page);
@@ -199,7 +199,7 @@ test("과거 분봉 매칭 행을 연 뒤 오늘 매칭 행을 열면 과거 날
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rows(page)).toHaveCount(3);

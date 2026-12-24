@@ -30,7 +30,7 @@ async function openThemes(page: Page, scenario: Scenario) {
     status: 200,
     body: { code: "319", periodDays: 1, fetchedAt: 1_764_200_000, members: MEMBERS },
   }));
-  await page.goto("/");
+  await page.goto("/chart");
   await activateWindowById(page, "themes");
   const win = page.getByTestId("themes-window");
   await expect(win.getByTestId("theme-row-319")).toBeVisible();

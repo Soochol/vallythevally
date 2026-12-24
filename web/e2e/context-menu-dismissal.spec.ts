@@ -14,7 +14,7 @@ async function expectOverlayMenu(page: Page, menu: Locator): Promise<void> {
 
 for (const outside of ["거래량 영역", "가격축"] as const) {
   test(`차트 우클릭 메뉴는 ${outside}의 닫기 클릭을 소비하고 차트로 포커스를 돌린다`, async ({ page, scenario }) => {
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const box = await cell(page).boundingBox();
     if (!box) throw new Error("차트 영역이 없습니다");
@@ -47,7 +47,7 @@ for (const outside of ["거래량 영역", "가격축"] as const) {
 
 test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트 테마 모두 불투명 --overlay 배경을 쓰고 kbd는 --raised로 구분된다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "default", name: "기본", symbols: ["005930"] }] });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const box = await cell(page).boundingBox();
   if (!box) throw new Error("차트 영역이 없습니다");

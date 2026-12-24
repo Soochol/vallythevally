@@ -114,7 +114,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
       },
     });
 
-    await page.goto("/home");
+    await page.goto("/");
     const homeCard = homeSection(page.getByTestId("logged-in-home"), "community");
     await expect(homeCard).toContainText("거래량 고리와 레벨 표시 확인");
     await expect(homeCard.locator(".lv-pill")).toHaveCount(0);
@@ -373,7 +373,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
         chatMessages: sharedChats,
       });
       const opPage = await opContext.newPage();
-      await opPage.goto("/");
+      await opPage.goto("/chart");
       await opPage.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
       const opWin = opPage.getByTestId("chat-window");
       await opWin.locator('.ch-grp[data-group-author="acct-star"] .ch-name-btn').click();
@@ -420,7 +420,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
       },
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     const trigger = page.getByTestId("account-menu-button");
     await expect(trigger).toBeVisible();
     await expect(trigger.locator(".ch-av")).toHaveCount(0);
@@ -459,7 +459,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
         },
       });
       const maxPage = await maxContext.newPage();
-      await maxPage.goto("/");
+      await maxPage.goto("/chart");
       await maxPage.getByTestId("account-menu-button").click();
       const maxCard = maxPage.getByTestId("account-menu-level");
       await expect(maxCard).toContainText("최고 레벨입니다");

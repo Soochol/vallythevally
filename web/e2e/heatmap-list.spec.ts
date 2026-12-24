@@ -165,13 +165,13 @@ test("리스트 행을 누르면 마지막 선택 연동 색 차트에 종목이
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
-  await page.goto("/");
+  await page.goto("/chart");
   await cell(page, 2).click();
   await page.goto("/heatmap?view=list");
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await openTheme(page, "지주");
   await row(page, "028260").click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);
 });
 

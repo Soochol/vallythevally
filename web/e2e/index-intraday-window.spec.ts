@@ -128,12 +128,12 @@ async function placeIndexWindowCanvas(
     revision: layout.revision + 1,
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 }
 
 test("새 창은 세 지수의 선과 범례를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await openIndexIntradayWindow(page);
 
   await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
@@ -183,7 +183,7 @@ test("이름표를 누르거나 Enter를 누르면 연동된 차트가 그 지�
 
 test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로고침 뒤에도 꺼져 있다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await openIndexIntradayWindow(page);
   const dialog = await openSettings(page);
 
@@ -216,7 +216,7 @@ test("포인터를 올리면 이름표가 그 시각 값으로 바뀌고 나가�
 
 test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 연결이 끊겨도 창은 마지막 값을 지킨다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await openIndexIntradayWindow(page);
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.42%");
   await pollSaved(() => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes("IDX:001"))).toBe(true);
@@ -250,7 +250,7 @@ test("한 지수만 받지 못하면 그 이름표에서 다시 받는다", asyn
         ? route.fulfill({ status: 503, json: { error: { code: "internal", message: "시험용 실패", reason: null, retryAt: null, manualActionRequired: false } } })
         : route.fallback(),
   );
-  await page.goto("/");
+  await page.goto("/chart");
   await openIndexIntradayWindow(page);
   await expect(label(page, "kosdaq")).toContainText("다시 받기");
   await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
@@ -285,7 +285,7 @@ test("확장·타이트·2×2가 저장된 창도 정규 겹쳐 보기로 열리
 
 test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await openIndexIntradayWindow(page);
   const kospiLine = win(page).locator('[data-series-line="kospi"]');
   await expect(kospiLine).toHaveAttribute("data-series-color", "ind-1");

@@ -32,7 +32,7 @@ async function choosePeriod(page: Page, label: string) {
 
 async function open(page: Page) {
   await page.addInitScript(installChartProbe);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -335,7 +335,7 @@ test("화면 가장자리에 반쯤 잘린 봉은 최고·최저에서 빼고, �
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D",
     chartSettings: { ...saved(scenario), visibleBars: 60, showExtremes: true } }) });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectShownBars(page, 60);
   const high = cell(page).locator("[data-extreme=high] > span");
@@ -654,7 +654,7 @@ test("범례를 끈 지수는 통합 표시 자리 없이 봉 값이 범례 왼�
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "IDX:001", venue: null, period: "D",
     chartSettings: { ...SAVED_CHART_BASE_SETTINGS, showLegend: false } }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
   await expect(fallbackBadge(page)).toHaveCount(0);
@@ -777,7 +777,7 @@ test("최신 봉이 최고가를 찍은 뒤 등락률 부호가 생기고 사라
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D",
     chartSettings: { ...saved(scenario), visibleBars: 60, showExtremes: true, extremeBasis: "extreme" } }) });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().map((value) => value.symbol)).toContain("005930");
   const label = cell(page).locator("[data-extreme=high] > span");
@@ -953,7 +953,7 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(allBars.length));
   await expect(cell(page).locator("[data-extreme=high] > span")).toBeVisible();

@@ -14,7 +14,7 @@ async function openWith(page: Page, scenario: Scenario, logos: SymbolLogo[]) {
     asked.push(new URL(request.url()).searchParams.get("symbols") ?? "");
     return { body: logos };
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   return asked;
 }
@@ -34,7 +34,7 @@ test("로고가 있는 종목은 원을 로고로 채우고 없는 종목은 글
 
 test("차트 창 머리의 종목명 왼쪽에 16px 로고를 보이고 늦게 와도 종목명이 밀리지 않으며, 위 막대 찾기 단추에는 종목을 적지 않는다", async ({ page, scenario }) => {
   const logos = scenario.hold("/api/symbol-logos");
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const legend = chartHead(page);
   const legendMark = legend.locator('[data-symbol-mark="005930"]');

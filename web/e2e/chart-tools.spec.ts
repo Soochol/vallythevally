@@ -27,7 +27,7 @@ async function open(page: Page, size: { width: number; height: number }) {
   await page.setViewportSize(size);
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -180,7 +180,7 @@ test.describe("차트 도구 후속", () => {
 
   async function openFollowup(page: Page) {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   }

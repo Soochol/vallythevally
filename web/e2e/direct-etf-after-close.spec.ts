@@ -201,7 +201,7 @@ function setupEtfScenario(
 async function openDirect(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

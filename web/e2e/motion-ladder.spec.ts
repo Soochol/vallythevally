@@ -56,7 +56,7 @@ async function openBook(page: Page, scenario: Scenario, width: number) {
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   pinQuote(scenario, CODE, BASE, 1000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await canvasWindow(page, "book").evaluate((el, value) => { el.style.left = "960px"; el.style.width = `${value}px`; }, width);

@@ -22,7 +22,7 @@ const EMPTY_FUNDAMENTALS = {
 
 async function openDesktop(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

@@ -62,7 +62,7 @@ const lastWatch = (scenario: Scenario) => watchMessages(scenario).at(-1);
 test("앱 전체 거래소가 통합이면 시세 조회와 watch가 통합으로 나가고 줄에 표시가 없다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   const served = serveQuotes(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
   await expect(main(page, "005935")).toHaveAccessibleName(/^삼성전자우 52,000 /);
   expect(served.requests).toEqual([{ symbols: EXPECTED_SUBSCRIBED, venue: "combined" }]);
@@ -73,7 +73,7 @@ test("앱 전체 거래소가 통합이면 시세 조회와 watch가 통합으�
 test("위 막대에서 KRX를 누르면 시세 조회와 watch가 KRX로 다시 나가고 새 값을 받기 전에는 값 없음이다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   const served = serveQuotes(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
 
   const release = served.holdUntilReleased("krx");
@@ -93,7 +93,7 @@ test("위 막대에서 KRX를 누르면 시세 조회와 watch가 KRX로 다시 
 test("KRX인 동안 실시간으로 온 시세가 줄에 반영되고 옛 거래소의 실시간 시세는 반영되지 않는다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   serveQuotes(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
   await pickDesktopVenue(page, "KRX");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 70,500 /);
@@ -108,7 +108,7 @@ test("KRX인 동안 실시간으로 온 시세가 줄에 반영되고 옛 거래
 test("NXT를 누르면 NXT 불가 종목의 관심종목 줄에도 통합 글자가 없다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   const served = serveQuotes(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
 
   await pickDesktopVenue(page, "NXT");
@@ -125,7 +125,7 @@ test("NXT를 누르면 NXT 불가 종목의 관심종목 줄에도 통합 글자
 test("새로고침하면 저장된 앱 전체 거래소로 시세를 묻는다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   const served = serveQuotes(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
   await pickDesktopVenue(page, "KRX");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 70,500 /);
@@ -141,7 +141,7 @@ test("새로고침하면 저장된 앱 전체 거래소로 시세를 묻는다",
 test("종목 검색을 열면 시세를 앱 전체 거래소로 묻고, 거래소를 바꾸면 같은 결과도 다시 묻는다", async ({ page, scenario }) => {
   const served = serveQuotes(scenario);
   const askedVenues = () => served.requests.filter((r) => r.symbols.includes("005930")).map((r) => r.venue);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   const samsungPrice = () => dialog.getByRole("option").filter({ hasText: "005930" }).getByLabel("현재가");

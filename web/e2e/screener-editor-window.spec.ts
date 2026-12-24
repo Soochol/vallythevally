@@ -17,7 +17,7 @@ const savedScreens = (scenario: Scenario) => scenario.documents.screens().screen
 
 async function seed(scenario: Scenario, page: Page) {
   scenario.documents.saveScreens({ screens: [SEEDED], revision: 1 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await openScreener(page);
   await expect(editButton(page)).toBeVisible();
 }
@@ -135,7 +135,7 @@ test("창 밖 차트 조작은 창을 닫으면서 그대로 실행된다", asyn
 });
 
 test("저장한 조건식이 없을 때 새 조건식을 누르면 편집 창이 바로 열리고 조건을 넣어 저장한다", async ({ scenario, page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await openScreener(page);
   await panel(page).getByRole("button", { name: "새 조건식", exact: true }).click();
   await expect(editorWindow(page)).toBeVisible();
@@ -161,7 +161,7 @@ test.describe("자료가 있는 저장소", () => {
       windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
     });
     scenario.documents.saveScreens({ screens: [{ ...SEEDED, markets: [] }], revision: 1 });
-    await page.goto("/");
+    await page.goto("/chart");
     await openScreener(page);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
@@ -207,7 +207,7 @@ test("편집 창은 흐림 없는 불투명 면이고 1024×768에서도 위 막
 
 test("볼린저 조건 문장은 숫자에 기간과 배수 이름을 붙여 읽힌다", async ({ scenario, page }) => {
   scenario.documents.saveScreens({ screens: [{ ...SEEDED, conditions: [{ kind: "bollinger", period: "D", recentBars: 1, length: 20, k: 2, test: { kind: "outside", side: "above" } }] }], revision: 1 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await openScreener(page);
   await editButton(page).click();
   await expectSentence(editorWindow(page), 1, "볼린저 밴드 일봉 최근 1봉 이내에 볼린저 밴드(기간 20, 배수 2)의 상단 위로 벗어난 봉이 있다");

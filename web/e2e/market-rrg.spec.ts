@@ -14,7 +14,7 @@ const filterButton = (page: Page, name: RegExp) => section(page, "sectors").getB
 const modeButton = (page: Page, name: string) => section(page, "sectors").getByRole("group", { name: "테마·업종" }).getByRole("button", { name, exact: true });
 
 async function openRotation(page: Page) {
-  await page.goto("/home");
+  await page.goto("/");
   await rotationMap(page).scrollIntoViewIfNeeded();
   await expect(marks(page).first()).toBeVisible();
 }

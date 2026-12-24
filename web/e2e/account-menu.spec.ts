@@ -18,7 +18,7 @@ const GOOGLE_WITHOUT_PROFILE: PublicSession = { provider: "google", createdAt: S
 
 test("작업 영역과 히트맵 위 막대 오른쪽 끝에서 아바타 메뉴가 열리고 닫힌다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(avatar(page)).toBeVisible();
   await avatar(page).click();
@@ -36,7 +36,7 @@ test("작업 영역과 히트맵 위 막대 오른쪽 끝에서 아바타 메뉴
 
 test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하면 로그인 상태가 남고 실행하면 랜딩으로 간다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await avatar(page).click();
   await menu(page).getByRole("menuitemradio", { name: "화이트" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -52,14 +52,14 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
 
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
   await page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" }).getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 });
 
 test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌고 셋업에 저장된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
@@ -75,7 +75,7 @@ test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌�
 });
 
 test("local_only는 같은 자리 톱니 단추가 같은 메뉴를 열고 로그아웃·계정 설정이 없다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(avatar(page)).toHaveAccessibleName("설정");
   await avatar(page).click();
   await expect(menu(page).getByRole("menuitem", { name: "증권사 · 계좌" })).toBeVisible();
@@ -85,7 +85,7 @@ test("local_only는 같은 자리 톱니 단추가 같은 메뉴를 열고 로�
 });
 
 test("메뉴는 테두리 카드 없이 연결 상태를 한 줄로 보이고 화면 색은 이름표 아래 작은 차트 두 칸으로 고른다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await avatar(page).click();
   const connection = menu(page).getByRole("region", { name: "시세 연결" });
   await expect(connection).toContainText("시세 연결됨");
@@ -109,7 +109,7 @@ for (const size of [{ width: 1280, height: 900 }, { width: 1024, height: 768 }])
   test(`${size.width}×${size.height}에서 위 막대가 가로로 넘치지 않고 아바타가 막대 안에 있다`, async ({ page, scenario }) => {
     scenario.publicMode.enable(SESSION);
     await page.setViewportSize(size);
-    for (const path of ["/", "/heatmap"]) {
+    for (const path of ["/chart", "/heatmap"]) {
       await page.goto(path);
       const bar = page.locator(".desktop-topbar");
       await expect(avatar(page)).toBeVisible();
@@ -124,7 +124,7 @@ for (const size of [{ width: 1280, height: 900 }, { width: 1024, height: 768 }])
 
 test("네이버 로그인의 닉네임이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(avatar(page)).toHaveAccessibleName(/별빛 계정 메뉴/);
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("별");
@@ -140,7 +140,7 @@ test("네이버 로그인의 닉네임이 계정 표시에 쓰이고 계정 설�
 
 test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_WITHOUT_PROFILE);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(avatar(page)).toHaveAccessibleName(/^네이버 계정/);
   await avatar(page).click();
@@ -154,7 +154,7 @@ test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 �
 
 test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(GOOGLE_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(avatar(page)).toHaveAccessibleName(/하늘 계정 메뉴/);
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("하");
@@ -170,7 +170,7 @@ test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 
 
 test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(GOOGLE_WITHOUT_PROFILE);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(avatar(page)).toHaveAccessibleName(/^Google 계정/);
   await avatar(page).click();
@@ -182,7 +182,7 @@ test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉�
 
 test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저장 상태가 함께 따라간다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
@@ -206,7 +206,7 @@ test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저�
 
 test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 다시 누르면 창을 닫는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();

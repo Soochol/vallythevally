@@ -5,6 +5,7 @@ import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
+import { pathOfPage } from "../page-rail/pages";
 import { RouteShell } from "../shell/RouteShell";
 import { CollectorBoard } from "./CollectorBoard";
 
@@ -30,7 +31,7 @@ export function CollectorPage() {
         <main className="h-dvh overflow-y-auto bg-bg text-text">
           <div className="mx-auto flex max-w-[64rem] flex-col gap-4 px-4 py-4">
             <header className="flex items-center gap-3">
-              <Link to="/" className="btn btn-sm">‹ 차트</Link>
+              <Link to={pathOfPage("workspace")} className="btn btn-sm">‹ 차트</Link>
               <h1 className="text-l font-semibold">시세 수신 현황판</h1>
               <div className="flex-1" />
               <AccountMenuButton disabled={restoring} />

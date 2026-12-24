@@ -54,7 +54,7 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
   whaleLayout(scenario);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("whale-window");
   await expect(win).toBeVisible();
@@ -137,7 +137,7 @@ test("허브가 WHALE:ALL을 unsupported_stream으로 거절하면 원천 미연
   whaleLayout(scenario);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const win = page.getByTestId("whale-window");
   await expect(win).toBeVisible();

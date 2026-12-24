@@ -18,7 +18,7 @@ function linkedChart(scenario: Scenario) {
 
 async function openBrokersWindow(page: Page, scenario: Scenario) {
   linkedChart(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^거래원 입체분석/);
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
@@ -52,7 +52,7 @@ test("자료를 기다리는 빈 상태는 움직이는 점 없이 문장과 주
 test("오류 화면은 서버 문장에 든 내부 주소를 보이지 않고 읽을 수 있는 문장과 다시 시도만 보인다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/rankings", { status: 500, body: { error: { code: "internal", message: "error sending request for url (http://127.0.0.1:9100/api/rankings)", reason: null, retryAt: null, manualActionRequired: false } } });
   linkedChart(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^순위/);
   const failed = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "다시 시도" }) });

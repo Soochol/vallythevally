@@ -25,11 +25,11 @@ CME·CBOT에서 거래되는 미국 주가지수 선물의 최근월물. 나스�
 _Avoid_: 나스닥 선물지수, 해외선물
 
 **페이지**:
-작업 영역 밖에 자기 주소를 가진 화면. 시장(`/home`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+작업 영역 밖에 자기 주소를 가진 화면. 시장(`/`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/chart`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/home`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/home` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 둔다. 가로 페이지 링크와 `커뮤니티 ▾` 메뉴는 두지 않고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 둔다. 가로 페이지 링크와 `커뮤니티 ▾` 메뉴는 두지 않고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
@@ -163,7 +163,7 @@ _Avoid_: 선물 투자자, 파생 수급
 _Avoid_: 선물 히스토리 DB, 선물 일봉 캐시
 
 **시장 종합**:
-시장 전체의 지수, 투자자 순매수, 업종, 등락, 공시를 모아 보이는 화면과 그 서버 경로(`/api/market-overview`)의 이름. 데스크톱에서는 홈(`/home`) 본문이고 `/market`은 홈으로 간다. 휴대폰에서는 `/market`이고, 시장 하단 메뉴의 수급·업종과 테마·등락과 공시 칸이다([ADR 0123](docs/adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
+시장 전체의 지수, 투자자 순매수, 업종, 등락, 공시를 모아 보이는 화면과 그 서버 경로(`/api/market-overview`)의 이름. 데스크톱에서는 홈(`/`) 본문이고 `/market`은 홈으로 간다. 휴대폰에서는 `/market`이고, 시장 하단 메뉴의 수급·업종과 테마·등락과 공시 칸이다([ADR 0123](docs/adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
 
 **시장 종합 칸**:
 시장 종합 한 구획 안의 한 덩어리(지수 카드, 누적 순매수, 거래대금 추이, 업종 지도, 등락 종목 등)와 그것을 내주는 서버 경로 하나. 칸 안의 구역마다 따로 성공하거나 실패한다.

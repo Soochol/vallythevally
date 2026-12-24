@@ -99,7 +99,7 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
     return { body: makeSimilarResponse(MATCHES) };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
 
   await expect(page.getByTestId("similar-empty")).toBeVisible();
@@ -155,7 +155,7 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
 test("사례 날짜는 시작일만 24.07.22처럼 두 자리 연도로 보인다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -167,7 +167,7 @@ test("사례 날짜는 시작일만 24.07.22처럼 두 자리 연도로 보인�
 test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고 안 고른 항목은 보조색이며 기준 카드 미니 차트 띠는 단색 면이다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -216,7 +216,7 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
     return { body: makeSimilarResponse(MATCHES) };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -246,7 +246,7 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
 test("점수는 숫자만, 특징은 가장 닮은 요인 하나이고 비교 규모는 풍선말이며 단축키는 단추로 연 공용 틀 popover에 나온다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   const win = page.getByTestId("similar-window");
@@ -291,7 +291,7 @@ test("점수는 숫자만, 특징은 가장 닮은 요인 하나이고 비교 �
 test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사례 줄의 단추와 글자가 겹치거나 창 밖으로 잘리지 않는다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -332,7 +332,7 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
 test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽 여백 0으로 단추 아래에 열리고 Tab이 안에서만 돌며 Esc로 닫으면 단추로 돌아간다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -387,7 +387,7 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
 test("행에 마우스를 올려도 요인 점수 툴팁이 뜨지 않으며 기준 카드 화면을 남긴다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   const rows = page.getByTestId("similar-match-row");

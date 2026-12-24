@@ -177,7 +177,7 @@ async function openTradesWindow(page: Page, scenario: Scenario): Promise<string>
   const windows: LayoutWindow[] = [{ id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
   await expect(page.getByTestId("trades-window")).toBeVisible();

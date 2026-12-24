@@ -101,7 +101,7 @@ test("명령 팔레트에서 투자자로 일별 투자자 창을 열고 연동 
     windows: base.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a", symbol: "005930" } : w)),
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const { dialog } = await openCommand(page, "> 투자자");
@@ -130,7 +130,7 @@ test("연동 종목이 없으면 미연동 안내, 지수를 따르면 지수 �
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const win = page.getByTestId("investors-window");
@@ -163,7 +163,7 @@ test("보기 설정을 바꾸면 레이아웃에 저장되고 새로고침 뒤�
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const win = page.getByTestId("investors-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-unit", "eok");
@@ -228,7 +228,7 @@ test("창 폭 340·640·980에서 자동 프리셋 열 수가 5·10·16으로 �
       },
     },
   });
-  await page.goto("/");
+  await page.goto("/chart");
   const canvasWidth = await page
     .locator('section[data-canvas-window="investors"]')
     .evaluate((el) => el.parentElement!.clientWidth);
@@ -285,7 +285,7 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const win = page.getByTestId("investors-window");
   const summary = win.getByTestId("investors-summary");
   await expect(win.getByTestId("investors-table")).toBeVisible();
@@ -375,7 +375,7 @@ test("투자자 이력 끝과 빈 종목은 공급원 이름 없이 MM/DD부터 
     ],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const win = page.getByTestId("investors-window");
   await expect(win.getByTestId("investors-footer")).toHaveText("06/15부터 있습니다");
   await expect(win).not.toContainText("키움");
@@ -414,7 +414,7 @@ async function openInvestorsAt(page: Page, scenario: Scenario, targetWidth: numb
     },
   });
   scenario.documents.saveLayout(place(0.5));
-  await page.goto("/");
+  await page.goto("/chart");
   const canvasWidth = await page.locator('section[data-canvas-window="investors"]').evaluate((el) => el.parentElement!.clientWidth);
   scenario.documents.saveLayout({ ...place(targetWidth / canvasWidth), revision: base.revision + 2 });
   await page.reload();

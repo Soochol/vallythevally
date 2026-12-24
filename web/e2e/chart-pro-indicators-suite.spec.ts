@@ -81,7 +81,7 @@ test("프로 트레이더 보조지표 4종이 데이터와 함께 그려지고 
     ],
     [{ id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.25 }],
   );
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
 
@@ -279,7 +279,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   );
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
   await page.mouse.move(2, 2);

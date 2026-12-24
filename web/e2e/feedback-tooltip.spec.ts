@@ -6,7 +6,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const AWAY = { x: 700, y: 450 };
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

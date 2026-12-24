@@ -4,7 +4,7 @@ import { canvasWindow, cell, expect, test } from "./harness";
 const FAMILIES = ["차트·분석", "호가·체결", "수급", "종목 찾기"];
 
 async function openSearch(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });

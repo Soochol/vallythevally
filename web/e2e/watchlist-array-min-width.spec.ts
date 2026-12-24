@@ -144,7 +144,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("자유 배치에서 2×1과 3×1은 배열 최소 폭 밑으로 줄지 않고 가로 스크롤이 없으며 1×1은 220px까지 줄어든다", async ({ page, scenario }, info) => {
     seedCanvasLayout(scenario, { grid: GRID_2X1 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -174,7 +174,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("도킹 모드에서 2×1 관심종목 경계는 배열 최소 폭에서 멈추고 가로 스크롤이 생기지 않는다", async ({ page, scenario }, info) => {
     seedDockLayout(scenario, { grid: GRID_2X1, ratio: 0.4 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -190,7 +190,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("부유 관심종목 2×1 창은 배열 최소 폭 밑으로 줄지 않고 가로 스크롤이 생기지 않는다", async ({ page, scenario }, info) => {
     seedDockLayout(scenario, { grid: GRID_2X1, floating: true });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -205,7 +205,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("좁은 자유 배치 창에서 2×1로 바꾸면 자동으로 넓어지고 가로 스크롤이 없다", async ({ page, scenario }, info) => {
     seedCanvasLayout(scenario, { rect: { x: 0.75, y: 0.02, w: 0.2, h: 0.85 } });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -221,7 +221,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("좁은 도킹 창에서 2×1로 바꾸면 자동으로 넓어지고 가로 스크롤이 없다", async ({ page, scenario }, info) => {
     seedDockLayout(scenario, { ratio: 0.78 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -237,7 +237,7 @@ test.describe("관심종목 배열 최소 폭", () => {
 
   test("좁게 저장된 2×1 레이아웃은 필요한 폭으로 열리고, 작업 영역이 부족하면 최소 크기 안내가 뜬다", async ({ page, scenario }) => {
     seedCanvasLayout(scenario, { grid: GRID_2X1, rect: { x: 0.6, y: 0.02, w: 0.18, h: 0.85 } });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     const scrollbarPx = await measureScrollbarPx(page);
@@ -257,14 +257,14 @@ test.describe("관심종목 배열 최소 폭", () => {
       rect: { x: 0.1, y: 0.02, w: 0.4, h: 0.85 },
     });
     await page.setViewportSize({ width: 860, height: 800 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
     await expect(page.getByText("자리가 작아 창 1개의 최소 크기를 지킬 수 없습니다").first()).toBeVisible();
   });
 
   test("배열 선택기는 좁은 창에서 넓어짐 안내를, 들어가는 창에서는 다 들어간다는 안내를 보인다", async ({ page, scenario }, info) => {
     seedCanvasLayout(scenario, { rect: { x: 0.5, y: 0.02, w: 0.2, h: 0.85 } });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(panel(page).locator('li[data-code="005930"]')).toBeVisible();
 
     await arrayButton(page).click();

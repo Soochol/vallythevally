@@ -49,7 +49,7 @@ async function captureSettingsTabs(page: Page, prefix: string): Promise<void> {
 for (const theme of ["editorial-dark", "editorial-light"] as const) {
   test(`s01 시스템 설정 연결됨 ${theme} @measure`, async ({ page }) => {
     await page.addInitScript((key) => localStorage.setItem("vally.theme", key), theme);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     await captureSettingsTabs(page, `s01-${theme}`);
@@ -58,7 +58,7 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
 
 test("s02 키 없음 설정 @measure", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = NO_KEY;
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(page.getByRole("region", { name: "시세 연결 안내" }).first()).toBeVisible();
   await shot(page, "s02-no-key");
   await openSystemSettings(page);
@@ -69,7 +69,7 @@ test("s02 키 없음 설정 @measure", async ({ page, scenario }) => {
 test("s03 공개 모드 계정 메뉴와 시스템 설정 @measure", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
   await installVault(context, scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await accountMenuButton(page).click();
   await expect(page.getByRole("menu", { name: "계정 메뉴" })).toBeVisible();
@@ -86,7 +86,7 @@ for (const broker of [
   test(`s04 증권사 · 계좌에서 계좌 연결 ${broker.id} @measure`, async ({ page, context, scenario }) => {
     scenario.publicMode.enable(SESSION);
     await installVault(context, scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const settings = await openKeyStartFromMenu(page);
     await expect(newAccountButton(settings, broker.name)).toBeVisible();
@@ -114,7 +114,7 @@ test("s05 저장해 둔 키 불러오기 @measure", async ({ page, context, scen
     blob: await sealKeys([{ broker: "kiwoom", label: "주계좌", appKey: "SYNTH-GALLERY-APPKEY-01", appSecret: "SYNTH-GALLERY-SECRET-01" }], "합성-갤러리-비밀번호-구름", SYNC_ACCOUNT, 1),
     updatedAtMs: Date.parse("2026-11-08T09:00:00+09:00"),
   };
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const settings = await openKeyStartFromMenu(page);
   await expect(settings.getByTestId("saved-keys")).toBeVisible();
@@ -132,7 +132,7 @@ test.describe("휴대폰", () => {
   test("s05 휴대폰 폭 증권사 · 계좌 @measure", async ({ page, context, scenario }) => {
     scenario.publicMode.enable(SESSION);
     await installVault(context, scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await expect(newAccountButton(settingsDialog(page))).toBeVisible();
@@ -149,7 +149,7 @@ test.describe("데스크톱 앱", () => {
   test("s06 데스크톱 로그인 @measure", async ({ page, scenario }) => {
     scenario.publicMode.enable(null);
     await stubDesktopShell(page);
-    await page.goto("/");
+    await page.goto("/chart");
     await shot(page, "s06-desktop-landing");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "로그인" })).toBeVisible();
@@ -160,7 +160,7 @@ test.describe("데스크톱 앱", () => {
     scenario.publicMode.enable(SESSION);
     await stubDesktopShell(page);
     await installVault(context, scenario);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
@@ -170,7 +170,7 @@ test.describe("데스크톱 앱", () => {
 
 test("s08 소개와 로그인 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await shot(page, "s08-landing");
   await page.getByRole("button", { name: "로그인", exact: true }).click();

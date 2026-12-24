@@ -58,7 +58,7 @@ test("비교 종목 탭에서 3개까지 넣고 4번째는 막히며, 빼면 그
   page.on("pageerror", (e) => errors.push(e.message));
   const sent = sentFrames(scenario);
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-price-scale", "normal");
@@ -105,7 +105,7 @@ test("비교 종목 탭에서 3개까지 넣고 4번째는 막히며, 빼면 그
 
 test("% 축은 비교 종목 없이도 켜고 끄며, 비교 종목이 있는 동안은 %로 고정되고 다 빼면 저장된 축으로 돌아간다", async ({ page, scenario }) => {
   await seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const axis = cell(page).getByRole("combobox", { name: "가격축 방식" });
@@ -142,7 +142,7 @@ test("비교 종목도 체결마다 움직인다", async ({ page, scenario }) =>
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await seed(scenario, { compare: ["006400"] });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "006400")).not.toHaveAttribute("data-last-t", "");
   await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toEqual(expect.arrayContaining(["005930", "006400"]));
@@ -168,7 +168,7 @@ test("비교 종목도 체결마다 움직인다", async ({ page, scenario }) =>
 test("일반 축에서 그린 드로잉은 % 축이 되고 스크롤로 기준 봉이 바뀌어도 주 봉 시리즈의 가격 좌표에 붙어 있다", async ({ page, scenario }) => {
   await seed(scenario, {}, "D");
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
 
@@ -218,7 +218,7 @@ test("일반 축에서 그린 드로잉은 % 축이 되고 스크롤로 기준 �
 test("비교 종목이 저장된 칸을 열어도 지표 패널 축은 % 축이 아니다", async ({ page, scenario }) => {
   await seed(scenario, { compare: ["IDX:001"], indicators: [VOLUME], panels: [{ id: "p1", stretch: 0.25 }] }, "D");
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "percent");
   const modes = async () => {
@@ -239,7 +239,7 @@ test("가격 패널 지표 선과 가격 사이에 놓인 드로잉도 눌러 �
   const style = { colors: ["ind-1"], width: 1 };
   await seed(scenario, { indicators: [{ id: "b1", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style }] }, "D");
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   type Row = { time: number; value?: number; close?: number; base?: number };
   const snap = async () => (await page.evaluate(() => window.frameProbe.snapshot())) as unknown as { type: string; data: Row[] }[];
@@ -304,7 +304,7 @@ test("% 축에서 같은 봉에 체결이 더 와도, 가격 패널 선마다 �
     ],
   });
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   type Row = { time: number; value?: number; close?: number; base?: number };
   const snap = async () => (await page.evaluate(() => window.frameProbe.snapshot())) as unknown as { type: string; data: Row[] }[];
@@ -342,7 +342,7 @@ for (const scale of ["normal", "log", "percent"] as const) {
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await seed(scenario, { compare: ["006400"], scale, visibleBars: 130 });
     await page.addInitScript(installChartProbe);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "006400")).not.toHaveAttribute("data-last-t", "");
     const compareColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--cmp-1").trim());

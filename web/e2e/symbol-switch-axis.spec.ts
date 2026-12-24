@@ -48,7 +48,7 @@ async function openFirst(page: Page, scenario: Scenario, prices: { first: number
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings: ChartSettings = { ...SAVED_CHART_BASE_SETTINGS, indicators, panels: indicators.map(({ panel }) => ({ id: panel, stretch: 0.3 })) };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: FIRST_SYMBOL, venue: "combined", period: "D", chartSettings }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(BAR_COUNT));
   await page.evaluate(() => document.fonts.ready);
   await settledAxis(page);

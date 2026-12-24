@@ -54,7 +54,7 @@ test.describe("장 시작 08:59:40", () => {
 
   test("정규장까지 숫자를 세고 09:00:00에 장 시작 안내를 1.5초 보인 뒤 거둔다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
     await expect(note(page)).toHaveCount(0);
@@ -78,7 +78,7 @@ test.describe("장 시작 08:59:40", () => {
   test("움직임 줄이기에서도 같은 안내가 나온다", async ({ page, scenario }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await advanceTo(page, "08:59:55");
     await expect(note(page)).toHaveAttribute("data-moment", "countdown");
@@ -92,7 +92,7 @@ test.describe("동시호가 진입", () => {
 
   test("08:50:00에 예상체결가 안내를 3초 보인 뒤 거둔다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
@@ -112,7 +112,7 @@ test.describe("장 마감 15:29:45", () => {
     scenario.reply("/api/symbols/000660", { body: { code: "000660", name: "SK하이닉스", kind: "common", market: "kospi", nxtEnabled: true } });
     scenario.reply("/api/symbols/035420", { body: { code: "035420", name: "NAVER", kind: "common", market: "kospi", nxtEnabled: true } });
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장후 동시호가");
     await advanceTo(page, "15:30:00");
@@ -132,7 +132,7 @@ test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
   test("동시호가 진입 안내와 정규장 카운트다운, 장 시작 안내가 나오지 않는다", async ({ page, scenario }) => {
     closeToday(scenario);
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await advanceTo(page, "08:50:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
@@ -155,7 +155,7 @@ test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
     closeToday(scenario);
     watch(scenario, ["005930"], [quote("005930", 70_100, 1.59)]);
     await page.clock.install({ time: scenario.now });
-    await page.goto("/");
+    await page.goto("/chart");
     await pauseClock(page);
     await advanceTo(page, "15:30:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
@@ -177,7 +177,7 @@ for (const { clockStart, name, flash } of FLASH_BY_CLOCK) {
 
     test(`${name}의 깜빡임 강도는 ${flash ?? "그대로"}다`, async ({ page, scenario }) => {
       await page.clock.install({ time: scenario.now });
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(chip(page).locator(".topbar-clock-session")).toHaveText(name);
       if (flash === null) await expect(page.locator("html")).not.toHaveAttribute("data-flash", /.+/);
       else await expect(page.locator("html")).toHaveAttribute("data-flash", flash);

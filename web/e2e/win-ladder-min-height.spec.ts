@@ -88,7 +88,7 @@ async function openCanvas(
     orderSettings: { ...DEFAULT_ORDER_SETTINGS, version: ORDER_SETTINGS_VERSION, ladderDensity: options.density ?? "compact" },
   });
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (kind === "order") await orderConnected(page);
   await expect(rootOf(page, kind).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
@@ -138,7 +138,7 @@ async function openDockColumn(
     orderSettings: { ...DEFAULT_ORDER_SETTINGS, version: ORDER_SETTINGS_VERSION, ladderDensity: options.density ?? "compact" },
   });
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 1080 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (kind === "order") await orderConnected(page);
   await expect(rootOf(page, kind).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
@@ -385,7 +385,7 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
     orderSettings: { ...DEFAULT_ORDER_SETTINGS, version: ORDER_SETTINGS_VERSION, ladderDensity: "compact" },
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const linkedFrame = canvasFrame(page, "book");
   const unlinkedFrame = page.locator('[data-canvas-window="book-unlinked"]');

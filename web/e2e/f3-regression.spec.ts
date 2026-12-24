@@ -18,7 +18,7 @@ const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.docu
 for (const history of ["loaded", "older"] as const) {
   for (const clone of [false, true]) {
     test(`hline body ${clone ? "clone" : "drag"} changes price and preserves its ${history} timestamp`, async ({ page, scenario }, testInfo) => {
-      await page.goto("/");
+      await page.goto("/chart");
       const chart = chartOf(cell(page));
       await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       const box = await chart.boundingBox();

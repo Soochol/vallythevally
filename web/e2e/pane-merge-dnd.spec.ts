@@ -44,7 +44,7 @@ async function open(page: Page, scenario: Scenario, indicators: object[] = [VOLU
   const chartSettings = { v: 2, style: "candle", scale: "normal", compare: [], indicators, panels };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings }) });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(panels.length + 1);
 }

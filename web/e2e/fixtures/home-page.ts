@@ -4,7 +4,7 @@ import type { MarketSectionId } from "../../src/features/market-page/marketSecti
 export const homeSection = (home: Locator, id: MarketSectionId) => home.locator(`[data-section="${id}"]`);
 
 export async function openHome(page: Page): Promise<Locator> {
-  await page.goto("/home");
+  await page.goto("/");
   const home = page.getByTestId("logged-in-home");
   await expect(homeSection(home, "river")).toContainText("2,650.12");
   return home;

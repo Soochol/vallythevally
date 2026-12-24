@@ -68,7 +68,7 @@ function simpleWindow(kind: "book" | "screener" | "program", id: string): Layout
 }
 
 async function open(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

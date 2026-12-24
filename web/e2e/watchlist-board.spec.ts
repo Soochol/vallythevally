@@ -157,7 +157,7 @@ test.describe("관심종목 배열", () => {
   test("열 단추 왼쪽의 배열 단추로 칸을 늘리면 메모와 종목은 첫 칸에 남고 새로고침 뒤에도 그대로다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: [{ id: "L", name: "기본", symbols: [...CODES], groups: [...GROUPS] }] });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page, CODES[0]!)).toBeVisible();
 
     const arrayBox = (await arrayButton(page).boundingBox())!;
@@ -180,7 +180,7 @@ test.describe("관심종목 배열", () => {
   test("배열을 줄이면 사라진 칸의 목록이 가려지고, 다시 늘리면 원래 칸에 보인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: THREE_LISTS, grid: THREE_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
 
     await arrayButton(page).click();
@@ -198,7 +198,7 @@ test.describe("관심종목 배열", () => {
   test("메모 메뉴에는 이 창에서 숨기기와 칸으로 옮기기가 없다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: THREE_LISTS, grid: THREE_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"]]);
     await memo(page, "2차전지").click({ button: "right" });
     const menu = page.getByRole("menu", { name: "메모 2차전지 메뉴", exact: true });
@@ -211,14 +211,14 @@ test.describe("관심종목 배열", () => {
   test("옛 4열 창은 묶음을 네 칸에 차례로 나눠 담아 열린다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLegacyWatchlist(scenario, GROUPS, 4);
-    await page.goto("/");
+    await page.goto("/chart");
     await expectCells(page, [["반도체"], ["2차전지"], ["바이오"], []]);
   });
 
   test("종목을 다른 칸으로 끌면 복사하고 되돌리며, 끄는 중에 Shift를 누르면 옮기고 되돌린다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: TWO_LISTS, grid: TWO_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page, CODES[0]!)).toBeVisible();
 
     await hoverDrag(page, row(page, CODES[0]!), row(page, CODES[4]!));
@@ -257,7 +257,7 @@ test.describe("관심종목 배열", () => {
   test("같은 칸의 다른 메모 아래로 끌면 옮기고, Ctrl을 누르면 복사한다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: TWO_LISTS, grid: TWO_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page, CODES[2]!)).toBeVisible();
 
     await row(page, CODES[2]!).dragTo(memo(page, "바이오"), LOWER_HALF);
@@ -272,7 +272,7 @@ test.describe("관심종목 배열", () => {
   test("칸 배경은 창 면과 같고 칸 사이에 1px 선이 있다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: TWO_LISTS, grid: TWO_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page, CODES[0]!)).toBeVisible();
     const surface = await page.evaluate(() => {
       const probe = document.body.appendChild(document.createElement("div"));
@@ -292,7 +292,7 @@ test.describe("관심종목 배열", () => {
   test("비어 있는 칸은 안 보이는 목록과 새 목록을 보이고 모두 배치되면 안내를 바꾼다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: THREE_LISTS, grid: { cols: 2, rows: 2, slots: ["L1", "L2"] } });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(watchCell(page, 3)).toContainText("이 칸에서 볼 목록");
     await expect(watchCell(page, 3).getByRole("button", { name: /^바이오/ })).toBeVisible();
     await expect(watchCell(page, 3).getByRole("button", { name: "+ 새 목록" })).toBeVisible();
@@ -308,7 +308,7 @@ test.describe("관심종목 배열", () => {
   test("메모를 다른 칸으로 끌면 종목과 함께 옮기고 되돌리면 두 목록이 모두 돌아온다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: TWO_LISTS, grid: TWO_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expectCells(page, [["반도체"], ["2차전지", "바이오"]]);
 
     await memo(page, "반도체").dragTo(memo(page, "바이오"), { targetPosition: { x: 20, y: 3 } });
@@ -328,7 +328,7 @@ test.describe("관심종목 배열", () => {
   test("방향키는 칸 안에서 위아래로, 옆 칸의 같은 순번 줄로 좌우로 움직인다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: TWO_LISTS, grid: TWO_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await current(page, CODES[0]!).click();
     await expect(current(page, CODES[0]!)).toHaveAttribute("aria-current", "true");
     for (const [key, code] of [["ArrowDown", CODES[1]!], ["ArrowDown", CODES[1]!], ["ArrowRight", CODES[3]!], ["ArrowDown", CODES[4]!], ["ArrowLeft", CODES[1]!]] as const) {
@@ -340,7 +340,7 @@ test.describe("관심종목 배열", () => {
   test("좁은 창에서는 칸을 줄이지 않고 가로로 스크롤하며, 화면 밖 칸의 종목은 구독하지 않는다", async ({ page, scenario }) => {
     stubSyntheticSymbols(scenario, CODES);
     seedLists(scenario, { lists: THREE_LISTS, grid: THREE_SLOTS });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(row(page, CODES[0]!)).toBeVisible();
     await setWatchPanelSize(page, 420, 500);
 
@@ -366,7 +366,7 @@ test.describe("관심종목 배열", () => {
       grid: { cols: 2, rows: 1, slots: ["L1", "L2"] },
       link: "a",
     });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "005930")).toBeVisible();
 
@@ -403,7 +403,7 @@ test.describe("관심종목 휴대폰", () => {
       lists: lists.lists.map((list, index) => (index === 0 ? { ...list, symbols: ["005930", "000660", "086520"] } : list)),
     });
 
-    await page.goto("/");
+    await page.goto("/chart");
     await openPhoneMenuItem(page, "관심종목");
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toContainText("삼성전자");

@@ -41,7 +41,7 @@ test("공개 모드에서 계정 A 셋업을 내보내 계정 B로 가져오면 
   });
   scenario.publicMode.documents.read("drawings", "005930");
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -141,7 +141,7 @@ test("겹침 기본은 건너뛰기이며 주문 명령만 든 묶음은 안내�
 
   const documentPuts = () => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/")).map(pathOf);
   const savedRecentSymbols = () => (scenario.publicMode.documents.body("settings", "main") as { recentSymbols?: string[] }).recentSymbols;
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(savedRecentSymbols).toEqual(["IDX:001"]);
   const bootPuts = documentPuts();
@@ -194,7 +194,7 @@ test("겹침 기본은 건너뛰기이며 주문 명령만 든 묶음은 안내�
 
 test("진입 맥락 묶음 가져오기 시 금지 시세 칸을 제외하고 안내 문구를 보이며 journal 문서에 저장한다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION_B);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });

@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("기본 레이아웃은 캔버스에 차트·관심종목·스크리너 창을 작업 영역 안에 놓는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(frames(page)).toHaveCount(3);
   await expect(canvasWindow(page, "cell-0").getByRole("region", { name: /^칸 1: / })).toBeVisible();
@@ -69,7 +69,7 @@ test("기본 레이아웃은 캔버스에 차트·관심종목·스크리너 창
 
 test("차트 창 두 개는 각자 봉을 그리고, 실시간 봉은 그 종목의 차트에만 반영된다", async ({ page, scenario }) => {
   twoCharts(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   const first = cell(page, 1);
   const second = cell(page, 2);
   await expect(first).toHaveAttribute("aria-busy", "false");
@@ -99,7 +99,7 @@ test("둘째 차트를 누르면 봉 주기·관심종목·드로잉 수가 둘�
   scenario.documents.saveWatchlists({ lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["000810"] } : list)), revision: lists.revision + 1 });
   const drawing: DrawingInput = { id: "01900000-0000-7000-8000-0000000000c1", symbol: "000660", tool: "hline", points: [{ t: NOV9, price: 100_000 }], style: {}, text: null, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision: 0 };
   scenario.documents.saveDrawing(drawing);
-  await page.goto("/");
+  await page.goto("/chart");
   const first = cell(page, 1);
   const second = cell(page, 2);
   const topbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
@@ -172,7 +172,7 @@ test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 �
     { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } },
   ] };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: layout.windows.map((w) => (w.kind === "chart" ? { ...w, symbol: "005930", venue: "combined", period: "D", chartSettings } : w)) });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = cell(page).locator('[data-indicator-row="ma"]');
   await row.getByRole("button", { name: /설정 열기/ }).click();
@@ -192,7 +192,7 @@ test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 �
 });
 
 test("Alt+W는 관심종목 창을 앞으로 올린다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "스크리너");
   await cell(page).focus();
@@ -202,7 +202,7 @@ test("Alt+W는 관심종목 창을 앞으로 올린다", async ({ page }) => {
 
 test("작은 데스크톱 창에서도 문서가 넘치지 않는다", async ({ page, scenario }) => {
   twoCharts(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   for (const size of [{ width: 1024, height: 768 }, { width: 1280, height: 300 }]) {
     await page.setViewportSize(size);
@@ -214,7 +214,7 @@ test("작은 데스크톱 창에서도 문서가 넘치지 않는다", async ({ 
 
 test("휴대폰 화면은 홈·사이트 머리와 종목 페이지의 머리·봉 주기 칩·차트를 보인다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(workspace(page)).toHaveCount(0);
@@ -239,7 +239,7 @@ const maximizeOf = (page: Page, id: string) => windowHeaderById(page, id).getByR
 const resizeMarkOpacity = (page: Page, id: string) => canvasWindow(page, id).locator(".window-resize-se").evaluate((handle) => getComputedStyle(handle, "::after").opacity);
 
 test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 때만 보이고 크기 표식은 활성 창이거나 포인터·초점이 있을 때 보인다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
   const idle = closeOf(page, "watchlist");
@@ -274,7 +274,7 @@ test.describe("터치 화면", () => {
   test.use({ hasTouch: true });
 
   test("창 머리 조작과 크기 표식은 활성 창이 아니어도 늘 보인다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     await expect(closeOf(page, "watchlist")).toHaveCSS("opacity", "1");

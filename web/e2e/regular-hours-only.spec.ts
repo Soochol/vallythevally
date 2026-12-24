@@ -154,7 +154,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
     { body: { symbol: "005930", venue: "combined", period: "3m", bars: FULL_DAY_BARS, current: null, nextBefore: null, seq: null } },
   );
   seedChart(scenario, "3m");
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
 
@@ -291,7 +291,7 @@ test("초기 분봉 페이지가 장외 봉뿐이면 과거 페이지를 자동�
   );
   seedChart(scenario, "3m", { regularHoursOnly: true });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-bar-count", String(prevRegularBars.length));
@@ -397,7 +397,7 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     revision: layout.revision + 1,
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.chartProbes?.length ?? 0)).toBeGreaterThanOrEqual(2);
@@ -506,7 +506,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
     panels: [{ id: cvdPanel, stretch: 0.25 }, { id: programPanel, stretch: 0.25 }],
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const cvdRow = cell(page).locator(`[data-indicator-row="${cvdIndicator.id}"]`);
   const programRow = cell(page).locator(`[data-indicator-row="${programIndicator.id}"]`);

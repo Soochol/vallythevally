@@ -29,7 +29,7 @@ async function seed(scenario: Scenario, groups?: WatchGroup[]) {
 }
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(row(page, "086520")).toContainText("에코프로");
 }
 
@@ -152,7 +152,7 @@ test("메모 팝오버에 글자·배경색(40색+없음)·효과·아이콘 순
   await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
@@ -289,7 +289,7 @@ test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메�
     { id: "B", name: "기타", symbols: ["005930", "086520", "000660"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
@@ -311,7 +311,7 @@ async function membershipAction(page: Page, group: string, code: string, action:
 
 test("두 자리에 있는 종목의 정렬·끌기·빼기·되돌리기·전체 제거는 해당 문맥을 지킨다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "A", name: "첫째", symbols: ["005935", "086520"] }, { id: "B", name: "둘째", symbols: ["005935", "086520", "000660"] }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
   const second = membership(page, "둘째", "086520").locator("[data-main]");
   await second.press("Alt+ArrowUp");
@@ -342,7 +342,7 @@ test("여기서만 빼면 다음 남은 줄에 초점을 둔다", async ({ scena
     { id: "B", name: "둘째", symbols: ["086520"] },
     { id: "C", name: "기타", symbols: ["005930", "000660"] },
   ]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
   await membershipAction(page, "둘째", "086520", "여기서만 빼기");
   await expect(membership(page, "둘째", "086520")).toHaveCount(0);
@@ -355,7 +355,7 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
     { id: "B", name: "둘째", symbols: ["086520"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await sheet.getByRole("tab", { name: "편집", exact: true }).click();
@@ -423,7 +423,7 @@ test("Ctrl을 누른 채 놓으면 복사하고 원래 자리에도 남는다", 
 
 test("이미 같은 종목이 있는 메모 아래에는 놓을 수 없고 메모 줄에 이유가 보인다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "A", name: "첫째", symbols: ["005935", "086520"] }, { id: "B", name: "둘째", symbols: ["086520", "000660"] }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
   const source = membership(page, "첫째", "086520");
   const box = (await source.boundingBox())!;
@@ -481,7 +481,7 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   await open(page);
   expect(await head(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openPhoneMenuItem(page, "관심종목");
   const header = page.getByTestId("phone-site-header");
   await expect(header.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();

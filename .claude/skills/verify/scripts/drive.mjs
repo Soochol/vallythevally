@@ -33,7 +33,7 @@ const saveLayoutByKey = async (page) => {
 };
 const journeys = {
   async "search-chart"(page, log) {
-    await page.goto("/");
+    await page.goto("/chart");
     const cell = page.getByRole("region", { name: /^칸 1: / });
     await cell.waitFor();
     await expect(cell).toHaveAttribute("aria-busy", "false");
@@ -59,7 +59,7 @@ const journeys = {
     return { label: await cell.getAttribute("aria-label"), bars };
   },
   async "watchlist-add"(page, log) {
-    await page.goto("/");
+    await page.goto("/chart");
     const panel = page.getByRole("complementary", { name: "관심종목" });
     const head = page.getByRole("group", { name: /^관심종목( \d+)? 창 머리$/ });
     await expect(head.getByRole("button", { name: "목록 1", exact: true })).toBeVisible();
@@ -80,7 +80,7 @@ const journeys = {
     return { codes: ["005930"] };
   },
   async "indicator-add"(page, log) {
-    await page.goto("/");
+    await page.goto("/chart");
     const cell = page.getByRole("region", { name: /^칸 1: / });
     await expect(cell).toHaveAttribute("aria-busy", "false");
     const rsiRow = cell.locator("[data-indicator-row]").filter({ hasText: "RSI 14" });
@@ -106,7 +106,7 @@ const journeys = {
     return { layout: stored.id, legend: await rsiRow.innerText() };
   },
   async "layout-save-as"(page, log) {
-    await page.goto("/");
+    await page.goto("/chart");
     const cells = (n) => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
     await expect(cells(1)).toHaveAttribute("aria-busy", "false");
     await expect(cells(2)).toHaveCount(0);

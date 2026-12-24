@@ -42,7 +42,7 @@ async function openWhales(page: Page, scenario: Scenario, whaleIds: readonly str
     revision: layout.revision + 1,
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(whaleWindows(page)).toHaveCount(whaleIds.length);
 }

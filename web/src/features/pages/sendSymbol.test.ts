@@ -45,7 +45,7 @@ test("현재 세션의 마지막 선택 연동 색 차트에 종목을 열고 �
   const visited: string[] = [];
   sendSymbolToLinkedChart(SK, (to) => visited.push(to));
   expect(symbols()).toEqual({ c0: "005930", c1: "005930", c2: "000660" });
-  expect(visited).toEqual(["/"]);
+  expect(visited).toEqual(["/chart"]);
 });
 
 test("새로고침 뒤 load()가 localStorage의 직전 연동 색을 스토어에 하이드레이션해 SearchDialog·sendSymbol이 같은 색을 쓴다", () => {
@@ -57,7 +57,7 @@ test("새로고침 뒤 load()가 localStorage의 직전 연동 색을 스토어�
   const visited: string[] = [];
   sendSymbolToLinkedChart(SK, (to) => visited.push(to));
   expect(symbols()).toEqual({ c0: "005930", c1: "000660" });
-  expect(visited).toEqual(["/"]);
+  expect(visited).toEqual(["/chart"]);
 });
 
 test("다른 레이아웃으로 전환하면 이전 레이아웃의 마지막 연동 색이 초기화되어 새 레이아웃 활성 차트를 가로채지 않는다", () => {
@@ -99,7 +99,7 @@ test("저장된 마지막 연동 색이 없거나 레이아웃에 없는 색이�
   expect(resolvePageTargetLink()).toBeNull();
   sendSymbolToLinkedChart(SK, (to) => visited.push(to));
   expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
-  expect(visited).toEqual(["/", "/", "/"]);
+  expect(visited).toEqual(["/chart", "/chart", "/chart"]);
 });
 
 test("F13: 차트를 닫거나 연동 해제해 비차트 창만 남은 그룹은 lastUsedLink에서 비우고 새로고침 뒤에도 남은 차트에 종목을 연다", () => {
@@ -124,7 +124,7 @@ test("F13: 차트를 닫거나 연동 해제해 비차트 창만 남은 그룹�
   const visited: string[] = [];
   sendSymbolToLinkedChart(SK, (to) => visited.push(to));
   expect(symbols()).toEqual({ c0: "000660" });
-  expect(visited).toEqual(["/"]);
+  expect(visited).toEqual(["/chart"]);
 
   useLayoutStore.getState().sendSymbolToChart("b", windowId("c1"), { code: "035420" });
   expect(symbols()).toEqual({ c0: "035420" });

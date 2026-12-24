@@ -44,7 +44,7 @@ async function drawn(c: Locator, label: RegExp) {
 test.describe("데스크톱", () => {
   test("옆 막대에 거래소 콤보박스가 있고 위 막대와 범례에는 거래소 버튼이 없다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined"), chart("cell-1", "000660", "combined", LEGEND_OFF)]);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("combobox", { name: "거래소", exact: true })).toHaveCount(0);
@@ -58,7 +58,7 @@ test.describe("데스크톱", () => {
   for (const width of [1440, 1180]) {
     test(`옆 막대의 거래소는 설정 묶음 맨 위에 있고 위 막대에는 거래소와 봉 주기가 없다 (${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
-      await page.goto("/");
+      await page.goto("/chart");
       const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
       await expect(bar.locator(".venue-picker")).toHaveCount(0);
       await expect(bar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
@@ -71,7 +71,7 @@ test.describe("데스크톱", () => {
 
   test("펼친 메뉴에 머리와 세 이름만 보인다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined")]);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await desktopVenueCombo(page).click();
     const menu = page.getByRole("menu", { name: "거래소", exact: true });
@@ -82,7 +82,7 @@ test.describe("데스크톱", () => {
 
   test("콤보박스를 키보드로 열어 고르고 Esc로 닫는다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined")]);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await desktopVenueCombo(page).focus();
     await page.keyboard.press("ArrowDown");
@@ -107,7 +107,7 @@ test.describe("데스크톱", () => {
   test("위 막대에서 KRX를 누르면 모든 칸이 KRX 봉을 요청하고 KRX로 구독하며 비교 종목도 KRX다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined", { ...SETTINGS, compare: ["000810"] }), chart("cell-1", "000660", "combined")]);
     const seen = recordBars(page);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
 
@@ -121,7 +121,7 @@ test.describe("데스크톱", () => {
   });
 
   test("새로고침해도 KRX가 남고 다른 레이아웃으로 바꿔도 KRX다", async ({ page, scenario }) => {
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await drawn(cell(page), /^칸 1: 삼성전자 통합 일$/);
     await pickDesktopVenue(page, "KRX");
     await pollSaved(() => savedVenue(scenario)).toBe("krx");
@@ -137,7 +137,7 @@ test.describe("데스크톱", () => {
   test("NXT를 누르면 NXT 종목은 NXT 봉을, 거래되지 않는 종목은 통합 봉을 요청하고 뒤의 칸에만 통합 표시가 보인다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined"), chart("cell-1", "005935", "combined"), chart("cell-2", "IDX:001", null)]);
     const seen = recordBars(page);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
 
     await pickDesktopVenue(page, "NXT");
@@ -155,7 +155,7 @@ test.describe("데스크톱", () => {
 
   test("범례를 끈 칸에서도 NXT 불가 종목은 최소 머리에 통합 표시가 있다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005935", "combined", LEGEND_OFF)]);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page), /^칸 1: 삼성전자우 통합 일$/);
     await pickDesktopVenue(page, "NXT");
     await drawn(cell(page), /^칸 1: 삼성전자우 통합 일$/);
@@ -169,7 +169,7 @@ test.describe("데스크톱", () => {
   test("옛 레이아웃의 칸마다 거래소는 읽지 않고, 저장하면 주식 창은 combined 지수 창은 null이다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
     seedCharts(scenario, [chart("cell-0", "005930", "krx"), chart("cell-1", "000660", "nxt"), chart("cell-2", "IDX:001", null)]);
-    await page.goto("/");
+    await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
     await expectDesktopVenue(page, "통합");
@@ -179,19 +179,19 @@ test.describe("데스크톱", () => {
   });
 
   test("주소의 venue는 위 막대를 바꾸고, venue가 없으면 그대로 둔다", async ({ page, scenario }) => {
-    await page.goto("/?symbol=005930&venue=krx");
+    await page.goto("/chart?symbol=005930&venue=krx");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
     await expectDesktopVenue(page, "KRX");
     await pollSaved(() => savedVenue(scenario)).toBe("krx");
-    await page.goto("/?symbol=000660");
+    await page.goto("/chart?symbol=000660");
     await drawn(cell(page), /^칸 1: SK하이닉스 KRX 일$/);
     await expectDesktopVenue(page, "KRX");
-    await page.goto("/?symbol=005930&venue=nope");
+    await page.goto("/chart?symbol=005930&venue=nope");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
   });
 
   test("종목 검색의 작은 차트가 앱 전체 거래소로 요청한다", async ({ page }) => {
-    await page.goto("/?symbol=005930&venue=krx");
+    await page.goto("/chart?symbol=005930&venue=krx");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
     const seen = recordBars(page);
     await page.getByTitle(SEARCH_BUTTON_TITLE).click();
@@ -209,7 +209,7 @@ test.describe("휴대폰 390px", () => {
 
   test("종목 바꾸기 시트의 거래소 단추가 같은 앱 전체 설정을 바꾼다", async ({ page, scenario }) => {
     const seen = recordBars(page);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await drawn(cell(page), /^칸 1: 삼성전자 통합 일$/);
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
     await page.getByTestId("phone-stock-picker").click();
@@ -224,7 +224,7 @@ test.describe("휴대폰 390px", () => {
 
 test("옆 막대 거래소 아이콘은 고른 거래소를 도움말로 알리고 메뉴는 하단 지수 줄을 덮지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(desktopVenueCombo(page)).toBeVisible();
   const combo = desktopVenueCombo(page);
   await expect(combo).toHaveText("통합");

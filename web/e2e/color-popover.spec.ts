@@ -132,7 +132,7 @@ test("드로잉 세부 설정 색상 선택기는 취소·선택 없이 즉시 �
 test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되고 바깥 클릭·닫기·Enter로 확정, Esc로 원래 색을 복구한다", async ({ page, scenario }) => {
   seedRsi(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
@@ -203,7 +203,7 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
       reset: () => seen.clear(),
     };
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();

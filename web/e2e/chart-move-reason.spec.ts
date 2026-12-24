@@ -18,7 +18,7 @@ const rising = (symbol: string): MoveReasons => ({
 
 test("차트 종목명 옆 뱃지에 올리면 오른 이유 카드가 뜨고 누르면 고정된다", async ({ page, scenario }) => {
   scenario.on(isMoveReason, (request) => ({ body: rising(decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "")) }));
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   const badge = chartHead(page).getByTestId("move-reason-badge");
   await expect(badge).toHaveText("왜 올랐지?");
 
@@ -51,7 +51,7 @@ test("테마만 함께 움직여도 왜 내렸지로 묻고 테마는 카드에�
       items: [{ since: THEME_AT, detail: { kind: "theme", source: "kiwoom", themeName: "로봇", memberCount: 26, sameDirectionCount: 24, averageChangePct: -1.8, peers: [] } }],
     } satisfies MoveReasons,
   }));
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   const badge = chartHead(page).getByTestId("move-reason-badge");
   await expect(badge).toHaveText("왜 내렸지?");
   await badge.hover();
@@ -60,7 +60,7 @@ test("테마만 함께 움직여도 왜 내렸지로 묻고 테마는 카드에�
 
 test("과거 봉을 짚어 가격이 바뀌어도 뱃지는 제자리에 있다", async ({ page, scenario }) => {
   scenario.on(isMoveReason, (request) => ({ body: rising(decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "")) }));
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   const badge = chartHead(page).getByTestId("move-reason-badge");
   await expect(badge).toBeVisible();
   const left = async () => (await badge.boundingBox())?.x;
@@ -77,7 +77,7 @@ test("과거 봉을 짚어 가격이 바뀌어도 뱃지는 제자리에 있다"
 
 test("이유가 없으면 뱃지가 없다", async ({ page }) => {
   const asked = page.waitForResponse((response) => isMoveReason(new URL(response.url())));
-  await openChart(page, "/?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await asked;
   await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveCount(0);
 });

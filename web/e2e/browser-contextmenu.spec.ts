@@ -40,7 +40,7 @@ async function readContextMenuRecords(page: Page): Promise<ContextMenuRecord[]> 
 }
 
 test("일반 앱 크롬은 기본 컨텍스트 메뉴를 막고 Shift 우클릭은 허용한다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await installContextMenuProbe(page);
 
@@ -71,7 +71,7 @@ test("일반 앱 크롬은 기본 컨텍스트 메뉴를 막고 Shift 우클릭�
 });
 
 test("편집 가능한 입력 요소는 기본 컨텍스트 메뉴를 허용하고 contenteditable=false는 막는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await installContextMenuProbe(page);
 
@@ -154,7 +154,7 @@ test("기존 커스텀 컨텍스트 메뉴는 전역 차단 아래에서도 정�
     revision: 100,
     lists: [{ id: "source", name: "기본", symbols: ["005930", "086520"] }],
   });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const watchPanel = page.getByRole("complementary", { name: "관심종목" });

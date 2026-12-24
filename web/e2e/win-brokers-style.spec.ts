@@ -51,7 +51,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
     { id: "brokers", link: "a", kind: "brokers" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(8);
 }

@@ -25,7 +25,7 @@ async function box(locator: Locator) {
 
 test("창이 겹쳐 가려지면 차트 단추가 가려진 수를 말하고 가지런히 놓기로 모두 드러난다", async ({ page, scenario }) => {
   seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
   await expect(layoutTrigger(page)).toHaveAccessibleDescription(/^열린 창 3(?!, 가려진)/);
   const target = await box(frame(page, "cell-0"));

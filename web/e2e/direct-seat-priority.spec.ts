@@ -175,7 +175,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   const tracker = trackMaxHubStockSymbols(hub);
   await context.addInitScript((key) => localStorage.setItem(key, "micro"), DENSITY_STORAGE_KEY);
   await page.setViewportSize({ width: 1760, height: 1480 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(watchPanel(page).locator("[data-watch-cell]")).toHaveCount(4);
 
@@ -223,7 +223,7 @@ test("키 사용자가 관심종목을 스크롤하면 소켓 재연결 없이 �
 
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const topRow = watchPanel(page).locator(`li[data-code="${topSymbol}"]`);
@@ -255,7 +255,7 @@ test("키 없는 사용자가 관심종목을 스크롤하면 허브 소켓 재�
   seedSingleColumnWatchLayout(scenario, watchCodes);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const topRow = watchPanel(page).locator(`li[data-code="${topSymbol}"]`);
@@ -303,7 +303,7 @@ test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 
 
   await seedVaultKeys(page, [KEY_ONE, KEY_TWO]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(2);
 
@@ -398,7 +398,7 @@ test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤�
   seedChartAndScreenerLayout(scenario, screenerCodes);
 
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => activeHubStockSymbols(hub).has(CODE)).toBe(true);
 
@@ -422,7 +422,7 @@ test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 �
 
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
 

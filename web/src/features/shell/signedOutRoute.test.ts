@@ -2,14 +2,15 @@ import { describe, expect, test } from "vitest";
 import { resolveSignedOutView } from "./signedOutRoute";
 
 describe("resolveSignedOutView", () => {
-  test.each(["/home", "/home/"])("데스크톱 %s는 로그아웃 홈을 보여준다", (pathname) => {
+  test.each(["/"])("데스크톱 %s는 로그아웃 홈을 보여준다", (pathname) => {
     expect(resolveSignedOutView({ desktop: true, pathname, signedOutRedirect: false })).toEqual({
       kind: "home",
     });
   });
 
   test.each([
-    "/",
+    "/chart",
+    "/home",
     "/market",
     "/heatmap",
     "/etf",
@@ -20,17 +21,17 @@ describe("resolveSignedOutView", () => {
     "/board/p-1",
     "/ops",
     "/unknown",
-  ])("데스크톱 %s는 /home으로 보낸다", (pathname) => {
+  ])("데스크톱 %s는 /로 보낸다", (pathname) => {
     expect(resolveSignedOutView({ desktop: true, pathname, signedOutRedirect: false })).toEqual({
       kind: "redirect",
-      to: "/home",
+      to: "/",
     });
   });
 
-  test.each(["/collector", "/home"])("데스크톱 signedOutRedirect 경로 %s는 /home으로 보낸다", (pathname) => {
+  test.each(["/collector", "/home"])("데스크톱 signedOutRedirect 경로 %s는 /로 보낸다", (pathname) => {
     expect(resolveSignedOutView({ desktop: true, pathname, signedOutRedirect: true })).toEqual({
       kind: "redirect",
-      to: "/home",
+      to: "/",
     });
   });
 

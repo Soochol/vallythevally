@@ -31,7 +31,7 @@ const disconnected: Partial<KiwoomLinkStatus> = { state: "disconnected", message
 const blocked: Partial<KiwoomLinkStatus> = { state: "failed", problem: "authBlocked8050", message: "키움이 지정단말기 인증을 거절했습니다" };
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toBeVisible();
 }
 

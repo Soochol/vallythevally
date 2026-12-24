@@ -500,7 +500,7 @@ test.describe("차트 머리의 봉 주기와 호가 복기 단추", () => {
         revision: layout.revision + 1,
       });
       scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await resizeCanvasWindow(page, width);
 
@@ -559,7 +559,7 @@ async function openSeededReplayChart(page: Page, scenario: Scenario, width: numb
     revision: layout.revision + 1,
   });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await resizeCanvasWindow(page, width);
 }

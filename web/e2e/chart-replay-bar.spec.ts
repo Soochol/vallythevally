@@ -40,7 +40,7 @@ const controlsOutsideBar = (bar: Locator) =>
   });
 
 async function openBar(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await chartReplayToggle(page).click();
   const bar = chartReplayBar(page);
@@ -57,7 +57,7 @@ async function startTick(page: Page, bar: Locator) {
 
 test("차트 머리 버튼이 36px 막대를 켜고 탐색·틱 재생·배속 휠·설정·Esc까지 막대 위치와 크기가 변하지 않는다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const toggle = chartReplayToggle(page);

@@ -6,7 +6,7 @@ test('minute rollover and style replacement keep subsequent live updates working
   const errors: string[] = []; const delivered: number[] = [];
   page.on('pageerror',error=>errors.push(error.message));
   scenario.live.observe(message => {if(message.type==='bar')delivered.push(message.bar.c);});
-  await page.goto('/?symbol=005930'); await expect(cell(page)).toHaveAttribute('aria-busy','false');
+  await page.goto('/chart?symbol=005930'); await expect(cell(page)).toHaveAttribute('aria-busy','false');
   const chart=chartOf(cell(page)); const box=(await chart.boundingBox())!;
   await cell(page).focus();await page.keyboard.press('T');
   await page.mouse.move(box.x+box.width*.76,box.y+box.height*.4);await page.mouse.down();

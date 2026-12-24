@@ -4,7 +4,7 @@ import { openSystemSettings } from "./system-menu";
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test("드로잉 스타일 막대에서도 Tab은 초점을 옮기지 않는다", async ({ page, scenario }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const bounds = await cell(page).boundingBox();
   if (!bounds) throw new Error("차트 영역이 없습니다");
@@ -25,7 +25,7 @@ test("드로잉 스타일 막대에서도 Tab은 초점을 옮기지 않는다",
   }});
 
 test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }) => {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -38,7 +38,7 @@ test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }
 
 test("로그인 창 안에서는 Tab이 초점을 옮긴다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
-  await page.goto("/");
+  await page.goto("/chart");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
   const google = dialog.getByRole("button", { name: "Google로 로그인" });

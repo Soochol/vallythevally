@@ -58,7 +58,7 @@ function toolbarLayout(page: Page) {
 test.describe("데스크톱", () => {
   test("분봉 메뉴에서 10분을 골라 거래소마다 10분봉을 그리고, [ ]로 이웃 봉 주기로 옮긴다", async ({ page }) => {
     const requested = recordBarRequests(page);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await expect(periods.getByRole("button")).toHaveText(["3분", "일", "주", "월", "분기", "년"]);
@@ -83,7 +83,7 @@ test.describe("데스크톱", () => {
     test(`${width}px 창에서 10분을 골라도 막대 글자가 한 줄이고 페이지가 가로로 넘치지 않으며, 거래소와 다른 도구를 쓴다`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       const requested = recordBarRequests(page);
-      await page.goto("/?symbol=005930");
+      await page.goto("/chart?symbol=005930");
       const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
       await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
@@ -104,7 +104,7 @@ test.describe("데스크톱", () => {
 
   test("지수도 10분봉으로 그린다", async ({ page }) => {
     const requested = recordBarRequests(page);
-    await page.goto("/?symbol=IDX:001&period=10m");
+    await page.goto("/chart?symbol=IDX:001&period=10m");
     await expectTenMinuteBars(page, requested, "코스피 10분", { symbol: "IDX:001", venue: null, period: "10m" });
     const periods = chartPeriods(page);
     await expect(periods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("data-value", "10m");
@@ -112,7 +112,7 @@ test.describe("데스크톱", () => {
 
   test("10분봉을 고른 레이아웃은 새로고침 뒤에도 10분봉을 다시 받는다", async ({ scenario, page }) => {
     const requested = recordBarRequests(page);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await choose(periods, "10분");
@@ -147,7 +147,7 @@ test.describe("휴대폰 390px", () => {
 
   test("분봉 메뉴의 5분과 15분 사이에서 10분을 고르고, 다시 열어도 10분 칩이 눌려 있다", async ({ page, scenario }) => {
     const requested = recordBarRequests(page);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await expect(chips.locator("[data-period-chip]")).toHaveText(["5분", "일", "주", "월"]);
@@ -194,7 +194,7 @@ test.describe("실시간", () => {
   test("같은 10분 구간의 체결은 현재 봉을 바꾸고, 다음 10분 첫 체결에서 새 봉이 붙는다", async ({ page, scenario }) => {
     const data = scenario.market.page({ symbol: "005930", period: "10m" });
     scenario.reply("/api/bars", { body: { ...data, current: null } });
-    await page.goto("/?symbol=005930&period=10m");
+    await page.goto("/chart?symbol=005930&period=10m");
     const chart = chartOf(cell(page));
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 10분");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -226,7 +226,7 @@ test.describe("분석 도구", () => {
     const ma = { id: "m", spec: { kind: "ma", method: "sma", period: 3 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
     await seedLayout(scenario, { v: 2, style: "candle", scale: "normal", indicators: [ma], compare: ["IDX:001"], panels: [] });
     const requested = recordBarRequests(page);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 10분");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await pollSaved(() => requested).toEqual(expect.arrayContaining([
@@ -248,7 +248,7 @@ test.describe("분석 도구", () => {
     const savedPeriods = async () => (scenario.documents.drawings("IDX:001") as Drawing[])[0]!.periods;
     const shown = async () => JSON.parse((await chartOf(cell(page)).locator(".drawing-mirror").getAttribute("data-drawings")) ?? "[]").length as number;
 
-    await page.goto("/?symbol=IDX:001&period=10m");
+    await page.goto("/chart?symbol=IDX:001&period=10m");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 코스피 10분");
     await expect.poll(shown).toBe(1);
     const periods = chartPeriods(page);

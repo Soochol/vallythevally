@@ -12,7 +12,7 @@ const chip = (page: import("@playwright/test").Page) => page.getByTestId("relay-
 
 async function open(page: import("@playwright/test").Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 

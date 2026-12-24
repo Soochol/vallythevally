@@ -100,7 +100,7 @@ async function openOrderAndBook(page: Page, scenario: Scenario, extra?: { replay
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await orderConnected(page);
   await expect(page.getByTestId("order-window").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);

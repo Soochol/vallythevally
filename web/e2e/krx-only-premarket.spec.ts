@@ -32,7 +32,7 @@ async function expectNameCentered(page: Page, rowSelector: string) {
 
 test("KRX가 열리기 전 관심종목은 KRX 전용 종목의 이름만 줄 가운데에 보인다", async ({ page, scenario }, info) => {
   seedPremarket(scenario);
-  await page.goto(`/?symbol=${NXT_STOCK}`);
+  await page.goto(`/chart?symbol=${NXT_STOCK}`);
   const panel = page.getByRole("complementary", { name: "관심종목" });
   await expect(panel.locator(`li[data-code="${NXT_STOCK}"]`)).toContainText("184,400");
   const row = panel.locator(`li[data-code="${KRX_ONLY_STOCK}"]`);

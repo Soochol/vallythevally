@@ -126,7 +126,7 @@ test.describe("휴대폰", () => {
 test("PC에서 관심종목을 띄운 채 연 채팅은 첫 체결이 오면 열린 채로 *를 떼어낸다", async ({ page, scenario, hub }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seed(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   lastTradeYesterday(hub);
   await pollSaved(() => subscribed(hub)).toBe(true);
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();

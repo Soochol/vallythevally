@@ -140,7 +140,7 @@ test("고래 창: 허브 스냅샷 수신 시 행과 감시 종목 수를 표시
     whaleLayout(scenario);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
 
     const whaleWin = page.getByTestId("whale-window");
     await expect(whaleWin).toBeVisible();
@@ -166,7 +166,7 @@ test("스크리너: 저장 조건식 실행 시 결과 행이 표시되고 금�
   screenerScenario(scenario, { status: readyStatus(), result: expectedResult });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openScreener(page);
@@ -179,7 +179,7 @@ test("스크리너: 저장 조건식 실행 시 결과 행이 표시되고 금�
 test("화면 저장: 레이아웃 저장과 차트 그리기가 같은 계정의 새 컨텍스트에 그대로 나타난다", async ({ page, browser, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await saveLayoutAs(page, "운영 배치");
@@ -206,7 +206,7 @@ test("화면 저장: 레이아웃 저장과 차트 그리기가 같은 계정의
   try {
     await scenario.install(secondContext);
     const secondPage = await secondContext.newPage();
-    await secondPage.goto("/");
+    await secondPage.goto("/chart");
     await expect(chartOf(cell(secondPage))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await expect(layoutTrigger(secondPage)).toHaveAccessibleName("레이아웃: 운영 배치");
     await expect.poll(async () => (await mirror(secondPage)).map((item) => item.tool)).toEqual(["vline"]);
@@ -253,7 +253,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
   scenario.publicMode.documents.read("drawings", "005930");
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const journalSeeded = await page.evaluate(async () => {
@@ -303,7 +303,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
     installOperatorContextRoutes(scenarioB, "acct-op-b");
     await scenarioB.install(contextB);
     const pageB = await contextB.newPage();
-    await pageB.goto("/");
+    await pageB.goto("/chart");
     await expect(cell(pageB)).toHaveAttribute("aria-busy", "false");
 
     await openSystemSettings(pageB);
@@ -343,7 +343,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
 test("운영 페이지: 핵심 숫자와 서비스 상태 5개 영역, 시세 수신 현황판 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const opsLink = rail.getByRole("link", { name: "운영" });

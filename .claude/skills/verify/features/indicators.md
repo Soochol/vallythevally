@@ -6,7 +6,7 @@
 - Settings are saved per window in the layout (`chartSettings`).
 
 ## How to get to it (user POV)
-On `/`, press `i` outside a text field to open `지표 더하기`. Click a legend row's number to open its settings in the right panel. The gear in the chart head opens chart settings.
+On `/chart`, press `i` outside a text field to open `지표 더하기`. Click a legend row's number to open its settings in the right panel. The gear in the chart head opens chart settings.
 
 ## Driving it with Playwright (`drive.mjs indicator-add`)
 Press `i`; dialog `지표 더하기`, combobox `지표·비교 찾기`, fill `RSI`, click option `RSI`, expect `aria-selected="true"`; `Escape`; expect the `[data-indicator-row]` with `RSI 14` in cell 1. Press `Ctrl+S` and wait for `PUT /api/layouts/<id>`. Reload: the row is still there, and `GET /api/layouts/<id>` contains `"rsi"`. More selectors: `web/e2e/indicator-ui.ts`, `indicator-add.spec.ts`, `chart-settings.spec.ts`.

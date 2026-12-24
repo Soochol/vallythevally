@@ -51,7 +51,7 @@ test("읽은 정책이 비어 있지 않고 script-src는 넓지 않다", () => 
 test("붙인 정책이 실제로 적용돼 끼어든 인라인 스크립트를 막고 위반으로 센다", async ({ page, scenario }) => {
   await enforcePolicy(page);
   scenario.publicMode.enable(null);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await page.evaluate(() => {
     const script = document.createElement("script");
@@ -65,7 +65,7 @@ test("붙인 정책이 실제로 적용돼 끼어든 인라인 스크립트를 �
 test("로그인 전 데스크톱 홈은 정책 위반 없이 열린다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page);
   scenario.publicMode.enable(null);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "로그인", exact: true })).toBeVisible();
@@ -75,7 +75,7 @@ test("로그인 전 데스크톱 홈은 정책 위반 없이 열린다", async (
 test("로그인 뒤 작업 공간과 시스템 설정은 정책 위반 없이 돈다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page);
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: "단축키" })).toBeVisible();
@@ -85,7 +85,7 @@ test("로그인 뒤 작업 공간과 시스템 설정은 정책 위반 없이 �
 test("스크리너 페이지는 정책 위반 없이 돈다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page);
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(panel(page)).toBeVisible();
   await csp.expectNoViolations();
@@ -103,7 +103,7 @@ test("히트맵 페이지는 정책 위반 없이 돈다", async ({ page, scenar
 test("여러 사용자 운영 앱 정책(실시간·금고 출처 추가)으로도 로그인 뒤 작업 공간이 위반 없이 돈다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://vault.tikk.test"));
   scenario.publicMode.enable(SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: "단축키" })).toBeVisible();
@@ -178,7 +178,7 @@ directTest("금고 칸이 있는 설정 상세는 앱과 금고 정책 위반 �
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [SEEDED_KEY]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });

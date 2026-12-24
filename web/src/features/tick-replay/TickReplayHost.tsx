@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { bookReplayMetaKey, useBookReplayAvailable } from "../../api/bookReplay";
 import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
@@ -24,7 +23,7 @@ import { useUiStore, useVenue } from "../../stores/ui";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-replay/replay";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
-import { pageOfPath } from "../page-rail/pages";
+import { useCurrentPage } from "../page-rail/currentPage";
 import { useReplayData } from "../replay-core/useReplayData";
 import { isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
@@ -310,7 +309,7 @@ function PhoneExploreSpaceAction({ startRef }: { readonly startRef: SpaceStartRe
 }
 
 function ReplayKeyboard() {
-  const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
+  const onWorkspace = useCurrentPage() === "workspace";
   const activeCell = useSelectionStore((s) => s.activeCell);
   const phone = useIsPhoneSurface();
   const key = useLayoutStore((s) => resolveChartScopeKey(s.layout, activeCell, s.groupSymbols, s.lockedWindows, phone));

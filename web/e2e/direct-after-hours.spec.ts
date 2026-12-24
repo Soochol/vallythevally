@@ -21,7 +21,7 @@ function setUp(scenario: Scenario, venue: Venue, nxtEnabled: boolean, kind: "com
 async function open(page: Page, withKey: boolean): Promise<void> {
   if (withKey) await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, /^10호가/);
   await expect(book(page)).toBeVisible();

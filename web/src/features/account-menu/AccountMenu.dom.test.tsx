@@ -123,7 +123,7 @@ test("화면 안내 다시 보기는 전체 페이지에서 작업 영역으로 
   fireEvent.click(screen.getByTestId("account-menu-button"));
   fireEvent.click(screen.getByRole("menuitem", { name: "화면 안내 다시 보기" }));
   expect(useCoachStore.getState().state.kind).toBe("pending-replay");
-  expect(screen.getByTestId("where").textContent).toBe("/");
+  expect(screen.getByTestId("where").textContent).toBe("/chart");
 });
 
 test("로그아웃 확인을 취소하면 로그아웃 항목으로 초점이 돌아온다", () => {

@@ -121,7 +121,7 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await activateWindowById(page, "cell-0");
 
@@ -221,7 +221,7 @@ test("주봉에서 구간 선택을 시도하면 안내 토스트만 띄우고 �
     return { body: makeResponse({ ref: { kind: "bars", code: "005930", start: "2026-11-02", end: "2026-11-06" } }) };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await activateWindowById(page, "cell-0");
 

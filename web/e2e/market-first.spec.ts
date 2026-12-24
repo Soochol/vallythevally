@@ -1,0 +1,50 @@
+import type { Page } from "@playwright/test";
+import { cell, expect, test } from "./harness";
+import { PHONE } from "./phone";
+
+const market = (page: Page) => page.getByTestId("logged-in-home");
+const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
+const railLink = (page: Page, name: string) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name, exact: true });
+
+test("첫 주소는 시장을 열고 차트는 /chart에서 열린다", async ({ page }) => {
+  await page.goto("/");
+  await expect(market(page)).toBeVisible();
+  await expect(workspace(page)).toBeHidden();
+  await railLink(page, "차트").click();
+  await expect(page).toHaveURL(/\/chart$/);
+  await expect(workspace(page)).toBeVisible();
+  await page.reload();
+  await expect(workspace(page)).toBeVisible();
+  await railLink(page, "시장").click();
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(market(page)).toBeVisible();
+});
+
+test("종목이 붙은 예전 차트 주소는 /chart에서 그 종목을 연다", async ({ page }) => {
+  await page.goto("/?symbol=000660&period=5m");
+  await expect(page).toHaveURL(/\/chart$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
+});
+
+test("예전 시장 주소는 보던 구획을 지닌 채 첫 주소로 넘어간다", async ({ page }) => {
+  await page.goto("/home?view=breadth");
+  await expect(page).toHaveURL((url) => url.pathname === "/" && url.searchParams.get("view") === "breadth");
+  await expect(market(page)).toBeVisible();
+});
+
+test("로그아웃한 데스크톱은 차트 주소로 와도 첫 주소의 시장을 본다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(null);
+  await page.goto("/chart");
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(market(page)).toBeVisible();
+});
+
+test.describe("휴대폰", () => {
+  test.use(PHONE);
+
+  test("첫 주소와 예전 시장 주소는 휴대폰 시장을 연다", async ({ page }) => {
+    await page.goto("/home");
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  });
+});

@@ -38,7 +38,7 @@ test("같은 가격의 체결·worker 프레임은 어떤 축도 무효화하지
 
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFrameProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toContain("005930");
   await expect.poll(() => page.evaluate(() => {

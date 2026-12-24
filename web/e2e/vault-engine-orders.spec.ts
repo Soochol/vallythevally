@@ -160,7 +160,7 @@ test("탭 A에서 주문한 뒤 탭 A를 닫아도 워커가 결과를 감사에
 
   const tabB = await context.newPage();
   await tabB.setViewportSize({ width: 1440, height: 900 });
-  await tabB.goto("/");
+  await tabB.goto("/chart");
   await expect(cell(tabB)).toHaveAttribute("aria-busy", "false");
   await mountVault(tabB);
   await post(tabB, { type: "engine_hello", id: 1, version: ENGINE_VERSION });

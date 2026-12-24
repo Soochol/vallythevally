@@ -470,7 +470,7 @@ plainTest.describe("10호가창 바닥줄 가운데 맞춤", () => {
     pinQuote(scenario, CODE, BASE, 1000);
     await page.clock.setFixedTime(new Date(scenario.now));
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await plainExpect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "10호가");
     await canvasWindow(page, "book").evaluate((el) => {

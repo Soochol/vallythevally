@@ -114,7 +114,7 @@ async function openIdle(page: Page, scenario: Scenario, idle: Idle, { bars = his
   serve(scenario, bars, idle.period, outage);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: SYMBOL, venue: "combined", period: idle.period, chartSettings: { ...defaultChartSettings(idle.period), visibleBars: idle.visibleBars } }) });
-  await openChart(page, "/");
+  await openChart(page, "/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   let symbol = SYMBOL;
   if (idle.open === "pick") {

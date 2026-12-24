@@ -13,7 +13,7 @@ function seed(scenario: Scenario) {
 }
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -77,7 +77,7 @@ test("작업 화면에서는 막고 홈에서는 Tab이 초점을 옮긴다", as
   await open(page);
   await page.keyboard.press("Tab");
   expect(await focusOnBody(page)).toBe(true);
-  await page.goto("/home");
+  await page.goto("/");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect.poll(() => focusOnBody(page)).toBe(false);

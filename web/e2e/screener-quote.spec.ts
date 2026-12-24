@@ -30,7 +30,7 @@ function quoteResult(): ScreenerResult {
 
 test("호가벽 도달과 호가 총잔량 우위 조건을 편집·검증·저장하고 토글과 15:30 안내를 표시한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
@@ -115,7 +115,7 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
   screener.showStatus(readyStatus());
   screener.showResult(quoteResult());
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await rerun(page);
@@ -140,7 +140,7 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
 
 test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔량으로 저장하고 새로고침 뒤 복원한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
@@ -232,7 +232,7 @@ test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔�
 
 test("호가비 연속 유지 옵션을 범위·돌파에서 검증·저장하고 새로고침 뒤 복원한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
@@ -332,7 +332,7 @@ test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트�
   screener.showStatus(readyStatus());
   screener.showResult(quoteResult());
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
 
   await rerun(page);

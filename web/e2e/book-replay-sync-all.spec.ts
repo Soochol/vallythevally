@@ -270,7 +270,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: REPLAY_TRADES_DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, { body: REPLAY_PROGRAM_DAY });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWin(page)).toBeVisible();
   await expect(tradesWin(page)).toBeVisible();
@@ -338,7 +338,7 @@ test("호가 복기를 끄면 4창의 실시간 WS가 복원되고 새 라이브
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: REPLAY_TRADES_DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, { body: REPLAY_PROGRAM_DAY });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBeGreaterThan(0);
 
@@ -489,7 +489,7 @@ test("진행 중 봉, 자료 끊김, 미수집 종목 상태에서 4창이 일�
       : REPLAY_PROGRAM_DAY,
   }));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
 
@@ -550,7 +550,7 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치
     return { body: { ...REPLAY_TRADES_DAY, nxtEnabled: false } };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
   await hoverBar(page, at(9, 0));
@@ -636,7 +636,7 @@ test("과거일 복기에서 체결창과 프로그램 체결창이 수집 기�
     },
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
   await hoverBar(page, prevAt(9, 0));
@@ -684,7 +684,7 @@ test("첫 수집일 이전 봉을 가리키면 호가·체결·프로그램·거
     body: { symbol: CODE, date: "20261122", source: "none", coverage: "day_not_collected", snapshots: [], gaps: [], live: false, cursor: "", reset: true },
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await replayToggle(page).click();
   await hoverBar(page, prevAt(9, 0));

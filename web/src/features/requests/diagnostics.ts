@@ -26,7 +26,7 @@ export function getPreviousScreenLabel(): string {
   const { pathname, search } = getPreviousScreenLocation();
   const page = pageOfPath(pathname);
   if (page === null || page === "requests") return DEFAULT_SCREEN_LABEL;
-  if (page === "workspace" && search !== "") {
+  if ((page === "workspace" || page === "home") && search !== "") {
     const screen = new URLSearchParams(search).get("screen");
     if (screen !== null && screen in PHONE_SCREEN_LABELS) {
       return PHONE_SCREEN_LABELS[screen]!;

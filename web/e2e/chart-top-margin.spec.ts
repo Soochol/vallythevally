@@ -37,7 +37,7 @@ async function open(page: Page, scenario: Scenario, viewport: { width: number; h
   await page.addInitScript(installChartProbe);
   seedSingleChart(scenario);
   await page.setViewportSize(viewport);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", /^(compact|minimal)$/);

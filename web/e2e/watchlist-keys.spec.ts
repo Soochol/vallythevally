@@ -41,7 +41,7 @@ function seed(scenario: Scenario, symbols: string[], groups?: WatchGroup[]) {
 }
 
 async function open(page: Page, symbol = "005930") {
-  await page.goto(`/?symbol=${symbol}`);
+  await page.goto(`/chart?symbol=${symbol}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520").first()).toContainText("에코프로");
   await expect(row(page, "005935").first()).toContainText("삼성전자우");

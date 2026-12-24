@@ -247,7 +247,7 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
     };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
 
   await page.getByTestId("similar-empty-recent-5").click();
@@ -318,7 +318,7 @@ test("이 브라우저에만 저장한 패턴은 마이그레이션 띠로 계�
   const lib = installLibraryMock(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeInitialSearchResponse() }));
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
   await expect(page.getByTestId("similar-result-count")).toContainText("2건");

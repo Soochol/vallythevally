@@ -241,7 +241,7 @@ test("워크스페이스 밖 페이지의 시스템 설정에서 화면 안내 �
   expect(screen.queryByTestId("coach-tour")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "화면 안내 다시 보기" }));
-  expect(screen.getByTestId("current-path").textContent).toBe("/");
+  expect(screen.getByTestId("current-path").textContent).toBe("/chart");
   expect(useSelectionStore.getState().dialog).toBeNull();
   expect(screen.getByTestId("coach-tour")).toBeTruthy();
   expect(screen.getByTestId("coach-tour").getAttribute("data-coach-step")).toBe("search");

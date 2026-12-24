@@ -12,7 +12,7 @@ const KIS_KEY = { broker: "kis" as const, label: "보조", appKey: "SYNTH-KIS-AP
 
 async function openEmptyDevice(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   return openKeyStartFromMenu(page);
 }

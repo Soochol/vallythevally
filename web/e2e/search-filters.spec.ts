@@ -22,7 +22,7 @@ test.beforeEach(async ({ scenario }) => {
 });
 
 test("짧은 검색어의 ETF 조건을 20개 상한 전에 적용하고 해제하면 원래 결과로 돌아간다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -55,7 +55,7 @@ test("짧은 검색어의 ETF 조건을 20개 상한 전에 적용하고 해제�
 });
 
 test("필터에 맞는 결과가 없으면 안내하고 입력을 지우면 회복할 수 있다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -73,7 +73,7 @@ test("필터에 맞는 결과가 없으면 안내하고 입력을 지우면 회�
 });
 
 test("입력 없이 ETF를 고르면 ETF 목록이 보이고 Enter로 연다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -88,7 +88,7 @@ test("입력 없이 ETF를 고르면 ETF 목록이 보이고 Enter로 연다", a
 
 test("ETF 목록을 받지 못하면 ETF를 입력하라고 안내한다", async ({ page, scenario }) => {
   scenario.reply("/api/etf/funds", { body: { funds: [] } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -103,7 +103,7 @@ test("같은 검색어의 필터 응답을 기다리는 동안 Enter는 이전 �
   const filtered = (url: URL) => url.pathname === "/api/symbols" && url.searchParams.get("kind") === "etf";
   await page.route(filtered, async (route) => { await held; await route.fallback(); });
   try {
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const before = await cell(page).getAttribute("aria-label");
     await page.keyboard.press("/");

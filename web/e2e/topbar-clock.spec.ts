@@ -10,7 +10,7 @@ async function openAtPausedClock(page: Page, path: string, now: number): Promise
 }
 
 test("차트 Topbar에 초까지 KST 시계와 날짜가 한 줄로 표시되고 초가 바뀌면 갱신된다", async ({ page, scenario }) => {
-  await openAtPausedClock(page, "/", scenario.now);
+  await openAtPausedClock(page, "/chart", scenario.now);
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
@@ -31,7 +31,7 @@ test("차트 Topbar에 초까지 KST 시계와 날짜가 한 줄로 표시되고
 });
 
 test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서도 날짜까지 보인다", async ({ page, scenario }) => {
-  await openAtPausedClock(page, "/home", scenario.now);
+  await openAtPausedClock(page, "/", scenario.now);
   const bar = page.getByRole("toolbar", { name: "사이트 메뉴" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();

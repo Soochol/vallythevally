@@ -136,7 +136,7 @@ async function open(page: Page, scenario: Scenario, period: MinutePeriod, visibl
   });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], visibleBars } }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await startRecording(page);
   releaseFirst();
   await expect.poll(() => limits.first).not.toBeNull();
@@ -227,7 +227,7 @@ test("a history shorter than the width is fitted once and stays put", async ({ p
   serve(scenario, all, "10m", { first: new Promise<void>((resolve) => { releaseFirst = resolve; }), older: Promise.resolve() });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "10m", chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], visibleBars: null } }) });
-  await page.goto("/");
+  await page.goto("/chart");
   await startRecording(page);
   releaseFirst();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(all.length));

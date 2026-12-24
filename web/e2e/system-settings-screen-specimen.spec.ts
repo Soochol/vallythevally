@@ -49,7 +49,7 @@ function seedBook(scenario: Scenario) {
 }
 
 async function openScreenTab(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await expect(realLadderRows(page).first()).toBeVisible();

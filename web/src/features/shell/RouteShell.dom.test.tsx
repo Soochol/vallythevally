@@ -146,7 +146,7 @@ test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활
   expect(await screen.findByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이동한다", () => {
+test("signedOutRedirect 경로는 데스크톱 signed_out에서 /로 이동한다", () => {
   stubSystemEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: LOCAL_ONLY, loginFailure: null });
@@ -163,8 +163,7 @@ test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이�
               </RouteShell>
             }
           />
-          <Route path="/home" element={<div data-testid="signed-out-home-route" />} />
-          <Route path="/" element={<div data-testid="root-route" />} />
+          <Route path="/" element={<div data-testid="signed-out-home-route" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -222,7 +221,7 @@ test("모바일 signedOutRedirect 경로는 /로 이동하고 일반 경로는 �
   queryClient.clear();
 });
 
-test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추와 홈 셸을 보여준다", async () => {
+test("데스크톱 signed_out은 /chart에서 /로 이동해 로그인 단추와 홈 셸을 보여준다", async () => {
   stubFetch(({ pathname }) => {
     if (pathname === "/api/quotes") return { status: 200, body: [] };
     return { status: 404, body: {} };
@@ -232,10 +231,10 @@ test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추�
 
   const { unmount } = render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/chart"]}>
         <Routes>
           <Route
-            path="/"
+            path="/chart"
             element={
               <RouteShell>
                 <div>작업 영역</div>
@@ -243,7 +242,7 @@ test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추�
             }
           />
           <Route
-            path="/home"
+            path="/"
             element={
               <RouteShell>
                 <div>로그인 홈</div>

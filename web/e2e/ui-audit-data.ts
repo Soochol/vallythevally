@@ -146,7 +146,7 @@ export async function openTradingWorkspace(page: Page, scenario: Scenario, theme
   seedWatchlist(scenario);
   serveMarketData(scenario);
   addWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "trades", link: null, kind: "trades" }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.getByTestId("book-window")).toContainText("70,000");
   await expect(page.getByTestId("trades-window")).toContainText("10:00:59");

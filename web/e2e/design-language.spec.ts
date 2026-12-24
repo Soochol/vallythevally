@@ -55,7 +55,7 @@ const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => l
 for (const themeKey of THEME_KEYS) {
   test(`${themeKey}: 차트 창 머리 봉 주기의 고른 조각은 고리와 면 없이 글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const periods = chartPeriods(page);
     await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`, { face: false });
@@ -63,7 +63,7 @@ for (const themeKey of THEME_KEYS) {
 
   test(`${themeKey}: 시스템 설정 고른 메뉴는 가장자리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
-    await page.goto("/?symbol=005930");
+    await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -73,7 +73,7 @@ for (const themeKey of THEME_KEYS) {
   test(`${themeKey}: 옆 막대의 지금 페이지는 가장자리 없이 면과 아이콘 색으로 가리고 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
-    await page.goto("/home");
+    await page.goto("/");
     const main = page.getByRole("main", { name: "시장", exact: true });
     await expect(main).toBeVisible();
     const rail = page.getByRole("navigation", { name: "옆 막대" });

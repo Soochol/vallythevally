@@ -64,7 +64,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
     },
   );
 
-  await page.goto("/?symbol=005930&period=D");
+  await page.goto("/chart?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await pickChartPeriod(page, "1분");
@@ -151,7 +151,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
 });
 
 test("자료 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 보인다", async ({ page }) => {
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -238,7 +238,7 @@ test("60분봉에서 31일 초과 구간을 31일 이하 청크로 분할 조회
     },
   );
 
-  await page.goto("/?symbol=005930&period=60m");
+  await page.goto("/chart?symbol=005930&period=60m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -283,7 +283,7 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
     },
   );
 
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -357,7 +357,7 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
 });
 
 test("계층별 CVD 마지막 활성 계층은 끌 수 없고 아래 프로그램 수급 범례가 가격 패널로 밀리지 않는다", async ({ page }) => {
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -505,7 +505,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.chartProbes?.length ?? 0)).toBeGreaterThanOrEqual(2);
@@ -614,7 +614,7 @@ test("수급 지표 응답이 not_collected이면 통일된 빈 상태 문구를
     }),
   );
 
-  await page.goto("/?symbol=005930&period=1m");
+  await page.goto("/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const dialog = await openAdd(page);
@@ -649,7 +649,7 @@ test("프로그램 수급의 그래프를 바꾸면 범례가 누적과 봉별 �
       return { body };
     },
   );
-  await openChart(page, "/?symbol=005930&period=1m");
+  await openChart(page, "/chart?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();

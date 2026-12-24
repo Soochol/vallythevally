@@ -139,7 +139,7 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
@@ -230,7 +230,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
@@ -293,7 +293,7 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
     },
   );
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
   await expect(canvasWindow(page, "book").getByTestId("market-symbol-name")).toHaveCount(0);
@@ -356,7 +356,7 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
   );
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
   await canvasWindow(page, "cell-0").evaluate((el) => { el.style.width = "280px"; });
@@ -439,7 +439,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
     revision: lists.revision + 1,
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");

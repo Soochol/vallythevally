@@ -98,7 +98,7 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
   screener.showHistory(NOV_HISTORY);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
@@ -215,7 +215,7 @@ test("좁은 스크리너 창(약 360px)에서도 6개월·1년·2년과 검색�
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
   screener.showHistory(NOV_HISTORY);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
@@ -277,7 +277,7 @@ test("잘린 결과는 목록 맨 끝에 건수 안내를 보이고 잘리지 �
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
   screener.showHistory({ ...NOV_HISTORY, truncated: true });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
@@ -310,7 +310,7 @@ test("과거 결과 행 클릭 시 일봉 차트는 실시간을 유지하며 �
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-06", needDay: "2026-11-06" });
   screener.showHistory(CHART_HISTORY);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
@@ -356,7 +356,7 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
   scenario.documents.saveScreens({ screens: [BLOCKED_SCREEN, DAILY_SCREEN], revision: 1 });
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("과거 차단 조건");
 
@@ -438,7 +438,7 @@ test("상태 제외가 있는 일봉 조건식은 과거 실행이 열려 있고
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
   screener.showHistory({ ...NOV_HISTORY, skippedExcludes: ["managed", "trading_halted"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("상태 제외 일봉");
 
@@ -464,7 +464,7 @@ test("과거 모드에서 주봉·월봉 조건식은 편집기 불가 배지 �
   screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
   screener.showHistory(NOV_HISTORY);
 
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("주봉·월봉 신고가");
 

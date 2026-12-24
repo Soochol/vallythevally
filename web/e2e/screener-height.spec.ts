@@ -87,7 +87,7 @@ for (const { width, height } of surfaces) {
     });
     scenario.documents.saveScreens({ screens: [screen], revision: 1 });
     screener.showResult(currentResult());
-    await page.goto("/");
+    await page.goto("/chart");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
@@ -203,7 +203,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     });
     scenario.documents.saveScreens({ screens: [screen], revision: 1 });
     screener.showResult(currentResult());
-    await page.goto("/");
+    await page.goto("/chart");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
@@ -255,7 +255,7 @@ async function runReady(page: Page, scenario: { documents: { saveScreens(value: 
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });
   screener.showStatus(readyStatus());
   screener.showResult(manyRows());
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await rerun(page);
   await expect(rowOf(page, "110200")).toBeVisible();
@@ -380,7 +380,7 @@ test("일봉 자료가 없으면 점이 경고색이고 업데이트가 멈추�
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });
   screener.showStatus(emptyStatus());
   screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 3, total: 10, full: false, origin: "manual", error: runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error } });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(updateBand(page)).toContainText("아직 받은 KRX 일봉이 없습니다");
   expect(await dotColor(page)).toBe(await toneOf(page, "--warning"));

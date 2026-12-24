@@ -37,7 +37,7 @@ test.describe("1440×900 격자", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test("업종 지도의 글자 타일은 등락률과 투자자 색 기준에서 모두 대비가 4.5:1 이상이다", async ({ page }) => {
-    await page.goto("/home");
+    await page.goto("/");
     const sector = section(page, "sectors");
     await sector.scrollIntoViewIfNeeded();
     for (const measure of ["등락률", "외국인"]) {
@@ -54,7 +54,7 @@ test.describe("1440×900 격자", () => {
   });
 
   test("거래대금 막대는 오늘만 강조색이고 평균 문구는 두 시장 모두 위 띠에 있어 그래프와 막대를 가리지 않는다", async ({ page }) => {
-    await page.goto("/home");
+    await page.goto("/");
     const turnoverCard = await revealCard(page, "거래대금 추이");
     for (const market of ["코스피", "코스닥"] as const) {
       const column = turnoverCard.getByRole("region", { name: market, exact: true });
@@ -92,7 +92,7 @@ test.describe("1440×900 격자", () => {
 
   test("카드 요청이 실패하면 오류 글자는 위험색이고 다시 시도에 테두리가 있다", async ({ page, scenario }) => {
     scenario.on((url) => url.pathname === "/api/market-overview/turnover", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움이 응답하지 않습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
-    await page.goto("/home");
+    await page.goto("/");
     const alert = (await revealCard(page, "거래대금 추이")).getByRole("alert").first();
     await expect(alert).toContainText("잠시 뒤 다시 시도하세요");
     const ink = await alert.evaluate((node) => getComputedStyle(node).color);
@@ -120,7 +120,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
         );
       }
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
@@ -152,7 +152,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
         );
       }
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
@@ -182,7 +182,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
         );
       }
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
@@ -203,7 +203,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
     test("정규장에 응답이 61초 이상 늦으면 받지 못함 경고가 정상 동작한다", async ({ page, scenario }) => {
       scenario.hold((url) => url.pathname === "/api/market-overview/index");
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "ok");
@@ -241,7 +241,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       }
       await page.clock.install({ time: scenario.now });
       await page.clock.pauseAt(scenario.now);
-      await page.goto("/home");
+      await page.goto("/");
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
       await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
@@ -269,7 +269,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
       scenario.hold((url) => url.pathname === "/api/market-overview/index");
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "regular");
@@ -302,7 +302,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
         );
       }
       await page.clock.install({ time: scenario.now });
-      await page.goto("/home");
+      await page.goto("/");
 
       const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
@@ -341,7 +341,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       }
       await page.clock.install({ time: scenario.now });
       await page.clock.pauseAt(scenario.now);
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
@@ -380,7 +380,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       }
       await page.clock.install({ time: scenario.now });
       await page.clock.pauseAt(scenario.now);
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
@@ -398,7 +398,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       scenario.hold((url) => url.pathname === "/api/market-overview/index");
       await page.clock.install({ time: scenario.now });
       await page.clock.pauseAt(scenario.now);
-      await page.goto("/home");
+      await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "ok");

@@ -76,7 +76,7 @@ function configureSubpanes(scenario: Scenario) {
 async function openSubpaneChart(page: Page, scenario: Scenario) {
   configureSubpanes(scenario);
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(4);
 }
@@ -120,7 +120,7 @@ async function openSubpaneDrawings(page: Page, scenario: Scenario) {
     revision: 1,
   });
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => paneCount(page)).toBe(4);
   await expect.poll(async () => {
@@ -598,7 +598,7 @@ test("RSI가 없는 다른 칸에서는 RSI 드로잉이 없는 패널 그룹에
     revision: 1,
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   for (const n of [1, 2]) {
     await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
   }
@@ -679,7 +679,7 @@ test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠�
   );
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/?symbol=005930&period=5m");
+  await page.goto("/chart?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => {
     const item = (await mirror(page)).find((d) => d.id === qtDrawingId);

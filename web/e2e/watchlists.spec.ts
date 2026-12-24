@@ -47,7 +47,7 @@ test("여러 목록은 합치지 않고 그대로 지키며, 옛 list 필드는 
     windows: layout.windows.map((window) => (window.kind === "watchlist" ? { ...window, list: "C" } : window)),
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
   await expect(page.getByText(/하나로 합쳤습니다/)).toHaveCount(0);
   await pollSaved(() => scenario.documents.watchlists().version).toBe(3);
@@ -83,7 +83,7 @@ test("1×1에서는 창 머리에서 목록을 고르고, 2×2에서는 각 칸 
   await seed(scenario, lists, 3);
   setWatchGrid(scenario, { cols: 1, rows: 1, slots: ["L1", "L2"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchPicker(page, 0)).toHaveAttribute("data-head", "");
   await expect(watchPicker(page, 0)).toContainText("반도체");
   await expect(panel(page).locator("[data-watch-cell-head]")).toHaveCount(0);
@@ -110,7 +110,7 @@ test("다른 칸에 이미 보이는 목록을 고르면 자리 바꿈을 알리
   ], 3);
   setWatchGrid(scenario, { cols: 2, rows: 1, slots: ["L1", "L2"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchPicker(page, 0)).toContainText("반도체");
   await watchPicker(page, 0).click();
   const other = pickerMenu(page).getByRole("menuitemradio", { name: /^2차전지/ });
@@ -133,7 +133,7 @@ test("2×2를 1×1로 줄여도 가려진 목록을 고를 수 있고 다시 늘
   ], 3);
   setWatchGrid(scenario, { cols: 2, rows: 2, slots: ["L1", "L2", "L3", "L4"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchPicker(page, 3)).toContainText("플랫폼");
   await page.getByTestId("watch-array-btn").click();
   await page.getByTestId("watch-array-1x1").click();
@@ -162,7 +162,7 @@ test("비어 있는 칸에는 안 보이는 목록과 새 목록 버튼이 나�
   ], 3);
   setWatchGrid(scenario, { cols: 2, rows: 2, slots: ["L1", "L2"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   const emptyCell = panel(page).locator('[data-watch-cell="2"]');
   await expect(emptyCell).toContainText("이 칸에서 볼 목록");
   await expect(emptyCell.getByRole("button", { name: /^반도체/ })).toHaveCount(0);
@@ -184,7 +184,7 @@ test("목록 메뉴에서 새 목록 만들기·이름 바꾸기·지우기 및 
   ], 3);
   setWatchGrid(scenario, { cols: 2, rows: 1, slots: ["L1", "L2"] });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(watchPicker(page, 1)).toContainText("2차전지");
 
   await watchPicker(page, 1).click();
@@ -230,7 +230,7 @@ test("차트 우클릭 관심종목에 넣기 피커는 목록 이름만 보이�
     { id: "L2", name: "2차전지", symbols: ["086520"], groups: [{ id: "g2", name: "양극재", symbols: ["086520"] }] },
   ], 3);
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const box = (await cell(page).boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.45, { button: "right" });
@@ -247,7 +247,7 @@ test("차트 우클릭 관심종목에 넣기 피커는 목록 이름만 보이�
 
 test("켠 열은 새로고침 뒤에도 그대로다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "L0", name: "기본", symbols: ["005930"] }]);
-  await page.goto("/");
+  await page.goto("/chart");
   const dialog = await openColumns(page);
   const uiSaved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/ui-state") && r.ok());
   await dialog.getByRole("switch", { name: "프로그램" }).click();
@@ -259,7 +259,7 @@ test("켠 열은 새로고침 뒤에도 그대로다", async ({ scenario, page }
 
 test("값 열을 켰다 꺼도 패널의 기본 폭을 유지하고 종목 이름이 보인다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "L0", name: "기본", symbols: ["005930"] }]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const stock = panel(page).locator('li[data-code="005930"]');
   await expect(stock).toContainText("삼성전자");
   const before = (await panel(page).boundingBox())!.width;
@@ -282,7 +282,7 @@ test("열 설정 팝오버에서 켠 수급(프로그램·고래) 열은 켠 순
   scenario.on("/api/watch/micro", () => ({
     body: { state: "ready", rows: [{ symbol: "005930", programNetMillionWon: 350, whaleNetMillionWon: -120 }] },
   }));
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "480px"; });
 
   await page.getByRole("button", { name: "관심종목 열 설정" }).click();

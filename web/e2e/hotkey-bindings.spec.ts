@@ -21,7 +21,7 @@ function seed(scenario: Scenario, hotkeys: Record<string, string[]>, period: Per
 }
 
 async function open(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await page.mouse.move(5, 5);
@@ -87,7 +87,7 @@ test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

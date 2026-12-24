@@ -85,7 +85,7 @@ test("체결이 없던 분이 있는 종목의 1분봉은 틱 복기를 시작�
   scenario.reply((url) => url.pathname === "/api/bars/jump", {
     body: { symbol: CODE, venue: "combined", period: "1m", date: "2026-11-25", bars: BARS, nextBefore: null, unadjustedDays: 0 },
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const host = cell(page).locator("[data-bar-count]");
   await expect(host).toHaveAttribute("data-bar-count", String(TRADED.length));

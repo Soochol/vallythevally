@@ -22,7 +22,7 @@ const vault = (page: Page) => page.frameLocator('iframe[title="증권사 키 금
 
 async function openNewKeyForm(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const settings = await openKeyStartFromMenu(page);
   await newAccountButton(settings).click();

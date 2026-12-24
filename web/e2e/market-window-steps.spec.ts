@@ -90,7 +90,7 @@ const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
 
 test("10호가는 최소 200×536까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const book = frame(page, "book").getByTestId("book-window");
   await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
@@ -137,7 +137,7 @@ test("10호가는 최소 200×536까지 줄어들고 W0에서 세 열만 남기�
 for (const density of ["spacious", "micro", "nano"] as const) {
   test(`${density} 호가 간격의 최소 폭 10호가도 7자리 가격과 8자리 잔량이 잘리지 않는다`, async ({ page, scenario }, info) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.5 } }, density);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const book = frame(page, "book").getByTestId("book-window");
     await expect(book).toHaveAttribute("data-ladder-density", density);
@@ -152,7 +152,7 @@ for (const density of ["spacious", "micro", "nano"] as const) {
 for (const [density, expectedHeight] of [["normal", 536], ["spacious", 616]] as const) {
   test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 거절 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const book = frame(page, "book").getByTestId("book-window");
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
@@ -189,7 +189,7 @@ for (const density of ["nano", "micro", "normal", "spacious"] as const) {
   test(`${density} 목록 밀도의 최소 폭 체결은 시각을 HH:MM:SS 전체로 보이고 가격·수량이 잘리지 않는다`, async ({ page, scenario }, info) => {
     await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [DENSITY_STORAGE_KEY, density] as const);
     seed(scenario, { ...SPREAD, trades: { x: 0.57, y: 0, w: 0.01, h: 0.45 } });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("html")).toHaveAttribute("data-density", density);
     const trades = frame(page, "trades").getByTestId("trades-window");
@@ -203,7 +203,7 @@ for (const density of ["nano", "micro", "normal", "spacious"] as const) {
 
 test("체결은 좁은 폭 경계 앞뒤에서 시각을 HH:MM:SS 전체로 보인다", async ({ page, scenario }) => {
   seed(scenario, SPREAD);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const trades = frame(page, "trades").getByTestId("trades-window");
   await expect(trades.getByTestId("trade-row")).toHaveCount(TRADES.length);
@@ -217,7 +217,7 @@ test("체결은 좁은 폭 경계 앞뒤에서 시각을 HH:MM:SS 전체로 보�
 
 test("프로그램 체결은 폭 240px보다 좁으면 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
   seed(scenario, SPREAD);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const program = frame(page, "program").getByTestId("program-window");
   const row = program.getByTestId("program-row").first();
@@ -254,7 +254,7 @@ test("프로그램 체결은 최소 200×228까지 줄어들고 좁은 폭에서
       skippedRows: 0,
     },
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const program = frame(page, "program").getByTestId("program-window");
@@ -328,7 +328,7 @@ test("프로그램 체결은 최소 200×228까지 줄어들고 좁은 폭에서
 
 test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판은 설정을 누르면 패널을 열며 닫히고 바깥 누름·Esc로도 닫힌다", async ({ page, scenario }, info) => {
   seed(scenario, SPREAD, "normal", "5m");
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
   const more = head.getByTestId("chart-head-more");
@@ -405,7 +405,7 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
 
 test("주봉 차트 창도 300px에서 비활성 달력과 설정을 ⋯ 하나로 접는다", async ({ page, scenario }) => {
   seed(scenario, SPREAD, "normal", "W");
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
   const more = head.getByTestId("chart-head-more");
@@ -421,7 +421,7 @@ test("주봉 차트 창도 300px에서 비활성 달력과 설정을 ⋯ 하나�
 
 test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래에 달력을 연다", async ({ page, scenario }) => {
   seed(scenario, SPREAD, "normal", "5m");
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
   const more = head.getByTestId("chart-head-more");

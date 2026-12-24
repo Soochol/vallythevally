@@ -39,7 +39,7 @@ export async function expectSamePlaces(page: Page, before: readonly Mirror[], n 
 export const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("IDX:001");
 
 export async function open(page: Page) {
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 }
 

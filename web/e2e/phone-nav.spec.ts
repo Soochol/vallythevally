@@ -113,10 +113,9 @@ test("랜딩과 로그아웃 화면에는 사이트 머리와 메뉴가 없다",
   await expect(page.getByTestId("phone-menu-sheet")).toHaveCount(0);
 
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/home");
-  await expect(page.getByTestId("landing")).toBeVisible();
-  await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
-  await expect(page.getByTestId("phone-menu-sheet")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByTestId("landing")).toHaveCount(0);
+  await expect(page.getByTestId("phone-site-header")).toBeVisible();
 });
 
 test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있고 종목 머리에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {

@@ -128,7 +128,7 @@ test("1440×900 촘촘 작업 영역의 보이는 모든 DOM 글자가 12px 이�
     revision: layout.revision + 1,
   });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
   await expect(page.locator("aside[aria-label='스크리너'] tbody tr[data-code]").first()).toBeVisible();
@@ -220,7 +220,7 @@ test("6단계 밀도에서 관심종목·체결·10호가의 주·보조 글자 
     revision: layout.revision + 1,
   });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
   await expect(page.getByTestId("book-window")).toContainText("70,000");
@@ -292,7 +292,7 @@ test("창 설정 팝오버 5종은 --line-strong 테두리, --shadow, ::backdrop
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   const expected = await resolveExpectedStyles(page);
 
@@ -320,7 +320,7 @@ test("창 설정 팝오버 5종은 --line-strong 테두리, --shadow, ::backdrop
 test("메뉴 팝오버는 투명 ::backdrop과 --shadow-s를 유지한다", async ({ page, scenario }) => {
   await useLook(page, "editorial-dark", "compact");
   seedWatchlist(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
   const expected = await resolveExpectedStyles(page);
 
@@ -380,7 +380,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await chartReady(page);
 
   await activateWindow(page, "호가주문");

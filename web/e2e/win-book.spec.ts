@@ -86,7 +86,7 @@ async function open(page: Page, scenario: Scenario, base: number, change = 1000,
     const quote = scenario.market.quote(CODE, "combined");
     return { body: quote ? { ...daySummaryOf({ ...quote, price: base, change }), ...summary } : null };
   });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
 }
@@ -244,7 +244,7 @@ async function openWithAskAtLast(page: Page, scenario: Scenario, wideBy = 0) {
     asks: Array.from({ length: 10 }, (_, i) => ({ price: CAPTURE_LAST + 100 * i, quantity: 10 + i })),
     bids: Array.from({ length: 10 }, (_, i) => ({ price: CAPTURE_LAST - 100 - wideBy - 100 * i, quantity: 20 + i })),
   } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
 }
@@ -295,7 +295,7 @@ test("호가 사이 빈 가격 건너뛰기가 켜져 있으면 10호가창도 �
     asks: [0, 2, 5, 6, 9, 11, 14, 15, 18, 22].map((step, i) => ({ price: CAPTURE_LAST + 100 * step, quantity: 10 + i })),
     bids: [0, 2, 4, 7, 10, 12, 15, 17, 20, 25].map((step, i) => ({ price: CAPTURE_LAST - 100 - 100 * step, quantity: 20 + i })),
   } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
   const prices = ladderRows(page).locator(".mw-px-num");
@@ -399,7 +399,7 @@ test("동시호가 6호가 뒤에 10단 호가가 오면 매도 1호가 기준 �
   bookWindow(scenario, CODE);
   replyBook(scenario, 810_000);
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: CODE, upperLimit: 1_053_000, lowerLimit: 567_000, marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null } });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
   const bookSub = await subOf(scenario, "book");
@@ -781,7 +781,7 @@ test("ETF는 5원 호가 단위 격자로 받은 스무 단이 모두 자기 행
   } });
   scenario.reply((url) => url.pathname === `/api/symbols/${etf}/trades`, { body: { symbol: etf, venue: "combined", trades: [], skippedRows: 0 } });
   pinQuote(scenario, etf, 35_005, 5);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
   await expect(ladderRows(page)).toHaveCount(20);
@@ -899,7 +899,7 @@ test("캔버스 배치에서 NXT 불가 종목을 NXT로 보면 10호가 창에 
   replyBook(scenario, 70000);
   scenario.documents.saveLayout({ ...scenario.documents.layout(DEFAULT_LAYOUT_ID), placement: { v: 1, dock: null, canvas: null }, revision: scenario.documents.layout(DEFAULT_LAYOUT_ID).revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pickDesktopVenue(page, "NXT");
   const frame = page.locator('[data-canvas-window="book"]');
@@ -909,7 +909,7 @@ test("캔버스 배치에서 NXT 불가 종목을 NXT로 보면 10호가 창에 
 
 test("지수 종목이면 빈 상태를 보이고 호가를 구독하지 않는다", async ({ page, scenario }) => {
   bookWindow(scenario, "IDX:001");
-  await page.goto("/");
+  await page.goto("/chart");
   await showBook(page);
   await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
   expect(scenario.live.messages.filter((m) => m.type === "subscribe_feed")).toHaveLength(0);
@@ -925,7 +925,7 @@ async function openWithQuote(page: Page, scenario: Scenario, base: number, quote
   bookWindow(scenario, CODE);
   replyBook(scenario, base);
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, () => ({ body: daySummaryOf(quote()) }));
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
 }
@@ -1145,7 +1145,7 @@ test.describe("동시호가 예상체결", () => {
       scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
         body: { ...snapshotOf(70000), bookTime: "15:35:00", expected: { price: 70_000, qty: 510 } },
       });
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await showBook(page);
       await expect(ladderRows(page).locator(".mw-px-num")).toHaveText(["70,300", "70,200", "70,100", "70,000", "69,900", "69,800"]);
@@ -1197,7 +1197,7 @@ test.describe("시간외 종가 잔량", () => {
       bookWindow(scenario, CODE);
       replyBook(scenario, 70000);
       scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", unavailable);
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await showBook(page);
       await expect(book(page).getByText("호가를 불러오지 못했습니다")).toBeVisible();
@@ -1215,7 +1215,7 @@ test.describe("시간외 종가 잔량", () => {
       bookWindow(scenario, CODE);
       replyBook(scenario, 70000);
       scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: { ...snapshotOf(70000), afterHoursAskQuantity: 5000, afterHoursBidQuantity: 0 } });
-      await page.goto("/");
+      await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await showBook(page);
       await expect(page.getByTestId("book-total-ask")).toContainText("5,000");
@@ -1303,7 +1303,7 @@ test.describe("10호가 창 높이 축소", () => {
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await showBook(page);
     await expect(page.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(FULL_LADDER_ROWS);
@@ -1408,7 +1408,7 @@ test.describe("10호가 창 높이 축소", () => {
     pinQuote(scenario, OTHER_CODE, OTHER_BASE, 2000);
 
     await page.setViewportSize({ width: 1440, height: 420 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
     await expect(book(page)).toHaveAttribute("data-symbol", CODE);
@@ -1543,7 +1543,7 @@ test.describe("10호가 창 높이 축소", () => {
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
 
@@ -1573,7 +1573,7 @@ test.describe("10호가 창 높이 축소", () => {
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: eightDigits });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");
 
@@ -1669,7 +1669,7 @@ test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(
   bookWindow(scenario, CODE);
   replyBook(scenario, 70000, 1000);
   const pending = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await showBook(page);
   await expect(book(page).getByRole("status", { name: "호가 불러오는 중" })).toBeVisible();

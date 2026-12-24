@@ -1,6 +1,6 @@
 # 시장 종합은 돈의 흐름 강으로 열고 구획마다 지금 상황을 한 문장으로 말한다
 
-시장 종합([ADR 0111](0111-market-page-is-one-page-without-tabs-and-stock-lists-are-cached-sixty-seconds.md))은 그래프와 표가 고르게 놓여 있어, 누가 팔고 누가 샀는지와 그 돈이 어느 업종으로 갔는지를 여러 구획의 숫자를 견주어 알아내야 했다. 첫 구획에서 그 답을 그림 하나와 문장 하나로 보이고, 아래 구획은 같은 답을 시간, 주체, 업종, 종목 순서로 풀어 준다. 데스크톱에서는 이 구획들이 홈(`/home`)의 본문이다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
+시장 종합([ADR 0111](0111-market-page-is-one-page-without-tabs-and-stock-lists-are-cached-sixty-seconds.md))은 그래프와 표가 고르게 놓여 있어, 누가 팔고 누가 샀는지와 그 돈이 어느 업종으로 갔는지를 여러 구획의 숫자를 견주어 알아내야 했다. 첫 구획에서 그 답을 그림 하나와 문장 하나로 보이고, 아래 구획은 같은 답을 시간, 주체, 업종, 종목 순서로 풀어 준다. 데스크톱에서는 이 구획들이 홈(`/`)의 본문이다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
 
 ## 정한 것
 

@@ -351,7 +351,7 @@ test.describe("1440×900", () => {
     await expect(panel).toBeInViewport();
     await expect(panel).toContainText("지금은 ETF 3개 가운데 2개에 들어 있습니다.");
     await panel.getByRole("button", { name: "차트 열기" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/chart$/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
   });
 

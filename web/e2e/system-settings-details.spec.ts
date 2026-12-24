@@ -27,7 +27,7 @@ test("증권사 · 계좌의 상세 셋은 한 창 안에서 열리고 닫히며
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await expectBrokerMenu(page);
@@ -70,7 +70,7 @@ test("계좌 연결은 처음에 증권사 고르기만 보이고, 토스를 고
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await page.getByRole("button", { name: "계좌 연결" }).click();
@@ -105,7 +105,7 @@ test("계좌가 없을 때 고른 증권사로 계좌 연결 화면이 바로 �
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await expectBrokerMenu(page);
@@ -161,7 +161,7 @@ test("940x584 설정 창에서 어느 증권사를 골라도 스크롤 없이 �
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await newAccountButton(dialog(page)).click();
@@ -210,7 +210,7 @@ test("계좌가 있어도 계좌 연결에서 키움 포털과 안내 창을 함
   await context.route("https://openapi.kiwoom.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>portal</title>" }));
   await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await page.getByRole("button", { name: "계좌 연결" }).click();
@@ -241,7 +241,7 @@ test("금고 칸 안의 Esc는 한 단계 위로 가고, 마지막 단추에서 
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await page.getByRole("button", { name: "계좌 연결" }).click();
@@ -266,7 +266,7 @@ test("금고 칸 안의 Esc는 한 단계 위로 가고, 마지막 단추에서 
 
 test("셋업 가져오기 상세는 파일을 고르면 열리고 데이터 메뉴로 돌아온다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: "데이터" }).click();
@@ -286,7 +286,7 @@ test.describe("휴대폰", () => {
     await showDirectMeta(context, gateway);
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
     await seedVaultKeys(page, [KEY_ONE]);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     const keySwitch = (await page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` }).boundingBox())!;
@@ -327,7 +327,7 @@ test.describe("가로 휴대폰", () => {
     await showDirectMeta(context, gateway);
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
     await seedVaultKeys(page, [KEY_ONE]);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }).click();

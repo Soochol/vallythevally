@@ -21,7 +21,7 @@ function countQuoteRequests(page: Page): string[] {
 test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 REST를 반복하지 않는다", async ({ page, scenario }) => {
   putWatchlist(scenario, ["005930"]);
   const requests = countQuoteRequests(page);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
   const button = row(page, "005930").locator("[data-main]");
@@ -43,7 +43,7 @@ test("제한된 관심종목도 배지 없이 마지막 값을 두고 제한 해
   putWatchlist(scenario, [synthetic[0]!, "005930", ...synthetic.slice(1)]);
   for (const code of synthetic) scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } });
   const requests = countQuoteRequests(page);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByText("200종목", { exact: true })).toBeVisible();
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
@@ -66,7 +66,7 @@ test("여러 그룹의 같은 종목은 한 번만 구독하고 모든 행에 �
   ] }] });
   scenario.reply("/api/quotes", { body: [quote()] });
   const requests = countQuoteRequests(page);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const buttons = row(page, "005930").locator("[data-main]");
   await expect(buttons).toHaveCount(2);
   await expect(buttons.first()).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
@@ -79,7 +79,7 @@ test("여러 그룹의 같은 종목은 한 번만 구독하고 모든 행에 �
 
 test("예상 시세 줄은 가격 뒤에 별표를 단다", async ({ page, scenario }) => {
   putWatchlist(scenario, ["005930"]);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
   const price = row(page, "005930").locator('[data-cell="price"]');
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
@@ -100,7 +100,7 @@ test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["005930"] } : list)), revision: current.revision + 1 });
   const quotesHold = scenario.hold("/api/quotes");
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await quotesHold.received;
   await pollSaved(() => scenario.live.messages.some((frame) => frame.type === "watch" && frame.symbols.includes("005930"))).toBe(true);
 
@@ -188,7 +188,7 @@ test("스크롤로 새로 들어온 줄의 첫 조회가 실패해도 새로고�
     };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, many[0]!).locator('[data-cell="price"]')).toHaveText(priceOf(many[0]!).toLocaleString("ko-KR"));
   await expect(row(page, many[0]!).locator('[data-cell="tradedValue"]')).toHaveText("15.0억");

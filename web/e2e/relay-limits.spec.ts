@@ -60,7 +60,7 @@ function polledQuotes(scenario: Scenario) {
 
 async function showTab(page: Page, name: RegExp, testId: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, name);
   await expect(page.getByTestId(testId)).toBeVisible();
@@ -90,7 +90,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await showDirectMeta(context, await SyntheticGateway.install(context, APP_ORIGIN));
     await hub.routeApi(context);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(chip(page)).toHaveText("실시간 200종목까지");
 
     await chip(page).click();
@@ -108,7 +108,7 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
 
   test("로컬 모드에서는 칩이 보이지 않는다", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(page.locator(".status-bar")).toBeVisible();
     await expect(chip(page)).toHaveCount(0);

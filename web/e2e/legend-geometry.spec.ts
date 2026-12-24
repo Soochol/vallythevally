@@ -25,7 +25,7 @@ test("legend samples current inputs, skips duplicate geometry and retains conten
     body = body.replace(/projection\(\)\{/g, "$&if(this.root?.matches('.chart-legend'))window.legendGeometryProbe.projections++;");
     await route.fulfill({ response, body });
   });
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.evaluate(() => document.fonts.ready);
   const phases = await page.evaluate(async () => {

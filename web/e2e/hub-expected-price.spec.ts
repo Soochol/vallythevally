@@ -159,7 +159,7 @@ heatmapTest.describe("홈에서 예상체결가를 받은 관심종목을 히트
     scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [HEAT] }] });
     hubTrade(hub, HEAT, { atMs: DAY_BEFORE_AFTER_MARKET, price: 99_000, previousClose: 100_000 });
     announceExpected(hub);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${HEAT}"] [data-cell="price"]`)).toHaveText("101,970*");
 
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "히트맵", exact: true }).click();

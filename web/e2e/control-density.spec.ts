@@ -63,7 +63,7 @@ function seedWorkspace(scenario: Scenario) {
 }
 
 async function openDesktop(page: Page) {
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
 }
@@ -690,7 +690,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
     revision: layout.revision + 1,
   });
 
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await applyDensityAttr(page, "nano");
 

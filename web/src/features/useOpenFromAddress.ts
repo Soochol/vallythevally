@@ -10,7 +10,7 @@ import { useSelectionStore } from "../stores/selection";
 import { useUiStore } from "../stores/ui";
 
 /**
- * `/?symbol=005930&venue=krx&period=5m`로 활성 칸을 연다. 없는 종목이면 칸은 그대로 두고
+ * `/chart?symbol=005930&venue=krx&period=5m`로 활성 칸을 연다. 없는 종목이면 칸은 그대로 두고
  * 아래 알림을 띄운다(frontend.md §3.7a). 읽은 뒤에는 주소에서 지운다.
  * venue는 앱 전체 거래소를 바꾼다. 없거나 모르는 값이면 건드리지 않는다. venue는 symbol과 함께일 때만 읽는다.
  */

@@ -25,7 +25,7 @@ const accountEvent = (orderNo: string): string => JSON.stringify({ trnm: "REAL",
 async function openMarket(page: Page, withBook: boolean): Promise<void> {
   await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (withBook) {
     await activateWindow(page, /^10호가/);
@@ -189,7 +189,7 @@ function suite(withGateway: boolean): void {
       await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
       const other = await context.newPage();
       await other.setViewportSize({ width: 1440, height: 900 });
-      await other.goto("/");
+      await other.goto("/chart");
       await expect(cell(other)).toHaveAttribute("aria-busy", "false");
       await fixedWait(other, 1_500, "두 번째 탭이 키 주인을 다시 묻지 않는지 보려고 잠시 둔다");
       expect(kiwoom.tokenRequests).toHaveLength(1);

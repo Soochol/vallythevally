@@ -17,7 +17,7 @@ function putWatchlist(scenario: Scenario) {
 
 test("값 바뀜 강조는 직전 값과 비교한 방향을 칸 배경 깜빡임으로 보인다", async ({ page, scenario }) => {
   putWatchlist(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);
@@ -32,7 +32,7 @@ test("값 바뀜 강조는 직전 값과 비교한 방향을 칸 배경 깜빡�
 
 test("연속 시세 틱이 끝나면 강조가 풀리고 현재가가 비지 않는다", async ({ page, scenario }) => {
   putWatchlist(scenario);
-  await page.goto("/?symbol=005930");
+  await page.goto("/chart?symbol=005930");
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await pollSaved(() => scenario.live.subscriptions().some((value) => value.symbol === "005930")).toBe(true);

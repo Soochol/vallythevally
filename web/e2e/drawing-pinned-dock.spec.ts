@@ -21,7 +21,7 @@ async function load(context: BrowserContext, scenario: Scenario, height: number,
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: pinned }, revision: state.revision + 1 });
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height });
-  await page.goto(`/?symbol=${symbol}`);
+  await page.goto(`/chart?symbol=${symbol}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await settled(page);
   return page;

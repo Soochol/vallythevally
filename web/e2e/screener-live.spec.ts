@@ -32,7 +32,7 @@ async function setupLive(scenario: Scenario, screener: { showStatus(s: ReturnTyp
   await page.clock.install({ time: kstMs(startIsoKst) });
   screener.showStatus(readyStatus());
   scenario.documents.saveScreens({ screens: [SCREEN], revision: 1 });
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await expect(results(page)).toBeVisible();
 }

@@ -36,7 +36,7 @@ const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 test("데스크톱 앱에서 Google·네이버 로그인 단추는 브라우저 이동 대신 begin_login 명령을 부른다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await installDesktopShellStub(page);
-  await page.goto("/");
+  await page.goto("/chart");
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인" });
@@ -54,7 +54,7 @@ test("데스크톱 앱에서 Google·네이버 로그인 단추는 브라우저 
 test("데스크톱 앱에서 begin_login이 거절되면 오류를 보이고 다시 로그인할 수 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await installDesktopShellStub(page);
-  await page.goto("/");
+  await page.goto("/chart");
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인" });
@@ -76,7 +76,7 @@ test("데스크톱 앱에서 begin_login이 거절되면 오류를 보이고 다
 test("데스크톱 앱에서 begin_login이 페이지 이동 없이 끝나면 단추가 다시 활성화된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await installDesktopShellStub(page);
-  await page.goto("/");
+  await page.goto("/chart");
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인" });

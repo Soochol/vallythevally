@@ -21,7 +21,7 @@ function linkStock(scenario: Scenario, symbol: string, points: ProgramTradePoint
 
 async function openProgramWindow(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^프로그램 체결/);
 }

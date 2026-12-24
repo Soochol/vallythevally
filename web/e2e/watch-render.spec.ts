@@ -79,7 +79,7 @@ async function openTwentyRows(page: Page, scenario: Scenario) {
   CODES.forEach((code, i) => scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${i}`, kind: "common", market: "kospi", nxtEnabled: false } }));
   scenario.reply("/api/quotes", { body: CODES.map((code, i) => quote(code, 10_000 + i * 100)) });
   await installProbe(page);
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(panel(page).locator("li[data-code]")).toHaveCount(20);
   await expect(row(page, CODES[19]!)).toContainText("합성19");
@@ -184,7 +184,7 @@ test("종목 1,000개 목록에서 DOM 줄 수와 시세 구독이 보이는 범
   });
   scenario.reply("/api/quotes", { body: thousand.slice(0, 60).map((code, i) => quote(code, 10_000 + i * 10)) });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(canvasWindow(page, "watchlist")).toContainText("1000종목");
   await expect(row(page, thousand[0]!)).toBeVisible();
@@ -221,7 +221,7 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, many[0]!)).toBeVisible();
 
@@ -265,7 +265,7 @@ test("처음 아래로 스크롤해도 범위 밖이던 줄의 가격·등락률
     return { body: codes.map((code) => quote(code, priceOf(code))) };
   });
 
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, many[0]!)).toBeVisible();
   await pollSaved(() => many.every((code) => asked.has(code))).toBe(true);

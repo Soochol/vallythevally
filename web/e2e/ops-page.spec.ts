@@ -8,7 +8,7 @@ test.use({ clockStart: "20261118093012" });
 
 test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상태와 시세 수신 현황판을 읽기 전용으로 보고 금지어가 없다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
-  await page.goto("/");
+  await page.goto("/chart");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const opsLink = rail.getByRole("link", { name: "운영" });
@@ -112,7 +112,7 @@ test("시세 수신 현황판 탭에서 운영자 권한이 회수돼 /v1/ops/co
 
 test("공개 모드 시스템 설정 대화상자는 시세 수신 현황판 메뉴를 숨기고 /api/collector/access를 부르지 않는다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
-  await page.goto("/");
+  await page.goto("/chart");
 
   await page.getByTestId("account-menu-button").click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /화면 설정/ }).click();

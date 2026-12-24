@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
 
 async function ready(page: Page, scenario: Scenario) {
   seedCharts(scenario);
-  await page.goto("/");
+  await page.goto("/chart");
   for (const n of [1, 2]) {
     await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page, n))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
@@ -132,7 +132,7 @@ test("짧은 창에서도 고정 도구는 마지막 칸에 접혀 눌러 고를
   const state = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.slice(0, 6).map((tool) => tool.tool) }, revision: state.revision + 1 });
   await page.setViewportSize({ width: 1600, height: 400 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(rail(page).getByRole("button", { name: "단축키", exact: true })).toBeAttached();
   const first = TOOLS[0]!;
   await rail(page).getByRole("button", { name: `${first.label} 고정 도구`, exact: true }).click();
@@ -158,7 +158,7 @@ for (const legacyCase of [
       dockAt: { x: 0.8, y: 0.8 },
     };
     scenario.documents.saveUiState({ ...state, drawing, revision: state.revision + 1 } as typeof state);
-    await page.goto("/");
+    await page.goto("/chart");
     await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
     await expect(rail(page)).toBeVisible();
     await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
@@ -179,7 +179,7 @@ test("보이는 차트 창이 없으면 막대가 없다", async ({ page, scenar
   const root = { kind: "group", id: "g1", tabs: ["cell-0", "watchlist"], active: "watchlist" };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: { root, floats: [] }, canvas: null }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(workspace(page)).toBeVisible();
   await expect(page.getByRole("tab", { name: "관심종목" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
@@ -187,7 +187,7 @@ test("보이는 차트 창이 없으면 막대가 없다", async ({ page, scenar
 
 test("휴대폰 폭에는 막대가 없다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/chart");
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
 });
 

@@ -72,7 +72,7 @@ async function shiftAroundFinancialReplacement(page: Page, scenario: Scenario, f
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFinancialViewportProbe);
   const held = scenario.hold((url) => url.pathname === "/api/symbols/005930/financials");
-  await page.goto("/");
+  await page.goto("/chart");
   await held.received;
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "20");
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe) && window.financialViewportProbe.hasController())).toBe(true);
@@ -160,7 +160,7 @@ financialTest("초기 범위를 지키는 화면에서 같은 연도 재무 갱�
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installFinancialViewportProbe);
   const held = scenario.hold((url) => url.pathname === "/api/symbols/005930/financials");
-  await page.goto("/");
+  await page.goto("/chart");
   await held.received;
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "20");
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe) && window.financialViewportProbe.hasController())).toBe(true);

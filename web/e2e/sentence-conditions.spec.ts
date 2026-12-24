@@ -8,7 +8,7 @@ import { openScreener, panel, updateBand, waitForUpdateToFinish } from "./screen
 test.use({ clockStart: "20261106203000" });
 
 test("문장형 숫자 팝오버를 적용한 미저장 조건식을 실행하고 줄을 끌어 재배열한다", async ({ scenario, page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
   await waitForUpdateToFinish(page);
@@ -49,7 +49,7 @@ test("문장형 숫자 팝오버를 적용한 미저장 조건식을 실행하�
 });
 
 test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄까지 지운다", async ({ scenario, page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await panel(page).getByRole("button", { name: "새 조건식", exact: true }).click();
   const editor = sentenceEditor(page);
@@ -104,7 +104,7 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
 });
 
 test("편집 창을 닫은 뒤 잘못된 조건을 저장하면 창이 다시 열리고 첫 오류 값에 포커스를 준다", async ({ scenario, page }) => {
-  await page.goto("/");
+  await page.goto("/chart");
   await openScreener(page);
   await panel(page).getByRole("button", { name: "새 조건식", exact: true }).click();
   const editor = sentenceEditor(page);

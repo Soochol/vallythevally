@@ -35,7 +35,7 @@ async function openRefused(page: Page, scenario: Scenario, reason: Reason, refus
   state.remaining = refusals;
   state.loads = 0;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/chart");
   return state;
 }
 
