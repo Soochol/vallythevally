@@ -41,7 +41,7 @@ const noteBlocksPointer = (page: Page) =>
     return hit !== null && element.contains(hit);
   });
 
-const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
+const secondsColor = (page: Page) => chip(page).locator(".topbar-clock-seconds").evaluate((element) => getComputedStyle(element).color);
 
 function watch(scenario: Scenario, symbols: string[], quotes: Quote[]) {
   const current = scenario.documents.watchlists();
@@ -97,10 +97,10 @@ test.describe("동시호가 진입", () => {
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
     await expect(note(page)).toHaveText("동시호가 · 예상체결가로 보입니다");
-    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-2"));
+    await expect.poll(() => secondsColor(page)).toBe(await tokenColor(page, "--text-2"));
     await advanceBy(page, 4);
     await expect(note(page)).toHaveCount(0);
-    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-3"));
+    await expect.poll(() => secondsColor(page)).toBe(await tokenColor(page, "--text-3"));
   });
 });
 

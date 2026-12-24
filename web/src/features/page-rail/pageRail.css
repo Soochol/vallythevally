@@ -46,9 +46,6 @@
   color: var(--text); font-size: var(--fs-b); font-weight: 600;
   text-overflow: ellipsis; white-space: nowrap;
 }
-.desktop-topbar.page-topbar .page-find { flex: 0 1 auto; width: clamp(120px, 14vw, 220px); max-width: 220px; min-width: 120px; }
-.page-find-label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
-.page-topbar .page-find kbd { flex: none; }
 .page-topbar-end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--s1); min-width: 0; }
 .page-topbar-end .acct-menu-anchor { margin-inline-start: 0; }
 @media (width < 64rem) { .desktop-topbar.page-topbar { gap: var(--s1); } .page-topbar-start { gap: var(--s2); } }
@@ -59,6 +56,4 @@
 
 .app-shell[data-page-bg] { background: var(--page-bg); }
 [data-page-bg] :is(.ui-island, .page-stage) { --bg: var(--page-bg); }
-[data-page-bg] .desktop-topbar .shell-search { background: var(--raised); }
-[data-page-bg] .desktop-topbar .shell-search:hover { box-shadow: var(--ring-line); }
 [data-cardless] .comm-sheet:not([data-sheet-mode="overlay"]) { box-shadow: var(--ring-line); }

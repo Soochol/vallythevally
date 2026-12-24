@@ -9,13 +9,13 @@ async function openAtPausedClock(page: Page, path: string, now: number): Promise
   await page.goto(path);
 }
 
-test("차트 Topbar에 초까지 KST 시계와 장 상태가 표시되고 초가 바뀌면 갱신된다", async ({ page, scenario }) => {
+test("차트 Topbar에 초까지 KST 시계와 날짜가 한 줄로 표시되고 초가 바뀌면 갱신된다", async ({ page, scenario }) => {
   await openAtPausedClock(page, "/", scenario.now);
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");
-  await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
+  await expect(clock.locator(".topbar-clock-date")).toHaveText("11월 9일 (월)");
   await expect(clock).toHaveAttribute("data-session", "regular");
 
   await page.clock.runFor(1_000);
@@ -23,24 +23,24 @@ test("차트 Topbar에 초까지 KST 시계와 장 상태가 표시되고 초가
   await page.clock.runFor(59_000);
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:01:00");
 
-  const searchBox = await bar.locator(".shell-search").boundingBox();
-  const timeBox = await clock.locator(".topbar-clock-time").boundingBox();
-  const searchCenterY = searchBox!.y + searchBox!.height / 2;
-  const timeCenterY = timeBox!.y + timeBox!.height / 2;
-  expect(Math.abs(timeCenterY - searchCenterY)).toBeLessThanOrEqual(2);
+  const search = bar.locator(".shell-search");
+  const searchBox = await search.boundingBox();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox!.height).toBe(searchBox!.height);
+  expect(Math.abs(clockBox!.y + clockBox!.height / 2 - (searchBox!.y + searchBox!.height / 2))).toBeLessThanOrEqual(2);
 });
 
-test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서는 장 상태 라벨만 숨긴다", async ({ page, scenario }) => {
+test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서도 날짜까지 보인다", async ({ page, scenario }) => {
   await openAtPausedClock(page, "/home", scenario.now);
   const bar = page.getByRole("toolbar", { name: "사이트 메뉴" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");
-  await expect(clock.locator(".topbar-clock-session")).toBeVisible();
+  await expect(clock.locator(".topbar-clock-date")).toBeVisible();
 
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect(clock.locator(".topbar-clock-time")).toBeVisible();
-  await expect(clock.locator(".topbar-clock-session")).toBeHidden();
+  await expect(clock.locator(".topbar-clock-date")).toBeVisible();
   const overflow = await bar.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

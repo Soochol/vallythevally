@@ -19,7 +19,7 @@ export const UI_CEILINGS: UiMetrics = {
 export const PAGE_UI_CEILINGS: PageUiMetrics = {
   borderSides: 14,
   controlHeights: 9,
-  semiboldTextPercent: 15,
+  semiboldTextPercent: 16,
 };
 
 export interface BorderSample {

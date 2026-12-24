@@ -84,6 +84,10 @@ export function formatKstClockSeconds(t: UnixSeconds): string {
   return `${clock}:${second}`;
 }
 
+const KST_DAY_WITH_WEEKDAY = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short" });
+
+export const formatKstDayWithWeekday = (t: UnixSeconds): string => KST_DAY_WITH_WEEKDAY.format(new Date(t * 1000));
+
 /**
  * 분봉 시간축 눈금: 하루 안은 `HH:mm`, 날짜가 바뀌는 눈금은 `11-06`, 달·해가 바뀌면 `2026-11`, `2026`.
  * 일·주·월봉은 null을 돌려 라이브러리 기본 눈금을 쓴다. 눈금 값은 차트 시각(KST 벽시계)이다.

@@ -48,6 +48,16 @@ describe("TopbarClock 초 표시", () => {
     expect(timeText()).toBe("10:01:00");
   });
 
+  it("날짜를 늘 보이고 자정에 다음 날로 바뀌며 누를 수 있는 단추가 없다", () => {
+    vi.setSystemTime(Date.parse("2026-11-09T23:59:59.400+09:00"));
+    renderClock();
+    const dateText = () => screen.getByTestId("topbar-clock").querySelector(".topbar-clock-date")?.textContent;
+    expect(dateText()).toBe("11월 9일 (월)");
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => void vi.advanceTimersByTime(700));
+    expect(dateText()).toBe("11월 10일 (화)");
+  });
+
   it("숨은 탭에서는 멈추고 다시 보이면 현재 시각으로 따라잡는다", () => {
     renderClock();
     act(() => setVisibility("hidden"));

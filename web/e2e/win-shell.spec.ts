@@ -18,7 +18,6 @@ type Box = { x: number; y: number; width: number; height: number };
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const frames = (page: Page) => page.locator("[data-canvas-window]");
 const pageScroll = (page: Page) => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
-const currentSymbol = (topbar: Locator) => topbar.getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
 const bar = (t: number, c: number): Bar => ({ t, o: c, h: c, l: c, c, v: 1000 });
 
 async function boxOf(locator: Locator): Promise<Box> {
@@ -94,7 +93,7 @@ test("차트 창 두 개는 각자 봉을 그리고, 실시간 봉은 그 종목
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: path.join(SCREENS, "win-shell-two-charts-1024x768.png") });
 });
 
-test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉 수가 둘째 차트를 따르고 드로잉 도구 막대는 칸 밖 한 자리에서 활성 칸에만 적용된다", async ({ page, scenario }) => {
+test("둘째 차트를 누르면 봉 주기·관심종목·드로잉 수가 둘째 차트를 따르고 드로잉 도구 막대는 칸 밖 한 자리에서 활성 칸에만 적용된다", async ({ page, scenario }) => {
   twoCharts(scenario, "a");
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["000810"] } : list)), revision: lists.revision + 1 });
@@ -109,7 +108,6 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   const toolbar = page.getByRole("navigation", { name: "드로잉 도구" });
   await expect(second).toHaveAttribute("aria-busy", "false");
   await expect(topbar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
-  await expect(currentSymbol(topbar)).toContainText("삼성전자");
   const railBox = await boxOf(toolbar);
   const workspaceBox = await boxOf(page.getByRole("main", { name: "작업 영역" }));
   expect(railBox.x + railBox.width).toBeLessThanOrEqual(workspaceBox.x);
@@ -126,7 +124,6 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await expect(chartMenu).toHaveCount(0);
   const area = await boxOf(second);
   await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
-  await expect(currentSymbol(topbar)).toContainText("SK하이닉스");
   await expect(firstPeriods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(secondPeriods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(canvasWindow(page, "cell-1")).toHaveAttribute("data-active-cell", "");
@@ -153,10 +150,8 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await page.keyboard.press("Escape");
 
   await clickHead(page, windowHeaderById(page, "cell-0"));
-  await expect(currentSymbol(topbar)).toContainText("삼성전자");
   await expect(canvasWindow(page, "cell-0")).toHaveAttribute("data-active-cell", "");
   await clickHead(page, windowHeaderById(page, "cell-1"));
-  await expect(currentSymbol(topbar)).toContainText("SK하이닉스");
 
   await secondPeriods.getByRole("button", { name: "월", exact: true }).click();
   await expect(second).toHaveAttribute("aria-label", /SK하이닉스.* 월$/);
@@ -168,7 +163,6 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000810"] [data-main]').click();
   await expect(second).toHaveAttribute("aria-label", /^칸 2: 삼성화재/);
   await expect(first).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
-  await expect(currentSymbol(topbar)).toContainText("삼성화재");
 });
 
 test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 가리지 않고, 좁은 폭에서는 오버레이로 전환되며 숨기기·보이기가 동작한다", async ({ page, scenario }) => {
