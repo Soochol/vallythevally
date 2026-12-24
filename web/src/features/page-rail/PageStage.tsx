@@ -3,11 +3,12 @@ import { Navigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
+import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { isPageShown, labelOfPage, type ContentPageId } from "./pages";
 import "./pageRail.css";
 
 function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, key: K): ComponentType {
-  return lazy<ComponentType>(() => load().then((module) => ({ default: module[key] })));
+  return lazy<ComponentType>(() => loadScreenPart(load).then((module) => ({ default: module[key] })));
 }
 
 export type StagePageId = ContentPageId | "home";
@@ -32,9 +33,11 @@ export function PageStage({ page, fallback = null }: { page: StagePageId; fallba
   const Body = BODIES[page];
   return (
     <main aria-label={labelOfPage(page)} className="page-stage">
-      <Suspense fallback={fallback}>
-        <Body />
-      </Suspense>
+      <ScreenPartBoundary key={page} fallback={<ScreenPartFailure />}>
+        <Suspense fallback={fallback}>
+          <Body />
+        </Suspense>
+      </ScreenPartBoundary>
     </main>
   );
 }

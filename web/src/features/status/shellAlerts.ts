@@ -4,6 +4,7 @@ import { useOutageStore } from "../../api/outage/outageStore";
 import { outageBannerDetail, outageBannerText } from "../../api/outage/upstreamOutage";
 import { usePublicMode } from "../../api/serverMode";
 import { readDirectEnabled } from "../../feed/direct/config";
+import { type AppUpdateReason, useAppUpdateStore } from "../../stores/appUpdate";
 import { countsAsSeatKey, useDirectUsable, useIpRegistrationNeeded, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { type ConfirmedStops, expectsDirectFeed, hasStops, useRealtimeStopsStore } from "../../stores/realtimeStops";
@@ -19,7 +20,7 @@ import { useConnectKiwoom } from "./useConnectKiwoom";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { useServerTime } from "./useServerTime";
 
-export type ShellAlertId = "orders" | "device" | "ip" | "key" | "stopped" | "connection" | "offline" | "realtime" | "outage" | "slow" | "save" | "overflow";
+export type ShellAlertId = "orders" | "device" | "ip" | "key" | "stopped" | "connection" | "offline" | "update" | "realtime" | "outage" | "slow" | "save" | "overflow";
 
 export type ShellAlertTone = "warning" | "danger";
 
@@ -54,6 +55,7 @@ export const KEY_CHECK_LABEL = "키 확인 필요";
 export const NEW_DEVICE_LABEL = "새 기기 확인";
 export const SLOW_NOTICE_LABEL = "시세 응답 지연";
 export const SAVE_FAILED_LABEL = "저장 실패";
+export const RELOAD_NEEDED_LABEL = "새로 고침 필요";
 
 const QUIET = { meta: null, symbols: null, reconnecting: false, action: null } as const;
 
@@ -143,6 +145,20 @@ export const slowAlert = (notice: string): ShellAlert => ({
   label: SLOW_NOTICE_LABEL,
   title: "시세 응답이 늦습니다",
   text: notice,
+});
+
+const UPDATE_COPY: Record<AppUpdateReason, { readonly title: string; readonly text: string }> = {
+  feed: { title: "새 버전이 나왔습니다", text: "지금 화면으로는 일부 시세를 받지 못합니다. 새로 고침하면 다시 받습니다." },
+  screen: { title: "화면 일부를 받지 못했습니다", text: "새 버전이 나왔거나 연결이 끊겼습니다. 새로 고침하면 다시 받습니다." },
+};
+
+export const updateAlert = (reason: AppUpdateReason): ShellAlert => ({
+  ...QUIET,
+  id: "update",
+  tone: "warning",
+  label: RELOAD_NEEDED_LABEL,
+  ...UPDATE_COPY[reason],
+  action: { label: "새로 고침", run: () => location.reload() },
 });
 
 export interface OverflowAlertInput {
@@ -274,7 +290,7 @@ function useOverflowAlert(): ShellAlert | null {
   }, [enabled, usable, keyCount, used, overflowCodes]);
 }
 
-const URGENCY: readonly ShellAlertId[] = ["orders", "device", "ip", "key", "stopped", "connection", "offline", "realtime", "outage", "slow", "save", "overflow"];
+const URGENCY: readonly ShellAlertId[] = ["orders", "device", "ip", "key", "stopped", "connection", "offline", "update", "realtime", "outage", "slow", "save", "overflow"];
 
 export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
   alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));
@@ -287,5 +303,6 @@ export function useShellAlerts(): readonly ShellAlert[] {
   const save = useSaveAlert();
   const overflow = useOverflowAlert();
   const newDevice = useNewDevice();
-  return byUrgency([newDevice === null ? null : deviceAlert(newDevice), connection, feed, outage, slow, save, overflow]);
+  const updateReason = useAppUpdateStore((s) => s.reason);
+  return byUrgency([updateReason === null ? null : updateAlert(updateReason), newDevice === null ? null : deviceAlert(newDevice), connection, feed, outage, slow, save, overflow]);
 }

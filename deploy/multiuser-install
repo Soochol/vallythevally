@@ -106,8 +106,29 @@ if [ ! -d "$web_dir" ]; then
 fi
 stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
 csp_next="$stage.csp-next"
-trap 'rm -rf "$stage" "$stage.previous" "$csp_next"' EXIT
+trap 'rm -rf "$stage" "$stage.previous" "$stage.assets" "$csp_next"' EXIT
 cp -a "$dist/." "$stage/"
+asset_keep_days="${TIKK_ASSET_KEEP_DAYS:-7}"
+assets_live="$web_dir.assets-live"
+list_assets() {
+    [ ! -d "$1/assets" ] || (cd "$1/assets" && find . -type f)
+}
+carry_retired_assets() {
+    list_assets "$stage" > "$stage.assets" || return 1
+    list_assets "$web_dir" | while IFS= read -r asset; do
+        [ ! -e "$stage/assets/$asset" ] || continue
+        mkdir -p "$(dirname "$stage/assets/$asset")" || exit 1
+        if [ ! -f "$assets_live" ] || grep -Fxq -- "$asset" "$assets_live"; then
+            cp "$web_dir/assets/$asset" "$stage/assets/$asset" || exit 1
+        elif [ -n "$(find "$web_dir/assets/$asset" -mtime "-$asset_keep_days")" ]; then
+            cp -p "$web_dir/assets/$asset" "$stage/assets/$asset" || exit 1
+        fi
+    done
+}
+if ! carry_retired_assets; then
+    echo "vally-deploy multiuser-install: 열려 있는 화면이 쓰는 이전 판의 assets를 넘겨받지 못했습니다. 권한과 디스크를 확인하세요" >&2
+    exit 1
+fi
 meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
     <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />\\
     <meta name=\"tikk-direct\" content=\"on\" />"
@@ -232,6 +253,7 @@ while :; do
         if [ "$csp_changed" = 1 ]; then
             cp "$stage/vault-csp.caddy" "$csp_applied"
         fi
+        cp "$stage.assets" "$assets_live"
         gateway_retired=1
         retire_user_gateway_units || gateway_retired=0
         warn_system_gateway_units

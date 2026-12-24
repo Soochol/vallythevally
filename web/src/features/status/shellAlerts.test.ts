@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { NO_STOPS } from "../../stores/realtimeStops";
-import { byUrgency, ipAlert, ordersAlert, overflowAlert, realtimeAlert, slowAlert } from "./shellAlerts";
+import { byUrgency, ipAlert, ordersAlert, overflowAlert, realtimeAlert, slowAlert, updateAlert } from "./shellAlerts";
 
 const online = { browserOffline: false, canOrder: true };
 
@@ -35,6 +35,14 @@ test("slowAlert는 시세 응답 지연 경고 문구와 제목을 만든다", (
     reconnecting: false,
     action: null,
   });
+});
+
+test("새 버전 안내는 멈춘 시세보다 앞서고 새로 고침 동작을 준다", () => {
+  const alert = updateAlert("feed");
+  expect(alert.title).toBe("새 버전이 나왔습니다");
+  expect(alert.action?.label).toBe("새로 고침");
+  expect(updateAlert("screen").title).toBe("화면 일부를 받지 못했습니다");
+  expect(byUrgency([realtimeAlert(NO_STOPS, online), alert]).map(({ id }) => id)).toEqual(["update", "realtime"]);
 });
 
 test("ipAlert는 실시간이 살아 있는지에 따라 전체 중단 문구와 부분 계좌 문구를 나눈다", () => {

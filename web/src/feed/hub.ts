@@ -13,7 +13,7 @@ import type { ViFrame } from "../api/generated/contract/ViFrame";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
-import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
+import { decodeFeedFrame, MAX_MINUTE_BARS, UnknownFrameVersionError } from "./frame";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
@@ -375,6 +375,7 @@ export class FeedHub {
   private lost = false;
   private attempt = 0;
   private closingReason: FeedCloseReason | null = null;
+  private outdated = false;
 
   constructor(private readonly deps: HubDeps) {}
 
@@ -424,6 +425,7 @@ export class FeedHub {
       limitNotified: new Set<StreamId>(),
       seenAt: 0,
     };
+    if (this.outdated && !this.tabs.has(port)) port.post({ type: "outdated" });
     this.tabs.set(port, tab);
     tab.seenAt = this.deps.now();
     const next = new Map(wants.map((ref) => [streamId(ref), ref] as const));
@@ -871,7 +873,8 @@ export class FeedHub {
     let frame;
     try {
       frame = decodeFeedFrame(data);
-    } catch {
+    } catch (error) {
+      if (error instanceof UnknownFrameVersionError) this.noteOutdated();
       return;
     }
     const id = this.bySymbolId.get(wireKey(frame.body.channel, frame.venue, frame.symbol));
@@ -893,6 +896,12 @@ export class FeedHub {
   private emit(ref: StreamRef, event: HubEvent): void {
     const id = streamId(ref);
     for (const [port, tab] of this.tabs) if (tabWatches(tab, id)) port.post({ type: "event", event });
+  }
+
+  private noteOutdated(): void {
+    if (this.outdated) return;
+    this.outdated = true;
+    this.broadcast({ type: "outdated" });
   }
 
   private broadcast(message: WorkerMessage): void {

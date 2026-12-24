@@ -215,6 +215,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     routes
         .layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
         .layer(axum::middleware::map_response(no_store))
+        .layer(axum::middleware::from_fn_with_state(server::http_log::HttpLogConfig::default(), server::http_log::observe))
 }
 
 async fn authorize_reads(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {

@@ -95,7 +95,12 @@ fn about_vi(event: &IngestEvent) -> bool {
     match event {
         IngestEvent::Source { key, .. } => key.channel == FeedChannel::Vi,
         IngestEvent::Data { data } => matches!(data, MarketData::Vi { .. }),
+        IngestEvent::FrameEnd { .. } => false,
     }
+}
+
+fn is_background(event: &IngestEvent) -> bool {
+    about_vi(event) || matches!(event, IngestEvent::FrameEnd { .. })
 }
 
 struct Tap {
@@ -136,7 +141,7 @@ impl Tap {
     async fn next(&mut self) -> IngestEvent {
         loop {
             let event = timeout(Duration::from_secs(5), self.events.recv()).await.expect("사건이 오지 않았다").expect("출구가 닫혔다");
-            if !about_vi(&event) {
+            if !is_background(&event) {
                 return event;
             }
         }
@@ -161,7 +166,7 @@ impl Tap {
     async fn quiet(&mut self) {
         let end = tokio::time::Instant::now() + Duration::from_millis(300);
         while let Ok(Some(event)) = timeout(end - tokio::time::Instant::now(), self.events.recv()).await {
-            assert!(about_vi(&event), "사건이 없어야 한다: {event:?}");
+            assert!(is_background(&event), "사건이 없어야 한다: {event:?}");
         }
     }
 }
@@ -510,13 +515,23 @@ fn expected_frame(item: &str, hhmmss: &str, price: u32, qty: u64) -> String {
     raw_frame("0H", &format!("{item}_AL"), serde_json::json!({"20": hhmmss, "10": format!("+{price}"), "11": "+500", "13": qty.to_string()}))
 }
 
-async fn next_raw(events: &mut mpsc::Receiver<IngestEvent>) -> IngestEvent {
+async fn next_any(events: &mut mpsc::Receiver<IngestEvent>) -> IngestEvent {
     timeout(Duration::from_secs(5), events.recv()).await.expect("사건이 오지 않았다").expect("출구가 닫혔다")
 }
 
+async fn next_raw(events: &mut mpsc::Receiver<IngestEvent>) -> IngestEvent {
+    loop {
+        let event = next_any(events).await;
+        if !matches!(event, IngestEvent::FrameEnd { .. }) {
+            return event;
+        }
+    }
+}
+
 async fn assert_raw_quiet(events: &mut mpsc::Receiver<IngestEvent>) {
-    if let Ok(Some(event)) = timeout(Duration::from_millis(200), events.recv()).await {
-        panic!("예상치 못한 사건이 왔다: {event:?}");
+    let end = tokio::time::Instant::now() + Duration::from_millis(200);
+    while let Ok(Some(event)) = tokio::time::timeout_at(end, events.recv()).await {
+        assert!(matches!(event, IngestEvent::FrameEnd { .. }), "예상치 못한 사건이 왔다: {event:?}");
     }
 }
 
@@ -676,6 +691,7 @@ async fn a_sixty_four_byte_key_name_connects_and_streams_over_the_shared_codec()
     let event = next_raw(&mut events).await;
     let IngestEvent::Data { data: MarketData::Trades { symbol, prints, .. } } = event else { panic!("체결이 아니다: {event:?}") };
     assert_eq!((symbol.as_str(), prints[0].price), ("005930", 71_800));
+    assert_eq!(next_any(&mut events).await, IngestEvent::FrameEnd { received_at_ms: recv_ms(1) });
     task.abort();
 }
 

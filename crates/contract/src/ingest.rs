@@ -73,5 +73,6 @@ impl MarketData {
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum IngestEvent {
     Data { data: MarketData },
+    FrameEnd { received_at_ms: i64 },
     Source { key: DemandKey, state: SourceState },
 }

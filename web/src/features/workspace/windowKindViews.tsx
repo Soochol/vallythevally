@@ -1,5 +1,6 @@
 import { lazy, type ComponentType, type ReactNode } from "react";
 import type { WindowId, WindowKind } from "../../layout/kinds";
+import { loadScreenPart } from "../shell/screenPart";
 import { BookIcon, BrokersIcon, ChartIcon, FunnelIcon, IndexIntradayIcon, InvestorsIcon, ListIcon, NewspaperIcon, NormalOrderIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TapeMatrixIcon, ThemesIcon, TradesIcon, WhaleIcon } from "../../ui/icons";
 import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { IntegratedBadge } from "../market-window/parts";
@@ -38,7 +39,7 @@ export function lazyWindow<K extends string>(load: () => Promise<Record<K, Windo
       throw error;
     }));
   return {
-    Content: lazy<WindowBody>(() => loadOnce().then((module) => ({ default: module[key] }))),
+    Content: lazy<WindowBody>(() => loadScreenPart(loadOnce).then((module) => ({ default: module[key] }))),
     overflow: "hidden",
     preload: () => void loadOnce().catch(() => {}),
   };

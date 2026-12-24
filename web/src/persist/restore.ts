@@ -120,12 +120,18 @@ function resolveLayoutDraft(
   return { opened: stored, draft: null, discardedDraft: false };
 }
 
-export async function restore(src: RestoreSources): Promise<Restored> {
-  const [rawUi, serverWatch] = await Promise.all([src.uiState(), src.watchlists()]);
+async function openUiAndLayout(src: RestoreSources) {
+  const rawUi = await src.uiState();
   const serverUi = revisionOf(rawUi);
   const localUi = newer(src.unsaved("ui"), UI_STATE_PATH, serverUi);
   const rawUiSource = localUi?.value ?? rawUi;
   const ui = parseUiState(rawUiSource);
+  const stored = await openLayout(src, ui.prefs.lastLayoutId);
+  return { rawUi, serverUi, localUi, rawUiSource, ui, stored };
+}
+
+export async function restore(src: RestoreSources): Promise<Restored> {
+  const [{ rawUi, serverUi, localUi, rawUiSource, ui, stored }, serverWatch] = await Promise.all([openUiAndLayout(src), src.watchlists()]);
   const localWatch = newer(src.unsaved("watchlist"), WATCHLISTS_PATH, serverWatch.revision);
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
   const normalizedWatch = normalizeWatchlists(localLists ?? serverWatch.lists);
@@ -133,7 +139,6 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     ? (typeof localWatch!.value.version === "number" ? localWatch!.value.version : undefined)
     : serverWatch.version;
 
-  const stored = await openLayout(src, ui.prefs.lastLayoutId);
   const resolved = stored ? resolveLayoutDraft(stored, src, false) : null;
   const openedLayout = resolved?.opened ?? null;
 

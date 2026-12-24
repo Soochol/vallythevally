@@ -11,7 +11,7 @@
 - `multiuser-build`(`deploy/multiuser-build`): 빌드 폴더에서 `tikk-api`(복구 도구 포함)·`feed-hub` release 빌드. `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣는다.
 - `multiuser-install`(`deploy/multiuser-install`): `web/dist`를 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞추고 `tikk-api`·`tikk-feed` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 남아 있는 `tikk-gw` 사용자 유닛을 중지·비활성화하고 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)).
 
-`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`)로 Caddy를 다시 읽힌다. 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 되돌리고 실패한다. 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다. `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
+`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`)로 Caddy를 다시 읽힌다. 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 되돌리고 실패한다. 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다. `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다. 새 판에 없는 `assets/` 파일은 배포 전에 연 탭이 나중에 받을 수 있어, 판에서 빠진 배포부터 `TIKK_ASSET_KEEP_DAYS`(기본 7)일 동안 남기고 그 뒤의 배포에서 지운다. 마지막으로 성공한 판의 파일 목록은 웹 폴더 옆 `tikk-web.assets-live`에 둔다.
 
 ## 비밀값 놓기
 

@@ -2,6 +2,7 @@ import { installDirectMarketRoute } from "../api/http";
 import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
+import { useAppUpdateStore } from "../stores/appUpdate";
 import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
@@ -45,7 +46,9 @@ function inPageLink(): WorkerLink {
 export function startHubFeed(url: string): HubFeed {
   const signer = browserDeviceSigner();
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
-  return new HubFeed(link, async () => ({ url, ticket: await fetchRtTicket(signer) }), browserPageLife());
+  const feed = new HubFeed(link, async () => ({ url, ticket: await fetchRtTicket(signer) }), browserPageLife());
+  feed.watchOutdated(() => useAppUpdateStore.getState().note("feed"));
+  return feed;
 }
 
 export interface DirectRuntime {

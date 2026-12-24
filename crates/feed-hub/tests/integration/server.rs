@@ -151,6 +151,17 @@ async fn subscribing_reports_demand_and_delivers_snapshot_then_deltas() {
         assert_eq!(frame.kind, if n == 0 { FrameKind::Snapshot } else { FrameKind::Delta });
         assert!(matches!(&frame.body, FeedBody::Trades(prints) if prints.last() == Some(&print(n))));
     }
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let latency = running.hub.stats().status().queued_to_written;
+            if latency.within_10_ms + latency.within_50_ms + latency.within_200_ms + latency.within_1000_ms + latency.slower == 3 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("구독 답 하나와 체결 둘을 쓴 시간이 모두 세어져야 한다");
 }
 
 #[tokio::test]

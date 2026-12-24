@@ -22,11 +22,12 @@ afterAll(() => {
 async function renderShell() {
   vi.resetModules();
   vi.doMock("../system-settings/SystemSettingsDialog", () => Promise.reject(new Error("설정 청크를 받지 못함")));
-  const [{ RouteShell }, { ShellErrorBoundary, SHELL_ERROR_TITLE }, { useAccountStore }, { useSelectionStore }] = await Promise.all([
+  const [{ RouteShell }, { ShellErrorBoundary }, { useAccountStore }, { useSelectionStore }, { DIALOG_LOAD_FAILED }] = await Promise.all([
     import("./RouteShell"),
     import("./ShellErrorBoundary"),
     import("../../stores/account"),
     import("../../stores/selection"),
+    import("./lazyDialog"),
   ]);
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,7 +42,7 @@ async function renderShell() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { useSelectionStore, SHELL_ERROR_TITLE };
+  return { useSelectionStore, DIALOG_LOAD_FAILED };
 }
 
 beforeEach(() => {
@@ -54,15 +55,17 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("설정 청크를 받지 못하면 상세도 기다리지 않고 셸 오류 화면에서 다시 불러오게 한다", async () => {
+test("설정 청크를 받지 못하면 대화상자만 닫고 본문은 그대로 두며 실패를 알린다", async () => {
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     const shell = await renderShell();
     await act(async () => {
       shell.useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "vault-sync" } });
     });
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(shell.SHELL_ERROR_TITLE));
-    expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeTruthy();
+    await waitFor(() => expect(shell.useSelectionStore.getState().toast?.text).toBe(shell.DIALOG_LOAD_FAILED));
+    expect(shell.useSelectionStore.getState().dialog).toBeNull();
+    expect(screen.getByText("본문")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(shell.DIALOG_LOAD_FAILED);
   } finally {
     consoleError.mockRestore();
   }

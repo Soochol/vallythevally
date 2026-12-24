@@ -476,6 +476,7 @@ enum KeyMsg {
     Link(bool),
     ViSnapshot(MarketData),
     Data(MarketData),
+    FrameEnd { received_at_ms: i64 },
 }
 
 enum ServeOutcome {
@@ -497,13 +498,16 @@ impl KeyTask {
         self.events.send((self.name.clone(), message)).await.is_ok()
     }
 
-    async fn send_all(&self, data: Vec<MarketData>) -> bool {
+    async fn send_frame(&self, data: Vec<MarketData>, received_at_ms: i64) -> bool {
+        if data.is_empty() {
+            return true;
+        }
         for data in data {
             if !self.send(KeyMsg::Data(data)).await {
                 return false;
             }
         }
-        true
+        self.send(KeyMsg::FrameEnd { received_at_ms }).await
     }
 
     async fn run(mut self) {
@@ -589,7 +593,7 @@ impl KeyTask {
                                     Ok(text) => interpreter.frame(text, &seen.wanted, record.recv_ms),
                                     Err(_) => Vec::new(),
                                 };
-                                if !self.send_all(output).await {
+                                if !self.send_frame(output, record.recv_ms).await {
                                     return ServeOutcome::Stop;
                                 }
                             }
@@ -839,6 +843,9 @@ impl Coordinator {
             }
             KeyMsg::ViSnapshot(data) => self.on_vi_snapshot(name, data).await,
             KeyMsg::Data(data) => self.on_data(name, data).await,
+            KeyMsg::FrameEnd { received_at_ms } => {
+                let _ = self.outlet.send(IngestEvent::FrameEnd { received_at_ms }).await;
+            }
         }
     }
 
