@@ -35,7 +35,7 @@ export function SimilarTab({
   const items = useMemo(() => sortRows(baseItems, state.order, SIMILAR_ACCESSORS), [baseItems, state.order]);
 
   if (query.isPending) return <Loading label="유사 ETF를 불러오는 중입니다" />;
-  if (query.isError) return <Failure what="유사 ETF" retry={() => void query.refetch()} />;
+  if (query.isLoadingError) return <Failure what="유사 ETF" retry={() => void query.refetch()} />;
 
   if (items.length === 0) {
     return (

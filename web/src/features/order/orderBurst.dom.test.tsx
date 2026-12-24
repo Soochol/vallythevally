@@ -17,7 +17,7 @@ const SENDS_PER_WINDOW = 5;
 const WINDOW_MS = 1_000;
 const SENDS_PER_BALANCE = 2;
 
-const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [] as number[], openAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
+const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, dropNext: 0, quantity: 1, balanceAt: [] as number[], openAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
 const accountUpdate = { emit: (_notice: AccountUpdate) => {} };
 const heard = vi.hoisted(() => ({ sounds: [] as string[], executionCalls: 0, executions: [] as { orderNo: string; code: string; name: string; side: "buy"; quantity: number; price: number; time: string; venue: "krx" }[] }));
 
@@ -27,11 +27,16 @@ vi.mock("../../lib/haptics", async (importOriginal) => ({
 }));
 
 const refusal = () => new OrderRefused({ code: "rate_limited", manualActionRequired: false });
+const connectionLost = () => new OrderRefused({ code: "broker_unavailable", manualActionRequired: false });
 
 async function limitedBalance(): Promise<TradingBalance> {
   broker.balanceCalls += 1;
   const now = Date.now();
   broker.balanceAt.push(now);
+  if (broker.dropNext > 0) {
+    broker.dropNext -= 1;
+    throw connectionLost();
+  }
   broker.balanceSends = broker.balanceSends.filter((at) => at + WINDOW_MS > now);
   for (let sent = 0; sent < SENDS_PER_BALANCE; sent += 1) broker.balanceSends.push(now);
   if (broker.refuseNext > 0 || broker.balanceSends.length > SENDS_PER_WINDOW) {
@@ -75,7 +80,7 @@ import { pendingWrites } from "./pendingWrites";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(broker, { balanceSends: [], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [], openAt: [], open: [], holdings: [], heldOpen: null, holdNextOpen: false });
+  Object.assign(broker, { balanceSends: [], balanceCalls: 0, rejected: 0, refuseNext: 0, dropNext: 0, quantity: 1, balanceAt: [], openAt: [], open: [], holdings: [], heldOpen: null, holdNextOpen: false });
   pendingWrites.clear();
   Object.assign(heard, { sounds: [], executionCalls: 0, executions: [] });
   useOutageStore.setState({ outage: null, recoveries: 0 });
@@ -163,6 +168,50 @@ test("한도 거절이 이어지면 다시 받기를 멈추고 직전 값과 함
   expect(broker.rejected).toBe(4);
   expect(view.result.current.balance.data?.totalPurchase).toBe(1);
   expect(view.result.current.data.problem).toMatchObject({ kind: "failed", label: "잔고 조회 실패" });
+  view.unmount();
+});
+
+async function balanceProblemsWhileDropping(drops: number, forMs: number) {
+  const view = await mount();
+  broker.dropNext = drops;
+  broker.quantity = 2;
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
+  const labels: (string | null)[] = [];
+  for (let elapsed = 0; elapsed < forMs; elapsed += 100) {
+    await advance(100);
+    const label = view.result.current.data.problem?.label ?? null;
+    if (labels.at(-1) !== label) labels.push(label);
+  }
+  return { view, labels };
+}
+
+test("연결이 한 번 끊기면 알리지 않고 스스로 다시 받는다", async () => {
+  const { view, labels } = await balanceProblemsWhileDropping(1, 3_000);
+
+  expect(labels).toEqual([null]);
+  expect(view.result.current.balance.data?.totalPurchase).toBe(2);
+  view.unmount();
+});
+
+test("연결이 거듭 끊기면 직전 값을 둔 채 갱신 중으로 알리고 받으면 거둔다", async () => {
+  const { view, labels } = await balanceProblemsWhileDropping(3, 9_000);
+
+  expect(labels).toEqual([null, "잔고 갱신 중", null]);
+  expect(view.result.current.balance.data?.totalPurchase).toBe(2);
+  view.unmount();
+});
+
+test("연결이 계속 끊기면 다시 받기를 마친 뒤에 조회 실패를 알리고 다음 조회 동안 띠가 바뀌지 않으며 받으면 거둔다", async () => {
+  const { view, labels } = await balanceProblemsWhileDropping(Number.POSITIVE_INFINITY, 40_000);
+
+  expect(labels).toEqual([null, "잔고 갱신 중", "잔고 조회 실패"]);
+  expect(view.result.current.balance.data?.totalPurchase).toBe(1);
+
+  broker.dropNext = 0;
+  await advance(16_000);
+
+  expect(view.result.current.data.problem).toBeNull();
+  expect(view.result.current.balance.data?.totalPurchase).toBe(2);
   view.unmount();
 });
 

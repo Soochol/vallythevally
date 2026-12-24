@@ -69,7 +69,7 @@ function Holders({
   const shownRows = showAll ? sortedRows : sortedRows.slice(0, VISIBLE_ROWS);
 
   if (holders.isPending) return <Loading label="담은 ETF를 불러오는 중입니다" />;
-  if (holders.isError) return <Failure what="담은 ETF" retry={() => void holders.refetch()} />;
+  if (holders.isLoadingError) return <Failure what="담은 ETF" retry={() => void holders.refetch()} />;
 
   const label = holders.data.name ?? holders.data.code;
   const heaviest = Math.max(1, ...allRows.map((row) => row.weightBps));

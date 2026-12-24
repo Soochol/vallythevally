@@ -65,7 +65,7 @@ export function AccumulationTab({ state, onChange, onOpenReverse }: Accumulation
       conditions={conditions}
       hasNonDefault={hasNonDefault}
       isPending={query.isPending}
-      isError={query.isError}
+      isError={query.isLoadingError}
       onRetry={() => void query.refetch()}
       fromDate={data?.fromDate ?? null}
       toDate={data?.toDate ?? null}

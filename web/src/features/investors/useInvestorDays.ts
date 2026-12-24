@@ -7,6 +7,7 @@ import type { InvestorViewUnit } from "../../api/generated/InvestorViewUnit";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { ApiRequestError } from "../../api/http";
+import { NETWORK_READ_RETRY } from "../../api/retry";
 import { fetchInvestorDays } from "../../api/investors";
 import { KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
 import { earliestHistoryDay } from "../../session/sharedLimits";
@@ -137,6 +138,7 @@ export interface UseInvestorDaysResult {
   readonly error: unknown;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
+  readonly olderPaused: boolean;
   readonly endReason: HistoryEndReason;
   readonly today: KstDate;
   readonly fetchNextPage: () => void;
@@ -183,7 +185,7 @@ export function useInvestorDays(
     enabled: enabled && windowVisible,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
-    retry: false,
+    ...NETWORK_READ_RETRY,
   });
 
   useEffect(() => {
@@ -257,10 +259,11 @@ export function useInvestorDays(
     effectiveApiUnit,
     amountUnsupported,
     isPending: query.isPending || fallingBack,
-    isError: query.isError && !fallingBack,
+    isError: query.isLoadingError && !fallingBack,
     error: query.error,
     hasNextPage: query.hasNextPage,
     isFetchingNextPage: query.isFetchingNextPage,
+    olderPaused: query.isFetchNextPageError,
     endReason,
     today,
     fetchNextPage: () => {

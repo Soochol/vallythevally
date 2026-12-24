@@ -162,7 +162,7 @@ function Changes({
   const shown = showAll ? sorted : sorted.slice(0, VISIBLE_ROWS);
   const noiseCount = useMemo(() => projected.filter((item) => item.isScaleNoise).length, [projected]);
   if (changes.isPending) return <Loading label="증감을 불러오는 중입니다" />;
-  if (changes.isError) return <Failure what="증감" retry={() => void changes.refetch()} />;
+  if (changes.isLoadingError) return <Failure what="증감" retry={() => void changes.refetch()} />;
   const { commonScale } = changes.data;
   const segmentedKind: SegmentedKind =
     kindFilter === "buy" || kindFilter === "sell" ? "changed" : kindFilter;
@@ -261,7 +261,7 @@ function Changes({
 export function HistoryTab({ code, state, onChange, onOpenReverse }: HistoryTabProps) {
   const history = useEtfHistory(code);
   if (history.isPending) return <Loading label="편입 변경을 불러오는 중입니다" />;
-  if (history.isError) return <Failure what="편입 변경" retry={() => void history.refetch()} />;
+  if (history.isLoadingError) return <Failure what="편입 변경" retry={() => void history.refetch()} />;
   const { pairs, firstCollectedOn } = history.data;
   const selected = pairOf(pairs, state.pair);
   if (selected === null) {

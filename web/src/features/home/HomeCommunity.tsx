@@ -76,7 +76,7 @@ export function HomeCommunity() {
       >
         {postsQuery.isPending ? (
           <Skeleton label="커뮤니티 글을 불러오는 중" shape="row" rows={HOME_COMMUNITY_LIMIT} />
-        ) : postsQuery.isError ? (
+        ) : postsQuery.isLoadingError ? (
           <ErrorState
             message="커뮤니티 글을 불러오지 못했습니다"
             retry={() => void postsQuery.refetch()}

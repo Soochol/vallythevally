@@ -65,7 +65,7 @@ export function BoardSheetTab({
     <div className="board-sheet-list">
       {postsQuery.isPending ? (
         <Skeleton label="게시글을 불러오는 중" shape="row" rows={6} />
-      ) : postsQuery.isError ? (
+      ) : postsQuery.isLoadingError ? (
         <ErrorState message="게시글을 불러오지 못했습니다" retry={() => void postsQuery.refetch()} />
       ) : (
         <>

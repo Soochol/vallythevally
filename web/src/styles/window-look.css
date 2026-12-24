@@ -96,7 +96,7 @@
 @scope (.dock-window-host) to ([popover], [data-chart-right-panel]) {
   :root:root :scope {
     .win-card { background:none; }
-    .ui-colhead { border-color:transparent; background:none; box-shadow:none; }
+    .ui-colhead { border-color:transparent; background:var(--strip-cover); box-shadow:none; }
     :is(.win-toolbar, .win-summary, .mw-footer, .mw-strip, .bk-ladder, .od-qty, .rk-head, .rk-foot, .news-item, .news-day, .thm-row, .inv-tr, .pm-day-row, .pm-side, .br-tbl-row, .sim-top-section, .sim-results-bar, .sim-toolbar, section, td, tr) { border-color:transparent; }
     .win-toolbar:not(:has(> :not(.win-toolbar-trailing))):has(> .win-toolbar-trailing:empty) { display:none; }
 

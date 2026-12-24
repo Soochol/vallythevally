@@ -121,6 +121,42 @@ describe("InvestorsWindow", () => {
     expect(fetchSpy.mock.calls[1]?.[3]).toBe("shares");
   });
 
+  test("이전 기간을 받다가 실패해도 표를 남기고 이어서 보기로 다시 받는다", async () => {
+    let olderFails = true;
+    const fetchSpy = vi.spyOn(investorsApi, "fetchInvestorDays").mockImplementation(async (_code, from, to, unit) => {
+      if (fetchSpy.mock.calls.length === 1) return historyOf([sampleDay("2026-11-09")], unit, from, to);
+      if (olderFails) throw new ApiRequestError("internal", "받지 못했습니다");
+      return historyOf([sampleDay("2026-08-03")], unit, from, to);
+    });
+    mountWindow();
+    const scroller = await screen.findByTestId("investors-scroller");
+    fireEvent.scroll(scroller);
+
+    const paused = await screen.findByTestId("investors-older-paused");
+    expect(paused.textContent).toContain("여기까지 불러왔습니다");
+    expect(screen.getAllByTestId("investors-row")).toHaveLength(1);
+    expect(screen.queryByTestId("investors-error")).toBeNull();
+    fireEvent.scroll(scroller);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    olderFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "이어서 보기" }));
+    await waitFor(() => expect(screen.getAllByTestId("investors-row")).toHaveLength(2));
+    expect(screen.queryByTestId("investors-older-paused")).toBeNull();
+  });
+
+  test("첫 조회가 한 번 끊기면 오류 없이 다시 받아 표를 보인다", async () => {
+    const fetchSpy = vi
+      .spyOn(investorsApi, "fetchInvestorDays")
+      .mockImplementationOnce(async () => { throw new ApiRequestError("network", "서버에 연결하지 못했습니다"); })
+      .mockImplementation(async (_code, from, to, unit) => historyOf([sampleDay("2026-11-09")], unit, from, to));
+    mountWindow();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("investors-error")).toBeNull();
+    await waitFor(() => expect(screen.getAllByTestId("investors-row")).toHaveLength(1), { timeout: 3_000 });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   test("금액 단위가 400 미지원이면 수량으로 자동 폴백하고 억·백만 버튼을 비활성화한다", async () => {
     const fetchSpy = vi
       .spyOn(investorsApi, "fetchInvestorDays")

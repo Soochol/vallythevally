@@ -1,20 +1,31 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { ApiRequestError } from "../../api/http";
+import { isConnectionLost } from "../../orders/connectionLost";
 import { accountQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 
 export const ORDER_REFRESH_SPACING_MS = 1_100;
 export const ORDER_QUIET_MS = 2_000;
-const RATE_LIMIT_RETRY_DELAYS_MS = [1_100, 2_200, 4_400] as const;
+const READ_RETRY_DELAYS_MS = [1_100, 2_200, 4_400] as const;
 
 export const isRateLimited = (error: unknown): boolean => error instanceof ApiRequestError && error.reason === "rate_limited";
 
 export const ORDER_READ_RETRY = {
-  retry: (failures: number, error: Error): boolean => failures < RATE_LIMIT_RETRY_DELAYS_MS.length && isRateLimited(error),
-  retryDelay: (failures: number): number => RATE_LIMIT_RETRY_DELAYS_MS[Math.min(failures, RATE_LIMIT_RETRY_DELAYS_MS.length - 1)]!,
+  retry: (failures: number, error: Error): boolean => failures < READ_RETRY_DELAYS_MS.length && (isRateLimited(error) || isConnectionLost(error)),
+  retryDelay: (failures: number): number => READ_RETRY_DELAYS_MS[Math.min(failures, READ_RETRY_DELAYS_MS.length - 1)]!,
 };
 
-export const isRetryingRateLimit = (query: { readonly fetchStatus: string; readonly failureReason: unknown }): boolean =>
-  query.fetchStatus !== "idle" && isRateLimited(query.failureReason);
+const QUIET_CONNECTION_FAILURES = 1;
+
+interface RetryingRead {
+  readonly fetchStatus: string;
+  readonly isError: boolean;
+  readonly failureCount: number;
+  readonly failureReason: unknown;
+}
+
+export const isRetryShown = (query: RetryingRead): boolean =>
+  query.fetchStatus !== "idle"
+  && (isRateLimited(query.failureReason) || (!query.isError && query.failureCount > QUIET_CONNECTION_FAILURES && isConnectionLost(query.failureReason)));
 
 interface Cooldown {
   readonly waiting: Map<string, QueryKey>;

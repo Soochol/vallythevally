@@ -69,6 +69,8 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
     queryFn: ({ signal }) => fetchPostDetail(postId, signal),
     staleTime: 15_000,
   });
+  const removed = detailQuery.error instanceof ApiRequestError && detailQuery.error.code === "not_found";
+  const unreadable = detailQuery.isLoadingError || removed;
 
   const sendSymbol = useSendSymbol();
   const symbolQuotes = useBoardSymbolQuotes(detailQuery.data?.post.symbols ?? NO_SYMBOLS);
@@ -228,7 +230,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
     return <Skeleton label="글을 불러오는 중" shape="card" rows={3} />;
   }
 
-  if (detailQuery.isError || !detailQuery.data) {
+  if (unreadable || !detailQuery.data) {
     if (!closeButton) {
       return <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />;
     }

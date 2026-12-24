@@ -95,7 +95,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
   const shownRows = showAll ? sortedRows : sortedRows.slice(0, VISIBLE_ROWS);
 
   if (flows.isPending) return <Loading label="ETF 자금 흐름을 불러오는 중입니다" />;
-  if (flows.isError) return <Failure what="자금 흐름" retry={() => void flows.refetch()} />;
+  if (flows.isLoadingError) return <Failure what="자금 흐름" retry={() => void flows.refetch()} />;
 
   const { status, summary } = flows.data;
   if (status.state === "not_configured") {

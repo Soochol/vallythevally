@@ -310,6 +310,12 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
     el.scrollTop = el.scrollHeight;
   });
 
+  const [frameColor, headColor] = await Promise.all([
+    win.evaluate((el) => getComputedStyle(el.closest(".dock-group, .window-frame")!).backgroundColor),
+    scroller.locator(".inv-th").evaluate((el) => getComputedStyle(el).backgroundColor),
+  ]);
+  expect(headColor).toBe(frameColor);
+
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]?.unit).toBe("amount");
   expect(requests[1]!.to < requests[0]!.from).toBe(true);

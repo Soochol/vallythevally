@@ -3,9 +3,11 @@ import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
+import { isConnectionLost } from "../orders/connectionLost";
 import { ordersRuntime } from "../orders/start";
 import { isPublicMode } from "../api/serverMode";
 import { ApiRequestError } from "../api/http";
+import { NETWORK_READ_RETRY, retryDelay, shouldRetry } from "../api/retry";
 import type { ExecutionHistory } from "../api/executionHistory";
 
 const STALE_MS = 15_000;
@@ -15,6 +17,13 @@ export const EXECUTION_FORENSICS_QUERY_KEY = ["trading", "executions", "forensic
 export const TRADING_EXECUTIONS_QUERY_KEY = ["trading", "executions"] as const;
 export const TRADING_EXECUTION_HISTORY_QUERY_KEY = ["trading", "executions", "history"] as const;
 export const ENTRY_CONTEXTS_QUERY_KEY = ["trading", "executions", "context"] as const;
+
+const HISTORY_RETRY_DELAYS_MS = [1_100, 2_200, 4_400] as const;
+
+const HISTORY_READ_RETRY = {
+  retry: (failures: number, error: Error): boolean => (isConnectionLost(error) ? failures < HISTORY_RETRY_DELAYS_MS.length : shouldRetry(failures, error)),
+  retryDelay: (failures: number, error: Error): number => (isConnectionLost(error) ? HISTORY_RETRY_DELAYS_MS[failures]! : retryDelay(failures, error)),
+};
 
 const notConnected = (): ApiRequestError =>
   new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" });
@@ -58,6 +67,7 @@ export function tradingExecutionHistoryQuery(
   return queryOptions({
     queryKey: [...TRADING_EXECUTION_HISTORY_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all"],
     queryFn: ({ signal }) => fetchTradingExecutionHistory(accountRef, range, signal),
+    ...HISTORY_READ_RETRY,
     enabled,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
@@ -117,7 +127,7 @@ export function executionForensicsQuery(
     enabled,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
-    retry: false,
+    ...NETWORK_READ_RETRY,
   });
 }
 
@@ -158,7 +168,7 @@ export function useEntryContexts(
       enabled,
       staleTime: STALE_MS,
       gcTime: GC_TIME_MS,
-      retry: false,
+      ...NETWORK_READ_RETRY,
       placeholderData: (previous) => previous,
     }),
   );
