@@ -49,7 +49,7 @@ async fn rows_of(pool: &SqlitePool, account: AccountId) -> Vec<(String, i64)> {
 async fn deleting_an_account_cascades_through_the_append_only_triggers() {
     let store = common::sqlite_store().await;
     let account = account(&store, "leaving").await;
-    store.insert_session("session-token", account, 1).await.unwrap();
+    store.insert_session("session-token", account, LoginProvider::Google, 1).await.unwrap();
     let pool = outside(&store.database.sqlite_path().unwrap()).await;
     sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, 0)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
@@ -209,7 +209,7 @@ async fn an_interrupted_deletion_has_already_withdrawn_access_and_is_finished_la
         let store = common::sqlite_store().await;
         let path = store.database.sqlite_path().unwrap();
         let leaving = account(&store, "interrupted").await;
-        store.insert_session("session-token", leaving, 1).await.unwrap();
+        store.insert_session("session-token", leaving, LoginProvider::Google, 1).await.unwrap();
         let pool = outside(&path).await;
         pile_up(&pool, leaving, 2_500, 1).await;
         sqlx::query("CREATE TRIGGER interrupt_closure BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'forced_interruption'); END").execute(&pool).await.unwrap();

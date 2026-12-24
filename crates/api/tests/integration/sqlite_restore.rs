@@ -29,7 +29,7 @@ async fn used_store() -> (TestStore, AccountId) {
     let store = common::sqlite_store().await;
     let terms = TermsVersion::parse("2026-12-07").unwrap();
     let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "restored", 1, 10, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
-    store.insert_session(SESSION, account, 100).await.unwrap();
+    store.insert_session(SESSION, account, LoginProvider::Google, 100).await.unwrap();
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({"v": 1}) }, 110).await.unwrap();
     store.append_audit(account, 120, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
     store.record_order_intent(account, None, order(), 130).await.unwrap();

@@ -11,7 +11,7 @@ import { SettingsGroup, SettingsGroupTail } from "../features/system-settings/Se
 import { useCommand } from "../features/system-settings/useCommand";
 import { useAccountStore } from "../stores/account";
 import { deletePublicAccount } from "../session/accountActions";
-import { useSessionProfileStore } from "../session/session";
+import { useLinkedProvidersStore, useSessionProfileStore } from "../session/session";
 import "../features/system-settings/account-tab.css";
 
 const LOGOUT_ROW_HELP = "증권사 키는 이 브라우저 금고에 남습니다";
@@ -20,6 +20,7 @@ const DELETE_ROW_HELP = "계정과 올려 둔 셋업을 지웁니다. 되돌릴 
 export function PublicAccountMenu() {
   const status = useAccountStore((s) => s.status);
   const profile = useSessionProfileStore();
+  const linkedProviders = useLinkedProvidersStore((s) => s.providers);
   const command = useCommand();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
@@ -92,7 +93,7 @@ export function PublicAccountMenu() {
       )}
       {deleting && (
         <DeleteAccountConfirm
-          provider={status.provider}
+          linkedProviders={linkedProviders}
           phrase={phrase}
           busy={command.busy}
           error={deleteError}

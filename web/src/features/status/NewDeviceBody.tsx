@@ -2,8 +2,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import type { AccountProvider } from "../../api/accountTypes";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { logoutOtherDevices } from "../../session/accountActions";
-import { readSession, useSessionProfileStore } from "../../session/session";
-import { useAccountStore } from "../../stores/account";
+import { readSession, useLinkedProvidersStore, useSessionProfileStore } from "../../session/session";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { CheckIcon } from "../../ui/icons";
 import { confirmDevice, deviceText, finishRefusal, type NewDevice, refuseDevice, type RefusalProgress, useNewDeviceStore } from "../../vault-client/newDevices";
@@ -68,9 +67,9 @@ function Step({ order, done = false, title, note, children }: { readonly order: 
 function RefusalSteps({ account, item, progress, onClose }: { readonly account: string; readonly item: NewDevice; readonly progress: RefusalProgress; readonly onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const provider = useAccountStore((state) => (state.status?.state === "signed_in" ? state.status.provider : null));
+  const linkedProviders = useLinkedProvidersStore((state) => state.providers);
   const email = useSessionProfileStore((state) => state.email);
-  const security = provider === null ? null : LOGIN_SECURITY[provider](email);
+  const securities = linkedProviders.map((provider) => ({ provider, ...LOGIN_SECURITY[provider](email) }));
   const keys = useKeyPresenceStore((state) => state.keys);
   const brokers = [...new Set(keys.map((key) => key.broker))];
 
@@ -117,15 +116,15 @@ function RefusalSteps({ account, item, progress, onClose }: { readonly account: 
             </button>
           )}
         </Step>
-        {security !== null && (
-          <Step order={4} title={security.title} note={security.note}>
+        {securities.map((security, index) => (
+          <Step key={security.provider} order={4 + index} title={security.title} note={security.note}>
             {security.url !== null && (
               <a className="btn btn-sm" href={security.url} target="_blank" rel="noopener noreferrer">
                 열기
               </a>
             )}
           </Step>
-        )}
+        ))}
       </ol>
       {problem !== null && (
         <p role="alert" className="device-problem">

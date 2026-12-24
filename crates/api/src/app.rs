@@ -712,7 +712,7 @@ async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<R
         Entry::Paused => return Err(ApiError::signup_paused()),
     };
     let session = random_string(32);
-    state.store.insert_session(&session, account, now).await?;
+    state.store.insert_session(&session, account, identity.provider, now).await?;
     state.store.append_audit(account, state.clock.now_ms(), None, AuditEvent::Login { provider: identity.provider }).await?;
     tracing::info!(provider = identity.provider.as_str(), account = %account.to_base64url(), "앱 로그인 교환");
     let body = ConnectorSession { session_token: session, cookie_name: state.session_cookie_name, device_key_bound: false };
@@ -724,6 +724,7 @@ fn view(state: &AppState, record: &SessionRecord) -> SessionView {
     SessionView {
         account: record.account,
         provider: record.provider,
+        linked_providers: record.linked_providers.clone(),
         created_at: record.created_at,
         device_key_bound: record.device_key.is_some(),
         catalog_editor: roles.contains(&contract::ops::Role::CatalogEditor),

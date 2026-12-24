@@ -315,13 +315,14 @@ impl SqliteStore {
         .await
     }
 
-    pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {
+    pub async fn insert_session(&self, session: &str, account: AccountId, provider: LoginProvider, now: i64) -> Result<(), sqlx::Error> {
         let hash = sha256(session);
         self.synced(move |connection| {
             Box::pin(async move {
-                sqlx::query("INSERT INTO sessions (token_hash, account_id, created_at, last_used_at) VALUES ($1, $2, $3, $3)")
+                sqlx::query("INSERT INTO sessions (token_hash, account_id, provider, created_at, last_used_at) VALUES ($1, $2, $3, $4, $4)")
                     .bind(hash)
                     .bind(account.as_bytes().as_slice())
+                    .bind(provider.as_str())
                     .bind(now)
                     .execute(&mut *connection)
                     .await?;
@@ -338,7 +339,7 @@ impl SqliteStore {
             return Ok(Some(record));
         }
         let ticket = self.sessions.begin_fill();
-        let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, a.provider, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
+        let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, COALESCE(s.provider, a.provider) AS provider, (SELECT group_concat(i.provider ORDER BY i.provider) FROM identities i WHERE i.account_id = s.account_id) AS linked_providers, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
             .bind(hash.as_slice())
             .fetch_optional(&self.readers)
             .await?;
@@ -374,7 +375,8 @@ impl SqliteStore {
         };
         let Some(account) = account_id(row.get("account_id")) else { return Ok(None) };
         let Some(provider) = LoginProvider::parse(row.get::<&str, _>("provider")) else { return Ok(None) };
-        let record = SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } };
+        let linked_providers = linked_providers(row.get("linked_providers"))?;
+        let record = SessionRecord { account, provider, linked_providers, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } };
         self.sessions.fill(ticket, hash, &record, last_used_at_after_touch, now);
         self.record_attendance_best_effort(record.account, now).await;
         Ok(Some(record))
@@ -542,6 +544,10 @@ impl SqliteStore {
         })
         .await
     }
+}
+
+fn linked_providers(joined: Option<&str>) -> Result<Vec<LoginProvider>, sqlx::Error> {
+    joined.into_iter().flat_map(|joined| joined.split(',')).map(|provider| LoginProvider::parse(provider).ok_or_else(|| corrupt("identities.provider"))).collect()
 }
 
 fn vault_blob_view(row: &SqliteRow) -> Result<VaultBlobView, sqlx::Error> {

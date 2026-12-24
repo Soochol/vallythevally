@@ -39,6 +39,8 @@ pub struct SessionView {
     #[ts(type = "string")]
     pub account: AccountId,
     pub provider: LoginProvider,
+    #[serde(default)]
+    pub linked_providers: Vec<LoginProvider>,
     #[ts(type = "number")]
     pub created_at: i64,
     pub device_key_bound: bool,

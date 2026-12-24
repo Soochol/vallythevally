@@ -1,4 +1,5 @@
 use super::login_sqlite::{Arrival, Arrived, Linking, SignupRules, VerifiedMethod, arrive_in, link_in};
+use super::session_cache::Forget;
 use super::sqlite::SqliteStore;
 use super::sqlite_writer::Verdict;
 use crate::app_login::AppHandoff;
@@ -198,9 +199,13 @@ impl SqliteStore {
                 let requested_here = !matches!(proof, EmailProof::ThisDevice { .. });
                 let method = VerifiedMethod { provider: LoginProvider::Email, subject: row.email.clone() };
                 let linking = row.offer_hash.as_deref().filter(|_| requested_here);
+                let mut linked = None;
                 let arrived = match linking {
                     Some(linking) => match link_in(connection, &method, linking, rules.now).await? {
-                        Linking::Linked(account) => Arrived::Account(account),
+                        Linking::Linked(account) => {
+                            linked = Some(account);
+                            Arrived::Account(account)
+                        }
                         Linking::OfferGone | Linking::OtherAccount => return Ok(Verdict::Rollback(EmailVerification::Expired)),
                     },
                     None => {
@@ -216,11 +221,15 @@ impl SqliteStore {
                     }
                 };
                 sqlx::query("DELETE FROM email_logins WHERE browser_hash = $1 AND email = $2 AND id <= $3").bind(&row.browser_hash).bind(&row.email).bind(row.id).execute(&mut *connection).await?;
-                Ok(Verdict::Commit(EmailVerification::Verified {
+                let verified = EmailVerification::Verified {
                     arrived,
                     return_to: if requested_here { row.return_to } else { "/".to_owned() },
                     app_handoff: row.app_handoff.filter(|_| requested_here),
-                }))
+                };
+                Ok(match linked {
+                    Some(account) => Verdict::CommitAndForget(verified, Forget::Account(account)),
+                    None => Verdict::Commit(verified),
+                })
             })
         })
         .await

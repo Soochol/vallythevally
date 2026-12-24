@@ -115,6 +115,7 @@ mod tests {
         SessionRecord {
             account: AccountId::from_bytes([account; 16]),
             provider: LoginProvider::Google,
+            linked_providers: vec![LoginProvider::Google],
             created_at,
             device_key: None,
             profile: AccountProfile::default(),

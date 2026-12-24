@@ -2,4 +2,4 @@
 import type { LoginProvider } from "./LoginProvider";
 import type { Role } from "./Role";
 
-export type SessionView = { account: string, provider: LoginProvider, createdAt: number, deviceKeyBound: boolean, catalogEditor: boolean, roles: Array<Role>, nickname: string | null, email: string | null, };
+export type SessionView = { account: string, provider: LoginProvider, linkedProviders: Array<LoginProvider>, createdAt: number, deviceKeyBound: boolean, catalogEditor: boolean, roles: Array<Role>, nickname: string | null, email: string | null, };
