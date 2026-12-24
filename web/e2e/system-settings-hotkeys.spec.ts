@@ -144,7 +144,7 @@ test.describe("390px 폭", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("휴대폰 시스템 설정에는 단축키 메뉴가 없고 가로 스크롤과 터치 대상 기준을 지킨다", async ({ page }) => {
-    await page.goto("/chart");
+    await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();

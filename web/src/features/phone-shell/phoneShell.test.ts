@@ -99,6 +99,21 @@ describe("폰 주소 파싱과 직렬화", () => {
       screen: "home",
       section: null,
     });
+    expect(parsePhoneRoute("", { hasHomeScreen: true, opensChart: true })).toEqual({
+      kind: "stock",
+      symbol: null,
+      section: "chart",
+    });
+    expect(parsePhoneRoute("?symbol=000660", { hasHomeScreen: true, opensChart: true })).toEqual({
+      kind: "stock",
+      symbol: "000660",
+      section: "chart",
+    });
+    expect(parsePhoneRoute("?screen=watch", { hasHomeScreen: true, opensChart: true })).toEqual({
+      kind: "screen",
+      screen: "watch",
+      section: null,
+    });
     expect(parsePhoneRoute("", { hasHomeScreen: false })).toEqual({
       kind: "stock",
       symbol: null,

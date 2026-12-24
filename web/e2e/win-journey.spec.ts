@@ -342,7 +342,7 @@ test("차트 넷과 옆 창의 배치를 두 화면 크기로 기록한다", asy
 
 test("기본 휴대폰 화면과 데스크톱 캔버스의 여러 차트는 활성 칸 하나를 그린다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
+  await page.goto("/");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(topbar(page)).toBeHidden();
   await noScroll(page);

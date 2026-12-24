@@ -4,7 +4,7 @@ import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { type ContentPageId, isContentPage, type PageId, pathOfPage } from "../page-rail/pages";
+import { type ContentPageId, isContentPage, type PageId, pageOfPath, pathOfPage } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { registerPhoneSurface } from "../surface/surfacePort";
@@ -86,9 +86,10 @@ export function PhoneShell({
   const hasHomeScreen = registry.has("home");
   const onWorkspace = page === "workspace";
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const opensChart = pageOfPath(location.pathname) === "workspace";
   const route = useMemo(
-    () => parsePhoneRoute(location.search, { hasHomeScreen }),
-    [location.search, hasHomeScreen],
+    () => parsePhoneRoute(location.search, { hasHomeScreen, opensChart }),
+    [location.search, hasHomeScreen, opensChart],
   );
 
   const [menuOpen, setMenuOpen] = useState(false);

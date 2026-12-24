@@ -176,7 +176,7 @@ test.describe("360px 폭", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
   test("목록 → 내용 → 목록이 되고 초점이 돌아오며 가로 스크롤이 없다", async ({ page }) => {
-    await page.goto("/chart");
+    await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "화면 설정");
     await expect(dialog(page)).toBeVisible();

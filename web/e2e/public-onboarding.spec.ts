@@ -428,7 +428,7 @@ test("관심종목 창이 없는 레이아웃에서는 가운데 카드로 폴�
 test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 뜨지 않는다", async ({ page, scenario }) => {
   seedFreshPublicAccount(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
+  await page.goto("/chart?screen=home");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("coach-tour")).toHaveCount(0);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("pending");

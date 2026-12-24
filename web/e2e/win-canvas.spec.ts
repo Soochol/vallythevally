@@ -523,7 +523,7 @@ test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시
 test("캔버스 설정이어도 휴대폰은 전용 셸과 종목 화면을 유지한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
+  await page.goto("/");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
