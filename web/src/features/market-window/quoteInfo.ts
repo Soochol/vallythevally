@@ -45,7 +45,8 @@ export interface InfoLine {
 }
 
 export type InfoPage = 0 | 1;
-export const INFO_TABS: readonly { readonly page: InfoPage; readonly label: string }[] = [{ page: 0, label: "시세" }, { page: 1, label: "종목" }];
+export const INFO_PAGES: readonly InfoPage[] = [0, 1];
+export const INFO_PAGE_LABEL: Readonly<Record<InfoPage, string>> = { 0: "시세", 1: "종목" };
 export const otherInfoPage = (page: InfoPage): InfoPage => (page === 0 ? 1 : 0);
 
 export type QuoteFundamentals =

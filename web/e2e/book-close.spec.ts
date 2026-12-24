@@ -6,7 +6,7 @@ import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
 import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
 import type { SymbolKrxClose } from "../src/api/generated/SymbolKrxClose";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { CODE, FUNDAMENTAL_FIGURES, infoRowTops, infoTab, nxtTraded, pinQuote } from "./order-window";
+import { CODE, FUNDAMENTAL_FIGURES, infoFlip, infoRowTops, nxtTraded, pinQuote } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const BASE = 190_000;
@@ -180,7 +180,7 @@ test.describe("다음 날 새벽", () => {
 
 test("상한가나 하한가 하나만 눌러도 둘 다 상한까지·하한까지로 바뀌고 다시 누르면 둘 다 가격으로 돌아온다", async ({ page, scenario }) => {
   await openBook(page, scenario);
-  await infoTab(page, "종목").click();
+  await infoFlip(page).click();
   await expect(info(page, "상한가").locator("b")).toHaveText("247,000");
   await expect(info(page, "하한가").locator("b")).toHaveText("133,000");
 

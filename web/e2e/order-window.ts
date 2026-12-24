@@ -44,7 +44,8 @@ export const infoLabels = (page: Page): Locator => page.getByTestId("ladder-info
 export const infoValues = (page: Page): Locator => page.getByTestId("ladder-info").locator(":scope > b");
 export const infoRowTops = (page: Page): Promise<number[]> => page.getByTestId("ladder-info").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
 export const infoCard = (page: Page): Locator => page.getByTestId("ladder-info-card");
-export const infoTab = (page: Page, name: "시세" | "종목"): Locator => infoCard(page).getByRole("tab", { name });
+export const infoFlip = (page: Page): Locator => infoCard(page).getByRole("button", { name: /^(시세|종목) 정보 보기$/ });
+export const infoDots = (page: Page): Locator => infoFlip(page).locator(".mw-card-dots i");
 
 export type Write = { path: string; body: Record<string, unknown>; header: string | undefined; account: string | null };
 

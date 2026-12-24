@@ -557,6 +557,35 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     await expect(miniCard).toHaveCount(0);
   });
 
+  test("한 창에서 동시호가 패널을 접으면 다른 창에서도 접히고 새로고침해도 접힌 채다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const nowSec = Math.floor(scenario.now / 1000);
+    const emitSinglePrice = async () => {
+      for (const sub of await bookSubs(scenario)) scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, nowSec, { price: 70_300, qty: 24_000 }) });
+    };
+    await emitSinglePrice();
+    await expect(orderWin.getByTestId("expected-history-panel")).toBeVisible();
+    await expect(bookWin.getByTestId("expected-history-panel")).toBeVisible();
+
+    await orderWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
+    await expect(orderWin.getByTestId("expected-history-panel")).toHaveCount(0);
+    await expect(bookWin.getByTestId("expected-history-panel")).toHaveCount(0);
+
+    await page.reload();
+    await orderConnected(page);
+    await emitSinglePrice();
+    const bookToggle = bookWin.getByTestId("order-auction-top").locator("button.od-xhead-main");
+    await expect(bookToggle.getByTestId("order-auction-expected-latest")).toContainText("70,300");
+    await expect(bookWin.getByTestId("expected-history-panel")).toHaveCount(0);
+
+    await bookToggle.click();
+    await expect(bookWin.getByTestId("expected-history-panel")).toBeVisible();
+    await expect(orderWin.getByTestId("expected-history-panel")).toBeVisible();
+  });
+
   test("호가 위에 뜬 패널은 예상가·등락률·수량 한 줄 아래에 그래프를 두고 220px 10호가창에서도 넘치지 않는다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);

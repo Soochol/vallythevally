@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { formatPrice } from "../../lib/format";
 import { formatStrength } from "./format";
 import type { InfoPager, LadderTrades } from "./useLadderMarket";
@@ -6,7 +6,7 @@ import { priceTone } from "./PriceLadder";
 import { boxFillStyle, NO_FILL_SELLS } from "../replay-fills/rowFills";
 import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
 import type { TradeRow } from "../../feed/tradeTape";
-import { INFO_TABS, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
+import { INFO_PAGE_LABEL, INFO_PAGES, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
 import { scrollAction } from "./recentTrades";
 
 const sameLine = (a: InfoLine, b: InfoLine): boolean =>
@@ -59,68 +59,42 @@ const InfoRow = memo(function InfoRow({ line, onToggle }: { line: InfoLine; onTo
   );
 }, (a, b) => a.onToggle === b.onToggle && sameLine(a.line, b.line));
 
-const InfoTabs = memo(function InfoTabs({
-  idBase,
-  page,
-  select,
-}: {
-  idBase: string;
-  page: InfoPage;
-  select: InfoPager["select"];
-}) {
-  const refs = useRef<Partial<Record<InfoPage, HTMLButtonElement | null>>>({});
-  const flipPage = () => select(otherInfoPage(page));
-  const choose = (target: InfoPage) => {
-    select(target);
-    refs.current[target]?.focus();
-  };
+const InfoFlip = memo(function InfoFlip({ page, select }: { page: InfoPage; select: InfoPager["select"] }) {
+  const other = otherInfoPage(page);
   return (
-    <div className="mw-card-dots" role="tablist" aria-label="상세 정보" onClick={flipPage} onDoubleClick={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-      {INFO_TABS.map(({ page: tabPage, label }) => (
-        <button
-          key={tabPage}
-          id={`${idBase}-tab-${tabPage}`}
-          ref={(node) => { refs.current[tabPage] = node; }}
-          type="button"
-          role="tab"
-          aria-label={label}
-          title={label}
-          aria-selected={page === tabPage}
-          aria-controls={`${idBase}-panel`}
-          tabIndex={page === tabPage ? 0 : -1}
-          onClick={(event) => {
-            event.stopPropagation();
-            choose(tabPage);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            event.preventDefault();
-            choose(otherInfoPage(tabPage));
-          }}
-        />
-      ))}
-    </div>
+    <button
+      type="button"
+      className="mw-card-flip"
+      data-testid="ladder-info-flip"
+      aria-label={`${INFO_PAGE_LABEL[other]} 정보 보기`}
+      onClick={() => select(other)}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <span className="mw-card-dots" aria-hidden="true">
+        {INFO_PAGES.map((each) => <i key={each} data-on={each === page ? "" : undefined} />)}
+      </span>
+    </button>
   );
 });
 
-const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle, tabs = true }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"]; tabs?: boolean }) {
-  const idBase = useId();
+const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle, flippable = true }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"]; flippable?: boolean }) {
   return (
-    <div className="mw-card" data-testid="ladder-info-card" style={{ height: `calc(${rows} * var(--mw-row-h, 24px))` }}>
-      <div id={`${idBase}-panel`} className="mw-card-panel" role="tabpanel" aria-labelledby={`${idBase}-tab-${page}`}>
+    <div className="mw-card" data-testid="ladder-info-card" data-page={page} style={{ height: `calc(${rows} * var(--mw-row-h, 24px))` }}>
+      <div className="mw-card-panel">
         {lines.map((line, index) => <InfoRow key={index} line={line} onToggle={toggle} />)}
       </div>
-      {tabs && <InfoTabs idBase={idBase} page={page} select={select} />}
+      {flippable && <InfoFlip page={page} select={select} />}
     </div>
   );
-}, (a, b) => a.rows === b.rows && a.page === b.page && a.tabs === b.tabs && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));
+}, (a, b) => a.rows === b.rows && a.page === b.page && a.flippable === b.flippable && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));
 
 export const infoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
   <InfoCard lines={lines} rows={rowCount} page={pager.page} select={pager.select} toggle={pager.toggle} />
 );
 
 export const replayInfoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
-  <InfoCard lines={lines} rows={rowCount} page={0} select={pager.select} toggle={pager.toggle} tabs={false} />
+  <InfoCard lines={lines} rows={rowCount} page={0} select={pager.select} toggle={pager.toggle} flippable={false} />
 );
 
 type TradeBoxProps = Pick<LadderTrades, "trades" | "strength" | "hold" | "release"> & {

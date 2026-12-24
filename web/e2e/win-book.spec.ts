@@ -9,7 +9,7 @@ import { MORNING } from "./fixtures/book-time";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved, windowHeaderById } from "./harness";
 import { ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { daySummaryOf } from "./fixtures/scenario";
-import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoLabels, infoTab, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
+import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoDots, infoFlip, infoLabels, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
 import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
 import { tokenColor } from "./window-probes";
 
@@ -119,31 +119,23 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   expect(card.x).toBeGreaterThanOrEqual(price.x + price.width - 1);
   expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
-  const tabs = infoCard(page).getByRole("tablist", { name: "상세 정보" });
-  await expect(tabs.getByRole("tab")).toHaveCount(2);
-  await expect(tabs).toHaveText("");
-  await expect(tabs.getByRole("tab").nth(0)).toHaveAttribute("aria-label", "시세");
-  await expect(tabs.getByRole("tab").nth(1)).toHaveAttribute("aria-label", "종목");
-  await expect(tabs.getByRole("tab").nth(0)).toHaveAttribute("title", "시세");
-  await expect(tabs.getByRole("tab").nth(1)).toHaveAttribute("title", "종목");
-  const pager = (await tabs.boundingBox())!;
-  expect(Math.abs(pager.y + pager.height / 2 - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
-  await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
+  await expect(infoDots(page)).toHaveCount(2);
+  await expect(infoDots(page).nth(0)).toHaveAttribute("data-on", "");
+  await expect(infoFlip(page)).toHaveAccessibleName("종목 정보 보기");
+  expect(Math.abs((await center(infoDots(page).nth(0))).y - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
 });
 
-test("종목 탭을 누르면 상·하한가·시가총액이 보이고 시세 탭으로 돌아온다", async ({ page, scenario }) => {
+test("정보란을 넘기면 상·하한가·시가총액이 보이고 다시 넘기면 시세로 돌아온다", async ({ page, scenario }) => {
   await page.clock.setFixedTime(new Date(scenario.now));
   await open(page, scenario, 70000);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 
   await page.getByTestId("ladder-info").nth(4).click();
-  await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
   await expect(infoLabels(page).nth(4)).toHaveText("평균가");
   await page.getByTestId("ladder-info").nth(4).click();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 
-  await infoTab(page, "종목").click();
-  await expect(infoTab(page, "종목")).toHaveAttribute("aria-selected", "true");
+  await infoFlip(page).click();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
   await expect(infoValues(page)).toHaveText(INFO_PAGE_2_VALUES);
   const rowTops = await tops(ladderRows(page));
@@ -151,8 +143,7 @@ test("종목 탭을 누르면 상·하한가·시가총액이 보이고 시세 �
   expect((await infoCard(page).boundingBox())!.height).toBe(10 * CARD_ROW_HEIGHT);
   await expect(page.getByTestId("ladder-info").filter({ hasText: "하한가" }).locator("b")).toHaveAttribute("data-tone", "down");
 
-  await infoTab(page, "시세").click();
-  await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
+  await infoFlip(page).click();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
@@ -169,7 +160,7 @@ test("10호가창 정보란 칸을 누르면 바뀌어 강조색 라벨이 되�
   await expect(row("시가").locator("b")).toHaveText("+1.30%");
   expect(await colorOf(row("시가").locator("span"))).toBe(await tokenColor(page, "--accent"));
 
-  await infoTab(page, "종목").click();
+  await infoFlip(page).click();
   await row("상한가").click();
   await expect(row("상한까지").locator("b")).toHaveText("+30.00%");
   await row("시가총액").click();
@@ -184,36 +175,34 @@ test("10호가창 정보란 칸을 누르면 바뀌어 강조색 라벨이 되�
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
-test("쪽을 넘겨도 정보란 높이와 점 좌표가 같아 같은 자리를 눌러 왕복한다", async ({ page, scenario }) => {
+test("정보란은 점 두 개와 빈 영역 어디를 눌러도 서로 바뀌고 높이와 점 자리는 그대로다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
   const beforeHeight = (await infoCard(page).boundingBox())!.height;
-  const quoteDot = await center(infoTab(page, "시세"));
-  const stockDot = await center(infoTab(page, "종목"));
-  await page.mouse.click(stockDot.x, stockDot.y);
-  await expect(infoTab(page, "종목")).toHaveAttribute("aria-selected", "true");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  expect((await infoCard(page).boundingBox())!.height).toBe(beforeHeight);
-  expect(await center(infoTab(page, "시세"))).toEqual(quoteDot);
-  expect(await center(infoTab(page, "종목"))).toEqual(stockDot);
-  await page.mouse.click(quoteDot.x, quoteDot.y);
-  await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
+  const dots = [await center(infoDots(page).nth(0)), await center(infoDots(page).nth(1))];
+  const emptyBelowRows = async () => {
+    const flip = (await infoFlip(page).boundingBox())!;
+    return { x: flip.x + 4, y: flip.y + 4 };
+  };
+  const spots = [dots[0]!, dots[0]!, dots[1]!, dots[1]!, await emptyBelowRows()];
+  for (const [index, spot] of spots.entries()) {
+    await page.mouse.click(spot.x, spot.y);
+    await expect(infoLabels(page)).toHaveText(index % 2 === 0 ? INFO_PAGE_2 : INFO_PAGE_1);
+    expect((await infoCard(page).boundingBox())!.height).toBe(beforeHeight);
+    expect([await center(infoDots(page).nth(0)), await center(infoDots(page).nth(1))]).toEqual(dots);
+  }
+  const back = await emptyBelowRows();
+  await page.mouse.click(back.x, back.y);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
-test("탭은 초점이 가면 화살표·Enter·Space로 바뀐다", async ({ page, scenario }) => {
+test("정보란 넘김 단추는 초점을 지키며 Enter·Space로 바뀐다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
-  await infoTab(page, "시세").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  await expect(infoTab(page, "종목")).toBeFocused();
-  await page.keyboard.press("ArrowLeft");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoTab(page, "시세")).toBeFocused();
-  await infoTab(page, "종목").focus();
+  await infoFlip(page).focus();
   await page.keyboard.press("Enter");
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  await infoTab(page, "시세").focus();
+  await expect(infoFlip(page)).toBeFocused();
+  await expect(infoFlip(page)).toHaveAccessibleName("시세 정보 보기");
   await page.keyboard.press("Space");
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
@@ -223,8 +212,7 @@ test("고가·저가가 없으면 대시로 보이고 정보란 높이와 아래
   await expect(infoValues(page)).toHaveText(["69,900", "-", "-", "-", "69,000", "123만", "864억"]);
   const card = (await infoCard(page).boundingBox())!;
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
-  const pager = (await infoCard(page).getByRole("tablist", { name: "상세 정보" }).boundingBox())!;
-  expect(Math.abs(pager.y + pager.height / 2 - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
+  expect(Math.abs((await center(infoDots(page).nth(0))).y - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
 });
 
 test("교차 호가에서도 매수 잔량은 아래 열 줄에 놓여 정보란에 가려지지 않는다", async ({ page, scenario }) => {

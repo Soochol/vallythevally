@@ -101,7 +101,7 @@ export function useExpectedPanel({
 
   const { collapsed: isCollapsed, toggleCollapsed } = useSessionCollapseMemory(
     windowId,
-    sessionKey,
+    activeSession,
   );
   const [miniOpenKey, setMiniOpenKey] = useState<string | null>(null);
   const [endedMiniKey, setEndedMiniKey] = useState<string | null>(null);
