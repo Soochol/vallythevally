@@ -648,7 +648,7 @@ fn market_code(index: usize) -> String {
 }
 
 fn on_nxt(index: usize) -> bool {
-    index % 6 == 0
+    index.is_multiple_of(6)
 }
 
 fn market_row(index: usize) -> SnapshotRow {
