@@ -175,21 +175,21 @@ test("다른 화면에 다녀오면 표·지도 탭을 복원하고 편집 탭�
 
   await bottomBar.getByRole("tab", { name: "표", exact: true }).click();
   await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await openPhoneMenuItem(page, "관심종목");
   await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
 
   await bottomBar.getByRole("tab", { name: "지도", exact: true }).click();
   await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await openPhoneMenuItem(page, "관심종목");
   await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
 
   await bottomBar.getByRole("tab", { name: "편집", exact: true }).click();
   await expect(bottomBar.getByRole("tab", { name: "편집", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await openPhoneMenuItem(page, "관심종목");
   await expect(bottomBar.getByRole("tab", { name: "목록", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -305,7 +305,7 @@ test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24
     }),
   });
 
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await pollSaved(() => latestWatch()).toEqual([]);
 
   await openPhoneMenuItem(page, "관심종목");

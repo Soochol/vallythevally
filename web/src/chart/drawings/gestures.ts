@@ -57,6 +57,8 @@ export function gesturesFor(clone: CloneModifier): readonly GestureRow[] {
 
 export const GESTURES = gesturesFor(CLONE_MODIFIER);
 
+export const EVERY_MODE: ReadonlySet<ModeId> = new Set<ModeId>(["demo", "eraser", "measure"]);
+
 const MODE_OF: Partial<Record<DragAction, ModeId>> = { demo: "demo", erase: "eraser", erasePartial: "eraser", measure: "measure" };
 
 const isAvailable = (row: GestureRow, registered: ReadonlySet<ModeId>) => {
@@ -100,10 +102,26 @@ const MOD_KEY: Record<Modifier, string> = { ctrl: "Ctrl", alt: "Alt", shift: "Sh
 const TARGET_TEXT: Record<Target, string> = { empty: "빈 곳 ", body: "드로잉 ", handle: "핸들 ", any: "" };
 const MODE_TEXT: Record<PressMode, string> = { select: "", draw: "그리는 중 ", erase: "지우개로 ", measure: "측정 중 " };
 
+export interface GestureInput {
+  readonly mod: string | null;
+  readonly action: string;
+}
+
+export interface HelpRow {
+  readonly label: string;
+  readonly inputs: readonly GestureInput[];
+}
+
+function inputOf(row: GestureRow): GestureInput {
+  const mod = row.mod === null ? null : MOD_KEY[row.mod];
+  if (row.kind === "hold") return { mod, action: "누르고 있기" };
+  return { mod, action: `${MODE_TEXT[row.mode]}${TARGET_TEXT[row.target]}${row.kind === "click" ? "클릭" : "끌기"}` };
+}
+
 function keysOf(row: GestureRow): string {
-  if (row.kind === "hold") return `${MOD_KEY[row.mod]} 누르고 있기`;
-  const prefix = row.mod === null ? "" : `${MOD_KEY[row.mod]}+`;
-  return `${prefix}${MODE_TEXT[row.mode]}${TARGET_TEXT[row.target]}${row.kind === "click" ? "클릭" : "끌기"}`;
+  const { mod, action } = inputOf(row);
+  if (mod === null) return action;
+  return `${mod}${row.kind === "hold" ? " " : "+"}${action}`;
 }
 
 export type HelpSection = "그리기" | "고르기" | "옮기기·복제" | "지우기";
@@ -120,6 +138,15 @@ function sectionOf(row: GestureRow): HelpSection {
 export function gestureSections(registered: ReadonlySet<ModeId>, rows: readonly GestureRow[] = GESTURES): readonly { title: HelpSection; rows: readonly { keys: string; label: string }[] }[] {
   const shown = rows.filter((row) => isAvailable(row, registered));
   return HELP_SECTIONS.map((title) => ({ title, rows: shown.filter((row) => sectionOf(row) === title).map((row) => ({ keys: keysOf(row), label: row.label })) }));
+}
+
+export function gestureHelpGroups(registered: ReadonlySet<ModeId>, rows: readonly GestureRow[] = GESTURES): readonly { title: HelpSection; rows: readonly HelpRow[] }[] {
+  const shown = rows.filter((row) => isAvailable(row, registered));
+  return HELP_SECTIONS.map((title) => {
+    const inputsByLabel = new Map<string, GestureInput[]>();
+    for (const row of shown) if (sectionOf(row) === title) inputsByLabel.set(row.label, [...(inputsByLabel.get(row.label) ?? []), inputOf(row)]);
+    return { title, rows: [...inputsByLabel].map(([label, inputs]) => ({ label, inputs })) };
+  });
 }
 
 export function gestureHelp(registered: ReadonlySet<ModeId>, rows: readonly GestureRow[] = GESTURES): readonly { keys: string; label: string }[] {

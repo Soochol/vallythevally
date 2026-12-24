@@ -190,22 +190,15 @@ test("막대 위에서의 우클릭은 연속 그리기를 풀지 않는다", as
   await expect(strength).toBeHidden();
 });
 
-test("차트 칸에서 ? 단축키로 도움말이 ? 버튼 바로 옆에 열리고 닫아도 막대가 유지된다", async ({ page }) => {
+test("차트 칸에서 ?를 누르면 단축키 판이 처음부터 열리고 닫아도 막대가 유지된다", async ({ page }) => {
   await open(page);
-  const helpBtn = dock(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
-  await expect(helpBtn).toBeVisible();
-  const helpBtnBox = (await helpBtn.boundingBox())!;
   await cell(page).focus();
   await page.keyboard.press("Shift+Slash");
-  const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });
-  await expect(help).toBeVisible();
-  const helpBox = (await help.boundingBox())!;
-  expect(helpBox.x).toBeGreaterThanOrEqual(helpBtnBox.x + helpBtnBox.width - 1);
-  expect(helpBox.y).toBeGreaterThanOrEqual(0);
-  expect(helpBox.x + helpBox.width).toBeLessThanOrEqual(1440);
-  expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(900);
-  await help.getByRole("button", { name: "도움말 닫기", exact: true }).click();
-  await expect(help).toBeHidden();
+  const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet.getByRole("region", { name: "찾기·이동", exact: true })).toBeInViewport();
+  await sheet.getByRole("button", { name: "단축키 판 닫기", exact: true }).click();
+  await expect(sheet).toBeHidden();
   await expect(dock(page)).toBeVisible();
 });
 

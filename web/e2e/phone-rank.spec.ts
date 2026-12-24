@@ -298,7 +298,7 @@ test("순위 시세 구독 수가 24 이하로 제한되고 화면을 떠나면 
     })
     .toBe(24);
 
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page).toHaveURL(/screen=home/);
 
   await expect

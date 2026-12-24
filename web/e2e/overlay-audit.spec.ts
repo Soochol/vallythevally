@@ -278,8 +278,8 @@ test("overlay-measure e01 차트 팝오버 1 @measure", async ({ page, scenario 
   await measureOverlay(page, page.getByRole("menu").first(), "draw-flyout", "menu");
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).click();
-  const drawHelp = await measureOverlay(page, page.getByRole("dialog", { name: "드로잉 단축키" }), "draw-help", "popover");
+  await page.getByRole("button", { name: "단축키", exact: true }).click();
+  const drawHelp = await measureOverlay(page, page.getByRole("dialog", { name: "단축키", exact: true }), "draw-help", "dialog");
   expect(drawHelp.borderSides).toBeLessThanOrEqual(6);
   await page.keyboard.press("Escape");
 

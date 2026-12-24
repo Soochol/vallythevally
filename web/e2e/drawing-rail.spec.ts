@@ -59,7 +59,7 @@ test("그리기 도구 줄은 처음부터 작업 영역 왼쪽에 보이고 숨
   await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" })).toHaveCount(0);
   await expect(rail(page).locator(".draw-toolbar-end button")).toHaveCount(1);
-  await expect(rail(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true })).toBeVisible();
+  await expect(rail(page).getByRole("button", { name: "단축키", exact: true })).toBeVisible();
   await expect(rail(page).getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
   for (const n of [1, 2]) await expect(page.locator("section").filter({ has: cell(page, n) }).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await expect(workspace(page).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
@@ -133,7 +133,7 @@ test("짧은 창에서도 고정 도구는 마지막 칸에 접혀 눌러 고를
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.slice(0, 6).map((tool) => tool.tool) }, revision: state.revision + 1 });
   await page.setViewportSize({ width: 1600, height: 400 });
   await page.goto("/");
-  await expect(rail(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true })).toBeAttached();
+  await expect(rail(page).getByRole("button", { name: "단축키", exact: true })).toBeAttached();
   const first = TOOLS[0]!;
   await rail(page).getByRole("button", { name: `${first.label} 고정 도구`, exact: true }).click();
   await expect(rail(page).getByRole("button", { name: `${first.label} 고정 도구`, exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -255,7 +255,7 @@ test("1600×640에서는 스크롤 없이 모든 버튼이 보이고 좌우가 �
   const end = rail(page).locator(".draw-toolbar-end");
   await expect(end.locator("button")).toHaveCount(1);
   await expect(end.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
-  const helpBox = (await end.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).boundingBox())!;
+  const helpBox = (await end.getByRole("button", { name: "단축키", exact: true }).boundingBox())!;
   expect(helpBox.y).toBeGreaterThanOrEqual(0);
   expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(640);
   await expectHorizontalFit(page);
@@ -267,7 +267,7 @@ test("1600×480에서는 도움말 버튼만 고정되고 스크롤 가장자리
   const end = rail(page).locator(".draw-toolbar-end");
   await expect(end.locator("button")).toHaveCount(1);
   await expect(end.getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
-  const helpBtn = end.getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  const helpBtn = end.getByRole("button", { name: "단축키", exact: true });
   await expect(helpBtn).toBeVisible();
   const helpBox = (await helpBtn.boundingBox())!;
   expect(helpBox.y).toBeGreaterThanOrEqual(0);

@@ -18,7 +18,7 @@ export const RAIL_PAGES = [
   { id: "ops", path: "/ops", label: "운영" },
 ] as const satisfies readonly PageEntry[];
 
-export const HOME_PAGE = { id: "home", path: "/home", label: "홈" } as const satisfies PageEntry;
+export const HOME_PAGE = { id: "home", path: "/home", label: "시장" } as const satisfies PageEntry;
 
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 

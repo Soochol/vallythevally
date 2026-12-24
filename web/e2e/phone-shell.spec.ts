@@ -62,7 +62,7 @@ test("사이트 머리와 메뉴 시트·종목 머리가 safe-area 안에 놓�
   await openPhoneMenuItem(page, "순위");
   await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
   await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("순위");
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
   await page.goto("/?screen=stock");

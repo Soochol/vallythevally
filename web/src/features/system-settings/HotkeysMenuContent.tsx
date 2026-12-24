@@ -9,7 +9,8 @@ import { HotkeyActionRow, type HotkeyNotice } from "./HotkeyActionRow";
 import { HotkeyKeyboard } from "./HotkeyKeyboard";
 import { HotkeyKeyPieces } from "./HotkeyKeyPieces";
 import { useHotkeyRecording } from "./hotkeyRecording";
-import { changedActions, type FoldState, groupViews, keylessCount, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
+import { SettingsGroup } from "./SettingsGroup";
+import { changedActions, groupViews, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
 import "./hotkeys-tab.css";
 
 const GROUP_OPTIONS = (Object.keys(HOTKEY_GROUP_LABEL) as HotkeyGroup[]).map((value) => ({ value, label: HOTKEY_GROUP_LABEL[value] }));
@@ -20,12 +21,6 @@ const noticeText = (n: HotkeyNotice): string => {
   if (n.kind === "taken") return `${keyLabel(n.key)}는 "${n.by.name}"에 쓰고 있습니다. 이 동작으로 옮길까요?`;
   if (n.kind === "locked") return `${keyLabel(n.key)}는 바꿀 수 없는 키입니다. ${lockedReason(n.key)}`.trim();
   return "이미 이 동작의 키입니다";
-};
-
-const withToggled = <T,>(set: ReadonlySet<T>, value: T): Set<T> => {
-  const next = new Set(set);
-  if (!next.delete(value)) next.add(value);
-  return next;
 };
 
 function FoldToggle({ open, label, onClick }: { open: boolean; label: string; onClick(): void }) {
@@ -48,12 +43,11 @@ export function HotkeysMenuContent() {
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<HotkeyNotice | null>(null);
   const [confirmingAll, setConfirmingAll] = useState(false);
-  const [fold, setFold] = useState<FoldState>({ opened: new Set(), pinned: new Set() });
   const [lockedOpen, setLockedOpen] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<HotkeyGroup>(GROUP_OPTIONS[0]!.value);
   const [replacing, setReplacing] = useState<{ actionId: string; key: string } | null>(null);
   const searchId = useId();
-  const groups = groupViews(keys, query, fold);
+  const groups = groupViews(keys, query);
   const changed = changedActions(hotkeys, keys);
   const searching = query.trim() !== "";
   const visibleGroups = searching ? groups : groups.filter(({ group }) => group === selectedGroup);
@@ -87,21 +81,12 @@ export function HotkeysMenuContent() {
 
   useEffect(() => stopRecording, [stopRecording]);
 
-  const pin = (...ids: string[]) => setFold((prev) => ({ ...prev, pinned: new Set([...prev.pinned, ...ids]) }));
-
-  const toggleFold = (group: HotkeyGroup) =>
-    setFold((prev) => ({
-      opened: withToggled(prev.opened, group),
-      pinned: prev.opened.has(group) ? new Set([...prev.pinned].filter((id) => id === recordingId || id === notice?.actionId || hotkeyAction(id)?.group !== group)) : prev.pinned,
-    }));
-
   const rebind = (actionId: string, key: string) => {
     const group = hotkeyAction(actionId)?.group;
     if (group === undefined) return;
     setQuery("");
     setSelectedGroup(group);
     setNotice(null);
-    pin(actionId);
     setReplacing({ actionId, key });
     startRecording(actionId);
   };
@@ -115,14 +100,12 @@ export function HotkeysMenuContent() {
   const record = (actionId: string) => {
     setReplacing(null);
     setNotice(null);
-    pin(actionId);
     if (recordingId === actionId) stopRecording();
     else startRecording(actionId);
   };
 
   const remove = (actionId: string, key: string) => {
     setNotice(null);
-    pin(actionId);
     setHotkeys(removeKey(hotkeys, actionId, key));
   };
 
@@ -141,11 +124,9 @@ export function HotkeysMenuContent() {
       </div>
       {!searching && <Segmented label="단축키 묶음" options={GROUP_OPTIONS} value={selectedGroup} onChange={selectGroup} size="sm" variant="bare" className="hk-tabs" />}
       {groups.length === 0 && <p className="text-m text-text-2">‘{query.trim()}’에 맞는 단축키가 없습니다</p>}
-      {visibleGroups.map(({ group, label, shown, hiddenKeyless, foldable }) => {
-        const opened = fold.opened.has(group);
-        return (
-          <section key={group} aria-label={label} className="hk-group">
-            <h3 className="hk-group-title">{label}</h3>
+      {visibleGroups.map(({ group, label, shown }) => (
+        <section key={group} aria-label={label}>
+          <SettingsGroup title={label}>
             <ul className="hk-rows">
               {shown.map((a) => {
                 const rowNotice = notice?.actionId === a.id ? notice : null;
@@ -164,7 +145,6 @@ export function HotkeysMenuContent() {
                     onKeep={() => setNotice(null)}
                     onMove={() => {
                       if (rowNotice?.kind !== "taken") return;
-                      pin(rowNotice.by.id);
                       setHotkeys(withoutReplaced(moveKey(hotkeys, a.id, rowNotice.key), a.id));
                       setNotice(null);
                     }}
@@ -172,31 +152,31 @@ export function HotkeysMenuContent() {
                 );
               })}
             </ul>
-            {foldable && !searching && <FoldToggle open={opened} label={`키가 없는 동작 ${hiddenKeyless || keylessCount(keys, group)}개`} onClick={() => toggleFold(group)} />}
-          </section>
-        );
-      })}
+          </SettingsGroup>
+        </section>
+      ))}
       {!searching && (
-        <section aria-label="바꿀 수 없는 키" className="hk-group">
-          <h3 className="hk-group-title">바꿀 수 없는 키</h3>
-          <FoldToggle open={lockedOpen} label={`${LOCKED_KEY_ROWS.length}개 보기`} onClick={() => setLockedOpen(!lockedOpen)} />
-          {lockedOpen && (
-            <dl className="hk-locked">
-              {LOCKED_KEY_ROWS.map(([keysText, what]) => (
-                <div key={keysText} className="contents">
-                  <dt className="flex min-w-0 flex-wrap items-center gap-1">
-                    {lockedKeyPieces(keysText).map((pieces, index) => (
-                      <Fragment key={index}>
-                        {index > 0 && <span aria-hidden="true" className="text-text-3">·</span>}
-                        <HotkeyKeyPieces pieces={pieces} />
-                      </Fragment>
-                    ))}
-                  </dt>
-                  <dd className="min-w-0 text-text-2">{what}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+        <section aria-label="바꿀 수 없는 키">
+          <SettingsGroup title="바꿀 수 없는 키">
+            <FoldToggle open={lockedOpen} label={`${LOCKED_KEY_ROWS.length}개 보기`} onClick={() => setLockedOpen(!lockedOpen)} />
+            {lockedOpen && (
+              <dl className="hk-locked">
+                {LOCKED_KEY_ROWS.map(([keysText, what]) => (
+                  <div key={keysText} className="contents">
+                    <dt className="flex min-w-0 flex-wrap items-center gap-1">
+                      {lockedKeyPieces(keysText).map((pieces, index) => (
+                        <Fragment key={index}>
+                          {index > 0 && <span aria-hidden="true" className="text-text-3">·</span>}
+                          <HotkeyKeyPieces pieces={pieces} />
+                        </Fragment>
+                      ))}
+                    </dt>
+                    <dd className="min-w-0 text-text-2">{what}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </SettingsGroup>
         </section>
       )}
       {confirmingAll && (

@@ -127,7 +127,7 @@ test("커뮤니티의 게시판 링크는 고른 분류로 이동하고, 순위 
     await communitySection.getByRole("tab", { name: tabLabel, exact: true }).click();
     await communitySection.locator("a.home-more-link").click();
     await expect(page).toHaveURL(expectedUrl);
-    await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
+    await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장", exact: true }).click();
     await expect(page).toHaveURL(/\/home$/);
   }
 

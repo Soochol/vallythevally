@@ -74,7 +74,7 @@ for (const themeKey of THEME_KEYS) {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
     await page.goto("/home");
-    const main = page.getByRole("main", { name: "홈", exact: true });
+    const main = page.getByRole("main", { name: "시장", exact: true });
     await expect(main).toBeVisible();
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     const current = rail.locator(".page-rail-item[aria-current='page']");

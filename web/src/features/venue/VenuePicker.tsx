@@ -3,7 +3,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
 import { VENUE_LABEL, VENUES } from "../../lib/venue";
 import { useUiStore, useVenue } from "../../stores/ui";
-import { VenueIcon } from "./VenueIcon";
+import "./railVenue.css";
 
 const VENUE_OPTIONS = VENUES.map((value) => ({ value, label: VENUE_LABEL[value], group: "거래소" }));
 
@@ -16,7 +16,6 @@ function RailVenuePicker() {
   const items: MenuItem[] = VENUES.map((value) => ({
     kind: "radio",
     label: VENUE_LABEL[value],
-    icon: <VenueIcon venue={value} />,
     value,
     checked: value === venue,
     onSelect: () => setVenue(value),
@@ -43,8 +42,7 @@ function RailVenuePicker() {
           }
         }}
       >
-        <VenueIcon venue={venue} size={20} />
-        <span className="sr-only">{VENUE_LABEL[venue]}</span>
+        <span className="rail-venue-name">{VENUE_LABEL[venue]}</span>
       </button>
       {open && <Menu id={menuId} label="거래소" root={root} items={items} frame={{ title: "거래소" }} className="venue-menu" placement="left-end" onClose={() => setOpen(false)} />}
     </span>

@@ -18,6 +18,7 @@ import type { SettingsPlace } from "../../lib/settingsPlace";
 import { ReadOnlyMenuContent } from "./ReadOnlyMenuContent";
 import { ScreenerStorageSection } from "./ScreenerStorageSection";
 import { SettingsDetailBody } from "./SettingsDetailBody";
+import { SettingsGroup } from "./SettingsGroup";
 import { SettingsShell } from "./SettingsShell";
 
 const MENU_ICON: Record<SystemMenuId, ReactNode> = {
@@ -50,8 +51,10 @@ function renderMenu(id: SystemMenuId, desktop: boolean): ReactNode {
       return <GeneralMenuContent />;
     case "data":
       return desktop ? (
-        <div className="sys-stack">
-          <ScreenerStorageSection />
+        <div className="sys-groups">
+          <SettingsGroup title="일봉">
+            <ScreenerStorageSection />
+          </SettingsGroup>
           <ReadOnlyMenuContent menu="data" />
         </div>
       ) : null;

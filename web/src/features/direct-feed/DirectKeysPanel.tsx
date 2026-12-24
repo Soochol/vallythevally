@@ -105,12 +105,11 @@ export function DirectKeysPanel() {
   };
 
   return (
-    <section ref={panelRef} aria-label={KEYS_TITLE} className="bk-stack" data-testid="direct-keys">
+    <section ref={panelRef} aria-label={KEYS_TITLE} className="sys-groups" data-testid="direct-keys">
       {engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>}
       {groups.length > 0 ? (
         <>
           <DirectOverview showIp={expandedBroker === null && !groups.some((group) => group.ipRefused)} />
-          <h3 className="bk-title">연결한 계좌</h3>
           {groups.map((group) => (
             <BrokerGroup
               key={group.broker}
@@ -120,7 +119,11 @@ export function DirectKeysPanel() {
               onOpenIp={openIp}
             />
           ))}
-          <BrokerLinks />
+          <div className="sys-group">
+            <div className="sys-group-body">
+              <BrokerLinks />
+            </div>
+          </div>
         </>
       ) : engine === "starting" ? (
         <div className="bk-grp bk-empty">

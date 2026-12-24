@@ -174,7 +174,7 @@ for (const pinned of [false, true]) test(`short canvas rail retains help and ${p
   const saved = storedPresentation(scenario);
   const documents = storedDocuments(scenario);
   const dock = await expandDock(page);
-  const help = dock.getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  const help = dock.getByRole("button", { name: "단축키", exact: true });
   const fullyInside = async (button: ReturnType<typeof dock.getByRole>) => {
     await expect.poll(() => button.evaluate((element) => {
       const bar = element.closest("nav")?.getBoundingClientRect();
@@ -184,8 +184,8 @@ for (const pinned of [false, true]) test(`short canvas rail retains help and ${p
   };
   await fullyInside(help);
   await help.click();
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "도움말 닫기", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "단축키 판 닫기", exact: true }).click();
   if (pinned) {
     const folded = dock.getByRole("button", { name: "고정 도구 펼치기", exact: true });
     await fullyInside(folded);
@@ -206,7 +206,7 @@ for (const pinned of [false, true]) test(`short canvas rail retains help and ${p
   await settle(page, 1);
   await fullyInside(help);
   await help.click();
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
 });
 
 
@@ -264,11 +264,11 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await expect(expand).toBeHidden();
   await settle(page, 4);
   readable(await geometry(page));
-  const help = (await expandDock(page)).getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  const help = (await expandDock(page)).getByRole("button", { name: "단축키", exact: true });
   await help.scrollIntoViewIfNeeded();
   await help.click();
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "도움말 닫기", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "단축키 판 닫기", exact: true }).click();
   const ohlc = current.locator("[data-ohlc]");
   const before = await ohlc.textContent();
   const hoverBar = scenario.market.page({ symbol: "005930", venue: "combined", period: "D" }).bars.at(-20);
@@ -344,7 +344,7 @@ test("full pinned rail restores its capacity and saved state after a short resiz
     await quietPresentation(page);
     readable(await geometry(page));
     expect(await dock.locator(".draw-pinned [data-active-tool]").count()).toBeLessThan(capacity);
-    const help = dock.getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+    const help = dock.getByRole("button", { name: "단축키", exact: true });
     await expect(help).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1600 });
     await settle(page, 4);
@@ -386,9 +386,9 @@ test("rail fold boundary keeps stable frames and real help", async ({ page, scen
     repeated.push({ height, frames });
   }
   await writeFile(testInfo.outputPath("repeated-rail-frames.json"), JSON.stringify(repeated, null, 2));
-  const help = dock.getByRole("button", { name: "드로잉 단축키 도움말", exact: true });
+  const help = dock.getByRole("button", { name: "단축키", exact: true });
   await help.click();
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "도움말 닫기", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "단축키 판 닫기", exact: true }).click();
 });
 

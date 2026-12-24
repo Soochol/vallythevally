@@ -32,7 +32,7 @@ test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두
   expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
   expect(html).toContain("빠른 측정");
   expect(html).toContain("드로잉 도구 더 보기");
-  expect(html).toContain("드로잉 단축키 도움말");
+  expect(html).toContain('aria-label="단축키"');
   expect(html).not.toContain("드로잉 도구 막대 숨기기");
   expect(html).not.toContain("draw-separator");
 });

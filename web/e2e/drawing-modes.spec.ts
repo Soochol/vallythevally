@@ -101,8 +101,8 @@ test("지우개: 클릭·끌기·Ctrl+끌기로 지우고, 잠긴 드로잉은 �
   await pollSaved(async () => drawings(scenario)).toEqual(saved);
 
   await expandDock(page);
-  await page.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).click();
-  const help = page.getByRole("dialog", { name: "드로잉 단축키" });
+  await page.getByRole("button", { name: "단축키", exact: true }).click();
+  const help = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(help).toContainText("시연 커서");
   await expect(help).toContainText("붓 획 일부 지우기");
   expect(errors).toEqual([]);

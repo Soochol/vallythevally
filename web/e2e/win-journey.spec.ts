@@ -317,14 +317,14 @@ for (const viewport of VIEWPORTS) {
     await closeOverview(page);
     const tools = page.getByRole("navigation", { name: "드로잉 도구" });
     await tools.hover();
-    await expect(tools.getByRole("button", { name: "드로잉 단축키 도움말" })).toBeVisible();
+    await expect(tools.getByRole("button", { name: "단축키", exact: true })).toBeVisible();
     for (const button of await tools.getByRole("button").all()) {
       if (!await button.isVisible() || !await button.isEnabled()) continue;
       await button.scrollIntoViewIfNeeded();
       await button.click({ trial: true });
     }
-    await tools.getByRole("button", { name: "드로잉 단축키 도움말" }).click();
-    await expect(page.getByRole("dialog", { name: "드로잉 단축키" })).toBeVisible();
+    await tools.getByRole("button", { name: "단축키", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await noScroll(page);
     if (viewport.width !== 1280) await shot(page, testInfo, `canvas-basic-${viewport.width}x${viewport.height}`);

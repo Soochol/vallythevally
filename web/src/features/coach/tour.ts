@@ -60,7 +60,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
   {
     id: "rail",
     title: "오른쪽 세로 메뉴에서 다른 화면으로 이동하세요",
-    body: "홈·히트맵·ETF·백테스트 화면을 작업 영역을 유지한 채 빠르게 오갈 수 있습니다.",
+    body: "시장·히트맵·ETF·백테스트 화면을 작업 영역을 유지한 채 빠르게 오갈 수 있습니다.",
     action: "advance",
   },
   {

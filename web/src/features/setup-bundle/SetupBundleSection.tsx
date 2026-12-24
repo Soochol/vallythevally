@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { detailOpenerKey } from "../../lib/settingsPlace";
 import { openSystemSettings } from "../system-settings/open";
+import { SettingsGroup } from "../system-settings/SettingsGroup";
 import { Notice } from "../ui/Notice";
 import { dateStamp, downloadJson } from "./download";
 import { type ImportRun, useImportRunStore } from "./importRun";
@@ -70,55 +71,60 @@ export function SetupBundleSection() {
   };
 
   return (
-    <div className="sys-stack" data-testid="setup-bundle-section">
-      <section aria-label="셋업 내보내기" className="data-section">
-        <div className="data-pack">
-          <ul aria-label="담기는 종류" className="data-sheet">
-            {SUPPORTED_KIND_SPECS.map((spec) => (
-              <li key={spec.documentKind}>
-                <span>{spec.label}</span>
-                {counts !== null && <b>{counts[spec.documentKind] ?? 0}</b>}
-              </li>
-            ))}
-          </ul>
-          <div className="data-pack-text">
-            {phase.kind === "exported" && <span className="data-pack-num">{phase.documentCount}건</span>}
-            <b>{EXPORT_HEADLINE}</b>
-            <small>{EXPORT_HELP}</small>
-            <button type="button" className="btn-primary" disabled={phase.kind === "exporting"} onClick={() => void onExport()}>
-              {phase.kind === "exporting" ? "내보내는 중…" : "파일 받기"}
+    <div className="sys-groups" data-testid="setup-bundle-section">
+      <SettingsGroup title="내보내기">
+        <section aria-label="셋업 내보내기" className="data-section">
+          <div className="data-pack">
+            <div className="data-pack-text">
+              <div className="data-pack-copy">
+                {phase.kind === "exported" && <span className="data-pack-num">{phase.documentCount}건</span>}
+                <b>{EXPORT_HEADLINE}</b>
+                <small>{EXPORT_HELP}</small>
+              </div>
+              <button type="button" className="btn-primary" disabled={phase.kind === "exporting"} onClick={() => void onExport()}>
+                {phase.kind === "exporting" ? "내보내는 중…" : "파일 받기"}
+              </button>
+            </div>
+            <ul aria-label="담기는 종류" className="data-sheet">
+              {SUPPORTED_KIND_SPECS.map((spec) => (
+                <li key={spec.documentKind}>
+                  <span>{spec.label}</span>
+                  {counts !== null && <b>{counts[spec.documentKind] ?? 0}</b>}
+                </li>
+              ))}
+            </ul>
+          </div>
+          {phase.kind === "exported" && (
+            <Notice tone="info">
+              문서 {phase.documentCount}건을 {phase.fileName} 파일로 내보냈습니다.
+            </Notice>
+          )}
+          {error && <Notice tone="danger">{error}</Notice>}
+        </section>
+      </SettingsGroup>
+
+      <SettingsGroup title="가져오기">
+        <section aria-label={BUNDLE_IMPORT_TITLE} className="data-section">
+          {importRunNotice(run)}
+          <div className="data-row">
+            <div className="data-row-text">
+              <span>{IMPORT_HELP}</span>
+            </div>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".json,.gz,application/json,application/gzip"
+              aria-label="셋업 묶음 파일 선택"
+              className="sr-only"
+              disabled={run.kind === "running"}
+              onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
+            />
+            <button type="button" className="btn" disabled={run.kind === "running"} data-opens={detailOpenerKey({ kind: "bundle-import" })} onClick={() => fileInput.current?.click()}>
+              파일 고르기
             </button>
           </div>
-        </div>
-        {phase.kind === "exported" && (
-          <Notice tone="info">
-            문서 {phase.documentCount}건을 {phase.fileName} 파일로 내보냈습니다.
-          </Notice>
-        )}
-        {error && <Notice tone="danger">{error}</Notice>}
-      </section>
-
-      <section aria-label={BUNDLE_IMPORT_TITLE} className="data-section">
-        {importRunNotice(run)}
-        <div className="data-row">
-          <div className="data-row-text">
-            <b>가져오기</b>
-            <span>{IMPORT_HELP}</span>
-          </div>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".json,.gz,application/json,application/gzip"
-            aria-label="셋업 묶음 파일 선택"
-            className="sr-only"
-            disabled={run.kind === "running"}
-            onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
-          />
-          <button type="button" className="btn" disabled={run.kind === "running"} data-opens={detailOpenerKey({ kind: "bundle-import" })} onClick={() => fileInput.current?.click()}>
-            파일 고르기
-          </button>
-        </div>
-      </section>
+        </section>
+      </SettingsGroup>
     </div>
   );
 }

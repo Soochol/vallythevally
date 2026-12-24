@@ -1,0 +1,3 @@
+.rail-glyph-face { transition: fill var(--dur) var(--ease); }
+.page-rail-item:is([aria-current="page"], [aria-pressed="true"]) .rail-glyph-face { fill: currentColor; }
+.page-rail-item:is([aria-current="page"], [aria-pressed="true"]) .rail-glyph-detail { stroke: var(--raised); }

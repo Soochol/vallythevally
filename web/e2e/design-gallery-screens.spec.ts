@@ -278,7 +278,7 @@ test("d10 공개 모드 계정 메뉴와 계정 설정 @measure", async ({ page,
 const CHART_POPUPS: readonly (readonly [string, (page: Page) => Locator, (page: Page) => Locator])[] = [
   ["e01-axis-mode", (page) => cell(page).getByRole("combobox", { name: "가격축 방식" }), (page) => page.getByRole("menu", { name: "가격축 방식" })],
   ["e01-draw-flyout", (page) => page.getByRole("button", { name: "선 도구 펼치기", exact: true }), (page) => page.getByRole("menu").first()],
-  ["e01-draw-help", (page) => page.getByRole("button", { name: "드로잉 단축키 도움말", exact: true }), (page) => page.getByText("드로잉 단축키").first()],
+  ["e01-draw-help", (page) => page.getByRole("button", { name: "단축키", exact: true }), (page) => page.getByRole("dialog", { name: "단축키", exact: true })],
   ["e01-jump-calendar", (page) => page.locator("[data-jump-cal-trigger]").first(), (page) => page.getByRole("dialog", { name: "과거 날짜 선택", exact: true })],
   ["e01-legend-ma", (page) => cell(page).getByRole("button", { name: /이동평균.*설정 열기/ }).first(), (page) => page.getByRole("region", { name: "이동평균 설정" })],
   ["e01-venue", (page) => desktopVenueCombo(page), (page) => page.getByRole("menu", { name: "거래소", exact: true })],

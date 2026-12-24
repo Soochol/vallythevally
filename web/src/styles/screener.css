@@ -1,7 +1,11 @@
 .screen-fields { padding:var(--s5); gap:var(--s5); }
 .screen-part { display:flex; flex-direction:column; gap:var(--s4); }
-.screen-part + .screen-part { padding-top:var(--s5); border-top:1px solid var(--line-subtle); }
+.screen-part + .screen-part { padding-top:var(--s2); }
 .screen-part>h3 { font-size:var(--fs-m); font-weight:600; }
+.sentence-parts { display: flex; flex-direction: column; gap: var(--s4); }
+.sentence-part { display: grid; grid-template-columns: calc(var(--s6) + var(--s5)) minmax(0, 1fr); }
+.sentence-part-name { color: var(--text); font-size: var(--fs-s); font-weight: 600; line-height: var(--ctl-m); }
+.sentence-part-note { padding-left: calc(var(--s6) + var(--s5)); }
 .sentence-token,
 .sentence-condition [role="combobox"] {
   min-height: var(--ctl-s);

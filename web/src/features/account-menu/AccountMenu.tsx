@@ -110,21 +110,19 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
         )}
         {key.detail !== null && <p>{key.detail}</p>}
       </section>
-      <div className="acct-tiles">
+      <div className="acct-links">
         {items.map((item) => {
           const Glyph = ITEM_GLYPHS[item.id];
           return (
-            <button key={item.id} type="button" role={itemRole} className="acct-tile" onClick={() => run(() => openSystemSettings(item.menu))}>
-              <span className="acct-tile-glyph" aria-hidden="true"><Glyph size={18} /></span>
-              <span>{item.label}</span>
+            <button key={item.id} type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
+              <span className="acct-item-label"><span className="acct-item-glyph" aria-hidden="true"><Glyph size={16} /></span>{item.label}</span>
               {variant.showKeyHints && item.hint && <Kbd aria-hidden="true">{item.hint}</Kbd>}
             </button>
           );
         })}
         {variant.showHotkeys && (
-          <button type="button" role={itemRole} className="acct-tile" onClick={() => run(() => openSystemSettings("hotkeys"))}>
-            <span className="acct-tile-glyph" aria-hidden="true"><KeyboardIcon size={18} /></span>
-            <span>단축키</span>
+          <button type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings("hotkeys"))}>
+            <span className="acct-item-label"><span className="acct-item-glyph" aria-hidden="true"><KeyboardIcon size={16} /></span>단축키</span>
           </button>
         )}
       </div>
@@ -141,7 +139,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
       </div>
       {showReplay && (
         <button type="button" role={itemRole} className="acct-item" onClick={() => run(replayCoachTour)}>
-          <span className="acct-item-label"><span className="grid w-4 flex-none place-items-center" aria-hidden="true"><InfoIcon size={14} /></span>화면 안내 다시 보기</span>
+          <span className="acct-item-label"><span className="acct-item-glyph" aria-hidden="true"><InfoIcon size={16} /></span>화면 안내 다시 보기</span>
         </button>
       )}
       {(view.canLogout || variant.showChartCredit) && (

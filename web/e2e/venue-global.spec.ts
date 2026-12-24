@@ -227,7 +227,7 @@ test("옆 막대 거래소 아이콘은 고른 거래소를 도움말로 알리�
   await page.goto("/");
   await expect(desktopVenueCombo(page)).toBeVisible();
   const combo = desktopVenueCombo(page);
-  await expect(combo.locator("[data-venue-icon]")).toHaveAttribute("data-venue-icon", "combined");
+  await expect(combo).toHaveText("통합");
   await combo.hover();
   await expect(page.getByRole("tooltip")).toHaveText("거래소 · 통합");
   await combo.click();
@@ -241,5 +241,5 @@ test("옆 막대 거래소 아이콘은 고른 거래소를 도움말로 알리�
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(comboBox.x);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(statusBox.y);
   await menu.getByRole("menuitemradio", { name: /^NXT/ }).click();
-  await expect(combo.locator("[data-venue-icon]")).toHaveAttribute("data-venue-icon", "nxt");
+  await expect(combo).toHaveText("NXT");
 });

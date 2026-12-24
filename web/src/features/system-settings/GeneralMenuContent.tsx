@@ -4,7 +4,7 @@ import { ScreenTab } from "./ScreenTab";
 
 export function GeneralMenuContent() {
   return (
-    <div className="sys-stack">
+    <div className="sys-groups">
       <ScreenTab rowsBefore={<OrderConfirmSection />} />
       <ReadOnlyMenuContent menu="general" />
     </div>

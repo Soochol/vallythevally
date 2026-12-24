@@ -3,7 +3,7 @@ import { Icon } from "../../ui/icons";
 
 export function SecureKeyFrame({ origin, place, visible, below, title = "키 전용 보안 칸", children }: { origin: string; place: string; visible: boolean; below: boolean; title?: string; children: ReactNode }) {
   return (
-    <div className={visible ? `flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3 ${below ? "order-last" : ""}` : "hidden"}>
+    <div className={visible ? `flex flex-col gap-2 rounded-m border border-dashed border-warning bg-overlay p-3 ${below ? "order-last" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-start gap-x-3">
         <strong className="flex flex-1 items-center gap-1 text-s font-semibold text-text phone:min-h-11">
           <Icon size={16} aria-hidden="true">

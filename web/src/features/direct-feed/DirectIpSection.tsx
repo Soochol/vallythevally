@@ -22,7 +22,7 @@ export function PathLine({ nodes, highlightIndex }: { nodes: readonly string[]; 
             className={
               index === highlightIndex
                 ? "rounded-s bg-warning-soft px-2 py-0.5 font-semibold text-warning"
-                : "rounded-s bg-bg px-2 py-0.5 font-semibold text-text"
+                : "rounded-s bg-raised px-2 py-0.5 font-semibold text-text"
             }
           >
             {node}

@@ -9,7 +9,7 @@ export interface RailNavPage {
 }
 
 const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
-  home: "홈",
+  home: "시장",
   workspace: "차트",
   heatmap: "히트맵",
   etf: "ETF",

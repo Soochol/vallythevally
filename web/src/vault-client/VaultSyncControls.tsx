@@ -151,7 +151,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   };
   return (
     <section className="bk-stack" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
-      <div className="bk-fig bk-flow" aria-hidden="true">
+      <div className="bk-flow" aria-hidden="true">
         <FlowNode icon={<Icon size={22}><rect x="3" y="4.5" width="18" height="12" rx="1.5" /><path d="M9 20h6M12 16.5V20" /></Icon>} title={isDesktopApp() ? LANE_APP_LABEL : LANE_BROWSER_LABEL} sub={`키 ${keyCount}개`} />
         <i className="bk-line bk-flow-line" data-linked={saved ? "" : undefined} />
         <FlowNode icon={<Icon size={22}><rect x="5" y="11" width="14" height="9" rx="1" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Icon>} title="서버" sub={saved ? "암호화된 채로 저장됨" : "저장 기록 없음"} off={!saved} />

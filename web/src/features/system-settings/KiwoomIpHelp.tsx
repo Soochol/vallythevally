@@ -11,23 +11,20 @@ import type { Command } from "./useCommand";
 
 interface Props {
   status: KiwoomLinkStatus | null;
-  openByItself: boolean;
   checked: PublicIpCheck | null;
   onChecked(result: PublicIpCheck): void;
   command: Command;
   openRequests?: number;
-  inline?: boolean;
 }
 
-export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command, openRequests = 0, inline = false }: Props) {
-  const [userChoice, setUserChoice] = useState<boolean | null>(null);
+export function KiwoomIpHelp({ status, checked, onChecked, command, openRequests = 0 }: Props) {
+  const [open, setOpen] = useState(false);
   const section = useRef<HTMLElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const answered = useRef(openRequests);
-  const open = inline || (userChoice ?? openByItself);
 
   useEffect(() => {
-    if (openRequests > 0) setUserChoice(true);
+    if (openRequests > 0) setOpen(true);
   }, [openRequests]);
 
   useEffect(() => {
@@ -40,18 +37,16 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
   const check = () => void command.run(async () => onChecked(await checkPublicIp()));
 
   return (
-    <section ref={section} aria-label="IP 도움" className={inline ? "flex flex-col gap-3 border-t border-line-subtle pt-3" : "sys-flat"}>
-      {!inline && (
-        <button type="button" aria-expanded={open} className="flex h-11 w-full items-center justify-between rounded-m px-[var(--sys-card-pad,var(--s4))] text-left font-medium hover:bg-hover" onClick={() => setUserChoice(!open)}>
-          <span>공인 IP 확인 · 포털 안내</span>
-          <span aria-hidden="true" className={`text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon /></span>
-        </button>
-      )}
+    <section ref={section} aria-label="IP 도움" className="sys-flat">
+      <button type="button" aria-expanded={open} className="sys-row-button justify-between font-normal" onClick={() => setOpen(!open)}>
+        <span>공인 IP 확인</span>
+        <span aria-hidden="true" className={`text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
+      </button>
       {open && (
-        <div className={inline ? "flex flex-col gap-[var(--sys-stack-gap,var(--s4))]" : "flex flex-col gap-[var(--sys-stack-gap,var(--s4))] px-[var(--sys-card-pad,var(--s4))] pb-[var(--sys-card-pad,var(--s4))]"}>
+        <div className="flex flex-col gap-[var(--sys-stack-gap,var(--s4))] sys-row-open">
           <IpCheck status={status} checked={checked} command={command} onCheck={check} checkButton={checkButton} />
           <div className="flex flex-col gap-2">
-            {inline && <p className="font-medium">포털에 등록</p>}
+            <p className="font-medium">포털에 등록</p>
             <KiwoomPortalSteps />
             <a className="btn self-start" href={KIWOOM_PORTAL_URL} target="_blank" rel="noopener noreferrer">키움 포털 열기 (새 탭) <ExternalLinkIcon size={14} /></a>
           </div>

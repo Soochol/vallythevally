@@ -223,19 +223,17 @@ test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이�
   await expect(menu).toBeVisible();
 });
 
-test("단축키 도움말은 480px 폭 안에서 도구 표와 묶음 넷으로 나뉜다", async ({ page }, testInfo) => {
+test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열고 제목은 왼쪽 칸, 키는 이름 옆에 둔다", async ({ page }) => {
   await open(page);
-  await drawingDock(page).getByRole("button", { name: "드로잉 단축키 도움말", exact: true }).click();
-  const help = page.getByRole("dialog", { name: "드로잉 단축키", exact: true });
-  await expect(help).toBeVisible();
-  if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("help.png") });
-  const frame = await box(help);
-  expect(frame.width).toBeLessThanOrEqual(480);
-  expect(frame.height).toBeLessThanOrEqual(900 * 0.7 + 1);
-  await expect(help.getByRole("region", { name: "도구 단축키", exact: true })).toBeVisible();
-  for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(help.getByRole("region", { name: title, exact: true })).toBeVisible();
-  const [drawing, selecting] = await Promise.all([box(help.getByRole("region", { name: "그리기", exact: true })), box(help.getByRole("region", { name: "고르기", exact: true }))]);
-  expect(selecting.x).toBeGreaterThan(drawing.x + drawing.width - 1);
+  await drawingDock(page).getByRole("button", { name: "단축키", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(sheet).toBeVisible();
+  const drawing = sheet.getByRole("region", { name: "드로잉", exact: true });
+  await expect(sheet.getByRole("region", { name: "찾기·이동", exact: true })).toBeInViewport();
+  await expect(drawing.getByRole("heading")).not.toBeInViewport();
+  const [heading, firstRow] = await Promise.all([box(drawing.getByRole("heading")), box(drawing.getByRole("listitem").first())]);
+  expect(firstRow.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+  for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(sheet.getByRole("region", { name: `드로잉 ${title}`, exact: true })).toBeAttached();
 });
 
 test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 클릭은 1회 Undo로 묶으며 Esc만 세션 전체를 되돌린다", async ({ page, scenario }) => {

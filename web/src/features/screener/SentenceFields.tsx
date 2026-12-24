@@ -21,7 +21,8 @@ interface Props {
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
-const TARGET_ROW = "flex min-h-7 flex-wrap items-center gap-1 text-s text-text-2";
+const TARGET_ROW = "sentence-part";
+const TARGET_CHIPS = "flex min-h-7 flex-wrap items-center gap-1 text-s text-text-2";
 const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
 export const CONDITIONS_NOTE = "1봉은 최신 봉입니다. 3봉은 최신 봉부터 거꾸로 3개입니다.";
 const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", label: "상태" }] as const;
@@ -30,15 +31,18 @@ export function SentenceFields({ draft, locked, pastMode = false, onChange }: Pr
   const pastEligibility = pastMode ? checkPastDraft(draft) : null;
   const skippedExcludes = pastEligibility?.skippedExcludes ?? [];
   const hasSkippedExclude = skippedExcludes.length > 0;
-  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
-    <div className="space-y-1">
+  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="sentence-parts min-w-0 border-0 px-4 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
+    <div className="flex flex-col gap-2">
       <div className={TARGET_ROW} role="group" aria-label="대상 시장">
-        <span className="mr-1">대상</span>
+        <span className="sentence-part-name">대상</span>
+        <div className={TARGET_CHIPS}>
         {MARKETS.map((market) => <button key={market} type="button" aria-pressed={draft.markets.includes(market)} onClick={() => onChange((d) => toggleMarket(d, market))} className="ui-chip">{MARKET_LABEL[market]}</button>)}
         {draft.markets.length === 0 && <span className="text-text-3">두 시장 모두</span>}
+        </div>
       </div>
       <div className={TARGET_ROW} role="group" aria-label="제외">
-        <span className="mr-1">제외</span>
+        <span className="sentence-part-name">제외</span>
+        <div className={TARGET_CHIPS}>
         {EXCLUDE_GROUPS.flatMap(({ group }) => excludesIn(group)).filter((kind) => draft.exclude.includes(kind)).map((kind) => (
           <button
             key={kind}
@@ -53,10 +57,14 @@ export function SentenceFields({ draft, locked, pastMode = false, onChange }: Pr
           </button>
         ))}
         <ScreenerMenu label="제외 추가" className={ROW_ADD} items={EXCLUDE_GROUPS.map(({ group, label }) => ({ kind: "group", label, labelShown: true, items: excludesIn(group).map((kind) => ({ kind: "check", label: EXCLUDE_LABEL[kind], checked: draft.exclude.includes(kind), onSelect: () => onChange((d) => toggleExclude(d, kind)) })) }))}><PlusIcon size={12} /></ScreenerMenu>
+        </div>
       </div>
-      {hasSkippedExclude && <p data-past-skipped-note className="text-xs text-text-3">{PAST_STATUS_EXCLUDE_NOTE}</p>}
+      {hasSkippedExclude && <p data-past-skipped-note className="sentence-part-note text-xs text-text-3">{PAST_STATUS_EXCLUDE_NOTE}</p>}
     </div>
-    <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} pastEligibility={pastEligibility} onChange={onChange} />
+    <div className="sentence-part">
+      <span className="sentence-part-name">조건</span>
+      <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} pastEligibility={pastEligibility} onChange={onChange} />
+    </div>
   </fieldset>;
 }
 
@@ -78,7 +86,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
   const minuteMode = draftMinuteBars(draft);
   const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
   const pastEligibility = givenEligibility !== undefined ? givenEligibility : pastMode ? checkPastDraft(draft) : null;
-  return <div className="space-y-2">
+  return <div className="min-w-0 space-y-2">
     {hasMinute && (
       <div role="group" aria-label="분봉 기준" className="flex flex-wrap items-center gap-1">
         <button type="button" aria-pressed={minuteMode === "confirmed"} onClick={() => onChange((d) => setMinuteBars(d, "confirmed"))} className="ui-chip">확정 봉</button>
@@ -96,7 +104,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
             ]
           : [];
         return (
-          <li key={line.key} className="flex gap-1 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
+          <li key={line.key} className="-mx-1 flex gap-1 rounded-m px-1 py-0.5 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
             <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
             <SentenceCondition
               ids={ids}

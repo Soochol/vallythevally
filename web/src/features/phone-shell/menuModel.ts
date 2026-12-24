@@ -53,7 +53,7 @@ export type PhoneHeaderTitle =
   | { readonly kind: "title"; readonly title: string };
 
 const SCREEN_LABELS = {
-  home: "홈",
+  home: "시장",
   watch: "관심종목",
   journal: "매매 복기",
   market: "시장 종합",

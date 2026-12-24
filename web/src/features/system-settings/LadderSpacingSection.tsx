@@ -12,9 +12,9 @@ export function LadderSpacingSection() {
   const spacing = orderSettings.ladderDensity;
 
   return (
-    <section aria-label={LADDER_DENSITY_LABEL} className="sys-screen-control sys-screen-card" data-testid="density-ladder" title="10호가·호가주문창에 적용">
+    <section aria-label={LADDER_DENSITY_LABEL} className="sys-screen-control" data-testid="density-ladder" title="10호가·호가주문창에 적용">
       <div className="sys-screen-title-row">
-        <h3>{LADDER_DENSITY_LABEL}</h3>
+        <h4>{LADDER_DENSITY_LABEL}</h4>
         <span>{spacing === "auto" ? "밀도 따름" : densityLabel(spacing)}</span>
         <button type="button" className="btn-ghost btn-sm" onClick={() => setLadderSpacing(spacing === "auto" ? resolveLadderDensity(spacing, listDensity) : "auto")}>
           {spacing === "auto" ? "따로 정하기" : "밀도 따르기"}

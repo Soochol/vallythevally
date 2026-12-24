@@ -1,0 +1,17 @@
+@layer components {
+  .hk-sheet-groups { display: flex; flex-direction: column; gap: var(--s6); padding: 0 var(--s4) var(--s5); }
+  .hk-sheet-group { display: grid; grid-template-columns: calc(var(--s6) * 4) minmax(0, 1fr); column-gap: var(--s5); }
+  .hk-sheet-group > h3 { position: sticky; top: 0; align-self: start; font-size: var(--fs-b); font-weight: 600; line-height: var(--ctl-m); }
+  .hk-sheet-line { display: grid; grid-template-columns: calc(var(--s6) * 7) minmax(0, 1fr); align-items: baseline; column-gap: var(--s2); min-height: var(--ctl-m); margin-inline: calc(-1 * var(--s2)); padding: var(--s0) var(--s2); border-radius: var(--r-s); font-size: var(--fs-b); }
+  .hk-sheet-line:hover { background: var(--hover); }
+  .hk-sheet-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); color: var(--text-3); }
+  .hk-sheet-inputs { display: flex; flex-direction: column; color: var(--text-2); }
+  .hk-sheet-inputs > span { display: flex; align-items: center; gap: var(--s1); min-height: var(--ctl-s); white-space: nowrap; }
+  @media (width < 48rem) {
+    .hk-sheet-group { grid-template-columns: minmax(0, 1fr); }
+    .hk-sheet-group > h3 { background: var(--overlay); font-size: var(--fs-m); }
+    .hk-sheet-line { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: var(--touch-min); }
+    .hk-sheet-keys { justify-content: flex-end; }
+    .hk-sheet-inputs { align-items: flex-end; }
+  }
+}

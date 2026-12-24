@@ -18,6 +18,8 @@
 .draw-tool { position:relative; display:grid; place-items:center; width:var(--draw-btn-w); height:var(--draw-btn); border-radius:var(--r-s); color:var(--text-3); cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .draw-tool>svg { width:var(--draw-icon); height:var(--draw-icon); flex:none; }
 .draw-tool:hover { background:var(--hover); color:var(--text); }
+.keycap-face { transition:transform var(--dur) var(--ease); }
+.draw-tool:is(:hover, :focus-visible) .keycap-face { transform:translateY(var(--s0)); }
 .draw-tool[aria-pressed=true] { color:var(--text); background:var(--raised); }
 .draw-tool[data-active-tool][aria-pressed=true] { color:var(--text); background:var(--raised); }
 .draw-tool[data-tone=warn][aria-pressed=true] { color:var(--warning); background:var(--warning-soft); }
@@ -210,13 +212,6 @@
 .draw-text-editor span { flex:1 1 100%; white-space:nowrap; font-size:var(--fs-xs); color:var(--text-3); }
 .draw-text-editor .pop-frame-body > div > button:first-of-type { margin-left:auto; }
 .draw-load-error { position:absolute; top:60px; left:12px; background:var(--surface); border:1px solid color-mix(in srgb, var(--danger) 45%, transparent); padding:var(--s2); border-radius:var(--r-m); pointer-events:auto; font-size:var(--fs-s); color:var(--danger); }
-.ui-popover.drawing-help { width:min(480px, calc(100dvw - 16px)); max-height:min(70dvh, calc(100dvh - 16px)); overflow-y:auto; }
-.drawing-help h3 { padding:var(--s2) 0 var(--s1); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
-.draw-help-tools, .draw-help-sections { padding:0 0 var(--s2); }
-.draw-help-tools>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:var(--s4); }
-.draw-help-sections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--s4); align-content:start; }
-.drawing-help p { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s1) var(--s2); padding:var(--s1) 0; font-size:var(--fs-xs); }
-.drawing-help .ui-kbd { white-space:nowrap; }
 @media (height <= 760px) {
   .drawing-toolbar { --draw-btn-min:26px; --draw-btn:26px; --rail-break:var(--s1); }
 }

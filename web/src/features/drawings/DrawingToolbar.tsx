@@ -2,22 +2,19 @@ import { Popover } from "../../ui/Popover";
 import { Menu } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
-import { Icon, DRAWING_ICONS, MoreIcon, StarIcon } from "../../ui/icons";
+import { Icon, DRAWING_ICONS, KeycapIcon, MoreIcon, StarIcon } from "../../ui/icons";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
-import { gestureSections } from "../../chart/drawings/gestures";
 import { toolsByGroup, toolOf } from "../../chart/drawings/tools";
 import type { Tool } from "../../chart/drawings/toolSpec";
-import { MODES, registeredModes } from "../../chart/drawings/modes";
+import { MODES } from "../../chart/drawings/modes";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { listGroups } from "../../layout/dock/tree";
 import { chartWindows, fittedDock, useLayoutStore, type EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { ownsChartKeyboard } from "../../ui/topLayer";
 import { menuIndex } from "../../ui/position";
-import { isTypingTarget } from "../../lib/typingTarget";
 import { periodBarLabel } from "../../lib/symbol";
 import { allShortcutsOf, keyTitle, shortcutOf, toolActionId, type ActionKeys } from "../../lib/hotkeys";
 
@@ -113,15 +110,6 @@ export function DrawingToolbar() {
 }
 
 function DrawingRail() {
-  const [help, setHelp] = useState(false);
-  const helpAnchor = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!ownsChartKeyboard(e) && e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !isTypingTarget(e.target) && e.target instanceof HTMLElement && e.target.closest("section[aria-label^='칸 ']") && !cellDrawing(useDrawingSession.getState(), useSelectionStore.getState().activeCell).editor) { e.preventDefault(); setHelp((v) => !v); }
-    };
-    window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
-  }, []);
-  const helpDialog = help && <DrawingHelp anchor={helpAnchor} close={() => setHelp(false)} />;
   const active = useDrawingSession((s) => s.tool);
   const mode = useDrawingSession((s) => s.mode);
   const pinned = useDrawingSession((s) => s.pinnedTool);
@@ -171,9 +159,8 @@ function DrawingRail() {
       <MoreButton cellId={cellId} action={action} keys={keys} treeOpen={treeOpen} />
     </div>
     <div className="draw-toolbar-end">
-      <button ref={helpAnchor} className="draw-tool" aria-label="드로잉 단축키 도움말" title="드로잉 단축키" onClick={() => setHelp(!help)}>?</button>
+      <button className="draw-tool" aria-label="단축키" title="단축키 (?)" onClick={() => useSelectionStore.getState().openHotkeySheet()}><KeycapIcon /></button>
     </div>
-    {helpDialog}
   </nav>;
 }
 
@@ -240,17 +227,6 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
       </PopoverFrame>
     </Popover>}
   </div></div>;
-}
-
-function DrawingHelp({ anchor, close }: { anchor: React.RefObject<HTMLButtonElement | null>; close(): void }) {
-  const keys = useActionKeys();
-  const shortcuts = [...toolsByGroup().values()].flat().flatMap((tool) => { const shortcut = allShortcutsOf(keys, toolActionId(tool.tool)); return shortcut ? [{ tool, shortcut }] : []; });
-  return <Popover anchor={anchor} follow placement="right" onClose={close} className="drawing-help" role="dialog" aria-label="드로잉 단축키">
-    <PopoverFrame head={{ title: "드로잉 단축키", onClose: close, closeLabel: "도움말 닫기" }}>
-      <section className="draw-help-tools" aria-label="도구 단축키"><h3>도구</h3><div>{shortcuts.map(({ tool, shortcut }) => <p key={tool.tool}><span>{tool.label}</span><Kbd>{shortcut}</Kbd></p>)}</div></section>
-      <div className="draw-help-sections">{gestureSections(registeredModes()).map((section) => <section key={section.title} aria-label={section.title}><h3>{section.title}</h3>{section.rows.map((h) => <p key={h.keys}><Kbd>{h.keys}</Kbd><span>{h.label}</span></p>)}</section>)}</div>
-    </PopoverFrame>
-  </Popover>;
 }
 
 function MagnetButton({ action, keys }: { action(f: () => void): void; keys: ActionKeys }) {

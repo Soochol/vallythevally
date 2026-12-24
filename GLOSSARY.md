@@ -25,7 +25,7 @@ CME·CBOT에서 거래되는 미국 주가지수 선물의 최근월물. 나스�
 _Avoid_: 나스닥 선물지수, 해외선물
 
 **페이지**:
-작업 영역 밖에 자기 주소를 가진 화면. 홈(`/home`), 휴대폰의 시장 종합(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+작업 영역 밖에 자기 주소를 가진 화면. 시장(`/home`, 코드와 설계 문서에서는 홈), 휴대폰의 시장 종합(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
@@ -325,7 +325,7 @@ _Avoid_: 창별 기준점, 브레이크포인트
 열 목록 창(관심종목·순위·스크리너)이 폭이 모자랄 때 우선순위가 낮은 열부터 숨긴 상태와 그 표시 문구. 숨김은 우선순위 앞부분부터 들어가는 만큼만 남기는 한 함수(`fitByPriority`)로 정해 뒤 순위의 좁은 열이 앞 순위 열 자리를 차지하지 않는다. 관심종목·스크리너는 열 설정에, 순위는 열 머리의 "+N"과 행 풍선말에 숨긴 열과 그 값을 보인다.
 
 **☰ 메뉴**:
-휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **옆 막대**가 쓰는 `page-rail/pages.ts` 페이지 목록(홈·차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 로그인 사용자에게 요청사항, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급·채팅), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **옆 막대**가 쓰는 `page-rail/pages.ts` 페이지 목록(시장·차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 로그인 사용자에게 요청사항, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급·채팅), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 햄버거 서랍, 더보기 시트
 
 **종목 페이지**:

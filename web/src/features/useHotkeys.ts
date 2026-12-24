@@ -4,6 +4,7 @@ import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
 import { useJumpBadgeStore } from "../stores/jumpBadge";
+import { cellDrawing, useDrawingSession } from "../stores/drawingSession";
 import { useSelectionStore } from "../stores/selection";
 import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
@@ -17,7 +18,9 @@ import { activeTapeMatrixWindow, tapeCellSearchTarget } from "./tape-matrix/tape
 const CHART_CELL = "section[aria-label^='칸 '], [data-legend-head]";
 
 function opensHotkeySheet(e: KeyboardEvent): boolean {
-  return e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof Element && e.target.closest(CHART_CELL));
+  if (e.code !== "Slash" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const inChart = e.target instanceof Element && e.target.closest(CHART_CELL) !== null;
+  return !(inChart && cellDrawing(useDrawingSession.getState(), useSelectionStore.getState().activeCell).editor);
 }
 
 export function useHotkeys(enabled: boolean) {

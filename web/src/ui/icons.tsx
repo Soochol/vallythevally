@@ -25,14 +25,6 @@ type P = { size?: number };
 
 export const GripIcon = ({ size = 14 }: P) => <Icon size={size} path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />;
 export const MenuIcon = ({ size = 20 }: P) => <Icon size={size} path="M4 7h16M4 12h16M4 17h16" />;
-export const HomeIcon = ({ size = 18 }: P) => (
-  <Icon size={size}>
-    <path d="M3.5 10.5 12 4l8.5 6.5" />
-    <path d="M5.5 9.5V20h13V9.5" />
-    <path d="M9.5 20v-6h5v6" />
-  </Icon>
-);
-
 export const BrandIcon = ({ size = 22 }: P) => (
   <Icon size={size}>
     <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.7}>
@@ -354,6 +346,15 @@ export const KeyboardIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <rect x="2.5" y="6" width="19" height="12" rx="2" />
     <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7 14h10" />
+  </Icon>
+);
+export const KeycapIcon = ({ size = 20 }: P) => (
+  <Icon size={size}>
+    <path d="M4 9.5V17a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4V9.5" />
+    <g className="keycap-face">
+      <rect x="4" y="3" width="16" height="13.5" rx="3.5" />
+      <path d="M9.5 12.5h5" />
+    </g>
   </Icon>
 );
 export const WalletIcon = ({ size = 16 }: P) => (

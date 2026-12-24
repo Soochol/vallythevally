@@ -36,7 +36,7 @@ const openConditions = async (page: Page) => {
   if (!(await page.getByRole("dialog", { name: "순위 조건" }).isVisible())) await page.getByRole("button", { name: "조건", exact: true }).click();
 };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
-const main = (page: Page) => page.getByRole("main", { name: "홈", exact: true });
+const main = (page: Page) => page.getByRole("main", { name: "시장", exact: true });
 
 const BROKER_NAMES = /키움|한투|한국투자|점검/;
 

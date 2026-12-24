@@ -59,6 +59,15 @@ test("작업 영역에서 ?를 누르면 단축키 판이 열리고 Esc로 닫�
   expect(document.activeElement).toBe(trigger);
 });
 
+test("차트 칸에서 ?를 눌러도 같은 판이 열리고 드로잉 조작이 함께 보인다", () => {
+  render(<><Harness /><section aria-label="칸 1: 삼성전자" tabIndex={0} /></>);
+  pressQuestion(screen.getByLabelText("칸 1: 삼성전자"));
+  expect(sheet()).not.toBeNull();
+  for (const label of ["드로잉", "드로잉 그리기", "드로잉 고르기", "드로잉 옮기기·복제", "드로잉 지우기"]) {
+    expect(screen.getByRole("region", { name: label })).toBeTruthy();
+  }
+});
+
 test("찾기 입력 칸에 초점이 있으면 ?는 글자로 들어가고 판은 열리지 않는다", () => {
   render(<Harness />);
   const input = screen.getByLabelText("입력 칸") as HTMLInputElement;

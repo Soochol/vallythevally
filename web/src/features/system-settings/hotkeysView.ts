@@ -6,7 +6,7 @@ export const LOCKED_KEY_ROWS: readonly (readonly [keys: string, what: string])[]
   ["Ctrl+C · Ctrl+V", "드로잉 복사 · 붙여넣기 (Shift·Alt를 더한 것 포함)"],
   ["Ctrl+Z · Ctrl+Y", "되돌리기 · 다시 하기 (Shift·Alt를 더한 것 포함)"],
   ["방향키", "고른 드로잉 옮기기"],
-  ["Shift+/", "단축키 판 열기 · 차트 위에서는 드로잉 단축키 도움말"],
+  ["Shift+/", "단축키 판 열기"],
   ["Ctrl+W · T · N · R · L · F5", "브라우저가 쓰는 키"],
   ["Tab · Enter", "화면 이동과 선택 (Shift·Ctrl·Alt+Enter는 관심종목 동작에 넣을 수 있음)"],
 ];
@@ -25,36 +25,14 @@ export interface HotkeyGroupView {
   readonly group: HotkeyGroup;
   readonly label: string;
   readonly shown: readonly HotkeyActionDef[];
-  readonly hiddenKeyless: number;
-  readonly foldable: boolean;
 }
 
-export interface FoldState {
-  readonly opened: ReadonlySet<HotkeyGroup>;
-  readonly pinned: ReadonlySet<string>;
-}
-
-export const NO_FOLD_STATE: FoldState = { opened: new Set(), pinned: new Set() };
-
-export function groupViews(keys: ActionKeys, query: string, fold: FoldState = NO_FOLD_STATE): readonly HotkeyGroupView[] {
-  const searching = squeeze(query) !== "";
+export function groupViews(keys: ActionKeys, query: string): readonly HotkeyGroupView[] {
   return (Object.keys(HOTKEY_GROUP_LABEL) as HotkeyGroup[]).flatMap((group) => {
-    const inGroup = HOTKEY_ACTIONS.filter((a) => a.group === group);
-    const label = HOTKEY_GROUP_LABEL[group];
-    if (searching) {
-      const shown = inGroup.filter((a) => actionMatches(a, keys, query));
-      return shown.length === 0 ? [] : [{ group, label, shown, hiddenKeyless: 0, foldable: false }];
-    }
-    const opened = fold.opened.has(group);
-    const keyless = (a: HotkeyActionDef) => (keys[a.id] ?? []).length === 0;
-    const visible = (a: HotkeyActionDef) => !keyless(a) || opened || fold.pinned.has(a.id);
-    const shown = inGroup.filter(visible);
-    const hiddenKeyless = inGroup.length - shown.length;
-    return [{ group, label, shown, hiddenKeyless, foldable: opened || hiddenKeyless > 0 }];
+    const shown = HOTKEY_ACTIONS.filter((a) => a.group === group && actionMatches(a, keys, query));
+    return shown.length === 0 ? [] : [{ group, label: HOTKEY_GROUP_LABEL[group], shown }];
   });
 }
-
-export const keylessCount = (keys: ActionKeys, group: HotkeyGroup): number => HOTKEY_ACTIONS.filter((a) => a.group === group && (keys[a.id] ?? []).length === 0).length;
 
 export interface ChangedAction {
   readonly action: HotkeyActionDef;
@@ -75,7 +53,7 @@ export function lockedReason(key: string): string {
   if (code === "Delete" || code === "Backspace") return "고른 드로잉 지우기에 쓰는 키입니다";
   if (code.startsWith("Arrow")) return "고른 드로잉 옮기기에 쓰는 키입니다";
   if (code === "Tab" || code === "Enter" || code === "NumpadEnter") return "화면 이동과 선택에 쓰는 키입니다";
-  if (code === "Slash") return "단축키 판과 드로잉 단축키 도움말을 여는 키입니다";
+  if (code === "Slash") return "단축키 판을 여는 키입니다";
   if (ctrl && (code === "KeyC" || code === "KeyV")) return "드로잉 복사·붙여넣기에 쓰는 키입니다";
   if (ctrl && (code === "KeyZ" || code === "KeyY")) return "되돌리기·다시 하기에 쓰는 키입니다";
   return "브라우저가 쓰는 키입니다";

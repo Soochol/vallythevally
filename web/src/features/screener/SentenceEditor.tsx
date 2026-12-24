@@ -138,11 +138,13 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
   };
   return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">
     <PopoverFrame>
-    <header className="flex flex-none items-center gap-2 border-b border-line-subtle py-2 pl-3 pr-2">
+    <header className="flex flex-none items-center gap-2 py-2 pl-2 pr-2">
       <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-b font-medium text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
       <button type="button" className="icon-btn flex-none" aria-label="닫기" onClick={onClose}><CloseIcon /></button>
     </header>
-    <div role="group" aria-label="빠른 조건 프리셋" className="flex flex-none flex-wrap items-center gap-1 px-3 py-1">
+    <div role="group" aria-label="빠른 조건 프리셋" className="sentence-part flex-none px-4 pb-1">
+      <span className="sentence-part-name">예시</span>
+      <div className="flex min-h-7 flex-wrap items-center gap-1">
       {SCREENER_QUICK_PRESETS.map((preset: ScreenerQuickPreset) => (
         <button
           key={preset.id}
@@ -161,11 +163,12 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
           {preset.label}
         </button>
       ))}
+      </div>
     </div>
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3 outline-none">
       <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
     </div>
-    <footer className="flex flex-none items-center gap-2 border-t border-line-subtle px-3 py-2">
+    <footer className="flex flex-none items-center gap-2 px-4 pb-3 pt-1">
       <div className="min-w-0 flex-1 text-xs">
         {pastBlocks.length > 0 && <p role="alert" className="text-danger">과거 실행 불가 {pastBlocks.length}건</p>}
         {[nameError, ...alerts].map((message) => message && <p key={message} role="alert" className="text-danger">{message}</p>)}

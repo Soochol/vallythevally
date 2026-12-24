@@ -12,36 +12,26 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
   const usage = query.data;
   const [userChoice, setUserChoice] = useState<boolean | null>(null);
   if (query.isPending) return <div className="sys-card sys-flat"><Skeleton label="호출 한도 불러오는 중" rows={2} /></div>;
-  if (query.isError) return <div className="sys-card sys-flat"><ErrorState message="호출 한도를 불러오지 못했습니다" retry={() => void query.refetch()} /></div>;
+  if (query.isLoadingError) return <div className="sys-card sys-flat"><ErrorState message="호출 한도를 불러오지 못했습니다" retry={() => void query.refetch()} /></div>;
   if (!usage) return null;
   const view = usageView(usage);
   const limited = view.totalRateLimited > 0 || view.rows.some((row) => row.warning);
   const open = userChoice ?? limited;
-  const summary = (
-    <>
-      <span className="text-m font-medium">호출 한도</span>
-      <span className="text-s text-text-2">
-        <span data-testid="usage-minute">지난 1분({view.lastMinute})</span> · <span data-testid="usage-total-limited">서버를 켠 뒤 제한 응답 {view.totalRateLimited}건</span>
-      </span>
-    </>
-  );
   return (
     <section aria-label="호출 한도" className="sys-flat">
-      {view.emptyMessage !== null ? (
-        <div className="sys-card sys-card-tight">
-          <h3 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">{summary}</h3>
-          <p className="text-m text-text-2">{view.emptyMessage}</p>
-        </div>
-      ) : (
-        <>
-          <h3>
-            <button type="button" aria-expanded={open} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-m px-[var(--sys-card-pad,var(--s4))] py-[var(--sys-tile-py,var(--s2))] text-left hover:bg-hover" onClick={() => setUserChoice(!open)}>
-              {summary}
-              <span aria-hidden="true" className={`flex-none text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
-            </button>
-          </h3>
-          {open && (
-            <div className="overflow-x-auto px-[var(--sys-card-pad,var(--s4))] pb-[var(--sys-card-pad,var(--s4))]">
+      <h4>
+        <button type="button" aria-expanded={open} className="sys-row-button justify-between font-normal" onClick={() => setUserChoice(!open)}>
+          <span>호출 한도</span>
+          <span aria-hidden="true" className={`flex-none text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
+        </button>
+      </h4>
+      {open && (
+        <div className="flex flex-col gap-2 sys-row-open">
+          <p className="text-s text-text-2">
+            <span data-testid="usage-minute">지난 1분({view.lastMinute})</span> · <span data-testid="usage-total-limited">서버를 켠 뒤 제한 응답 {view.totalRateLimited}건</span>
+          </p>
+          {view.emptyMessage !== null ? <p className="text-m text-text-2">{view.emptyMessage}</p> : (
+            <div className="overflow-x-auto">
               <table aria-label="TR별 호출 한도 사용률" className="text-m w-full border-collapse">
                 <TableHead data-surface="page">
                   <tr>
@@ -69,7 +59,7 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
               </table>
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );

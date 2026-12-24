@@ -9,7 +9,7 @@ export async function expectFreshnessTone(page: Page, freshness: Locator, tone: 
   }).toPass();
 }
 
-export const main = (page: Page) => page.getByRole("main", { name: "홈", exact: true });
+export const main = (page: Page) => page.getByRole("main", { name: "시장", exact: true });
 export const phoneMain = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
 export const card = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
 export const section = (page: Page, id: string) => main(page).locator(`[data-section="${id}"]`);
