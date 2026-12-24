@@ -16,12 +16,12 @@ const LINK_OFFER_PATH = "/v1/login-link";
 const LINK_NEW_ACCOUNT_PATH = "/v1/login-link/new-account";
 const LINK_EMAIL_PATH = "/v1/login-link/email";
 
-export const CODE_LIFETIME_MS = 10 * 60_000;
-export const RESEND_COOLDOWN_MS = 30_000;
+const RESEND_COOLDOWN_MS = 30_000;
 
 export interface PendingMail {
   readonly email: string;
   readonly expiresAtMs: number;
+  readonly resendAtMs: number;
 }
 
 export type MailFailure = "limited" | "mail_failed" | "disabled" | "invalid" | "gone" | "unreachable";
@@ -97,7 +97,7 @@ async function postForMail(path: string, body: unknown, email: string): Promise<
     const sentAtMs = date === null ? Number.NaN : Date.parse(date);
     const receivedAtMs = Date.now();
     const lifetimeMs = expiresAt * 1000 - (Number.isNaN(sentAtMs) ? receivedAtMs : sentAtMs);
-    return { kind: "sent", pending: { email, expiresAtMs: receivedAtMs + lifetimeMs } };
+    return { kind: "sent", pending: { email, expiresAtMs: receivedAtMs + lifetimeMs, resendAtMs: receivedAtMs + RESEND_COOLDOWN_MS } };
   } catch {
     return { kind: "failed", failure: "unreachable" };
   }
@@ -110,7 +110,7 @@ const PENDING_KEY = "vv.email-login";
 
 export function rememberPendingMail(pending: PendingMail): void {
   try {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ email: pending.email, expiresAtMs: pending.expiresAtMs }));
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
   } catch {
     return;
   }
@@ -127,8 +127,8 @@ export function forgetPendingMail(): void {
 export function recallPendingMail(nowMs: number = Date.now()): PendingMail | null {
   try {
     const stored = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as Partial<PendingMail> | null;
-    if (typeof stored?.email !== "string" || typeof stored.expiresAtMs !== "number" || stored.expiresAtMs <= nowMs) return null;
-    return { email: stored.email, expiresAtMs: stored.expiresAtMs };
+    if (typeof stored?.email !== "string" || typeof stored.expiresAtMs !== "number" || typeof stored.resendAtMs !== "number" || stored.expiresAtMs <= nowMs) return null;
+    return { email: stored.email, expiresAtMs: stored.expiresAtMs, resendAtMs: stored.resendAtMs };
   } catch {
     return null;
   }

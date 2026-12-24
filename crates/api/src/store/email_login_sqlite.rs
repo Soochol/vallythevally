@@ -1,6 +1,7 @@
 use super::login_sqlite::{Arrival, Arrived, Linking, SignupRules, VerifiedMethod, arrive_in, link_in};
 use super::sqlite::SqliteStore;
 use super::sqlite_writer::Verdict;
+use crate::app_login::AppHandoff;
 use contract::session::LoginProvider;
 use sqlx::{Row, SqliteConnection};
 use subtle::ConstantTimeEq;
@@ -136,7 +137,7 @@ impl SqliteStore {
                 if let Some(retry_at) = retry_at_in(connection, &login, now, daily_limit).await? {
                     return Ok(Verdict::Rollback(SendSlot::Limited { retry_at }));
                 }
-                let expires_at = now + EMAIL_LOGIN_SECONDS;
+                let expires_at = AppHandoff::ends_by(login.app_handoff.as_deref(), now + EMAIL_LOGIN_SECONDS);
                 let send = sqlx::query("INSERT INTO email_sends (email_hash, client_hash, sent_at) VALUES ($1, $2, $3)").bind(&login.email_hash).bind(&login.client_hash).bind(now).execute(&mut *connection).await?.last_insert_rowid();
                 sqlx::query("INSERT INTO email_logins (email, email_hash, browser_hash, link_hash, code_hash, return_to, app_handoff, offer_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
                     .bind(&login.email)

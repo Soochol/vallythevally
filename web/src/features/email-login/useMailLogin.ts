@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   applyLoginProgress,
-  CODE_LIFETIME_MS,
   forgetPendingMail,
   type MailFailure,
   type MailOutcome,
   type PendingMail,
   recallPendingMail,
   rememberPendingMail,
-  RESEND_COOLDOWN_MS,
   type StayingProgress,
   submitEmailCode,
 } from "../../session/emailLogin";
@@ -68,7 +66,7 @@ export function useMailLogin({ request, restores = () => true, failureText }: Op
       setProblem(null);
       forgetPendingMail();
     }, Math.max(0, pending.expiresAtMs - Date.now()));
-    const cooldown = pending.expiresAtMs - CODE_LIFETIME_MS + RESEND_COOLDOWN_MS - Date.now();
+    const cooldown = pending.resendAtMs - Date.now();
     setResendReady(cooldown <= 0);
     const resendable = window.setTimeout(() => setResendReady(true), Math.max(0, cooldown));
     return () => {

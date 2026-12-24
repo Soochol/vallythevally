@@ -2,6 +2,7 @@ use super::ai::AiQuotaKey;
 use super::sqlite::{SqliteStore, account_id, corrupt, decode_error};
 use super::sqlite_writer::Verdict;
 use super::{IdentityEntry, SignupGate, SignupSettings, TermsVersion};
+use crate::app_login::AppHandoff;
 use crate::secrets::random_bytes;
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
@@ -153,7 +154,7 @@ pub(super) async fn arrive_in(connection: &mut SqliteConnection, arrival: &Arriv
             .bind(arrival.nickname.as_deref())
             .bind(&arrival.return_to)
             .bind(arrival.app_handoff.as_deref())
-            .bind(rules.now + LOGIN_OFFER_SECONDS)
+            .bind(AppHandoff::ends_by(arrival.app_handoff.as_deref(), rules.now + LOGIN_OFFER_SECONDS))
             .execute(&mut *connection)
             .await?;
         return Ok(Arrived::Offered);

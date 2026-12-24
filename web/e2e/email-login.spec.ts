@@ -178,7 +178,7 @@ for (const { device, use } of DEVICES) {
       await page.reload();
       await expect(codeInput(page)).toBeVisible();
       await expect(page.getByText(EMAIL)).toBeVisible();
-      expect(await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem("vv.email-login")!)))).toEqual(["email", "expiresAtMs"]);
+      expect(await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem("vv.email-login")!)))).toEqual(["email", "expiresAtMs", "resendAtMs"]);
 
       await page.getByRole("button", { name: "바꾸기" }).click();
       await expect(emailInput(page)).toHaveValue(EMAIL);
@@ -367,6 +367,17 @@ for (const { title, pathname, button, reply } of [
     await expectRestart(page);
   });
 }
+
+test("남은 시간이 짧은 메일도 30초가 지나야 다시 받을 수 있다", async ({ page, scenario }) => {
+  serveEmailLogin(scenario);
+  scenario.on("/v1/email-login", () => ({ body: { expiresAt: scenario.now / 1000 + 90 } }));
+  await page.clock.install({ time: scenario.now });
+  await sendMail(page);
+  const resend = page.getByRole("button", { name: "다시 받기" });
+  await expect(resend).toBeDisabled();
+  await page.clock.fastForward("00:31");
+  await expect(resend).toBeEnabled();
+});
 
 test("앱 로그인 화면은 이메일 입력부터 보이고 숫자를 넣으면 앱으로 넘긴다", async ({ page, scenario }) => {
   serveEmailLogin(scenario);

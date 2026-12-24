@@ -26,10 +26,11 @@ describe("applyLoginProgress", () => {
 
 describe("메일을 기다리는 상태", () => {
   test("이메일과 만료 시각만 남기고, 만료된 것은 되살리지 않는다", () => {
-    rememberPendingMail({ email: "me@example.test", expiresAtMs: 5_000 });
+    const pending = { email: "me@example.test", expiresAtMs: 5_000, resendAtMs: 3_000 };
+    rememberPendingMail(pending);
 
-    expect(Object.values(sessionStorage).map((value) => JSON.parse(value as string))).toEqual([{ email: "me@example.test", expiresAtMs: 5_000 }]);
-    expect(recallPendingMail(4_999)).toEqual({ email: "me@example.test", expiresAtMs: 5_000 });
+    expect(Object.values(sessionStorage).map((value) => JSON.parse(value as string))).toEqual([pending]);
+    expect(recallPendingMail(4_999)).toEqual(pending);
     expect(recallPendingMail(5_000)).toBeNull();
   });
 });

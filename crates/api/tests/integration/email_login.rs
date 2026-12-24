@@ -1062,3 +1062,50 @@ async fn acting_on_an_offer_the_browser_no_longer_holds_never_touches_the_newer_
     assert_eq!(browser.post("/v1/login-link/email", &fresh).await.status(), 200);
     assert_eq!(site.outbox.last().to, "tab2@example.test");
 }
+
+#[tokio::test]
+async fn a_mail_requested_from_the_app_ends_when_the_app_stops_waiting() {
+    let site = site().await;
+    let mut system = site.harness.browser();
+    let id = start_app_email(&site, &mut system, "app-state-late-012345").await;
+    site.harness.clock.advance_ms(590_000);
+    let requested = system.post("/v1/email-login", &app_request("late-app@example.test", &id)).await;
+    assert_eq!(requested.status(), 200);
+    assert_eq!(requested.json::<serde_json::Value>().await.unwrap(), json!({ "expiresAt": START_SECS + 600 }));
+    let mail = site.outbox.last();
+    site.harness.clock.advance_ms(10_000);
+    assert!(matches!(site.enter_code(&mut system, &mail.code).await, LoginProgress::Expired));
+    assert!(matches!(site.open_link(&mut system, &mail).await, LoginProgress::Expired));
+}
+
+#[tokio::test]
+async fn a_link_offer_made_for_the_app_ends_when_the_app_stops_waiting() {
+    let site = site().await;
+    site.external_profile("app-offer@example.test");
+    site.harness.login("google", "app-offer-google").await;
+
+    let mut system = site.harness.browser();
+    let id = start_app_email(&site, &mut system, "app-state-offer-01234").await;
+    assert_eq!(system.post("/v1/email-login", &app_request("app-offer@example.test", &id)).await.status(), 200);
+    let mail = site.outbox.last();
+    site.harness.clock.advance_ms(400_000);
+    assert!(matches!(site.open_link(&mut system, &mail).await, LoginProgress::ChooseLink));
+    site.harness.clock.advance_ms(199_000);
+    assert!(offer_of(&mut system).await.is_some());
+    site.harness.clock.advance_ms(1_000);
+    assert!(offer_of(&mut system).await.is_none());
+
+    site.sign_in_by_email("app-external@example.test").await;
+    site.external_profile("app-external@example.test");
+    let mut system = site.harness.browser();
+    let start = format!("{}/v1/app-login/start?provider=naver&port=41234&state=app-state-external-01&challenge={}", site.harness.base, s256(VERIFIER));
+    let authorize = location(&system.get(&start).await);
+    site.harness.idp.set_subject("app-external-naver");
+    let callback = location(&system.get(authorize.as_str()).await);
+    site.harness.clock.advance_ms(300_000);
+    assert_eq!(location(&system.get(callback.as_str()).await).to_string(), site.login_page());
+    let requested = choose(&mut system, "/v1/login-link/email").await;
+    assert_eq!(requested.json::<serde_json::Value>().await.unwrap(), json!({ "expiresAt": site.harness.now_ms() / 1000 + 300 }));
+    site.harness.clock.advance_ms(300_000);
+    assert!(offer_of(&mut system).await.is_none());
+}
