@@ -916,3 +916,21 @@ async fn signing_in_ends_only_the_older_requests_for_the_same_address() {
     assert!(matches!(site.open_link(&mut browser, &older).await, LoginProgress::Expired));
     assert!(is_signed_in(&site.open_link(&mut browser, &elsewhere).await, "/chart?symbol=005930"));
 }
+
+#[tokio::test]
+async fn a_google_or_naver_login_never_rewrites_the_address_of_an_account_made_by_email() {
+    let site = site().await;
+    site.sign_in_by_email("mine@example.test").await;
+    site.external_profile("mine@example.test");
+    let mut browser = site.harness.browser();
+    assert_eq!(site.external(&mut browser, "naver", "n-mine", "").await, site.login_page());
+    assert_eq!(browser.post("/v1/login-link/email", "{}").await.status(), 200);
+    let mail = site.outbox.last();
+    assert!(is_signed_in(&site.open_link(&mut browser, &mail).await, "/"));
+
+    site.external_profile("changed@elsewhere.test");
+    site.harness.idp.set_nickname("새별");
+    let mut later = site.harness.login("naver", "n-mine").await;
+    let view = session_of(&mut later).await.unwrap();
+    assert_eq!((view.email.as_deref(), view.nickname.as_deref()), (Some("mine@example.test"), Some("새별")));
+}

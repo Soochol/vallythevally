@@ -301,7 +301,7 @@ impl SqliteStore {
         let (set_email, email) = profile.email.into_sql();
         self.synced(move |connection| {
             Box::pin(async move {
-                sqlx::query("UPDATE accounts SET nickname = CASE WHEN $2 THEN $3 ELSE nickname END, email = CASE WHEN $4 THEN $5 ELSE email END WHERE id = $1")
+                sqlx::query("UPDATE accounts SET nickname = CASE WHEN $2 THEN $3 ELSE nickname END, email = CASE WHEN $4 AND provider <> 'email' THEN $5 ELSE email END WHERE id = $1")
                     .bind(account.as_bytes().as_slice())
                     .bind(set_nickname)
                     .bind(nickname)
