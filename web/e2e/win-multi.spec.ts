@@ -10,7 +10,7 @@ import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from 
 import { clickWindowAction } from "./window-grab";
 import { BASE, CODE, ordersOn, pinQuote, snapshot, test as directTest, tradingApi, win } from "./order-window";
 import { readyStatus, resultRows } from "./fixtures/screener";
-import { windowPicker, windowKind, openWindowPicker, addWindow } from "./workspace-overview";
+import { windowPicker, openWindowPicker, addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const WINDOW_LIMIT = "창은 50개까지 둘 수 있습니다";
@@ -169,10 +169,9 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
   await openWindowPicker(page);
-  await expect(windowPicker(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
-  for (const item of await windowPicker(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
+  await expect(windowPicker(page).getByRole("option")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
+  for (const item of await windowPicker(page).getByRole("option").all()) await expect(item).toBeDisabled();
   await expect(windowPicker(page)).toContainText(WINDOW_LIMIT);
-  await expect(windowKind(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);
   await page.keyboard.press("Escape");
 
   await page.reload();

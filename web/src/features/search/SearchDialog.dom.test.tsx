@@ -486,7 +486,7 @@ describe("SearchDialog", () => {
     fireEvent.change(input, { target: { value: "000660" } });
 
     const marketGroup = screen.getByRole("group", { name: "시장 필터" });
-    for (const label of ["전체", "코스피", "코스닥", "ETF"]) {
+    for (const label of ["전체", "ETF"]) {
       const btn = within(marketGroup).getByRole("button", { name: label });
       expect(btn.className).toContain("min-h-[var(--touch-min)]");
     }

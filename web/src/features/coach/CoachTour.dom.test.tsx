@@ -153,13 +153,13 @@ test("대상이 없으면 고리 없이 가운데 카드로 보이고 창 크기
   const { container } = renderWithProviders(
     <>
       <header aria-label="차트 도구 막대">
-        <button type="button" aria-label="종목·지표·명령 찾기">검색</button>
+        <button type="button" aria-label="종목·창·지표·명령 찾기">검색</button>
       </header>
       <CoachTourHost page="workspace" />
     </>,
   );
 
-  const searchButton = container.querySelector<HTMLElement>('button[aria-label="종목·지표·명령 찾기"]')!;
+  const searchButton = container.querySelector<HTMLElement>('button[aria-label="종목·창·지표·명령 찾기"]')!;
   const card = screen.getByTestId("coach-tour").querySelector<HTMLElement>("[data-coach-card]")!;
   expect(card.getAttribute("data-coach-placement")).toBe("center");
   expect(document.querySelector("[data-coach-ring]")).toBeNull();

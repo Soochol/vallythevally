@@ -37,7 +37,7 @@ function clamp(value: number, min: number, max: number): number {
 export function selectorsForCoachStep(stepId: CoachStepId, menuOpen: boolean): SelectorRule {
   switch (stepId) {
     case "search":
-      return { mode: "first", selectors: ['header[aria-label="차트 도구 막대"] button[aria-label="종목·지표·명령 찾기"]'] };
+      return { mode: "first", selectors: ['header[aria-label="차트 도구 막대"] button[aria-label="종목·창·지표·명령 찾기"]'] };
     case "replay":
       return { mode: "first", selectors: ['[data-testid="chart-replay-toggle"]:not([aria-disabled="true"])', '.chart-period-seg button[aria-label="분봉"]', ".chart-period-seg button"] };
     case "legend":
@@ -130,7 +130,7 @@ export function placeCoachCard(
   }
 
   return {
-    left: horizontalAligned,
+    left: clamp(hole.x + hole.w - card.w, margin, maxLeft),
     top: clamp(belowTop, margin, maxTop),
     side: "bottom",
   };

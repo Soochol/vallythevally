@@ -106,6 +106,17 @@ export function layoutDraftValue(draft: LayoutDraft): Record<string, unknown> | 
   return parseBodyWithoutRevision(draft.body);
 }
 
+export function renameLayoutDraft(layoutId: string, name: string, revision: { readonly from: number; readonly to: number }): void {
+  const draft = readLayoutDraft(layoutId);
+  const value = draft && layoutDraftValue(draft);
+  if (!draft || !value) return;
+  writeLayoutDraft({
+    ...draft,
+    body: JSON.stringify({ ...value, name }),
+    baseRevision: draft.baseRevision >= revision.from ? revision.to : draft.baseRevision,
+  });
+}
+
 export function readLegacyLayoutUnsaved(
   layoutId: string,
   serverRevision: number,

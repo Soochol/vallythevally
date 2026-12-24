@@ -11,9 +11,8 @@ test.use({ clockStart: "20261109100000", actionTimeout: 10_000, viewport: { widt
 
 const trigger = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^레이아웃:/ });
 const overview = (page: Page) => page.getByRole("dialog", { name: "작업 화면 펼쳐 보기" });
-const search = (page: Page) => overview(page).getByRole("textbox", { name: "창 찾기·더하기" });
-const picker = (page: Page) => overview(page).getByRole("menu", { name: "창 더하기" });
-const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
+const card = (page: Page, id: string) => overview(page).locator(`[data-layout-card="${id}"]`);
+const picture = (page: Page) => overview(page).locator(`[data-layout-picture="${SECOND_LAYOUT}"]`);
 const chart = (id: string): LayoutWindow => ({ id, kind: "chart", link: "a", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS });
 
 function seed(scenario: Scenario) {
@@ -45,7 +44,7 @@ async function openOverview(page: Page, scenario: Scenario) {
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await trigger(page).click();
-  await expect(search(page)).toBeFocused();
+  await expect(overview(page).getByRole("button", { name: "기본", exact: true })).toBeFocused();
 }
 
 async function shot(page: Page, name: string) {
@@ -54,64 +53,47 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(SHOTS, `overview-${name}.png`) });
 }
 
-test("펼치면 가려진 창이 아래로 빠져나오고 누른 창이 맨 앞으로 온다", async ({ page, scenario }) => {
+test("이름을 고르면 그 레이아웃의 그림으로 바뀌고 지금 화면은 숨는다", async ({ page, scenario }) => {
   await openOverview(page, scenario);
-  const plane = await frame(page, "cell-0").boundingBox();
-  await expect.poll(async () => (await frame(page, "cell-1").boundingBox())!.y).toBeGreaterThan(plane!.y);
-  await expect.poll(async () => {
-    const covered = (await frame(page, "cell-1").boundingBox())!;
-    const front = (await frame(page, "cell-0").boundingBox())!;
-    return covered.y >= front.y + front.height;
-  }).toBe(true);
+  const plane = page.locator(".workspace-plane");
+  await expect(plane).toHaveCSS("opacity", "1");
   await shot(page, "open");
-  await overview(page).getByRole("button", { name: "차트 2", exact: true }).click();
-  await expect(overview(page)).toBeHidden();
-  await expect(frame(page, "cell-1")).toHaveAttribute("data-front", "");
-  await expect(trigger(page)).toBeVisible();
+  await card(page, SECOND_LAYOUT).hover();
+  await expect(card(page, SECOND_LAYOUT)).toHaveAttribute("data-picked", "");
+  await expect(picture(page).locator(".wp").first()).toBeVisible();
+  await expect(picture(page)).toHaveCSS("opacity", "1");
+  await expect(plane).toHaveCSS("opacity", "0");
+  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
+  await shot(page, "picked");
 });
 
-test("이름을 치고 방향키로 고른 창을 Enter로 더하면 펼친 채로 자리에 앉는다", async ({ page, scenario }) => {
-  await openOverview(page, scenario);
-  await search(page).click();
-  await expect(picker(page)).toBeVisible();
-  await shot(page, "picker");
-  await search(page).fill("고래");
-  await expect(picker(page).getByRole("menuitem", { name: "고래 체결" })).toHaveAttribute("data-picked", "");
-  await page.keyboard.press("Enter");
-  await expect(picker(page)).toBeHidden();
-  await expect(overview(page)).toBeVisible();
-  await expect(page.locator('[data-canvas-window][data-kind="whale"]')).toHaveCount(1);
-  await expect(overview(page).getByRole("button", { name: "고래 체결", exact: true })).toBeVisible();
-  await shot(page, "added");
-  await page.keyboard.press("Escape");
-  await expect(overview(page)).toBeHidden();
-});
+for (const way of ["이름", "그림", "숫자 키"] as const) {
+  test(`${way}로 다른 레이아웃을 열면 그 레이아웃이 화면을 채운다`, async ({ page, scenario }) => {
+    await openOverview(page, scenario);
+    if (way === "이름") await overview(page).getByRole("button", { name: "호가 집중", exact: true }).click();
+    else if (way === "숫자 키") await page.keyboard.press("2");
+    else {
+      await page.keyboard.press("ArrowDown");
+      await overview(page).getByRole("button", { name: "호가 집중 레이아웃 열기", exact: true }).click();
+    }
+    await expect(overview(page)).toBeHidden();
+    await expect(trigger(page)).toHaveAccessibleName("레이아웃: 호가 집중");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  });
+}
 
-test("옆으로 넘겨 다른 레이아웃을 열면 그 레이아웃이 화면을 채운다", async ({ page, scenario }) => {
+test("단축키로 열고 닫으며 Esc와 빈 곳으로도 닫는다", async ({ page, scenario }) => {
   await openOverview(page, scenario);
-  await page.keyboard.press("ArrowRight");
-  const card = overview(page).locator(`[data-layout-card="${SECOND_LAYOUT}"]`);
-  await expect(card).toHaveAttribute("data-centered", "");
-  await expect(card.locator(".wp").first()).toBeVisible();
-  await shot(page, "browse");
-  await card.getByRole("button", { name: "열기", exact: true }).click();
-  await expect(overview(page)).toBeHidden();
-  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 호가 집중");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-});
-
-test("단축키로 열고 닫으며 Esc는 판을 먼저 닫는다", async ({ page, scenario }) => {
-  await openOverview(page, scenario);
-  await overview(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await expect(picker(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(picker(page)).toBeHidden();
-  await expect(overview(page)).toBeVisible();
   await page.keyboard.press("Backquote");
   await expect(overview(page)).toBeHidden();
   await expect(trigger(page)).toBeFocused();
   await page.keyboard.press("Backquote");
   await expect(overview(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(overview(page)).toBeHidden();
+  await page.keyboard.press("Backquote");
+  await overview(page).getByRole("button", { name: "펼쳐 보기 닫기" }).click({ position: { x: 5, y: 5 } });
+  await expect(overview(page)).toBeHidden();
 });
 
 for (const look of [
@@ -119,39 +101,18 @@ for (const look of [
   { name: "dark-dock", theme: "dark", mode: "dock", viewport: { width: 1600, height: 950 } },
   { name: "light-narrow", theme: "light", mode: "canvas", viewport: { width: 1280, height: 760 } },
 ] as const) {
-  test(`판이 작업 영역 안에 들어온다: ${look.name}`, async ({ page, scenario }) => {
+  test(`이름과 그림이 겹치지 않고 작업 영역 안에 들어온다: ${look.name}`, async ({ page, scenario }) => {
     await page.setViewportSize(look.viewport);
     await page.addInitScript((theme) => localStorage.setItem("vally.theme", theme), look.theme);
     scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: look.mode, theme: look.theme });
     await openOverview(page, scenario);
     await shot(page, `${look.name}-open`);
-    await search(page).click();
-    await expect(picker(page)).toBeVisible();
-    await shot(page, `${look.name}-picker`);
     const stage = (await overview(page).boundingBox())!;
-    await expect.poll(async () => {
-      const panel = (await picker(page).boundingBox())!;
-      return panel.x >= stage.x && panel.y >= stage.y && panel.x + panel.width <= stage.x + stage.width;
-    }).toBe(true);
-    const names = (await picker(page).getByRole("group").last().boundingBox())!;
-    const panel = (await picker(page).boundingBox())!;
-    expect(names.x + names.width).toBeLessThanOrEqual(panel.x + panel.width);
+    const names = (await overview(page).getByRole("group", { name: "레이아웃 목록" }).boundingBox())!;
+    const screen = (await overview(page).getByRole("button", { name: "지금 화면으로 돌아가기" }).boundingBox())!;
+    expect(names.x).toBeGreaterThanOrEqual(stage.x);
+    expect(names.x + names.width).toBeLessThanOrEqual(screen.x);
+    expect(screen.x + screen.width).toBeLessThanOrEqual(stage.x + stage.width);
+    expect(screen.y + screen.height).toBeLessThanOrEqual(stage.y + stage.height);
   });
 }
-
-test("Shift를 누른 채 고르면 판을 열어 두고 여러 창을 이어 더한다", async ({ page, scenario }) => {
-  scenario.reply((url) => url.pathname.endsWith("/trades"), { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await trigger(page).click();
-  await overview(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await picker(page).getByRole("menuitem", { name: "체결", exact: true }).click({ modifiers: ["Shift"] });
-  await expect(page.locator('[data-window-kind="trades"]')).toHaveCount(1);
-  await expect(picker(page)).toBeVisible();
-  await search(page).fill("ㅊㄱ");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Shift+Enter");
-  await expect(page.locator('[data-window-kind="trades"]')).toHaveCount(2);
-  await expect(picker(page)).toBeVisible();
-});

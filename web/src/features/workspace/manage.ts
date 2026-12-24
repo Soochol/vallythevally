@@ -1,5 +1,5 @@
 import type { DuplicateRefusal } from "../../layout/duplicate";
-import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowKind } from "../../layout/kinds";
+import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } from "../../layout/kinds";
 import { touchWindow } from "../../stores/activeWindow";
 import { chartWindows, type DockRoom, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -12,6 +12,11 @@ export const CHART_LIMIT_REASON = kindLimitReason("chart");
 
 export function duplicateReason(refusal: DuplicateRefusal): string {
   return refusal.kind === "kind-full" ? kindLimitReason(refusal.windowKind) : WINDOW_LIMIT_REASON;
+}
+
+export function blockedReason(kind: WindowKind, windows: readonly WindowIdentity[]): string | null {
+  if (kind === "chart" && windows.filter((window) => window.kind === "chart").length >= WINDOW_KINDS.chart.maxCount) return CHART_LIMIT_REASON;
+  return windows.length >= MAX_WINDOWS ? WINDOW_LIMIT_REASON : null;
 }
 
 export function workspaceRoom(): DockRoom | null {

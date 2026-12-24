@@ -3,7 +3,7 @@ import { expect } from "../harness";
 import { toasts } from "./toasts";
 
 export async function runCommand(page: Page, label: string) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true }).click();
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await dialog.getByRole("combobox").fill(`> ${label}`);
   await dialog.getByRole("option", { name: new RegExp(`^${label}`) }).click();

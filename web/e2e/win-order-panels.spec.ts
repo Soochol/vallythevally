@@ -1937,6 +1937,8 @@ test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 �
   await expect(samsungRow.locator(".od-h-eval")).toHaveText("평가 8,400,000");
   await expect(doosanRow.getByTestId("holding-purchase")).toHaveText("126,300,000");
   await expect(doosanRow.locator(".od-h-profit")).toHaveText("−1,234,567원");
+  const colorOf = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).color);
+  expect(await colorOf(doosanRow.locator(".od-h-profit"))).toBe(await colorOf(doosanRow.locator(".od-h-pnl .od-h-rate")));
 
   const thirdLineOrder = await samsungRow.evaluate((row) => {
     const main = row.querySelector<HTMLElement>(".od-h-main")!.getBoundingClientRect();

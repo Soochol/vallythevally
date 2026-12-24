@@ -66,7 +66,7 @@ test("상단 바에는 봉 주기와 거래소가 없고 단축키는 호버 차
   expect(screen.queryByText("거래소")).toBeNull();
 
   act(() => useSelectionStore.getState().setHoveredCell(CELL_2));
-  expect(screen.getByRole("button", { name: "종목·지표·명령 찾기" }).textContent).not.toContain("005930");
+  expect(screen.getByRole("button", { name: "종목·창·지표·명령 찾기" }).textContent).not.toContain("005930");
 
   fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
   expect(periodOf(CELL_2)).toBe("30m");

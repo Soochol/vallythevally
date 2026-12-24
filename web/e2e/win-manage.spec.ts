@@ -9,7 +9,7 @@ import { findSymbol } from "../dev/fakeMarket";
 import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
 import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
-import { layoutTrigger, overviewSearch, windowPicker, windowKind, workspaceSettled, addWindow, layoutAction } from "./workspace-overview";
+import { layoutTrigger, windowPicker, windowKind, addWindow, layoutAction } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -548,18 +548,15 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await expect(drawingFailed(page)).toHaveCount(0);
 });
 
-test("펼쳐 보기의 창 더하기와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
+test("검색의 창 더하기와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await layoutTrigger(page).focus();
-  await page.keyboard.press("Enter");
-  await expect(overviewSearch(page)).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(windowPicker(page).getByRole("combobox")).toBeFocused();
   await page.keyboard.type("유사");
-  await expect(windowKind(page, "유사 패턴")).toHaveAttribute("data-picked", "");
+  await expect(windowKind(page, "유사 패턴")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(windowPicker(page)).toBeHidden();
-  await page.keyboard.press("Escape");
-  await workspaceSettled(page);
   await expect(windowHeader(page, "유사 패턴")).toBeVisible();
 
   await closeButton(page, "유사 패턴").focus();

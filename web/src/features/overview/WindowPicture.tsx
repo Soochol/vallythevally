@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo } from "react";
 import { WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { formatWhole, sampleRandom, SAMPLE_BROKERS, SAMPLE_INVESTORS, SAMPLE_NEWS, SAMPLE_STOCKS, SAMPLE_THEMES } from "./pictureSamples";
+import "./window-picture.css";
 
 const HEAD_H = 32;
 const ROW_H = 26;

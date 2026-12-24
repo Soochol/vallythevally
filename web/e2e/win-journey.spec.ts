@@ -9,7 +9,7 @@ import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
 import { clickHead, pressPoint, clickWindowAction } from "./window-grab";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
-import { layoutTrigger, overview, overviewSearch, windowPicker, windowKind, workspaceSettled, closeOverview, openWindowPicker, addWindow, layoutCard, chooseLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
+import { layoutTrigger, openOverview, pickedLayoutName, windowPicker, windowKind, closeOverview, openWindowPicker, addWindow, layoutCard, chooseLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
 test.describe.configure({ mode: "parallel" });
@@ -311,6 +311,9 @@ for (const viewport of VIEWPORTS) {
       await button.click({ trial: true });
     }
     await openWindowPicker(page);
+    await page.keyboard.press("Escape");
+    await expect(windowPicker(page)).toBeHidden();
+    await openOverview(page);
     await closeOverview(page);
     const tools = page.getByRole("navigation", { name: "드로잉 도구" });
     await tools.hover();
@@ -374,16 +377,12 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   scenario.documents.saveLayout({ ...base, id: "01900000-0000-7000-8000-0000000000b8", name: "복기" });
   await page.goto("/");
   await ready(page);
-  await focusInView(layoutTrigger(page));
-  await page.keyboard.press("Enter");
-  await expect(overviewSearch(page)).toBeFocused();
-  await focusInView(overview(page).getByRole("button", { name: "창 더하기", exact: true }));
-  await page.keyboard.press("Enter");
-  await expect(overviewSearch(page)).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(windowPicker(page).getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("차트");
+  await expect(windowKind(page, "차트")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(windowPicker(page)).toBeHidden();
-  await page.keyboard.press("Escape");
-  await workspaceSettled(page);
   await expect(cell(page, 2)).toBeVisible();
   await page.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(2);
@@ -408,10 +407,9 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   await pollSaved(() => charts(scenario).length).toBe(1);
   await focusInView(layoutTrigger(page));
   await page.keyboard.press("Enter");
-  await expect(overviewSearch(page)).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expect(layoutCard(page, "복기")).toHaveAttribute("data-centered", "");
-  await expect(layoutCard(page, "복기").getByRole("button", { name: "열기", exact: true })).toBeEnabled();
+  await expect(pickedLayoutName(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(layoutCard(page, "복기")).toHaveAttribute("data-picked", "");
   await page.keyboard.press("Enter");
   await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await expect(layoutTrigger(page)).toBeFocused();

@@ -4,9 +4,8 @@
 .workspace-stage[data-moving] :is(.workspace, .canvas-stage) { overflow:visible; }
 .workspace-plane { display:flex; flex:1; min-width:0; min-height:0; transform-origin:0 0; }
 .workspace-stage[data-moving] .workspace-plane { transition:transform var(--dur-overview) var(--ease), opacity var(--dur-overview) var(--ease); }
-.workspace-stage[data-moving] .window-frame { transform-origin:0 0; transition:transform var(--dur-overview) var(--ease); }
-.workspace-plane[data-browsed-away] { opacity:0.6; }
-@media (prefers-reduced-motion:reduce) { .workspace-stage[data-moving] :is(.workspace-plane, .window-frame) { transition:none; } }
+.workspace-plane[data-browsed-away] { opacity:0; }
+@media (prefers-reduced-motion:reduce) { .workspace-stage[data-moving] .workspace-plane { transition:none; } }
 .dock-group { container-type:inline-size; position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:0; border-radius:var(--r-l); background:var(--surface); --strip-bg:var(--surface); --strip-cover:var(--surface); }
 .dock-group[data-kind=chart] { background:var(--chart-bg); --strip-bg:var(--chart-bg); --strip-cover:var(--chart-bg); }
 .dock-tabs { container-type:inline-size; display:flex; flex:none; align-items:stretch; gap:var(--size-6); height:var(--win-toolbar-h); padding:0 var(--size-8) 0 var(--s1); }

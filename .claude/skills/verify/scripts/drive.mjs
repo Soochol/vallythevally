@@ -113,9 +113,12 @@ const journeys = {
     const trigger = page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^레이아웃:/ });
     const overview = page.getByRole("dialog", { name: "작업 화면 펼쳐 보기" });
     const original = await currentLayout(page);
+    await page.getByTitle(SEARCH_BUTTON_TITLE).click();
+    const search = page.getByRole("dialog", { name: "종목 검색", exact: true });
+    await search.getByRole("group", { name: "시장 필터" }).getByRole("button", { name: "창", exact: true }).click();
+    await search.getByRole("option", { name: /^차트 창 더하기/ }).click();
+    await expect(search).toBeHidden();
     await trigger.click();
-    await overview.getByRole("button", { name: "창 더하기", exact: true }).click();
-    await overview.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: "차트", exact: true }).click();
     await expect(trigger).toHaveAttribute("data-layout-dirty", "true");
     await page.screenshot({ path: shot("01-window-added.png") });
     await overview.getByRole("button", { name: "다른 이름으로 저장", exact: true }).click();

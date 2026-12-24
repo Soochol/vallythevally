@@ -23,11 +23,9 @@ test("명령 이름·초성·별칭을 찾고 빈 명령어는 전체를 보인�
   expect(matchingCommands(commands, "")).toEqual(commands);
 });
 
-test("시장 필터와 ETF 종류를 구분한다", () => {
+test("ETF 필터는 ETF만 남긴다", () => {
   const stock: SymbolInfo = { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true };
   expect(matchesMarket(stock, "all")).toBe(true);
-  expect(matchesMarket(stock, "kospi")).toBe(true);
-  expect(matchesMarket(stock, "kosdaq")).toBe(false);
   expect(matchesMarket(stock, "etf")).toBe(false);
   expect(matchesMarket({ ...stock, kind: "etf" }, "etf")).toBe(true);
 });

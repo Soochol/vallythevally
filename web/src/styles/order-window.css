@@ -318,8 +318,8 @@
 .od-h-px, .od-h-buy { color:var(--text); }
 .od-h-rate, .od-h-eval { font-size:var(--fs-xs); font-weight:400; line-height:1.2; color:var(--text-2); white-space:nowrap; }
 .od-h-eval { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
-.od-h-rate[data-tone=up] { color:var(--up); }
-.od-h-rate[data-tone=down] { color:var(--down); }
+.od-h-profit[data-tone=up], .od-h-rate[data-tone=up] { color:var(--up); }
+.od-h-profit[data-tone=down], .od-h-rate[data-tone=down] { color:var(--down); }
 .od-holdings-other { color:var(--text-3); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 @container od-list (width < 340px) {
   .od-rows-head[data-kind=holdings] > .od-h-head-cost { display:none; }

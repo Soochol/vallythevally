@@ -13,7 +13,7 @@ import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, w
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { CLOCK, addWindows, chartReady, marketWindows, openTradingWorkspace, seedWatchlist, serveMarketData, serveWindowData, useLook } from "./ui-audit-data";
-import { layoutTrigger, overview, windowPicker, closeOverview, openWindowPicker } from "./workspace-overview";
+import { layoutTrigger, overview, windowPicker, openWindowPicker } from "./workspace-overview";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
@@ -42,7 +42,7 @@ test("d01 작업 영역·풍선·창 더하기·계정 메뉴 @measure", async (
   await shot(page, "d01-tooltip");
   await openWindowPicker(page);
   await capturePopup(page, "d01-addmenu", windowPicker(page));
-  await closeOverview(page);
+  await page.keyboard.press("Escape");
   await accountMenuButton(page).click();
   await capturePopup(page, "d01-account-menu", page.getByRole("menu", { name: "계정 메뉴" }));
 });

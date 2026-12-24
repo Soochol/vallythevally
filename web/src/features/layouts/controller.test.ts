@@ -243,6 +243,48 @@ test("이름 바꾸기 거절은 이름과 배치 기록·초안을 유지한다
   expect(sent).toHaveLength(0);
 });
 
+test("열지 않은 레이아웃의 이름을 바꾸면 지금 레이아웃은 그대로고 그 레이아웃의 초안 이름과 기준 판도 따라간다", async () => {
+  const memory = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => { memory.set(key, value); },
+    removeItem: (key: string) => { memory.delete(key); },
+  });
+  try {
+    writeLayoutDraft({ layoutId: "next", baseRevision: 10, body: JSON.stringify({ id: "next", name: "next", placement: {} }), dirty: true, updatedAt: 20 });
+    const puts: LayoutInput[] = [];
+    await setup({ put: async (value) => { puts.push(value); return { ...value, updatedAt: 200 }; } }).rename("단타", "next");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ id: "next", name: "단타" });
+    expect(useLayoutStore.getState().layout.name).toBe("기본");
+    expect(autosave.savers.layout.baseRevision()).toBe(10);
+    const draft = readLayoutDraft("next")!;
+    expect(JSON.parse(draft.body)).toMatchObject({ name: "단타", placement: {} });
+    expect(draft).toMatchObject({ dirty: true, baseRevision: puts[0]!.revision });
+    expect(install).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("열지 않은 레이아웃의 사본은 저장된 배치로 만들고 지금 레이아웃을 바꾸지 않는다", async () => {
+  const puts: LayoutInput[] = [];
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await setup({ put: async (value) => { puts.push(value); return { ...value, updatedAt: 200 }; } }).copy("next", " next 사본 ");
+  expect(puts).toHaveLength(1);
+  expect(puts[0]).toMatchObject({ id: "copy", name: "next 사본", windows: stored("next").windows });
+  expect(install).not.toHaveBeenCalled();
+  expect(useLayoutStore.getState().dirty).toBe(true);
+});
+
+test("열지 않은 레이아웃을 지우면 그 레이아웃만 지우고 화면은 바꾸지 않는다", async () => {
+  const removed: string[] = [];
+  await setup({ delete: async (id) => { removed.push(id); } }).delete("next");
+  expect(removed).toEqual(["next"]);
+  expect(install).not.toHaveBeenCalled();
+  expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
+});
+
 test("다른 이름으로 저장은 원본을 서버에 저장하지 않고 현재 초안으로 새 레이아웃을 만들고 원본 초안을 비운다", async () => {
   let copy: LayoutInput | undefined;
   const commands = setup({

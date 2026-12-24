@@ -315,7 +315,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour.locator("[data-coach-shield]")).toHaveCount(0);
 
   await openOverview(page);
-  await expect(tour).toContainText("'새 레이아웃'을 눌러 보세요");
+  await expect(tour).toContainText("'새 레이아웃 만들기'를 눌러 보세요");
   await createLayout(page);
 
   await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 기본 2");
