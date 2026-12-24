@@ -929,7 +929,7 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
   const volPanelId = SAVED_CHART_BASE_SETTINGS.panels[0]!.id;
   const quoteTotalsInd: IndicatorConfig = {
     id: "qt-left-axis",
-    spec: { kind: "quoteTotals", unit: "won", showRatio: true },
+    spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true },
     axis: "left",
     panel: volPanelId,
     visible: true,

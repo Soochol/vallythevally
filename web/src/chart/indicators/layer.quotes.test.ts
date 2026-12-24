@@ -1,4 +1,4 @@
-import { type IChartApi, PriceScaleMode } from "lightweight-charts";
+import { type AutoscaleInfo, type IChartApi, PriceScaleMode } from "lightweight-charts";
 import { expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
@@ -62,7 +62,7 @@ const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", u
 const T0 = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
 const at = (minute: number): UnixSeconds => T0 + minute * 60;
 const bar = (minute: number): Bar => ({ t: at(minute), o: 100, h: 110, l: 90, c: 100 + minute, v: 1000 });
-const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", unit: "shares", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
+const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
 function pointOf(minute: number, ask: number, bid: number, extra: Partial<QuoteTotalPoint> = {}): QuoteTotalPoint {
   return {
@@ -220,7 +220,7 @@ test("총잔량 표시 단위를 바꾸면 면과 범례를 새 단위로 다시
   expect(series.at(-1)!.initialOptions).toMatchObject({ baseValue: 0, topColor: TOKENS.down, bottomColor: TOKENS.up });
   expect(series.at(-1)!.data.map((d) => d.value)).toEqual([-30_000, 30_000]);
 
-  layer.setConfigs([{ ...TOTALS, spec: { kind: "quoteTotals", unit: "won", showRatio: true } }], [{ id: "quotes", stretch: 0.25 }]);
+  layer.setConfigs([{ ...TOTALS, spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true } }], [{ id: "quotes", stretch: 0.25 }]);
   layer.flush();
   expect(series.at(-1)!.data.map((d) => d.value)).toEqual([-3_000_000_000, 3_000_000_000]);
   expect(layer.rows(at(0))[0]).toMatchObject({
@@ -228,6 +228,14 @@ test("총잔량 표시 단위를 바꾸면 면과 범례를 새 단위로 다시
     values: [{ text: "−30.0억", color: TOKENS.up }, { text: "호가비", color: TOKENS.text2 }, { text: "0.63배", color: TOKENS.up }],
   });
   expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["+30.0억", "호가비", "1.50배"]);
+
+  layer.setConfigs([{ ...TOTALS, spec: { kind: "quoteTotals", view: "split", showAsk: true, showBid: true, unit: "shares", showRatio: true } }], [{ id: "quotes", stretch: 0.25 }]);
+  layer.flush();
+  const [ask, bid] = series.slice(-2);
+  expect([ask!.initialOptions.color, bid!.initialOptions.color]).toEqual([TOKENS.down, TOKENS.up]);
+  expect([ask!.data.map((d) => d.value), bid!.data.map((d) => d.value)]).toEqual([[50_000, 90_000], [80_000, 60_000]]);
+  const autoscale = ask!.initialOptions.autoscaleInfoProvider as (base: () => AutoscaleInfo | null) => AutoscaleInfo | null;
+  expect(autoscale(() => ({ priceRange: { minValue: 50_000, maxValue: 90_000 } }))).toEqual({ priceRange: { minValue: 0, maxValue: 90_000 } });
   layer.dispose();
 });
 

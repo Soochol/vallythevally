@@ -33,9 +33,9 @@ import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
-import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed } from "./kinds";
+import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed, type QuoteTotalsSpec } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
-import { avgTurnoverPerMinAt, formatNetQuoteTotal, netQuoteTotal, formatQuoteRatio, periodMinutes, readQuoteRatio, type QuoteRatioReading } from "./quoteTotals";
+import { avgTurnoverPerMinAt, formatNetQuoteTotal, formatQuoteTotalValue, netQuoteTotal, quoteTotalValue, formatQuoteRatio, periodMinutes, readQuoteRatio, type QuoteRatioReading } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -101,6 +101,21 @@ function quoteRatioLegendValue(reading: QuoteRatioReading, askColor: string, bid
     case "empty":
       return null;
   }
+}
+
+function netTotalsLegend({ unit, showRatio }: QuoteTotalsSpec, pt: QuoteTotalPoint, tokens: ThemeTokens): LegendValue[] {
+  const net = netQuoteTotal(unit, pt);
+  const values: LegendValue[] = [{ text: formatNetQuoteTotal(unit, net), color: net === 0 ? tokens.text2 : net > 0 ? tokens.down : tokens.up }];
+  const ratio = showRatio ? quoteRatioLegendValue(readQuoteRatio(pt), tokens.down, tokens.up, tokens.text2) : null;
+  if (ratio !== null) values.push({ text: "호가비", color: tokens.text2 }, ratio);
+  return values;
+}
+
+function splitTotalsLegend({ unit, showAsk, showBid }: QuoteTotalsSpec, pt: QuoteTotalPoint, tokens: ThemeTokens): LegendValue[] {
+  const values: LegendValue[] = [];
+  if (showAsk) values.push({ text: "매도", color: tokens.text2 }, { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "ask", pt)), color: tokens.down });
+  if (showBid) values.push({ text: "매수", color: tokens.text2 }, { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "bid", pt)), color: tokens.up });
+  return values;
 }
 
 function thickestLevel(levels: readonly (readonly [number, number])[]): readonly [number, number] | null {
@@ -412,11 +427,7 @@ export class QuoteIndicatorController {
     if (statusText !== null) {
       values = [{ text: statusText, color: tokens.text2 }];
     } else if (pt) {
-      const { unit, showRatio } = config.spec;
-      const net = netQuoteTotal(unit, pt);
-      values = [{ text: formatNetQuoteTotal(unit, net), color: net === 0 ? tokens.text2 : net > 0 ? tokens.down : tokens.up }];
-      const ratio = showRatio ? quoteRatioLegendValue(readQuoteRatio(pt), tokens.down, tokens.up, tokens.text2) : null;
-      if (ratio !== null) values.push({ text: "호가비", color: tokens.text2 }, ratio);
+      values = config.spec.view === "net" ? netTotalsLegend(config.spec, pt, tokens) : splitTotalsLegend(config.spec, pt, tokens);
     } else {
       values = [{ text: "—", color: tokens.text2 }];
     }

@@ -15,7 +15,8 @@ export type QuoteDepthSpec = {
   dynamicContrast?: boolean;
 };
 export type QuoteTotalsUnit = "shares" | "won";
-export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit; showRatio: boolean };
+export type QuoteTotalsView = "net" | "split";
+export type QuoteTotalsSpec = { kind: "quoteTotals"; view: QuoteTotalsView; showAsk: boolean; showBid: boolean; unit: QuoteTotalsUnit; showRatio: boolean };
 export type QuoteRatioSpec = { kind: "quoteRatio" };
 export type FreshWallDisplay = "number" | "line" | "both";
 export type FreshWallSpec = { kind: "freshWall"; display: FreshWallDisplay; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
@@ -89,6 +90,7 @@ export type FinancialSpec = Extract<IndicatorSpec, { kind: FinancialMetric }>;
 export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매출액", operating_income: "영업이익", owner_roe: "지배주주 ROE", investing_cash_flow: "투자활동 현금흐름", dps: "DPS", debt_ratio: "부채비율" };
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
 export const isQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => spec.kind === "quoteTotals";
+export const isNetQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => isQuoteTotals(spec) && spec.view === "net";
 export const isQuoteRatio = (spec: IndicatorSpec): spec is QuoteRatioSpec => spec.kind === "quoteRatio";
 export const usesQuoteTotalsFeed = (spec: IndicatorSpec): spec is QuoteTotalsSpec | QuoteRatioSpec => isQuoteTotals(spec) || isQuoteRatio(spec);
 export const isQuoteDepth = (spec: IndicatorSpec): spec is QuoteDepthSpec => spec.kind === "quoteDepth";
@@ -113,6 +115,9 @@ export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFi
 export function validateNonTechnicalSpec(spec: IndicatorSpec): SpecValidation {
   if (isTickCvd(spec) && !spec.showWhale && !spec.showLarge && !spec.showMid && !spec.showRetail) {
     return { ok: false, errors: [{ field: "", message: "최소 1개 계층을 선택해야 합니다." }] };
+  }
+  if (isQuoteTotals(spec) && !spec.showAsk && !spec.showBid) {
+    return { ok: false, errors: [{ field: "", message: "매도 총잔량과 매수 총잔량 가운데 하나는 표시해야 합니다." }] };
   }
   if (isFreshWall(spec)) {
     if (!Number.isInteger(spec.windowMin) || spec.windowMin < FRESH_WALL_WINDOW_MIN || spec.windowMin > FRESH_WALL_WINDOW_MAX) {
@@ -209,13 +214,18 @@ export type ChoiceOption =
 
 export type ChoiceLayout = "inline" | "grid";
 
+export interface FieldCondition {
+  readonly key: string;
+  readonly value: string;
+}
+
 export type SpecField =
   | { key: string; label: string; type: "int"; unit?: string }
   | { key: string; label: string; type: "float" }
   | { key: string; label: string; type: "optionalInt"; unit?: string; toggle: string; start: number; max?: number }
   | { key: string; label: string; type: "method" }
   | { key: string; label: string; type: "choice"; layout?: ChoiceLayout; options: readonly ChoiceOption[] }
-  | { key: string; label: string; type: "flag" }
+  | { key: string; label: string; type: "flag"; visibleWhen?: FieldCondition }
   | { key: string; label: string; type: "percent"; min: number; max: number; step: number };
 
 interface KindInfo<K extends IndicatorKind> {
@@ -369,8 +379,11 @@ export const KINDS: Registry = {
   quoteTotals: {
     label: "총잔량",
     place: "panel",
-    defaults: { kind: "quoteTotals", unit: "shares", showRatio: true },
+    defaults: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true },
     fields: [
+      { key: "view", label: "그래프", type: "choice", layout: "grid", options: [["net", "차이"], ["split", "매도·매수 따로"]] },
+      { key: "showAsk", label: "매도 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
+      { key: "showBid", label: "매수 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
       {
         key: "unit",
         label: "표시 단위",
@@ -381,14 +394,20 @@ export const KINDS: Registry = {
           ["won", "금액", "억 원"],
         ],
       },
-      { key: "showRatio", label: "호가비 함께 보기", type: "flag" },
+      { key: "showRatio", label: "호가비 함께 보기", type: "flag", visibleWhen: { key: "view", value: "net" } },
     ],
     parts: [
       { id: "quoteAsk", role: "line", defaultColor: "down", followsPrimary: false },
       { id: "quoteBid", role: "line", defaultColor: "up", followsPrimary: false },
     ],
     name: (s) => (s.unit === "shares" ? "총잔량" : "총잔량 금액"),
-    lines: () => ["quoteBid"],
+    lines: (s) => {
+      if (s.view === "net") return ["quoteBid"];
+      const out: PlotLineId[] = [];
+      if (s.showAsk) out.push("quoteAsk");
+      if (s.showBid) out.push("quoteBid");
+      return out;
+    },
   },
   quoteRatio: {
     label: "호가비",

@@ -135,7 +135,7 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
     const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
     const totalsInd = chart ? parseChartSettings(chart.chartSettings).indicators.find((ind) => ind.spec.kind === "quoteTotals") : undefined;
     return totalsInd ? { spec: totalsInd.spec, visible: totalsInd.visible } : null;
-  }).toEqual({ spec: { kind: "quoteTotals", unit: "shares", showRatio: true }, visible: true });
+  }).toEqual({ spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true }, visible: true });
 });
 
 test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔량으로 저장하고 새로고침 뒤 복원한다", async ({ scenario, screener, page }) => {

@@ -403,7 +403,7 @@ _Avoid_: 전 종목 시세 캐시
 _Avoid_: 호가 봉, 호가 스냅샷, 분별 호가
 
 **총잔량 차이**:
-분봉 종가 시점 10호가의 매도 총잔량에서 매수 총잔량을 뺀 값(주 또는 억 원). 총잔량 지표(`quoteTotals`)가 0을 기준으로 매도가 많으면 위, 매수가 많으면 아래에 면으로 그리고, 가리킨 봉의 **호가비**를 범례에 함께 보인다([ADR 0055](docs/adr/0055-quote-totals-show-ask-minus-bid-with-the-ratio-in-the-legend.md)).
+분봉 종가 시점 10호가의 매도 총잔량에서 매수 총잔량을 뺀 값(주 또는 억 원). 총잔량 지표(`quoteTotals`)가 0을 기준으로 매도가 많으면 위, 매수가 많으면 아래에 면으로 그리고, 가리킨 봉의 **호가비**를 범례에 함께 보인다. 설정에서 매도와 매수 총잔량을 각각 선으로 보는 보기로 바꿀 수 있다([ADR 0055](docs/adr/0055-quote-totals-show-ask-minus-bid-with-the-ratio-in-the-legend.md)).
 
 **소화 시간**:
 **새 호가 벽**의 금액을 최근 20분 평균 분당 거래대금으로 나눈 값(분). 호가 벽을 현재 거래 속도로 소화하는 데 걸리는 시간 규모를 보인다(`absorbMinutes`, `web/src/chart/quotes/freshWalls.ts`).

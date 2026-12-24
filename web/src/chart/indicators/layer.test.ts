@@ -951,7 +951,7 @@ test("가격 지표 범례 원천은 끝점 체결만 반영해 같은 모양은
   f.layer.dispose();
 });
 
-const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", unit: "shares", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
+const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
 function totalsView(values: Record<number, [number, number]>, state: QuoteState = "ready"): QuoteView<QuoteTotalPoint> {
   const points = new Map(
@@ -1023,6 +1023,22 @@ test("총잔량 꼬리가 바뀌면 바뀐 봉만 고쳐 그린다", () => {
   f.layer.setQuoteTotals(totalsView({ ...values, 4: [44, 24] }), at(5));
   f.layer.flush();
   expect(f.net.data.map((d) => d.value)).toEqual([-10, -10, -10, -10, 20, -10]);
+});
+
+test("총잔량 따로 보기는 매도와 매수를 각각 양수 선으로 그리고 꼬리를 이어 그린다", () => {
+  const split: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", view: "split", showAsk: true, showBid: true, unit: "shares", showRatio: true } };
+  const f = fixture("1m", [split], [{ id: "quotes", stretch: 0.25 }]);
+  f.layer.reset({ bars: range(0, 3).map((m) => bar(m)), current: null, nextBefore: null });
+  f.layer.setQuoteTotals(totalsView({ 0: [10, 20], 1: [11, 25], 3: [23, 13], 4: [30, 40] }));
+  f.layer.flush();
+  const [ask, bid] = f.series as [FakeSeries, FakeSeries];
+  expect(f.series).toHaveLength(2);
+  expect(ask.data.map((d) => d.value)).toEqual([10, 11, 23]);
+  expect(bid.data.map((d) => d.value)).toEqual([20, 25, 13]);
+  const next = bar(4);
+  f.layer.advance({ bars: range(0, 3).map((m) => bar(m)), current: next, nextBefore: null }, next, "live");
+  f.layer.flush();
+  expect([lastOf(ask)?.value, lastOf(bid)?.value]).toEqual([30, 40]);
 });
 
 test("총잔량 범례는 값과 수집하지 않는 종목을 알린다", () => {
