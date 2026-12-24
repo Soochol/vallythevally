@@ -10,8 +10,9 @@ import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { isPublicHomeRead, isVisitorRead } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
-import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, reloadChart, shellAlert, test as base, type Scenario } from "./harness";
-import { headSymbol } from "./window-grab";
+import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, reloadChart, shellAlert, test as base, windowHeaderById, type Scenario } from "./harness";
+import { openAdd } from "./indicator-ui";
+import { dragHeadTo, headSymbol } from "./window-grab";
 
 const SAMSUNG = "005930";
 const HYNIX = "000660";
@@ -183,9 +184,19 @@ test("순위에서 종목을 누르면 같은 연동 색의 모든 창이 그 �
   await expect.poll(() => hub.messages().some((message) => message.type === "subscribe" && message.symbol === picked.code)).toBe(true);
 });
 
-test("봉 간격과 종목을 바꿔도 계정 문서 요청이 없고 새로고침하면 그대로다", async ({ page, scenario }) => {
+test("창 자리·봉 간격·지표·종목을 바꿔도 계정 문서 요청이 없고 새로고침하면 그대로다", async ({ page, scenario }) => {
   await visit(page, scenario, "charts");
+  const ranking = canvasWindow(page, "ranking");
+  const before = (await ranking.boundingBox())!;
+  await dragHeadTo(page, windowHeaderById(page, "ranking"), { x: before.x - 300, y: before.y + 200 });
+  await expect.poll(async () => (await ranking.boundingBox())!.x).toBeLessThan(before.x - 100);
+  const moved = (await ranking.boundingBox())!;
   await chartPeriods(page, 1).getByRole("button", { name: "주", exact: true }).click();
+  const dialog = await openAdd(page);
+  await dialog.getByRole("option", { name: "RSI", exact: true }).click();
+  await page.keyboard.press("Escape");
+  const rsi = chartFrame(page, 1).locator("[data-indicator-row]").filter({ hasText: "RSI" });
+  await expect(rsi).toHaveCount(1);
   await viewSymbol(page, HYNIX);
   await expect(chartSymbol(page, 2)).toContainText("SK하이닉스");
 
@@ -193,6 +204,8 @@ test("봉 간격과 종목을 바꿔도 계정 문서 요청이 없고 새로고
 
   await expect(chartPeriods(page, 1).getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(chartSymbol(page, 1)).toContainText("SK하이닉스");
+  await expect(rsi).toHaveCount(1);
+  expect(Math.abs((await ranking.boundingBox())!.x - moved.x)).toBeLessThan(2);
   await expect(shellAlert(page)).toHaveCount(0);
   expect(documentRequests(scenario)).toEqual([]);
 });
