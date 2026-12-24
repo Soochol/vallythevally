@@ -1,14 +1,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
-use domain::{KstDate, KstTime};
-use serde::de::DeserializeOwned;
+use domain::KstTime;
 use serde::{Deserialize, Serialize};
 
-use super::board::Signature;
-use super::format::{Broker, DataKind, Envelope, FORMAT_VERSION, Header, HeaderOnly};
+use super::format::{Broker, DataKind, Header};
+use super::parts::{Part, PartFolder, read_part};
 use browser_contract::{self as api, BalanceSort, ExpectedSort, Excludes, Market, NetDirection, Percent, Ranking, RankingFigures, RankingInvestor, RankingMarket, SymbolCode, TradeUnit, TradingSession, Venue, ViewSpan, Won};
 
 pub const DEFAULT_PAGES: u8 = 5;
@@ -167,7 +165,7 @@ pub fn to_api_broker(broker: Broker) -> api::Broker {
     }
 }
 
-fn merge(observation_date: String, parts: &[Arc<Loaded>]) -> MergedRankings {
+fn merge(observation_date: String, parts: &[Arc<Part<RankingsPartBody>>]) -> MergedRankings {
     let mut candidates: HashMap<String, Vec<MergedCondition>> = HashMap::new();
     for part in parts {
         for entry in &part.body.conditions {
@@ -193,27 +191,9 @@ fn merge(observation_date: String, parts: &[Arc<Loaded>]) -> MergedRankings {
     MergedRankings { observation_date, parts: parts.iter().map(|part| part.header.clone()).collect(), by_condition }
 }
 
-struct Loaded {
-    key_name: String,
-    header: Header,
-    body: RankingsPartBody,
-}
-
-struct CachedPart {
-    signature: Signature,
-    loaded: Option<Arc<Loaded>>,
-}
-
-#[derive(Default)]
-struct Seen {
-    date: Option<String>,
-    parts: HashMap<PathBuf, CachedPart>,
-}
-
 pub struct RankingsBoard {
     current: RwLock<Option<Arc<MergedRankings>>>,
-    seen: Mutex<Seen>,
-    errors: AtomicU64,
+    folder: PartFolder<RankingsPartBody>,
 }
 
 impl Default for RankingsBoard {
@@ -224,7 +204,7 @@ impl Default for RankingsBoard {
 
 impl RankingsBoard {
     pub fn new() -> Self {
-        RankingsBoard { current: RwLock::new(None), seen: Mutex::new(Seen::default()), errors: AtomicU64::new(0) }
+        RankingsBoard { current: RwLock::new(None), folder: PartFolder::new(DataKind::Rankings, "순위 조각을 읽지 못해 이전 조각을 둡니다") }
     }
 
     pub fn current(&self) -> Option<Arc<MergedRankings>> {
@@ -232,7 +212,7 @@ impl RankingsBoard {
     }
 
     pub fn errors(&self) -> u64 {
-        self.errors.load(Ordering::Relaxed)
+        self.folder.errors()
     }
 
     pub fn age_secs(&self, now: KstTime) -> Option<i64> {
@@ -241,90 +221,14 @@ impl RankingsBoard {
     }
 
     pub fn poll(&self, dir: &Path) {
-        let Some((date, folder)) = newest_date_folder(dir) else { return };
-        let files = fragment_files(&folder);
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        let same_date = seen.date.as_deref() == Some(date.as_str());
-        let mut changed = !same_date;
-        if !same_date {
-            seen.parts.clear();
-            seen.date = Some(date.clone());
-        }
-        let before = seen.parts.len();
-        seen.parts.retain(|path, _| files.iter().any(|(candidate, _)| candidate == path));
-        changed |= seen.parts.len() != before;
-        for (path, key_name) in &files {
-            let Ok(meta) = std::fs::metadata(path) else { continue };
-            let signature = Signature::of(path.clone(), &meta);
-            if seen.parts.get(path).is_some_and(|cached| cached.signature == signature) {
-                continue;
-            }
-            changed = true;
-            let previous = seen.parts.get(path).and_then(|cached| cached.loaded.clone());
-            let loaded = match read_part(path, key_name) {
-                Ok(loaded) => Some(Arc::new(loaded)),
-                Err(reason) => {
-                    self.errors.fetch_add(1, Ordering::Relaxed);
-                    tracing::warn!(path = %path.display(), %reason, "순위 조각을 읽지 못해 이전 조각을 둡니다");
-                    previous
-                }
-            };
-            seen.parts.insert(path.clone(), CachedPart { signature, loaded });
-        }
-        if !changed {
-            return;
-        }
-        let mut parts: Vec<Arc<Loaded>> = seen.parts.values().filter_map(|cached| cached.loaded.clone()).collect();
-        parts.sort_by(|a, b| a.key_name.cmp(&b.key_name));
-        drop(seen);
-        let merged = (!parts.is_empty()).then(|| Arc::new(merge(date, &parts)));
+        let Some(changed) = self.folder.poll(dir) else { return };
+        let merged = (!changed.parts.is_empty()).then(|| Arc::new(merge(changed.observation_date, &changed.parts)));
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = merged;
     }
 }
 
-fn newest_date_folder(dir: &Path) -> Option<(String, PathBuf)> {
-    let entries = std::fs::read_dir(dir.join(DataKind::Rankings.folder())).ok()?;
-    entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            KstDate::parse_yyyymmdd(&name)?;
-            entry.file_type().ok()?.is_dir().then(|| (name, entry.path()))
-        })
-        .max_by(|a, b| a.0.cmp(&b.0))
-}
-
-fn fragment_files(folder: &Path) -> Vec<(PathBuf, String)> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-    entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let key_name = name.strip_suffix(".json")?;
-            (!key_name.is_empty() && !key_name.starts_with('.')).then(|| (entry.path(), key_name.to_owned()))
-        })
-        .collect()
-}
-
 pub fn read_own_part(dir: &Path, observation_date: &str, key_name: &str) -> Option<RankingsPartBody> {
-    read_part(&part_path(dir, observation_date, key_name), key_name).ok().map(|loaded| loaded.body)
-}
-
-fn read_part(path: &Path, key_name: &str) -> Result<Loaded, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let peek: HeaderOnly = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if peek.header.format_version != FORMAT_VERSION {
-        return Err(format!("모르는 형식 버전 {}", peek.header.format_version));
-    }
-    if peek.header.kind != DataKind::Rankings {
-        return Err("폴더와 자료 종류가 다릅니다".to_owned());
-    }
-    let Envelope { header, body } = parse::<RankingsPartBody>(&bytes)?;
-    Ok(Loaded { key_name: key_name.to_owned(), header, body })
-}
-
-fn parse<B: DeserializeOwned>(bytes: &[u8]) -> Result<Envelope<B>, String> {
-    serde_json::from_slice(bytes).map_err(|e| e.to_string())
+    read_part(&part_path(dir, observation_date, key_name), DataKind::Rankings, key_name).ok().map(|part| part.body)
 }
 
 pub fn broker_of_part(header: &Header) -> Option<Broker> {
