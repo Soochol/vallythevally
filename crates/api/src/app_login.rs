@@ -332,7 +332,7 @@ async fn start(State(state): Shared, RawQuery(raw): RawQuery) -> Result<Response
     let nonce = random_string(32);
     let idp_code_verifier = match provider {
         LoginProvider::Google => Some(random_string(32)),
-        LoginProvider::Naver => None,
+        LoginProvider::Naver | LoginProvider::Email => None,
     };
     let idp_code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
     let pending = PendingAppRow {

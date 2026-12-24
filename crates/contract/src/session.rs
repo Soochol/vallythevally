@@ -10,6 +10,7 @@ use crate::ticket::AccountId;
 pub enum LoginProvider {
     Google,
     Naver,
+    Email,
 }
 
 impl LoginProvider {
@@ -17,6 +18,7 @@ impl LoginProvider {
         match text {
             "google" => Some(LoginProvider::Google),
             "naver" => Some(LoginProvider::Naver),
+            "email" => Some(LoginProvider::Email),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl LoginProvider {
         match self {
             LoginProvider::Google => "google",
             LoginProvider::Naver => "naver",
+            LoginProvider::Email => "email",
         }
     }
 }

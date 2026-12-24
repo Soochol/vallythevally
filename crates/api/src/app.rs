@@ -519,7 +519,7 @@ async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Resu
     let nonce = random_string(32);
     let idp_code_verifier = match provider {
         LoginProvider::Google => Some(random_string(32)),
-        LoginProvider::Naver => None,
+        LoginProvider::Naver | LoginProvider::Email => None,
     };
     let code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
     let pending = NewPendingLogin { idp_state: &idp_state, provider, browser_secret: &browser_secret, nonce: &nonce, idp_code_verifier: idp_code_verifier.as_deref() };
