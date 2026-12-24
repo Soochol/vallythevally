@@ -3,7 +3,7 @@ import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBla
 import { cell, expect, shellAlert } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
-const PREMARKET_TRADED: DayPrices = { open: "-", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
+const PREMARKET_TRADED: DayPrices = { open: "—", previousClose: "35,400", volume: "260만", tradedValue: "920억" };
 
 for (const clock of ["08:37:00", "08:45:00"]) {
   test.describe(`${clock} 장전`, () => {
