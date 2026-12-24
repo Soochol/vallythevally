@@ -414,6 +414,19 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     expect(got[1]).toMatchObject({ bar: { t: at(3) } });
   });
 
+  test("한 프레임이 여러 구간을 건너뛰면 사이 봉도 차례로 확정한다", () => {
+    const { got, push } = barHarness("1m");
+    push("snapshot", BASE, [minute(3, 70_000, 3)]);
+    push("delta", BASE, [minute(6, 70_300), minute(4, 70_100), minute(5, 70_200)]);
+    expect(got.map((event) => [event.type, "bar" in event ? event.bar.t : null])).toEqual([
+      ["subscribed", null],
+      ["confirmed", at(3)],
+      ["confirmed", at(4)],
+      ["confirmed", at(5)],
+      ["bar", at(6)],
+    ]);
+  });
+
   test("미완성 구간에서 넘어가면 차트가 REST로 다시 읽게 하고 새 구간부터 받는다", () => {
     const { got, push } = barHarness("5m");
     push("snapshot", BASE + 2 * 60_000 + 500, [minute(2, 70_000, 3)]);

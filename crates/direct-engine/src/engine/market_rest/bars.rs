@@ -40,6 +40,7 @@ pub(super) struct CachedSeries {
     pub(super) cont: Option<Cont>,
     pub(super) current: Option<PeriodBar>,
     pub(super) unconfirmed_from: Option<Bucket>,
+    pub(super) closing: Option<ConfirmedBar>,
     pub(super) last_access_ms: i64,
 }
 
@@ -73,6 +74,7 @@ impl BarsCache {
             cont: None,
             current: None,
             unconfirmed_from: None,
+            closing: None,
             last_access_ms: now_ms,
         });
         entry.last_access_ms = now_ms;
@@ -354,6 +356,7 @@ impl BarsJob {
                 let series = cache.entry_mut(self.key, now, now_ms);
                 let (confirmed, current) = split_current(&page.rows, now);
                 series.current = current;
+                series.closing = closing_bar(&page.rows, now);
                 series.unconfirmed_from = page.rows.iter().filter(|row| !row.bucket.is_confirmed_at(now)).map(|row| row.bucket).min_by_key(|bucket| bucket.start());
                 let connects = match (confirmed.first(), series.bars.last()) {
                     (Some(oldest_new), Some(newest_old)) => oldest_new.bucket.start() <= newest_old.bucket.start(),
@@ -586,6 +589,10 @@ pub(super) fn split_current(rows: &[PeriodBar], now: KstTime) -> (Vec<ConfirmedB
     (confirmed, current)
 }
 
+fn closing_bar(rows: &[PeriodBar], now: KstTime) -> Option<ConfirmedBar> {
+    rows.iter().rev().filter(|row| !row.bucket.is_confirmed_at(now)).nth(1).map(|row| ConfirmedBar::from_kiwoom(row.bucket, row.ohlcv))
+}
+
 pub(super) fn ingest(series: &mut CachedSeries, confirmed: Vec<ConfirmedBar>, next: Option<Cont>) {
     let reaches_oldest = match (confirmed.first(), series.bars.first()) {
         (Some(new), Some(old)) => new.bucket.start() <= old.bucket.start(),
@@ -617,7 +624,10 @@ pub(super) fn window(held: &[ConfirmedBar], reached_origin: bool, before: Option
 }
 
 pub(super) fn build_bars_json(key: SeriesKey, series: &CachedSeries, before: Option<KstTime>, limit: usize) -> Result<String, MarketQueryError> {
-    let (bars, next_before) = window(&series.bars, series.reached_origin, before, limit);
+    let (mut bars, next_before) = window(&series.bars, series.reached_origin, before, limit);
+    if before.is_none() {
+        bars.extend(series.closing.filter(|closing| series.bars.last().is_none_or(|newest| newest.bucket.start() < closing.bucket.start())));
+    }
     if before.is_some() && key.period.is_intraday() && series.reached_origin && bars.is_empty() {
         return Err(MarketQueryError::BeyondDirectRange);
     }

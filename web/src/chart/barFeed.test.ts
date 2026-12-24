@@ -552,6 +552,61 @@ describe("BarFeed 실시간", () => {
     expect(shown(history())).toEqual(["0:0", "60:60", "120:9"]);
   });
 
+  test("확정 없이 다음 봉이 오면 앞 봉을 남기고 최신 쪽의 값으로 바로잡는다", async () => {
+    const { feed, calls, events, flush, history, push } = realtime();
+    feed.open(key("005930", "1m"));
+    calls[0]!.resolve(page([bar(0)], null, bar(60, 5)));
+    await flush();
+    push({ type: "bar", sub: "s1", seq: 1, bar: bar(120, 8) });
+    expect(shown(history())).toEqual(["0:0", "60:5", "120:8"]);
+    push({ type: "bar", sub: "s1", seq: 2, bar: bar(120, 9) });
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve(page([bar(0), bar(60, 7)], null, bar(120, 8)));
+    await flush();
+    expect(events).toEqual(["reset 1", "confirmed 60:5", "live 120:8", "live 120:9", "confirmed 60:7"]);
+    expect(shown(history())).toEqual(["0:0", "60:7", "120:9"]);
+  });
+
+  test("바로잡을 최신 쪽을 받지 못하면 남긴 봉을 그대로 두고 실패를 알리지 않는다", async () => {
+    const { feed, calls, events, flush, history, push } = realtime();
+    feed.open(key("005930", "1m"));
+    calls[0]!.resolve(page([bar(0)], null, bar(60, 5)));
+    await flush();
+    push({ type: "bar", sub: "s1", seq: 1, bar: bar(120, 8) });
+    calls[1]!.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
+    await flush();
+    expect(events).toEqual(["reset 1", "confirmed 60:5", "live 120:8"]);
+    expect(shown(history())).toEqual(["0:0", "60:5", "120:8"]);
+  });
+
+  test("바로잡을 최신 쪽에 못 받은 봉이 더 있으면 처음부터 다시 받는다", async () => {
+    const { feed, calls, flush, history, push } = realtime();
+    feed.open(key("005930", "1m"));
+    calls[0]!.resolve(page([bar(0)], null, bar(60, 5)));
+    await flush();
+    push({ type: "bar", sub: "s1", seq: 1, bar: bar(180, 8) });
+    calls[1]!.resolve(page([bar(0), bar(60, 7), bar(120, 6)], null, bar(180, 8)));
+    await flush();
+    expect(calls).toHaveLength(3);
+    calls[2]!.resolve(page([bar(0), bar(60, 7), bar(120, 6)], null, bar(180, 8)));
+    await flush();
+    expect(shown(history())).toEqual(["0:0", "60:7", "120:6", "180:8"]);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("바로잡을 최신 쪽이 오기 전에 종목을 바꾸면 버린다", async () => {
+    const { feed, calls, flush, history, push } = realtime();
+    feed.open(key("005930", "1m"));
+    calls[0]!.resolve(page([bar(0)], null, bar(60, 5)));
+    await flush();
+    push({ type: "bar", sub: "s1", seq: 1, bar: bar(120, 8) });
+    feed.open(key("000660", "1m"));
+    calls[2]!.resolve(page([bar(0, 1)], null, bar(60, 2)));
+    calls[1]!.resolve(page([bar(0), bar(60, 7)], null));
+    await flush();
+    expect(shown(history())).toEqual(["0:1", "60:2"]);
+  });
+
   test("새 봉이 열린 뒤 온 바로 앞 봉의 confirmed는 그 봉만 바꾸고 현재 봉을 지킨다", async () => {
     const { feed, calls, events, flush, history, push } = realtime();
     feed.open(key("005930", "1m"));

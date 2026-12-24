@@ -139,6 +139,7 @@ struct Series {
     /// 마지막 최신 페이지 조회가 준 진행 중 구간 봉. 캐시 구간에는 넣지 않는다.
     current: Option<PeriodBar>,
     unconfirmed_from: Option<Bucket>,
+    closing: Option<ConfirmedBar>,
 }
 
 #[derive(Clone)]
@@ -453,6 +454,7 @@ impl BarService {
                     cont: None,
                     current: None,
                     unconfirmed_from: None,
+                    closing: None,
                 }),
             })
         });
@@ -471,6 +473,7 @@ impl BarService {
         let now = self.clock.now();
         let (confirmed, current) = split_current(&page.rows, now);
         s.current = current;
+        s.closing = closing_bar(&page.rows, now);
         s.unconfirmed_from = page.rows.iter().filter(|row| !row.bucket.is_confirmed_at(now)).map(|row| row.bucket).min_by_key(|bucket| bucket.start());
         let connects = match (confirmed.first(), s.bars.last()) {
             (Some(oldest_new), Some(newest_old)) => oldest_new.bucket.start() <= newest_old.bucket.start(),
@@ -629,6 +632,10 @@ fn split_current(rows: &[PeriodBar], now: KstTime) -> (Vec<ConfirmedBar>, Option
     (confirmed, current)
 }
 
+fn closing_bar(rows: &[PeriodBar], now: KstTime) -> Option<ConfirmedBar> {
+    rows.iter().rev().filter(|row| !row.bucket.is_confirmed_at(now)).nth(1).map(|row| ConfirmedBar::from_kiwoom(row.bucket, row.ohlcv))
+}
+
 /// 두 오름차순 목록을 합친다. 같은 시작 시각이면 `new`가 이긴다.
 pub(crate) fn merge(old: Vec<ConfirmedBar>, new: Vec<ConfirmedBar>) -> Vec<ConfirmedBar> {
     let mut all = new;
@@ -648,7 +655,10 @@ pub(crate) fn window(held: &[ConfirmedBar], reached_origin: bool, before: Option
 }
 
 fn build_page(s: &Series, before: Option<KstTime>, limit: usize) -> BarPage {
-    let (bars, next_before) = window(&s.bars, s.reached_origin, before, limit);
+    let (mut bars, next_before) = window(&s.bars, s.reached_origin, before, limit);
+    if before.is_none() {
+        bars.extend(s.closing.filter(|closing| s.bars.last().is_none_or(|newest| newest.bucket.start() < closing.bucket.start())));
+    }
     BarPage { next_before, current: if before.is_none() { s.current } else { None }, bars }
 }
 
@@ -975,7 +985,8 @@ mod tests {
         let reusing = harness_reusing(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default(), Duration::from_secs(3));
         let k = key(SAMSUNG, Period::M1);
         let first = reusing.bars.page(k, None, 10).await.unwrap();
-        assert_eq!(first.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 57, 0), "19:58 봉은 2초 유예 동안 확정 봉에서 빠진다");
+        let starts: Vec<_> = first.bars.iter().rev().take(2).map(|bar| bar.bucket.start()).collect();
+        assert_eq!(starts, [kst(date(2026, 11, 6), 19, 58, 0), kst(date(2026, 11, 6), 19, 57, 0)], "막 끝난 19:58 봉은 2초 유예 동안에도 최신 쪽에 든다");
         assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
         reusing.clock.jump(1);
         let again = reusing.bars.page(k, None, 10).await.unwrap();
@@ -1001,7 +1012,7 @@ mod tests {
         let first = h.bars.page(k, None, 10).await.unwrap();
         assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
         let grace = Period::M1.bucket(kst(date(2026, 11, 6), 19, 58, 0));
-        assert_eq!(h.bars.append_realtime(k, realtime(grace, 77_700)).await, Appended::Appended);
+        assert_eq!(h.bars.append_realtime(k, realtime(grace, 77_700)).await, Appended::Appended, "유예 봉은 캐시에 넣지 않아 실시간 확정 봉이 붙는다");
         h.clock.jump(69);
         let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 20, 0, 0)), 10).await.unwrap();
         assert_eq!(h.chart_calls().len(), 2, "실시간 봉이 유예 봉을 채워도 진행 중이던 봉이 확정되면 최신 쪽을 다시 받는다");
