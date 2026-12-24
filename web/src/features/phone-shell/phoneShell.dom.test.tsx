@@ -157,13 +157,13 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     const sheet = screen.getByTestId("phone-menu-sheet");
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(within(sheet).getByText("내 화면")).toBeTruthy();
-    expect(within(sheet).getAllByText("시장")).toHaveLength(2);
+    expect(within(sheet).getByText("시장 자료")).toBeTruthy();
     expect(within(sheet).getByText("그 밖")).toBeTruthy();
     expect(within(sheet).getByTestId("phone-menu-last-stock")).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "시장" }).getAttribute("data-current")).toBe("true");
     expect(within(sheet).getByRole("button", { name: "관심종목" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "매매 복기" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "시장 종합" })).toBeTruthy();
+    expect(within(sheet).queryByRole("button", { name: "시장 종합" })).toBeNull();
     expect(within(sheet).getByRole("button", { name: "히트맵" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "순위" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "시장 수급" })).toBeTruthy();

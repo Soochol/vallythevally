@@ -103,7 +103,7 @@ test.describe("휴대폰 폭", () => {
     scenario.publicMode.enable(SESSION);
     scenario.documents.saveWatchlists({ revision: 50, lists: [{ id: "wl-keep", name: "유지 목록", symbols: ["035420"], groups: [] }] });
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await openPhoneMenuItem(page, "계정 · 설정");
     await page.locator("[data-phone-pane='me']").getByRole("button", { name: "계정 설정", exact: true }).click();
     await settings(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();

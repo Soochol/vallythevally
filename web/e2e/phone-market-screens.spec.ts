@@ -233,7 +233,8 @@ test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 
   seedScreenerSample(scenario);
 
   await page.goto("/market");
-  await expect(page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await expect(page.getByRole("tablist", { name: "시장 하단 메뉴" }).getByRole("tab")).toHaveText([
+    "오늘",
     "수급",
     "업종 · 테마",
     "등락 · 공시",
@@ -284,7 +285,7 @@ test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 
   await expect(page.getByRole("tablist")).toHaveCount(1);
 });
 
-test("AC2·AC3: 시장 종합은 고른 칸만 보이고 등락 분포 눈금 글자가 잘리지 않는다", async ({ page }) => {
+test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가 잘리지 않는다", async ({ page }) => {
   await page.goto("/market");
   await expect(page.getByTestId("phone-market-screen")).toBeVisible();
   await expect(page.getByTestId("phone-market-index-strip")).toBeVisible();
@@ -298,7 +299,7 @@ test("AC2·AC3: 시장 종합은 고른 칸만 보이고 등락 분포 눈금 �
   console.log(`MEASURE_MARKET_FLOW_HEIGHT=${flowScrollHeight}`);
   expect(flowScrollHeight).toBeLessThan(3500);
 
-  const tabs = page.getByRole("tablist", { name: "시장 종합 하단 메뉴" });
+  const tabs = page.getByRole("tablist", { name: "시장 하단 메뉴" });
   await tabs.getByRole("tab", { name: "업종 · 테마", exact: true }).click();
   await expect(page.getByTestId("phone-market-rotation")).toBeVisible();
   await expect(page.getByTestId("phone-market-index-strip")).toHaveCount(0);

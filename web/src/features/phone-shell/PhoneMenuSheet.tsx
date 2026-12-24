@@ -22,7 +22,6 @@ import {
   EtfIcon,
   FunnelIcon,
   HeatmapIcon,
-  IndexIntradayIcon,
   JournalIcon,
   ListIcon,
   MailIcon,
@@ -57,8 +56,6 @@ function menuTileIcon(id: PhoneMenuTileId): ReactNode {
       return <ListIcon size={18} />;
     case "journal":
       return <JournalIcon size={18} />;
-    case "market":
-      return <IndexIntradayIcon size={18} />;
     case "heatmap":
       return <HeatmapIcon size={18} />;
     case "rank":

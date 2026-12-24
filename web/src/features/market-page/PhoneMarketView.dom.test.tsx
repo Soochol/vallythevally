@@ -279,17 +279,17 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("폰 화면은 3개 하단 메뉴를 정확한 라벨로 그리고 상단 .mk-nav를 그리지 않는다", async () => {
+test("폰 화면은 4개 하단 메뉴를 정확한 라벨로 그리고 상단 .mk-nav를 그리지 않는다", async () => {
   renderViewport(<MarketPage />, { desktop: false });
 
   const root = await screen.findByTestId("phone-market-screen");
   expect(root.getAttribute("data-market-tab")).toBe("flow");
   expect(document.querySelector(".mk-nav")).toBeNull();
 
-  const bar = screen.getByRole("tablist", { name: "시장 종합 하단 메뉴" });
+  const bar = screen.getByRole("tablist", { name: "시장 하단 메뉴" });
   const tabs = within(bar).getAllByRole("tab");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["수급", "업종 · 테마", "등락 · 공시"]);
-  expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["오늘", "수급", "업종 · 테마", "등락 · 공시"]);
+  expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
 });
 
 test("하단 탭을 바꾸면 선택한 탭의 구획만 DOM에 렌더링되고 스토어에 저장된다", async () => {

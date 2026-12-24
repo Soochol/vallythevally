@@ -131,7 +131,7 @@ for (const slice of SLICES) {
 
 test("페이지 머리 아래 빈 띠가 사라지고 상태 표시가 머리글 한 줄(48px) 안에 들어간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-  for (const [label, path] of [["시장 종합", "/market"], ["히트맵", "/heatmap"]] as const) {
+  for (const [label, path] of [["시장", "/market"], ["히트맵", "/heatmap"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
     await expect(page.locator(".page-frame-freshness")).toHaveCount(0);

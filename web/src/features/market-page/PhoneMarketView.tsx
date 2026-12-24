@@ -7,11 +7,10 @@ import { formatKstClock } from "../../lib/time";
 import { useMarketIndex } from "../../session/marketOverview";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useServerMarketClosed } from "../../stores/marketClosed";
-import { HeatmapIcon, InvestorsIcon, RankingIcon } from "../../ui/icons";
 import { EmptyState } from "../overlay/State";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneMarketBar } from "../phone-shell/PhoneMarketBar";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneMarketTabId } from "../phone-shell/routes";
@@ -28,12 +27,6 @@ import { PhoneMarketFlowTab } from "./PhoneMarketFlowTab";
 import { PhoneMarketRotationTab } from "./PhoneMarketRotationTab";
 import { useTopSelection } from "./topSelection";
 import "./phoneMarket.css";
-
-export const PHONE_MARKET_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneMarketTabId> = [
-  { id: "flow", label: "수급", icon: <InvestorsIcon size={18} /> },
-  { id: "rotation", label: "업종 · 테마", icon: <HeatmapIcon size={18} /> },
-  { id: "breadth", label: "등락 · 공시", icon: <RankingIcon size={18} /> },
-];
 
 function PhoneMarketStatus({
   resolved,
@@ -229,7 +222,7 @@ export function PhoneMarketView() {
       <PhoneShellHeader
         menuOpen={chrome?.menuOpen ?? false}
         menuButtonRef={chrome?.menuButtonRef}
-        title="시장 종합"
+        showBrand
         statusSlot={<PhoneMarketStatus resolved={resolved} connected={connected} />}
         onOpenMenu={chrome?.onOpenMenu ?? noop}
         onOpenHome={chrome?.onOpenHome ?? noop}
@@ -266,11 +259,10 @@ export function PhoneMarketView() {
         )}
       </div>
 
-      <PhoneBottomBar
-        label="시장 종합 하단 메뉴"
-        items={PHONE_MARKET_BOTTOM_ITEMS}
+      <PhoneMarketBar
         activeId={activeTab}
-        onSelect={handleTabSelect}
+        onOpenToday={chrome?.onOpenToday ?? noop}
+        onOpenTab={handleTabSelect}
       />
 
       <PhoneMarketPeriodSheet

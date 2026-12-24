@@ -205,7 +205,7 @@ const MOCK_INDEX_CARD = {
 };
 
 describe("PhoneHomeScreen DOM behavior", () => {
-  it("renders no bottom bar, paints cached snapshot, switches kospi/kosdaq, merges watch+movers with PhoneStockRow, and renders 5-row ranking preview", async () => {
+  it("marks today in the market bottom bar, paints cached snapshot, switches kospi/kosdaq, merges watch+movers with PhoneStockRow, and renders 5-row ranking preview", async () => {
     writeHomeSnapshot(CACHED_SNAPSHOT);
     useWatchlistStore.setState({
       lists: [
@@ -223,7 +223,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const props = makeProps();
     const { container } = renderHome(props);
 
-    expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();
+    expect(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "오늘" }).getAttribute("aria-selected")).toBe("true");
 
     const root = container.querySelector(".ph-home")!;
     expect(root.getAttribute("data-phone-home-hydrated")).toBe("cache");

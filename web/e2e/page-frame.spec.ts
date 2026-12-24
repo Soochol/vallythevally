@@ -349,10 +349,10 @@ test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함�
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("하단 탐색 탭으로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
+  test("메뉴로 시장에서 히트맵으로 바로 간다", async ({ page }) => {
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await expect(page.getByTestId("phone-header-title")).toHaveText("시장 종합");
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+    await expect(page.getByTestId("phone-brand-home")).toBeVisible();
     await openPhoneMoreItem(page, "히트맵");
     await expect(page).toHaveURL(/\/heatmap$/);
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();

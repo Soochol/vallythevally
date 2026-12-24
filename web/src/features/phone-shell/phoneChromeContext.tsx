@@ -6,6 +6,7 @@ export interface PhoneShellChromeValue {
   readonly onOpenMenu: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenHome: () => void;
+  readonly onOpenToday?: () => void;
 }
 
 const PhoneShellChromeContext = createContext<PhoneShellChromeValue | null>(null);

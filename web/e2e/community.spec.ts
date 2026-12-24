@@ -1133,7 +1133,7 @@ test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1100, height: 900 }]) {
     await page.setViewportSize(viewport);
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await expect(rail).toBeVisible();
     if (!(await sheet.isVisible())) await rail.getByRole("button", { name: /^게시판/ }).click();
     await expect(sheet).toBeVisible();

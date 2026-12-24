@@ -258,10 +258,10 @@ test.describe("휴대폰 폭", () => {
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
 
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await storeVaultKey(page, KEY_ONE);
     await page.reload();
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await expect.poll(() => owners.of("claim").length).toBe(1);
     await expect.poll(() => kiwoom.apiRequests.some((req) => req.apiId === "ka00001")).toBe(true);
 

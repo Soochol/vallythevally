@@ -90,11 +90,11 @@ export const SLIDES: readonly Slide[] = [
     body: [
       {
         kind: "text",
-        text: "시장 종합은 지수와 수급, 업종을 한 페이지에 놓고, 히트맵은 테마를 등락률 타일로 펼칩니다. ETF가 담은 종목과 고래 체결까지 한 걸음입니다.",
+        text: "시장 화면은 지수와 수급, 업종을 한 페이지에 놓고, 히트맵은 테마를 등락률 타일로 펼칩니다. ETF가 담은 종목과 고래 체결까지 한 걸음입니다.",
       },
     ],
     facts: [
-      { kind: "text", text: "시장 종합" },
+      { kind: "text", text: "시장 화면" },
       { kind: "text", text: "테마 히트맵" },
       { kind: "text", text: "ETF 구성" },
       { kind: "text", text: "고래 체결" },

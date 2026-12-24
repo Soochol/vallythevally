@@ -262,7 +262,8 @@ test.describe("390px", () => {
     await page.goto("/market");
     const phoneScreen = page.getByTestId("phone-market-screen");
     await expect(phoneScreen).toBeVisible();
-    await expect(page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab")).toHaveText([
+    await expect(page.getByRole("tablist", { name: "시장 하단 메뉴" }).getByRole("tab")).toHaveText([
+      "오늘",
       "수급",
       "업종 · 테마",
       "등락 · 공시",

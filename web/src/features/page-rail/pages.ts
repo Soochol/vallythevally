@@ -8,7 +8,7 @@ export interface PageEntry {
 
 export const RAIL_PAGES = [
   { id: "workspace", path: "/", label: "작업 영역" },
-  { id: "market", path: "/market", label: "시장 종합" },
+  { id: "market", path: "/market", label: "시장" },
   { id: "heatmap", path: "/heatmap", label: "히트맵" },
   { id: "etf", path: "/etf", label: "ETF" },
   { id: "board", path: "/board", label: "게시판" },

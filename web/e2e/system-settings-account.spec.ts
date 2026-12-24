@@ -80,7 +80,7 @@ test.describe("휴대폰 폭", () => {
   test("계정 탭과 두 확인창이 가로로 넘치지 않고 누르는 곳이 44px 이상이다", async ({ page, scenario }) => {
     scenario.publicMode.enable(SESSION);
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await openPhoneMenuItem(page, "계정 · 설정");
     await page.locator("[data-phone-pane='me']").getByRole("button", { name: "계정 설정", exact: true }).click();
     await expect(settings(page).getByRole("region", { name: "내 정보" })).toBeVisible();

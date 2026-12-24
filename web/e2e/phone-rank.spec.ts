@@ -90,7 +90,7 @@ test("☰ 메뉴 시장 묶음에 순위가 있고 첫 종목 줄이 y 60px 이�
   await page.getByTestId("phone-menu-button").click();
   const menuSheet = page.getByTestId("phone-menu-sheet");
   await expect(menuSheet).toBeVisible();
-  const marketGroup = menuSheet.getByRole("region", { name: "시장", exact: true });
+  const marketGroup = menuSheet.getByRole("region", { name: "시장 자료", exact: true });
   const rankItem = marketGroup.getByRole("button", { name: "순위", exact: true });
   await expect(rankItem).toBeVisible();
   await rankItem.click();
