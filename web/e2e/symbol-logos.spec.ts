@@ -32,7 +32,7 @@ test("로고가 있는 종목은 원을 로고로 채우고 없는 종목은 글
   expect(asked.filter((symbols) => symbols.includes("005930"))).toHaveLength(1);
 });
 
-test("차트 창 머리의 종목명 왼쪽과 위 막대 검색 칸에 16px 로고를 보이고 늦게 와도 종목명이 밀리지 않는다", async ({ page, scenario }) => {
+test("차트 창 머리의 종목명 왼쪽에 16px 로고를 보이고 늦게 와도 종목명이 밀리지 않으며, 위 막대 찾기 단추에는 종목을 적지 않는다", async ({ page, scenario }) => {
   const logos = scenario.hold("/api/symbol-logos");
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -48,7 +48,8 @@ test("차트 창 머리의 종목명 왼쪽과 위 막대 검색 칸에 16px 로
   expect(box).toMatchObject({ width: 16, height: 16 });
   expect(after!.x).toBe(before!.x);
   expect(box!.x + box!.width).toBeLessThanOrEqual(after!.x);
-  await expect(page.getByTitle(SEARCH_BUTTON_TITLE).locator('[data-symbol-mark="005930"] img')).toBeVisible();
+  await expect(page.getByTitle(SEARCH_BUTTON_TITLE)).toBeVisible();
+  await expect(page.getByTitle(SEARCH_BUTTON_TITLE).locator("[data-symbol-mark]")).toHaveCount(0);
 });
 
 test("지수 차트는 종목명 옆에 원을 그리지 않는다", async ({ page, scenario }) => {
