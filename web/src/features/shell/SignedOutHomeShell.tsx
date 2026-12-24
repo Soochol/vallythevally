@@ -21,6 +21,7 @@ export function SignedOutHomeShell() {
   const methods = useLoginMethods();
   const mail = useMailLogin({
     request: (email) => requestEmailLogin({ email, returnTo: safeReturnTo(window.location.pathname + window.location.search), appLogin: null }),
+    followsOtherTabs: true,
   });
   const [resumed] = useState(() => mail.pending !== null);
   useEffect(() => {

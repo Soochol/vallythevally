@@ -76,6 +76,7 @@ function OfferGone() {
 function MailStart({ appLogin }: { readonly appLogin: string | null }) {
   const mail = useMailLogin({
     request: (email) => requestEmailLogin({ email, returnTo: "/", appLogin }),
+    followsOtherTabs: appLogin === null,
     failureText: appLogin === null ? undefined : { invalid: APP_LOGIN_REFUSED },
   });
   if (mail.pending !== null) {

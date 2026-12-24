@@ -11,6 +11,8 @@ import {
   submitEmailCode,
 } from "../../session/emailLogin";
 import { loginFailureText } from "../../lib/loginFailure";
+import { LOGIN_PATH } from "../../lib/loginLink";
+import { readSession } from "../../session/session";
 
 export type CodeState = "open" | "spent" | "blocked" | "expired";
 
@@ -25,9 +27,24 @@ const MAIL_FAILURE_TEXT: Readonly<Record<MailFailure, string>> = {
   unreachable: UNREACHABLE_TEXT,
 };
 
+async function signedInNow(): Promise<boolean> {
+  try {
+    return (await readSession()).state === "signed_in";
+  } catch {
+    return false;
+  }
+}
+
+function showSignedInScreen(): void {
+  forgetPendingMail();
+  if (window.location.pathname === LOGIN_PATH) window.location.replace("/");
+  else window.location.reload();
+}
+
 interface Options {
   request(email: string): Promise<MailOutcome>;
   offerId?: string;
+  followsOtherTabs?: boolean;
   failureText?: Partial<Record<MailFailure, string>>;
 }
 
@@ -46,7 +63,7 @@ export interface MailLogin {
   submit(code: string): Promise<void>;
 }
 
-export function useMailLogin({ request, offerId, failureText }: Options): MailLogin {
+export function useMailLogin({ request, offerId, followsOtherTabs = false, failureText }: Options): MailLogin {
   const [pending, setPending] = useState<PendingMail | null>(() => {
     const recalled = recallPendingMail();
     return recalled !== null && recalled.offerId === (offerId ?? null) ? recalled : null;
@@ -74,6 +91,25 @@ export function useMailLogin({ request, offerId, failureText }: Options): MailLo
       window.clearTimeout(resendable);
     };
   }, [pending]);
+
+  const following = followsOtherTabs && pending !== null;
+  useEffect(() => {
+    if (!following) return;
+    let checking = false;
+    const check = async () => {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      if (await signedInNow()) showSignedInScreen();
+      checking = false;
+    };
+    const onReturn = () => void check();
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [following]);
 
   const once = async (work: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -133,6 +169,7 @@ export function useMailLogin({ request, offerId, failureText }: Options): MailLo
     try {
       const staying = applyLoginProgress(await submitEmailCode(code));
       if (staying === null) forgetPendingMail();
+      else if (followsOtherTabs && staying.state === "expired" && (await signedInNow())) showSignedInScreen();
       else stay(staying);
     } catch {
       setProblem(UNREACHABLE_TEXT);

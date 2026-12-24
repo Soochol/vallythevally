@@ -505,3 +505,62 @@ test("연결 메일을 기다리는 상태는 그 제안의 연결 화면만 이
   await page.goto("/login");
   await expect(page.getByRole("button", { name: "메일로 확인하고 연결" })).toBeVisible();
 });
+
+const signInElsewhere = (scenario: Scenario) => {
+  scenario.publicMode.session = { provider: "email", createdAt: scenario.now / 1000 };
+};
+const sessionReads = (scenario: Scenario) => scenario.requests.filter((r) => pathOf(r) === "/v1/session").length;
+
+for (const event of ["focus", "visibilitychange"] as const) {
+  test(`다른 탭에서 링크로 로그인하면 원래 탭이 ${event}로 다시 보일 때 로그인된 화면이 된다`, async ({ page, scenario }) => {
+    serveEmailLogin(scenario);
+    await sendMail(page);
+    const before = sessionReads(scenario);
+    await page.evaluate((name) => (name === "focus" ? window : document).dispatchEvent(new Event(name)), event);
+    await expect.poll(() => sessionReads(scenario)).toBeGreaterThan(before);
+    await expect(page.getByRole("heading", { name: "메일을 확인하세요" })).toBeVisible();
+
+    signInElsewhere(scenario);
+    await page.evaluate((name) => (name === "focus" ? window : document).dispatchEvent(new Event(name)), event);
+    await expect(loginButton(page)).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("vv.email-login"))).toBeNull();
+  });
+}
+
+test("다른 탭에서 로그인한 뒤 원래 탭에 숫자를 넣으면 로그인된 화면이 된다", async ({ page, scenario }) => {
+  serveEmailLogin(scenario);
+  progressReply(scenario, "/v1/email-login/code", { state: "expired" });
+  await sendMail(page);
+  signInElsewhere(scenario);
+  await codeInput(page).fill("482913");
+  await expect(loginButton(page)).toHaveCount(0);
+});
+
+test("앱 로그인 화면과 연결 화면은 다른 탭의 로그인을 따라가지 않는다", async ({ page, scenario }) => {
+  serveOffer(scenario, { id: OFFER_ID, verified: "google", email: EMAIL, candidates: ["email"] });
+  scenario.on("/v1/login-link/email", () => ({ body: { expiresAt: scenario.now / 1000 + 600 } }));
+  for (const open of [
+    async () => {
+      await page.goto("/login?app=synthetic-app-request");
+      await emailInput(page).fill(EMAIL);
+      await page.getByRole("button", { name: "메일로 계속하기" }).click();
+    },
+    async () => {
+      await page.goto("/login");
+      await page.getByRole("button", { name: "메일로 확인하고 연결" }).click();
+    },
+  ]) {
+    await open();
+    await expect(codeInput(page)).toBeVisible();
+    signInElsewhere(scenario);
+    const before = sessionReads(scenario);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+    expect(sessionReads(scenario)).toBe(before);
+    await expect(codeInput(page)).toBeVisible();
+    scenario.publicMode.session = null;
+  }
+});
