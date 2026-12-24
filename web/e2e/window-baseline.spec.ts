@@ -216,6 +216,14 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
     const tableParts = new Set(["TH", "TD", "TR", "THEAD", "TBODY", "TABLE"]);
     const transparent = (color: string): boolean => color === "transparent" || /^rgba\(.*,\s*0\)$/.test(color);
 
+    const visibleLeft = (el: Element, container: Element): number => {
+      let left = el.getBoundingClientRect().left;
+      for (let parent = el.parentElement; parent !== null && parent !== container; parent = parent.parentElement) {
+        if (getComputedStyle(parent).overflowX !== "visible") left = Math.max(left, parent.getBoundingClientRect().left);
+      }
+      return left;
+    };
+
     const firstGlyphLeft = (node: Node, container: Element): number | null => {
       if (node instanceof Text) {
         if (node.data.trim() === "") return null;
@@ -226,7 +234,7 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
         return rect.width > 0 && rect.left >= box.left - 0.5 && rect.left < box.right ? rect.left : null;
       }
       if (!(node instanceof Element) || getComputedStyle(node).display === "none") return null;
-      if (replaced.has(node.tagName.toLowerCase())) return shown(node) ? node.getBoundingClientRect().left : null;
+      if (replaced.has(node.tagName.toLowerCase())) return shown(node) ? visibleLeft(node, container) : null;
       if (node !== container && !tableParts.has(node.tagName) && shown(node) && !transparent(getComputedStyle(node).backgroundColor)) {
         return node.getBoundingClientRect().left;
       }

@@ -227,7 +227,7 @@ export interface DayPrices {
 }
 
 export const YESTERDAY: DayPrices = { open: "35,050", previousClose: "35,000", volume: "250만", tradedValue: "885억" };
-export const YESTERDAY_BEFORE_OPEN: DayPrices = { ...YESTERDAY, open: "-" };
+export const YESTERDAY_BEFORE_OPEN: DayPrices = { ...YESTERDAY, open: "—" };
 
 export async function expectDayPrices(app: OpeningApp, currentPrice: number | null, day: DayPrices): Promise<void> {
   const current = app.book.locator(".mw-lr[data-current]");
