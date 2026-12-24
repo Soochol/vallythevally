@@ -58,7 +58,7 @@ const kstSec = (iso: string): UnixSeconds => Math.floor(Date.parse(`${iso}+09:00
 
 const FOREIGN_CONFIG: IndicatorConfig = {
   id: "foreign",
-  spec: { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+  spec: { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
   panel: "p-foreign",
   visible: true,
   style: { colors: ["ind-1"], width: 1 },
@@ -66,7 +66,7 @@ const FOREIGN_CONFIG: IndicatorConfig = {
 
 const INST_CONFIG: IndicatorConfig = {
   id: "inst",
-  spec: { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+  spec: { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
   panel: "p-inst",
   visible: true,
   style: { colors: ["ind-2"], width: 1 },

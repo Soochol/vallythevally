@@ -16,12 +16,12 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "stochSlow", k: 5, d: 3, smooth: 3 },
     { kind: "tickCvd", showWhale: true, showLarge: false, showMid: false, showRetail: true },
     { kind: "tapeVelocity", metric: "tps", showStrength: true },
-    { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
-    { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
-    { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
-    { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+    { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
+    { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+    { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+    { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true },
-    { kind: "quoteRatio" },
+    { kind: "quoteRatio", view: "area" },
     { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true },
     { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
     ...["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"].map((kind) => ({ kind })),
@@ -83,9 +83,9 @@ test("총잔량은 호가지표이고 잔량 단위와 호가비 켜짐으로 �
   expect(specLines({ ...spec, view: "split", showAsk: false })).toEqual(["quoteBid"]);
   expect(specLines({ ...spec, view: "split", showBid: false })).toEqual(["quoteAsk"]);
   expect(KINDS.quoteTotals.fields).toEqual([
-    { key: "view", label: "그래프", type: "choice", layout: "grid", options: [["net", "차이"], ["split", "매도·매수 따로"]] },
-    { key: "showAsk", label: "매도 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
-    { key: "showBid", label: "매수 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
+    { key: "view", label: "그래프", type: "choice", layout: "grid", options: [["net", "차이 (면)"], ["netLine", "차이 (라인)"], ["split", "매도·매수 따로"]] },
+    { key: "showAsk", label: "매도 총잔량", type: "flag", visibleWhen: { key: "view", oneOf: ["split"] } },
+    { key: "showBid", label: "매수 총잔량", type: "flag", visibleWhen: { key: "view", oneOf: ["split"] } },
     {
       key: "unit",
       label: "표시 단위",
@@ -96,7 +96,7 @@ test("총잔량은 호가지표이고 잔량 단위와 호가비 켜짐으로 �
         ["won", "금액", "억 원"],
       ],
     },
-    { key: "showRatio", label: "호가비 함께 보기", type: "flag", visibleWhen: { key: "view", value: "net" } },
+    { key: "showRatio", label: "호가비 함께 보기", type: "flag", visibleWhen: { key: "view", oneOf: ["net", "netLine"] } },
   ]);
   expect(placementsOf("quoteTotals")).toEqual(["panel"]);
   expect([isQuote(spec), isTechnical(spec), isFinancial(spec)]).toEqual([true, false, false]);
@@ -106,11 +106,11 @@ test("총잔량은 호가지표이고 잔량 단위와 호가비 켜짐으로 �
 test("호가비는 아래 패널의 호가지표이고 매도·매수 우위 색 두 개를 선언한다", () => {
   const spec = KINDS.quoteRatio.defaults;
   expect(KINDS.quoteRatio.label).toBe("호가비");
-  expect(spec).toEqual({ kind: "quoteRatio" });
+  expect(spec).toEqual({ kind: "quoteRatio", view: "area" });
   expect(specName(spec)).toBe("호가비");
   expect(specLines(spec)).toEqual(["quoteRatio"]);
   expect(colorLine(spec)).toBeNull();
-  expect(KINDS.quoteRatio.fields).toEqual([]);
+  expect(KINDS.quoteRatio.fields).toEqual([{ key: "view", label: "그래프", type: "choice", options: [["area", "면"], ["line", "라인"]] }]);
   expect(placementsOf("quoteRatio")).toEqual(["panel"]);
   expect([isQuote(spec), isQuoteRatio(spec), isQuoteTotals(spec), isTechnical(spec)]).toEqual([true, true, false, false]);
   expect(editablePartsOf(spec).map((part) => [part.id, part.label, part.defaultColor])).toEqual([
@@ -170,7 +170,15 @@ test("계층별 CVD와 프로그램 수급은 아래 패널의 미세 수급 지
   expect(specName(prog)).toBe("프로그램 수급");
   for (const displayMode of ["histogram", "line", "both"] as const) expect(specLines({ ...prog, displayMode })).toEqual(["flowCum"]);
   expect(specLines({ ...prog, showShare: true })).toEqual(["flowCum", "programShare"]);
-  expect(KINDS.programFlow.fields.map((field) => field.key)).toEqual(["unit", "showShare"]);
+  expect(specLines({ ...prog, view: "line" })).toEqual(["flowCum"]);
+  expect(specLines({ ...prog, view: "oscillator" })).toEqual(["flowBar"]);
+  expect(specLines({ ...prog, view: "lineOscillator", showShare: true })).toEqual(["flowBar", "flowCum", "programShare"]);
+  expect(specName({ ...prog, view: "oscillator" })).toBe("프로그램 봉별 순매수");
+  for (const view of ["area", "line", "oscillator", "lineOscillator"] as const) {
+    expect(partColor({ ...prog, view, showShare: true }, ["ind-4", "ind-7"], "programShare")).toBe("ind-7");
+    expect(shownColor({ ...prog, view, showShare: true }, ["ind-4", "ind-7"])).toBe("ind-7");
+  }
+  expect(KINDS.programFlow.fields.map((field) => field.key)).toEqual(["view", "unit", "showShare"]);
   expect(colorLine(prog)).toBeNull();
   expect(colorLine({ ...prog, showShare: true })).toBe(1);
   expect(placementsOf("programFlow")).toEqual(["panel"]);
@@ -181,7 +189,15 @@ test("계층별 CVD와 프로그램 수급은 아래 패널의 미세 수급 지
   expect(KINDS.foreignFlow.label).toBe("외국인 순매수");
   expect(KINDS.institutionFlow.label).toBe("기관 순매수");
   expect(specLines(foreign)).toEqual(["flowBar"]);
-  expect(specLines({ ...inst, displayMode: "both" })).toEqual(["flowBar", "flowCum"]);
+  expect(specLines({ ...inst, view: "lineOscillator" })).toEqual(["flowBar", "flowCum"]);
+  const broker = KINDS.foreignBrokerFlow.defaults;
+  expect(specLines(broker)).toEqual(["foreignBrokerBar", "foreignBrokerCum"]);
+  for (const view of ["area", "line"] as const) {
+    expect(specLines({ ...foreign, view })).toEqual(["flowCum"]);
+    expect(specLines({ ...broker, view })).toEqual(["foreignBrokerCum"]);
+  }
+  expect([foreign, inst, broker].map(colorLine)).toEqual([null, null, null]);
+  expect([foreign, inst, broker].map((spec) => KINDS[spec.kind].fields.map((field) => field.key))).toEqual([["view", "unit"], ["view", "unit"], ["source", "view"]]);
   expect([isInvestorFlow(foreign), isForeignFlow(foreign), isInstitutionFlow(foreign), isFlow(foreign), isTechnical(foreign), isMicro(foreign)]).toEqual([true, true, false, true, false, false]);
   expect([isInvestorFlow(inst), isInstitutionFlow(inst), isForeignFlow(inst), isFlow(inst), isTechnical(inst)]).toEqual([true, true, false, true, false]);
 });

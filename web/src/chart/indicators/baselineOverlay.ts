@@ -18,6 +18,7 @@ export interface BaselineOverlayOptions extends CustomSeriesOptions {
   baseValue: number;
   topColor: string;
   bottomColor: string;
+  filled: boolean;
   dimTopColor?: string;
   dimBottomColor?: string;
   lineWidth: number;
@@ -182,7 +183,7 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
           }
 
           if (prev !== null && !prev.connected) isolated.push(prev);
-          paintFillRuns(ctx, fillRuns, yBase);
+          if (options.filled) paintFillRuns(ctx, fillRuns, yBase);
           for (const { segment, color } of strokes) {
             ctx.strokeStyle = color;
             ctx.beginPath();
@@ -217,6 +218,7 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
       baseValue: 1,
       topColor: "",
       bottomColor: "",
+      filled: true,
       lineWidth: 2,
       opacity: 1,
     };

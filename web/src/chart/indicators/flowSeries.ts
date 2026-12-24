@@ -21,7 +21,6 @@ export interface FlowEntry {
 
 export interface InvestorFlowSeriesData {
   readonly bar: Point[];
-  readonly line: Point[];
   readonly cum: Point[];
   readonly byTime: ReadonlyMap<UnixSeconds, FlowEntry>;
 }
@@ -34,7 +33,6 @@ export interface ProgramFlowEntry {
 
 export interface ProgramFlowSeriesData {
   readonly bar: Point[];
-  readonly line: Point[];
   readonly cum: Point[];
   readonly share: Point[];
   readonly byTime: ReadonlyMap<UnixSeconds, ProgramFlowEntry>;
@@ -115,11 +113,10 @@ export function buildInvestorSeries(
   spec: InvestorFlowSpec,
 ): InvestorFlowSeriesData {
   const barPoints: Point[] = [];
-  const linePoints: Point[] = [];
   const cumPoints: Point[] = [];
   const byTime = new Map<UnixSeconds, FlowEntry>();
   if (bars.length === 0 || daysByDate.size === 0) {
-    return { bar: barPoints, line: linePoints, cum: cumPoints, byTime };
+    return { bar: barPoints, cum: cumPoints, byTime };
   }
 
   const sortedDays = period === "D"
@@ -165,16 +162,14 @@ export function buildInvestorSeries(
 
     const barVal = spec.unit === "shares" ? shares : (shares * bar.c) / 1e8;
     runningCum += barVal;
-    const primaryVal = spec.displayMode === "both" ? barVal : spec.aggregation === "cumulative" ? runningCum : barVal;
 
     byTime.set(bar.t, { bar: barVal, cum: runningCum, estimated });
-    pushSeriesPoint(barPoints, bar.t, primaryVal, prevHad);
-    pushSeriesPoint(linePoints, bar.t, primaryVal, prevHad);
+    pushSeriesPoint(barPoints, bar.t, barVal, prevHad);
     pushSeriesPoint(cumPoints, bar.t, runningCum, prevHad);
     prevHad = true;
   }
 
-  return { bar: barPoints, line: linePoints, cum: cumPoints, byTime };
+  return { bar: barPoints, cum: cumPoints, byTime };
 }
 
 function dailyProgramShares(pt: ProgramSeriesPoint, close: number): number {
@@ -185,6 +180,16 @@ function dailyProgramShares(pt: ProgramSeriesPoint, close: number): number {
   return 0;
 }
 
+function latestSameDayPointBefore(points: ReadonlyMap<UnixSeconds, ProgramSeriesPoint>, t: UnixSeconds | null): ProgramSeriesPoint | null {
+  if (t === null) return null;
+  const day = kstDay(t);
+  let latest: ProgramSeriesPoint | null = null;
+  for (const point of points.values()) {
+    if (point.t < t && kstDay(point.t) === day && (latest === null || point.t > latest.t)) latest = point;
+  }
+  return latest;
+}
+
 export function buildProgramFlowSeries(
   bars: readonly Bar[],
   period: Period,
@@ -193,33 +198,32 @@ export function buildProgramFlowSeries(
   spec: ProgramFlowSpec,
 ): ProgramFlowSeriesData {
   const barPoints: Point[] = [];
-  const linePoints: Point[] = [];
   const cumPoints: Point[] = [];
   const sharePoints: Point[] = [];
   const byTime = new Map<UnixSeconds, ProgramFlowEntry>();
 
   if (points.size === 0) {
-    return { bar: barPoints, line: linePoints, cum: cumPoints, share: sharePoints, byTime };
+    return { bar: barPoints, cum: cumPoints, share: sharePoints, byTime };
   }
 
   const intraday = isIntraday(period);
   if (intraday) {
     let prevHad = true;
     let prevShareHad = true;
-    let prevDay: number | null = null;
-    let prevCum: number | null = null;
+    const cumulativeOf = (pt: ProgramSeriesPoint) => (spec.unit === "shares" ? pt.netBuyQty : pt.netBuyAmountMillionWon / 100);
+    const beforeFirstBar = latestSameDayPointBefore(points, bars[0]?.t ?? null);
+    let prevDay: number | null = beforeFirstBar ? kstDay(beforeFirstBar.t) : null;
+    let prevCum: number | null = beforeFirstBar ? cumulativeOf(beforeFirstBar) : null;
 
     const visit = (t: UnixSeconds, pt: ProgramSeriesPoint) => {
       const day = kstDay(t);
-      const cumVal = spec.unit === "shares" ? pt.netBuyQty : pt.netBuyAmountMillionWon / 100;
+      const cumVal = cumulativeOf(pt);
       const barVal = prevDay === day && prevCum !== null ? cumVal - prevCum : cumVal;
       prevDay = day;
       prevCum = cumVal;
-      const primaryVal = spec.displayMode === "both" ? barVal : spec.aggregation === "cumulative" ? cumVal : barVal;
 
       byTime.set(t, { bar: barVal, cum: cumVal, sharePct: pt.programSharePct });
-      pushSeriesPoint(barPoints, t, primaryVal, prevHad);
-      pushSeriesPoint(linePoints, t, primaryVal, prevHad);
+      pushSeriesPoint(barPoints, t, barVal, prevHad);
       pushSeriesPoint(cumPoints, t, cumVal, prevHad);
       prevHad = true;
 
@@ -248,7 +252,7 @@ export function buildProgramFlowSeries(
       if (livePt) visit(liveLatestT, livePt);
     }
 
-    return { bar: barPoints, line: linePoints, cum: cumPoints, share: sharePoints, byTime };
+    return { bar: barPoints, cum: cumPoints, share: sharePoints, byTime };
   }
 
   const byDate = new Map<KstDate, ProgramSeriesPoint>();
@@ -311,11 +315,9 @@ export function buildProgramFlowSeries(
     }
 
     runningCum += barVal;
-    const primaryVal = spec.displayMode === "both" ? barVal : spec.aggregation === "cumulative" ? runningCum : barVal;
 
     byTime.set(bar.t, { bar: barVal, cum: runningCum, sharePct });
-    pushSeriesPoint(barPoints, bar.t, primaryVal, prevHad);
-    pushSeriesPoint(linePoints, bar.t, primaryVal, prevHad);
+    pushSeriesPoint(barPoints, bar.t, barVal, prevHad);
     pushSeriesPoint(cumPoints, bar.t, runningCum, prevHad);
     prevHad = true;
 
@@ -327,5 +329,5 @@ export function buildProgramFlowSeries(
     }
   }
 
-  return { bar: barPoints, line: linePoints, cum: cumPoints, share: sharePoints, byTime };
+  return { bar: barPoints, cum: cumPoints, share: sharePoints, byTime };
 }

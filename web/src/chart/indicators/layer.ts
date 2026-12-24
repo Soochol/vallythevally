@@ -39,12 +39,13 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isSignedFlowLine, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
+import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type FlowView, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
 import { tapeMetricValue } from "./tapeVelocity";
+import { signedExtent, type ZeroAlignedRanges, zeroAlignedRanges } from "./zeroAlignedRanges";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
 import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
@@ -71,7 +72,7 @@ type Status = { kind: "pending" } | { kind: "ready" } | { kind: "hidden" } | { k
 type Kind = IndicatorConfig["spec"]["kind"];
 
 const isNetArea = (config: IndicatorConfig, id: LineId): boolean =>
-  isNetQuoteTotals(config.spec) || (isProgramFlow(config.spec) && id === "flowCum") || isSignedFlowLine(config.spec);
+  isNetQuoteTotals(config.spec) || id === "flowCum" || id === "foreignBrokerCum";
 
 interface BaselineStyle {
   readonly baseValue: number;
@@ -175,12 +176,29 @@ const GUIDES: Partial<Record<Kind, number[]>> = {
   quoteRatio: [1],
 };
 
+const FLOW_LINE_WIDTH: Record<FlowView, number> = { area: 1, line: 1.25, oscillator: 1, lineOscillator: 1.5 };
+const PROGRAM_FLOW_BAR_OPACITY: Record<FlowView, number> = { area: 1, line: 1, oscillator: 0.95, lineOscillator: 0.38 };
+const isLineOscillator = (config: IndicatorConfig): boolean => isViewedFlow(config.spec) && config.spec.view === "lineOscillator";
+const isZeroAligned = (config: IndicatorConfig, id: LineId): boolean => isLineOscillator(config) && id !== "programShare";
+
 function effectiveBarOpacity(config: IndicatorConfig): number {
+  if (isProgramFlow(config.spec)) return PROGRAM_FLOW_BAR_OPACITY[config.spec.view];
   const base = barOpacityOf(config.style, config.spec.kind);
-  if ((isFlow(config.spec) || isForeignBrokerFlow(config.spec)) && config.spec.displayMode === "both") {
-    return Math.max(0.1, Math.round(base * 0.65 * 100) / 100);
+  return isLineOscillator(config) ? Math.max(0.1, Math.round(base * 0.65 * 100) / 100) : base;
+}
+
+function baselineLineWidth(config: IndicatorConfig): number {
+  if (isViewedFlow(config.spec)) {
+    const chosen = isProgramFlow(config.spec) ? 1 : config.style.width;
+    return chosen > 1 ? chosen : FLOW_LINE_WIDTH[config.spec.view];
   }
-  return base;
+  if (isQuoteTotals(config.spec)) return config.spec.view === "netLine" ? THIN_TOTALS_LINE_WIDTH : 1;
+  return hasLineWidth(config.spec) ? config.style.width : 1;
+}
+
+function fillsBaseline(config: IndicatorConfig): boolean {
+  if (isViewedFlow(config.spec) || isQuoteRatio(config.spec)) return config.spec.view === "area";
+  return !isQuoteTotals(config.spec) || config.spec.view === "net";
 }
 
 const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
@@ -190,10 +208,9 @@ const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "pri
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   id === "programShare" ||
   id === "tapeStrength" ||
-  id === "flowCum" ||
-  (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both");
+  (isBarLine(id) && isLineOscillator(config));
 const EXCLUDE_AUTOSCALE = () => null;
-const SPLIT_TOTALS_LINE_WIDTH = 1.25;
+const THIN_TOTALS_LINE_WIDTH = 1.25;
 const autoscaleFromZero = (autoscale: () => AutoscaleInfo | null): AutoscaleInfo | null => {
   const info = autoscale();
   if (!info?.priceRange) return info;
@@ -1656,8 +1673,8 @@ export class IndicatorLayer {
 
   private lineScaleId(config: IndicatorConfig, id: LineId): string {
     if (isVolumeOverPrice(config)) return `volume:${config.id}`;
-    if (id === "programShare" || id === "tapeStrength" || (id === "flowCum" && !isNetArea(config, id))) return `${id}:${config.id}`;
-    if (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both") return `${id}:${config.id}`;
+    if (isBarLine(id) && isZeroAligned(config, id)) return `${id}:${config.id}`;
+    if (id === "programShare" || id === "tapeStrength") return `${id}:${config.id}`;
     return this.paneOf(config) > 0 ? priceScaleIdFor(config, this.resolvedScaleOf(config).slot) : "right";
   }
 
@@ -1671,17 +1688,40 @@ export class IndicatorLayer {
     const scaleId = this.lineScaleId(config, id);
     const scaleOverride = scaleId === "right" ? {} : { priceScaleId: scaleId };
     if (isQuoteRatio(config.spec) || isNetArea(config, id)) {
-      const options = { ...this.baselineOptions(config), priceFormat, ...scaleOverride };
+      const options = { ...this.baselineOptions(config), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
       return {
         overlay: true,
         baseline: { baseValue: options.baseValue, top: options.topColor, bottom: options.bottomColor },
         series: addBaselineOverlay(this.host.chart, options, pane),
       };
     }
-    const options = { ...this.lineOptions(config, id), priceFormat, ...scaleOverride };
+    const options = { ...this.lineOptions(config, id), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
     const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : isBarLine(id);
     if (!bar) return { overlay: true, series: addOverlayLine(this.host.chart, options, pane, isOverlay(config, id)) };
     return { overlay: false, series: this.host.chart.addSeries(HistogramSeries, options, pane) };
+  }
+
+  private zeroAlignment(config: IndicatorConfig, id: LineId) {
+    if (!isZeroAligned(config, id)) return {};
+    return {
+      autoscaleInfoProvider: (autoscale: () => AutoscaleInfo | null): AutoscaleInfo | null => {
+        const info = autoscale();
+        const aligned = info === null ? null : this.zeroAlignedRangesOf(config.id);
+        return info === null || aligned === null ? info : { ...info, priceRange: isBarLine(id) ? aligned.bars : aligned.line };
+      },
+    };
+  }
+
+  private zeroAlignedRangesOf(configId: string): ZeroAlignedRanges | null {
+    const lines = this.shown.get(configId)?.lines;
+    const line = lines?.find((entry) => entry.id === "flowCum" || entry.id === "foreignBrokerCum");
+    const bars = lines?.find((entry) => isBarLine(entry.id));
+    if (!line || !bars) return null;
+    const drawn = this.replayFuture.fullBars() ?? this.display;
+    const range = this.visibleLogicalRange();
+    const from = range === null ? -Infinity : (drawn[Math.max(0, Math.floor(range.from))]?.t ?? -Infinity);
+    const to = range === null ? Infinity : (drawn[Math.max(0, Math.ceil(range.to))]?.t ?? Infinity);
+    return zeroAlignedRanges(signedExtent(line.points, from, to), signedExtent(bars.points, from, to));
   }
 
   private guide(price: number) {
@@ -1803,7 +1843,7 @@ export class IndicatorLayer {
     };
     if (isQuoteTotals(config.spec)) {
       const color = resolvePartColor(config, id, tokens);
-      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: SPLIT_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
+      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
     if (config.spec.kind === "ichimoku") {
@@ -1853,7 +1893,8 @@ export class IndicatorLayer {
       bottomColor,
       dimTopColor,
       dimBottomColor,
-      lineWidth: hasLineWidth(config.spec) && !isProgramFlow(config.spec) ? config.style.width : 1,
+      filled: fillsBaseline(config),
+      lineWidth: baselineLineWidth(config),
       opacity: 1,
     };
   }
@@ -2073,8 +2114,6 @@ export class IndicatorLayer {
     switch (lineId) {
       case "flowBar":
         return data.bar;
-      case "flowLine":
-        return data.line;
       case "flowCum":
         return data.cum;
       case "programShare":
@@ -2088,8 +2127,6 @@ export class IndicatorLayer {
     switch (lineId) {
       case "flowBar":
         return data.bar;
-      case "flowLine":
-        return data.line;
       case "flowCum":
         return data.cum;
       default:
@@ -2234,7 +2271,7 @@ export class IndicatorLayer {
 
   private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, id: LineId): number | null {
     if (isQuoteRatio(spec)) return quoteRatioValue(pt);
-    if (spec.view === "net") return netQuoteTotal(spec.unit, pt);
+    if (spec.view !== "split") return netQuoteTotal(spec.unit, pt);
     return quoteTotalValue(spec.unit, id === "quoteAsk" ? "ask" : "bid", pt);
   }
 

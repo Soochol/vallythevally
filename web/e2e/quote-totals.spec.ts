@@ -606,7 +606,9 @@ test.describe("호가비 지표", () => {
     await ratioRow.locator("[data-indicator-edit]").click();
     const detail = detailRegion(page, "호가비 설정");
     await expect(detail).toBeVisible();
-    await expect(detail).toContainText("정할 값이 없는 지표입니다.");
+    const graph = detail.getByRole("group", { name: "그래프" });
+    await graph.getByRole("button", { name: "라인", exact: true }).click();
+    await expect(graph.getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(detail).toContainText("선 굵기");
     await expect(detail.getByRole("group", { name: "매도 많음 색" })).toBeVisible();
     await expect(detail.getByRole("group", { name: "매수 많음 색" })).toBeVisible();

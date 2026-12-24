@@ -12,6 +12,7 @@ import {
   isQuote,
   isTapeVelocity,
   isTickCvd,
+  isViewedFlow,
   KINDS,
   colorLine,
   type Placement,
@@ -54,9 +55,8 @@ export function hasBarOpacity(target: IndicatorKind | SpecForm): boolean {
     return target === "volume" || target === "tapeVelocity" || target === "foreignBrokerFlow" || isFlow(KINDS[target].defaults);
   }
   if (target.kind === "volume" || target.kind === "tapeVelocity") return true;
-  if (target.kind === "foreignBrokerFlow") return target.text.displayMode !== "line";
-  if (!isFlow(KINDS[target.kind].defaults)) return false;
-  return target.text.displayMode !== "line";
+  if (!isViewedFlow(KINDS[target.kind].defaults)) return false;
+  return target.text.view === "oscillator" || target.text.view === "lineOscillator";
 }
 
 export function draftStyle(draft: Draft, colors: IndicatorColor[]): IndicatorConfig["style"] {

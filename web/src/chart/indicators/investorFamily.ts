@@ -12,7 +12,7 @@ import { kstDateOf } from "../barJump";
 import { earliestHistoryDay } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
-import { indicatorColorValue, type ThemeTokens } from "../theme";
+import { type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import {
   bucketInclusiveEndDate,
@@ -22,13 +22,10 @@ import {
   type InvestorParty,
 } from "./flowSeries";
 import {
-  colorLine,
   isForeignFlow,
   isInvestorFlow,
-  isSignedFlowLine,
   type InvestorFlowSpec,
   LINE_LABEL,
-  lineColor,
   specLines,
   specName,
 } from "./kinds";
@@ -168,7 +165,7 @@ export class InvestorFlowController {
 
   seriesFor(config: IndicatorConfig): InvestorFlowSeriesData {
     if (!isInvestorFlow(config.spec)) {
-      return { bar: [], line: [], cum: [], byTime: new Map() };
+      return { bar: [], cum: [], byTime: new Map() };
     }
     const bars = this.host.bars();
     const period = this.target?.period ?? "D";
@@ -202,10 +199,7 @@ export class InvestorFlowController {
     }
     const spec = config.spec;
     const lines = specLines(spec);
-    const primaryIdx = colorLine(spec);
-    const primary = primaryIdx !== null
-      ? indicatorColorValue(tokens, lineColor(spec, config.style.colors, primaryIdx))
-      : tokens.text2;
+    const primary = tokens.text2;
     if (!config.visible) {
       return { id: config.id, name: specName(spec), color: primary, values: [], state: "hidden", panel };
     }
@@ -225,24 +219,9 @@ export class InvestorFlowController {
     if (this.state === "loading" && !entry) {
       return { id: config.id, name: specName(spec), color: primary, values: [], state: "pending", panel };
     }
-    const values: LegendValue[] = lines.map((lineId, i) => {
-      if (lineId === "flowBar") {
-        const val = entry
-          ? (spec.displayMode === "both" ? entry.bar : spec.aggregation === "cumulative" ? entry.cum : entry.bar)
-          : null;
-        const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
-        return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
-      }
-      const val = !entry
-        ? null
-        : lineId === "flowCum"
-          ? entry.cum
-          : spec.aggregation === "cumulative"
-            ? entry.cum
-            : entry.bar;
-      const color = isSignedFlowLine(spec)
-        ? val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down
-        : indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
+    const values: LegendValue[] = lines.map((lineId) => {
+      const val = !entry ? null : lineId === "flowBar" ? entry.bar : entry.cum;
+      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
       return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
     });
     if (entry?.estimated) {

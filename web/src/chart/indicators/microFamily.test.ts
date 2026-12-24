@@ -80,7 +80,7 @@ const CVD_CONFIG: IndicatorConfig = {
 
 const PROGRAM_CONFIG: IndicatorConfig = {
   id: "prog",
-  spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+  spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
   panel: "p-prog",
   visible: true,
   style: { colors: ["ind-3"], width: 1 },
@@ -243,6 +243,9 @@ describe("MicroIndicatorController", () => {
     expect(programChanged).toBeGreaterThan(0);
     expect(ctl.tickCvdRow(CVD_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["초대형 +2.50억", "소형 −10백만"]);
     expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["+3.50억"]);
+    const viewed = (view: "oscillator" | "lineOscillator"): IndicatorConfig => ({ ...PROGRAM_CONFIG, id: view, spec: { kind: "programFlow", view, displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false } });
+    expect(ctl.programFlowRow(viewed("oscillator"), t0, TOKENS, null)).toMatchObject({ name: "프로그램 봉별 순매수", values: [{ text: "+3.50억" }] });
+    expect(ctl.programFlowRow(viewed("lineOscillator"), t0, TOKENS, null)).toMatchObject({ name: "프로그램 수급", values: [{ text: "+3.50억" }, { text: "봉별 +3.50억" }] });
 
     ctl.setTarget({ symbol: "005930", period: "D" });
     await Promise.resolve();
@@ -388,7 +391,7 @@ describe("MicroIndicatorController", () => {
     const bars: Bar[] = [{ t: t0, o: 70000, h: 70500, l: 69900, c: 70200, v: 1000 }];
     const shareConfig: IndicatorConfig = {
       ...PROGRAM_CONFIG,
-      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
+      spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
     };
     let resolveProgram!: (page: ProgramSeriesPage) => void;
 
@@ -672,7 +675,7 @@ describe("MicroIndicatorController", () => {
     };
     const brokerConfig: IndicatorConfig = {
       id: "fb",
-      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
       panel: "p-fb",
       visible: true,
       style: { colors: ["ind-3", "ind-4"], width: 1 },
@@ -775,7 +778,7 @@ describe("MicroIndicatorController", () => {
     };
     const brokerConfig: IndicatorConfig = {
       id: "fb",
-      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
       panel: "p-fb",
       visible: true,
       style: { colors: ["ind-3", "ind-4"], width: 1 },
@@ -851,7 +854,7 @@ describe("MicroIndicatorController", () => {
     ];
     const shareConfig: IndicatorConfig = {
       ...PROGRAM_CONFIG,
-      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
+      spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
     };
     let configs: IndicatorConfig[] = [CVD_CONFIG];
 
@@ -935,7 +938,7 @@ describe("MicroIndicatorController", () => {
     const bars: Bar[] = [{ t: t1300, o: 70000, h: 70500, l: 69900, c: 70200, v: 1000 }];
     const shareConfig: IndicatorConfig = {
       ...PROGRAM_CONFIG,
-      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
+      spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
     };
     let configs: IndicatorConfig[] = [CVD_CONFIG];
 
@@ -1021,7 +1024,7 @@ describe("MicroIndicatorController", () => {
     };
     const programConfig: IndicatorConfig = {
       id: "pf",
-      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+      spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
       panel: "p-pf",
       visible: true,
       style: { colors: ["ind-1", "ind-2"], width: 1 },
@@ -1068,14 +1071,14 @@ describe("MicroIndicatorController", () => {
     };
     const programConfig: IndicatorConfig = {
       id: "pf",
-      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+      spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
       panel: "p-pf",
       visible: true,
       style: { colors: ["ind-1", "ind-2"], width: 1 },
     };
     const brokerConfig: IndicatorConfig = {
       id: "fb",
-      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
       panel: "p-fb",
       visible: true,
       style: { colors: ["ind-3", "ind-4"], width: 1 },
@@ -1128,7 +1131,7 @@ describe("MicroIndicatorController", () => {
     const t0 = Math.floor(Date.parse("2026-11-24T09:00:00+09:00") / 1000);
     const bars: Bar[] = [{ t: t0, o: 100, h: 101, l: 99, c: 100, v: 1000 }];
     const tapeConfig: IndicatorConfig = { id: "tv", spec: { kind: "tapeVelocity", metric: "tps", showStrength: true }, panel: "p-tv", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
-    const brokerConfig: IndicatorConfig = { id: "fb", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "p-fb", visible: true, style: { colors: ["ind-3", "ind-4"], width: 1 } };
+    const brokerConfig: IndicatorConfig = { id: "fb", spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" }, panel: "p-fb", visible: true, style: { colors: ["ind-3", "ind-4"], width: 1 } };
     try {
       const counts = { cvd: 0, program: 0, tape: 0, broker: 0 };
       const ctl = new MicroIndicatorController(
@@ -1208,8 +1211,8 @@ describe("MicroIndicatorController", () => {
 });
 
 describe("수급 계열 재사용", () => {
-  const program = (unit: "eok" | "shares"): IndicatorConfig => ({ id: "p", spec: { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit, showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } });
-  const broker: IndicatorConfig = { id: "f", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "f", visible: true, style: { colors: ["ind-1"], width: 1 } };
+  const program = (unit: "eok" | "shares"): IndicatorConfig => ({ id: "p", spec: { kind: "programFlow", view: "area", displayMode: "both", aggregation: "cumulative", unit, showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } });
+  const broker: IndicatorConfig = { id: "f", spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" }, panel: "f", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
   async function loaded(period: "1m" | "D", config: IndicatorConfig) {
     const t0 = Date.parse(period === "D" ? "2026-11-09T00:00:00+09:00" : "2026-11-09T09:00:00+09:00") / 1000;

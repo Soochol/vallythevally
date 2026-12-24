@@ -254,7 +254,7 @@ test("호가비는 로그 눈금과 1배 기준선을 쓰고 한쪽·양쪽 0에
   );
   const ratioConfig: IndicatorConfig = {
     id: "ratio",
-    spec: { kind: "quoteRatio" },
+    spec: { kind: "quoteRatio", view: "area" },
     panel: "quotes",
     visible: true,
     style: { colors: ["down", "up"], width: 2 },
@@ -349,11 +349,38 @@ test("프로그램 수급의 누적 면은 순매수인 위쪽을 매수 색으�
     () => ({ chart: 1, post: () => {}, close: () => {} }),
   );
   layer.setConfigs(
-    [{ id: "program", spec: { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "flow", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } }],
+    [{ id: "program", spec: { kind: "programFlow", view: "area", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "flow", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } }],
     [{ id: "flow", stretch: 0.25 }],
   );
   layer.reset({ bars: [bar(0), bar(1)], current: null, nextBefore: null });
   layer.flush();
-  expect(series.map((s) => s.initialOptions).filter((options) => options.baseValue === 0)).toMatchObject([{ topColor: TOKENS.up, bottomColor: TOKENS.down }]);
+  expect(series.map((s) => s.initialOptions).filter((options) => options.baseValue === 0)).toMatchObject([{ topColor: TOKENS.up, bottomColor: TOKENS.down, filled: true, lineWidth: 1 }]);
+  const drawnFor = (view: "line" | "oscillator" | "lineOscillator") => {
+    const before = series.length;
+    layer.setConfigs(
+      [{ id: "program", spec: { kind: "programFlow", view, displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "flow", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+      [{ id: "flow", stretch: 0.25 }],
+    );
+    layer.flush();
+    return series.slice(before).map((s) => s.initialOptions).filter((options) => "priceFormat" in options);
+  };
+  expect(drawnFor("line")).toMatchObject([{ topColor: TOKENS.up, bottomColor: TOKENS.down, filled: false, lineWidth: 1.25 }]);
+  expect(drawnFor("oscillator").map((options) => "baseValue" in options)).toEqual([false]);
+  const [bars, line] = drawnFor("lineOscillator");
+  expect(bars).toMatchObject({ priceScaleId: "flowBar:program" });
+  expect(line).toMatchObject({ topColor: TOKENS.up, bottomColor: TOKENS.down, filled: false, lineWidth: 1.5 });
+  expect(line!.priceScaleId).not.toBe(bars!.priceScaleId);
+  const quoteOptions = (spec: IndicatorConfig["spec"]) => {
+    const before = series.length;
+    layer.setConfigs([{ id: "quote", spec, panel: "flow", visible: true, style: { colors: ["down", "up"], width: 2 } }], [{ id: "flow", stretch: 0.25 }]);
+    layer.flush();
+    return series.slice(before).map((s) => s.initialOptions).find((options) => "baseValue" in options);
+  };
+  expect(quoteOptions({ kind: "quoteRatio", view: "area" })).toMatchObject({ filled: true, lineWidth: 2 });
+  expect(quoteOptions({ kind: "quoteRatio", view: "line" })).toMatchObject({ filled: false, lineWidth: 2 });
+  const totals = { kind: "quoteTotals", showAsk: true, showBid: true, unit: "shares", showRatio: true } as const;
+  expect(quoteOptions({ ...totals, view: "net" })).toMatchObject({ filled: true, lineWidth: 1 });
+  expect(quoteOptions({ ...totals, view: "netLine" })).toMatchObject({ filled: false, lineWidth: 1.25 });
+  expect(quoteOptions({ kind: "foreignFlow", view: "line", displayMode: "histogram", aggregation: "bar", unit: "eok" })).toMatchObject({ filled: false, lineWidth: 2 });
   layer.dispose();
 });

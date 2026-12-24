@@ -147,7 +147,7 @@ export async function openResult(
       const chartId = chart.id;
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
       if (minuteSync.quoteTotalsShares) ensureQuoteIndicator(chartId, { ...KINDS.quoteTotals.defaults, unit: "shares" });
-      if (minuteSync.quoteRatio) ensureQuoteIndicator(chartId, { kind: "quoteRatio" });
+      if (minuteSync.quoteRatio) ensureQuoteIndicator(chartId, { kind: "quoteRatio", view: "area" });
       if (minuteSync.jumpDate) {
         const jumpDate = minuteSync.jumpDate;
         scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, jumpDate));

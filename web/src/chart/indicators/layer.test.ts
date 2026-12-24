@@ -1147,7 +1147,7 @@ test("계층별 CVD의 모든 계층이 꺼져도 빈 패널의 pane 자리를 �
   };
   const program: IndicatorConfig = {
     id: "prog",
-    spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+    spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
     panel: "p-prog",
     visible: true,
     style: { colors: ["ind-2"], width: 1 },
@@ -1756,7 +1756,7 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   };
   const fbConfig: IndicatorConfig = {
     id: "fb1",
-    spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+    spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
     panel: "p-fb",
     visible: true,
     style: { colors: ["ind-3", "ind-4"], width: 1 },
@@ -1813,8 +1813,8 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   expect(active[1]!.options[0]).toMatchObject({ priceScaleId: "tapeStrength:tv1" });
   expect(active[2]!.data.map((d) => d.value)).toEqual([1_000, 1_800]);
   expect(active[3]!.data.map((d) => d.value)).toEqual([1_000, 2_800]);
-  expect(active[3]!.options[0]).toMatchObject({ priceScaleId: "foreignBrokerCum:fb1" });
-  expect(active[3]!.options[0]).not.toHaveProperty("baseValue");
+  expect(active[2]!.options[0]).toMatchObject({ priceScaleId: "foreignBrokerBar:fb1" });
+  expect(active[3]!.options[0]).toMatchObject({ baseValue: 0, filled: false, lineWidth: 1.5 });
 
   layer.applyLiveTrades("005930", [{ t: at(1) + 20, price: 100_000, qty: 200, venue: "krx", strength: 131.2 }]);
   layer.applyLiveBrokers("005930", {
@@ -1855,10 +1855,10 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   expect(targets[0]!.series).toBe(active[0]);
   expect(targets[0]!.magnet(0)).toEqual([{ value: 2.0, tag: "체결강도 & 체결속도" }]);
   expect(targets[0]!.magnet(1)).toEqual([{ value: active[0]!.data[1]!.value, tag: "체결강도 & 체결속도" }]);
-  expect(targets[1]!.series).toBe(active[2]);
-  expect(targets[1]!.magnet(1)).toEqual([{ value: 2_500, tag: "외국계 추정 순매수" }]);
+  expect(targets[1]!.series).toBe(active[3]);
+  expect(targets[1]!.magnet(1)).toEqual([{ value: 3_500, tag: "외국계 추정 순매수" }]);
 
-  const fbLine: IndicatorConfig = { ...fbConfig, spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "line" }, style: { colors: ["ind-3"], width: 2 } };
+  const fbLine: IndicatorConfig = { ...fbConfig, spec: { kind: "foreignBrokerFlow", view: "area", source: "auto", displayMode: "line" }, style: { colors: ["ind-3"], width: 2 } };
   layer.setConfigs([tvConfig, fbLine], panels);
   layer.flush();
   expect(active.at(-1)!.options[0]).toMatchObject({ baseValue: 0, topColor: TOKENS.up, bottomColor: TOKENS.down, lineWidth: 2 });
@@ -2512,7 +2512,7 @@ test("% 축이 아니면 과거 페이지를 붙일 때 가격 지표 선을 새
 });
 
 test("프로그램 매매 선은 실시간 값과 새 봉마다 전체를 다시 넣지 않고 전체를 다시 넣은 것과 같은 점을 보인다", async () => {
-  const program: IndicatorConfig = { id: "prog", spec: { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
+  const program: IndicatorConfig = { id: "prog", spec: { kind: "programFlow", view: "area", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
   const panels: Panel[] = [{ id: "p", stretch: 0.25 }];
   const f = fixture("1m", [program], panels, false, undefined, {
     fetchProgramSeries: async (symbol, period) => ({

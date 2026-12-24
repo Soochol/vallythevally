@@ -5,7 +5,7 @@ import { kstDateOf } from "../src/chart/barJump";
 import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
 import { formatBarTime, toChartTime } from "../src/lib/time";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, saveLayout, test } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 function rangeSpanDays(url: URL): number {
@@ -627,4 +627,53 @@ test("수급 지표 응답이 not_collected이면 통일된 빈 상태 문구를
   const programRow = page.locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
   await expect(cvdRow).toContainText("이 종목은 자료가 없습니다");
   await expect(programRow).toContainText("이 종목은 자료가 없습니다");
+});
+
+test("프로그램 수급의 그래프를 바꾸면 범례가 누적과 봉별 순매수를 가려 보이고 새로고침해도 유지된다", async ({ page, scenario }) => {
+  const sample = scenario.market.page({ symbol: "005930", period: "1m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  const lastDay = kstDateOf(bars.at(-1)!.t);
+  const lastDayStart = bars.findIndex((b) => kstDateOf(b.t) === lastDay);
+  const flowAt = (i: number) => (i === bars.length - 1 ? -30 : Math.round(60 * Math.sin(i / 7) + 25 * Math.cos(i * 2.3)));
+  const cumulative = bars.map(() => 200);
+  for (let i = bars.length - 2; i >= 0; i--) cumulative[i] = i === lastDayStart - 1 ? 400 : cumulative[i + 1]! - flowAt(i + 1);
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/program-series$/.test(url.pathname),
+    () => {
+      const body: ProgramSeriesPage = {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: bars.map((b, i) => ({ t: b.t, netBuyAmountMillionWon: cumulative[i]!, netBuyQty: 2500, buyAmountMillionWon: 500, sellAmountMillionWon: 300, programSharePct: 20, dayTradedMillionWon: 4000 })),
+      };
+      return { body };
+    },
+  );
+  await openChart(page, "/?symbol=005930&period=1m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const dialog = await openAdd(page);
+  await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+  const row = page.locator("[data-indicator-row]").filter({ hasText: "프로그램" });
+  const values = row.locator("[data-indicator-values]");
+  await expect(values).toHaveText("+2.00억");
+  await row.locator("[data-indicator-edit]").first().click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const graph = panel.getByRole("group", { name: "그래프" });
+  for (const [label, name, legend] of [
+    ["라인", "프로그램 수급", "+2.00억"],
+    ["오실레이터", "프로그램 봉별 순매수", "−30백만"],
+    ["라인+오실레이터", "프로그램 수급", "+2.00억봉별 −30백만"],
+  ] as const) {
+    await graph.getByRole("button", { name: label, exact: true }).click();
+    await expect(row).toContainText(name);
+    await expect(values).toHaveText(legend);
+    await page.screenshot({ path: test.info().outputPath(`program-${label}.png`) });
+  }
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
+  await saveLayout(page);
+  await reloadChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(values).toHaveText("+2.00억봉별 −30백만");
 });

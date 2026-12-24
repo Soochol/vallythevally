@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { applyPrimaryColor, colorLine, editablePartsOf, hasLineWidth, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
+import { applyPrimaryColor, colorLine, editablePartsOf, hasLineWidth, indicatorCssColor, isDashedIndicatorColor, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -136,7 +136,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
           </Row>
         )}
         {KINDS[kind].fields.map((f) => {
-          if (f.type === "flag" && f.visibleWhen && draft.form.text[f.visibleWhen.key] !== f.visibleWhen.value) return null;
+          if (f.type === "flag" && f.visibleWhen && !f.visibleWhen.oneOf.includes(draft.form.text[f.visibleWhen.key] ?? "")) return null;
           const errors = placed.byField[f.key] ?? [];
           const inputId = `${ids}-${f.key}`;
           const errorId = `${inputId}-error`;
@@ -150,7 +150,6 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             );
           }
           if (f.type === "choice") {
-            const disabled = isFlow(KINDS[kind].defaults) && f.key === "aggregation" && draft.form.text.displayMode === "both";
             return (
               <Row key={f.key} label={f.label}>
                 <Segmented
@@ -165,7 +164,6 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                     ariaLabel: detail !== undefined ? `${label}(${detail})` : undefined,
                   }))}
                   value={text}
-                  disabled={disabled}
                   onChange={(v) => setText(f.key, v)}
                 />
                 <Errors id={errorId} messages={errors} />

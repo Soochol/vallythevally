@@ -95,7 +95,7 @@ test("히트맵도 분봉 주식에서만 그린다", () => {
 });
 
 test("호가비도 분봉 주식에서만 그리고 일봉·지수에서는 설정을 보존하고 숨긴다", () => {
-  const ratio = config("ratio", { kind: "quoteRatio" }, "quotes");
+  const ratio = config("ratio", { kind: "quoteRatio", view: "area" }, "quotes");
   const settings = settingsOf({ indicators: [ratio, ma], panels: [panel("quotes")] });
   for (const period of ["1m", "5m", "60m"] as const) {
     expect(chartIndicators(settings, period)).toEqual([ratio, ma]);
