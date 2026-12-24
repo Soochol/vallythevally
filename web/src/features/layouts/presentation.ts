@@ -6,6 +6,7 @@ import type { LayoutSaveResult } from "../../persist/autosave";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { useCoachStore } from "../coach/coachStore";
 import { confirmAction, confirmChoice } from "../overlay/Confirm";
 import { releaseMaximization } from "../workspace/canvasRelease";
@@ -100,7 +101,7 @@ export const layoutMenu = {
   toggle() {
     const { surface } = useLayoutMenuPresentation.getState();
     if (surface.kind === "menu") { layoutMenu.leave(); return; }
-    if (surface.kind !== "closed" || usePersistStore.getState().phase.kind === "restoring") return;
+    if (surface.kind !== "closed" || usePersistStore.getState().phase.kind === "restoring" || !passVisitorGate("layout")) return;
     releaseMaximization();
     useLayoutMenuPresentation.setState({ surface: { kind: "menu", naming: null }, focus: null });
     if (available()) layoutCommands.refresh().catch(showLayoutError);
@@ -112,7 +113,7 @@ export const layoutMenu = {
     if (canLeaveMenu()) close();
   },
   async save() {
-    if (!available()) return;
+    if (!passVisitorGate("layout") || !available()) return;
     const isDirty = useLayoutStore.getState().dirty;
     const isFailed = usePersistStore.getState().saves.layout.kind === "failed";
     if (!isDirty && !isFailed) {

@@ -64,6 +64,12 @@ export async function fetchRtTicket(signer: DeviceSigner, fetcher: typeof fetch 
   return (await fetchTicket(signer, "rt", fetcher, now)).ticket;
 }
 
+export async function fetchVisitorTicket(fetcher: typeof fetch = fetch): Promise<string> {
+  const response = await postJson(fetcher, "/v1/visitor-tickets", {});
+  if (!response.ok) throw new TicketError(response.status, await errorCode(response));
+  return ((await response.json()) as TicketGrant).ticket;
+}
+
 const DB_NAME = "tikk-device";
 const STORE = "keys";
 const KEY_ID = "device";

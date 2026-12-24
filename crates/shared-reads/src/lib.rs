@@ -29,7 +29,7 @@ pub use server::screener::follow::COPY_WATCH;
 mod operator_reads;
 mod query;
 
-pub use operator_reads::reaches_operator_key;
+pub use operator_reads::{reaches_operator_key, serves};
 use operator_reads::{PROGRAM_SERIES, QUERY_POOL_READS};
 pub use query::{AnsweredWithoutSource, QuerySettings};
 use query::{ProgramSplit, QueryForward};

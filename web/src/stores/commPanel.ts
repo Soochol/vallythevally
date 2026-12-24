@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { passVisitorGate } from "./visitorGate";
 import type { BroadcastItem, InboxResponse } from "../api/community";
 
 export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
@@ -256,27 +257,31 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
       return finalPatch;
     });
 
+  const openForMember = (updater: (state: CommPanelState) => Partial<CommPanelState>) => {
+    if (passVisitorGate("community")) updatePersisted(updater);
+  };
+
   return {
     ...loadPersistedCommPanel(),
     ...createRuntimeDefaults(),
     toggleTab: (tab) =>
-      updatePersisted((prev) => {
+      openForMember((prev) => {
         if (prev.open && prev.tab === tab) return { open: false };
         return { open: true, tab, ...withTabUnread(prev, tab, 0) };
       }),
     openTab: (tab) =>
-      updatePersisted((prev) => ({
+      openForMember((prev) => ({
         open: true,
         tab,
         ...withTabUnread(prev, tab, 0),
       })),
     toggleChat: () =>
-      updatePersisted((prev) => {
+      openForMember((prev) => {
         if (prev.chatOpen) return { chatOpen: false };
         return { chatOpen: true, ...withTabUnread(prev, "chat", 0) };
       }),
     openChat: () =>
-      updatePersisted((prev) => ({
+      openForMember((prev) => ({
         chatOpen: true,
         ...withTabUnread(prev, "chat", 0),
       })),
@@ -287,14 +292,14 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         return sanitized === null ? {} : { chatRect: sanitized };
       }),
     openNewsItem: (broadcastId) =>
-      updatePersisted((prev) => ({
+      openForMember((prev) => ({
         open: true,
         tab: "news",
         selectedNewsId: `b:${broadcastId}`,
         ...withTabUnread(prev, "news", 0),
       })),
     openBoardPost: (postId) =>
-      updatePersisted((prev) => ({
+      openForMember((prev) => ({
         open: true,
         tab: "board",
         selectedBoardPostId: postId,

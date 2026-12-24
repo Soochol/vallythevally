@@ -46,6 +46,8 @@ url = "2"
 
 [dev-dependencies]
 test-features = { path = "../test-features" }
+feed-hub = { path = "../feed-hub" }
+tokio-tungstenite = "0.29"
 tempfile = "3"
 fake-idp = { path = "../fake-idp" }
 openssl = "0.10"

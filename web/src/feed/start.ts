@@ -5,7 +5,7 @@ import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/u
 import { useAppUpdateStore } from "../stores/appUpdate";
 import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
-import { HubFeed, browserPageLife, type WorkerLink } from "./client";
+import { HubFeed, browserPageLife, type HiddenRelease, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
@@ -16,7 +16,7 @@ import { browserSeatWantsDeps, SeatWants } from "./seats";
 import { FeedHub } from "./hub";
 import { TAB_HEARTBEAT_MS, type TabMessage, type WorkerMessage } from "./protocol";
 import { browserHubDeps } from "./socket";
-import { browserDeviceSigner, fetchRtTicket } from "./ticket";
+import { browserDeviceSigner, fetchRtTicket, fetchVisitorTicket } from "./ticket";
 
 function portLink(port: MessagePort): WorkerLink {
   return {
@@ -28,8 +28,10 @@ function portLink(port: MessagePort): WorkerLink {
   };
 }
 
-function sharedWorkerLink(): WorkerLink {
-  const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), { type: "module", name: "tikk-feed" });
+export const VISITOR_HIDDEN_RELEASE_MS = 10 * 60_000;
+
+function sharedWorkerLink(name: string): WorkerLink {
+  const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), { type: "module", name });
   return portLink(worker.port);
 }
 
@@ -43,12 +45,26 @@ function inPageLink(): WorkerLink {
   return portLink(channel.port1);
 }
 
-export function startHubFeed(url: string): HubFeed {
-  const signer = browserDeviceSigner();
-  const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
-  const feed = new HubFeed(link, async () => ({ url, ticket: await fetchRtTicket(signer) }), browserPageLife());
+function startFeed(workerName: string, url: string, ticket: () => Promise<string>, hiddenRelease: HiddenRelease | null): HubFeed {
+  const link = typeof SharedWorker === "function" ? sharedWorkerLink(workerName) : inPageLink();
+  const feed = new HubFeed(link, async () => ({ url, ticket: await ticket() }), browserPageLife(), hiddenRelease);
   feed.watchOutdated(() => useAppUpdateStore.getState().note("feed"));
   return feed;
+}
+
+export function startHubFeed(url: string): HubFeed {
+  const signer = browserDeviceSigner();
+  return startFeed("tikk-feed", url, () => fetchRtTicket(signer), null);
+}
+
+export function startVisitorHubFeed(url: string): HubFeed {
+  return startFeed("tikk-feed-visitor", url, () => fetchVisitorTicket(), {
+    afterMs: VISITOR_HIDDEN_RELEASE_MS,
+    later: (run, ms) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
+  });
 }
 
 export interface DirectRuntime {

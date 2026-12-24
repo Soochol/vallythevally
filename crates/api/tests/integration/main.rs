@@ -37,3 +37,4 @@ mod sqlite_restore;
 mod sqlite_rows;
 mod tickets;
 mod vault_blob;
+mod visitor;

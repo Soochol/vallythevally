@@ -398,7 +398,7 @@ fn signer(byte: u8) -> TicketSigner {
 const NOW: i64 = 1_764_460_800;
 
 fn rt_claims() -> TicketClaims {
-    TicketClaims::new(Audience::Rt, account(1), device(2), TicketId::from_bytes([9; 16]), NOW).unwrap()
+    TicketClaims::new(Audience::Rt, holder(1, 2), TicketId::from_bytes([9; 16]), NOW).unwrap()
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn tickets_round_trip_through_signature_and_text() {
     assert!(text.len() <= TICKET_TEXT_MAX_BYTES);
     let verified = signer(1).public_key().verify(&text, TicketTarget::Rt, NOW + 59).unwrap();
     assert_eq!(verified, claims);
-    assert_eq!((verified.account(), verified.device_key()), (account(1), device(2)));
+    assert_eq!(verified.holder(), holder(1, 2));
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn tickets_reject_expiry_audience_forgery_and_tampering() {
 #[test]
 fn ticket_shape_rejects_legacy_gateway_tags_and_excess_lifetime() {
     let id = TicketId::from_bytes([0; 16]);
-    let rt = TicketClaims::new(Audience::Rt, account(1), device(1), id, NOW).unwrap();
+    let rt = TicketClaims::new(Audience::Rt, holder(1, 1), id, NOW).unwrap();
     let mut legacy_gw = rt.to_bytes();
     legacy_gw[1] = 2;
     assert_eq!(TicketClaims::from_bytes(&legacy_gw), Err(TicketError::Malformed(DecodeError::UnknownTag { field: "audience", value: 2 })));
@@ -449,7 +449,59 @@ fn ticket_shape_rejects_legacy_gateway_tags_and_excess_lifetime() {
     long_lived[TICKET_CLAIMS_BYTES - 16..TICKET_CLAIMS_BYTES - 8].copy_from_slice(&i64::MIN.to_le_bytes());
     long_lived[TICKET_CLAIMS_BYTES - 8..].copy_from_slice(&i64::MAX.to_le_bytes());
     assert_eq!(TicketClaims::from_bytes(&long_lived), Err(TicketError::LifetimeTooLong));
-    assert_eq!(TicketClaims::new(Audience::Rt, account(1), device(1), id, i64::MAX), Err(TicketError::LifetimeTooLong));
+    assert_eq!(TicketClaims::new(Audience::Rt, holder(1, 1), id, i64::MAX), Err(TicketError::LifetimeTooLong));
+}
+
+fn holder(account_byte: u8, device_byte: u8) -> TicketHolder {
+    TicketHolder::Account { account: account(account_byte), device_key: device(device_byte) }
+}
+
+fn visitor_claims() -> TicketClaims {
+    TicketClaims::new(Audience::Rt, TicketHolder::Visitor(VisitorAddress::from_bytes([4; 16])), TicketId::from_bytes([9; 16]), NOW).unwrap()
+}
+
+#[test]
+fn an_account_ticket_keeps_the_bytes_that_running_hubs_already_read() {
+    let claims = TicketClaims::new(Audience::Rt, holder(1, 2), TicketId::from_bytes([9; 16]), 1_764_460_800).unwrap();
+    let hex: String = claims.to_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(hex, "01010000000101010101010101010101010101010102020202020202020202020202020202020202020202020202020202020202020909090909090909090909090909090900892b69000000003c892b6900000000");
+    assert_eq!(
+        signer(1).sign(&claims),
+        "AQEAAAABAQEBAQEBAQEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIJCQkJCQkJCQkJCQkJCQkJAIkraQAAAAA8iStpAAAAAA.RP8idH2VqCUFMCLcGbuUCnY-YKKxYOTA9rGc9iBvxHDVXkhB03JaDCM4xFSCy5vDQXuSzK5cDlvKxf8hvjzxDg"
+    );
+}
+
+#[test]
+fn a_visitor_ticket_is_version_two_and_round_trips_through_its_signature() {
+    let claims = visitor_claims();
+    let bytes = claims.to_bytes();
+    assert_eq!((bytes[0], bytes.len()), (VISITOR_TICKET_VERSION, VISITOR_TICKET_CLAIMS_BYTES));
+    let verified = signer(1).public_key().verify(&signer(1).sign(&claims), TicketTarget::Rt, NOW).unwrap();
+    assert_eq!(verified, claims);
+    assert_eq!(verified.holder(), TicketHolder::Visitor(VisitorAddress::from_bytes([4; 16])));
+}
+
+#[test]
+fn a_ticket_whose_shape_does_not_match_its_version_is_refused() {
+    let mut account_as_visitor = rt_claims().to_bytes();
+    account_as_visitor[0] = VISITOR_TICKET_VERSION;
+    assert!(matches!(TicketClaims::from_bytes(&account_as_visitor), Err(TicketError::Malformed(_))));
+    let mut visitor_as_account = visitor_claims().to_bytes();
+    visitor_as_account[0] = TICKET_VERSION;
+    assert!(matches!(TicketClaims::from_bytes(&visitor_as_account), Err(TicketError::Malformed(_))));
+    let mut unknown = visitor_claims().to_bytes();
+    unknown[0] = 3;
+    assert_eq!(TicketClaims::from_bytes(&unknown), Err(TicketError::Malformed(DecodeError::UnknownVersion(3))));
+}
+
+#[test]
+fn a_visitor_address_is_stable_for_one_address_and_seed_and_hides_the_address() {
+    let ip: std::net::IpAddr = "203.0.113.7".parse().unwrap();
+    let again = TicketSigner::from_seed(&[1; 32]).unwrap();
+    assert_eq!(signer(1).visitor_address(ip), again.visitor_address(ip));
+    assert_ne!(signer(1).visitor_address(ip), signer(1).visitor_address("203.0.113.8".parse().unwrap()));
+    assert_ne!(signer(1).visitor_address(ip), signer(2).visitor_address(ip));
+    assert!(!signer(1).visitor_address(ip).as_bytes().windows(4).any(|window| window == [203, 0, 113, 7]));
 }
 
 fn base64url(bytes: &[u8]) -> String {

@@ -1,9 +1,12 @@
-import { memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { lazy, memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
+import { isRealtimeWindow, useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
+
+const VisitorRealtimeNotice = lazy(() => import("../visitor/VisitorRealtimeNotice").then((module) => ({ default: module.VisitorRealtimeNotice })));
 
 type WindowHostProps = { window: WindowState; panel: string | null; parking: RefObject<HTMLDivElement | null> };
 
@@ -25,12 +28,13 @@ export const WindowHost = memo(
     useLayoutEffect(() => () => host.remove(), [host]);
     useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
+    const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>
           <ScreenPartBoundary fallback={<ScreenPartFailure />}>
             <Suspense fallback={null}>
-              <Content id={window.id} />
+              {loginOnly ? <VisitorRealtimeNotice /> : <Content id={window.id} />}
             </Suspense>
           </ScreenPartBoundary>
         </WindowVisibleProvider>

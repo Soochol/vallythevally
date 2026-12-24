@@ -22,6 +22,7 @@ import { useActionKeys, useUiStore } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { putWatchSymbol, putWatchSymbolAtEnd, removeSymbolFromAllWatchlists } from "../watch/watchlistEdits";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { pathOfPage } from "../page-rail/pages";
 import { buildPhoneUrl } from "../phone-shell/routes";
@@ -186,6 +187,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     else putWatchSymbol(targetList, info, putAbove.groupId, putAbove.before, putAbove.above);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
+    if (!passVisitorGate("watchlist")) return;
     if (toggle && allSymbols.has(info.code)) {
       removeSymbolFromAllWatchlists(info);
     } else put(info);

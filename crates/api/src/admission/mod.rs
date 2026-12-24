@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use buckets::{Limiter, PRUNE_ABOVE_BUCKETS, Rate};
 use contract::ticket::AccountId;
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -28,6 +28,7 @@ static VAULT_WRITES: [Rate; 1] = [Rate::per_minute(6)];
 static KEY_OWNER_CLAIMS: [Rate; 1] = [Rate::per_minute(12)];
 static ORDER_WRITES: [Rate; 1] = [Rate::per_second(10, 50)];
 static ACCOUNT_DELETES: [Rate; 1] = [Rate::per_hour(3)];
+static VISITOR_TICKETS_PER_IP: [Rate; 1] = [Rate::per_second(1, 30)];
 
 #[derive(Debug, Clone, Default)]
 pub struct GuardSettings {
@@ -88,6 +89,7 @@ struct Limits {
     key_owner_claims: Limiter<AccountId>,
     orders: Limiter<AccountId>,
     account_deletes: Limiter<AccountId>,
+    visitor_tickets: Limiter<IpAddr>,
 }
 
 impl Limits {
@@ -101,6 +103,7 @@ impl Limits {
             key_owner_claims: Limiter::new(&KEY_OWNER_CLAIMS),
             orders: Limiter::new(&ORDER_WRITES),
             account_deletes: Limiter::new(&ACCOUNT_DELETES),
+            visitor_tickets: Limiter::new(&VISITOR_TICKETS_PER_IP),
         }
     }
 
@@ -182,6 +185,11 @@ impl Admission {
         limits.account(write).admit(account, now_ms).map_err(ApiError::too_many_requests_after)
     }
 
+    pub(crate) fn admit_visitor_ticket(&self, network: IpAddr, now_ms: i64) -> Result<(), ApiError> {
+        let Some(limits) = &self.limits else { return Ok(()) };
+        limits.visitor_tickets.admit(network, now_ms).map_err(ApiError::too_many_requests_after)
+    }
+
     fn check(&self, now_ms: i64, method: &Method, path: &str, headers: &HeaderMap) -> Result<(), Refused> {
         if path.starts_with("/internal/") && self.came_through_ingress(headers) {
             return Err(Refused::NotFound);
@@ -201,6 +209,13 @@ impl Admission {
             }
         }
         Ok(())
+    }
+}
+
+pub(crate) fn visitor_network(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V4(_) => address,
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
     }
 }
 

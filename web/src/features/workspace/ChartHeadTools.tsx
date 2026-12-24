@@ -8,6 +8,8 @@ import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
+import { useIsVisitor } from "../../stores/persist";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { ClockIcon, CloseIcon, MoreIcon } from "../../ui/icons";
@@ -48,7 +50,9 @@ function useChartHeadLayout(probe: RefObject<HTMLElement | null>, cellId: Window
   const matchedDay = useMatchedDay(cellId);
   const visibleMatchedDay = pastView ? null : matchedDay;
   const hasSimilar = useSimilarWindowForCell(cellId) !== null;
-  const replaySlot = bookReplayAvailable(useBookReplayAccess());
+  const visitor = useIsVisitor();
+  const replayAvailable = bookReplayAvailable(useBookReplayAccess(!visitor));
+  const replaySlot = visitor || replayAvailable;
   const width = useWindowWidth(probe, observeWidth);
   const layout = resolveChartHeadLayout({
     width,
@@ -129,6 +133,7 @@ function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowI
   if (state.kind === "hidden") return null;
 
   const toggle = (barHere: boolean) => {
+    if (!passVisitorGate("replay")) return;
     const store = useReplayStore.getState();
     if (barHere) {
       closeReplay(key);

@@ -4,6 +4,7 @@ import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { type SideSheetTab, useCommPanelStore } from "../../stores/commPanel";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { SlidersIcon } from "../../ui/icons";
 import { WorkspaceRailButton } from "../overview/WorkspaceRailButton";
 import { VenuePicker } from "../venue/VenuePicker";
@@ -100,7 +101,17 @@ export function PageRail({ page }: { page: PageId }) {
           if (id === "workspace" && page === "workspace") return <WorkspaceRailButton key={id} />;
           const Glyph = NAV_ICONS[id];
           return (
-            <Link key={id} to={path} className="page-rail-item" title={label} data-hover-tooltip="icon" aria-current={page === id ? "page" : undefined}>
+            <Link
+              key={id}
+              to={path}
+              className="page-rail-item"
+              title={label}
+              data-hover-tooltip="icon"
+              aria-current={page === id ? "page" : undefined}
+              onClick={(event) => {
+                if (!passVisitorGate({ page: id })) event.preventDefault();
+              }}
+            >
               <Glyph size={20} />
               <span className="sr-only">{label}</span>
               {id === "ops" && publicMode && isOperator && (

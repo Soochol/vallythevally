@@ -528,6 +528,7 @@ impl CalendarSnapshot {
             closed_days: self.closed_days,
             open_overrides: self.open_overrides,
             trading_hours: self.trading_hours,
+            visitor_access: None,
         }
     }
 
@@ -635,6 +636,7 @@ mod tests {
                 closed_days: Some(vec!["20261225".to_owned()]),
                 open_overrides: Some(vec!["20261231".to_owned()]),
                 trading_hours: Some(hours),
+                visitor_access: None,
             }
         );
     }

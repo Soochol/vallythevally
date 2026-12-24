@@ -8,8 +8,9 @@ export const GLOBAL_INDICES_QUERY_KEY = ["market-overview", "global-indices"] as
 export const fetchGlobalIndices = (signal?: AbortSignal): Promise<GlobalIndicesSnapshot> =>
   getJson<GlobalIndicesSnapshot>("/api/market-overview/global-indices", signal);
 
-export function useGlobalIndices() {
+export function useGlobalIndices(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: GLOBAL_INDICES_QUERY_KEY,
     queryFn: ({ signal }) => fetchGlobalIndices(signal),
     refetchInterval: 30_000,

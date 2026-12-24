@@ -17,11 +17,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use browser_contract::VisitorAccess;
 use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDIT_WINDOW_MS};
 use contract::device::{DeviceKeyBinding, check_signed_at};
 use contract::secret::SecretText;
 use contract::session::{LoginProvider, SessionView};
-use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
+use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketHolder, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -81,8 +82,16 @@ impl AppState {
         self.read_limits.rejected(class)
     }
 
+    fn client_address(&self, headers: &HeaderMap) -> IpAddr {
+        self.admission.client_ip(headers).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
+
     pub(crate) fn anonymous_subject(&self, headers: &HeaderMap) -> crate::read_limit::ReadSubject {
-        crate::read_limit::ReadSubject::Anonymous(self.admission.client_ip(headers).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)))
+        let address = self.client_address(headers);
+        match self.config.visitor_access {
+            VisitorAccess::Closed => crate::read_limit::ReadSubject::Anonymous(address),
+            VisitorAccess::Charts | VisitorAccess::Realtime => crate::read_limit::ReadSubject::Visitor(crate::admission::visitor_network(address)),
+        }
     }
 
     pub(crate) fn admit_read_limit(&self, subject: crate::read_limit::ReadSubject, class: crate::read_limit::ReadClass) -> Result<(), (i64, i64)> {
@@ -95,7 +104,7 @@ impl AppState {
                 crate::read_limit::ReadSubject::Account(account) => {
                     tracing::warn!(account = %account_fingerprint(account), class = class.label(), "계정 읽기 한도로 거절했습니다");
                 }
-                crate::read_limit::ReadSubject::Anonymous(ip) => {
+                crate::read_limit::ReadSubject::Anonymous(ip) | crate::read_limit::ReadSubject::Visitor(ip) => {
                     tracing::warn!(client = %crate::admission::client_fingerprint(ip), class = class.label(), "익명 읽기 한도로 거절했습니다");
                 }
             }
@@ -115,6 +124,11 @@ impl AppState {
 
     pub(crate) fn catalog_token(&self) -> Option<&Secret> {
         self.config.catalog_token.as_ref()
+    }
+
+    fn grant(&self, holder: TicketHolder, audience: Audience, now_ms: i64) -> Result<Json<TicketGrant>, ApiError> {
+        let claims = TicketClaims::new(audience, holder, TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000)).map_err(|_| ApiError::internal())?;
+        Ok(Json(TicketGrant { ticket: SecretText::new(self.signer.sign(&claims)), audience, expires_at: claims.expires_at() }))
     }
 }
 
@@ -202,7 +216,12 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
         .route("/internal/v1/health", get(health))
-        .route("/v1/audit", get(audit))
+        .route("/v1/audit", get(audit));
+    let app = match state.config.visitor_access {
+        VisitorAccess::Realtime => app.route("/v1/visitor-tickets", post(issue_visitor_ticket)),
+        VisitorAccess::Closed | VisitorAccess::Charts => app,
+    };
+    let app = app
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .merge(crate::internal_orders::routes())
@@ -240,7 +259,9 @@ async fn authorize_reads(State(state): Shared, request: axum::extract::Request, 
             crate::read_limit::ReadSubject::Account(record.account)
         }
         Ok(None) => {
-            if !crate::public_home_reads::is_public_home_read(request.method(), request.uri().path(), request.uri().query()) {
+            let (method, uri) = (request.method(), request.uri());
+            let open = crate::public_home_reads::is_public_home_read(method, uri.path(), uri.query()) || crate::visitor_reads::is_visitor_read(state.config.visitor_access, method, uri.path());
+            if !open {
                 return ApiError::unauthorized().into_response();
             }
             state.anonymous_subject(request.headers())
@@ -305,7 +326,8 @@ async fn server_mode(State(state): Shared) -> Json<browser_contract::ServerMode>
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
         None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(calendar.server_mode(browser_contract::ServerModeKind::Public))
+    let visitor_access = Some(state.config.visitor_access).filter(|access| *access != VisitorAccess::Closed);
+    Json(browser_contract::ServerMode { visitor_access, ..calendar.server_mode(browser_contract::ServerModeKind::Public) })
 }
 
 async fn health(State(state): Shared) -> Response {
@@ -816,9 +838,20 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
-    let claims = TicketClaims::new(Audience::Rt, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
-        .map_err(|_| ApiError::internal())?;
-    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at() }))
+    state.grant(TicketHolder::Account { account: record.account, device_key: device_key.fingerprint() }, request.audience, now_ms)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VisitorTicketRequest {}
+
+async fn issue_visitor_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<TicketGrant>, ApiError> {
+    state.require_same_origin_json(&headers).map_err(|_| ApiError::not_found())?;
+    parse_body::<VisitorTicketRequest>(&body).map_err(|_| ApiError::not_found())?;
+    let network = crate::admission::visitor_network(state.client_address(&headers));
+    let now_ms = state.clock.now_ms();
+    state.admission.admit_visitor_ticket(network, now_ms)?;
+    state.grant(TicketHolder::Visitor(state.signer.visitor_address(network)), Audience::Rt, now_ms)
 }
 
 #[derive(Serialize)]

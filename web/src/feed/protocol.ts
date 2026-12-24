@@ -35,7 +35,7 @@ export type HubEvent =
   | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason; readonly cause?: FeedGapCause };
 
 export type TabMessage =
-  | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[]; readonly tiers?: Readonly<Record<StreamId, QuoteTier>> }
+  | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[]; readonly tiers?: Readonly<Record<StreamId, QuoteTier>>; readonly released?: true }
   | { readonly type: "replay"; readonly stream: StreamRef }
   | { readonly type: "ticket"; readonly grant: TicketReply | null }
   | { readonly type: "bye" };

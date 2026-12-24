@@ -3,6 +3,7 @@ import type { GlobalIndexQuote } from "../../api/generated/GlobalIndexQuote";
 import type { UsIndexFuturesQuote } from "../../api/generated/UsIndexFuturesQuote";
 import { useGlobalIndices } from "../../api/globalIndices";
 import { useUsIndexFutures } from "../../api/usIndexFutures";
+import { useIsVisitor } from "../../stores/persist";
 import { quoteBook } from "../../stores/realtime";
 import { useWatchQuotes } from "../../stores/watchQuote";
 import {
@@ -149,7 +150,7 @@ function TickerTrack({
 export function IndexTicker() {
   useEffect(() => quoteBook.lease(DOMESTIC_INDEX_SYMBOLS), []);
   const quotes = useWatchQuotes(DOMESTIC_INDEX_SYMBOLS);
-  const globalQuery = useGlobalIndices();
+  const globalQuery = useGlobalIndices(!useIsVisitor());
   const globalItems = globalQuery.data?.items ?? EMPTY_GLOBAL_ITEMS;
   const futuresQuery = useUsIndexFutures();
   const futuresQuotes = futuresQuery.data?.items ?? EMPTY_FUTURES_ITEMS;

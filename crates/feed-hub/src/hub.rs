@@ -10,7 +10,7 @@ use contract::ticket::AccountId;
 use feed_ingest::tap::{MAX_LOG_ITEMS, format_bounded_list};
 
 use crate::outbox::{Outbound, Outbox};
-use crate::quota::{AccountQuota, DEFAULT_ACCOUNT_SYMBOLS, counts_toward_quota};
+use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, QuotaOwner, Subscriber, SymbolQuota, counts_toward_quota, opens_to_visitors};
 use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
@@ -67,7 +67,7 @@ impl Registry {
 }
 
 struct Conn {
-    account: AccountId,
+    quota_owner: QuotaOwner,
     outbox: Outbox,
     cursors: HashMap<StreamKey, Option<Sequence>>,
     stock_cursors: usize,
@@ -109,7 +109,7 @@ pub struct Hub {
     demand: BTreeSet<DemandKey>,
     demand_changed: bool,
     streams_made: u64,
-    quota: AccountQuota,
+    quota: SymbolQuota,
     collected: Option<Arc<HashSet<SymbolCode>>>,
     stats: Arc<HubStats>,
     resync_log: RingResyncBatch,
@@ -207,7 +207,7 @@ impl Hub {
             demand: BTreeSet::new(),
             demand_changed: false,
             streams_made: 0,
-            quota: AccountQuota::new(config.account_symbols),
+            quota: SymbolQuota::new(config.account_symbols),
             collected: None,
             stats: Arc::new(HubStats::new(config.whales_enabled)),
             resync_log: RingResyncBatch::default(),
@@ -226,13 +226,13 @@ impl Hub {
         self.conns.len()
     }
 
-    pub fn connect(&mut self, id: ConnId, account: AccountId, outbox: Outbox) {
-        self.conns.insert(id, Conn { account, outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
+    pub fn connect(&mut self, id: ConnId, subscriber: impl Into<Subscriber>, outbox: Outbox) {
+        self.conns.insert(id, Conn { quota_owner: QuotaOwner::of(subscriber.into(), id), outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
         self.stats.set_connections(self.conns.len());
     }
 
     pub fn account_symbols(&self, account: AccountId) -> usize {
-        self.quota.symbols(account)
+        self.quota.symbols(QuotaOwner::Account(account))
     }
 
     pub fn set_collected(&mut self, collected: Arc<HashSet<SymbolCode>>) {
@@ -245,7 +245,7 @@ impl Hub {
                 if let Some(stream) = self.streams.get_mut(&key) {
                     stream.unwatch();
                 }
-                self.quota.release(conn.account, key.symbol);
+                self.quota.release(conn.quota_owner, key.symbol);
                 conn.outbox.push(text(&FeedServerMessage::Rejected { channel: key.channel, venue: key.venue, symbol: registry.code(key.symbol).clone(), reason: FeedRejectReason::NotCollected }));
                 self.demand_changed = true;
             }
@@ -262,7 +262,7 @@ impl Hub {
                 stream.unwatch();
             }
             if counts_toward_quota(key.channel) {
-                self.quota.release(conn.account, key.symbol);
+                self.quota.release(conn.quota_owner, key.symbol);
             }
         }
         if !conn.cursors.is_empty() {
@@ -287,7 +287,10 @@ impl Hub {
         match message {
             FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
                 let Some(conn) = self.conns.get(&id) else { return };
-                if !is_supported_stream(channel, venue, &symbol) || (channel == FeedChannel::Whales && !self.config.whales_enabled) {
+                let owner = conn.quota_owner;
+                let closed_to_visitor = matches!(owner, QuotaOwner::VisitorConnection(_)) && !opens_to_visitors(channel);
+                let whales_off = channel == FeedChannel::Whales && !self.config.whales_enabled;
+                if !is_supported_stream(channel, venue, &symbol) || closed_to_visitor || whales_off {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
                     return;
                 }
@@ -299,7 +302,7 @@ impl Hub {
                 let known_symbol = self.registry.find(&symbol);
                 let known = known_symbol.map(|symbol| StreamKey { channel, venue, symbol });
                 let already = known.is_some_and(|key| conn.cursors.contains_key(&key));
-                let over_quota = counted && !already && self.quota.refuses(conn.account, known_symbol);
+                let over_quota = counted && !already && self.quota.refuses(owner, known_symbol);
                 let over_conn_limit = !already && if counted { conn.stock_cursors >= self.config.max_subscriptions } else { conn.non_stock_cursors >= MAX_NON_STOCK_SUBSCRIPTIONS };
                 if over_quota || over_conn_limit {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit }));
@@ -316,7 +319,7 @@ impl Hub {
                     }
                     self.joined.push((id, key));
                     if counted {
-                        self.quota.acquire(conn.account, key.symbol);
+                        self.quota.acquire(owner, key.symbol);
                     }
                     self.demand_changed = true;
                 }
@@ -335,7 +338,7 @@ impl Hub {
                         stream.unwatch();
                     }
                     if counts_toward_quota(channel) {
-                        self.quota.release(conn.account, key.symbol);
+                        self.quota.release(conn.quota_owner, key.symbol);
                     }
                     self.demand_changed = true;
                 }

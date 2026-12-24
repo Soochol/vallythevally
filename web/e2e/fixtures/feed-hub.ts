@@ -83,6 +83,8 @@ export class HubConnection {
   }
 }
 
+const VISITOR_CLOSED_CHANNELS: ReadonlySet<StreamRef["channel"]> = new Set<StreamRef["channel"]>(["brokers", "whales"]);
+
 export class FakeFeedHub {
   readonly connections: HubConnection[] = [];
   readonly issued: string[] = [];
@@ -179,6 +181,13 @@ export class FakeFeedHub {
   async routeApi(context: BrowserContext): Promise<void> {
     let boundKey: string | null = null;
     const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await context.route(/\/v1\/visitor-tickets$/, async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || request.headers()["content-type"] !== "application/json" || request.postData() !== "{}") return json(route, 400, { code: "bad_request", message: "" });
+      const ticket = `visitor-ticket-${this.issued.length + 1}`;
+      this.issued.push(ticket);
+      return json(route, 200, { ticket, audience: "rt", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: null });
+    });
     await context.route(/\/v1\/(device-key|tickets)$/, async (route) => {
       const request = route.request();
       const body = request.postDataJSON() as { publicKey?: string; audience?: string; signedAtMs: number; signature: string };
@@ -209,7 +218,8 @@ export class FakeFeedHub {
       connection.streams.delete(key);
       return;
     }
-    const rejectReason = this.rejects.get(message.symbol);
+    const closedToVisitor = connection.ticket.startsWith("visitor-ticket") && VISITOR_CLOSED_CHANNELS.has(message.channel);
+    const rejectReason = closedToVisitor ? "unsupported_stream" : this.rejects.get(message.symbol);
     if (rejectReason !== undefined) {
       connection.sendText({ type: "rejected", channel: message.channel, venue: message.venue, symbol: message.symbol, reason: rejectReason });
       return;

@@ -26,6 +26,7 @@ pub mod settings;
 mod sign_in;
 pub mod store;
 mod vault_blob;
+mod visitor_reads;
 
 pub use app::{Extras, router, router_with_assist, router_with_guard, router_with_reads, router_with_shutdown};
 pub use error::ApiError;

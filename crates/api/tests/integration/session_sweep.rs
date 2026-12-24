@@ -103,6 +103,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
         catalog_editors: Default::default(),
         operator: Default::default(),
         catalog_token: None,
+        visitor_access: Default::default(),
     };
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let _app = api::router_with_shutdown(config, store.clone(), TicketSigner::from_seed(&TICKET_SEED).unwrap(), clock.clone(), None, shutdown);
@@ -203,6 +204,7 @@ async fn purger_keeps_running_after_a_failed_purge() {
         catalog_editors: Default::default(),
         operator: Default::default(),
         catalog_token: None,
+        visitor_access: Default::default(),
     };
     let (_stop, shutdown) = tokio::sync::watch::channel(false);
     let _app = api::router_with_shutdown(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), clock, None, shutdown);

@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
+import { isVisitor } from "../../stores/persist";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { useWatchlists } from "../../stores/watchlist";
 import { PlusIcon } from "../../ui/icons";
 import { copySymbolCode, symbolRowMenuItems } from "../list/symbolRowMenu";
@@ -44,7 +46,9 @@ export function RankingRowMenu({ row, menu, root, focusTarget, onWatchlists, onB
   const items: MenuItem[] = row.listed
     ? [
       common.heading,
-      { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, hint: symbolMembershipHint(lists, row.code), keepOpen: true, onSelect: onWatchlists },
+      { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, hint: symbolMembershipHint(lists, row.code), keepOpen: !isVisitor(), onSelect: () => {
+        if (passVisitorGate("watchlist")) onWatchlists();
+      } },
       common.copyCode,
     ]
     : [common.heading, { kind: "action", label: "종목코드 복사", onSelect: () => void copySymbolCode(row.code) }];

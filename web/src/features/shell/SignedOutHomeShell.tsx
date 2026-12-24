@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { safeReturnTo } from "../../lib/loginLink";
-import { requestEmailLogin } from "../../session/emailLogin";
 import { useAccountStore } from "../../stores/account";
-import { useLoginMethods } from "../email-login/useLoginMethods";
-import { useMailLogin } from "../email-login/useMailLogin";
-import { LoginPopover } from "../landing/LoginPopover";
+import { LoginPanel, useLoginPanel } from "../landing/LoginPanel";
 import { LoginPromptProvider } from "../landing/loginPrompt";
-import { useLoginStart } from "../landing/useLoginStart";
 import { BrandLink } from "../page-rail/BrandLink";
 import { PageStage } from "../page-rail/PageStage";
 import { MockBadge } from "../topbar/MockBadge";
@@ -18,18 +13,13 @@ export function SignedOutHomeShell() {
   const loginRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLElement>(null);
   const [openedBy, setOpenedBy] = useState<HTMLElement | null>(null);
-  const methods = useLoginMethods();
-  const mail = useMailLogin({
-    request: (email) => requestEmailLogin({ email, returnTo: safeReturnTo(window.location.pathname + window.location.search), appLogin: null }),
-    followsOtherTabs: true,
-  });
-  const [resumed] = useState(() => mail.pending !== null);
+  const panel = useLoginPanel();
+  const [resumed] = useState(() => panel.mail.pending !== null);
   useEffect(() => {
     if (failure !== null || resumed) setOpenedBy(loginRef.current);
   }, [failure, resumed]);
   anchorRef.current = openedBy;
   const prompt = useMemo(() => ({ openedBy, toggle: (trigger: HTMLElement) => setOpenedBy((current) => (current === trigger ? null : trigger)) }), [openedBy]);
-  const { leaving, error, login } = useLoginStart();
 
   return (
     <div data-page-bg="" data-cardless="" className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg">
@@ -64,15 +54,11 @@ export function SignedOutHomeShell() {
         </LoginPromptProvider>
       </div>
       {openedBy !== null && (
-        <LoginPopover
+        <LoginPanel
           key={openedBy === loginRef.current ? "bar" : "lead"}
+          panel={panel}
           anchor={anchorRef}
           failure={failure}
-          leaving={leaving}
-          error={error}
-          methods={methods}
-          mail={mail}
-          onLogin={(provider) => void login(provider)}
           onClose={() => setOpenedBy(null)}
         />
       )}

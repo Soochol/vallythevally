@@ -1,9 +1,14 @@
 import type { LayoutSync } from "../api/generated/LayoutSync";
-import type { PeriodSettingsMap } from "../chart/settings";
+import type { Venue } from "../api/generated/Venue";
+import { type IndicatorColor, initialColorsFor, KINDS } from "../chart/indicators/kinds";
+import { addIndicator, type ChartSettings, defaultChartSettings, type PeriodSettingsMap } from "../chart/settings";
 import type { EditableLayout } from "../stores/layout";
 import { type TemplateWindow, withDefaultChartSettings } from "./chartDefaults";
-import { windowId, type WindowId, type WindowIdentity } from "./kinds";
+import { defaultRanking } from "./ranking";
+import { contentMinSize, windowId, type WindowId, type WindowIdentity } from "./kinds";
+import { minWindowSize, WINDOW_GAP, type Size } from "./canvas/geometry";
 import type { DockNode, Placement, Rect } from "./placement";
+import { DEFAULT_LAYOUT_ID } from "../stores/layoutModel";
 
 export type LayoutPresetId = "default";
 
@@ -77,6 +82,78 @@ const sameWindows = (preset: readonly TemplateWindow[], windows: readonly Window
 export function presetPlacementFor(windows: readonly WindowIdentity[]): Placement | null {
   const preset = LAYOUT_PRESETS.find((candidate) => sameWindows(candidate.windows, windows));
   return preset ? structuredClone(preset.placement) : null;
+}
+
+const VISITOR_FIRST_SYMBOL = "005930";
+const VISITOR_DAILY = windowId("cell-0");
+const VISITOR_MINUTE = windowId("cell-1");
+const VISITOR_BOOK = windowId("book");
+const VISITOR_TRADES = windowId("trades");
+const VISITOR_PROGRAM = windowId("program");
+const VISITOR_RANKING = windowId("ranking");
+
+const VISITOR_BOOK_COLUMN = 0.2;
+const VISITOR_RANKING_COLUMN = 0.21;
+const VISITOR_DAILY_HEIGHT = 0.45;
+const VISITOR_ROW_GAP = 0.008;
+
+function visitorPlacement(area: Size): Placement {
+  const gap = WINDOW_GAP / area.w;
+  const tradesMin = contentMinSize("trades").w;
+  const programMin = contentMinSize("program").w;
+  const middle = Math.max(VISITOR_BOOK_COLUMN, (tradesMin + programMin) / area.w + 2 * gap);
+  const ranking = Math.max(VISITOR_RANKING_COLUMN, contentMinSize("ranking").w / area.w);
+  const charts = 1 - middle - ranking;
+  const tradesShare = tradesMin / (tradesMin + programMin);
+  const trades = (middle - 2 * gap) * tradesShare;
+  const bookHeight = Math.max(VISITOR_DAILY_HEIGHT, minWindowSize("book").h / area.h);
+  const column = (height: number) => ({ upper: { y: 0, h: height }, bottom: { y: height + VISITOR_ROW_GAP, h: 1 - height - VISITOR_ROW_GAP } });
+  const chart = column(VISITOR_DAILY_HEIGHT);
+  const tape = column(bookHeight);
+  return {
+    v: 1,
+    dock: {
+      root: split(
+        "row",
+        charts,
+        split("column", VISITOR_DAILY_HEIGHT, group("g1", VISITOR_DAILY), group("g2", VISITOR_MINUTE)),
+        split("row", middle / (middle + ranking), split("column", bookHeight, group("g3", VISITOR_BOOK), split("row", tradesShare, group("g4", VISITOR_TRADES), group("g5", VISITOR_PROGRAM))), group("g6", VISITOR_RANKING)),
+      ),
+      floats: [],
+    },
+    canvas: canvas([
+      [VISITOR_DAILY, { x: 0, w: charts - gap, ...chart.upper }],
+      [VISITOR_MINUTE, { x: 0, w: charts - gap, ...chart.bottom }],
+      [VISITOR_BOOK, { x: charts, w: middle - gap, ...tape.upper }],
+      [VISITOR_TRADES, { x: charts, w: trades, ...tape.bottom }],
+      [VISITOR_PROGRAM, { x: charts + trades + gap, w: middle - 2 * gap - trades, ...tape.bottom }],
+      [VISITOR_RANKING, { x: charts + middle, y: 0, w: ranking, h: 1 }],
+    ]),
+  };
+}
+
+function withPanelIndicator(settings: ChartSettings, kind: "quoteTotals" | "programFlow", color: IndicatorColor): ChartSettings {
+  const spec = KINDS[kind].defaults;
+  const ids = [`visitor-${kind}`, `visitor-${kind}-panel`];
+  return addIndicator(settings, spec, { colors: initialColorsFor(spec, color), width: 1 }, () => ids.shift()!, "panel").settings;
+}
+
+export function visitorLayout(venue: Venue, area: Size): EditableLayout {
+  const minute = withPanelIndicator(withPanelIndicator(defaultChartSettings("15m"), "quoteTotals", "ind-2"), "programFlow", "ind-3");
+  return {
+    id: DEFAULT_LAYOUT_ID,
+    name: "기본",
+    sync: structuredClone(DEFAULT_SYNC),
+    windows: [
+      { id: VISITOR_DAILY, link: "a", kind: "chart", symbol: VISITOR_FIRST_SYMBOL, period: "D", chartSettings: defaultChartSettings("D") },
+      { id: VISITOR_MINUTE, link: "a", kind: "chart", symbol: VISITOR_FIRST_SYMBOL, period: "15m", chartSettings: minute },
+      { id: VISITOR_BOOK, link: "a", kind: "book" },
+      { id: VISITOR_TRADES, link: "a", kind: "trades" },
+      { id: VISITOR_PROGRAM, link: "a", kind: "program" },
+      { id: VISITOR_RANKING, link: "a", kind: "ranking", ranking: defaultRanking(venue) },
+    ],
+    placement: visitorPlacement(area),
+  };
 }
 
 export function layoutFromPreset(preset: LayoutPreset, id: string, name: string, templates: PeriodSettingsMap): EditableLayout {

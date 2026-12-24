@@ -20,6 +20,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import { setPlacementMode } from "../workspace/canvasCommands";
 import { useUiStore } from "../../stores/ui";
+import { passVisitorGate } from "../../stores/visitorGate";
 
 const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
 
@@ -54,7 +55,7 @@ const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS
   group: "window",
   icon: WINDOW_KIND_VIEWS[kind].Icon,
   run: () => {
-    if (!getWorkspaceSurface().supportsWindowLayout) return;
+    if (!getWorkspaceSurface().supportsWindowLayout || !passVisitorGate({ window: kind })) return;
     if (addWindow(kind, workspaceRoom()) === null) useSelectionStore.getState().showToast(kind === "chart" ? CHART_LIMIT_REASON : WINDOW_LIMIT_REASON);
   },
 }));
@@ -90,7 +91,9 @@ const pageCommands = (): readonly SearchCommand[] =>
   keywords: `페이지 이동 ${id}`,
   group: "system",
   icon: PAGE_ICONS[id],
-  run: ({ navigate }) => navigate?.(path),
+  run: ({ navigate }) => {
+    if (passVisitorGate({ page: id })) navigate?.(path);
+  },
 }));
 
 const hotkeySheetCommand: SearchCommand = {

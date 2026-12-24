@@ -382,7 +382,9 @@ export class FeedHub {
   receive(port: TabPort, message: TabMessage): void {
     switch (message.type) {
       case "state":
-        return this.applyState(port, message.visible, message.wants, message.tiers);
+        this.applyState(port, message.visible, message.wants, message.tiers);
+        if (message.released) this.dropUnwantedLink();
+        return;
       case "replay":
         return this.replayToTab(port, message.stream);
       case "ticket":
@@ -715,6 +717,16 @@ export class FeedHub {
       holder.socket?.close();
       this.onClose();
     }, SOCKET_OPEN_WAIT_MS);
+  }
+
+  private dropUnwantedLink(): void {
+    if (this.link.kind === "idle" || this.wanted()) return;
+    if (this.link.kind === "socket") this.link.socket.close();
+    else this.link.cancel();
+    this.link = { kind: "idle" };
+    this.attempt = 0;
+    this.lost = false;
+    this.broadcast({ type: "socket", state: this.linkState() });
   }
 
   private retry(): void {

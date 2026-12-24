@@ -17,6 +17,7 @@ import { formatPrice, formatVolume } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import type { ShownVenue } from "../../lib/venue";
 import { marketSocket } from "../../stores/realtime";
+import { visitorRealtimeClosed } from "../../stores/visitorGate";
 import { TrackedValues } from "../legendShapes";
 import { QuoteFeed, type QuoteKey, type QuoteRange, type QuoteState, type QuoteView } from "../quotes/feed";
 import { FreshWallFeed, type FreshWallFeedState } from "../quotes/freshWallFeed";
@@ -76,6 +77,11 @@ const QUOTE_STATE_TEXT: Readonly<Partial<Record<QuoteState, string>>> = {
 export function quoteStateMessage(state: QuoteState): string | null {
   return QUOTE_STATE_TEXT[state] ?? null;
 }
+
+const LOGIN_NEEDED_TEXT = "로그인 필요";
+
+const loginNeededRow = (config: IndicatorConfig, color: string, noticeColor: string): IndicatorRow =>
+  ({ id: config.id, name: specName(config.spec), color, values: [{ text: LOGIN_NEEDED_TEXT, color: noticeColor }], state: "ok", panel: null });
 
 const FRESH_WALL_STATE_TEXT: Readonly<Partial<Record<FreshWallFeedState, string>>> = {
   empty: "자료 없음",
@@ -244,7 +250,8 @@ export class QuoteIndicatorController {
       this.host.onTotalsChanged(this.totalsFeed, null);
     }
 
-    const activeDepth = eligible ? configs.filter((c) => isQuoteDepth(c.spec) && c.visible) : [];
+    const bookOpen = eligible && !visitorRealtimeClosed();
+    const activeDepth = bookOpen ? configs.filter((c) => isQuoteDepth(c.spec) && c.visible) : [];
     const activeIds = new Set(activeDepth.map((c) => c.id));
     for (const [id, feed] of this.depthFeeds) {
       if (activeIds.has(id)) continue;
@@ -272,7 +279,7 @@ export class QuoteIndicatorController {
       this.depthOverrides = null;
       feed.open({ symbol: target!.symbol, venue: target!.venue!, period: target!.period, variant: config.spec.source });
     }
-    this.syncWallFeeds(eligible ? configs.filter((c) => isFreshWall(c.spec) && c.visible) : []);
+    this.syncWallFeeds(bookOpen ? configs.filter((c) => isFreshWall(c.spec) && c.visible) : []);
     this.cover(this.host.bars());
     this.heatmap.redraw();
     this.wallOverlay.redraw();
@@ -326,6 +333,7 @@ export class QuoteIndicatorController {
     const bidColor = resolvePartColor(config, "bid", tokens);
     const color = spec.showAsk ? askColor : bidColor;
     if (!config.visible) return { id: config.id, name, color, values: [], state: "hidden", panel: null };
+    if (visitorRealtimeClosed()) return loginNeededRow(config, color, tokens.text2);
     const feed = this.wallFeedFor(config);
     const hoverDate = time !== null ? kstYyyymmdd(time * 1000) : null;
     const state = !feed ? "loading" : hoverDate !== null ? feed.stateForDate(hoverDate) : feed.state;
@@ -468,6 +476,7 @@ export class QuoteIndicatorController {
     const askColor = resolvePartColor(config, "ask", tokens);
     const bidColor = resolvePartColor(config, "bid", tokens);
     if (!config.visible) return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "hidden", panel: null };
+    if (visitorRealtimeClosed()) return loginNeededRow(config, askColor, tokens.text2);
     const view = this.depthView(config.id);
     const pt = time !== null && view ? view.at(time) : undefined;
     const qState = view?.state ?? "loading";
@@ -483,6 +492,7 @@ export class QuoteIndicatorController {
 
   depthPriceLegend(config: IndicatorConfig, display: readonly Bar[]): PriceLegendValues {
     if (!config.visible) return { id: config.id, slots: [] };
+    if (visitorRealtimeClosed()) return { id: config.id, slots: [[LOGIN_NEEDED_TEXT]] };
     const view = this.depthView(config.id);
     const qState = view?.state ?? "loading";
     const statusText = quoteStateMessage(qState);

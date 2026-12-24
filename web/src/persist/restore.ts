@@ -32,6 +32,7 @@ export interface RestoreSources {
   watchlists(): Promise<Watchlists>;
   unsaved(target: SaveTarget): Unsaved | null;
   layoutDraft?(layoutId: string): LayoutDraft | null;
+  firstLayout?(): EditableLayout | null;
   publicMode?: boolean;
 }
 
@@ -154,7 +155,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     }
   }
 
-  const defaultLayout: EditableLayout = {
+  const defaultLayout: EditableLayout = src.firstLayout?.() ?? {
     ...DEFAULT_LAYOUT,
     windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates),
   };
@@ -232,7 +233,7 @@ function watchlistWindowsOf(layout: Layout): LegacyWatchWindow[] {
   return layout.windows.flatMap((w) => (w.kind === "watchlist" ? [{ id: w.id, grid: w.grid, view: w.view, list: w.list }] : []));
 }
 
-function buildEditableLayout(
+export function buildEditableLayout(
   source: Layout,
   lists: readonly Watchlist[],
   gridOverrides: ReadonlyMap<string, WatchGrid> | null,

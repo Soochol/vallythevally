@@ -2,7 +2,7 @@ use crate::common;
 
 use common::{Device, Harness, Options};
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
-use contract::ticket::{Audience, TicketError, TicketGrant, TicketTarget};
+use contract::ticket::{Audience, TicketError, TicketGrant, TicketHolder, TicketTarget};
 use reqwest::Method;
 
 async fn error_code(response: reqwest::Response) -> (u16, String) {
@@ -121,8 +121,8 @@ async fn issued_tickets_verify_only_for_their_audience_cell_and_lifetime() {
     let rt = grant(&mut browser, &device.ticket_request(Audience::Rt, now_ms)).await;
     assert_eq!((rt.audience, rt.expires_at), (Audience::Rt, now + 60));
     let rt_claims = harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now).unwrap();
-    assert_eq!(rt_claims.device_key(), device.public_key().fingerprint());
-    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 59).map(|claims| claims.account()), Ok(rt_claims.account()));
+    assert!(matches!(rt_claims.holder(), TicketHolder::Account { device_key, .. } if device_key == device.public_key().fingerprint()), "{rt_claims:?}");
+    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 59).map(|claims| claims.holder()), Ok(rt_claims.holder()));
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 60), Err(TicketError::Expired));
 
     let gw_json = serde_json::json!({ "audience": "gw", "signedAtMs": now_ms + 1, "signature": "A".repeat(86) }).to_string();

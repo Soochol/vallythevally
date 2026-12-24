@@ -2,6 +2,7 @@ import type { Request } from "@playwright/test";
 import type { AccountProvider } from "../../src/api/accountTypes";
 import type { ApiError } from "../../src/api/generated/ApiError";
 import type { ServerModeKind } from "../../src/api/generated/ServerModeKind";
+import type { VisitorAccess } from "../../src/api/generated/VisitorAccess";
 import type { StoredDocument } from "../../src/api/generated/contract/StoredDocument";
 import type { DocumentKind } from "../../src/api/generated/contract/DocumentKind";
 import { defaultCommunityBaselineReply } from "./communityLevel";
@@ -52,6 +53,16 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
   return method === "POST" && pathname === "/api/rankings";
 }
 
+const VISITOR_CHART_PATH = /^\/api\/(symbols(\/[^/]+)?|symbol-logos|bars|bars\/jump|quotes|symbols\/[^/]+\/(quote-totals|program-series|day-summary|krx-close|after-hours|fundamentals|financials|tick-cvd|tape-velocity|foreign-broker-series|investor-net-shares|move-reason))$/;
+const VISITOR_REALTIME_PATH = /^\/api\/symbols\/[^/]+\/(order-book|quote-depth|trades|trades\/older|program-trades|fresh-walls|expected-history)$/;
+
+export function isVisitorRead(method: string, url: URL, access: VisitorAccess): boolean {
+  if (access === "closed") return false;
+  if (method === "POST") return url.pathname === "/api/rankings";
+  if (method !== "GET") return false;
+  return VISITOR_CHART_PATH.test(url.pathname) || (access === "realtime" && VISITOR_REALTIME_PATH.test(url.pathname));
+}
+
 const refusal = (status: number, code: ApiError["error"]["code"], message: string): FixtureReply => ({
   status,
   body: { error: { code, message, reason: null, retryAt: null, manualActionRequired: false } } satisfies ApiError,
@@ -77,6 +88,10 @@ export class PublicDocuments {
 
   body(kind: DocumentKind, id: string): unknown {
     return this.read(kind, id)?.body;
+  }
+
+  omitLayouts(): void {
+    for (const layout of this.seed.layoutSummaries()) this.omit("layouts", layout.id);
   }
 
   omit(kind: DocumentKind, id = "main"): void {
@@ -142,6 +157,7 @@ export class PublicDocuments {
 export class PublicMode {
   kind: ServerModeKind = "local";
   session: PublicSession | null = null;
+  visitorAccess: VisitorAccess = "closed";
   readonly documents: PublicDocuments;
 
   constructor(seed: UserDocuments, now: () => number) {
@@ -153,18 +169,24 @@ export class PublicMode {
     this.session = session;
   }
 
+  private visitorMayRead(method: string, url: URL): boolean {
+    return isPublicHomeRead(method, url) || isVisitorRead(method, url, this.visitorAccess);
+  }
+
   baseline(request: Request): FixtureReply | null {
     const url = new URL(request.url());
     const { pathname } = url;
     const method = request.method();
-    if (pathname === "/api/server-mode" && method === "GET") return { body: { mode: this.kind } };
+    if (pathname === "/api/server-mode" && method === "GET") {
+      return { body: this.visitorAccess === "closed" ? { mode: this.kind } : { mode: this.kind, visitorAccess: this.visitorAccess } };
+    }
     if (this.kind !== "public") return null;
     if (pathname === "/v1/login-methods" && method === "GET") return { body: { methods: ["google", "naver"] } };
     if (pathname === "/v1/session" && method === "GET") return this.session ? { body: this.session } : refusal(401, "signed_out", "로그인이 필요합니다");
     if (pathname === "/v1/session/logout" && method === "POST") return this.signOut();
     if (pathname === "/v1/account" && method === "DELETE") return this.signOut();
     if (/^\/v1\/session\/[a-z]+\/start$/.test(pathname)) return { body: {} };
-    if (this.session === null && !isPublicHomeRead(method, url)) {
+    if (this.session === null && !this.visitorMayRead(method, url)) {
       if (pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
       if (pathname.startsWith("/v1/documents") || pathname.startsWith("/v1/community") || pathname.startsWith("/v1/live")) {
         return failure(401, "unauthorized", "로그인이 필요합니다");

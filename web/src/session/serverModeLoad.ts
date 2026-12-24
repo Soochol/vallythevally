@@ -49,7 +49,7 @@ export async function loadServerMode(read: ReadMode = readFromServer): Promise<S
     parsed = null;
   }
   initialModeConfirmed = parsed !== null;
-  const resolved = parsed ?? { kind: inferServerModeFromMeta(), marketClosedToday: null };
+  const resolved: ServerModePayload = parsed ?? { kind: inferServerModeFromMeta(), marketClosedToday: null, visitorAccess: "closed" };
   useServerModeStore.setState(resolved);
   useServerCalendarStore.setState(calendar);
   return resolved.kind;

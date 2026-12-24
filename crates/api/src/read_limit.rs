@@ -9,6 +9,7 @@ use contract::ticket::AccountId;
 pub enum ReadSubject {
     Account(AccountId),
     Anonymous(IpAddr),
+    Visitor(IpAddr),
 }
 
 pub const OPERATOR_READS_PER_SEC: i64 = 20;
@@ -17,6 +18,10 @@ pub const ACCOUNT_RETRY_SPREAD_SECS: u64 = 2;
 pub const REJECTION_WARN_EVERY_MS: i64 = 60_000;
 pub const SHARED_READS_PER_SEC: i64 = 30;
 pub const SHARED_READ_BURST: i64 = 150;
+pub const VISITOR_OPERATOR_READS_PER_SEC: i64 = 10;
+pub const VISITOR_OPERATOR_READ_BURST: i64 = 150;
+pub const VISITOR_SHARED_READS_PER_SEC: i64 = 15;
+pub const VISITOR_SHARED_READ_BURST: i64 = 150;
 pub const PATTERN_SEARCHES_PER_MIN: i64 = 8;
 pub const PATTERN_SEARCH_BURST: i64 = 4;
 pub const PATTERN_SEARCH_PATH: &str = "/api/patterns/similar";
@@ -121,15 +126,17 @@ impl ReadLimits {
         ReadLimits { source, ..ReadLimits::default() }
     }
 
-    fn budget(&self, class: ReadClass) -> (i64, i64) {
-        match class {
-            ReadClass::Operator => (i64::from(self.source.per_second) * 60, i64::from(self.source.burst)),
+    fn budget(&self, subject: ReadSubject, class: ReadClass) -> (i64, i64) {
+        match (subject, class) {
+            (ReadSubject::Visitor(_), ReadClass::Operator) => (VISITOR_OPERATOR_READS_PER_SEC * 60, VISITOR_OPERATOR_READ_BURST),
+            (ReadSubject::Visitor(_), ReadClass::Shared) => (VISITOR_SHARED_READS_PER_SEC * 60, VISITOR_SHARED_READ_BURST),
+            (_, ReadClass::Operator) => (i64::from(self.source.per_second) * 60, i64::from(self.source.burst)),
             _ => class.budget(),
         }
     }
 
     pub fn refund(&self, subject: ReadSubject, class: ReadClass) {
-        let (_, burst) = self.budget(class);
+        let (_, burst) = self.budget(subject, class);
         if let Some(bucket) = self.buckets.lock().expect("읽기 한도 잠금").get_mut(&(subject, class)) {
             bucket.ticks = bucket.ticks.saturating_add(TOKEN).min(burst * TOKEN);
         }
@@ -152,10 +159,10 @@ impl ReadLimits {
     }
 
     pub fn admit(&self, subject: ReadSubject, class: ReadClass, now_ms: i64) -> Result<(), i64> {
-        let (per_min, burst) = self.budget(class);
+        let (per_min, burst) = self.budget(subject, class);
         let mut buckets = self.buckets.lock().expect("읽기 한도 잠금");
         if buckets.len() > PRUNE_ABOVE_BUCKETS {
-            buckets.retain(|(_, class), bucket| bucket.refilled(self.budget(*class), now_ms).ticks < self.budget(*class).1 * TOKEN);
+            buckets.retain(|(subject, class), bucket| bucket.refilled(self.budget(*subject, *class), now_ms).ticks < self.budget(*subject, *class).1 * TOKEN);
         }
         let bucket = buckets.get(&(subject, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled((per_min, burst), now_ms));
         if bucket.ticks >= TOKEN {
@@ -187,6 +194,33 @@ mod tests {
 
     fn anonymous(last_octet: u8) -> ReadSubject {
         ReadSubject::Anonymous(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, last_octet)))
+    }
+
+    #[test]
+    fn a_visitor_has_its_own_smaller_refill_for_source_and_shared_reads_per_address() {
+        let limits = ReadLimits::default();
+        let here = ReadSubject::Visitor(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 1)));
+        let there = ReadSubject::Visitor(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 2)));
+        for (class, burst, per_second) in [(ReadClass::Operator, VISITOR_OPERATOR_READ_BURST, 10), (ReadClass::Shared, VISITOR_SHARED_READ_BURST, 15)] {
+            for _ in 0..burst {
+                assert!(limits.admit(here, class, 0).is_ok());
+            }
+            assert!(limits.admit(here, class, 0).is_err(), "{class:?}");
+            assert!(limits.admit(there, class, 0).is_ok(), "{class:?} 다른 주소의 몫은 그대로다");
+            assert_eq!((0..100).filter(|_| limits.admit(here, class, 1_000).is_ok()).count(), per_second, "{class:?}");
+        }
+    }
+
+    #[test]
+    fn a_server_closed_to_visitors_keeps_the_anonymous_limits_of_an_account() {
+        let limits = ReadLimits::default();
+        let stranger = anonymous(1);
+        for (class, burst) in [(ReadClass::Operator, OPERATOR_READ_BURST), (ReadClass::Shared, SHARED_READ_BURST)] {
+            for _ in 0..burst {
+                assert!(limits.admit(stranger, class, 0).is_ok());
+            }
+            assert!(limits.admit(stranger, class, 0).is_err(), "{class:?}");
+        }
     }
 
     #[test]

@@ -1,13 +1,18 @@
+import { lazy, Suspense } from "react";
 import { BrandLink } from "../page-rail/BrandLink";
 import { MockBadge } from "./MockBadge";
+import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { FindButton } from "./FindButton";
 import { TopbarClock } from "./TopbarClock";
 
+const VisitorLoginButton = lazy(() => import("../visitor/VisitorLoginButton").then((module) => ({ default: module.VisitorLoginButton })));
+
 export function Topbar() {
   const openSearch = useSelectionStore((s) => s.openSearch);
+  const visitor = useIsVisitor();
 
   return (
     <header
@@ -25,7 +30,13 @@ export function Topbar() {
         <ShellAlertButton variant="desktop" />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <AccountMenuButton />
+        {visitor ? (
+          <Suspense fallback={null}>
+            <VisitorLoginButton />
+          </Suspense>
+        ) : (
+          <AccountMenuButton />
+        )}
       </div>
     </header>
   );

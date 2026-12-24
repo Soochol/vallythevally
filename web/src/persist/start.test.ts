@@ -16,6 +16,7 @@ function harness(first: AccountStatus | "unreadable") {
     boot: vi.fn(async () => {}),
     suspendSetup: vi.fn(),
     reload: vi.fn(),
+    visiting: vi.fn(() => false),
     subscribe: (l: (s: AccountStatus) => void) => ((listener = l), () => {}),
   } satisfies StartDeps;
   return { deps, push: (s: AccountStatus) => listener(s) };
@@ -55,6 +56,15 @@ describe("시작 흐름의 상태별 분기", () => {
     expect(deps.reload).not.toHaveBeenCalled();
     push(signedIn);
     expect(deps.reload).toHaveBeenCalledOnce();
+  });
+
+  test("방문자 화면에서 로그인 상태가 오면 되살리지 않고 새로 연다", async () => {
+    const { deps, push } = harness({ state: "signed_out" });
+    await start(deps);
+    deps.visiting.mockReturnValue(true);
+    push(signedIn);
+    expect(deps.reload).toHaveBeenCalledOnce();
+    expect(deps.boot).not.toHaveBeenCalled();
   });
 
   test("로그인 화면에서 열린 상태가 오면 처음 한 번만 되살린다", async () => {

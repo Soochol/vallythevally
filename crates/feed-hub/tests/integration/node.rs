@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use feed_hub::node::{NodeSettings, parse_env_file};
-use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
+use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS};
 
 const APP_KEY: &str = "FAKE-feed-app-key";
 
@@ -44,6 +44,19 @@ fn a_node_reads_its_hub_ticket_key_and_collector_folders() {
     assert_eq!((settings.hub.0, settings.bind.to_string(), settings.max_connections, settings.max_connections_per_account), (2, "127.0.0.1:8792".to_owned(), DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT));
     assert_eq!((settings.tap_dir, settings.collector_plan_dir), (PathBuf::from("/run/tikk/hub"), PathBuf::from("/srv/tikk/collector/plan")));
     assert_eq!((settings.account_symbols, settings.shared_dir), (DEFAULT_ACCOUNT_SYMBOLS, None));
+    assert_eq!((settings.max_visitor_connections_per_address, settings.max_visitor_connections), (DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS, None));
+}
+
+#[test]
+fn the_visitor_caps_are_read_and_a_visitor_total_that_would_take_every_seat_is_refused() {
+    let mut custom = with("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS", "3");
+    custom.insert("TIKK_FEED_MAX_VISITOR_CONNECTIONS".to_owned(), "299".to_owned());
+    let parsed = NodeSettings::from_values(&custom).unwrap();
+    assert_eq!((parsed.max_visitor_connections_per_address, parsed.max_visitor_connections), (NonZeroUsize::new(3).unwrap(), NonZeroUsize::new(299)));
+    for value in ["300", "301", "0", "many"] {
+        assert!(error(&with("TIKK_FEED_MAX_VISITOR_CONNECTIONS", value)).contains("TIKK_FEED_MAX_VISITOR_CONNECTIONS"), "{value}");
+    }
+    assert!(error(&with("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS", "0")).contains("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS"));
 }
 
 #[test]

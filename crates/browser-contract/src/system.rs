@@ -482,6 +482,16 @@ pub struct TradingHoursOverride {
     pub close_minute: u16,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum VisitorAccess {
+    #[default]
+    Closed,
+    Charts,
+    Realtime,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -498,4 +508,7 @@ pub struct ServerMode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub trading_hours: Option<Vec<TradingHoursOverride>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub visitor_access: Option<VisitorAccess>,
 }

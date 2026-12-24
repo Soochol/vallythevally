@@ -7,7 +7,7 @@ use contract::SymbolCode;
 use contract::device::DeviceKeyFingerprint;
 use contract::feed::{FeedChannel, FeedClientMessage, FeedServerMessage, FeedVenue, PrintVenue, Sequence, SourceState, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use contract::ticket::{AccountId, Audience, TicketClaims, TicketId, TicketSigner};
+use contract::ticket::{AccountId, Audience, TicketClaims, TicketHolder, TicketId, TicketSigner};
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_hub::{ConnId, ConnectionLimits, Hub, HubConfig, Now, Outbox, UPKEEP_INTERVAL, router, spawn_hub};
 use feed_ingest::tap::SOURCE_LOG_WINDOW;
@@ -102,7 +102,7 @@ fn matching_lines<'a>(logs: &'a str, needle: &str) -> Vec<&'a str> {
 }
 
 fn ticket_for(signer: &TicketSigner, account: AccountId) -> String {
-    let claims = TicketClaims::new(Audience::Rt, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap();
+    let claims = TicketClaims::new(Audience::Rt, TicketHolder::Account { account, device_key: DeviceKeyFingerprint::from_bytes([2; 32]) }, TicketId::from_bytes([3; 16]), NOW).unwrap();
     signer.sign(&claims)
 }
 
@@ -183,7 +183,7 @@ fn global_cap_rejection_logs_counts_without_ticket_secrets() {
             let (_ingest, ingest_rx) = mpsc::channel(16);
             let (demand_tx, _demand_rx) = mpsc::channel(16);
             let (hub, _task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
-            let limits = ConnectionLimits { max_connections: NonZeroUsize::new(1).unwrap(), max_connections_per_account: NonZeroUsize::new(5).unwrap() };
+            let limits = ConnectionLimits { max_connections: NonZeroUsize::new(1).unwrap(), max_connections_per_account: NonZeroUsize::new(5).unwrap(), ..ConnectionLimits::default() };
             let app = router(hub, signer.public_key(), Fixed, limits);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("ws://{}", listener.local_addr().unwrap());
@@ -223,7 +223,7 @@ fn websocket_close_logs_code_reason_and_duration_without_secrets() {
             let (demand_tx, _demand_rx) = mpsc::channel(64);
             let config = HubConfig { outbox_bytes: 1_024, slow_flushes: 1, ..HubConfig::default() };
             let (hub, _task) = spawn_hub(HubId(7), config, ingest_rx, demand_tx);
-            let limits = ConnectionLimits { max_connections: NonZeroUsize::new(10).unwrap(), max_connections_per_account: NonZeroUsize::new(1).unwrap() };
+            let limits = ConnectionLimits { max_connections: NonZeroUsize::new(10).unwrap(), max_connections_per_account: NonZeroUsize::new(1).unwrap(), ..ConnectionLimits::default() };
             let app = router(hub.clone(), signer.public_key(), Fixed, limits);
 
             let server_socket = TcpSocket::new_v4().unwrap();

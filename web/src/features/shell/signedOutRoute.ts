@@ -1,15 +1,19 @@
+import type { VisitorAccess } from "../../api/generated/VisitorAccess";
 import { pageOfPath } from "../page-rail/pages";
 
 export type SignedOutView =
   | { readonly kind: "redirect"; readonly to: "/" }
-  | { readonly kind: "home" };
+  | { readonly kind: "home" }
+  | { readonly kind: "workspace" };
 
 export function resolveSignedOutView(input: {
   readonly pathname: string;
   readonly signedOutRedirect: boolean;
+  readonly desktop: boolean;
+  readonly visitorAccess: VisitorAccess;
 }): SignedOutView {
-  if (input.signedOutRedirect || pageOfPath(input.pathname) !== "home") {
-    return { kind: "redirect", to: "/" };
-  }
-  return { kind: "home" };
+  const page = input.signedOutRedirect ? null : pageOfPath(input.pathname);
+  if (page === "home") return { kind: "home" };
+  if (page === "workspace" && input.desktop && input.visitorAccess !== "closed") return { kind: "workspace" };
+  return { kind: "redirect", to: "/" };
 }

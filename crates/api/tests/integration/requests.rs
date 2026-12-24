@@ -758,6 +758,7 @@ async fn purger_expires_done_requests_after_one_year_and_uses_retention_index() 
         catalog_editors: Default::default(),
         operator: Default::default(),
         catalog_token: None,
+        visitor_access: Default::default(),
     };
     config.operator.accounts.insert(operator_account);
 

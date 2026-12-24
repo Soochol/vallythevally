@@ -14,6 +14,7 @@ import type { NewDevice } from "../../vault-client/newDevices";
 import { useNewDevice } from "../../vault-client/useNewDevices";
 import { useBrowserOffline } from "../session-moments/useConnectionMoments";
 import { openSystemSettings } from "../system-settings/open";
+import { useIsVisitor } from "../../stores/persist";
 import { shortConnectionText, useConnectionView } from "./ConnectionIndicator";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 import { useConnectKiwoom } from "./useConnectKiwoom";
@@ -190,6 +191,7 @@ function useFeedAlert(connectionAlerted: boolean): ShellAlert | null {
   const stops = useRealtimeStopsStore((s) => s.confirmed);
   const blockedBooks = useRealtimeStopsStore((s) => s.blockedBooks);
   const publicMode = usePublicMode();
+  const visitor = useIsVisitor();
   const keyUser = useKeyPresenceStore(expectsDirectFeed);
   const directUsable = useDirectUsable();
   const ipNeeded = useIpRegistrationNeeded();
@@ -197,13 +199,14 @@ function useFeedAlert(connectionAlerted: boolean): ShellAlert | null {
   const browserOffline = useBrowserOffline();
   return useMemo(() => {
     const stopped = [...new Set([...blockedBooks.values(), ...stops.symbols])].sort();
+    if (visitor) return !hasStops(stops) || connectionAlerted || stops.connectionLimited ? null : realtimeAlert(stops, { browserOffline, canOrder: false });
     if (ipNeeded && !directUsable) return ipAlert(stopped);
     if (blockedBooks.size > 0) return ordersAlert(stopped);
     if (ipNeeded) return ipAlert(stopped, true);
     if (rejectedKeyIds.length > 0) return keyAlert(rejectedKeyIds, stopped);
     if (!hasStops(stops) || connectionAlerted) return null;
     return realtimeAlert(stops, { browserOffline, canOrder: !publicMode || keyUser });
-  }, [stops, blockedBooks, ipNeeded, directUsable, rejectedKeyIds, connectionAlerted, browserOffline, publicMode, keyUser]);
+  }, [stops, blockedBooks, ipNeeded, directUsable, rejectedKeyIds, connectionAlerted, browserOffline, publicMode, keyUser, visitor]);
 }
 
 function useConnectionAlert(): ShellAlert | null {
