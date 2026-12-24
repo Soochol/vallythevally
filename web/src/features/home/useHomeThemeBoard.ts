@@ -13,6 +13,7 @@ export function useHomeThemeBoard(connected: boolean) {
     accountStatus?.state === "signed_out" ? "kiwoom" : publicMode && accountStatus === null ? null : "mine";
   return useQuery({
     ...heatmapBoardQuery(venue, "rate", publicMode, source ?? "mine"),
+    ...(publicMode && { refetchInterval: false, refetchOnWindowFocus: false }),
     enabled: connected && source !== null,
   });
 }

@@ -25,8 +25,8 @@ import { withReadableFailedParts } from "../api/readableErrorBodies";
 
 export const MARKET_REFRESH_MS = 60_000;
 
-export const refetchWhileMarketOpen = (refreshMs: number) => (): number =>
-  pollIntervalMs(refreshMs, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000), serverMarketClosedNow());
+export const refetchWhileMarketOpen = (refreshMs: number, endSecond?: number) => (): number =>
+  pollIntervalMs(refreshMs, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000), serverMarketClosedNow(), endSecond);
 
 const refetchFuturesIntraday = (refreshMs: number) => (): number => {
   const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);

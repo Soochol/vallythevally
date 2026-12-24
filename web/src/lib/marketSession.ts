@@ -200,10 +200,15 @@ export const POLL_GRACE_SECONDS = 3600;
 
 const POLL_END_SECOND = LAST_SESSION_SECOND + POLL_GRACE_SECONDS;
 
-export function isPollWindowKst(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
+export function isPollWindowKst(unixSeconds: UnixSeconds, closedToday?: boolean, endSecond: number = POLL_END_SECOND): boolean {
   if (closedToday === true) return false;
   const second = secondOfKstDay(unixSeconds);
-  return second >= FIRST_SESSION_SECOND && second < POLL_END_SECOND;
+  return second >= FIRST_SESSION_SECOND && second < endSecond;
+}
+
+export function hasPollWindowRunSince(receivedAt: UnixSeconds, now: UnixSeconds, closedToday: boolean | undefined, endSecond: number): boolean {
+  if (kstDay(receivedAt) !== kstDay(now)) return true;
+  return closedToday !== true && secondOfKstDay(now) >= FIRST_SESSION_SECOND && secondOfKstDay(receivedAt) < endSecond;
 }
 
 export interface NightCalendar {
@@ -245,8 +250,8 @@ export function isFuturesNightPollWindowKst(unixSeconds: UnixSeconds, calendar: 
   return false;
 }
 
-export function pollIntervalMs(refreshMs: number, unixSeconds: UnixSeconds, closedToday?: boolean): number {
-  if (isPollWindowKst(unixSeconds, closedToday)) return refreshMs;
+export function pollIntervalMs(refreshMs: number, unixSeconds: UnixSeconds, closedToday?: boolean, endSecond?: number): number {
+  if (isPollWindowKst(unixSeconds, closedToday, endSecond)) return refreshMs;
   const second = secondOfKstDay(unixSeconds);
   const untilOpen = second < FIRST_SESSION_SECOND ? FIRST_SESSION_SECOND - second : DAY_SECONDS - second + FIRST_SESSION_SECOND;
   return untilOpen * 1000;

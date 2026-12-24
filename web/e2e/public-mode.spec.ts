@@ -198,7 +198,7 @@ test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기 값만 한 번 받고 /api/quotes·/api/heatmap/board를 다시 폴링하지 않는다", async ({ page, scenario }) => {
+test("공개 모드에서 관심종목 현재가는 60초가 지나도 한 번만 받고, 히트맵 보드만 장중에 다시 받으며 /api/quotes는 폴링하지 않는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930"] }] });
   let price = 50_000;
@@ -225,11 +225,14 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board")).toHaveLength(1);
+  const boardCalls = () => scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board").length;
+  expect(boardCalls()).toBe(1);
   expect(stockQuoteCalls()).toHaveLength(2);
 
-  await page.clock.runFor(60_000);
-  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board")).toHaveLength(1);
+  await page.clock.runFor(5_000);
+  await expect.poll(boardCalls).toBe(2);
+  await page.clock.runFor(5_000);
+  await expect.poll(boardCalls).toBe(3);
   expect(stockQuoteCalls()).toHaveLength(2);
   listenerOnlyForbidden(scenario);
 });
