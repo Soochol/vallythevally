@@ -659,7 +659,7 @@ async fn sign_in_identity(state: &AppState, provider: LoginProvider, identity: I
     Ok(match state.store.arrive(arrival, state.signup_rules(state.clock.now_secs())).await? {
         Arrived::Account(account) => {
             state.store.update_profile(account, identity.profile).await?;
-            state.signed_in_redirect(account, provider, app_handoff.as_deref()).await?
+            state.signed_in_redirect(account, provider, "/", app_handoff.as_deref()).await?
         }
         Arrived::Offered => with_cookie(redirect(&state.login_page()), &state.offer_cookie(&offer)),
         Arrived::Paused => refused_redirect(state, provider, app_handoff.as_deref(), Refusal::SignupPaused),
@@ -669,11 +669,11 @@ async fn sign_in_identity(state: &AppState, provider: LoginProvider, identity: I
 
 async fn connect_identity(state: &AppState, provider: LoginProvider, identity: IdpIdentity, offer_hash: Vec<u8>) -> Result<Response, ApiError> {
     let now = state.clock.now_secs();
-    let app_handoff = state.store.login_offer(&offer_hash, now).await?.and_then(|offer| offer.app_handoff);
+    let (app_handoff, return_to) = state.store.login_offer(&offer_hash, now).await?.map_or_else(|| (None, "/".to_owned()), |offer| (offer.app_handoff, offer.return_to));
     let method = VerifiedMethod { provider, subject: identity.subject };
     let Some(account) = state.store.link_offer(method, offer_hash, now).await? else { return Ok(redirect(&state.login_page_refusing(Refusal::LinkMismatch))) };
     state.store.update_profile(account, identity.profile).await?;
-    let response = state.signed_in_redirect(account, provider, app_handoff.as_deref()).await?;
+    let response = state.signed_in_redirect(account, provider, &return_to, app_handoff.as_deref()).await?;
     Ok(with_cookie(response, &state.cleared_offer_cookie()))
 }
 

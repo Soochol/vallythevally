@@ -15,6 +15,7 @@ use contract::email_login::{LoginMethods, LoginProgress, SignupRefusal};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use std::sync::Arc;
+use url::Url;
 
 pub(crate) struct Destination {
     pub(crate) return_to: String,
@@ -114,12 +115,13 @@ impl AppState {
         }
     }
 
-    pub(crate) async fn signed_in_redirect(&self, account: AccountId, provider: LoginProvider, app_handoff: Option<&str>) -> Result<Response, ApiError> {
+    pub(crate) async fn signed_in_redirect(&self, account: AccountId, provider: LoginProvider, return_to: &str, app_handoff: Option<&str>) -> Result<Response, ApiError> {
         if let Some(stored) = app_handoff {
             return Ok(self.app_redirect(stored, provider, Ok(account)));
         }
+        let landing = Url::parse(self.config.public_url.origin()).and_then(|origin| origin.join(return_to)).map_err(|_| ApiError::internal())?;
         let session = self.open_session(account, provider).await?;
-        Ok(with_cookie(redirect(&format!("{}/", self.config.public_url.origin())), &session))
+        Ok(with_cookie(redirect(landing.as_str()), &session))
     }
 }
 

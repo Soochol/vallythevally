@@ -575,7 +575,7 @@ async fn a_verified_new_email_matching_a_google_account_is_offered_the_choice_an
     assert!(offer.verified == LoginProvider::Email && offer.email == "person@example.test" && offer.candidates == [LoginProvider::Google]);
     assert_eq!(site.accounts().await.len(), 1);
 
-    assert_eq!(site.external(&mut browser, "google", "person-google", "?link=1").await, site.home());
+    assert_eq!(site.external(&mut browser, "google", "person-google", "?link=1").await, format!("{}chart?symbol=005930", site.home()));
     assert_eq!(session_of(&mut browser).await.unwrap().account, google_account);
     assert!(offer_of(&mut browser).await.is_none());
 
@@ -981,4 +981,17 @@ async fn an_offer_whose_accounts_are_all_gone_is_treated_as_no_offer() {
     assert_eq!(site.outbox.count(), sent);
     assert!(matches!(progress(browser.post("/v1/login-link/new-account", "{}").await).await, LoginProgress::Expired));
     assert!(site.accounts().await.is_empty());
+}
+
+#[tokio::test]
+async fn confirming_with_google_or_naver_returns_to_the_screen_that_asked_for_the_mail() {
+    let site = site().await;
+    site.external_profile("back@example.test");
+    site.harness.login("google", "back-google").await;
+    let mut browser = site.harness.browser();
+    let mail = site.mail_for(&mut browser, "back@example.test").await;
+    assert!(matches!(site.open_link(&mut browser, &mail).await, LoginProgress::ChooseLink));
+    let landed = site.external(&mut browser, "google", "back-google", "?link=1").await;
+    assert_eq!(landed, format!("{}/chart?symbol=005930", site.harness.base));
+    assert!(session_of(&mut browser).await.is_some());
 }
