@@ -12,11 +12,12 @@ import { directBarRoute, directFeedRoute, directQuoteSource, hubBarsOrPolling } 
 import { NO_WORKSPACE_SEATS, WANT_PRIORITY, type WorkspaceSeats } from "../feed/seats";
 import { type BarRoute, combinedBarsOnly, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { publicWatchRoute } from "../feed/quotes";
-import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
+import { startEnginePort, startHubFeed, startVisitorHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import type { VisitorAccess } from "../api/generated/VisitorAccess";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { HubEvent, HubLinkState, StreamRef } from "../feed/protocol";
@@ -234,6 +235,25 @@ export function startRealtime(mode: ServerModeKind): void {
     bindPublicViRoute(marketSocket, hubFeed, useAccountStore),
     bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore),
   );
+}
+
+const closedFeedRoute: FeedRoute = { handles: () => true, subscribe: () => () => {} };
+
+let visitorHubFeed: HubFeed | null = null;
+
+export function startVisitorRealtime(access: Exclude<VisitorAccess, "closed">): void {
+  for (const stop of stopPublicGates) stop();
+  stopPublicGates = [];
+  const feed = access === "realtime" && feedHubUrl ? (visitorHubFeed ??= startVisitorHubFeed(feedHubUrl)) : null;
+  const feeds = feed ? feedRouteWithFallback(hubFeedRoute(feed), restFeedRoute()) : closedFeedRoute;
+  installPublicMarketRoutes(marketSocket, { feeds, bars: publicBarFallback(feed && hubBarRoute(feed), feed, null) }, null);
+  liveDays.route(feed);
+  liveExpected.route(feed);
+  marketSocket.routeWatch(feed ? publicWatchRoute({ hub: feed, direct: null }) : null);
+  marketSocket.routeVi(feed ? hubViRoute(feed) : null);
+  marketSocket.routeWhales(null, "signed_out");
+  marketSocket.serveWithoutSocket(serverNowSeconds());
+  stopPublicGates.push(bindPublicRealtime(marketSocket, feed, useKeyPresenceStore, serverNowSeconds));
 }
 
 type NxtEnabledLookup = (code: SymbolCode) => boolean | undefined;

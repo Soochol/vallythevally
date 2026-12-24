@@ -7,6 +7,11 @@ export interface WorkerLink {
   listen(handler: (message: WorkerMessage) => void): void;
 }
 
+export interface HiddenRelease {
+  readonly afterMs: number;
+  later(run: () => void, ms: number): () => void;
+}
+
 export interface PageLife {
   visible(): boolean;
   onChange(handler: () => void): void;
@@ -51,16 +56,20 @@ export class HubFeed {
   private pending: Promise<void> | null = null;
   private batchDepth = 0;
   private stateDirty = false;
+  private released = false;
+  private cancelRelease: (() => void) | null = null;
 
   constructor(
     private readonly worker: WorkerLink,
     private readonly ticket: () => Promise<TicketReply>,
     private readonly page: PageLife,
+    private readonly hiddenRelease: HiddenRelease | null = null,
   ) {
     worker.listen((message) => this.onWorker(message));
     page.onChange(() => {
       if (this.gone && !this.page.visible()) return;
       this.gone = false;
+      this.timeHidden();
       this.postState();
     });
     page.onLeave(() => {
@@ -72,6 +81,7 @@ export class HubFeed {
     page.every(() => {
       if (!this.gone) this.postState();
     }, TAB_HEARTBEAT_MS);
+    this.timeHidden();
     this.postState();
   }
 
@@ -150,6 +160,22 @@ export class HubFeed {
     if (want.link !== null && !want.link.live && want.handlers.has(handler)) handler(want.link);
   }
 
+  private timeHidden(): void {
+    if (this.hiddenRelease === null) return;
+    if (this.page.visible()) {
+      this.cancelRelease?.();
+      this.cancelRelease = null;
+      this.released = false;
+      return;
+    }
+    if (this.released || this.cancelRelease !== null) return;
+    this.cancelRelease = this.hiddenRelease.later(() => {
+      this.cancelRelease = null;
+      this.released = true;
+      this.postState();
+    }, this.hiddenRelease.afterMs);
+  }
+
   private clearCache(keepBackground = false): void {
     for (const want of this.wants.values()) {
       if (keepBackground && keptWhileHidden(want.ref.channel)) continue;
@@ -168,6 +194,11 @@ export class HubFeed {
       return;
     }
     const visible = this.page.visible();
+    if (this.released) {
+      this.clearCache(false);
+      this.worker.post({ type: "state", visible, wants: [], released: true });
+      return;
+    }
     if (!visible) this.clearCache(true);
     const wants: StreamRef[] = [];
     let tiers: Record<StreamId, QuoteTier> | undefined;

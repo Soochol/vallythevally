@@ -9,6 +9,10 @@ export type GatedAction = MemberFeature | { readonly window: WindowKind } | { re
 const VISITOR_WINDOWS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "book", "trades", "program", "ranking"]);
 const VISITOR_PAGES: ReadonlySet<string> = new Set(["workspace", "home"]);
 
+const REALTIME_WINDOWS: ReadonlySet<WindowKind> = new Set<WindowKind>(["book", "trades", "program"]);
+
+export const isRealtimeWindow = (kind: WindowKind): boolean => REALTIME_WINDOWS.has(kind);
+
 export const useLoginPromptStore = create<{ open: boolean }>()(() => ({ open: false }));
 
 export const openLoginPrompt = (): void => useLoginPromptStore.setState({ open: true });
