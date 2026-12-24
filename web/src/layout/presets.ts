@@ -5,7 +5,8 @@ import { addIndicator, type ChartSettings, defaultChartSettings, type PeriodSett
 import type { EditableLayout } from "../stores/layout";
 import { type TemplateWindow, withDefaultChartSettings } from "./chartDefaults";
 import { defaultRanking } from "./ranking";
-import { windowId, type WindowId, type WindowIdentity } from "./kinds";
+import { contentMinSize, windowId, type WindowId, type WindowIdentity } from "./kinds";
+import { minWindowSize, WINDOW_GAP, type Size } from "./canvas/geometry";
 import type { DockNode, Placement, Rect } from "./placement";
 import { DEFAULT_LAYOUT_ID } from "../stores/layoutModel";
 
@@ -91,26 +92,46 @@ const VISITOR_TRADES = windowId("trades");
 const VISITOR_PROGRAM = windowId("program");
 const VISITOR_RANKING = windowId("ranking");
 
-const VISITOR_PLACEMENT: Placement = {
-  v: 1,
-  dock: {
-    root: split(
-      "row",
-      0.59,
-      split("column", 0.45, group("g1", VISITOR_DAILY), group("g2", VISITOR_MINUTE)),
-      split("row", 20 / 41, split("column", 0.45, group("g3", VISITOR_BOOK), split("row", 0.5, group("g4", VISITOR_TRADES), group("g5", VISITOR_PROGRAM))), group("g6", VISITOR_RANKING)),
-    ),
-    floats: [],
-  },
-  canvas: canvas([
-    [VISITOR_DAILY, { x: 0, y: 0, w: 0.59, h: 0.45 }],
-    [VISITOR_MINUTE, { x: 0, y: 0.45, w: 0.59, h: 0.55 }],
-    [VISITOR_BOOK, { x: 0.59, y: 0, w: 0.2, h: 0.45 }],
-    [VISITOR_TRADES, { x: 0.59, y: 0.45, w: 0.1, h: 0.55 }],
-    [VISITOR_PROGRAM, { x: 0.69, y: 0.45, w: 0.1, h: 0.55 }],
-    [VISITOR_RANKING, { x: 0.79, y: 0, w: 0.21, h: 1 }],
-  ]),
-};
+const VISITOR_BOOK_COLUMN = 0.2;
+const VISITOR_RANKING_COLUMN = 0.21;
+const VISITOR_DAILY_HEIGHT = 0.45;
+const VISITOR_ROW_GAP = 0.008;
+
+function visitorPlacement(area: Size): Placement {
+  const areaWidth = area.w;
+  const gap = WINDOW_GAP / areaWidth;
+  const tradesMin = contentMinSize("trades").w;
+  const programMin = contentMinSize("program").w;
+  const middle = Math.max(VISITOR_BOOK_COLUMN, (tradesMin + programMin) / areaWidth + 2 * gap);
+  const ranking = Math.max(VISITOR_RANKING_COLUMN, contentMinSize("ranking").w / areaWidth);
+  const charts = 1 - middle - ranking;
+  const tradesShare = tradesMin / (tradesMin + programMin);
+  const trades = (middle - 2 * gap) * tradesShare;
+  const bookHeight = Math.max(VISITOR_DAILY_HEIGHT, minWindowSize("book").h / area.h);
+  const column = (height: number) => ({ upper: { y: 0, h: height }, bottom: { y: height + VISITOR_ROW_GAP, h: 1 - height - VISITOR_ROW_GAP } });
+  const chart = column(VISITOR_DAILY_HEIGHT);
+  const tape = column(bookHeight);
+  return {
+    v: 1,
+    dock: {
+      root: split(
+        "row",
+        charts,
+        split("column", VISITOR_DAILY_HEIGHT, group("g1", VISITOR_DAILY), group("g2", VISITOR_MINUTE)),
+        split("row", middle / (middle + ranking), split("column", bookHeight, group("g3", VISITOR_BOOK), split("row", tradesShare, group("g4", VISITOR_TRADES), group("g5", VISITOR_PROGRAM))), group("g6", VISITOR_RANKING)),
+      ),
+      floats: [],
+    },
+    canvas: canvas([
+      [VISITOR_DAILY, { x: 0, w: charts - gap, ...chart.upper }],
+      [VISITOR_MINUTE, { x: 0, w: charts - gap, ...chart.bottom }],
+      [VISITOR_BOOK, { x: charts, w: middle - gap, ...tape.upper }],
+      [VISITOR_TRADES, { x: charts, w: trades, ...tape.bottom }],
+      [VISITOR_PROGRAM, { x: charts + trades + gap, w: middle - 2 * gap - trades, ...tape.bottom }],
+      [VISITOR_RANKING, { x: charts + middle, y: 0, w: ranking, h: 1 }],
+    ]),
+  };
+}
 
 function withPanelIndicator(settings: ChartSettings, kind: "quoteTotals" | "programFlow", color: IndicatorColor): ChartSettings {
   const spec = KINDS[kind].defaults;
@@ -118,7 +139,7 @@ function withPanelIndicator(settings: ChartSettings, kind: "quoteTotals" | "prog
   return addIndicator(settings, spec, { colors: initialColorsFor(spec, color), width: 1 }, () => ids.shift()!, "panel").settings;
 }
 
-export function visitorLayout(venue: Venue): EditableLayout {
+export function visitorLayout(venue: Venue, area: Size): EditableLayout {
   const minute = withPanelIndicator(withPanelIndicator(defaultChartSettings("15m"), "quoteTotals", "ind-2"), "programFlow", "ind-3");
   return {
     id: DEFAULT_LAYOUT_ID,
@@ -132,7 +153,7 @@ export function visitorLayout(venue: Venue): EditableLayout {
       { id: VISITOR_PROGRAM, link: "a", kind: "program" },
       { id: VISITOR_RANKING, link: "a", kind: "ranking", ranking: defaultRanking(venue) },
     ],
-    placement: structuredClone(VISITOR_PLACEMENT),
+    placement: visitorPlacement(area),
   };
 }
 

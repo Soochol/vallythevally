@@ -7,6 +7,9 @@ import { useUiStore } from "../stores/ui";
 import { DEFAULT_UI_PREFS, parseUiState } from "./uiState";
 import { readVisitorDraft, writeVisitorDraft } from "./visitorDraft";
 
+const WORKSPACE_SIDE_BARS_PX = 116;
+const WORKSPACE_TOP_AND_STATUS_BARS_PX = 92;
+
 function keepInBrowser(): void {
   const write = () => {
     const { prefs, extra } = useUiStore.getState();
@@ -30,7 +33,7 @@ export function bootVisitor(): void {
   }
   const draft = readVisitorDraft();
   const ui = draft ? parseUiState(draft.ui) : { prefs: DEFAULT_UI_PREFS, extra: {} };
-  const layout = draft?.layout ?? visitorLayout(ui.prefs.venue);
+  const layout = draft?.layout ?? visitorLayout(ui.prefs.venue, { w: window.innerWidth - WORKSPACE_SIDE_BARS_PX, h: window.innerHeight - WORKSPACE_TOP_AND_STATUS_BARS_PX });
   useLayoutStore.getState().load(layout, { savedLayout: layout, dirty: false, hasDraft: false });
   useSelectionStore.setState({ activeCell: chartWindows(layout)[0]!.id, hoveredCell: null });
   useUiStore.getState().load({ ...ui.prefs, lastLayoutId: layout.id }, ui.extra);

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { usePersistStore } from "../../stores/persist";
+import { isVisitor, usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { hasBlockingLayer } from "../../ui/topLayer";
 import { layoutMenu, useLayoutMenuPresentation } from "./presentation";
@@ -44,7 +44,7 @@ function sceneOf(event: KeyboardEvent): LayoutSaveKeyScene {
   const surface = useLayoutMenuPresentation.getState().surface;
   return {
     desktop: matchMedia(DESKTOP_QUERY).matches,
-    ready: usePersistStore.getState().phase.kind === "ready",
+    ready: usePersistStore.getState().phase.kind === "ready" || isVisitor(),
     dialogOpen: useSelectionStore.getState().dialog !== null,
     blockingLayer: hasBlockingLayer() || document.querySelector("[role=dialog], [role=alertdialog]") !== null,
     confirming: surface.kind === "confirming",

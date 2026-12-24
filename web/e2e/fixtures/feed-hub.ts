@@ -179,6 +179,13 @@ export class FakeFeedHub {
   async routeApi(context: BrowserContext): Promise<void> {
     let boundKey: string | null = null;
     const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await context.route(/\/v1\/visitor-tickets$/, async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || request.headers()["content-type"] !== "application/json" || request.postData() !== "{}") return json(route, 400, { code: "bad_request", message: "" });
+      const ticket = `visitor-ticket-${this.issued.length + 1}`;
+      this.issued.push(ticket);
+      return json(route, 200, { ticket, audience: "rt", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: null });
+    });
     await context.route(/\/v1\/(device-key|tickets)$/, async (route) => {
       const request = route.request();
       const body = request.postDataJSON() as { publicKey?: string; audience?: string; signedAtMs: number; signature: string };

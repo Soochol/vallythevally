@@ -13,6 +13,7 @@ beforeEach(() => {
     removeItem: (key: string) => memory.delete(key),
   });
   vi.stubGlobal("fetch", fetched);
+  vi.stubGlobal("window", { innerWidth: 2560, innerHeight: 1440 });
 });
 
 afterEach(() => {
@@ -39,7 +40,7 @@ test("처음 연 방문자는 일봉·15분봉·10호가·체결·프로그램 �
   expect(windows.flatMap((w) => (w.kind === "chart" ? [[w.symbol, w.period]] : []))).toEqual([["005930", "D"], ["005930", "15m"]]);
   const minute = windows.find((w) => w.kind === "chart" && w.period === "15m");
   expect(minute?.kind === "chart" && minute.chartSettings.indicators.map((i) => i.spec.kind)).toEqual(expect.arrayContaining(["volume", "quoteTotals", "programFlow"]));
-  expect(layout.getState().layout.placement.dock?.root).toMatchObject({ kind: "split", dir: "row", ratio: 0.59, first: { kind: "split", dir: "column", ratio: 0.45 } });
+  expect(layout.getState().layout.placement.dock?.root).toMatchObject({ kind: "split", dir: "row", ratio: expect.closeTo(0.59, 6), first: { kind: "split", dir: "column", ratio: 0.45 } });
 });
 
 test("바꾼 배치와 설정은 브라우저에만 남고 새로 열면 이어진다", async () => {

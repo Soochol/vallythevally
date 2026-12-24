@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { ApiRequestError, deleteJson, getJson, putJson } from "../../api/http";
 import type { LayoutReceipt } from "../../persist/layoutReceipt";
 import type { SaveState } from "../../persist/saver";
-import { usePersistStore } from "../../stores/persist";
+import { isVisitor, usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { EMPTY_HISTORY, historyUndo, planRedo, planUndo, record, sameContent, type History } from "./history";
 import * as queue from "./outbox";
@@ -40,6 +40,16 @@ export class DrawingSync {
 
   constructor(private client: QueryClient, private receipt: LayoutReceipt) {
     useDrawingSave.setState({ retry: () => this.retry() });
+    if (!isVisitor()) this.restoreJournal();
+    this.client.getQueryCache().subscribe((e) => { if (e.query.queryKey[0] === "drawings") this.emit(); });
+    window.addEventListener("focus", () => this.refresh());
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" ? this.refresh() : this.flush());
+    window.addEventListener("pagehide", () => this.flush());
+    receipt.subscribe((change) => { if (change === "saved") this.followSavedLayout(); this.updateSave(); this.pump(); });
+    if (this.desired.size || this.recoveryError) this.updateSave();
+  }
+
+  private restoreJournal(): void {
     try {
       this.journal = new DrawingJournal();
       const snapshot = this.journal.snapshot();
@@ -49,12 +59,6 @@ export class DrawingSync {
       }
       for (const id of snapshot.ids) { this.recoveryIds.add(id); this.recover(id); }
     } catch { this.recoveryFailed(); }
-    this.client.getQueryCache().subscribe((e) => { if (e.query.queryKey[0] === "drawings") this.emit(); });
-    window.addEventListener("focus", () => this.refresh());
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" ? this.refresh() : this.flush());
-    window.addEventListener("pagehide", () => this.flush());
-    receipt.subscribe((change) => { if (change === "saved") this.followSavedLayout(); this.updateSave(); this.pump(); });
-    if (this.desired.size || this.recoveryError) this.updateSave();
   }
 
   subscribe = (f: () => void) => { this.listeners.add(f); return () => { this.listeners.delete(f); }; };
@@ -76,6 +80,7 @@ export class DrawingSync {
   }
 
   load(symbol: string): Promise<unknown> {
+    if (isVisitor()) return Promise.resolve();
     const loading = this.loads.get(symbol);
     if (loading) return loading;
     const task = this.client.fetchQuery({ queryKey: key(symbol), queryFn: ({ signal }) => getJson<Drawing[]>(`/api/drawings?symbol=${encodeURIComponent(symbol)}`, signal), staleTime: 0 })

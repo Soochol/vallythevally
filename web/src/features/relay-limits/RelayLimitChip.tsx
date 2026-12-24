@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { useServerModeStore } from "../../api/serverMode";
+import { useIsVisitor } from "../../stores/persist";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { Popover } from "../../ui/Popover";
 import { brokerMenuAvailable } from "../../vault-client/config";
@@ -11,11 +13,13 @@ import { useKeylessRelay } from "./useKeylessRelay";
 
 export function RelayLimitChip() {
   const keyless = useKeylessRelay();
+  const visitor = useIsVisitor();
+  const chartsOnly = useServerModeStore((state) => state.visitorAccess === "charts");
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const reasons = useRelayLimitsStore((state) => state.reasons);
   const limited = useMemo(() => Object.keys(reasons).sort(), [reasons]);
-  if (!keyless) return null;
+  if (!keyless || (visitor && chartsOnly)) return null;
   return (
     <>
       <button ref={anchor} type="button" data-testid="relay-limit-chip" className={`${STATUS_BUTTON} min-w-0`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>

@@ -100,6 +100,7 @@ FEATURE_SPEC_PREFIXES = {
     "trades": ("win-trades", "motion-tick"),
     "ui": ("control-density", "density", "float-menus", "shared-overlays", "select-option", "tooltip"),
     "venue": ("venue-",),
+    "visitor": ("visitor-",),
     "watch": ("watch", "watchlist", "venue-watch"),
     "whale": ("win-whale", "public-whale"),
     "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-head-controls", "win-add-palette", "win-arrangement-undo", "win-dock-tabs", "window-density", "window-steps", "open-windows", "pane-merge-dnd", "workspace-overview"),
