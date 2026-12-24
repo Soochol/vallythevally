@@ -1,16 +1,34 @@
-import { describe, expect, test, vi } from "vitest";
-import { heldLoginToken, holdLoginToken, safeReturnTo } from "./loginLink";
+import { describe, expect, test } from "vitest";
+import { heldLoginToken, holdLoginToken, releaseLoginToken, safeReturnTo } from "./loginLink";
+
+function entry(state: unknown) {
+  const addresses: string[] = [];
+  return {
+    addresses,
+    state,
+    replaceState(next: unknown, _unused: string, url?: string | URL | null) {
+      this.state = next;
+      if (url !== undefined && url !== null) addresses.push(String(url));
+    },
+  };
+}
 
 describe("holdLoginToken", () => {
-  test("/login의 #token은 곧바로 주소에서 지우고 값만 남긴다", () => {
-    const replaceAddress = vi.fn();
-    holdLoginToken(new URL("https://tikk.test/chart#token=ignored"), replaceAddress);
-    expect(replaceAddress).not.toHaveBeenCalled();
-    expect(heldLoginToken()).toBeNull();
+  test("/login의 #token은 주소에서 지우고 그 기록 항목에만 남긴다", () => {
+    const history = entry({ idx: 0 });
+    holdLoginToken(new URL("https://tikk.test/chart#token=ignored"), history);
+    expect(history.addresses).toEqual([]);
+    expect(heldLoginToken(history)).toBeNull();
 
-    holdLoginToken(new URL("https://tikk.test/login?login=error#token=abc123"), replaceAddress);
-    expect(replaceAddress).toHaveBeenCalledWith("/login?login=error");
-    expect(heldLoginToken()).toBe("abc123");
+    holdLoginToken(new URL("https://tikk.test/login?login=error#token=abc123"), history);
+    expect(history.addresses).toEqual(["/login?login=error"]);
+    expect(history.state).toMatchObject({ idx: 0 });
+    expect(heldLoginToken(history)).toBe("abc123");
+    expect(heldLoginToken(entry(null))).toBeNull();
+
+    releaseLoginToken(history);
+    expect(history.state).toEqual({ idx: 0 });
+    expect(heldLoginToken(history)).toBeNull();
   });
 });
 

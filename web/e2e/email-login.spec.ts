@@ -441,3 +441,40 @@ for (const { title, button, shown } of [
     await expect(loginDialog(page).getByRole("alert")).toHaveText(shown);
   });
 }
+
+test("다른 브라우저의 숫자 화면은 새로고침해도 이어지고 토큰은 그 기록 항목 밖에 남지 않는다", async ({ page, scenario }) => {
+  serveEmailLogin(scenario);
+  progressReply(scenario, "/v1/email-login/link", { state: "other_browser", code: "482913" });
+  await page.goto(`/login#token=${TOKEN}`);
+  await expect(page.getByText("482 913")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("482 913")).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(bodiesOf(scenario, "/v1/email-login/link")).toEqual([{ token: TOKEN }, { token: TOKEN }]);
+  const stored = await page.evaluate(() => JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)]));
+  expect(stored).not.toContain(TOKEN);
+});
+
+test("지난 링크에서 다시 로그인해 고를 것이 생기면 앞 링크의 토큰이 아니라 연결 선택을 보인다", async ({ page, scenario }) => {
+  serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
+  progressReply(scenario, "/v1/email-login/link", { state: "expired" });
+  progressReply(scenario, "/v1/email-login/code", { state: "choose_link" });
+  await page.goto(`/login#token=${TOKEN}`);
+  await page.getByRole("button", { name: "다시 로그인" }).click();
+  await emailInput(page).fill(EMAIL);
+  await page.getByRole("button", { name: "메일로 계속하기" }).click();
+  await codeInput(page).fill("482913");
+  await expect(page.getByRole("button", { name: "Google로 확인하고 연결" })).toBeVisible();
+  expect(bodiesOf(scenario, "/v1/email-login/link")).toHaveLength(1);
+});
+
+test("링크로 로그인한 뒤 뒤로 가도 쓴 토큰을 다시 보내지 않는다", async ({ page, scenario }) => {
+  serveEmailLogin(scenario);
+  scenario.reply("/v1/login-link", NOT_FOUND);
+  progressReply(scenario, "/v1/email-login/link", { state: "signed_in", returnTo: "/?from=mail" });
+  await page.goto(`/login#token=${TOKEN}`);
+  await expect(page).toHaveURL(/\/\?from=mail$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  expect(bodiesOf(scenario, "/v1/email-login/link")).toHaveLength(1);
+});

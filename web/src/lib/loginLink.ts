@@ -1,20 +1,26 @@
 export const LOGIN_PATH = "/login";
 
 const TOKEN_PREFIX = "#token=";
+const TOKEN_STATE_KEY = "loginToken";
 
-let held: string | null = null;
+type EntryHistory = Pick<History, "state" | "replaceState">;
 
-export function holdLoginToken(url: URL, replaceAddress: (cleaned: string) => void): void {
+const entryState = (history: EntryHistory): Record<string, unknown> => ({ ...(history.state as Record<string, unknown> | null) });
+
+export function holdLoginToken(url: URL, history: EntryHistory): void {
   if (url.pathname !== LOGIN_PATH || !url.hash.startsWith(TOKEN_PREFIX)) return;
-  held = url.hash.slice(TOKEN_PREFIX.length);
-  replaceAddress(url.pathname + url.search);
+  history.replaceState({ ...entryState(history), [TOKEN_STATE_KEY]: url.hash.slice(TOKEN_PREFIX.length) }, "", url.pathname + url.search);
 }
 
-export const heldLoginToken = (): string | null => held;
+export function heldLoginToken(history: EntryHistory = window.history): string | null {
+  const token = entryState(history)[TOKEN_STATE_KEY];
+  return typeof token === "string" ? token : null;
+}
 
-export const releaseLoginToken = (): void => {
-  held = null;
-};
+export function releaseLoginToken(history: EntryHistory = window.history): void {
+  const { [TOKEN_STATE_KEY]: token, ...rest } = entryState(history);
+  if (token !== undefined) history.replaceState(rest, "");
+}
 
 export function safeReturnTo(value: string): string {
   const escapesOrigin = !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\") || /[\u0000-\u001f]/.test(value);

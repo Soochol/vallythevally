@@ -46,7 +46,7 @@ if (loginFailure) {
   useAccountStore.getState().showLoginFailure(loginFailure.text);
 }
 
-holdLoginToken(new URL(location.href), (cleaned) => history.replaceState(history.state, "", cleaned));
+holdLoginToken(new URL(location.href), history);
 
 const serverMode = await serverModeProbe;
 

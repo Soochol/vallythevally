@@ -4,7 +4,7 @@ import type { EmailLoginSent } from "../api/generated/contract/EmailLoginSent";
 import type { LoginLinkChoice } from "../api/generated/contract/LoginLinkChoice";
 import type { LoginLinkOffer } from "../api/generated/contract/LoginLinkOffer";
 import type { LoginProgress } from "../api/generated/contract/LoginProgress";
-import { LOGIN_PATH, safeReturnTo } from "../lib/loginLink";
+import { LOGIN_PATH, releaseLoginToken, safeReturnTo } from "../lib/loginLink";
 import { isProvider } from "./session";
 
 const LOGIN_METHODS_PATH = "/v1/login-methods";
@@ -32,7 +32,12 @@ export type MailOutcome =
 
 export type StayingProgress = Exclude<LoginProgress, { state: "signed_in" } | { state: "app_handoff" } | { state: "choose_link" }>;
 
-export function applyLoginProgress(progress: LoginProgress, go: (url: string) => void = (url) => window.location.assign(url)): StayingProgress | null {
+function leaveWithoutToken(url: string): void {
+  releaseLoginToken();
+  window.location.assign(url);
+}
+
+export function applyLoginProgress(progress: LoginProgress, go: (url: string) => void = leaveWithoutToken): StayingProgress | null {
   switch (progress.state) {
     case "signed_in":
       go(safeReturnTo(progress.returnTo));

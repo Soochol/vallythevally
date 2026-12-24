@@ -200,7 +200,7 @@ function LinkChoice() {
 
 export function LoginScreen() {
   const [params] = useSearchParams();
-  const [token] = useState(heldLoginToken);
+  const [token] = useState(() => heldLoginToken());
   const [restarted, setRestarted] = useState(false);
   const appLogin = params.get("app");
 
