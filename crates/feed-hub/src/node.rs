@@ -10,7 +10,6 @@ use crate::quota::DEFAULT_ACCOUNT_SYMBOLS;
 use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
-pub const MAX_KEY_CAPACITY: usize = 1000;
 pub const ENV_PREFIX: &str = "TIKK_FEED_";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

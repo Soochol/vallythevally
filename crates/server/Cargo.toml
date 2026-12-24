@@ -24,18 +24,15 @@ test = false
 
 [dependencies]
 backtest = { path = "../backtest" }
-broker-core = { path = "../broker-core" }
 browser-contract = { path = "../browser-contract" }
 shared-data = { path = "../shared-data" }
 broker-io = { path = "../broker-io" }
-kis-core = { path = "../kis-core" }
 kiwoom-core = { path = "../kiwoom-core" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 market-time = { path = "../market-time" }
 hoga-format = { path = "../hoga-format" }
 indicators = { path = "../indicators" }
-journal-core = { path = "../journal-core" }
 pattern = { path = "../pattern", features = ["wire"] }
 script = { path = "../script" }
 setup = { path = "../setup" }
@@ -56,7 +53,6 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "signal", "io-util"] }
 tower-http = { version = "0.6", features = ["compression-gzip", "compression-br", "catch-panic", "timeout", "limit"] }
 tower = { version = "0.5", features = ["util"] }
-brotli = "9.1.1"
 flate2 = "1.1.11"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

@@ -410,21 +410,10 @@ impl KiwoomAuth {
         let _ = self.off_worker(move |inner| inner.persist_disconnected_blocking(expected_epoch, previous)).await;
     }
 
-    pub fn keep_disconnected(&self) {
-        if let Some((epoch, previous)) = self.mark_disconnected_in_memory() {
-            self.persist_disconnected(epoch, previous);
-        }
-    }
-
     pub async fn keep_disconnected_async(&self) {
         if let Some((epoch, previous)) = self.mark_disconnected_in_memory() {
             self.persist_disconnected_async(epoch, previous).await;
         }
-    }
-
-    pub fn clear_connect_records(&self) {
-        let epoch = self.record_epoch();
-        self.inner.clear_connect_records_if_unchanged_blocking(epoch, || true);
     }
 
     pub async fn clear_connect_records_async(&self) {

@@ -109,10 +109,6 @@ impl AlertEngine {
         self.state.clone()
     }
 
-    pub fn apply_snapshot(&mut self, state: AlertState) {
-        self.state = state;
-    }
-
     fn policy_for(&self, code: super::model::AlertCode) -> PolicyRule {
         self.custom_policies.get(&code).copied().unwrap_or_else(|| code.policy())
     }

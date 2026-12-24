@@ -1,9 +1,7 @@
-pub const TOSS_REST_HOST: &str = "https://openapi.tossinvest.com";
 pub const TOSS_WS_URL: &str = "wss://openapi-ws.tossinvest.com/ws/v1";
 pub const TOSS_TOKEN_PATH: &str = "/oauth2/token";
 pub const TOSS_ACCOUNTS_PATH: &str = "/api/v1/accounts";
 pub const TOSS_BUYING_POWER_PATH: &str = "/api/v1/buying-power";
-pub const TOSS_SELLABLE_QUANTITY_PATH: &str = "/api/v1/sellable-quantity";
 pub const TOSS_HOLDINGS_PATH: &str = "/api/v1/holdings";
 pub const TOSS_ORDERS_PATH: &str = "/api/v1/orders";
 
@@ -15,7 +13,6 @@ pub const TOSS_WS_PING_INTERVAL_MS: i64 = 60_000;
 pub const TOSS_WS_PONG_TIMEOUT_MS: i64 = 10_000;
 pub const TOSS_WS_PING_FRAME: &str = "PING";
 pub const TOSS_CLIENT_ORDER_ID_MAX_LEN: usize = 36;
-pub const TOSS_CLIENT_ORDER_ID_TTL_MS: i64 = 600_000;
 
 pub fn percent_encode(input: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";

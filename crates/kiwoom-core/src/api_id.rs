@@ -73,9 +73,6 @@ impl TradingApiId {
 }
 
 impl TradingApiId {
-    pub const BALANCE_READ: TradingApiId = TradingApiId::Kt00018;
-    pub const FILLS_READ: TradingApiId = TradingApiId::Kt00007;
-    pub const OPEN_ORDERS_READ: TradingApiId = TradingApiId::Ka10075;
     pub const BUYABLE_READ: TradingApiId = TradingApiId::Kt00011;
 }
 

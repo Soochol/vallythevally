@@ -48,12 +48,6 @@ impl SealPurpose {
         }
     }
 
-    pub const fn hpke_info(self) -> &'static [u8] {
-        match self {
-            SealPurpose::TokensToVault => b"tikk-envelope-v1 tokens-to-vault",
-        }
-    }
-
     fn from_wire(value: u8) -> Result<Self, DecodeError> {
         match value {
             2 => Ok(SealPurpose::TokensToVault),
@@ -71,8 +65,6 @@ base64url_bytes!(EnvelopeNonce, 16, "nonce");
 #[serde(transparent)]
 #[ts(export, export_to = "contract/")]
 pub struct RecipientKeyId(pub u32);
-
-pub const VAULT_RECIPIENT: RecipientKeyId = RecipientKeyId(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvelopeError {

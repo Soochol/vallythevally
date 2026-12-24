@@ -40,7 +40,6 @@ impl SystemStartup {
                 collector: None,
                 bound: OnceLock::new(),
                 tailnet_hosts: Default::default(),
-                bound_signal: tokio::sync::Notify::new(),
                 write: tokio::sync::Mutex::new(()),
             },
             key_setup: Some(key_setup),
@@ -96,7 +95,6 @@ pub struct SystemState {
     collector: Option<crate::collector::CollectorBoard>,
     bound: OnceLock<std::net::SocketAddr>,
     tailnet_hosts: crate::config::TailnetHosts,
-    bound_signal: tokio::sync::Notify,
     write: tokio::sync::Mutex<()>,
 }
 
@@ -129,24 +127,11 @@ impl SystemState {
     }
 
     pub fn unconfigured() -> Self {
-        SystemState { environment: KiwoomEnvironment::Real, public_ip: None, key_file_problem: Mutex::new(None), settings: None, collector: None, bound: OnceLock::new(), tailnet_hosts: Default::default(), bound_signal: tokio::sync::Notify::new(), write: tokio::sync::Mutex::new(()) }
+        SystemState { environment: KiwoomEnvironment::Real, public_ip: None, key_file_problem: Mutex::new(None), settings: None, collector: None, bound: OnceLock::new(), tailnet_hosts: Default::default(), write: tokio::sync::Mutex::new(()) }
     }
 
     pub fn bound(&self, addr: std::net::SocketAddr) {
         let _ = self.bound.set(addr);
-        self.bound_signal.notify_waiters();
-    }
-
-    pub async fn when_bound(&self) {
-        loop {
-            let signal = self.bound_signal.notified();
-            tokio::pin!(signal);
-            signal.as_mut().enable();
-            if self.bound.get().is_some() {
-                return;
-            }
-            signal.await;
-        }
     }
 
     pub(crate) fn bound_addr(&self) -> Option<std::net::SocketAddr> {

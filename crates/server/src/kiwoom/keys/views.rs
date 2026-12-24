@@ -41,16 +41,6 @@ pub struct ListedKey {
     pub account: KisAccountSettings,
 }
 
-#[derive(Clone)]
-pub struct KisAccountView {
-    pub serial: u64,
-    pub id: KeyId,
-    pub alias: String,
-    pub origin: KeyOrigin,
-    pub lane: KisLane,
-    pub account: KisAccountSettings,
-}
-
 pub struct ConnectedLanes {
     pub kiwoom: Option<KiwoomRest>,
     pub kis: Option<KisLane>,
@@ -98,44 +88,15 @@ impl KeyRing {
         }
     }
 
-    fn kis_view(entry: &Entry) -> Option<KisAccountView> {
-        if entry.disabled {
-            return None;
-        }
-        let EntryLane::Kis(lane) = &entry.lane else { return None };
-        Some(KisAccountView { serial: entry.serial, id: entry.id.clone(), alias: entry.alias.clone(), origin: entry.origin, lane: lane.clone(), account: entry.account.clone() })
-    }
-
-    pub fn key_ids(&self) -> Vec<KeyId> {
-        self.lock().entries.iter().map(|entry| entry.id.clone()).collect()
-    }
-
-    pub fn kis_views(&self) -> Vec<KisAccountView> {
-        self.lock().entries.iter().filter_map(Self::kis_view).collect()
-    }
-
-    pub fn kis_view_of(&self, id: &KeyId) -> Option<KisAccountView> {
-        self.lock().entries.iter().find(|entry| entry.id == *id).and_then(Self::kis_view)
-    }
-
     pub fn views(&self) -> Vec<KeyView> {
         let inner = self.lock();
         inner.entries.iter().filter_map(|entry| Self::kiwoom_view(&inner, entry)).collect()
-    }
-
-    pub fn view_of(&self, id: &KeyId) -> Option<KeyView> {
-        let inner = self.lock();
-        inner.entries.iter().find(|entry| entry.id == *id).and_then(|entry| Self::kiwoom_view(&inner, entry))
     }
 
     pub fn market(&self) -> Option<KeyView> {
         let inner = self.lock();
         let holder = inner.market_lane_holder.as_ref()?;
         inner.entries.iter().find(|entry| entry.id == *holder).and_then(|entry| Self::kiwoom_view(&inner, entry))
-    }
-
-    pub fn market_origin(&self) -> Option<KeyOrigin> {
-        self.market().map(|view| view.origin)
     }
 
     pub fn listing(&self) -> Vec<ListedKey> {

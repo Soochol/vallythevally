@@ -3,7 +3,7 @@ use std::fmt;
 
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
-use script::plan::{CrossKind, CrossNode, ParamSet, Plan};
+use script::plan::{CrossKind, CrossNode, Plan};
 use script::program::{Action, Benchmark, Every, Holdout as ScriptHoldout, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
@@ -450,14 +450,6 @@ impl Strategy {
 
     pub fn has_cross(&self) -> bool {
         !self.cross.is_empty()
-    }
-
-    pub fn signal_params(&self) -> ParamSet {
-        let mut set = self.plan.depends_on(self.entry);
-        for id in self.rank.into_iter().chain(self.exits.iter().map(|(id, _)| *id)).chain(self.filter).chain(self.add_when).chain(self.sizing).chain(self.hold) {
-            set = set.union(self.plan.depends_on(id));
-        }
-        set
     }
 
     pub fn cross_nodes(&self) -> &[CrossNode] {

@@ -21,7 +21,6 @@ pub mod wire;
 pub const ROWS_PER_PAGE_KA90004: usize = 50;
 pub const ROWS_PER_PAGE_KA10086: usize = 20;
 pub const ROWS_PER_PAGE_KA10060: usize = 100;
-pub const ROWS_PER_PAGE_KA10066: usize = 100;
 pub const ROWS_PER_PAGE_KA20005: usize = 900;
 pub const DEFAULT_MAX_IN_FLIGHT: usize = 12;
 pub const INDEX_CODES: [IndexCode; 3] = [IndexCode::KOSPI, IndexCode::KOSDAQ, IndexCode::KOSPI200];

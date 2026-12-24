@@ -31,7 +31,6 @@ impl ParamSet {
 pub struct Plan {
     order: Vec<ExprId>,
     depends: Vec<ParamSet>,
-    reachable: Vec<bool>,
     after_cross: Vec<bool>,
 }
 
@@ -76,7 +75,7 @@ impl Plan {
             after_cross[index] = matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()) || graph.children(node).iter().any(|child| after_cross[child.index()]);
             order.push(id);
         }
-        Plan { order, depends, reachable, after_cross }
+        Plan { order, depends, after_cross }
     }
 
     pub fn after_cross(&self, id: ExprId) -> bool {
@@ -104,10 +103,6 @@ impl Plan {
 
     pub fn depends_on(&self, id: ExprId) -> ParamSet {
         self.depends[id.index()]
-    }
-
-    pub fn is_needed(&self, id: ExprId) -> bool {
-        self.reachable.get(id.index()).copied().unwrap_or(false)
     }
 
     pub fn dependents(&self, param: ParamId) -> impl Iterator<Item = ExprId> + '_ {

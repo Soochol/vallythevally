@@ -36,23 +36,6 @@ pub enum MinuteVenue {
     Index,
 }
 
-impl MinuteVenue {
-    pub const fn from_venue(venue: Venue) -> Self {
-        match venue {
-            Venue::Krx => Self::Krx,
-            Venue::Nxt => Self::Nxt,
-            Venue::Combined => Self::Combined,
-        }
-    }
-
-    pub const fn from_feed(feed: Feed) -> Self {
-        match feed {
-            Feed::Stock(_, venue) => Self::from_venue(venue),
-            Feed::Index(_) => Self::Index,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Series {
     Minute(Feed),
