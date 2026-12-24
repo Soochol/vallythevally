@@ -1,3 +1,4 @@
+import { EVERY_MODE, gestureHelpGroups, type HelpRow } from "../../chart/drawings/gestures";
 import { type ActionKeys, type HotkeyGroup, HOTKEY_ACTIONS, keyLabel } from "../../lib/hotkeys";
 
 export type SheetGroupId = "find" | "chart" | "watch" | "layout" | "drawing";
@@ -33,7 +34,6 @@ const FIXED_ROWS: readonly { group: SheetGroupId; row: SheetRow }[] = [
   { group: "find", row: { id: "hotkey-sheet", name: "단축키 판 열기", labels: ["?"], changeable: false } },
   { group: "layout", row: { id: "layout-undo", name: "배치 되돌리기", labels: ["Ctrl+Z"], changeable: false } },
   { group: "layout", row: { id: "layout-redo", name: "다시 하기", labels: ["Ctrl+Shift+Z", "Ctrl+Y"], changeable: false } },
-  { group: "drawing", row: { id: "drawing-help", name: "드로잉 단축키 도움말 (차트 위에서)", labels: ["?"], changeable: false } },
 ];
 
 const squeeze = (text: string) => text.toLowerCase().replaceAll(/\s+/g, "");
@@ -50,6 +50,23 @@ export function sheetSections(keys: ActionKeys, query: string): readonly SheetSe
   const all = [...bound, ...FIXED_ROWS];
   return SHEET_GROUPS
     .map((group) => ({ group, label: SHEET_GROUP_LABEL[group], rows: all.filter((entry) => entry.group === group && rowMatches(entry.row, query)).map((entry) => entry.row) }))
+    .filter((section) => section.rows.length > 0);
+}
+
+export interface GestureSection {
+  readonly label: string;
+  readonly rows: readonly HelpRow[];
+}
+
+function gestureMatches(row: HelpRow, wanted: string): boolean {
+  return wanted === "" || squeeze(row.label).includes(wanted) || row.inputs.some(({ mod, action }) => squeeze(action).includes(wanted) || (mod !== null && [squeeze(mod), squeeze(`${mod}${action}`)].includes(wanted)));
+}
+
+export function gestureSheetSections(query: string): readonly GestureSection[] {
+  const wanted = squeeze(query).replaceAll("+", "");
+  if (wanted === "" && query.trim() !== "") return [];
+  return gestureHelpGroups(EVERY_MODE)
+    .map(({ title, rows }) => ({ label: `드로잉 ${title}`, rows: rows.filter((row) => gestureMatches(row, wanted)) }))
     .filter((section) => section.rows.length > 0);
 }
 

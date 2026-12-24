@@ -86,7 +86,7 @@ const OPS_VIEWS: readonly CardlessView[] = [
 
 const CARDLESS_VIEWS: readonly CardlessView[] = [
   {
-    name: "홈",
+    name: "시장",
     open: async (page, scenario) => {
       serveMarketRankings(scenario);
       await openHome(page);
@@ -180,7 +180,7 @@ for (const theme of THEMES) {
     await expectSurfaces(page, [".window-frame", ".window-frame[data-kind=chart]"], windowColor);
     await expect.poll(() => backgroundOf(page, ".shell-search-key")).toBe(find);
 
-    await rail.getByRole("link", { name: "홈", exact: true }).click();
+    await rail.getByRole("link", { name: "시장", exact: true }).click();
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(page.locator(".app-shell[data-cardless][data-page-bg]")).toHaveCount(1);
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);

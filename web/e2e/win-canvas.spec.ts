@@ -376,10 +376,10 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");
   await cell(page).focus();
   const tools = page.getByRole("navigation", { name: "드로잉 도구" });
-  await tools.getByRole("button", { name: "드로잉 단축키 도움말" }).click();
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키" })).toBeVisible();
+  await tools.getByRole("button", { name: "단축키", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "드로잉 단축키" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toHaveCount(0);
   await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");
   await cell(page).focus();
   await page.keyboard.press("Escape");
@@ -474,7 +474,7 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 });
 
-test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 팝오버는 창 위에 뜬다", async ({ page, scenario }) => {
+test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 단축키 판은 창 위에 뜬다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -508,13 +508,16 @@ test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시
   await expect(toolbar).toBeVisible();
   const toolbarBox = await boxOf(toolbar), frameBox = await boxOf(frame(page, "cell-0"));
   expect(toolbarBox.x + toolbarBox.width).toBeLessThanOrEqual(frameBox.x);
-  await expect(toolbar.getByRole("button", { name: "드로잉 단축키 도움말" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "단축키", exact: true })).toBeVisible();
   expect(await boxOf(toolbar)).toEqual(toolbarBox);
-  await toolbar.getByRole("button", { name: "드로잉 단축키 도움말" }).click();
-  const popup = page.getByRole("dialog", { name: "드로잉 단축키" });
+  await toolbar.getByRole("button", { name: "단축키", exact: true }).click();
+  const popup = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(popup).toBeVisible();
-  expect(await popup.evaluate((el) => el.matches(":popover-open"))).toBe(true);
-  await popup.getByRole("button", { name: "도움말 닫기" }).click();
+  expect(await popup.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })).toBe(true);
+  await popup.getByRole("button", { name: "단축키 판 닫기" }).click();
 });
 
 test("캔버스 설정이어도 휴대폰은 전용 셸과 종목 화면을 유지한다", async ({ page, scenario }) => {

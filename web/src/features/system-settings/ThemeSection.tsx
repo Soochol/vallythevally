@@ -21,8 +21,7 @@ export function ThemeSection() {
   };
 
   return (
-    <section aria-label="화면 색상" className="sys-screen-control sys-screen-card">
-      <h3 className="sys-screen-title">색상 모드</h3>
+    <section aria-label="화면 색상" className="sys-screen-control">
       <div role="radiogroup" aria-label="색상 모드" className="sys-theme-options" onKeyDown={onKeyDown}>
         {THEME_MODE_OPTIONS.map((option) => (
           <button

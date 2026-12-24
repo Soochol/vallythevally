@@ -11,7 +11,7 @@ export const DEFAULT_SCREEN_LABEL = "차트";
 const FALLBACK_APP_VERSION = "0.1.0";
 
 const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
-  home: "홈",
+  home: "시장",
   watch: "관심종목",
   rank: "순위",
   screener: "스크리너",

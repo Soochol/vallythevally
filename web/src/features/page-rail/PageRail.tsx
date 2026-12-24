@@ -4,19 +4,7 @@ import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { type SideSheetTab, useCommPanelStore } from "../../stores/commPanel";
-import {
-  BacktestIcon,
-  BellIcon,
-  ChatIcon,
-  EtfIcon,
-  HeatmapIcon,
-  HomeIcon,
-  JournalIcon,
-  ListIcon,
-  MailIcon,
-  SlidersIcon,
-  WorkspaceIcon,
-} from "../../ui/icons";
+import { SlidersIcon } from "../../ui/icons";
 import { WorkspaceRailButton } from "../overview/WorkspaceRailButton";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
@@ -25,18 +13,30 @@ import {
   railNavPagesFor,
   type RailNavPageId,
 } from "./railModel";
+import {
+  BacktestGlyph,
+  BoardGlyph,
+  ChatGlyph,
+  EtfGlyph,
+  HeatmapGlyph,
+  JournalGlyph,
+  MarketGlyph,
+  NewsGlyph,
+  RequestsGlyph,
+  WorkspaceGlyph,
+} from "./railGlyphs";
 import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
 
 const NAV_ICONS = {
-  home: HomeIcon,
-  workspace: WorkspaceIcon,
-  heatmap: HeatmapIcon,
-  etf: EtfIcon,
-  journal: JournalIcon,
-  backtest: BacktestIcon,
+  home: MarketGlyph,
+  workspace: WorkspaceGlyph,
+  heatmap: HeatmapGlyph,
+  etf: EtfGlyph,
+  journal: JournalGlyph,
+  backtest: BacktestGlyph,
   ops: SlidersIcon,
-} as const satisfies Record<RailNavPageId, typeof WorkspaceIcon>;
+} as const satisfies Record<RailNavPageId, typeof SlidersIcon>;
 
 const LazyOpsRailBadge = lazy(() => import("../ops/OpsRailBadge").then((m) => ({ default: m.OpsRailBadge })));
 
@@ -122,19 +122,19 @@ export function PageRail({ page }: { page: PageId }) {
           aria-pressed={chatOpen}
           onClick={toggleChat}
         >
-          <ChatIcon size={20} />
+          <ChatGlyph />
           <span className="sr-only">채팅</span>
           {showChatBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.chat)}</span>}
         </button>
         <RailSheetItem tab="news" page={page} label="소식" unread={unreadByTab.news}>
-          <BellIcon size={20} />
+          <NewsGlyph />
         </RailSheetItem>
         <RailSheetItem tab="board" page={page} label="게시판" unread={unreadByTab.board}>
-          <ListIcon size={20} />
+          <BoardGlyph />
         </RailSheetItem>
         {showRequests && (
           <RailSheetItem tab="requests" page={page} label="요청사항">
-            <MailIcon size={20} />
+            <RequestsGlyph />
           </RailSheetItem>
         )}
       </div>

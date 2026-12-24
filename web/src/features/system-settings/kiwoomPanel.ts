@@ -69,8 +69,8 @@ export interface PanelView {
 export function connectBlockReason(view: PanelView, confirmations: Confirmations): string | null {
   const connect = view.connect;
   if (!connect || connect.enabled) return null;
+  if (view.countdown && view.countdown.remainingSeconds > 0) return `${formatRemaining(view.countdown.remainingSeconds)} 뒤에 누를 수 있습니다`;
   if (view.needsConfirmations && !(confirmations.registeredIp && confirmations.lockChecked)) return "위 확인 두 칸을 모두 체크하면 켜집니다";
-  if (view.countdown && view.countdown.remainingSeconds > 0) return "발급 간격이 지나면 누를 수 있습니다";
   return null;
 }
 
@@ -84,9 +84,6 @@ export function formatRemaining(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-const waitingLabel = (countdown: Countdown | null) =>
-  countdown && countdown.remainingSeconds > 0 ? `다시 연결 (${formatRemaining(countdown.remainingSeconds)} 뒤 가능)` : "다시 연결";
-
 export function panelView(status: KiwoomLinkStatus | null, now: UnixSeconds, confirmations: Confirmations = NO_CONFIRMATIONS, broker: Broker = "kiwoom"): PanelView {
   const view: PanelView = { stage: "loading", countdown: null, connect: null, disconnect: false, recheckTokenFile: false, needsConfirmations: false, ipHelpOpensByItself: false, startNote: null, disconnectNote: null };
   if (!status) return view;
@@ -99,7 +96,7 @@ export function panelView(status: KiwoomLinkStatus | null, now: UnixSeconds, con
       if (status.step === "issueInterval") return { ...view, stage: "connectingWait", countdown: countdownOf(status.retryAt, now), disconnect: true };
       return { ...view, stage: "connecting" };
     case "connected":
-      return { ...view, stage: "connected", disconnect: true, startNote: "서버를 다시 켜도 자동으로 연결합니다", disconnectNote: "끊으면 다음에 서버를 켤 때도 연결하지 않습니다" };
+      return { ...view, stage: "connected", disconnect: true, disconnectNote: "다음에 서버를 켤 때도 연결하지 않습니다" };
     case "failed":
       return failedView(view, status, now, confirmations, broker);
     default: {
@@ -144,19 +141,19 @@ function failedView(base: PanelView, status: KiwoomLinkStatus, now: UnixSeconds,
   const withConfirmations = { needsConfirmations: acknowledging, ipHelpOpensByItself: acknowledging };
   switch (status.problem) {
     case "authBlocked8050":
-      return { ...base, ...withConfirmations, stage: "authBlocked", countdown, startNote: "서버를 다시 켜도 차단은 풀리지 않고 자동 연결도 하지 않습니다", connect: retry(waitingLabel(countdown), confirmed && elapsed, confirmed && elapsed && countdown !== null) };
+      return { ...base, ...withConfirmations, stage: "authBlocked", countdown, startNote: "서버를 다시 켜도 차단은 풀리지 않고 자동 연결도 하지 않습니다", connect: retry("다시 연결", confirmed && elapsed, confirmed && elapsed && countdown !== null) };
     case "issueIntervalWait":
     case "authUncertain": {
       const enabled = elapsed && (!acknowledging || confirmed);
-      return { ...base, ...withConfirmations, stage: "wait", countdown, connect: retry(waitingLabel(countdown), enabled, enabled) };
+      return { ...base, ...withConfirmations, stage: "wait", countdown, connect: retry("다시 연결", enabled, enabled) };
     }
     case "network": {
       const enabled = elapsed && (!acknowledging || confirmed);
-      return { ...base, ...withConfirmations, stage: "network", countdown, connect: retry(countdown && !elapsed ? waitingLabel(countdown) : "다시 시도", enabled, false) };
+      return { ...base, ...withConfirmations, stage: "network", countdown, connect: retry(countdown && !elapsed ? "다시 연결" : "다시 시도", enabled, false) };
     }
     case "upstreamNotAnswering": {
       const enabled = elapsed && (!acknowledging || confirmed);
-      return { ...base, ...withConfirmations, stage: "upstreamNotAnswering", countdown, connect: retry(countdown && !elapsed ? waitingLabel(countdown) : "다시 시도", enabled, false) };
+      return { ...base, ...withConfirmations, stage: "upstreamNotAnswering", countdown, connect: retry(countdown && !elapsed ? "다시 연결" : "다시 시도", enabled, false) };
     }
     case "keyNeedsCheck":
       return { ...base, stage: "keyNeedsCheck", countdown };

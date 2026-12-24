@@ -128,7 +128,7 @@ test.describe("390×844 폰 셸", () => {
     seedAccountSettings(scenario);
     await openAccountSettings(page);
 
-    const addBtn = accountsRegion(page).getByRole("button", { name: /계좌 연결 더하기/ });
+    const addBtn = accountsRegion(page).getByRole("button", { name: /계좌 더하기/ });
     await expect(addBtn).toBeVisible();
     await addBtn.click();
 

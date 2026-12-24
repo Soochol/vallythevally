@@ -101,10 +101,10 @@ export function ScreenerStorageSection() {
 
   return (
     <section aria-label="KRX 일봉 저장소" className="sys-card sys-flat">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={dotTone} />
-          <h3 className="text-m font-medium">KRX 일봉 저장소</h3>
+          <h4 className="text-m font-medium">KRX 일봉 저장소</h4>
         </div>
         {updating && update ? (
           <button
@@ -198,22 +198,22 @@ export function ScreenerStorageSection() {
         </div>
       )}
 
-      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
-        <div className="contents">
-          <dt className="text-text-2">저장 기준</dt>
-          <dd className="min-w-0 text-text max-md:mb-2">
+      <dl className="sys-facts">
+        <div>
+          <dt>저장 기준</dt>
+          <dd>
             <span>{coverageText}</span>
             {status.lastDay !== null && <span className={today ? "text-text" : "text-text-2"}> · {dayStatusNote}</span>}
           </dd>
         </div>
-        <div className="contents">
-          <dt className="text-text-2">과거 이력</dt>
-          <dd className="min-w-0 text-text max-md:mb-2">{historyText}</dd>
+        <div>
+          <dt>과거 이력</dt>
+          <dd>{historyText}</dd>
         </div>
         {unconfirmedText !== null && (
-          <div className="contents">
-            <dt className="text-text-2">확인 상태</dt>
-            <dd className="min-w-0 text-warning max-md:mb-2">
+          <div>
+            <dt>확인 상태</dt>
+            <dd className="text-warning">
               <span>{unconfirmedText}</span>
               {mismatchCount > 0 && status.refetch.persistentMismatches.length > 0 && (
                 <span className="text-text-2"> ({formatMismatchSample(status.refetch.persistentMismatches, mismatchCount)})</span>
@@ -222,9 +222,9 @@ export function ScreenerStorageSection() {
           </div>
         )}
         {pendingRefetch && !updating && (
-          <div className="contents">
-            <dt className="text-text-2">수정 이력</dt>
-            <dd className="min-w-0 text-warning max-md:mb-2">
+          <div>
+            <dt>수정 이력</dt>
+            <dd className="text-warning">
               {status.refetch.fullRefetchPending
                 ? "중단된 전체 다시 받기를 마쳐야 합니다"
                 : `확인 필요 ${count(status.refetch.pendingCount)}종목 (${formatPendingSample(status.refetch.pendingSample, status.refetch.pendingCount)})${autoRetryFrom ? ` · 자동 재시도 ${autoRetryFrom}` : ""}`}

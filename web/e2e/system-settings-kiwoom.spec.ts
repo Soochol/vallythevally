@@ -113,8 +113,6 @@ test.describe("이 PC 설정", () => {
     });
     await openKiwoom(page);
     await expect(panel(page).getByTestId("market-key-line")).toContainText("주계좌");
-    await expect(accounts(page).getByTestId("account-count")).toHaveText("계좌 2개");
-    await expect(accounts(page)).toContainText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요");
     await expandKey(page, "주계좌");
     await accounts(page).getByRole("button", { name: "이 키 쓰지 않기" }).click();
     await page.getByRole("alertdialog", { name: "‘주계좌’ 키를 이 PC에서 쓰지 않습니다" }).getByRole("button", { name: "쓰지 않기" }).click();
@@ -150,9 +148,9 @@ test.describe("390px", () => {
   test("모바일 키 입력 칸의 높이는 36px 이상이고 시세 키는 고르는 칸 없이 줄로만 보인다", async ({ page, scenario }) => {
     scenario.live.kiwoomKeys = twoKeys();
     await openKiwoom(page);
-    await expect(panel(page).getByRole("region", { name: "시세 공급원" }).getByRole("combobox", { name: "시세 키" })).toHaveCount(0);
+    await expect(panel(page).getByRole("region", { name: "시세 연결" }).getByRole("combobox", { name: "시세 키" })).toHaveCount(0);
     await expect(panel(page).getByTestId("market-key-line")).toContainText("주계좌");
-    await accounts(page).getByRole("button", { name: "＋ 계좌 연결 더하기" }).click();
+    await accounts(page).getByRole("button", { name: "계좌 더하기" }).click();
     await chooseBroker(page, "키움증권");
     for (const label of ["별칭", "앱키", "시크릿"]) {
       expect((await page.getByLabel(label, { exact: true }).boundingBox())!.height, label).toBeGreaterThanOrEqual(36);
@@ -170,6 +168,7 @@ test.describe("360px 폭", () => {
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openSystemSettings(page);
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
+    await panel(page).getByRole("button", { name: "IP 확인", exact: true }).click();
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();
     await expect(panel(page).getByRole("alert")).toBeVisible();
     await expandKey(page, "키 1");

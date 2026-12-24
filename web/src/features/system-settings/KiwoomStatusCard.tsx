@@ -2,7 +2,10 @@ import type { ReactNode } from "react";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useSystemSettings } from "../../session/system";
-import { formatKstClockSeconds, formatKstMinute } from "../../lib/time";
+import { serverNow, useServerClock } from "../../api/serverClock";
+import { toward } from "../../lib/josa";
+import { formatKstClock, formatKstClockSeconds, formatKstMinute } from "../../lib/time";
+import { confirmAction } from "../overlay/Confirm";
 import { linkDotTone } from "./linkDot";
 import { UNREACHABLE_TEXT } from "../../lib/brokers";
 import { CONNECT_STEPS, connectBlockReason, type Confirmations, formatRemaining, IN_USE_ELSEWHERE_NOTICE, type PanelView } from "./kiwoomPanel";
@@ -15,7 +18,7 @@ const STAGE_TITLES: Record<PanelView["stage"], string> = {
   connectingWait: "발급 간격 대기",
   connected: "연결됨",
   wait: "발급 간격 대기",
-  authBlocked: "인증 차단",
+  authBlocked: "인증이 막혔습니다",
   keyNeedsCheck: "키 확인 필요",
   network: UNREACHABLE_TEXT,
   upstreamNotAnswering: "응답 없음",
@@ -36,43 +39,37 @@ interface Props {
   onConnect(acknowledged: boolean): void;
   onDisconnect(): void;
   onRecheckTokenFile(): void;
-  label?: string;
-  heading?: string;
-  description?: string;
-  header?: ReactNode;
+  onOpenIpHelp(): void;
+  marketAlias?: string;
   footer?: ReactNode;
-  ipHelp?: ReactNode;
   broker?: Broker;
 }
 
-export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy, onConnect, onDisconnect, onRecheckTokenFile, label = "연결 상태", heading, description, header, footer, ipHelp, broker = "kiwoom" }: Props) {
+export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy, onConnect, onDisconnect, onRecheckTokenFile, onOpenIpHelp, marketAlias, footer, broker = "kiwoom" }: Props) {
   const failing = linkDotTone(status) === "red";
   const blockReason = connectBlockReason(view, confirmations);
+  const disconnect = async () => {
+    if (view.disconnectNote !== null && !(await confirmAction("연결을 끊을까요?", { action: "연결 끊기", detail: [view.disconnectNote] }))) return;
+    onDisconnect();
+  };
   return (
-    <section aria-label={label} className="sys-card sys-flat">
-      {heading && (
-        <div className="flex flex-col gap-0.5">
-          <h3 className="text-m font-medium">{heading}</h3>
-          {description && <p className="text-s text-text-2">{description}</p>}
-        </div>
-      )}
-      {header}
-      <div className="flex items-center gap-2">
+    <section aria-label="시세 연결" className="sys-card sys-flat">
+      <div className="link-hero">
         <span aria-hidden="true" className="conn-dot" data-tone={linkDotTone(status)} />
-        <h3 className="text-m font-medium">{STAGE_TITLES[view.stage]}</h3>
-        {status?.environment === "mock" && <span className="ui-badge font-medium" data-tone="warning" data-testid="kiwoom-environment">모의투자</span>}
+        <div className="link-hero-text">
+          <h4>{STAGE_TITLES[view.stage]}</h4>
+          <StageText status={status} view={view} marketAlias={marketAlias} />
+        </div>
+        {view.disconnect && <button type="button" className="btn" disabled={busy} onClick={() => void disconnect()}>연결 끊기</button>}
       </div>
-      {status && view.stage !== "inUseElsewhere" && <p className="text-m leading-relaxed text-text-2">{status.message}</p>}
-      {view.stage === "inUseElsewhere" && <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p>}
       {view.stage === "noKey" && <FirstSteps />}
       {status && view.stage === "connecting" && <Steps step={status.step} />}
       {status && view.stage === "connected" && <ConnectedFacts status={status} />}
-      {view.countdown && status?.retryAt != null && <Waiting retryAt={status.retryAt} remaining={view.countdown.remainingSeconds} progress={view.countdown.progress} automatic={view.stage === "connectingWait"} failing={failing} />}
-      {view.startNote && <p className="text-m text-text">{view.startNote}</p>}
+      {view.countdown && !view.connect && status?.retryAt != null && <Waiting retryAt={status.retryAt} remaining={view.countdown.remainingSeconds} progress={view.countdown.progress} automatic={view.stage === "connectingWait"} failing={failing} />}
+      {view.startNote && <p className="text-s text-text-2">{view.startNote}</p>}
       {view.stage === "keyNeedsCheck" && <p className="text-m text-text">{status?.keySource === "env" ? "앱키·시크릿을 확인하세요." : "앱키·시크릿을 확인하세요. 새 키를 저장하면 풀립니다."}</p>}
       {view.stage === "pathStopped" && <p className="text-m text-text">서버 로그를 확인하세요. 이 상태만 서버를 다시 켜야 풀립니다.</p>}
       {view.stage === "tokenFileUnusable" && broker === "kiwoom" && <TokenFile busy={busy} onRecheck={onRecheckTokenFile} />}
-      {view.needsConfirmations && ipHelp}
       {view.needsConfirmations && <Confirm confirmations={confirmations} onConfirm={onConfirm} />}
       {view.connect && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -81,17 +78,18 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
           </button>
           {blockReason && <p className="text-s min-w-0 text-text-2">{blockReason}</p>}
           {view.connect.readyNotice && <p className="text-s text-success">지금 연결할 수 있습니다</p>}
-        </div>
-      )}
-      {view.disconnect && (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p className="text-s min-w-0 flex-1 text-text-2">{view.disconnectNote}</p>
-          <button type="button" className="btn ml-auto" disabled={busy} onClick={onDisconnect}>연결 끊기</button>
+          {view.ipHelpOpensByItself && <button type="button" className="btn ml-auto" onClick={onOpenIpHelp}>IP 확인</button>}
         </div>
       )}
       {footer}
     </section>
   );
+}
+
+function StageText({ status, view, marketAlias }: Pick<Props, "status" | "view" | "marketAlias">) {
+  if (view.stage === "connected") return marketAlias === undefined ? null : <p data-testid="market-key-line">{toward(marketAlias)} 시세를 받습니다</p>;
+  if (view.stage === "inUseElsewhere") return <p data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p>;
+  return status && <p>{status.message}</p>;
 }
 
 function FirstSteps() {
@@ -121,18 +119,23 @@ function Steps({ step }: { step: KiwoomLinkStatus["step"] }) {
   );
 }
 
+function tokenExpiryText(expiresAt: number): string {
+  const dayOf = (seconds: number) => formatKstMinute(seconds).split(" ")[0];
+  const nowSeconds = serverNow(useServerClock.getState().serverTimeOrigin) / 1000;
+  return dayOf(expiresAt) === dayOf(nowSeconds) ? `오늘 ${formatKstClock(expiresAt)}` : formatKstMinute(expiresAt);
+}
+
 function ConnectedFacts({ status }: { status: KiwoomLinkStatus }) {
   const facts: [string, string][] = [
-    ["토큰 만료", status.tokenExpiresAt === null ? "—" : formatKstMinute(status.tokenExpiresAt)],
-    ["실시간 등록", status.realtimeRegistered === null ? "—" : `${status.realtimeRegistered}종목`],
-    ["종목 수", status.symbolCount === null ? "—" : `${status.symbolCount}종목`],
+    ["실시간", status.realtimeRegistered === null ? "—" : `${status.realtimeRegistered}종목`],
+    ["토큰 만료", status.tokenExpiresAt === null ? "—" : tokenExpiryText(status.tokenExpiresAt)],
   ];
   return (
-    <dl className="text-m grid grid-cols-3 gap-3 max-md:grid-cols-1">
+    <dl className="sys-facts">
       {facts.map(([label, value]) => (
-        <div key={label} className="flex flex-col gap-0.5">
-          <dt className="text-xs text-text-3">{label}</dt>
-          <dd className="text-text">{value}</dd>
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>

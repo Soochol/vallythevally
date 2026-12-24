@@ -216,6 +216,7 @@ export function feedLine(source: MarketSourceStatus | null, keys: readonly Kiwoo
   if (source === null) return null;
   const feed = source.feedBroker?.broker;
   if (feed === undefined) return "순위·시장 개요·투자자: 받을 연결이 없습니다";
+  if (feed === source.broker) return null;
   const alias = keys.find((key) => key.broker === feed && key.link.state === "connected")?.alias;
   return `순위·시장 개요·투자자: ${neutralBrokerName(feed)}${alias ? ` · ‘${alias}’` : ""}`;
 }

@@ -41,7 +41,7 @@ describe("대기 카운트다운은 서버 시계를 따른다", () => {
   it("남은 시간 동안 단추가 꺼져 있고 글자에 남은 시간이 있다", () => {
     const view = panelView(status, 1000 - 582);
     expect(view.countdown?.remainingSeconds).toBe(582);
-    expect(view.connect).toEqual({ label: "다시 연결 (9:42 뒤 가능)", enabled: false, acknowledged: false, readyNotice: false });
+    expect(view.connect).toEqual({ label: "다시 연결", enabled: false, acknowledged: false, readyNotice: false });
   });
   it("0이 되면 단추가 켜지고 지금 연결할 수 있다고 알린다", () => {
     expect(panelView(status, 1000).connect).toEqual({ label: "다시 연결", enabled: true, acknowledged: false, readyNotice: true });
@@ -95,11 +95,11 @@ describe("인증 차단 8050", () => {
 
 describe("꺼진 연결 단추의 이유", () => {
   const blocked = failed("authBlocked8050", 1000);
-  it("확인이 모자라면 확인을 말한다", () => {
-    expect(connectBlockReason(panelView(blocked, 500), NO_CONFIRMATIONS)).toBe("위 확인 두 칸을 모두 체크하면 켜집니다");
+  it("간격이 지났는데 확인이 모자라면 확인을 말한다", () => {
+    expect(connectBlockReason(panelView(blocked, 1000), NO_CONFIRMATIONS)).toBe("위 확인 두 칸을 모두 체크하면 켜집니다");
   });
   it("확인을 마치면 간격이 지나기를 기다린다고 말한다", () => {
-    expect(connectBlockReason(panelView(blocked, 500, both), both)).toBe("발급 간격이 지나면 누를 수 있습니다");
+    expect(connectBlockReason(panelView(blocked, 500, both), both)).toBe("8:20 뒤에 누를 수 있습니다");
   });
   it("누를 수 있거나 단추가 없으면 이유가 없다", () => {
     expect(connectBlockReason(panelView(blocked, 1000, both), both)).toBeNull();
@@ -154,8 +154,8 @@ describe("시작 때 연결 안내와 대기 단계", () => {
     expect(panelView({ ...base, atStart: "connects" }, 0).startNote).toBe("키는 저장됨 · 연결하지 않았습니다");
     expect(panelView({ ...base, atStart: "keptDisconnected" }, 0).startNote).toBe("연결을 끊어 두었습니다. 연결하면 다음부터 서버를 켤 때 자동으로 연결합니다");
   });
-  it("연결됨은 자동 연결과 끊기 설명을 둔다", () => {
-    expect(panelView({ ...base, state: "connected" }, 0)).toMatchObject({ startNote: "서버를 다시 켜도 자동으로 연결합니다", disconnectNote: "끊으면 다음에 서버를 켤 때도 연결하지 않습니다" });
+  it("연결됨은 끊을 때 물을 설명만 둔다", () => {
+    expect(panelView({ ...base, state: "connected" }, 0)).toMatchObject({ startNote: null, disconnectNote: "다음에 서버를 켤 때도 연결하지 않습니다" });
   });
   it("8050은 재시작해도 풀리지 않는다고 알린다", () => {
     expect(panelView(failed("authBlocked8050", null), 0).startNote).toBe("서버를 다시 켜도 차단은 풀리지 않고 자동 연결도 하지 않습니다");

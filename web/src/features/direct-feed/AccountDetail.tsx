@@ -33,7 +33,7 @@ export function AccountDetail({ vault, keyId }: { vault: VaultLocation; keyId: s
   if (row === null) return null;
   return (
     <div className="bk-stack">
-      <div className="bk-fig bk-lanes">
+      <div className="bk-lanes">
         <div className="bk-lanes-top">
           {row.account === null ? (
             <span className="bk-num bk-mono" data-off="">

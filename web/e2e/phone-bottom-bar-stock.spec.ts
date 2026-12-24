@@ -652,7 +652,7 @@ test("AC9 메뉴 시트의 종목 줄은 직전 본 종목명·등락률을 보�
   await page.goto(`/?screen=stock&code=${ALT_CODE}`);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
 
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
   await page.getByTestId("phone-menu-button").click();

@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { DensitySection } from "./DensitySection";
 import { LadderSpacingSection } from "./LadderSpacingSection";
 import { PlacementModeSection } from "./PlacementModeSection";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ScreenSpecimen } from "./ScreenSpecimen";
+import { SettingsGroup, SettingsGroupTail } from "./SettingsGroup";
 import { ThemeSection } from "./ThemeSection";
 import { ZoomHintSection } from "./ZoomHintSection";
 import "./screen-tab.css";
@@ -13,23 +15,29 @@ interface Props {
 }
 
 export function ScreenTab({ rowsBefore, rowsAfter }: Props) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const windowTitle = rowsBefore ? (desktop ? "창과 주문" : "주문") : "창";
   return (
-    <div className="sys-screen">
+    <div className="sys-groups sys-screen">
       <ScreenSpecimen />
-      <div className="sys-screen-duo">
+      <SettingsGroup title="목록">
         <DensitySection />
         <LadderSpacingSection />
-      </div>
-      <div className="sys-screen-duo">
+      </SettingsGroup>
+      <SettingsGroup title="색상 모드">
         <ThemeSection />
-        <div className="sys-screen-rows sys-screen-card">
+      </SettingsGroup>
+      {(desktop || rowsBefore || rowsAfter) && (
+        <SettingsGroup title={windowTitle}>
           {rowsBefore}
           <PlacementModeSection />
           <ZoomHintSection />
           {rowsAfter}
-        </div>
-      </div>
-      <p className="sys-screen-note">밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다</p>
+        </SettingsGroup>
+      )}
+      <SettingsGroupTail>
+        <p className="sys-screen-note">밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다</p>
+      </SettingsGroupTail>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   TOSS_SEAT_LIMIT,
 } from "../../vault-client/directFeedCopy";
 import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
+import { SettingsGroup } from "../system-settings/SettingsGroup";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import { useIpCheck } from "./useIpCheck";
 
@@ -31,21 +32,19 @@ function SeatCard({ used, total }: { used: number; total: number }) {
   const quote = usePublicQuoteLink();
   const filled = used === 0 ? 0 : Math.max(1, Math.round((used / total) * METER_TICKS));
   return (
-    <section aria-label="실시간 시세" className="bk-card">
-      <div className="bk-card-head">
-        <h3>실시간 시세</h3>
-        {quote?.state === "connected" && <span className="bk-st" data-tone="ok"><i aria-hidden="true" /><span>연결됨</span></span>}
-      </div>
-      <p className="bk-seat-count">
-        <b data-testid="seat-used">{used}</b>
-        <span>/ {total}종목</span>
-      </p>
-      <div className="bk-meter" aria-hidden="true">
-        {Array.from({ length: METER_TICKS }, (_, index) => (
-          <i key={index} data-on={index < filled ? "" : undefined} />
-        ))}
-      </div>
-      <p className="bk-note">차트·호가·체결 시세를 받는 자리입니다</p>
+    <section aria-label="실시간 시세">
+      <SettingsGroup title="실시간 시세" meta={quote?.state === "connected" && <span className="bk-st" data-tone="ok"><i aria-hidden="true" /><span>연결됨</span></span>}>
+        <p className="bk-seat-count">
+          <b data-testid="seat-used">{used}</b>
+          <span>/ {total}종목</span>
+        </p>
+        <div className="bk-meter" aria-hidden="true">
+          {Array.from({ length: METER_TICKS }, (_, index) => (
+            <i key={index} data-on={index < filled ? "" : undefined} />
+          ))}
+        </div>
+        <p className="bk-note">차트·호가·체결 시세를 받는 자리입니다</p>
+      </SettingsGroup>
     </section>
   );
 }
@@ -54,22 +53,21 @@ function IpCard() {
   const { ip, error, checking, onCheck } = useIpCheck();
   const { copiedText, copy } = useClipboardCopy();
   return (
-    <section aria-label={IP_PC_LABEL} className="bk-card">
-      <div className="bk-card-head">
-        <h3>{IP_PC_LABEL}</h3>
-      </div>
-      <p className={ip === null ? "bk-card-ip" : "bk-card-ip bk-mono"} data-off={ip === null ? "" : undefined} data-testid="ip-card-value">{ip ?? IP_UNCHECKED_TEXT}</p>
-      {error !== null && <p role="alert" className="bk-ip-err">{error}</p>}
-      <div className="bk-ip-acts bk-card-acts">
-        {ip !== null && (
-          <button type="button" className="btn" onClick={() => void copy(ip)}>
-            {copiedText === ip ? IP_COPIED_TEXT : IP_COPY_ACTION}
+    <section aria-label={IP_PC_LABEL}>
+      <SettingsGroup title={IP_PC_LABEL}>
+        <p className={ip === null ? "bk-card-ip" : "bk-card-ip bk-mono"} data-off={ip === null ? "" : undefined} data-testid="ip-card-value">{ip ?? IP_UNCHECKED_TEXT}</p>
+        {error !== null && <p role="alert" className="bk-ip-err">{error}</p>}
+        <div className="bk-ip-acts bk-card-acts">
+          {ip !== null && (
+            <button type="button" className="btn" onClick={() => void copy(ip)}>
+              {copiedText === ip ? IP_COPIED_TEXT : IP_COPY_ACTION}
+            </button>
+          )}
+          <button type="button" className="btn" disabled={checking} onClick={onCheck}>
+            {ip === null ? IP_CHECK_ACTION : IP_RECHECK_ACTION}
           </button>
-        )}
-        <button type="button" className="btn" disabled={checking} onClick={onCheck}>
-          {ip === null ? IP_CHECK_ACTION : IP_RECHECK_ACTION}
-        </button>
-      </div>
+        </div>
+      </SettingsGroup>
     </section>
   );
 }
@@ -78,9 +76,9 @@ export function DirectOverview({ showIp }: { showIp: boolean }) {
   const usage = useSeatUsage();
   if (usage === null && !showIp) return null;
   return (
-    <div className="bk-overview">
+    <>
       {usage !== null && <SeatCard {...usage} />}
       {showIp && <IpCard />}
-    </div>
+    </>
   );
 }

@@ -63,7 +63,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   const settingsGroup = rail.locator('[data-group="settings"]');
   await expect(pagesGroup.getByRole("link")).toHaveCount(6);
   await expect(layoutTrigger(page)).toBeVisible();
-  for (const label of ["홈", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  for (const label of ["시장", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   for (const label of ["채팅", "소식", "게시판"]) {
@@ -76,7 +76,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   await saveEvidence(page, "desktop-chart-layer.png");
 
   const pagePaths = [
-    ["/home", "홈"],
+    ["/home", "시장"],
     ["/heatmap", "히트맵"],
     ["/etf", "ETF"],
     ["/journal", "매매 복기"],
@@ -93,7 +93,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
     const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
     await expect(brandLink).toHaveAttribute("href", "/home");
-    await expect(brandLink).toHaveAttribute("title", "홈으로 이동");
+    await expect(brandLink).toHaveAttribute("title", "시장으로 이동");
     const siteNav = page.getByRole("navigation", { name: "사이트 메뉴" });
 
     await expect(siteNav).toHaveCount(0);
@@ -412,7 +412,7 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
   });
 
   await page.goto("/home");
-  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
   const panel = page.getByTestId("comm-panel");
@@ -624,7 +624,7 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
   });
 
   await page.goto("/home");
-  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const boardBtn = rail.getByRole("button", { name: /^게시판/ });
@@ -821,8 +821,8 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
   expect(chartBannerBox.x + chartBannerBox.width).toBeLessThanOrEqual(chartRailBox.x);
   expect(Math.abs(chartBannerBox.y - chartRailBox.y)).toBeLessThanOrEqual(1);
 
-  await railA.getByRole("link", { name: "홈", exact: true }).click();
-  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await railA.getByRole("link", { name: "시장", exact: true }).click();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
   await expect(bannerA).toBeVisible();
   const marketTopbarBox = (await page.getByRole("toolbar", { name: "사이트 메뉴" }).boundingBox())!;
   const marketRailBox = (await railA.boundingBox())!;
@@ -1026,7 +1026,7 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/home");
-  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const chatButton = rail.getByRole("button", { name: /^채팅/ });
@@ -1074,8 +1074,8 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   await expect(chatWindow).toContainText("창 열림 중 도착한 두 번째 메시지");
   await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
 
-  await rail.getByRole("link", { name: "홈", exact: true }).click();
-  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await rail.getByRole("link", { name: "시장", exact: true }).click();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
   await expect(chatWindow).toBeVisible();
   await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
 

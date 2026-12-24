@@ -7,6 +7,7 @@ import { AccountNumberSection } from "../features/account/AccountNumberSection";
 import { MyInfoSection } from "../features/account/MyInfoSection";
 import { useReturnFocus } from "../features/account/useReturnFocus";
 import { LogoutConfirm } from "../features/account-menu/LogoutConfirm";
+import { SettingsGroup, SettingsGroupTail } from "../features/system-settings/SettingsGroup";
 import { useCommand } from "../features/system-settings/useCommand";
 import { useAccountStore } from "../stores/account";
 import { deletePublicAccount } from "../session/accountActions";
@@ -49,10 +50,12 @@ export function PublicAccountMenu() {
   };
 
   return (
-    <div className="sys-stack">
-      <MyInfoSection provider={status.provider} profile={profile} signedInAt={status.signedInAt} />
-      {status.accountId !== "" && <AccountNumberSection accountId={status.accountId} />}
-      <div>
+    <div className="sys-groups">
+      <SettingsGroup title="프로필">
+        <MyInfoSection provider={status.provider} profile={profile} signedInAt={status.signedInAt} />
+      </SettingsGroup>
+      <SettingsGroup title="계정">
+        {status.accountId !== "" && <AccountNumberSection accountId={status.accountId} />}
         <div className="acct-rows">
           <div className="acct-row">
             <div className="acct-row-text">
@@ -64,7 +67,7 @@ export function PublicAccountMenu() {
             </button>
           </div>
         </div>
-        <div className="acct-rows acct-rows-far">
+        <div className="acct-rows">
           <div className="acct-row">
             <div className="acct-row-text">
               <b>계정 삭제</b>
@@ -75,8 +78,10 @@ export function PublicAccountMenu() {
             </button>
           </div>
         </div>
+      </SettingsGroup>
+      <SettingsGroupTail>
         <LegalLinksSection />
-      </div>
+      </SettingsGroupTail>
       {loggingOut && (
         <LogoutConfirm
           storage="browser_vault"

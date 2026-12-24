@@ -93,7 +93,7 @@ for (const themeKey of THEME_KEYS) {
       await useLook(page, themeKey, density);
       serveMarketRankings(scenario);
       await page.goto("/home");
-      await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+      await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
       await shot(page, `${look}-market`);
     });
   }

@@ -21,7 +21,7 @@ export function PlacementModeSection() {
   return (
     <section aria-label={PLACEMENT_LABEL} className="sys-screen-row">
       <div className="sys-screen-row-text">
-        <h3>{PLACEMENT_LABEL}</h3>
+        <h4>{PLACEMENT_LABEL}</h4>
         <p id={description}>도킹은 창들이 작업 영역을 빈틈없이 나눠 쓰고, 캔버스는 창을 아무 자리에 겹쳐 놓습니다</p>
       </div>
       <Segmented label={PLACEMENT_LABEL} options={PLACEMENT_MODES} value={placementMode} onChange={setPlacementMode} size="sm" variant="plain" describedBy={description} />

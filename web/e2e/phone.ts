@@ -48,7 +48,7 @@ const INTERACTIVE_SELECTOR = [
 const TOLERANCE = 0.5;
 
 const MENU_ITEMS = new Set([
-  "홈",
+  "시장",
   "종목",
   "관심종목",
   "시장 종합",

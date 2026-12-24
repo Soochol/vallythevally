@@ -12,7 +12,7 @@ import { canSaveKey, EMPTY_KEY_FORM, keyFormReducer, keyLocked, keySaveNote, mas
 import { targetText } from "./targetText";
 import type { Command } from "./useCommand";
 
-export const MOCK_KEY_NOTICE = "모의투자 키는 환경 설정(VALLY_KIWOOM_MOCK_APP_KEY)에서만 받습니다";
+export const MOCK_KEY_NOTICE = "모의투자 키는 서버의 환경 설정에서 등록합니다";
 
 export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditingChange }: { status: KiwoomLinkStatus | null; command: Command; onSaved(): void; onOpenIpHelp?(): void; onEditingChange?(editing: boolean): void }) {
   const queryClient = useQueryClient();

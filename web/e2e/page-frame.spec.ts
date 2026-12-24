@@ -13,7 +13,7 @@ test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"]] as const;
 const ALL_CONTENT_PAGES = [
-  ["홈", "/home"],
+  ["시장", "/home"],
   ["히트맵", "/heatmap"],
   ["ETF", "/etf"],
   ["매매 복기", "/journal"],
@@ -150,7 +150,7 @@ test("홈 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가�
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/home");
-  await expect(page.getByRole("main", { name: "홈", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
+  await expect(page.getByRole("main", { name: "시장", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
   await expectChromeAligned(page);
 
   await rail(page).getByRole("link", { name: "히트맵", exact: true }).click();
@@ -189,9 +189,9 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
   await expect(homeBar.getByRole("button", { name: /^커뮤니티/ })).toHaveCount(0);
   const homeLogo = homeBar.getByRole("link", { name: "tikk", exact: true });
   await expect(homeLogo).toHaveAttribute("href", "/home");
-  await expect(homeLogo).toHaveAttribute("title", "홈으로 이동");
+  await expect(homeLogo).toHaveAttribute("title", "시장으로 이동");
   await expect(homeBar.getByRole("link")).toHaveCount(1);
-  await expect(homeBar.locator(".page-topbar-title")).toHaveText("홈");
+  await expect(homeBar.locator(".page-topbar-title")).toHaveText("시장");
   await expect(homeBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(homeBar.getByTestId("topbar-clock")).toBeVisible();
   await expect(homeBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
@@ -202,11 +202,11 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
 
   await expectTopbarButtons(homeBar, false);
 
-  const homeMain = page.getByRole("main", { name: "홈", exact: true });
+  const homeMain = page.getByRole("main", { name: "시장", exact: true });
   await expect(homeMain.locator(".page-frame-bar")).toHaveCount(0);
   const homeHeadings = homeMain.locator("h1");
   await expect(homeHeadings).toHaveCount(1);
-  await expect(homeHeadings).toHaveText("홈");
+  await expect(homeHeadings).toHaveText("시장");
   await expect(homeHeadings).toHaveClass(/(^|\s)sr-only(\s|$)/);
   const h1Box = (await homeHeadings.boundingBox())!;
   expect(h1Box.width).toBeLessThanOrEqual(2);
@@ -241,15 +241,15 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
   await expect(siteNav(page)).toHaveCount(0);
   await expect(page.locator(".site-nav")).toHaveCount(0);
 
-  await rail(page).getByRole("link", { name: "홈", exact: true }).click();
-  const marketMain = page.getByRole("main", { name: "홈", exact: true });
-  await expect(marketMain.getByRole("heading", { name: "홈", level: 1 })).toBeVisible();
+  await rail(page).getByRole("link", { name: "시장", exact: true }).click();
+  const marketMain = page.getByRole("main", { name: "시장", exact: true });
+  await expect(marketMain.getByRole("heading", { name: "시장", level: 1 })).toBeVisible();
   const marketBar = bar(page);
   const logoLink = marketBar.getByRole("link", { name: "tikk", exact: true });
   await expect(logoLink).toHaveAttribute("href", "/home");
-  await expect(logoLink).toHaveAttribute("title", "홈으로 이동");
+  await expect(logoLink).toHaveAttribute("title", "시장으로 이동");
   await expect(marketBar.getByRole("link")).toHaveCount(1);
-  await expect(marketBar.locator(".page-topbar-title")).toHaveText("홈");
+  await expect(marketBar.locator(".page-topbar-title")).toHaveText("시장");
   await expect(marketBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(marketBar.getByTestId("topbar-clock")).toBeVisible();
   await expect(marketBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
@@ -275,7 +275,7 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
 
   await expectTopbarButtons(marketBar, true);
 
-  await rail(page).getByRole("link", { name: "홈", exact: true }).click();
+  await rail(page).getByRole("link", { name: "시장", exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(homeBar.getByTestId("shell-alert")).toBeVisible();
   await expectTopbarButtons(homeBar, true);
@@ -288,7 +288,7 @@ test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르
   serveMarketRankings(scenario);
   await page.goto("/");
   await cell(page, 2).click();
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장", exact: true }).click();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
@@ -314,7 +314,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /home에서 종목을
   await clickWindowAction(page.getByRole("button", { name: "차트 2 닫기" }));
   await expect(page.getByRole("region", { name: "차트 2 창" })).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장", exact: true }).click();
   await bar(page).getByRole("button", { name: "종목 찾기" }).click();
   const dialog1 = page.getByRole("dialog", { name: "종목 검색" });
   await dialog1.getByRole("combobox", { name: "종목 검색" }).fill("삼성물산");

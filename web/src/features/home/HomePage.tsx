@@ -154,7 +154,7 @@ export function HomePage() {
   const freshness: FreshnessSource = (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours));
 
   return (
-    <PageFrame title="홈" titleDisplay="sr-only">
+    <PageFrame title="시장" titleDisplay="sr-only">
       {connected ? (
         <HomeSections signedOut={signedOut} freshness={freshness} />
       ) : (

@@ -29,7 +29,7 @@ describe("BrandLink", () => {
     expect(html).toContain('href="/home"');
     expect(html).toContain('class="app-brand"');
     expect(html).toContain(`aria-label="${BRAND_WORDMARK}"`);
-    expect(html).toContain('title="홈으로 이동"');
+    expect(html).toContain('title="시장으로 이동"');
     expect(html).toContain(`<span class="sr-only">${BRAND_WORDMARK}</span>`);
   });
 });

@@ -222,7 +222,7 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
   }
 });
 
-test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카드 대칭 패딩·단축키 키 빼기 단추 크기·가로 넘침 없음을 유지한다", async ({ scenario, page }) => {
+test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·제목 칸과 내용 칸 정렬·단축키 키 빼기 단추 크기·가로 넘침 없음을 유지한다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -242,14 +242,15 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
   }
 
   await dialog.getByRole("tab", { name: /^데이터/ }).click();
-  await applyDensityAttr(page, "compact");
-  const cardPad = await boxMetrics(dialog.locator("section.sys-card").first());
-  expect(cardPad.paddingTop).toBe(16);
-  expect(cardPad.paddingLeft).toBe(16);
-  await applyDensityAttr(page, "nano");
-  const nanoCardPad = await boxMetrics(dialog.locator("section.sys-card").first());
-  expect(nanoCardPad.paddingTop).toBe(10);
-  expect(nanoCardPad.paddingLeft).toBe(10);
+  for (const density of ALL_TIERS) {
+    await applyDensityAttr(page, density);
+    const columns = await dialog.locator(".sys-groups").first().evaluate((root) => {
+      const left = (selector: string) => [...new Set([...root.querySelectorAll(selector)].map((el) => Math.round(el.getBoundingClientRect().left)))];
+      return { heads: left(".sys-group-head"), bodies: left(".sys-group-body") };
+    });
+    expect(columns.heads, density).toHaveLength(1);
+    expect(columns.bodies, density).toEqual([columns.heads[0]! + 160]);
+  }
 
   await dialog.getByRole("tab", { name: /^단축키/ }).click();
   const scrollBody = dialog.locator(".sys-body");
@@ -260,7 +261,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
   }
   await applyDensityAttr(page, "compact");
   const groupH3 = await boxMetrics(dialog.locator("section[aria-label] h3").first());
-  expect(groupH3.fontSize).toBe(13);
+  expect(groupH3.fontSize).toBe(14);
   const removeKey = await boxMetrics(dialog.locator(".hk-key-remove").first());
   expect([removeKey.width, removeKey.height]).toEqual([24, 24]);
 });
@@ -716,7 +717,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
   expect(Math.round((await ipChip.boundingBox())!.height)).toBe(Math.round((await copyBtn.boundingBox())!.height));
 });
 
-test("최대 밀집에서 시스템 설정의 시세 수신 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
+test("최대 밀집에서 시스템 설정의 시세 수신 현황판 형제 카드가 같은 패딩을, 데이터 탭 묶음 제목이 같은 글자 크기를 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
@@ -742,11 +743,8 @@ test("최대 밀집에서 시스템 설정의 시세 수신 현황판 형제 카
   await openSystemSettings(page);
   await settingsDialog(page).getByRole("tab", { name: /^데이터/ }).click();
   await applyDensityAttr(page, "nano");
-  const dataCard = await settingsDialog(page).locator("section.sys-card").first().evaluate((el) => ({
-    padTop: parseFloat(getComputedStyle(el).paddingTop),
-    headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
-  }));
-  expect(dataCard).toEqual({ padTop: 10, headingFs: 14 });
+  const dataHeading = await settingsDialog(page).locator(".sys-group-head h3").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(dataHeading).toBe(14);
 
   await settingsDialog(page).getByRole("tab", { name: /^시세 수신 현황판/ }).click();
   const todaySection = settingsDialog(page).locator('section[aria-labelledby="collector-today"]');
@@ -766,6 +764,6 @@ test("최대 밀집에서 시스템 설정의 시세 수신 현황판 형제 카
       coverage: read('section[aria-labelledby="collector-coverage"]'),
     };
   });
-  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 13 });
-  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 13 });
+  expect(collectorCards.today).toEqual({ padTop: 10, headingFs: dataHeading, noteFs: 13 });
+  expect(collectorCards.coverage).toEqual({ padTop: 10, headingFs: dataHeading, noteFs: 13 });
 });

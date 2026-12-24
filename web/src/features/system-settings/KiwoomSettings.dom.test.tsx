@@ -273,7 +273,7 @@ test("키 없음 안내, 키 저장 후 연결 중복 클릭 방지, 시크릿 �
 
   resolveConnect({ body: CONNECTED });
   expect(await within(panel).findByRole("heading", { name: "연결됨" })).toBeTruthy();
-  expect(within(panel).getByText("서버를 다시 켜도 자동으로 연결합니다")).toBeTruthy();
+  expect(within(panel).getByText("키움 1로 시세를 받습니다")).toBeTruthy();
   client.clear();
 });
 
@@ -309,6 +309,7 @@ test("8050 확인 체크 2개와 대기 시간, 공인 IP 불일치 경고, 저�
   const retryBtn = await within(panel).findByRole("button", { name: /^다시 연결/ });
   expect((retryBtn as HTMLButtonElement).disabled).toBe(true);
 
+  fireEvent.click(within(panel).getByRole("button", { name: "IP 확인" }));
   fireEvent.click(within(panel).getByRole("button", { name: "내 공인 IP 확인" }));
   await act(async () => { await Promise.resolve(); });
   expect(within(panel).getByText("1.2.3.4")).toBeTruthy();
@@ -378,7 +379,7 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시�
   const accounts = await screen.findByRole("region", { name: "계좌 목록" });
   await within(accounts).findByText("2 / 5");
 
-  fireEvent.click(within(accounts).getByRole("button", { name: "＋ 계좌 연결 더하기" }));
+  fireEvent.click(within(accounts).getByRole("button", { name: "계좌 더하기" }));
   fireEvent.click(within(accounts).getByRole("button", { name: /^키움증권/ }));
   const addForm = within(accounts).getByRole("form", { name: "키 더하기" });
   const appKeyInput = within(addForm).getByLabelText("앱키");
@@ -407,8 +408,6 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시�
 
   expect(screen.queryByRole("combobox", { name: "시세 키" })).toBeNull();
   expect(screen.getByTestId("market-key-line").textContent).toContain("주계좌");
-  expect(within(accounts).getByTestId("account-count").textContent).toBe("계좌 2개");
-  expect(within(accounts).getByText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요")).toBeTruthy();
 
   fireEvent.click(within(accounts).getByRole("button", { name: "이 키 쓰지 않기" }));
   const confirmDisable = await screen.findByRole("alertdialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" });
@@ -418,7 +417,7 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시�
   fireEvent.click(within(await screen.findByRole("alertdialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" })).getByRole("button", { name: "쓰지 않기" }));
   await waitFor(() => expect(disableCalls).toEqual([{ disabled: true }]));
   expect(await within(accounts).findByRole("button", { name: "이 키 다시 쓰기" })).toBeTruthy();
-  expect(within(accounts).getAllByText("쓰지 않음").length).toBeGreaterThanOrEqual(1);
+  expect(within(accounts).getAllByText("이 PC에서 쓰지 않음").length).toBeGreaterThanOrEqual(1);
   client.clear();
 });
 
@@ -505,7 +504,7 @@ test("KIS 계좌 제약 안내, HTS ID 없음 경고, OPSP8996 다른 프로그�
   expect(screen.getByTestId("feed-line").textContent).not.toMatch(/키움|한투/);
 
   const accounts = screen.getByRole("region", { name: "계좌 목록" });
-  fireEvent.click(await within(accounts).findByRole("button", { name: "＋ 계좌 연결 더하기" }));
+  fireEvent.click(await within(accounts).findByRole("button", { name: "계좌 더하기" }));
   const kiwoomChoice = within(accounts).getByRole("button", { name: /^키움증권/ }) as HTMLButtonElement;
   expect(kiwoomChoice.disabled).toBe(true);
   fireEvent.click(within(accounts).getByRole("button", { name: "취소" }));
@@ -643,5 +642,33 @@ test("한투 키를 더한 뒤 닿지 못하면 결과 문구는 한투를 말�
   fireEvent.submit(screen.getByRole("form", { name: "키 더하기" }));
 
   expect((await screen.findByTestId("add-result")).textContent).toContain("대기 · 증권사에 닿지 못함");
+  client.clear();
+});
+
+test("연결 끊기는 다음 시작 때도 연결하지 않는다고 묻고 취소하면 끊지 않는다", async () => {
+  const env = setupApi({
+    link: CONNECTED,
+    keys: twoKeys(),
+    handlers: {
+      "POST /api/system/kiwoom/disconnect": () => {
+        env.setLink(DISCONNECTED);
+        return { body: DISCONNECTED };
+      },
+    },
+  });
+  const { client } = renderSettings("kiwoom");
+  const link = await screen.findByRole("region", { name: "시세 연결" });
+  const ask = async () => {
+    fireEvent.click(await within(link).findByRole("button", { name: "연결 끊기" }));
+    return screen.findByRole("alertdialog", { name: "연결을 끊을까요?" });
+  };
+
+  const first = await ask();
+  expect(first.textContent).toContain("다음에 서버를 켤 때도 연결하지 않습니다");
+  fireEvent.click(within(first).getByRole("button", { name: "취소" }));
+  expect(env.api.callsTo("POST", "/api/system/kiwoom/disconnect")).toHaveLength(0);
+
+  fireEvent.click(within(await ask()).getByRole("button", { name: "연결 끊기" }));
+  await waitFor(() => expect(env.api.callsTo("POST", "/api/system/kiwoom/disconnect")).toHaveLength(1));
   client.clear();
 });

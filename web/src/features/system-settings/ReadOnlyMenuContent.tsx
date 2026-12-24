@@ -2,35 +2,44 @@ import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSystemSettings } from "../../session/system";
 import { ErrorState, Skeleton } from "../overlay/State";
-import { Badge } from "../ui/Badge";
+import { SettingsGroup, SettingsGroupTail } from "./SettingsGroup";
 import { targetName } from "./targetText";
 import type { SystemMenuId } from "../../lib/settingsMenus";
 
 type Entry = readonly [label: string, value: string, code?: true];
+type EntryGroup = readonly [title: string, entries: readonly Entry[]];
 
 const onOff = (on: boolean) => (on ? "켜짐" : "꺼짐");
 
-const ENTRIES: Record<"general" | "data" | "about", (s: SystemSettings) => readonly Entry[]> = {
+const ENTRY_GROUPS: Record<"general" | "data" | "about", (s: SystemSettings) => readonly EntryGroup[]> = {
   general: (s) => [
-    ["서버 주소", s.bind, true],
-    ["로그 수준", s.logFilter, true],
-    ["접속 대상", targetName(s.kiwoomTarget, false)],
-    ["서버를 켤 때 스크리너 갱신", onOff(s.screenerUpdateOnStart)],
+    ["서버", [
+      ["서버 주소", s.bind, true],
+      ["로그 수준", s.logFilter, true],
+      ["접속 대상", targetName(s.kiwoomTarget, false)],
+      ["켤 때 스크리너 갱신", onOff(s.screenerUpdateOnStart)],
+    ]],
   ],
   data: (s) => [
-    ["차트 데이터베이스", s.dbPath, true],
-    ["스크리너 데이터베이스", s.screenerDbPath, true],
-    ["재무 데이터베이스", s.financialDbPath, true],
-    ["호가 자료 폴더", s.hogaDataDir ?? "미설정", s.hogaDataDir !== null ? true : undefined],
-    ["공용 자료 폴더", s.sharedDataDir ?? "미설정", s.sharedDataDir !== null ? true : undefined],
-    ["토큰 파일", s.tokenPath, true],
-    ["키 파일", s.keyPath, true],
-    ["잠금 파일", s.lockPath, true],
-    ["화면 파일 폴더", s.staticDir, true],
+    ["데이터베이스", [
+      ["차트", s.dbPath, true],
+      ["스크리너", s.screenerDbPath, true],
+      ["재무", s.financialDbPath, true],
+    ]],
+    ["폴더와 파일", [
+      ["호가 자료 폴더", s.hogaDataDir ?? "미설정", s.hogaDataDir !== null ? true : undefined],
+      ["공용 자료 폴더", s.sharedDataDir ?? "미설정", s.sharedDataDir !== null ? true : undefined],
+      ["토큰 파일", s.tokenPath, true],
+      ["키 파일", s.keyPath, true],
+      ["잠금 파일", s.lockPath, true],
+      ["화면 파일 폴더", s.staticDir, true],
+    ]],
   ],
   about: (s) => [
-    ["서버 버전", s.serverVersion, true],
-    ["접속 대상", targetName(s.kiwoomTarget, false)],
+    ["서버", [
+      ["서버 버전", s.serverVersion, true],
+      ["접속 대상", targetName(s.kiwoomTarget, false)],
+    ]],
   ],
 };
 
@@ -39,19 +48,22 @@ function ReadOnlyMenuBody({ menu }: { menu: Extract<SystemMenuId, "general" | "d
   if (settings.isPending) return <Skeleton label="설정을 불러오는 중입니다" />;
   if (settings.isError) return <ErrorState message="설정을 불러오지 못했습니다" retry={() => void settings.refetch()} />;
   return (
-    <section aria-label={MENU_TITLE[menu]} className="sys-card sys-flat">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge>서버 설정 · 읽기 전용</Badge>
-        <p className="text-s min-w-0 text-text-2">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>
-      </div>
-      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
-        {ENTRIES[menu](settings.data).map(([label, value, code]) => (
-          <div key={label} className="contents">
-            <dt className="text-text-2">{label}</dt>
-            <dd className={`min-w-0 break-all text-text max-md:mb-2 ${code ? "font-mono" : ""}`}>{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <section aria-label={MENU_TITLE[menu]} className="sys-groups">
+      {ENTRY_GROUPS[menu](settings.data).map(([title, entries]) => (
+        <SettingsGroup key={title} title={title} meta={<small>읽기 전용</small>}>
+          <dl className="sys-facts">
+            {entries.map(([label, value, code]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className={code ? "font-mono" : undefined}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </SettingsGroup>
+      ))}
+      <SettingsGroupTail>
+        <p className="sys-group-note">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>
+      </SettingsGroupTail>
     </section>
   );
 }

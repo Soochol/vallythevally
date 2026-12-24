@@ -38,7 +38,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp }: { list: KiwoomKeyList; 
     return full ? (
       <p className="text-m text-text-2">키는 {list.limit}개까지입니다</p>
     ) : (
-      <button type="button" className="btn self-start" onClick={() => { dispatch({ type: "reset", alias: defaultAlias(list.keys, brokers[0]!) }); setPhase(firstInputPhase(steps, brokers)); }}>＋ 계좌 연결 더하기</button>
+      <button type="button" className="btn self-start" onClick={() => { dispatch({ type: "reset", alias: defaultAlias(list.keys, brokers[0]!) }); setPhase(firstInputPhase(steps, brokers)); }}>계좌 더하기</button>
     );
   }
 

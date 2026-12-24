@@ -35,25 +35,29 @@ const ORDER_TAG_TONE = { on: "warning", off: "neutral", warn: "danger" } as cons
 export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle, onOpenIpHelp }: Props) {
   const reason = keyReason(entry, now);
   const listing = kisListingOf(entry);
+  const account = listing ? kisAccountText(listing) : order ? accountNumberOf(order.accountTail) : null;
   const mark = order ? orderMarkOf(order.state) : null;
   const showMark = mark !== null && mark.tone !== "off";
   const markTone: BadgeTone = mark === null ? "neutral" : mock && mark.tone === "on" ? "success" : ORDER_TAG_TONE[mark.tone];
   return (
-    <li className="border-b border-line last:border-b-0">
-      <button type="button" aria-expanded={expanded} className="flex min-h-11 w-full items-center gap-x-2 rounded-m px-2 py-2 text-left hover:bg-hover max-md:flex-wrap" onClick={onToggle}>
-        <span className="flex min-w-0 flex-1 items-center gap-2 max-md:basis-full">
+    <li>
+      <button type="button" aria-expanded={expanded} className="sys-row-button" onClick={onToggle}>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={linkDotTone(entry.link)} />
-          <span className="min-w-0 truncate font-medium text-text">{entry.alias}</span>
+          <span className="key-row-text">
+            <span className="truncate font-medium text-text">{entry.alias}</span>
+            {(account !== null || reason) && (
+              <small>
+                {account !== null && <span data-testid="key-account">{account}</span>}
+                {reason && <span className={entry.disabled ? undefined : reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}>{reason}</span>}
+              </small>
+            )}
+          </span>
           {entry.market && <Badge tone="accent">시세</Badge>}
-          {entry.disabled && <Badge>쓰지 않음</Badge>}
-          {entry.source === "env" && <Badge>{mock ? "모의투자" : ".env"}</Badge>}
+          {entry.source === "env" && !mock && <Badge>.env</Badge>}
           {showMark && <span className="flex-none" data-testid="key-order-mark" data-tone={mark.tone}><Badge tone={markTone}>{mark.text}</Badge></span>}
         </span>
-        <span className="flex min-w-0 items-center gap-2 max-md:basis-full max-md:pl-4">
-          {listing ? <span className="text-s flex-none text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="text-s flex-none text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
-          {reason && <span className={`text-s min-w-0 truncate ${entry.disabled ? "text-text-2" : reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
-          <span aria-hidden="true" className={`ml-auto flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
-        </span>
+        <span aria-hidden="true" className={`flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
       </button>
       {expanded && <KeyDetails entry={entry} order={order} keys={keys} now={now} onOpenIpHelp={onOpenIpHelp} />}
     </li>
@@ -101,10 +105,10 @@ function KeyDetails({ entry, order, keys, now, onOpenIpHelp }: { entry: KiwoomKe
   };
 
   return (
-    <div className="flex flex-col gap-4 px-2 pb-3 pl-6 max-md:pl-2">
+    <div className="flex flex-col gap-4 px-2 pb-3 pl-6 max-md:pl-2 pt-3">
       <Part title="키">
         <ReadOnlyRow label="앱키" value={maskedAppKey(entry.appKeyTail)} />
-        <p className="text-s text-text-2">{entry.source === "env" ? ".env에서 읽음 · 읽기 전용" : "화면에서 저장"}</p>
+        <p className="text-s text-text-2">{entry.source !== "env" ? "화면에서 저장" : entry.link.environment === "mock" ? "VALLY_KIWOOM_MOCK_APP_KEY에서 읽음 · 읽기 전용" : ".env에서 읽음 · 읽기 전용"}</p>
         {entry.source === "env" ? (
           <p className="text-s text-text-2">바꾸려면 .env에서 해당 줄을 지우세요</p>
         ) : editing ? (

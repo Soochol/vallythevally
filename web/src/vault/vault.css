@@ -11,8 +11,9 @@ html {
   box-sizing: border-box;
 }
 body {
+  --raised: color-mix(in srgb, var(--text) 13%, var(--overlay));
   margin: 0;
-  background: var(--bg);
+  background: var(--overlay);
   color: var(--text);
   word-break: keep-all;
   overflow-wrap: break-word;
@@ -114,7 +115,7 @@ select {
   padding: 0 var(--s2);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--hover);
   color: var(--text);
 }
 .vault-btn,

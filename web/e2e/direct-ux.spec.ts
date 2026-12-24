@@ -425,7 +425,7 @@ test("새 화면의 글에는 증권사 이름·코드·점검·장애 표현이
   await openKeySettings(page);
   const panel = await page.getByTestId("direct-keys").evaluate((node) =>
     Array.from(node.querySelectorAll("*"))
-      .filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']") && !child.matches(".bk-gh h3"))
+      .filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']") && !child.matches(".sys-group-head h3"))
       .map((child) => child.textContent ?? "")
       .join("\n"),
   );

@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 import { ALL_PAGES } from "./pages";
 import { RAIL_NAV_PAGES, railNavPagesFor } from "./railModel";
 
-test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 홈을 맨 위에 두고 시장 종합·게시판·요청사항을 제외한다", () => {
+test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 시장을 맨 위에 두고 시장 종합·게시판·요청사항을 제외한다", () => {
   expect(RAIL_NAV_PAGES).toEqual([
-    { id: "home", path: "/home", label: "홈" },
+    { id: "home", path: "/home", label: "시장" },
     { id: "workspace", path: "/", label: "차트" },
     { id: "heatmap", path: "/heatmap", label: "히트맵" },
     { id: "etf", path: "/etf", label: "ETF" },

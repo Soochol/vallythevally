@@ -22,7 +22,7 @@ import {
   EtfIcon,
   FunnelIcon,
   HeatmapIcon,
-  HomeIcon,
+  IndexIntradayIcon,
   JournalIcon,
   ListIcon,
   MailIcon,
@@ -52,13 +52,13 @@ const TONE_CLASS = {
 function menuTileIcon(id: PhoneMenuTileId): ReactNode {
   switch (id) {
     case "home":
-      return <HomeIcon size={18} />;
+      return <MarketIcon size={18} />;
     case "watch":
       return <ListIcon size={18} />;
     case "journal":
       return <JournalIcon size={18} />;
     case "market":
-      return <MarketIcon size={18} />;
+      return <IndexIntradayIcon size={18} />;
     case "heatmap":
       return <HeatmapIcon size={18} />;
     case "rank":

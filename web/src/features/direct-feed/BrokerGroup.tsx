@@ -88,12 +88,12 @@ export function BrokerGroup({
   const guide = BROKER_GUIDE[group.broker];
   return (
     <section
-      className="bk-grp"
+      className="sys-group"
       aria-labelledby={headingId}
       data-testid={`broker-group-${group.broker}`}
       data-broker={group.broker}
     >
-      <div className="bk-gh">
+      <div className="sys-group-head">
         <h3 id={headingId}>{guide.name}</h3>
         {group.subtitle !== null && (
           <small
@@ -118,16 +118,18 @@ export function BrokerGroup({
           </button>
         )}
       </div>
-      {ipOpen && (
-        <div id={ipPanelId}>
-          <BrokerIpPanel broker={group.broker} refused={group.ipRefused} />
-        </div>
-      )}
-      <ul className="bk-acc-list">
-        {group.rows.map((row) => (
-          <AccountRow key={row.rowId} row={row} onOpenIp={onOpenIp} />
-        ))}
-      </ul>
+      <div className="sys-group-body">
+        {ipOpen && (
+          <div id={ipPanelId}>
+            <BrokerIpPanel broker={group.broker} refused={group.ipRefused} />
+          </div>
+        )}
+        <ul className="bk-acc-list">
+          {group.rows.map((row) => (
+            <AccountRow key={row.rowId} row={row} onOpenIp={onOpenIp} />
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }

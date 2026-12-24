@@ -110,10 +110,10 @@ describe("한투", () => {
     expect(brokersShown({ limit: 5, keys: [key("k1", "주계좌"), kis("kis1")], ipHalt: null, keyFileProblem: null })).toEqual(["kiwoom", "kis"]);
     expect(brokersShown({ limit: 5, keys: [], ipHalt: null, keyFileProblem: null })).toEqual(["kiwoom"]);
   });
-  it("받는 증권사 줄은 서버가 말한 증권사와 그 증권사의 연결된 첫 키를 보인다", () => {
+  it("받는 증권사 줄은 시세 증권사와 다를 때만 그 증권사의 연결된 첫 키를 보인다", () => {
     const keys = [key("k1", "주계좌"), kis("kis1", { market: true })];
     expect(feedLine(source("kiwoom"), keys)).toBe("순위·시장 개요·투자자: 증권사 1 · ‘주계좌’");
-    expect(feedLine(source("kis"), keys)).toBe("순위·시장 개요·투자자: 증권사 2 · ‘한투 1’");
+    expect(feedLine(source("kis"), keys)).toBeNull();
     expect(feedLine(source(null), keys)).toBe("순위·시장 개요·투자자: 받을 연결이 없습니다");
     expect(feedLine(null, keys)).toBeNull();
   });

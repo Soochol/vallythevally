@@ -25,7 +25,7 @@ test("위 막대 단추로 열면 키움 연결이 선택돼 있고 Esc로 닫�
   await openSystemSettings(page);
   await expect(dialog(page)).toBeVisible();
   await expect(menu(page, "증권사 · 계좌")).toHaveAttribute("aria-selected", "true");
-  await expect(dialog(page).getByRole("tabpanel")).toContainText("키움에 연결되어 있습니다");
+  await expect(dialog(page).getByRole("tabpanel")).toContainText("키 1로 시세를 받습니다");
   await expect(dialog(page).getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
@@ -163,7 +163,7 @@ test("1440×900 화면", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openDesktop(page);
   await openSystemSettings(page);
-  await expect(dialog(page).getByRole("tabpanel")).toContainText("키움에 연결되어 있습니다");
+  await expect(dialog(page).getByRole("tabpanel")).toContainText("키 1로 시세를 받습니다");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(path.resolve("../target/ux-screens"), { recursive: true }); await page.screenshot({ path: path.resolve("../target/ux-screens/system-settings-1440x900.png") }); }
   const box = await dialog(page).boundingBox();
   expect(Math.round(box!.width)).toBe(940);

@@ -35,7 +35,6 @@
   .ui-sheet-handle { display:flex; flex:none; align-items:center; justify-content:center; min-height:var(--size-24); width:100%; cursor:grab; touch-action:none; }
   .ui-sheet-handle > span { width:var(--size-36); height:var(--size-4); border-radius:var(--r-round); background:var(--line-strong); }
   .screen-fields { padding:var(--size-16); gap:var(--size-16); }
-  .screen-part + .screen-part { padding-top:var(--size-16); }
   .ui-field { min-height:var(--touch-min); }
   .ui-field-cell .ui-field { min-height:var(--size-48); }
   .ui-dialog :is(.btn, .btn-ghost, .btn-line, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }

@@ -76,7 +76,7 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·순위·수급·내 것·�
 
   await header.getByTestId("phone-menu-button").click();
   await expect(menuSheet.locator("[data-phone-menu-item='rank']")).toHaveAttribute("aria-current", "page");
-  await menuSheet.getByRole("button", { name: "홈", exact: true }).click();
+  await menuSheet.getByRole("button", { name: "시장", exact: true }).click();
   await expect(page).toHaveURL(/screen=home/);
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
@@ -92,7 +92,7 @@ test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨
   await openPhoneMenuItem(page, "관심종목");
   await expect(page.locator("section[aria-label='관심종목']")).toBeVisible();
 
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "시장");
   await expect(page.locator("section[aria-label='관심종목']")).toBeHidden();
 
   await openPhoneMoreItem(page, "스크리너");
