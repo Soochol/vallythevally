@@ -3,7 +3,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalS
 import { useNavigate } from "react-router";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
+import { useSymbolInfos, useSymbolInfosQuery, useSymbolSearch } from "../../api/queries";
 import { screensQuery } from "../../api/screener";
 import { compareRefusal } from "../../chart/settings";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -42,7 +42,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { defaultSearchCommands } from "./commands";
 import { keyParts } from "../hotkey-sheet/sheetRows";
 import { highlight, normalizeQuery } from "./highlight";
-import { GROUP_LABEL, searchList, type SearchGroup } from "./searchList";
+import { firstSymbolRows, GROUP_LABEL, searchList, type SearchGroup } from "./searchList";
 import { MARKET_FILTERS, SEARCH_FILTERS, matchesMarket, matchingCommands, type MarketFilter, searchMode } from "./searchMode";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectButton } from "../status/BeforeConnectCard";
@@ -56,20 +56,16 @@ import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
 import { TapeHeldCells } from "../tape-matrix/TapeHeldCells";
 import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
 
-type CommandRowGroup = "frequent" | CommandGroup;
-type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup } | WindowRow;
-
-const COMMAND_ROW_LABEL: Record<CommandRowGroup, string> = { frequent: "자주 쓰는 명령", ...COMMAND_GROUP_LABEL };
+type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandGroup } | WindowRow;
 
 const rowKeyOf = (row: ResultRow): string => row.kind === "symbol" ? `${row.group}-${row.info.code}` : row.kind === "command" ? row.command.id : `window-${row.windowKind}`;
 
-const rowGroupLabel = (row: ResultRow): string => row.kind === "symbol" ? GROUP_LABEL[row.group] : row.kind === "command" ? COMMAND_ROW_LABEL[row.group] : WINDOW_ROW_LABEL[row.group];
+const rowGroupLabel = (row: ResultRow): string => row.kind === "symbol" ? GROUP_LABEL[row.group] : row.kind === "command" ? COMMAND_GROUP_LABEL[row.group] : WINDOW_ROW_LABEL[row.group];
 
 const isFamilyRow = (row: ResultRow | undefined): row is WindowRow => row?.kind === "window" && row.group !== "add-window";
 
-const commandRowsOf = (commands: readonly SearchCommand[], query: string, commandMode: boolean): ResultRow[] => {
+const commandRowsOf = (commands: readonly SearchCommand[], query: string): ResultRow[] => {
   const matching = matchingCommands(commands, query);
-  if (!commandMode) return matching.filter((command) => command.shortcut !== undefined).map((command): ResultRow => ({ kind: "command", command, group: "frequent" }));
   return COMMAND_GROUPS.flatMap((group) => matching.filter((command) => (command.group ?? "system") === group).map((command): ResultRow => ({ kind: "command", command, group })));
 };
 
@@ -96,7 +92,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const allSymbolCodes = useMemo(() => [...allSymbols], [allSymbols]);
   const watchCap = useWatchlistSymbolCap();
   const watch = useSymbolInfos(allSymbolCodes);
-  const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
+  const { data: recent, isPending: recentPending } = useSymbolInfosQuery(useUiStore((s) => s.prefs.recentSymbols));
   const surface = useWorkspaceSurface();
   const desktopViewport = useMediaQuery(DESKTOP_QUERY);
   const desktop = desktopViewport && surface.supportsWindowLayout;
@@ -156,18 +152,22 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const listsOtherWindows = matchedWindows.length > 0 && symbolList.selectable && !search.isError && !prefersSymbol;
   const ownEtfs = browsingEtfs ? symbolList.rows.filter(({ info }) => matchesMarket(info, "etf")) : [];
   const suggestedEtfs = etfSuggestions.infos.filter(({ code }) => !ownEtfs.some(({ info }) => info.code === code));
+  const showsFirstSymbols = desktop && mode.kind === "symbols" && query === "";
+  const currentCode = variant.purpose === "open" || variant.purpose === "page" ? chartWindows(layout).find(({ id }) => id === cellId)?.symbol ?? null : null;
+  const fitsTarget = (info: SymbolInfo) => tapeTarget === null || isStockCode(info.code);
+  const firstSymbols = firstSymbolRows({ watch: recentPending ? [] : watch.filter(fitsTarget), recent: recent.filter(fitsTarget) }, currentCode);
+  const symbolRows = showsFirstSymbols ? firstSymbols : symbolList.rows.filter(({ info }) => fitsTarget(info));
   const rows: ResultRow[] = browsingEtfs ? [
     ...ownEtfs.map((row): ResultRow => ({ kind: "symbol", ...row })),
     ...suggestedEtfs.map((info): ResultRow => ({ kind: "symbol", info, group: "etf" })),
   ] : browsingWindows ? [...familyWindowRows()] : [
     ...matchedWindows,
     ...(mode.kind === "symbols" && !windowsOnly
-      ? symbolList.rows
-        .filter((row) => tapeTarget === null || isStockCode(row.info.code))
+      ? symbolRows
         .filter((row) => query !== "" || matchesMarket(row.info, effectiveMarket))
         .map((row): ResultRow => ({ kind: "symbol", ...row }))
       : []),
-    ...(tapeTarget === null && (mode.kind === "commands" || (desktop && query === "")) ? commandRowsOf(commands, query, mode.kind === "commands") : []),
+    ...(mode.kind === "commands" ? commandRowsOf(commands, query) : []),
     ...(listsOtherWindows ? familyWindowRows(matchedWindows) : []),
   ];
   const firstChoice = prefersSymbol ? Math.max(0, rows.findIndex((row) => row.kind === "symbol")) : 0;
@@ -300,7 +300,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const commandMode = mode.kind === "commands";
   const bodyStatus = commandMode || offline ? null
     : search.isError && query !== "" ? "error"
-    : rows.length === 0 && (!selectable || etfSuggestions.isPending) ? "loading"
+    : rows.length === 0 && (!selectable || etfSuggestions.isPending || (showsFirstSymbols && recentPending)) ? "loading"
     : selectable && rows.length === 0 && !showPhoneShortcuts ? "empty"
     : null;
   const filteredEmpty = bodyStatus === "empty" && mode.kind === "symbols" && effectiveMarket !== "all";
@@ -367,7 +367,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     ? <><Hint keys={["↵"]}>실행</Hint><Hint keys={["Esc"]}>닫기</Hint></>
     : variant.purpose === "watch"
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
-      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
+      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={[">"]}>명령</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
   return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
@@ -401,6 +401,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             autoComplete="off" spellCheck={false} className={`min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 ${desktop ? "" : "h-11 min-h-[var(--touch-min)] text-l"}`} />
         </label>
+        {desktop && input !== "" && <button type="button" aria-label="검색어 지우기" title="지우기" className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={resetInput}><CloseIcon size={12} /></button>}
         {desktop ? (
           <button type="button" aria-label="검색 닫기" className="icon-btn order-last" onClick={dismiss}><CloseIcon /></button>
         ) : (
@@ -422,9 +423,8 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
         <p className="text-b text-text">시세에 연결하면 검색할 수 있습니다</p>
         {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
       </div> : <div className="flex min-h-0 flex-1">
-        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={browsingWindows ? "더할 창" : variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? (desktop ? "관심종목과 최근 본 종목" : "최근 본 종목과 관심종목") : "검색 결과"}
+        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={browsingWindows ? "더할 창" : variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? (desktop ? GROUP_LABEL[symbolRows[0]?.group ?? "recent"] : "최근 본 종목과 관심종목") : "검색 결과"}
           aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
-          {quickWindowsNode}
           {matchedWindows.length > 0 && <li role="presentation" className="px-3 pb-3 pt-3"><WindowOptionGroup label={listsOtherWindows ? "찾은 창" : WINDOW_ROW_LABEL["add-window"]}>{matchedWindows.map((row, i) => windowOption(row, i))}</WindowOptionGroup></li>}
           {rows.map((row, i) => row.kind === "window" ? null : <Fragment key={rowKeyOf(row)}>
             {firstWatchIndex === i && phoneShortcutsNode}
@@ -471,12 +471,14 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
               })}
             </ul>
           </li>}
+          {bodyStatus === "empty" && showsFirstSymbols && !browsingEtfs && <li role="presentation"><EmptyState title="종목 이름이나 코드를 입력하세요" /></li>}
+          {quickWindowsNode}
           {firstWatchIndex === -1 && phoneShortcutsNode}
           {bodyStatus === "error" && search.isError ? <li role="presentation"><ErrorState message={search.error.message} retry={() => void search.refetch()} /></li>
             : bodyStatus === "loading" ? <li role="presentation"><Skeleton label="종목 찾는 중" shape="row" /></li>
             : bodyStatus === "empty" && browsingEtfs ? <li role="presentation"><EmptyState title="ETF 이름이나 코드를 입력하세요" /></li>
             : filteredEmpty ? <li role="presentation"><EmptyState title="조건에 맞는 종목이 없습니다" action="전체에서 찾기" onAction={() => setMarket("all")}><span className="flex flex-col items-center gap-2">{MARKET_FILTERS.find((filter) => filter.value === market)?.label} 안에서는 찾지 못했습니다.<button type="button" className="btn" onClick={resetInput}>입력 지우기</button></span></EmptyState></li>
-            : bodyStatus === "empty" ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>{tapeTarget !== null ? "종목 이름·코드·초성을 입력하세요." : offersWindows ? "종목 이름·코드·초성, 창 이름이나 > 명령을 입력하세요." : "종목 이름·코드·초성이나 > 명령을 입력하세요."}</EmptyState></li>
+            : bodyStatus === "empty" && !showsFirstSymbols ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>{tapeTarget !== null ? "종목 이름·코드·초성을 입력하세요." : offersWindows ? "종목 이름·코드·초성, 창 이름이나 > 명령을 입력하세요." : "종목 이름·코드·초성이나 > 명령을 입력하세요."}</EmptyState></li>
             : null}
           {quotes.isError && <li role="presentation"><ErrorState message="시세를 받지 못했습니다. 종목은 계속 열 수 있습니다." retry={() => void quotes.refetch()} /></li>}
         </ul>

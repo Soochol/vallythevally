@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { SearchResult } from "../../api/queries";
-import { searchList } from "./searchList";
+import { firstSymbolRows, searchList } from "./searchList";
 
 const info = (code: string, name: string): SymbolInfo => ({ code, name, kind: "common", market: "kospi", nxtEnabled: false });
 const samsung = info("005930", "삼성전자");
@@ -30,6 +30,16 @@ test("recentFirst 옵션이면 최근 본 종목을 관심종목보다 먼저 �
     selectable: true,
     empty: true,
   });
+});
+
+test("처음 화면은 지금 보는 종목을 뺀 최근 본 종목을 8개까지 보인다", () => {
+  const recent = Array.from({ length: 10 }, (_, index) => info(String(100000 + index), `종목${index}`));
+  const rows = firstSymbolRows({ watch: [naver], recent }, "100000");
+  expect(rows).toEqual(recent.slice(1, 9).map((symbol) => ({ info: symbol, group: "recent" })));
+});
+
+test("지금 보는 종목 말고 최근 본 종목이 없으면 처음 화면에 관심종목을 보인다", () => {
+  expect(firstSymbolRows({ watch: [samsung, naver], recent: [samsung] }, samsung.code)).toEqual([{ info: naver, group: "watch" }]);
 });
 
 test("결과의 검색어가 지금 입력과 같으면 고를 수 있다", () => {

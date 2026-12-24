@@ -72,17 +72,15 @@ test("필터에 맞는 결과가 없으면 안내하고 입력을 지우면 회�
   await expect(dialog.getByRole("option").first()).toHaveAttribute("data-symbol", "300000");
 });
 
-test("입력 없이 ETF를 고르면 명령 대신 ETF 목록이 보이고 Enter로 연다", async ({ page }) => {
+test("입력 없이 ETF를 고르면 ETF 목록이 보이고 Enter로 연다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   const options = dialog.getByRole("option");
-  await expect(dialog.getByText("자주 쓰는 명령", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "ETF", exact: true }).click();
   await expect(options).toHaveCount(3);
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
-  await expect(dialog.getByText("자주 쓰는 명령", { exact: true })).toBeHidden();
   await dialog.getByRole("combobox").press("Enter");
   await expect(dialog).toBeHidden();
   await expect(cell(page)).toHaveAccessibleName(/삼다00/);
