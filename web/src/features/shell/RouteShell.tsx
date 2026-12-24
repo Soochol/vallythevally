@@ -1,10 +1,9 @@
 import { lazy, type ReactNode, Suspense } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { DESKTOP_QUERY } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
 import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
-import { Landing } from "../landing/Landing";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { pathOfPage } from "../page-rail/pages";
@@ -31,7 +30,6 @@ export function preloadShellDialogs(): void {
 export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true, accountDialogs = false }: RouteShellProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
   const account = useAccountStore((s) => s.status);
   useLoginReturn(account, {
     desktop: () =>
@@ -46,10 +44,8 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
     },
   });
   if (account?.state === "signed_out") {
-    const view = resolveSignedOutView({ desktop, pathname, signedOutRedirect });
+    const view = resolveSignedOutView({ pathname, signedOutRedirect });
     switch (view.kind) {
-      case "landing":
-        return <Landing />;
       case "redirect":
         return <Navigate to={view.to} replace />;
       case "home":

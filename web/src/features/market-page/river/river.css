@@ -57,4 +57,14 @@
 .rv-readout b[data-tone="up"] { color: var(--up); }
 .rv-readout b[data-tone="down"] { color: var(--down); }
 @container mk-page (width < 1180px) { .rv-hero { grid-template-columns: minmax(0, 1fr); } }
+@container mk-page (width < 640px) {
+  .rv-markets { flex-wrap: wrap; }
+  .rv-market { flex: 1 1 0; width: auto; min-width: 0; }
+  .rv-sides { flex: 1 1 100%; padding-inline: 0; }
+  .rv-bank span { font-size: var(--fs-xs); white-space: nowrap; }
+  .rv-bank[data-size] b { font-size: var(--fs-m); }
+  .rv-block-tag { font-size: var(--fs-xs); }
+  .rv-block:not([data-shape="tall"]) .rv-block-tag b { display: none; }
+  .rv-block[data-shape="tall"] .rv-block-tag { font-size: var(--fs-l); }
+}
 @media (prefers-reduced-motion: reduce) { .rv-plot canvas { animation: none; } .rv-bank, .rv-block { transition: none; } }

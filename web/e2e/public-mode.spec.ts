@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
@@ -14,7 +13,6 @@ import { connectAccountFromSettings, newAccountButton, openKeyStartFromMenu, ope
 test.use({ clockStart: "20261109100000" });
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
-const landing = (page: Page) => page.getByTestId("landing");
 const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 
 function listenerOnlyForbidden(scenario: Scenario) {
@@ -28,7 +26,6 @@ test("Google·네이버 단추는 브라우저 로그인 시작 경로로 최상
   await page.goto("/chart");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
-  await expect(landing(page)).toHaveCount(0);
   expect(scenario.requests.filter((r) => pathOf(r) === "/v1/session")).toHaveLength(1);
   listenerOnlyForbidden(scenario);
 

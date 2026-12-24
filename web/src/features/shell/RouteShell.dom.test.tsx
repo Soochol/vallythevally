@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, configure, fireEvent, getConfig, render, screen, within } from "@testing-library/react";
-import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
@@ -14,7 +13,7 @@ import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { LandingBar } from "../landing/LandingBar";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { RouteShell } from "./RouteShell";
 
 const direct = vi.hoisted(() => ({ enabled: false }));
@@ -117,15 +116,14 @@ test("시스템 설정 청크가 늦게 와도 상세는 설정 창 하나 안�
   }
 });
 
-test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", async () => {
+test("F12: 복원 중(restoring)에는 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "home" } } });
-  const ref = createRef<HTMLButtonElement>();
   const wrap = (overlaysEnabled: boolean, restoring: boolean) => (
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <RouteShell overlaysEnabled={overlaysEnabled}>
-          <LandingBar signedOut={false} restoring={restoring} loginOpen={false} loginRef={ref} onToggleLogin={() => {}} />
+          <AccountMenuButton disabled={restoring} />
         </RouteShell>
       </MemoryRouter>
     </QueryClientProvider>
@@ -178,7 +176,7 @@ test("signedOutRedirect 경로는 데스크톱 signed_out에서 /로 이동한�
   queryClient.clear();
 });
 
-test("모바일 signedOutRedirect 경로는 /로 이동하고 일반 경로는 랜딩을 보여준다", () => {
+test("모바일 signedOutRedirect 경로는 /로 이동해 데스크톱과 같은 로그아웃 홈을 보여준다", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
@@ -217,7 +215,7 @@ test("모바일 signedOutRedirect 경로는 /로 이동하고 일반 경로는 �
     </QueryClientProvider>,
   );
 
-  expect(screen.getByTestId("landing")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "로그인" })).toBeTruthy();
   queryClient.clear();
 });
 
@@ -257,7 +255,6 @@ test("데스크톱 signed_out은 /chart에서 /로 이동해 로그인 단추와
   try {
     const loginButton = await screen.findByRole("button", { name: "로그인" });
     expect(loginButton).toBeTruthy();
-    expect(screen.queryByTestId("landing")).toBeNull();
   } finally {
     unmount();
     quoteBook.clear();

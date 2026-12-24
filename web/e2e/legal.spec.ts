@@ -148,14 +148,13 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
   await expectNoCspViolations();
 });
 
-test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·개인정보처리방침 링크와 동의 문구가 1440px·390px 모두 잘 맞는다", async ({ page, scenario }) => {
+test("로그아웃 로그인 창과 모바일 시장 하단에서 이용약관·개인정보처리방침 링크와 동의 문구가 1440px·390px 모두 잘 맞는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
-  await expect(page.getByTestId("landing")).toHaveCount(0);
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const desktopDialog = page.getByRole("dialog", { name: "로그인", exact: true });
@@ -169,8 +168,8 @@ test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/chart");
-  const landing = page.getByTestId("landing");
-  await expect(landing).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
@@ -181,10 +180,8 @@ test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·
   await shot(page, "legal-landing-login-390.png");
 
   await page.keyboard.press("Escape");
-  await landing.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  const footer = page.locator("footer.landing-footer");
+  const footer = page.locator("footer.home-legal");
+  await footer.scrollIntoViewIfNeeded();
   await expect(footer.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
   await expect(footer.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

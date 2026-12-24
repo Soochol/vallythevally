@@ -23,17 +23,11 @@ export const HOME_PAGE = { id: "home", path: "/", label: "시장" } as const sat
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
 type RailPage = (typeof RAIL_PAGES)[number];
-type ShortcutPage = Exclude<RailPage, { id: "workspace" | "ops" | "requests" }>;
-
-const isShortcutPage = (page: RailPage): page is ShortcutPage =>
-  page.id !== "workspace" && page.id !== "ops" && page.id !== "requests";
 
 export interface PageVisibility {
   operator?: boolean;
   signedIn?: boolean;
 }
-
-export const SHORTCUT_PAGES: readonly ShortcutPage[] = RAIL_PAGES.filter(isShortcutPage);
 
 export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVisibility = {}): boolean => {
   if (id === "ops") return publicMode && (visibility.operator ?? false);
@@ -43,9 +37,6 @@ export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVis
 
 export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailPage[] =>
   RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
-
-export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
-  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
 export const FORMER_HOME_PATH = "/home";
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";

@@ -196,7 +196,7 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
     case "login":
       scenario.publicMode.enable(null);
       await page.goto("/");
-      await expect(page.getByTestId("landing")).toBeVisible();
+      await expect(page.getByTestId("logged-in-home")).toBeVisible();
       await page.getByRole("button", { name: "로그인", exact: true }).click();
       await expect(page.getByTestId("phone-login-sheet")).toBeVisible();
       return;
@@ -491,7 +491,7 @@ test("AC7: 휴대폰 검색은 최근 본 종목을 먼저 보이고 시장 필�
 test("AC8: 휴대폰 로그인 시트가 화면 아래에 붙어 열리고 Google·네이버·동의 문구·44px 약관 링크를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/");
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await page.getByRole("button", { name: "로그인", exact: true }).click();
 
   const sheet = page.getByTestId("phone-login-sheet");

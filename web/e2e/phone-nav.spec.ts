@@ -105,16 +105,15 @@ test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 });
 
-test("랜딩과 로그아웃 화면에는 사이트 머리와 메뉴가 없다", async ({ page, scenario }) => {
+test("로그아웃 시장에는 사이트 머리와 메뉴가 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/market");
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
   await expect(page.getByTestId("phone-menu-sheet")).toHaveCount(0);
 
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/");
-  await expect(page.getByTestId("landing")).toHaveCount(0);
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
 });
 

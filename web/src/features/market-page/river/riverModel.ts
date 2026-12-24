@@ -156,6 +156,16 @@ const maxBlocksIn = (height: number, shape: RiverShape): number => Math.max(MIN_
 
 const clamp = (min: number, value: number, max: number): number => Math.max(min, Math.min(max, value));
 
+const NARROW_RIVER = 640;
+
+const narrowShape = (width: number): RiverShape => ({
+  labelWidth: 68,
+  bankWidth: 8,
+  blockWidth: clamp(96, width * 0.3, 180),
+  blockMinSlot: BLOCK_MIN_SLOT,
+  bankMinSlot: BANK_MIN_SLOT,
+});
+
 const wideShape = (width: number): RiverShape => ({
   labelWidth: clamp(118, width * 0.095, 168),
   bankWidth: 12,
@@ -252,7 +262,7 @@ function placeStreams(blocks: readonly RiverBlock[], banks: readonly RiverBank[]
   });
 }
 
-export function layoutRiver(sectors: readonly RiverSector[], width: number, height: number, shape: RiverShape = wideShape(width)): RiverLayout | null {
+export function layoutRiver(sectors: readonly RiverSector[], width: number, height: number, shape: RiverShape = width < NARROW_RIVER ? narrowShape(width) : wideShape(width)): RiverLayout | null {
   const folded = foldSmallSectors(sectors, maxBlocksIn(height, shape));
   if (folded.length === 0 || width <= 0 || height <= 0) return null;
   const pxPerEok = solveScale(folded, height, shape);
