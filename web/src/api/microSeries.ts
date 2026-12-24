@@ -5,7 +5,6 @@ import type { SymbolCode } from "./generated/SymbolCode";
 import type { TapeVelocityPage } from "./generated/TapeVelocityPage";
 import type { TickCvdPage } from "./generated/TickCvdPage";
 import type { UnixSeconds } from "./generated/UnixSeconds";
-import type { VolumeProfilePage } from "./generated/VolumeProfilePage";
 import type { WatchMicroPage } from "./generated/WatchMicroPage";
 import { getJson } from "./http";
 
@@ -60,17 +59,4 @@ export function foreignBrokerSeriesUrl(symbol: SymbolCode, period: Period, range
 
 export function fetchForeignBrokerSeries(symbol: SymbolCode, period: Period, range?: MicroRange, signal?: AbortSignal): Promise<ForeignBrokerSeriesPage> {
   return getJson<ForeignBrokerSeriesPage>(foreignBrokerSeriesUrl(symbol, period, range), signal);
-}
-
-export function volumeProfileUrl(symbol: SymbolCode, range?: MicroRange & { readonly bins?: number }): string {
-  const params = new URLSearchParams();
-  if (range?.from !== undefined) params.set("from", String(range.from));
-  if (range?.to !== undefined) params.set("to", String(range.to));
-  if (range?.bins !== undefined) params.set("bins", String(range.bins));
-  const qs = params.toString();
-  return qs ? `/api/symbols/${encodeURIComponent(symbol)}/volume-profile?${qs}` : `/api/symbols/${encodeURIComponent(symbol)}/volume-profile`;
-}
-
-export function fetchVolumeProfile(symbol: SymbolCode, range?: MicroRange & { readonly bins?: number }, signal?: AbortSignal): Promise<VolumeProfilePage> {
-  return getJson<VolumeProfilePage>(volumeProfileUrl(symbol, range), signal);
 }

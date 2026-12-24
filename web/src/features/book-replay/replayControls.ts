@@ -105,22 +105,6 @@ export function tickScrubOverlayFor(active: ActiveTickReplayState, ended: boolea
   }
 }
 
-export function scrubOverlayFor(state: ReplayBarState, ended: boolean): ScrubOverlaySpec | null {
-  if (state.mode === "explore") {
-    if (state.target.symbolName === null) {
-      return { testId: "explore-replay-guide", text: "차트 시점 가리키기" };
-    }
-    if (!state.target.canStartTick) {
-      return {
-        testId: "explore-replay-status",
-        text: state.target.statusNote ?? state.target.startDisabledReason,
-      };
-    }
-    return { testId: "explore-replay-ready", text: "Space · 틱 재생" };
-  }
-  return tickScrubOverlayFor(state.active, ended);
-}
-
 export type ReplayToolbarMode = "idle" | "explore" | "tick";
 
 export function usePhoneReplayToolbarMode(): ReplayToolbarMode | null {

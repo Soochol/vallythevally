@@ -26,8 +26,3 @@ export const userAccountTail = (account: string): string => normalizeBrokerAccou
 export function normalizeBrokerAccount(account: string): string {
   return account.replace(/[-\s]/g, "");
 }
-
-export function sameBrokerAccount(left: string | null | undefined, right: string | null | undefined): boolean {
-  if (!left || !right) return false;
-  return normalizeBrokerAccount(left) === normalizeBrokerAccount(right);
-}

@@ -63,14 +63,10 @@
 .ui-menu-separator:has(+ .ui-menu-heading, + [role=group] > .ui-menu-heading) { margin-block:0; border-top:0; }
 .ui-menu-hint { margin-left:auto; padding-left:var(--ctrl-dlg-pad); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .ui-menu-reason { white-space:normal; font-size:var(--ctrl-fs-sub); color:var(--text-2); }
-.ui-pop-pad { padding:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
-.ui-pop-head { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); margin-bottom:var(--ctrl-gap); font-size:var(--ctrl-fs-s); }
-.ui-pop-row { display:flex; min-height:var(--ctrl-row); align-items:center; gap:var(--ctrl-gap); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
 .ui-pop-sub { font-size:var(--ctrl-fs-sub); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-menu-item { min-height:var(--touch-min); }
   .ui-menu-filter { height:var(--touch-min); font-size:var(--fs-l); }
-  .ui-pop-row { min-height:var(--touch-min); }
 }
 .ui-popover.ui-tooltip { border-radius:var(--r-m); }
 .ui-popover.ui-dialog-backdrop { inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; background:var(--scrim); box-shadow:none; }

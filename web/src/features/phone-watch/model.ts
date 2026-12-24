@@ -17,8 +17,6 @@ import {
   type SortDirection,
 } from "../phone-ui";
 
-export type PhoneWatchViewMode = "list" | "table" | "map";
-
 export type PhoneWatchSortKey =
   | "manual"
   | "name"

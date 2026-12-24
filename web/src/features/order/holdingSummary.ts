@@ -275,8 +275,6 @@ export function etfOrEtnAfterHoursText(hours: TradingHours = DEFAULT_TRADING_HOU
   return `ETF·ETN은 ${formatClockMinute(hours.closeMinute)} 뒤 거래되지 않습니다`;
 }
 
-export const ETF_ETN_AFTER_HOURS_TEXT = etfOrEtnAfterHoursText();
-
 export function isEtfOrEtnAfterHours(
   now: UnixSeconds,
   symbol: EtfOrEtnSymbol | null,

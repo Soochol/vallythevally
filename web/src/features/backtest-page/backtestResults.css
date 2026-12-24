@@ -94,49 +94,6 @@
   color: var(--text);
 }
 
-.bt-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr));
-  gap: var(--s1);
-  margin: 0;
-}
-
-.bt-kpi {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  min-width: 0;
-  min-height: 54px;
-  padding: var(--s1) 0;
-}
-
-.bt-kpi dt {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
-
-.bt-kpi dd {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--fs-m);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-
-.bt-kpi[data-kpi="total"] dd {
-  font-weight: 600;
-}
-
-.bt-kpi dd[data-dir="up"] {
-  color: var(--up);
-}
-
-.bt-kpi dd[data-dir="down"] {
-  color: var(--down);
-}
-
 .bt-months,
 .bt-trades {
   width: 100%;

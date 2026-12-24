@@ -143,16 +143,6 @@
 .jrn-v2-mx-imp { fill: var(--line-subtle); opacity: 0.6; }
 .jrn-v2-mx-empty { fill: var(--raised); opacity: 0.45; }
 
-.jrn-v2-s0-fill { fill: var(--jrn-style-0); }
-.jrn-v2-s1-fill { fill: var(--jrn-style-1); }
-.jrn-v2-s2-fill { fill: var(--jrn-style-2); }
-.jrn-v2-s0-stroke { stroke: var(--jrn-style-0); }
-.jrn-v2-s1-stroke { stroke: var(--jrn-style-1); }
-.jrn-v2-s2-stroke { stroke: var(--jrn-style-2); }
-.jrn-v2-bg-s0 { background: var(--jrn-style-0); }
-.jrn-v2-bg-s1 { background: var(--jrn-style-1); }
-.jrn-v2-bg-s2 { background: var(--jrn-style-2); }
-
 .jrn-v2-hit { fill: transparent; }
 .jrn-v2-hit:hover { fill: var(--hover); }
 .jrn-v2-clickable { cursor: pointer; }

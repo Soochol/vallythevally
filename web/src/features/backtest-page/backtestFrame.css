@@ -165,7 +165,7 @@
   background: var(--page-well);
 }
 
-.bt-shell :is(.bt-code-pane, .bt-verdict) .bt-tool {
+.bt-shell .bt-code-pane .bt-tool {
   background: var(--page-bg);
 }
 

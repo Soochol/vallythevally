@@ -113,4 +113,3 @@ export interface TextStyle {
 
 export type Extend = "none" | "left" | "right" | "both";
 export type LineEnd = "plain" | "arrow";
-export type ShiftRule = "angle45" | "square" | "axis";

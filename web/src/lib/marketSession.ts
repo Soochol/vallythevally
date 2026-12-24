@@ -19,14 +19,6 @@ const clockSec = (hour: number, minute: number): number => hour * 3600 + minute 
 export const CLOSING_BOOK_CLEAR_SECOND = clockSec(6, 0);
 export const FIRST_SESSION_SECOND = clockSec(8, 0);
 export const LAST_SESSION_SECOND = clockSec(20, 0);
-export const OPENING_AUCTION_READY_SECOND = clockSec(8, 49);
-export const REGULAR_OPEN_SECOND = clockSec(9, 0);
-export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
-export const CLOSE_MINUTE_END_SECOND = clockSec(15, 31);
-export const CLOSE_MINUTE_BOOK_READY_SECOND = clockSec(15, 32);
-export const CLOSING_AUCTION_MAX_END_SECOND = clockSec(15, 33);
-export const CLOSE_BAR_WAIT_END_SECOND = clockSec(15, 35);
-export const CLOSE_RETRY_END_SECOND = clockSec(16, 0);
 
 export interface TradingHours {
   readonly openMinute: number;

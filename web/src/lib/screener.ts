@@ -157,10 +157,6 @@ export const EXTREME_LABEL: Record<Extreme, string> = { high: "최고가", low: 
 export const BAND_LABEL: Record<BollingerBand, string> = { upper: "상단", lower: "하단" };
 export const EOK = 100_000_000;
 
-export type NewHighCondition = Extract<Condition, { kind: "new_high" }>;
-
-export const newHighLines = (screen: Screen): NewHighCondition[] => screen.conditions.filter((c): c is NewHighCondition => c.kind === "new_high");
-
 type NonBarKind = "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered" | "rank";
 const NON_BAR_KINDS: ReadonlySet<ConditionKind> = new Set<NonBarKind>(["market_cap", "program_net_buy", "whale_net_buy", "vi_triggered", "rank"]);
 export type BarCondition = Exclude<Condition, { kind: NonBarKind }>;

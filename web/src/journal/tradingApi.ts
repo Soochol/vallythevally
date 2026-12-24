@@ -44,10 +44,6 @@ export function tradingExecutionsQuery(accountRef: string | null, enabled: boole
   });
 }
 
-export function useTradingExecutions(accountRef: string | null, enabled: boolean, date?: string) {
-  return useQuery(tradingExecutionsQuery(accountRef, enabled, date));
-}
-
 export async function fetchTradingExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,

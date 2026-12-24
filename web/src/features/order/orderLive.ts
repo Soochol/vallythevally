@@ -62,10 +62,6 @@ function effectOf(order: AccountUpdateOrder): OrderEffect {
   }
 }
 
-export function finishedOrderNo(order: AccountUpdateOrder): string | null {
-  return effectOf(order).finished;
-}
-
 function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrder, origin: TradingOpenOrder | undefined, sameSymbol: TradingOpenOrder | undefined): readonly TradingOpenOrder[] {
   const index = kept.findIndex((order) => order.orderNo === notice.orderNo);
   const known = kept[index];

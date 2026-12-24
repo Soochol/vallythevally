@@ -430,8 +430,7 @@
   overflow-x: hidden;
 }
 
-.phone-jrn-embedded .jrn-psec,
-.phone-jrn-embedded .jrn-pt-sec {
+.phone-jrn-embedded .jrn-psec {
   min-width: 0;
   max-width: 100%;
 }

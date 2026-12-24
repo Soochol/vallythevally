@@ -299,11 +299,6 @@ export function tickCvdLineValue(lineId: PlotLineId, point: TickCvdPoint): numbe
   }
 }
 
-export function programLineValue(lineId: PlotLineId, point: ProgramSeriesPoint): number | null {
-  if (lineId === "programShare") return point.programSharePct;
-  return point.netBuyAmountMillionWon;
-}
-
 export interface MicroTarget {
   readonly symbol: SymbolCode;
   readonly period: Period;

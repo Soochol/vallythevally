@@ -4,7 +4,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import { isRankColumn, matchedDateText, rankOf, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
-import { PriceText, RateBadge, SignedText, SymbolName } from "../list/listRow";
+import { PriceText, SignedText, SymbolName } from "../list/listRow";
 
 export interface ColumnMaxes {
   readonly traded: number;
@@ -70,14 +70,6 @@ export function renderPriceContent(row: ScreenerRow, asOf: ScreenerResult["asOf"
         {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
       </span>
     </PriceText>
-  );
-}
-
-export function renderRateContent(row: ScreenerRow) {
-  return row.changeRate === null ? (
-    <span className="block text-right text-row-sub text-text-3">—</span>
-  ) : (
-    <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>
   );
 }
 

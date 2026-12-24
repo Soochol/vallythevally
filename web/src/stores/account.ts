@@ -18,5 +18,3 @@ export const useAccountStore = create<AccountStore>()((set) => ({
   receiveSnapshot: (status, pushesAtRequest) => set((s) => (s.pushes === pushesAtRequest ? { status } : s)),
   showLoginFailure: (loginFailure) => set({ loginFailure }),
 }));
-
-export const receiveAccountPush = (status: AccountStatus) => useAccountStore.getState().receivePush(status);

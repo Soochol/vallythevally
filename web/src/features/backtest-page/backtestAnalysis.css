@@ -97,20 +97,6 @@
 
 .bt-sweep-grid td[data-dir="down"][data-level="4"] { background: color-mix(in srgb, var(--down) 38%, transparent); }
 
-.bt-verdict {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--s2);
-  align-items: center;
-  padding: var(--s1) var(--s2);
-  border-radius: var(--r-m);
-  background: var(--page-well);
-}
-
-.bt-verdict[data-stale] {
-  opacity: 0.6;
-}
-
 .bt-windows-head {
   display: flex;
   flex-wrap: wrap;
@@ -194,24 +180,6 @@
 .bt-window-bench {
   width: 8px;
   background: var(--cmp-1);
-}
-
-.bt-signal-top {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  font-size: var(--fs-xs);
-}
-
-.bt-signal-top b {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.bt-signal-val {
-  color: var(--text);
-  font-size: var(--fs-m);
-  font-weight: 500;
 }
 
 .bt-sweep-head {

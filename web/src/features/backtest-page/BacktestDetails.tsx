@@ -5,7 +5,7 @@ import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
-import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
+import { useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
 import { pageOf, reasonText, sortedBy, tradeKey, type ReasonCount, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
@@ -213,18 +213,4 @@ export function TracePanel({ source, params, trade, trades, solo = false }: { so
       {ready ? <TraceChart trace={trace} trades={marks} focus={trade} holding={solo} /> : !failure && <p className="bt-muted">타점을 불러오는 중…</p>}
     </section>
   );
-}
-
-export function useTradeSelection(result: BacktestResult | null) {
-  const [selected, setSelected] = useState<BacktestTrade | null>(null);
-  const link = useLinkSymbol();
-  useEffect(() => {
-    if (!result || !selected) return;
-    if (!result.trades.some((t) => tradeKey(t) === tradeKey(selected))) setSelected(null);
-  }, [result, selected]);
-  const select = (trade: BacktestTrade) => {
-    setSelected(trade);
-    link({ code: trade.code, name: trade.name || undefined });
-  };
-  return { selected, select };
 }

@@ -50,10 +50,6 @@ export function isRankSlice(value: string | null | undefined): value is RankSlic
   return isPhoneRankTabId(value);
 }
 
-export function rankSliceLabelOf(slice: RankSliceId): string {
-  return RANK_SLICES.find((entry) => entry.id === slice)?.label ?? "거래대금";
-}
-
 export function buildRankQuery(
   slice: Exclude<RankSliceId, "whale">,
   venue: Venue,

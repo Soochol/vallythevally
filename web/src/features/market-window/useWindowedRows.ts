@@ -3,7 +3,6 @@ import { type Density, tapeRowHeightPx } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { type RowRange, visibleRowRange } from "../order/priceRange";
 
-export const ROW_HEIGHT_PX = 24;
 const OVERSCAN_ROWS = 12;
 const FIRST_PAINT_HEIGHT_PX = 600;
 const FIRST_PAINT_WIDTH_PX = 600;

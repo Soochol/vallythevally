@@ -10,12 +10,9 @@ import { useSelectionStore } from "../../stores/selection";
 import {
   isListKeyBlocked,
   isUnlinkedSender,
-  LIST_REPEAT_COMMIT_MS,
   type ListKeyEvent,
   useListKeyNav,
 } from "../list/listKeys";
-
-export const WATCH_REPEAT_COMMIT_MS = LIST_REPEAT_COMMIT_MS;
 
 export type WatchKeyEvent = ListKeyEvent;
 

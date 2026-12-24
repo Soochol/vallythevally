@@ -132,12 +132,6 @@ export function useOrdersStatus() {
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => gatewayOrders()?.status() ?? Promise.resolve(DISCONNECTED_ORDERS_STATUS), staleTime: Infinity });
 }
 
-export const checkOrdersAccount = (keyId: string) => {
-  const orders = gatewayOrders();
-  if (orders === null) return Promise.reject(new ApiRequestError("not_prepared", "연결 안 됨", { reason: "not_connected" }));
-  return orders.checkAccount(keyId);
-};
-
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });
 }

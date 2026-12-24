@@ -130,10 +130,6 @@ export function applyPendingFocus(cellId: WindowId): boolean {
   return false;
 }
 
-export function clearPendingFocus(cellId: WindowId): void {
-  pendingFocusByCell.delete(cellId);
-}
-
 export function jumpChartToRange(
   cellId: WindowId,
   code: SymbolCode,

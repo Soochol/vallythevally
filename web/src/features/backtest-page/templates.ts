@@ -491,5 +491,3 @@ export const PHASE2_TEMPLATES: readonly Phase2Template[] = [
     stage: "Phase 2",
   },
 ];
-
-export const isMinute = (template: Template) => template.group === "minute";

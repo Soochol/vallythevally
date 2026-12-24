@@ -423,16 +423,6 @@ export function replaceSecondRangeDetailed(
   };
 }
 
-export function replaceSecondRange(
-  segments: readonly TapeSegment[],
-  incomingRows: readonly TapeEntry[],
-  floorWon: number,
-  fromSecond: number,
-  toSecondExclusive: number,
-): readonly TapeSegment[] {
-  return replaceSecondRangeDetailed(segments, incomingRows, floorWon, fromSecond, toSecondExclusive).segments;
-}
-
 const FLOOR_STEPS = [0, 30_000_000, 100_000_000] as const;
 
 function nextFloorStep(floorWon: number): number | null {
