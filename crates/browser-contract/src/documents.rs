@@ -781,10 +781,11 @@ pub struct TapeMatrixShow {
     pub totals: bool,
     pub vi: bool,
     pub skip: bool,
+    pub divider: bool,
 }
 
 impl TapeMatrixShow {
-    pub const DEFAULT: Self = Self { rate: true, bars: true, totals: true, vi: true, skip: false };
+    pub const DEFAULT: Self = Self { rate: true, bars: true, totals: true, vi: true, skip: false, divider: true };
 
     pub fn is_default(self) -> bool {
         self == Self::DEFAULT

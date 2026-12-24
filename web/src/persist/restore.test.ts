@@ -532,7 +532,7 @@ test("호가 미니 그리드 창의 옛 설정은 restore에서 grid로 한 번
         symbols: ["005930", "000660"],
         cols: "3",
         depth: "10",
-        show: { rate: false, bars: true, totals: false, vi: true, skip: true },
+        show: { rate: false, bars: true, totals: false, vi: true, skip: true, divider: true },
       },
       {
         id: "tm-default",
@@ -540,7 +540,7 @@ test("호가 미니 그리드 창의 옛 설정은 restore에서 grid로 한 번
         kind: "tape_matrix",
         cols: "auto",
         depth: "fit",
-        show: { rate: true, bars: true, totals: true, vi: true, skip: false },
+        show: { rate: true, bars: true, totals: true, vi: true, skip: false, divider: true },
       },
       { id: "tm-empty", link: null, kind: "tape_matrix", symbols: [] },
       { id: "tm-legacy", link: null, kind: "tape_matrix" },
@@ -556,7 +556,7 @@ test("호가 미니 그리드 창의 옛 설정은 restore에서 grid로 한 번
       link: "a",
       kind: "tape_matrix",
       grid: { cols: 3, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] },
-      show: { rate: false, bars: true, totals: false, vi: true, skip: true },
+      show: { rate: false, bars: true, totals: false, vi: true, skip: true, divider: true },
     },
     { id: "tm-default", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
     { id: "tm-empty", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
@@ -586,17 +586,25 @@ test("호가 미니 그리드 창의 grid는 빈 칸·중복·칸별 거래소·
     ...layout("L1", cell({})),
     windows: [
       cell({}),
-      { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false } },
+      { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false, divider: true } },
       { id: "tm-default-grid", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
       { id: "tm-padded", link: null, kind: "tape_matrix", grid: { cols: 3, rows: 2, cells: [{ symbol: "005930" }, null, null] } },
     ],
   };
   const r = await restore(sources({ layouts: [stored] }));
   expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
-    { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false } },
+    { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false, divider: true } },
     { id: "tm-default-grid", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
     { id: "tm-padded", link: null, kind: "tape_matrix", grid: { cols: 3, rows: 2, cells: [{ symbol: "005930" }] } },
   ]);
+});
+
+test("구분선 항목이 없던 때 저장한 호가 미니 그리드의 표시 설정은 그대로 살고 구분선은 켜진다", async () => {
+  const savedBeforeDivider = { rate: false, bars: true, totals: true, vi: true, skip: false };
+  const grid = { cols: 1, rows: 1, cells: [{ symbol: "000660" }] };
+  const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm-old", link: null, kind: "tape_matrix", grid, show: savedBeforeDivider }] } as unknown as Layout;
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([{ id: "tm-old", link: null, kind: "tape_matrix", grid, show: { ...savedBeforeDivider, divider: true } }]);
 });
 
 test("호가 미니 그리드 창의 grid와 옛 필드가 함께 있으면 grid를 따른다", async () => {

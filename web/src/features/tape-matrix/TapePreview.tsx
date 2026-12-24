@@ -17,7 +17,7 @@ const ROWS: readonly PreviewRow[] = [
 
 export function TapePreview({ show }: { readonly show: TapeMatrixShow }) {
   return (
-    <div className="win-card tm-prev" aria-hidden="true" data-testid="tape-preview">
+    <div className="win-card tm-prev" aria-hidden="true" data-testid="tape-preview" data-divider={show.divider ? "" : undefined}>
       <div className="tm-prev-name">
         <span>삼성전자</span>
         {show.vi && <span className="tm-prev-vi">VI</span>}
@@ -30,7 +30,12 @@ export function TapePreview({ show }: { readonly show: TapeMatrixShow }) {
           <span className="tm-prev-qty">{row.quantity}</span>
         </div>
       ))}
-      {show.totals && <div className="tm-prev-total"><i data-side="ask" /><i data-side="bid" /></div>}
+      {show.totals && (
+        <div className="tm-prev-total">
+          <span className="tm-foot-side"><span className="tm-foot-label">매도</span><b className="tm-down">503,493</b></span>
+          <span className="tm-foot-side"><span className="tm-foot-label">매수</span><b className="tm-up">642,943</b></span>
+        </div>
+      )}
     </div>
   );
 }

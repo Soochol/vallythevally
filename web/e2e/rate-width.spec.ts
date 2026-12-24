@@ -72,7 +72,7 @@ test("사다리의 등락률 글자색은 같은 행의 호가 가격 글자색�
 });
 
 test("자유 배치에서 등락률을 끄면 10호가와 호가주문 창이 48px 좁아지고 켜면 되돌아온다", async ({ page, scenario }) => {
-  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.27, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
+  await canvasWith(page, scenario, { book: { x: 0.02, y: 0.31, w: 0.35, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
   const targets = [frame(page, "book"), frame(page, "order")];
   const quantities = [book(page), win(page)].map((area) => rows(area).first().locator(".mw-qty").first());
   const before = await Promise.all(targets.map(width));
