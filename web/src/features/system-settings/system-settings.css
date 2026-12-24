@@ -42,8 +42,6 @@
   .sys-body { padding: 0 var(--sys-body-px) var(--sys-body-px); }
   .sys-stack { display: flex; flex-direction: column; gap: var(--sys-stack-gap, var(--s4)); }
   .sys-card { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--s3)); padding: var(--sys-card-pad, var(--s4)); }
-  .sys-card-tight { gap: var(--s1); }
-  .sys-card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sys-card-gap, var(--s3)); padding: var(--sys-card-pad, var(--s4)); }
   .sys-flat { margin-inline: calc(-1 * var(--sys-card-pad, var(--s4))); }
   .sys-flat:first-child { margin-top: calc(-1 * var(--sys-card-pad, var(--s4))); }
   .sys-stack > .sys-flat + .sys-flat { margin-top: calc(-1 * var(--sys-stack-gap, var(--s4))); }

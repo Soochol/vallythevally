@@ -13,12 +13,10 @@ import {
 import {
   isPhoneStockSectionId,
   normalizeStockSection,
-  PHONE_STOCK_SECTIONS,
   type PhoneStockSectionId,
 } from "../phone-shell/routes";
 
 export type StockSectionId = PhoneStockSectionId;
-export const STOCK_SECTIONS = PHONE_STOCK_SECTIONS;
 export const isStockSectionId = isPhoneStockSectionId;
 export { normalizeStockSection };
 

@@ -17,7 +17,6 @@ const recentIconStore = createRecentListStore<string>(
   (item) => (typeof item === "string" ? (migrateMemoIcon(item) ?? null) : null),
 );
 
-export const readRecentMemoIcons = recentIconStore.read;
 export const rememberMemoIcon = recentIconStore.remember;
 export const useRecentMemoIcons = recentIconStore.useRecent;
 

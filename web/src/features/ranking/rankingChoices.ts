@@ -2,7 +2,7 @@ import type { Excludes } from "../../api/generated/Excludes";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingMarket } from "../../api/generated/RankingMarket";
 import type { Venue } from "../../api/generated/Venue";
-import { RANKING_NAME, type RankingKind } from "../../layout/windows/rankingKinds";
+import { type RankingKind } from "../../layout/windows/rankingKinds";
 
 export interface RankingCategory {
   id: string;
@@ -128,8 +128,6 @@ export function conditionsOf(ranking: Ranking): readonly Condition[] {
   if ("excludeManaged" in ranking) toggle(ranking.excludeManaged, "excludeManaged", "관리종목 빼기", (on) => patch(ranking, "excludeManaged", on));
   return out;
 }
-
-export const rankingName = (ranking: Ranking): string => RANKING_NAME[ranking.kind];
 
 const CHOICE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
   venue: VENUE_LABEL,

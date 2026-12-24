@@ -14,7 +14,6 @@ export type RuleSpec =
   | { readonly kind: "daily_count"; readonly count: number }
   | { readonly kind: "daily_loss"; readonly manwon: number };
 
-export type RuleKind = RuleSpec["kind"];
 export type JournalRule = RuleSpec & { readonly id: string; readonly on: boolean };
 
 export const MAX_JOURNAL_RULES = 20;

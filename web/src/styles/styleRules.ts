@@ -728,7 +728,6 @@ export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/phone/PeriodChips.tsx": "휴대폰",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
   "/src/features/workspace/ChartJumpChip.tsx": "풍선 도움말(role=tooltip)",
-  "/src/features/similar/SimilarRowTip.tsx": "풍선 도움말(role=tooltip)",
   "/src/features/session-moments/SessionMoments.tsx": "토스트·상태 안내(pointer-events: none)",
 };
 

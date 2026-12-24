@@ -132,7 +132,6 @@ export const REGULAR_START_MIN = 9 * 60;
 export const REGULAR_END_MIN = 15 * 60 + 30;
 export const AFTERMARKET_END_MIN = 20 * 60;
 export const WHALE_VALUE_WON = 50_000_000;
-export const REPLAY_SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
 const KST_OFFSET_SECONDS = 9 * 3600;
 const MINUS = "\u2212";
@@ -167,12 +166,6 @@ export function formatReplayClock(secFloat: number, withMs = true): string {
 export function formatReplayHM(secFloat: number): string {
   const clamped = Math.max(0, Math.min(86_399, Math.floor(secFloat)));
   return `${pad2(Math.floor(clamped / 3600))}:${pad2(Math.floor((clamped % 3600) / 60))}`;
-}
-
-export function formatSignedQty(value: number): string {
-  const rounded = Math.round(value);
-  if (rounded === 0) return "0";
-  return `${rounded > 0 ? "+" : MINUS}${Math.abs(rounded).toLocaleString("ko-KR")}`;
 }
 
 export function formatWonCompact(won: number): string {
@@ -734,10 +727,6 @@ export function stepTickSec(frames: readonly ReplayFrame[], cursorSec: number, d
   const idx = frameIndexAt(frames, cursorSec);
   const next = Math.max(0, Math.min(frames.length - 1, idx + dir));
   return frames[next]!.t;
-}
-
-export function clampCursorSec(sec: number, startSec: number, endSec: number): number {
-  return Math.max(startSec, Math.min(Math.max(startSec, endSec - 0.1), sec));
 }
 
 function findReferenceBook(books: readonly BookReplayBook[], currentIndex: number, mode: DeltaMode): BookReplayBook | null {

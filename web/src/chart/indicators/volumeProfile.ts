@@ -5,8 +5,6 @@ import type { VolumeProfilePage } from "../../api/generated/VolumeProfilePage";
 import { isIntraday, kstDay } from "../../lib/time";
 import type { VolumeProfileSpec } from "./kinds";
 
-export type VolumeProfileMode = "vrvp" | "session";
-
 export interface VolumeProfileBinView {
   readonly low: number;
   readonly high: number;

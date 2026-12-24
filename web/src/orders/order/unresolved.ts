@@ -46,7 +46,6 @@ export interface UnresolvedState {
   reset(): void;
 }
 
-export const RESOLVED_SHOW_MS = CLOSED_SHOW_MS;
 const MAX_KNOWN_RESULTS = 2_000;
 
 export const RECHECK_MS = 600_000;

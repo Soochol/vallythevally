@@ -53,13 +53,11 @@
   .jrn-fills, .jrn-group-memos { max-height: none; overflow-y: visible; }
   .jrn-chart-box { flex: none; height: min(56dvh, 400px); }
   .jrn-row { grid-template-columns: auto minmax(0, 1fr) 64px 72px; min-height: 54px; padding: var(--s2); }
-  .jrn-seg button,
   .jrn-icon-btn,
   .jrn-txt-btn,
   .jrn-select,
   .jrn-route-btn,
   .jrn-tok,
-  .jrn-sw,
   .jrn-quick-links button,
   .jrn-rt-tab,
   .jrn-row-jump,
@@ -78,7 +76,6 @@
   .jrn-pt-mx-ctl select { min-height: var(--touch-min); min-width: var(--touch-min); }
   .jrn-ledger-row { min-height: var(--touch-min); height: auto; }
   .jrn-psec-card { min-height: var(--touch-min); }
-  .jrn-seg button { height: var(--touch-min); padding: 0 var(--s2); }
   .jrn-icon-btn { width: var(--touch-min); height: var(--touch-min); }
   .jrn-txt-btn, .jrn-select, .jrn-route-btn, .jrn-tok, .jrn-rt-tab { height: var(--touch-min); padding: 0 var(--s2); }
   .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl select { font-size: var(--fs-l); }

@@ -146,11 +146,6 @@ export const PenIcon = ({ size = 16 }: P) => (
     <path d="M13.5 7l3.5 3.5" />
   </Icon>
 );
-export const StopIcon = ({ size = 10 }: P) => (
-  <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden="true" className="flex-none">
-    <rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor" />
-  </svg>
-);
 
 export const PlayIcon = ({ size = 10 }: P) => (
   <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden="true" className="flex-none">
@@ -223,7 +218,6 @@ export const StarIcon = ({ size }: P) => <Icon size={size} path={ICON_PATHS.star
 export const SortIcon = ({ size = 12, dir }: P & { dir: "up" | "down" }) => <Icon size={size} path={ICON_PATHS[dir]} />;
 export const ExpandIcon = ({ size = 16 }: P) => <Icon size={size} path="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" />;
 
-export const CompareIcon = ({ size = 16 }: P) => <Icon size={size} path="M3 16l5-5 4 3 9-9M3 21l6-4 4 2 8-7" />;
 export const GearIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="3" />
@@ -381,14 +375,12 @@ export const DockIcon = ({ size = 16 }: P) => (
 export const TidyIcon = ({ size = 14 }: P) => (
   <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
 );
-export const MinimizeIcon = ({ size = 16 }: P) => <Icon size={size} path="M5 19h14" />;
 export const CheckCircleIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="8.5" />
     <path d="m8.5 12.3 2.4 2.4 4.6-5" />
   </Icon>
 );
-export const CloudIcon = ({ size = 24 }: P) => <Icon size={size} path="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a4 4 0 0 1-.5 8z" />;
 export const DocumentIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M6.5 3h7.8L19 7.7V19a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
@@ -409,11 +401,6 @@ export const SunIcon = ({ size = 16 }: P) => (
 export const MoonIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z" />
-  </Icon>
-);
-export const SyncIcon = ({ size = 12 }: P) => (
-  <Icon size={size}>
-    <path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4" />
   </Icon>
 );
 export const UserIcon = ({ size = 16 }: P) => (

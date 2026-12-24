@@ -7,7 +7,6 @@ import { describeMarketDay, FIRST_SESSION_SECOND } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
 
 export type { FeedGapCause };
-export type FeedLinkState = "live" | "lost" | "quiet";
 
 export type ScreenFeedEvent =
   | Exclude<FeedEvent, { type: "feed_link" } | { type: "resync" }>

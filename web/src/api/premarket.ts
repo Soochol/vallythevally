@@ -34,11 +34,6 @@ export function fetchPreMarketCompare(symbol: SymbolCode, days?: readonly string
   return getJson<PreMarketCompare>(`/api/symbols/${encodeURIComponent(symbol)}/premarket/compare${qs}`, signal);
 }
 
-export function fetchPreMarketSnapshot(date?: string, signal?: AbortSignal): Promise<PreMarketSnapshot> {
-  const qs = date ? `?date=${encodeURIComponent(date)}` : "";
-  return getJson<PreMarketSnapshot>(`/api/premarket/snapshot${qs}`, signal);
-}
-
 export function usePreMarketDays(symbol: SymbolCode | null, enabled = true) {
   const active = enabled && symbol !== null && !isIndexCode(symbol);
   return useQuery({
@@ -100,15 +95,4 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
     isPlaceholderData: past.isPlaceholderData || today.isPlaceholderData,
     refetch,
   };
-}
-
-export function usePreMarketSnapshot(date: string | undefined, enabled = true) {
-  return useQuery({
-    queryKey: ["premarket", "snapshot", date ?? "latest"],
-    queryFn: ({ signal }) => fetchPreMarketSnapshot(date, signal),
-    enabled,
-    staleTime: STALE_MS,
-    gcTime: GC_TIME_MS,
-    refetchInterval: (query) => (enabled && query.state.data?.source === "flow" ? LIVE_FLOW_POLL_MS : false),
-  });
 }

@@ -108,10 +108,6 @@ export function tradingDaysBetween(d0: string, d1: string): number {
   return count;
 }
 
-export function parseTimeToMinutes(raw: string): number {
-  return Math.floor(parseTimeToSeconds(raw) / 60);
-}
-
 export function formatMinutes(minutes: number): string {
   const safe = Math.max(0, Math.floor(minutes));
   return `${pad2(Math.floor(safe / 60))}:${pad2(safe % 60)}`;

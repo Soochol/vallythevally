@@ -6,8 +6,6 @@ export interface EngineEndpoints {
   readonly wsUrl: string;
 }
 
-export const DEFAULT_ENDPOINTS: EngineEndpoints = { restUrl: KIWOOM_REST_URL, wsUrl: KIWOOM_WS_URL };
-
 export function overrideEndpoints(restUrl: string | undefined, wsUrl: string | undefined): EngineEndpoints {
   return { restUrl: (restUrl ?? KIWOOM_REST_URL).replace(/\/+$/, ""), wsUrl: wsUrl ?? KIWOOM_WS_URL };
 }

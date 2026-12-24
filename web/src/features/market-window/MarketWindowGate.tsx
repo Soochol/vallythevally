@@ -131,13 +131,3 @@ export function MarketWindowGate({ id, children }: { id: WindowId; children(code
   if (blocked) return <FeedConnectGate testId="market-window-gate" message={linkUserText(link)} />;
   return <>{children(code)}</>;
 }
-
-export function PreparingBody({ code, kindName }: { code: SymbolCode; kindName: string }) {
-  const name = useSymbolInfo(code).data?.name ?? code;
-  return (
-    <div className="mw-preparing" data-testid="market-window-preparing" data-symbol={code}>
-      <b>{name}</b>
-      <span>{kindName} 준비 중</span>
-    </div>
-  );
-}

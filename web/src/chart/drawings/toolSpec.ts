@@ -45,8 +45,6 @@ export type Shape =
   | { kind: "hband"; y1: number; y2: number; x1: number; x2: number; fill: Fill }
   | { kind: "vline"; x: number; stroke: Stroke; allPanes: boolean };
 
-export type ShapeKind = Shape["kind"];
-
 export interface AxisLabel {
   axis: "price" | "time";
   value: number;
@@ -105,8 +103,6 @@ export type StyleField<S> =
   | { kind: "textStyle"; label: string; lens: Lens<S, TextStyle> }
   | { kind: "text"; label: string; multiline: boolean }
   | { kind: "levels"; label: string; max: 24; lens: Lens<S, readonly Level[]> };
-
-export type StyleFieldKind = StyleField<unknown>["kind"];
 
 export interface BarFields<S> {
   lineColor?: Lens<S, Color>;

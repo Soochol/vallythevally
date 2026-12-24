@@ -11,7 +11,6 @@ export const REPORT_RETRY_FIRST_MS = 5_000;
 export const REPORT_RETRY_MAX_MS = 60_000;
 export const ENGINE_READY_WAIT_MS = 10_000;
 export const LEDGER_POLL_MS = 5_000;
-export const BEAT_LEDGER_LAG_MAX_MS = 30_000;
 export const ANSWER_SLACK_MS = 2_000;
 
 export const ENGINE_ORDER_RATE_LIMIT_RESENDS = 2;

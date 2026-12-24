@@ -298,16 +298,6 @@
   font-size: var(--fs-xs);
 }
 
-.phone-matrix-head {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 22px;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
 .phone-matrix-cell {
   --matrix-pct: 0%;
   display: inline-flex;
@@ -895,9 +885,7 @@ button.phone-matrix-cell {
 :is(
   .phone-flow-card,
   .phone-me-bal-card,
-  .phone-stock-chart-alert,
-  .phone-stock-axis-row,
-  .phone-stock-strip-card
+  .phone-stock-chart-alert
 ) {
   border: 0;
   border-radius: var(--r-l);
@@ -905,7 +893,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
   .phone-flow-cell-val,
@@ -917,7 +904,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
   .phone-flow-cell-val,

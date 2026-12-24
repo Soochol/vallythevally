@@ -93,17 +93,9 @@ export type OtherWindowState = { [K in OtherWindowKind]: { id: WindowId; link: L
 export type WindowStateOf<K extends WindowKind> = Extract<WindowState, { kind: K }>;
 
 export type { BrokerBoardScope, BrokerCards, BrokerView };
-export type WatchlistWindowState = WindowStateOf<"watchlist">;
-export type ScreenerWindowState = WindowStateOf<"screener">;
 export type PinnableWindowState = WindowStateOf<PinnedSymbolKind>;
-export type BrokersWindowState = WindowStateOf<"brokers">;
-export type OrderWindowState = WindowStateOf<"order">;
-export type RankingWindowState = WindowStateOf<"ranking">;
 export type SimilarWindowState = WindowStateOf<"similar">;
 export type IndexIntradayWindowState = WindowStateOf<"index_intraday">;
-export type InvestorsWindowState = WindowStateOf<"investors">;
-export type NewsWindowState = WindowStateOf<"news">;
-export type TapeMatrixWindowState = WindowStateOf<"tape_matrix">;
 export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit, NewsScope };
 
 export function isNewsScope(value: unknown): value is NewsScope {

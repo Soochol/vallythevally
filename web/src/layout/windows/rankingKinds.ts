@@ -19,5 +19,3 @@ export const RANKING_NAME: Readonly<Record<RankingKind, string>> = Object.freeze
 });
 
 export const RANKING_KINDS: readonly RankingKind[] = Object.freeze(Object.keys(RANKING_NAME) as RankingKind[]);
-
-export const isRankingKind = (kind: unknown): kind is RankingKind => typeof kind === "string" && Object.hasOwn(RANKING_NAME, kind);

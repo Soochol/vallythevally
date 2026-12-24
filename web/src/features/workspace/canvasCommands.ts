@@ -1,4 +1,3 @@
-import { equalizeAll } from "../../layout/dock/balance";
 import { tidyWindows } from "../../layout/canvas/arrange";
 import { toRatio, workArea } from "../../layout/canvas/geometry";
 import { growForLadderDensity } from "../../layout/ladderHeight";
@@ -126,11 +125,4 @@ export function tidyCanvas() {
   };
   state.arrange({ windows: state.layout.windows, placement: { ...state.layout.placement, canvas } });
   if (undersized) useSelectionStore.getState().showToast(undersizedWindowNotice(undersized));
-}
-
-export function equalizeDockSizes() {
-  const state = useLayoutStore.getState();
-  const room = workspacePlacementRoom();
-  const dock = state.layout.placement.dock;
-  if (room && dock) state.setDock(equalizeAll(dock, { ...room.dock, windows: windowRefs(state.layout.windows) }));
 }

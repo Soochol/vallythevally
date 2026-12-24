@@ -181,8 +181,6 @@ export function isLockedKey(combo: KeyCombo, group?: HotkeyGroup): boolean {
   return shift && !alt && code === "Slash";
 }
 
-export const LOCKED_KEY_LABELS: readonly string[] = ["Esc", "Tab", "Enter", "Delete", "Backspace", "방향키", "Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Shift+/", "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+R", "Ctrl+L", "F5", "Ctrl·Alt·Shift만 누른 것"];
-
 const isBindableKey = (key: unknown, group: HotkeyGroup | undefined): key is KeyString => {
   const combo = parseKey(key);
   return combo !== null && !isLockedKey(combo, group);

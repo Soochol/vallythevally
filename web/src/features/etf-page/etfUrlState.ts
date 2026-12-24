@@ -155,10 +155,6 @@ export interface SimilarUrlState {
   order: SortState | null;
 }
 
-export const DEFAULT_SIMILAR_STATE: SimilarUrlState = {
-  order: null,
-};
-
 export interface DrilldownFrom {
   tab: TabId;
   search: string;

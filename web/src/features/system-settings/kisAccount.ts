@@ -6,7 +6,6 @@ export const ACCOUNT_SHAPE_HINT = "12345678-01";
 export const ACCOUNT_NUMBER_HINT = `8자리-2자리 (${ACCOUNT_SHAPE_HINT} 모양). 한투 앱에서 이 앱키를 신청한 계좌`;
 export const HTS_ID_PLACEHOLDER = "비워 두면 체결 알림 없음";
 export const NO_ACCOUNT_TEXT = "계좌번호 없음";
-export const NO_ACCOUNT_ORDER_NOTE = "계좌번호를 넣어야 주문 사용을 켤 수 있습니다";
 export const NO_HTS_ID_NOTE = "HTS ID가 없어 체결 알림을 받지 못합니다. 주문 뒤 조회로 맞춥니다";
 export const ENV_ACCOUNT_NOTE = ".env에서 읽음 · 읽기 전용. 바꾸려면 .env에서 해당 줄을 지우세요";
 

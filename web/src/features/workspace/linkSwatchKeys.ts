@@ -1,7 +1,6 @@
 import type { LinkColor } from "../../api/generated/LinkColor";
 import { LINK_COLORS } from "../../api/linkColors";
 
-export const SWATCH_COUNT = LINK_COLORS.length + 1;
 const OFF_INDEX = 0;
 const ROW_LENGTH = LINK_COLORS.length / 2;
 const FIRST_COLOR = 1;

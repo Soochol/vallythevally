@@ -65,15 +65,6 @@
   min-width: 0;
 }
 
-.bt-runbar-status {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s1) var(--s2);
-  min-width: 0;
-}
-
 .bt-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

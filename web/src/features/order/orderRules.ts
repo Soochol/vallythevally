@@ -188,9 +188,6 @@ export const dragSide = (source: DragSource): OrderSide =>
 export const dragQuantity = (source: DragSource): number =>
   source.kind === "chip" ? source.group.quantity : source.kind === "order" ? source.order.openQuantity : source.groups.reduce((sum, group) => sum + group.quantity, 0);
 
-export const dragOrderCount = (source: DragSource): number =>
-  source.kind === "chip" ? source.group.orders.length : source.kind === "order" ? 1 : source.groups.reduce((sum, group) => sum + group.orders.length, 0);
-
 export const movingGroups = (groups: readonly PriceGroup[], to: number): readonly PriceGroup[] => groups.filter((group) => group.price !== to && group.orders.length > 0);
 
 export type AmendAllPlan =

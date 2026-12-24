@@ -140,19 +140,6 @@
   font-weight: 500;
 }
 
-.bt-params {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: var(--s1) var(--s3);
-}
-
-.bt-param-name {
-  overflow: hidden;
-  color: var(--text-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .bt-readback ol {
   display: flex;
   flex-direction: column;

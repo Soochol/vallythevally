@@ -29,10 +29,6 @@ export class ScreenerHistoryRefusedError extends ApiRequestError {
   }
 }
 
-export type ScreenerHistoryOutcome =
-  | { kind: "ok"; result: ScreenerHistoryResult }
-  | { kind: "refused"; message: string; refused: readonly ScreenerHistoryRefusal[] };
-
 function isRefusalEntry(value: unknown): value is ScreenerHistoryRefusal {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as { target?: unknown; reason?: unknown };

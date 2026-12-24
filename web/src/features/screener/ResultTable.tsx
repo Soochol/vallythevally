@@ -51,7 +51,6 @@ import "../../styles/screener-live.css";
 
 const CELL_AFTER_FIRST = "pl-2";
 const flashClass = (flash: ValueFlashDirection | null) => (flash !== null ? "scr-cell-flash" : "");
-export const RESULT_KEYS_HINT = "↑↓ 결과 이동 · ↵ 칸에 열기";
 
 export interface KeyboardFocusRequest {
   code: SymbolCode;

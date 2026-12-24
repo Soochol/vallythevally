@@ -379,9 +379,6 @@
 .jrn-save-ind.on { opacity: 1; }
 
 .jrn-where {
-  --jrn-style-0: var(--ind-3);
-  --jrn-style-1: var(--ind-1);
-  --jrn-style-2: var(--ind-2);
   padding: var(--s4) 0 var(--s6);
 }
 .jrn-root .jrn-where { --bg: var(--page-well); padding-inline: 0; }

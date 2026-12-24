@@ -2,7 +2,6 @@ import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
 
 export type JournalPeriodType = "day" | "week" | "month" | "year" | "all";
-export type JournalView = "flow" | "cal" | "table";
 export type JournalPeriodGrain = "day" | "week" | "month" | "year";
 export type PeriodRowFlag = "live" | "partial";
 export type PeriodOptionalColumn = "cost" | "cum" | "rr" | "avg" | "mdd";
@@ -226,10 +225,8 @@ export const PAIRS: readonly PairDef[] = [
 ];
 
 export const HOLD_LABELS = ["5분 이하", "30분 이하", "2시간 이하", "당일 2시간+", "스윙 1~3일", "스윙 4일+"] as const;
-export const STYLE_LABELS = ["단발 진입", "불타기 (상승 분할)", "물타기 (하락 분할)"] as const;
 export const STYLE_SHORT = ["단발", "불타기", "물타기"] as const;
 export const RET_EDGES = [-5, -3, -2, -1, 0, 1, 2, 3, 5] as const;
-export const RET_LABELS = ["", "−5", "−3", "−2", "−1", "0", "1", "2", "3", "5"] as const;
 export const RET_FULL = [
   "−5% 미만",
   "−5 ~ −3%",
