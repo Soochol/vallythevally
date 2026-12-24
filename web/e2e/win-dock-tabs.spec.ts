@@ -368,12 +368,12 @@ test.describe("떠 있는 창 머리", () => {
     await expect(slotOf(page, "g1")).toHaveCount(1);
     await expect(ghost(page)).toBeVisible();
     await expect.poll(() => translateX(tabSlot(page, "cell-1"))).toBeGreaterThan(0);
-    const leavingStyle = await dragged.evaluate((el) => {
+    const leavingStyle = () => dragged.evaluate((el) => {
       const style = getComputedStyle(el);
       const child = el.firstElementChild ? getComputedStyle(el.firstElementChild) : null;
       return { outlineStyle: style.outlineStyle, backgroundColor: style.backgroundColor, boxShadow: style.boxShadow, childVisibility: child?.visibility ?? null };
     });
-    expect(leavingStyle).toEqual({ outlineStyle: "dashed", backgroundColor: "rgba(0, 0, 0, 0)", boxShadow: "none", childVisibility: "hidden" });
+    await expect.poll(leavingStyle).toEqual({ outlineStyle: "dashed", backgroundColor: "rgba(0, 0, 0, 0)", boxShadow: "none", childVisibility: "hidden" });
     await shot(page, info, "float-attach-mid-drag.png");
 
     await dragTo(page, body);
