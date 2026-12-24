@@ -273,7 +273,6 @@ for (const slice of SIGNED_OUT_ROUTE_SLICES) {
       await expect(page).toHaveURL(/\/$/);
       const home = page.getByTestId("logged-in-home");
       await expect(home).toBeVisible();
-      await expect(page.getByTestId("landing")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
       await expect(home.getByRole("button", { name: "로그인하고 시작하기" })).toBeVisible();
       await expect(page.getByTestId("account-menu-button")).toHaveCount(0);
@@ -322,7 +321,6 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
   await expect(page).toHaveURL(/\/$/);
   const home = page.getByTestId("logged-in-home");
   await expect(home).toBeVisible();
-  await expect(page.getByTestId("landing")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   await expect(page.getByTestId("account-menu-button")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "옆 막대" })).toHaveCount(0);
@@ -403,7 +401,6 @@ test("공개 모드 로그인 뒤 데스크톱은 /의 시장을 보고, 이미 
   await page.goto("/chart");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
-  await expect(page.getByTestId("landing")).toHaveCount(0);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await page.getByRole("button", { name: "Google로 로그인", exact: true }).click();
 
@@ -423,7 +420,7 @@ test("공개 모드 로그인 뒤 데스크톱은 /의 시장을 보고, 이미 
     scenario.publicMode.enable(null);
     const mobilePage = await mobileContext.newPage();
     await mobilePage.goto("/");
-    await expect(mobilePage.getByTestId("landing")).toBeVisible();
+    await expect(mobilePage.getByTestId("logged-in-home")).toBeVisible();
     await mobilePage.getByRole("button", { name: "로그인", exact: true }).click();
     await mobilePage.getByRole("button", { name: "Google로 로그인", exact: true }).click();
 

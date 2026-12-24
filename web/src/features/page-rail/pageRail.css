@@ -49,10 +49,10 @@
 .page-topbar-end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--s1); min-width: 0; }
 .page-topbar-end .acct-menu-anchor { margin-inline-start: 0; }
 @media (width < 64rem) { .desktop-topbar.page-topbar { gap: var(--s1); } .page-topbar-start { gap: var(--s2); } }
-@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .desktop-topbar.page-topbar { display: none; } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .desktop-topbar.page-topbar:not([data-signed-out]) { display: none; } }
 
 .page-stage { position: absolute; inset: 0; z-index: var(--z-sticky); margin: var(--island-gap); overflow-x: hidden; overflow-y: auto; border-radius: var(--r-l); background: var(--bg); }
-@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: 0 var(--s2) var(--s2); } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: 0 var(--s2) var(--s2); } .signed-out-stage > .page-stage { position: absolute; padding: 0; } .page-topbar[data-signed-out] .btn-primary { height: var(--ctl-l); } }
 
 .app-shell[data-page-bg] { background: var(--page-bg); }
 [data-page-bg] :is(.ui-island, .page-stage) { --bg: var(--page-bg); }

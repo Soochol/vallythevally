@@ -15,7 +15,6 @@ const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
-const landing = (page: Page) => page.getByTestId("landing");
 const loggedInHome = (page: Page) => page.getByTestId("logged-in-home");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const clickDisclosureOf = async (page: Page, code: string) => {
@@ -534,18 +533,16 @@ test("페이지의 로고도 로그인 홈으로 간다", async ({ page }) => {
   await expect(loggedInHome(page)).toBeVisible();
 });
 
-test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 옆 막대와 랜딩 없이 로그인 단추를 보인다", async ({ page, scenario }) => {
+test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 옆 막대 없이 로그인 단추를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/etf");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(landing(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   await expect(rail(page)).toHaveCount(0);
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(landing(page)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
 });
 

@@ -202,7 +202,6 @@ test("키 삭제가 실패하면 로그아웃하지 않고 로그인 상태를 �
   const alert = confirm.getByRole("alert");
   await expect(alert).toBeVisible();
   await expect(alert).toContainText("로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.");
-  await expect(page.getByTestId("landing")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   expect(logoutPosts).toBe(0);
 });

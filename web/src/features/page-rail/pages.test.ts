@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor, usesPageBackground } from "./pages";
+import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, usesPageBackground } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/chart")).toBe("workspace");
@@ -48,17 +48,10 @@ test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {
   }
 });
 
-test("바로가기 목록은 작업 영역과 운영과 요청사항을 제외한다", () => {
-  expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("workspace");
-  expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("ops");
-  expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("requests");
-});
-
 test("로컬 모드에서는 운영과 요청사항 페이지를 숨긴다", () => {
   const withoutRestricted = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops" && id !== "requests");
   expect(railPagesFor(false).map((page) => page.id)).toEqual(withoutRestricted);
   expect(railPagesFor(false, { operator: true, signedIn: true }).map((page) => page.id)).toEqual(withoutRestricted);
-  expect(shortcutPagesFor(false)).toEqual(SHORTCUT_PAGES);
   expect(isPageShown("ops", false, { operator: false })).toBe(false);
   expect(isPageShown("ops", false, { operator: true })).toBe(false);
   expect(isPageShown("requests", false, { signedIn: true })).toBe(false);
@@ -69,7 +62,6 @@ test("공개 모드 비로그인은 운영과 요청사항을 숨기고 로그�
   const withoutOps = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops");
   expect(railPagesFor(true, { operator: false, signedIn: false }).map((page) => page.id)).toEqual(withoutOpsAndRequests);
   expect(railPagesFor(true, { operator: false, signedIn: true }).map((page) => page.id)).toEqual(withoutOps);
-  expect(shortcutPagesFor(true)).toEqual(SHORTCUT_PAGES);
   expect(isPageShown("ops", true, { operator: false, signedIn: true })).toBe(false);
   expect(isPageShown("requests", true, { operator: false, signedIn: false })).toBe(false);
   expect(isPageShown("requests", true, { operator: false, signedIn: true })).toBe(true);

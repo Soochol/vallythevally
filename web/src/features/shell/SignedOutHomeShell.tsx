@@ -26,7 +26,8 @@ export function SignedOutHomeShell() {
       <header
         role="toolbar"
         aria-label="사이트 메뉴"
-        className="desktop-topbar page-topbar ui-island relative z-[var(--z-rail)] mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden"
+        data-signed-out=""
+        className="desktop-topbar page-topbar ui-island relative z-[var(--z-rail)] mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l"
       >
         <div className="page-topbar-start">
           <div className="topbar-zone" data-zone="app">
@@ -47,7 +48,7 @@ export function SignedOutHomeShell() {
           </button>
         </div>
       </header>
-      <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className="signed-out-stage relative flex min-h-0 min-w-0 flex-1">
         <LoginPromptProvider value={prompt}>
           <PageStage page="home" />
         </LoginPromptProvider>

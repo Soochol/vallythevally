@@ -1,8 +1,0 @@
-.landing-shortcuts-wrap { max-width: 1440px; margin: 0 auto; padding: clamp(var(--s5), 4vw, calc(var(--s6) * 2)) clamp(var(--s4), 5vw, calc(var(--s6) * 2 + var(--s2))) 0; }
-.landing-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
-.landing-shortcut {
-  display: flex; flex-direction: column; gap: var(--s2); height: 100%; padding: var(--s5); border: 1px solid transparent; border-radius: var(--r-l);
-  background: var(--surface); color: var(--text-2); font-size: var(--fs-m); line-height: 1.6;
-}
-.landing-shortcut strong { color: var(--text); font-size: var(--fs-l); }
-.landing-shortcut:hover { border-color: var(--accent); }
