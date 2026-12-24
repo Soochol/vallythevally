@@ -26,7 +26,7 @@ describe("applyLoginProgress", () => {
 
 describe("메일을 기다리는 상태", () => {
   test("이메일과 만료 시각만 남기고, 만료된 것은 되살리지 않는다", () => {
-    const pending = { email: "me@example.test", expiresAtMs: 5_000, resendAtMs: 3_000 };
+    const pending = { email: "me@example.test", expiresAtMs: 5_000, resendAtMs: 3_000, offerId: null };
     rememberPendingMail(pending);
 
     expect(Object.values(sessionStorage).map((value) => JSON.parse(value as string))).toEqual([pending]);

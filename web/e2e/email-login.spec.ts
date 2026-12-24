@@ -178,7 +178,7 @@ for (const { device, use } of DEVICES) {
       await page.reload();
       await expect(codeInput(page)).toBeVisible();
       await expect(page.getByText(EMAIL)).toBeVisible();
-      expect(await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem("vv.email-login")!)))).toEqual(["email", "expiresAtMs", "resendAtMs"]);
+      expect(await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem("vv.email-login")!)))).toEqual(["email", "expiresAtMs", "resendAtMs", "offerId"]);
 
       await page.getByRole("button", { name: "바꾸기" }).click();
       await expect(emailInput(page)).toHaveValue(EMAIL);
@@ -477,4 +477,31 @@ test("링크로 로그인한 뒤 뒤로 가도 쓴 토큰을 다시 보내지 �
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
   expect(bodiesOf(scenario, "/v1/email-login/link")).toHaveLength(1);
+});
+
+test("일반 로그인 메일을 기다리던 탭에 같은 주소의 연결 제안이 오면 선택 화면이 보인다", async ({ page, scenario }) => {
+  serveOffer(scenario, { id: OFFER_ID, verified: "google", email: EMAIL, candidates: ["email"] });
+  await sendMail(page);
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "이미 쓰던 계정이 있습니다" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "메일로 확인하고 연결" })).toBeEnabled();
+});
+
+test("연결 메일을 기다리는 상태는 그 제안의 연결 화면만 이어받는다", async ({ page, scenario }) => {
+  serveOffer(scenario, { id: OFFER_ID, verified: "google", email: EMAIL, candidates: ["email"] });
+  scenario.on("/v1/login-link/email", () => ({ body: { expiresAt: scenario.now / 1000 + 600 } }));
+  await page.goto("/login");
+  await page.getByRole("button", { name: "메일로 확인하고 연결" }).click();
+  await expect(codeInput(page)).toBeVisible();
+  await page.reload();
+  await expect(codeInput(page)).toBeVisible();
+
+  await page.goto("/");
+  await expect(loginDialog(page)).toHaveCount(0);
+  await loginButton(page).click();
+  await expect(emailInput(page)).toHaveValue("");
+
+  scenario.reply("/v1/login-link", { body: { id: "another-offer", verified: "google", email: EMAIL, candidates: ["email"] } satisfies LoginLinkOffer });
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "메일로 확인하고 연결" })).toBeVisible();
 });

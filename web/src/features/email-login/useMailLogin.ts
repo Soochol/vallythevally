@@ -27,7 +27,7 @@ const MAIL_FAILURE_TEXT: Readonly<Record<MailFailure, string>> = {
 
 interface Options {
   request(email: string): Promise<MailOutcome>;
-  restores?(pending: PendingMail): boolean;
+  offerId?: string;
   failureText?: Partial<Record<MailFailure, string>>;
 }
 
@@ -46,10 +46,10 @@ export interface MailLogin {
   submit(code: string): Promise<void>;
 }
 
-export function useMailLogin({ request, restores = () => true, failureText }: Options): MailLogin {
+export function useMailLogin({ request, offerId, failureText }: Options): MailLogin {
   const [pending, setPending] = useState<PendingMail | null>(() => {
     const recalled = recallPendingMail();
-    return recalled !== null && restores(recalled) ? recalled : null;
+    return recalled !== null && recalled.offerId === (offerId ?? null) ? recalled : null;
   });
   const [draft, setDraft] = useState(() => pending?.email ?? "");
   const [codeState, setCodeState] = useState<CodeState>("open");

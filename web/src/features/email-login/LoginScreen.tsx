@@ -133,7 +133,7 @@ function LinkFollow({ token, onRestart }: { readonly token: string; readonly onR
 }
 
 function LinkOffer({ offer, failure }: { readonly offer: LoginLinkOffer; readonly failure: string | null }) {
-  const mail = useMailLogin({ request: () => requestLinkMail(offer), restores: (pending) => pending.email === offer.email });
+  const mail = useMailLogin({ request: () => requestLinkMail(offer), offerId: offer.id });
   const separate = useMutation({ mutationFn: () => progressOrNavigate(createSeparateAccount(offer.id)) });
   const [leaving, setLeaving] = useState(false);
 

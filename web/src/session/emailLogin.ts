@@ -22,6 +22,7 @@ export interface PendingMail {
   readonly email: string;
   readonly expiresAtMs: number;
   readonly resendAtMs: number;
+  readonly offerId: string | null;
 }
 
 export type MailFailure = "limited" | "mail_failed" | "disabled" | "invalid" | "gone" | "unreachable";
@@ -93,7 +94,7 @@ async function mailFailureOf(response: Response): Promise<MailFailure> {
   return body?.code === "provider_disabled" ? "disabled" : "invalid";
 }
 
-async function postForMail(path: string, body: unknown, email: string): Promise<MailOutcome> {
+async function postForMail(path: string, body: unknown, { email, offerId }: Pick<PendingMail, "email" | "offerId">): Promise<MailOutcome> {
   try {
     const response = await fetch(path, jsonPost(body));
     if (!response.ok) return { kind: "failed", failure: await mailFailureOf(response) };
@@ -102,14 +103,14 @@ async function postForMail(path: string, body: unknown, email: string): Promise<
     const sentAtMs = date === null ? Number.NaN : Date.parse(date);
     const receivedAtMs = Date.now();
     const lifetimeMs = expiresAt * 1000 - (Number.isNaN(sentAtMs) ? receivedAtMs : sentAtMs);
-    return { kind: "sent", pending: { email, expiresAtMs: receivedAtMs + lifetimeMs, resendAtMs: receivedAtMs + RESEND_COOLDOWN_MS } };
+    return { kind: "sent", pending: { email, expiresAtMs: receivedAtMs + lifetimeMs, resendAtMs: receivedAtMs + RESEND_COOLDOWN_MS, offerId } };
   } catch {
     return { kind: "failed", failure: "unreachable" };
   }
 }
 
-export const requestEmailLogin = (request: EmailLoginRequest) => postForMail(EMAIL_LOGIN_PATH, request, request.email);
-export const requestLinkMail = (offer: Pick<LoginLinkOffer, "id" | "email">) => postForMail(LINK_EMAIL_PATH, { id: offer.id } satisfies LoginLinkChoice, offer.email);
+export const requestEmailLogin = (request: EmailLoginRequest) => postForMail(EMAIL_LOGIN_PATH, request, { email: request.email, offerId: null });
+export const requestLinkMail = (offer: Pick<LoginLinkOffer, "id" | "email">) => postForMail(LINK_EMAIL_PATH, { id: offer.id } satisfies LoginLinkChoice, { email: offer.email, offerId: offer.id });
 
 const PENDING_KEY = "vv.email-login";
 
@@ -133,7 +134,8 @@ export function recallPendingMail(nowMs: number = Date.now()): PendingMail | nul
   try {
     const stored = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as Partial<PendingMail> | null;
     if (typeof stored?.email !== "string" || typeof stored.expiresAtMs !== "number" || typeof stored.resendAtMs !== "number" || stored.expiresAtMs <= nowMs) return null;
-    return { email: stored.email, expiresAtMs: stored.expiresAtMs, resendAtMs: stored.resendAtMs };
+    if (stored.offerId !== null && typeof stored.offerId !== "string") return null;
+    return { email: stored.email, expiresAtMs: stored.expiresAtMs, resendAtMs: stored.resendAtMs, offerId: stored.offerId };
   } catch {
     return null;
   }
