@@ -19,7 +19,7 @@ use reqwest::Method;
 use serde_json::json;
 use server::script_assist::provider::{Provider, ProviderFailure, Reply};
 use server::shared_reads::{CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment};
-use shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+use shared_data::{Broker, DataKind, Header, ListedRow, LivePricesBody, SourceKey, SymbolsBody, data_path, live_price_path, write_snapshot_at};
 use shared_reads::{QuerySettings, Reads, ReadsConfig};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -454,8 +454,8 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
     let unused = OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 });
     assert_eq!(status.assist, OpsAssist { enabled: true, today: unused.clone(), month: unused });
     let OpsCell::Known(boards) = status.shared_data else { panic!("{body}") };
-    assert_eq!(boards.len(), 9);
-    assert_eq!(boards[0], OpsBoard { kind: OpsBoardKind::Symbols, as_of: Some(1_700_000_000) });
+    assert_eq!(boards.len(), 10);
+    assert_eq!(boards[0], OpsBoard { kind: OpsBoardKind::Symbols, as_of: Some(1_700_000_000), trading_secs_since: None });
     assert!(boards[1..].iter().all(|board| board.as_of.is_none()));
 
     let shown = body.to_lowercase();
@@ -463,6 +463,41 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
         assert!(!shown.contains(word), "{word}: {body}");
     }
     assert!(!shown.contains(&shared.path().to_string_lossy().to_lowercase()), "{body}");
+}
+
+#[tokio::test]
+async fn status_tells_a_live_price_stopped_during_trading_from_one_resting_after_the_close() {
+    let shared = tempfile::Builder::new().prefix("api-ops").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let at = |hour, minute, second| KstTime::from_kst_civil(day, TimeOfDay::hms(hour, minute, second).unwrap());
+    let write = |key: &str, written_at: KstTime| {
+        let header = Header::new(DataKind::LivePrice, day, written_at.unix(), written_at.unix(), vec![SourceKey { key_name: key.into(), broker: Broker::Kiwoom }]);
+        write_snapshot_at(live_price_path(shared.path(), DAY, key), header, LivePricesBody { stocks: Vec::new() }).unwrap();
+    };
+    write("collect-01", at(9, 30, 0));
+    write("collect-02", at(10, 0, 0));
+    let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    let clock = market_time::Clock::frozen(at(10, 0, 2));
+    let reads = Reads::new(&config, clock.clone()).unwrap();
+    reads.refresh(shared.path()).await;
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, Some(reads.clone()), None).await;
+
+    let written_at_ten = |trading_secs| OpsBoard { kind: OpsBoardKind::LivePrice, as_of: Some(at(10, 0, 0).unix()), trading_secs_since: Some(trading_secs) };
+    assert_eq!(live_price_of(&mut front).await, written_at_ten(2));
+    clock.jump(300);
+    assert_eq!(live_price_of(&mut front).await, written_at_ten(302), "장중에 멈춤");
+
+    write("collect-03", at(19, 59, 58));
+    reads.refresh(shared.path()).await;
+    clock.jump(at(23, 0, 0).unix() - clock.now().unix());
+    assert_eq!(live_price_of(&mut front).await, OpsBoard { kind: OpsBoardKind::LivePrice, as_of: Some(at(19, 59, 58).unix()), trading_secs_since: Some(2) }, "장이 끝나 쓰지 않음");
+}
+
+async fn live_price_of(front: &mut Front) -> OpsBoard {
+    front.harness.clock.advance_ms(api::ops::OPS_STATUS_CACHE_MS + 1);
+    let OpsCell::Known(boards) = status_of(&mut front.operator).await.shared_data else { panic!("공용 자료") };
+    boards.into_iter().find(|board| board.kind == OpsBoardKind::LivePrice).expect("실시간 가격")
 }
 
 #[tokio::test]

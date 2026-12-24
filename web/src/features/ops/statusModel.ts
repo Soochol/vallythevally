@@ -19,6 +19,7 @@ export const AGE_WARN_SECS = {
   intraday_themes: 120,
   vi_events: 120,
   market_overview: 180,
+  live_price: 60,
   screenerCopy: 86_400,
   upstream: 300,
 } as const satisfies Readonly<Record<OpsBoardKind | "screenerCopy" | "upstream", number>>;
@@ -41,6 +42,7 @@ export const BOARD_KIND_LABEL: Readonly<Record<OpsBoardKind, string>> = {
   intraday_themes: "장중 테마",
   vi_events: "변동성 완화",
   market_overview: "시장 종합",
+  live_price: "실시간 가격",
 };
 
 export const READ_CLASS_LABEL: Readonly<Record<OpsReadClass, string>> = {
@@ -134,7 +136,16 @@ export function formatFramesPerBatch(framesSent: number, batches: number): strin
   return (framesSent / batches).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
 }
 
-const isBoardLate = (board: OpsBoard, now: number): boolean => ageDisplay(now, board.asOf, boardWarnThreshold(board.kind)).warn;
+const isBoardLate = (board: OpsBoard, now: number): boolean =>
+  isAgeWarn(board.tradingSecsSince ?? ageSeconds(now, board.asOf), boardWarnThreshold(board.kind));
+
+export const NO_TRADING_LABEL = "체결 없는 시간";
+
+export function boardAgeDisplay(board: OpsBoard, now: number): AgeDisplay {
+  const age = ageDisplay(now, board.asOf, boardWarnThreshold(board.kind));
+  const warn = isBoardLate(board, now);
+  return { text: age.warn && !warn ? `${age.text} · ${NO_TRADING_LABEL}` : age.text, warn };
+}
 
 export function lateBoardsFirst(boards: readonly OpsBoard[], now: number): readonly OpsBoard[] {
   return [...boards].sort((a, b) => Number(isBoardLate(b, now)) - Number(isBoardLate(a, now)));
@@ -146,8 +157,8 @@ export interface AttentionItem {
   readonly detail: string;
 }
 
-function lateDetail(target: number, now: number, thresholdSecs: number): string {
-  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${durationText(thresholdSecs)}을 넘으면 표시`;
+function lateDetail(target: number, now: number, thresholdSecs: number, onlyWhileTrading = false): string {
+  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${onlyWhileTrading ? "장중 " : ""}${durationText(thresholdSecs)}을 넘으면 표시`;
 }
 
 export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
@@ -164,7 +175,7 @@ export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
   if (sharedData.state === "known") {
     for (const board of sharedData.value) {
       if (board.asOf === null || !isBoardLate(board, now)) continue;
-      items.push({ id: `board-${board.kind}`, title: `${boardKindLabel(board.kind)} 자료가 늦습니다`, detail: lateDetail(board.asOf, now, boardWarnThreshold(board.kind)) });
+      items.push({ id: `board-${board.kind}`, title: `${boardKindLabel(board.kind)} 자료가 늦습니다`, detail: lateDetail(board.asOf, now, boardWarnThreshold(board.kind), board.tradingSecsSince != null) });
     }
   }
   if (screenerCopy.state === "known") {

@@ -1,6 +1,6 @@
 import { toasts } from "./fixtures/toasts";
 import { expect, test } from "./harness";
-import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, OPS_GENERATED_AT, SAMPLE_OPS_STATUS, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -26,6 +26,7 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
 
   const attention = main.getByRole("status", { name: "확인할 것" });
   await expect(attention).toContainText("순위 자료가 늦습니다");
+  await expect(attention).toContainText("실시간 가격 자료가 늦습니다");
   await expect(attention).toContainText("알 수 없는 항목 4개");
 
   const figures = main.getByRole("group", { name: "핵심 숫자" });
@@ -41,6 +42,9 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
   await expect(shared).toContainText("알 수 없음");
 
   await expect(shared.getByRole("row").nth(1)).toContainText("순위");
+  const livePrice = shared.getByRole("row", { name: /실시간 가격/ });
+  await expect(livePrice).toContainText("09:25:12");
+  await expect(livePrice.locator('[data-warn="true"]')).toHaveText("5분 전");
   await expect(main.getByRole("region", { name: "실시간 허브" })).toContainText("25.5");
 
   await assertNoForbiddenCopy(page, main);
@@ -69,6 +73,22 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
   expect(opsAndCollectorRequests.some((req) => new URL(req.url()).pathname === "/v1/ops/collector/disk")).toBe(true);
   expect(opsAndCollectorRequests.some((req) => new URL(req.url()).pathname === "/api/collector/access")).toBe(false);
   expect(opsAndCollectorRequests.filter((req) => WRITE_METHODS.has(req.method()))).toEqual([]);
+});
+
+test("장이 끝나 쉬는 실시간 가격은 늦음이 아니라 체결 없는 시간으로 보인다", async ({ page, scenario }) => {
+  const resting = { kind: "live_price", asOf: OPS_GENERATED_AT - 10_800, tradingSecsSince: 2 } as const;
+  setupPublicOpsSession(scenario, {
+    roles: ["operator"],
+    opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, sharedData: { state: "known", value: [resting] } } },
+  });
+  await page.goto("/ops");
+
+  const main = page.getByRole("main", { name: "운영" });
+  const livePrice = main.getByRole("region", { name: "공용 자료" }).getByRole("row", { name: /실시간 가격/ });
+  await expect(livePrice).toContainText("3시간 전 · 체결 없는 시간");
+  await expect(livePrice.locator('[data-warn="true"]')).toHaveCount(0);
+  await expect(main.getByRole("status", { name: "확인할 것" })).not.toContainText("실시간 가격");
+  await assertNoForbiddenCopy(page, main);
 });
 
 test("비운영자 세션은 레일에 운영이 없고 /ops 직접 접근은 없는 페이지처럼 작업 영역으로 이동한다", async ({ page, scenario }) => {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use domain::{KstDate, TimeOfDay, Weekday};
+use domain::{KstDate, SESSION_CLOSE, SESSION_OPEN, TimeOfDay, Weekday};
 use serde::Deserialize;
 
 use crate::shared_data::CollectorPaths;
@@ -13,6 +13,9 @@ pub const DEFAULT_CLOSE_MINUTE: u16 = 15 * 60 + 30;
 const NEW_YEAR_OPEN_MINUTE: u16 = 10 * 60;
 const MIN_OPEN_MINUTE: u16 = 30;
 const MAX_CLOSE_MINUTE: u16 = 24 * 60 - 31;
+const PREMARKET_ENDS_BEFORE_OPEN_MINUTES: u16 = 10;
+const CLOSING_AUCTION_MINUTES: u16 = 10;
+const AFTER_MARKET_WAIT_MINUTES: u16 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TradingHours {
@@ -37,6 +40,13 @@ impl TradingHours {
 
     pub const fn close_minute(self) -> u16 {
         self.close_minute
+    }
+
+    pub fn continuous_trading_windows(self) -> Vec<(TimeOfDay, TimeOfDay)> {
+        let premarket = (self == Self::DEFAULT).then_some((SESSION_OPEN, minute_hms(self.open_minute - PREMARKET_ENDS_BEFORE_OPEN_MINUTES, 0)));
+        let regular = (minute_hms(self.open_minute, 0), minute_hms(self.close_minute - CLOSING_AUCTION_MINUTES, 0));
+        let after_market = (minute_hms(self.close_minute + AFTER_MARKET_WAIT_MINUTES, 0), SESSION_CLOSE);
+        premarket.into_iter().chain([regular, after_market]).filter(|(opens, closes)| opens < closes).collect()
     }
 
     pub fn after_hours_window(self, session: crate::api::AfterHoursSession) -> (TimeOfDay, TimeOfDay) {

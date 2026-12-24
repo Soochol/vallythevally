@@ -8,6 +8,7 @@ import {
   ageSeconds,
   attentionItems,
   BOARD_KIND_LABEL,
+  boardAgeDisplay,
   boardKindLabel,
   durationText,
   formatAgeSeconds,
@@ -97,7 +98,7 @@ const NOW = Date.parse("2026-11-18T09:30:12+09:00") / 1000;
 const HEALTHY: OpsStatus = {
   accounts: { count: { state: "known", value: 38 }, limit: 100 },
   reads: { rejections: [], queryLanes: { state: "known", value: { open: 6, cooling: 0 } }, backtest: { state: "known", value: { running: 0, waiting: 0 } } },
-  sharedData: { state: "known", value: [{ kind: "symbols", asOf: NOW - 5400 }, { kind: "rankings", asOf: NOW - 60 }] },
+  sharedData: { state: "known", value: [{ kind: "symbols", asOf: NOW - 5400, tradingSecsSince: null }, { kind: "rankings", asOf: NOW - 60, tradingSecsSince: null }] },
   screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 600 } },
   upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
   assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
@@ -112,11 +113,26 @@ describe("확인할 것", () => {
   });
 
   test("기준을 넘은 자료는 마지막 시각과 기준을 함께 알리고 표 맨 앞에 온다", () => {
-    const boards = [{ kind: "symbols", asOf: NOW - 5400 }, { kind: "rankings", asOf: NOW - 120 }] as const;
+    const boards = [{ kind: "symbols", asOf: NOW - 5400, tradingSecsSince: null }, { kind: "rankings", asOf: NOW - 120, tradingSecsSince: null }] as const;
     expect(attentionItems({ ...HEALTHY, sharedData: { state: "known", value: [...boards] } })).toEqual([
       { id: "board-rankings", title: "순위 자료가 늦습니다", detail: "마지막 자료 09:28:12 · 2분 전 · 1분을 넘으면 표시" },
     ]);
     expect(lateBoardsFirst(boards, NOW).map((board) => board.kind)).toEqual(["rankings", "symbols"]);
+  });
+
+  test("실시간 가격은 장중에 멈추면 늦음으로, 체결 없는 시간에 쉬면 쉼으로 보인다", () => {
+    const stopped = { kind: "live_price", asOf: NOW - 300, tradingSecsSince: 300 } as const;
+    expect(boardAgeDisplay(stopped, NOW)).toEqual({ text: "5분 전", warn: true });
+    expect(attentionItems({ ...HEALTHY, sharedData: { state: "known", value: [stopped] } })).toEqual([
+      { id: "board-live_price", title: "실시간 가격 자료가 늦습니다", detail: "마지막 자료 09:25:12 · 5분 전 · 장중 1분을 넘으면 표시" },
+    ]);
+
+    const resting = { kind: "live_price", asOf: NOW - 10_800, tradingSecsSince: 2 } as const;
+    expect(boardAgeDisplay(resting, NOW)).toEqual({ text: "3시간 전 · 체결 없는 시간", warn: false });
+    expect(attentionItems({ ...HEALTHY, sharedData: { state: "known", value: [resting] } })).toEqual([]);
+    expect(lateBoardsFirst([resting, stopped], NOW)).toEqual([stopped, resting]);
+
+    expect(boardAgeDisplay({ ...stopped, asOf: NOW - 2, tradingSecsSince: 2 }, NOW)).toEqual({ text: "2초 전", warn: false });
   });
 
   test("원천 장애, 늦은 사본, 허브 문제를 모두 모은다", () => {
@@ -130,7 +146,7 @@ describe("확인할 것", () => {
   });
 
   test("받지 못한 칸은 정상으로 치지 않고 따로 센다", () => {
-    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null }] } };
+    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null, tradingSecsSince: null }] } };
     expect(attentionItems(status)).toEqual([]);
     expect(unknownCount(status)).toBe(2);
   });

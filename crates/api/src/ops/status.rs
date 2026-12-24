@@ -9,6 +9,7 @@ use url::Url;
 
 use super::collector::CollectorViews;
 use super::single_flight::SingleFlight;
+use super::trading_secs::trading_secs_between;
 use crate::app::AppState;
 use crate::read_limit::ReadClass;
 
@@ -20,7 +21,7 @@ const READ_CLASSES: [(ReadClass, OpsReadClass); 5] = [
     (ReadClass::Backtest, OpsReadClass::Backtest),
     (ReadClass::BacktestSweep, OpsReadClass::BacktestSweep),
 ];
-const BOARDS: [(DataKind, OpsBoardKind); 9] = [
+const BOARDS: [(DataKind, OpsBoardKind); 10] = [
     (DataKind::Symbols, OpsBoardKind::Symbols),
     (DataKind::SnapshotKrx, OpsBoardKind::SnapshotKrx),
     (DataKind::SnapshotCombined, OpsBoardKind::SnapshotCombined),
@@ -30,6 +31,7 @@ const BOARDS: [(DataKind, OpsBoardKind); 9] = [
     (DataKind::IntradayThemes, OpsBoardKind::IntradayThemes),
     (DataKind::ViEvents, OpsBoardKind::ViEvents),
     (DataKind::MarketOverview, OpsBoardKind::MarketOverview),
+    (DataKind::LivePrice, OpsBoardKind::LivePrice),
 ];
 
 pub(crate) struct StatusBoard {
@@ -105,7 +107,14 @@ fn backtest_queue(reads: &Reads) -> OpsBacktestQueue {
 
 fn boards(reads: &Reads) -> Vec<OpsBoard> {
     let now = reads.clock_now();
-    BOARDS.iter().map(|(kind, shown)| OpsBoard { kind: *shown, as_of: reads.shared().age_secs(*kind, now).map(|age| now.unix() - age) }).collect()
+    BOARDS
+        .iter()
+        .map(|(kind, shown)| {
+            let written_at = reads.shared().age_secs(*kind, now).map(|age| now.plus_secs(-age));
+            let trading_secs_since = written_at.filter(|_| *kind == DataKind::LivePrice).map(|at| trading_secs_between(at, now, |day| reads.trading_hours(day)));
+            OpsBoard { kind: *shown, as_of: written_at.map(|at| at.unix()), trading_secs_since }
+        })
+        .collect()
 }
 
 fn upstream(reads: &Reads) -> Option<OpsUpstream> {
