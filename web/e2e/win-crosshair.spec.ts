@@ -9,7 +9,7 @@ import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
 import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartFrame, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
-import { layoutTrigger, openOverview } from "./workspace-overview";
+import { layoutTrigger, openOverview, workspaceSettled } from "./workspace-overview";
 
 declare global {
   interface Window { pointedCrosshairTime: UTCTimestamp | null; nativeCrosshairEvents: (UTCTimestamp | null)[] }
@@ -190,6 +190,7 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정 시간 
   await expect(page.getByRole("group", { name: "십자선 연동", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(layoutTrigger(page)).toHaveAttribute("aria-expanded", "false");
+  await workspaceSettled(page);
 
   await point(page, 1, TARGET);
   await expect(marker(page)).toBeVisible();

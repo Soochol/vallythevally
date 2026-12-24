@@ -146,6 +146,8 @@ const phoneRowSelector = (screen: PhoneOpeningScreen): string => {
 
 const phoneRowClass = (screen: PhoneOpeningScreen): string => (screen === "rank" ? "phone-rank-row" : "phone-stock-row");
 
+const beforeRegularOpen = (scenario: Scenario): boolean => scenario.now < tradingMs("09:00:00");
+
 export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScreen, options: OpeningOptions = {}): Promise<PhoneOpening> {
   const { page, scenario, kiwoom } = rig;
   prepare(rig, options);
@@ -159,7 +161,12 @@ export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScre
   const rowClass = phoneRowClass(screen);
   const phone: PhoneOpening = { page, kiwoom, row, price: row.locator(`.${rowClass}-price`), rate: row.locator(`.${rowClass}-rate`) };
   await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
-  await expectPhonePrice(phone, "35,400", "+1.14%");
+  if (screen === "watch" && !options.nxtEnabled && beforeRegularOpen(scenario)) {
+    await expect(row).toContainText("KODEX 200");
+    await expect(phone.price).toHaveCount(0);
+  } else {
+    await expectPhonePrice(phone, "35,400", "+1.14%");
+  }
   return phone;
 }
 
@@ -169,7 +176,7 @@ export async function expectPhonePrice(phone: PhoneOpening, price: string, chang
 }
 
 export async function openOpening(rig: OpeningRig, options: OpeningOptions = {}): Promise<OpeningApp> {
-  const { page, kiwoom } = rig;
+  const { page, scenario, kiwoom } = rig;
   const orderWindow = options.orderWindow ?? "order";
   prepare(rig, options);
   await showDirectMeta(page.context());
@@ -186,7 +193,8 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
     order: page.getByTestId(ORDER_WINDOW_TEST_IDS[orderWindow]),
   };
   if (!options.keyless) await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
-  await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("885억");
+  if (!options.nxtEnabled && beforeRegularOpen(scenario)) await expect(app.row).toContainText("KODEX 200");
+  else await expect(app.row.locator('[data-cell="tradedValue"]')).toHaveText("885억");
   if (!options.keyless) {
     const filled = orderWindow === "order" ? ladders(app) : [app.book.getByTestId("price-ladder")];
     for (const ladder of filled) await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
@@ -206,7 +214,10 @@ export async function expectPriceCells(app: OpeningApp, cells: { readonly price:
   await expect(app.row.locator('[data-cell="changeRate"]')).toContainText(cells.changeRate);
 }
 
-export const expectBlankPriceCells = (app: OpeningApp): Promise<void> => expectPriceCells(app, { price: "—", change: null, changeRate: "—" });
+export async function expectBlankPriceCells(app: OpeningApp): Promise<void> {
+  await expect(app.row.locator('[data-cell="price"]')).toHaveText("");
+  for (const column of ["change", "changeRate", "tradedValue"]) await expect(app.row.locator(`[data-cell="${column}"]`)).toHaveCount(0);
+}
 
 export interface DayPrices {
   readonly open: string;
