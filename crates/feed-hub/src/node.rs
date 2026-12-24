@@ -7,7 +7,7 @@ use contract::ingest::HubId;
 use contract::ticket::TicketPublicKey;
 
 use crate::quota::DEFAULT_ACCOUNT_SYMBOLS;
-use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
+use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS};
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
 pub const ENV_PREFIX: &str = "TIKK_FEED_";
@@ -30,6 +30,8 @@ pub struct NodeSettings {
     pub ticket_key: TicketPublicKey,
     pub max_connections: NonZeroUsize,
     pub max_connections_per_account: NonZeroUsize,
+    pub max_visitor_connections_per_address: NonZeroUsize,
+    pub max_visitor_connections: Option<NonZeroUsize>,
     pub shared_dir: Option<PathBuf>,
     pub account_symbols: usize,
     pub collector_plan_dir: PathBuf,
@@ -57,6 +59,13 @@ impl NodeSettings {
         let required = |name: &str| get(name).ok_or_else(|| NodeError(format!("{name}가 필요합니다")));
         let max_connections = positive(get("TIKK_FEED_MAX_CONNECTIONS"), "TIKK_FEED_MAX_CONNECTIONS", DEFAULT_MAX_CONNECTIONS)?;
         let max_connections_per_account = positive(get("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT"), "TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT", DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT)?;
+        let max_visitor_connections_per_address = positive(get("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS"), "TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS", DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS)?;
+        let max_visitor_connections = get("TIKK_FEED_MAX_VISITOR_CONNECTIONS")
+            .map(|text| positive(Some(text), "TIKK_FEED_MAX_VISITOR_CONNECTIONS", max_connections))
+            .transpose()?;
+        if max_visitor_connections.is_some_and(|visitors| visitors >= max_connections) {
+            return fail("TIKK_FEED_MAX_VISITOR_CONNECTIONS는 TIKK_FEED_MAX_CONNECTIONS보다 작아야 합니다");
+        }
         let absolute_dir = |name: &str| match get(name) {
             None => Ok(None),
             Some(text) => {
@@ -76,6 +85,8 @@ impl NodeSettings {
             tap_dir,
             max_connections,
             max_connections_per_account,
+            max_visitor_connections_per_address,
+            max_visitor_connections,
             shared_dir,
             account_symbols,
             collector_plan_dir,

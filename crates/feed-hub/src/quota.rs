@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use contract::feed::{FeedChannel, SymbolId};
-use contract::ticket::AccountId;
+use contract::ticket::{AccountId, TicketHolder, VisitorAddress};
+
+use crate::hub::ConnId;
 
 pub const DEFAULT_ACCOUNT_SYMBOLS: usize = 100;
 
@@ -9,39 +11,75 @@ pub fn counts_toward_quota(channel: FeedChannel) -> bool {
     channel.is_stock()
 }
 
-#[derive(Debug)]
-pub struct AccountQuota {
-    limit: usize,
-    references: HashMap<AccountId, HashMap<SymbolId, u32>>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Subscriber {
+    Account(AccountId),
+    Visitor(VisitorAddress),
 }
 
-impl AccountQuota {
-    pub fn new(limit: usize) -> AccountQuota {
-        AccountQuota { limit, references: HashMap::new() }
+impl From<AccountId> for Subscriber {
+    fn from(account: AccountId) -> Subscriber {
+        Subscriber::Account(account)
+    }
+}
+
+impl From<TicketHolder> for Subscriber {
+    fn from(holder: TicketHolder) -> Subscriber {
+        match holder {
+            TicketHolder::Account { account, .. } => Subscriber::Account(account),
+            TicketHolder::Visitor(address) => Subscriber::Visitor(address),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuotaOwner {
+    Account(AccountId),
+    Connection(ConnId),
+}
+
+impl QuotaOwner {
+    pub fn of(subscriber: Subscriber, conn: ConnId) -> QuotaOwner {
+        match subscriber {
+            Subscriber::Account(account) => QuotaOwner::Account(account),
+            Subscriber::Visitor(_) => QuotaOwner::Connection(conn),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SymbolQuota {
+    limit: usize,
+    references: HashMap<QuotaOwner, HashMap<SymbolId, u32>>,
+}
+
+impl SymbolQuota {
+    pub fn new(limit: usize) -> SymbolQuota {
+        SymbolQuota { limit, references: HashMap::new() }
     }
 
-    pub fn refuses(&self, account: AccountId, symbol: Option<SymbolId>) -> bool {
-        let held = self.references.get(&account);
+    pub fn refuses(&self, owner: QuotaOwner, symbol: Option<SymbolId>) -> bool {
+        let held = self.references.get(&owner);
         held.map_or(0, HashMap::len) >= self.limit && !held.zip(symbol).is_some_and(|(held, symbol)| held.contains_key(&symbol))
     }
 
-    pub fn acquire(&mut self, account: AccountId, symbol: SymbolId) {
-        *self.references.entry(account).or_default().entry(symbol).or_insert(0) += 1;
+    pub fn acquire(&mut self, owner: QuotaOwner, symbol: SymbolId) {
+        *self.references.entry(owner).or_default().entry(symbol).or_insert(0) += 1;
     }
 
-    pub fn release(&mut self, account: AccountId, symbol: SymbolId) {
-        let Some(symbols) = self.references.get_mut(&account) else { return };
+    pub fn release(&mut self, owner: QuotaOwner, symbol: SymbolId) {
+        let Some(symbols) = self.references.get_mut(&owner) else { return };
         let Some(count) = symbols.get_mut(&symbol) else { return };
         *count -= 1;
         if *count == 0 {
             symbols.remove(&symbol);
         }
         if symbols.is_empty() {
-            self.references.remove(&account);
+            self.references.remove(&owner);
         }
     }
 
-    pub fn symbols(&self, account: AccountId) -> usize {
-        self.references.get(&account).map_or(0, HashMap::len)
+    pub fn symbols(&self, owner: QuotaOwner) -> usize {
+        self.references.get(&owner).map_or(0, HashMap::len)
     }
 }

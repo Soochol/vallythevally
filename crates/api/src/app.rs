@@ -21,7 +21,7 @@ use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDI
 use contract::device::{DeviceKeyBinding, check_signed_at};
 use contract::secret::SecretText;
 use contract::session::{LoginProvider, SessionView};
-use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
+use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketHolder, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -115,6 +115,11 @@ impl AppState {
 
     pub(crate) fn catalog_token(&self) -> Option<&Secret> {
         self.config.catalog_token.as_ref()
+    }
+
+    fn grant(&self, holder: TicketHolder, audience: Audience, now_ms: i64) -> Result<Json<TicketGrant>, ApiError> {
+        let claims = TicketClaims::new(audience, holder, TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000)).map_err(|_| ApiError::internal())?;
+        Ok(Json(TicketGrant { ticket: SecretText::new(self.signer.sign(&claims)), audience, expires_at: claims.expires_at() }))
     }
 }
 
@@ -816,9 +821,7 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
-    let claims = TicketClaims::new(Audience::Rt, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
-        .map_err(|_| ApiError::internal())?;
-    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at() }))
+    state.grant(TicketHolder::Account { account: record.account, device_key: device_key.fingerprint() }, request.audience, now_ms)
 }
 
 #[derive(Serialize)]

@@ -34,8 +34,14 @@ async fn run() -> Result<(), String> {
         let _ = commands.send(IngestCommand::HubGone(hub_id)).await;
     });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
-    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
-    let limits = ConnectionLimits { max_connections: settings.max_connections, max_connections_per_account: settings.max_connections_per_account };
+    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), max_visitor_connections_per_address = settings.max_visitor_connections_per_address.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
+    let limits = ConnectionLimits {
+        max_connections: settings.max_connections,
+        max_connections_per_account: settings.max_connections_per_account,
+        max_visitor_connections_per_address: settings.max_visitor_connections_per_address,
+        max_visitor_connections: settings.max_visitor_connections,
+    };
+    tracing::info!(max_visitor_connections = limits.visitor_capacity(), "방문자 동시 접속 상한");
     let listener = listener.tap_io(|stream| {
         if let Err(error) = stream.set_nodelay(true) {
             tracing::warn!(%error, "브라우저 연결에 TCP_NODELAY를 켜지 못했다");

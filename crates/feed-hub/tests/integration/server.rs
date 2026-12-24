@@ -4,7 +4,7 @@ use std::sync::Arc;
 use contract::device::DeviceKeyFingerprint;
 use contract::feed::*;
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use contract::ticket::{AccountId, Audience, TicketClaims, TicketId, TicketSigner};
+use contract::ticket::{AccountId, Audience, TicketClaims, TicketHolder, TicketId, TicketSigner, VisitorAddress};
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_hub::collected::spawn_collected_watcher;
@@ -36,7 +36,15 @@ fn ticket(audience: Audience, issued_at: i64) -> String {
 }
 
 fn ticket_for(account: AccountId, audience: Audience, issued_at: i64) -> String {
-    let claims = TicketClaims::new(audience, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), issued_at).unwrap();
+    signed(TicketHolder::Account { account, device_key: DeviceKeyFingerprint::from_bytes([2; 32]) }, audience, issued_at)
+}
+
+fn visitor_ticket(address: u8) -> String {
+    signed(TicketHolder::Visitor(VisitorAddress::from_bytes([address; 16])), Audience::Rt, NOW)
+}
+
+fn signed(holder: TicketHolder, audience: Audience, issued_at: i64) -> String {
+    let claims = TicketClaims::new(audience, holder, TicketId::from_bytes([3; 16]), issued_at).unwrap();
     signer().sign(&claims)
 }
 
@@ -124,7 +132,7 @@ async fn the_feed_needs_a_fresh_rt_ticket() {
     let running = start().await;
     assert_eq!(connect(&running, "not-a-ticket").await.err(), Some(401));
     assert_eq!(connect(&running, &ticket(Audience::Rt, NOW - 60)).await.err(), Some(401));
-    let forged = TicketSigner::from_seed(&[9; 32]).unwrap().sign(&TicketClaims::new(Audience::Rt, AccountId::from_bytes([1; 16]), DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap());
+    let forged = TicketSigner::from_seed(&[9; 32]).unwrap().sign(&TicketClaims::new(Audience::Rt, TicketHolder::Account { account: AccountId::from_bytes([1; 16]), device_key: DeviceKeyFingerprint::from_bytes([2; 32]) }, TicketId::from_bytes([3; 16]), NOW).unwrap());
     assert_eq!(connect(&running, &forged).await.err(), Some(401));
     assert!(connect(&running, &ticket(Audience::Rt, NOW - 59)).await.is_ok());
 }
@@ -499,7 +507,7 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
 
 #[tokio::test]
 async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
-    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5), ..ConnectionLimits::default() }).await;
     assert_health_counts(&running.base, 0, 2, 0).await;
 
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
@@ -545,7 +553,7 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
 
 #[tokio::test]
 async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
-    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5), ..ConnectionLimits::default() }).await;
     let tickets: Vec<String> = (10u8..18u8).map(|i| ticket_for(AccountId::from_bytes([i; 16]), Audience::Rt, NOW)).collect();
     let results = futures_util::future::join_all(tickets.iter().map(|ticket| connect(&running, ticket))).await;
 
@@ -581,7 +589,7 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
 
 #[tokio::test]
 async fn account_limit_4029_rejection_releases_its_global_slot() {
-    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1) }).await;
+    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1), ..ConnectionLimits::default() }).await;
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
     let ticket_c = ticket_for(AccountId::from_bytes([3; 16]), Audience::Rt, NOW);
@@ -604,7 +612,7 @@ async fn account_limit_4029_rejection_releases_its_global_slot() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
-    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1) }).await;
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1), ..ConnectionLimits::default() }).await;
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
 
@@ -808,4 +816,137 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
         })
     );
     assert!(timeout(Duration::from_millis(150), krx_socket.next()).await.is_err());
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn assert_closed_for_connection_limit(socket: &mut Socket) {
+    let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Close(Some(frame)) = reply else { panic!("{reply:?}") };
+    assert_eq!((u16::from(frame.code), frame.reason.as_str()), (4029, "connection_limit"));
+}
+
+async fn send_subscribe(socket: &mut Socket, channel: FeedChannel, symbol: &str) -> FeedServerMessage {
+    let subscribe = FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: SymbolCode::parse(symbol).unwrap(), resume_after: None, resume_epoch: None };
+    socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
+    next_control(socket).await
+}
+
+async fn assert_receives_print(socket: &mut Socket, print: TradePrint) {
+    let message = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(bytes) = message else { panic!("{message:?}") };
+    assert!(matches!(FeedFrame::decode(&bytes).unwrap().body, FeedBody::Trades(prints) if prints == vec![print]));
+}
+
+#[tokio::test]
+async fn a_full_house_of_visitors_still_admits_accounts_and_keeps_every_visitor() {
+    let running = start().await;
+    let mut visitors = Vec::new();
+    for address in 1..=15 {
+        for _ in 0..10 {
+            let mut socket = connect(&running, &visitor_ticket(address)).await.unwrap();
+            assert!(matches!(subscribe_trades(&mut socket).await, FeedServerMessage::Subscribed { .. }));
+            visitors.push(socket);
+        }
+    }
+
+    let mut over = connect(&running, &visitor_ticket(16)).await.unwrap();
+    assert_closed_for_connection_limit(&mut over).await;
+    let mut account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut account).await, FeedServerMessage::Subscribed { .. }));
+
+    let print = TradePrint { at_ms: 10, price: 70_000, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
+    running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print] } }).await.unwrap();
+    for socket in visitors.iter_mut().chain([&mut account]) {
+        assert_receives_print(socket, print).await;
+    }
+
+    let health = fetch_health(&running.base).await;
+    assert_eq!((&health["connections"], &health["maxConnections"], &health["rejectedConnections"]), (&serde_json::json!(151), &serde_json::json!(300), &serde_json::json!(0)), "{health}");
+    assert_eq!((&health["visitorConnections"], &health["maxVisitorConnections"], &health["maxVisitorConnectionsPerAddress"], &health["rejectedVisitorConnections"]), (&serde_json::json!(150), &serde_json::json!(150), &serde_json::json!(10), &serde_json::json!(1)), "{health}");
+}
+
+#[tokio::test]
+async fn one_address_holds_ten_visitor_connections_and_a_closed_one_returns_its_place() {
+    let mut running = start().await;
+    let mut held = Vec::new();
+    for _ in 0..10 {
+        held.push(connect(&running, &visitor_ticket(1)).await.unwrap());
+    }
+    let mut eleventh = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert_closed_for_connection_limit(&mut eleventh).await;
+    let mut elsewhere = connect(&running, &visitor_ticket(2)).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut elsewhere).await, FeedServerMessage::Subscribed { .. }));
+
+    let mut first = held.remove(0);
+    assert!(matches!(send_subscribe(&mut first, FeedChannel::Trades, "000660").await, FeedServerMessage::Subscribed { .. }));
+    wait_demand(&mut running.demand, |keys| keys.iter().any(|key| key.symbol.as_str() == "000660")).await;
+    first.close(None).await.unwrap();
+    drop(first);
+    wait_demand(&mut running.demand, |keys| keys.iter().all(|key| key.symbol.as_str() != "000660")).await;
+    let mut next = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut next).await, FeedServerMessage::Subscribed { .. }));
+}
+
+#[tokio::test]
+async fn the_visitor_caps_follow_the_configured_limits() {
+    let limits = ConnectionLimits { max_visitor_connections_per_address: nz(1), max_visitor_connections: Some(nz(2)), ..ConnectionLimits::default() };
+    let running = start_with(HubConfig::default(), limits).await;
+    let mut first = connect(&running, &visitor_ticket(1)).await.unwrap();
+    let mut same_address = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert_closed_for_connection_limit(&mut same_address).await;
+    let mut second = connect(&running, &visitor_ticket(2)).await.unwrap();
+    let mut third = connect(&running, &visitor_ticket(3)).await.unwrap();
+    assert_closed_for_connection_limit(&mut third).await;
+    for socket in [&mut first, &mut second] {
+        assert!(matches!(subscribe_trades(socket).await, FeedServerMessage::Subscribed { .. }));
+    }
+}
+
+#[tokio::test]
+async fn visitors_take_at_most_half_of_a_small_node_by_default_and_a_full_node_closes_them_with_4029() {
+    let small = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(4), ..ConnectionLimits::default() }).await;
+    let mut visitors = Vec::new();
+    for address in 1..=2 {
+        visitors.push(connect(&small, &visitor_ticket(address)).await.unwrap());
+    }
+    let mut third = connect(&small, &visitor_ticket(3)).await.unwrap();
+    assert_closed_for_connection_limit(&mut third).await;
+    let _first_account = connect(&small, &ticket(Audience::Rt, NOW)).await.unwrap();
+    let _second_account = connect(&small, &ticket(Audience::Rt, NOW)).await.unwrap();
+
+    let full = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), ..ConnectionLimits::default() }).await;
+    let _first = connect(&full, &ticket(Audience::Rt, NOW)).await.unwrap();
+    let _second = connect(&full, &ticket(Audience::Rt, NOW)).await.unwrap();
+    let mut visitor = connect(&full, &visitor_ticket(1)).await.unwrap();
+    assert_closed_for_connection_limit(&mut visitor).await;
+    assert_eq!(connect(&full, &ticket(Audience::Rt, NOW)).await.err(), Some(503));
+}
+
+#[tokio::test]
+async fn each_visitor_connection_has_its_own_hundred_symbols() {
+    let running = start().await;
+    let mut first = connect(&running, &visitor_ticket(1)).await.unwrap();
+    let mut second = connect(&running, &visitor_ticket(1)).await.unwrap();
+    for socket in [&mut first, &mut second] {
+        for n in 0..100 {
+            let reply = send_subscribe(socket, FeedChannel::Trades, &format!("{n:06}")).await;
+            assert!(matches!(reply, FeedServerMessage::Subscribed { .. }), "{n}번째 종목: {reply:?}");
+        }
+        let other_channel = send_subscribe(socket, FeedChannel::Quote, "000000").await;
+        assert!(matches!(other_channel, FeedServerMessage::Subscribed { .. }), "{other_channel:?}");
+        let over = send_subscribe(socket, FeedChannel::Trades, "000100").await;
+        assert!(is_rejected(&over, FeedRejectReason::SubscriptionLimit), "{over:?}");
+    }
+}
+
+#[tokio::test]
+async fn visitors_cannot_watch_whales() {
+    let running = start_with(HubConfig { whales_enabled: true, ..HubConfig::default() }, ConnectionLimits::default()).await;
+    let mut visitor = connect(&running, &visitor_ticket(1)).await.unwrap();
+    let refused = send_subscribe(&mut visitor, FeedChannel::Whales, "WHALE:ALL").await;
+    assert!(is_rejected(&refused, FeedRejectReason::UnsupportedStream), "{refused:?}");
+    let mut account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+    let watched = send_subscribe(&mut account, FeedChannel::Whales, "WHALE:ALL").await;
+    assert!(matches!(watched, FeedServerMessage::Subscribed { .. }), "{watched:?}");
 }
