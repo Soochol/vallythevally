@@ -397,7 +397,6 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   expect(moved.x).toBeGreaterThan(before.x);
   expect(moved.width).toBeGreaterThan(before.width);
   await expect(head(page, added.id)).toBeFocused();
-  await expect(head(page, added.id)).toHaveCSS("outline-style", "solid");
   await focusInView(frame(page, added.id).getByRole("button", { name: "차트 2 닫기" }));
   await page.keyboard.press("Enter");
   await expect(frame(page, added.id)).toHaveCount(0);
@@ -453,7 +452,6 @@ test("가려진 창 머리에 초점을 두면 드러나고 닫은 뒤 보이는
   await ready(page, 2);
   await focusInView(head(page, "cell-1"));
   await exposed(head(page, "cell-1"));
-  await expect(head(page, "cell-1")).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Delete");
   await expect(head(page, "cell-1")).toHaveCount(0);
   await expect(head(page, "cell-0")).toBeFocused();

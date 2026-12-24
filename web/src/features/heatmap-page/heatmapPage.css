@@ -119,7 +119,7 @@
 .hm-map { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 0; background: var(--bg); }
 .hm-map[data-fill] { height: 100%; aspect-ratio: auto; }
 .hm-tile { position: absolute; display: flex; align-items: flex-start; box-sizing: border-box; overflow: hidden; padding: 0; border: 0 solid transparent; border-width: 0 1px 1px 0; border-radius: var(--r-s); background-clip: padding-box; color: var(--text); text-align: left; transition: opacity var(--dur) var(--ease); }
-.hm-tile:hover, .hm-tile:focus-visible { z-index: var(--z-sticky); box-shadow: inset 0 0 0 2px var(--accent); }
+.hm-tile:hover { z-index: var(--z-sticky); box-shadow: inset 0 0 0 2px var(--accent); }
 .hm-tile[data-strong="true"] { color: var(--tile-ink-strong); }
 .hm-tile[data-dim="true"] { opacity: 0.16; }
 .hm-tile-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 0; padding: var(--s0) var(--s0) var(--s0) var(--s1); font-size: var(--fs-xs); line-height: 1.15; }
@@ -191,7 +191,7 @@
 .hm-atlas-body { position: relative; flex: 1; min-height: 0; }
 .hm-atlas-cell[data-atlas-collapsed] { padding: 0; }
 .hm-atlas-agg { position: relative; border-radius: var(--r-m); display: grid; place-items: center; width: 100%; height: 100%; padding: var(--s0); overflow: hidden; color: var(--text); font-size: var(--fs-xs); text-align: center; transition: opacity var(--dur) var(--ease); }
-.hm-atlas-agg:hover, .hm-atlas-agg:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.hm-atlas-agg:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 .hm-atlas-agg[data-strong="true"] { color: var(--tile-ink-strong); }
 .hm-atlas-agg[data-dim="true"] { opacity: 0.16; }
 .hm-atlas-agg-text { display: flex; flex-direction: column; max-width: 100%; overflow: hidden; line-height: 1.2; }
@@ -305,7 +305,6 @@
 .hm-theme-pick { display: grid; grid-template-columns: minmax(0, 1fr) 48px 68px 64px; gap: var(--s2); align-items: center; height: calc(var(--row-h) + var(--s2)); margin-left: calc(-1 * var(--s3)); padding: 0 var(--s3); border-radius: var(--r-m); font-size: var(--fs-row); cursor: pointer; user-select: none; }
 .hm-theme-pick > span { pointer-events: none; }
 .hm-theme-pick:hover { background: var(--hover); }
-.hm-theme-pick:focus-visible { outline: none; box-shadow: inset var(--ring-focus); }
 .hm-theme-pick[aria-current="true"] { background: var(--accent-soft); }
 .hm-theme-pick[aria-current="true"] .hm-theme-name { font-weight: 600; }
 .hm-theme-name { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }

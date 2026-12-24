@@ -48,7 +48,7 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 
   if (detail.kind === "ma") {
     return (
-      <section ref={maSectionRef} tabIndex={-1} role="region" aria-label="이동평균 설정" data-indicator-detail="ma" className="crp-detail outline-none">
+      <section ref={maSectionRef} tabIndex={-1} role="region" aria-label="이동평균 설정" data-indicator-detail="ma" className="crp-detail">
         <div className="crp-detail-head">
           <button type="button" className="crp-detail-back" aria-label="지표 목록으로" onClick={back}>
             <ChevronLeftIcon size={13} />
@@ -158,7 +158,7 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack,
       role="region"
       aria-label={`${specName(initial.spec)} 설정`}
       data-indicator-detail={detail.kind}
-      className="crp-detail outline-none"
+      className="crp-detail"
       onKeyDown={editor.undoKeys}
     >
       <div className="crp-detail-head">

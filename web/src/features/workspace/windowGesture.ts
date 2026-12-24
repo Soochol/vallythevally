@@ -33,6 +33,11 @@ export const ARROWS: Readonly<Record<string, Point>> = {
 
 export const topologyOf = (windows: readonly WindowState[]): string => windows.map((window) => window.id).join("\n");
 
+export type GesturePress = Pick<globalThis.PointerEvent, "button" | "isPrimary" | "pointerId" | "clientX" | "clientY" | "target" | "preventDefault" | "stopPropagation"> & { readonly currentTarget: EventTarget | null };
+
+export const windowGrabButton = (target: EventTarget | null): HTMLElement | null =>
+  target instanceof Element ? target.closest<HTMLElement>("[data-window-grab]:not([aria-expanded=true])") : null;
+
 export const isInteractiveTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button, input, a, select") !== null;
 

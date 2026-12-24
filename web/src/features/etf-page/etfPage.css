@@ -114,7 +114,6 @@
 .etf-overlay-dot[data-tone="ind1"] { background: var(--ind-1); }
 .etf-overlay-dot[data-tone="series2"] { background: var(--series-2); }
 .etf-shares-stage { position: relative; width: 100%; border: 0; border-radius: var(--r-m); background: transparent; overflow: hidden; touch-action: pan-y; }
-.etf-shares-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .etf-shares-svg { display: block; width: 100%; height: auto; }
 .etf-shares-section-label { fill: var(--text-3); font-size: var(--fs-xs); font-weight: 400; }
 .etf-shares-axis { fill: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }

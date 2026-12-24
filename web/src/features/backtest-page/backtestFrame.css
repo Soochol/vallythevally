@@ -161,11 +161,6 @@
   color: var(--text);
 }
 
-.bt-tool:focus-visible {
-  box-shadow: var(--ring-focus);
-  outline: none;
-}
-
 .bt-shell .bt-tool {
   background: var(--page-well);
 }
@@ -307,7 +302,6 @@
   font-size: var(--fs-s);
 }
 
-.bt-span select:focus-visible,
 .bt-span-date:focus-visible {
   box-shadow: var(--ring-focus);
   outline: none;

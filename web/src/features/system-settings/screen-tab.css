@@ -25,7 +25,6 @@
   .sys-den-bar[data-passed] i { background: color-mix(in srgb, var(--text) 55%, transparent); }
   .sys-den-bar[data-current] i { background: var(--text); }
   .sys-den-input:hover + .sys-den-bars .sys-den-bar:not([data-current]) i { background: color-mix(in srgb, var(--text) 40%, transparent); }
-  .sys-den-input:focus-visible + .sys-den-bars .sys-den-bar[data-current] i { box-shadow: var(--ring-focus); }
   .sys-den-ends { display: flex; justify-content: space-between; margin-top: var(--s0); color: var(--text-3); font-size: var(--fs-xs); }
   .sys-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); padding-top: var(--s0); }
   .sys-theme-option { display: grid; justify-items: center; gap: var(--s1); padding: var(--s0); border-radius: var(--r-m); color: var(--text-3); font-size: var(--fs-xs); }

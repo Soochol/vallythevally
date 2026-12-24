@@ -246,7 +246,7 @@ function KindSearch({ label, anchor, query, current, onQuery, onPick, onClose }:
         if (next !== null) { e.preventDefault(); e.stopPropagation(); buttons[(next + buttons.length) % buttons.length]?.focus(); }
       }}>
         {groups.map((group) => <PopGroup key={group.label} label={group.label}>
-          {group.choices.map((choice) => <button key={choice.kind} type="button" title={CHOICE_HINT[choice.kind]} aria-current={choice.kind === current || undefined} className="tb-btn -mx-2 flex h-auto min-h-[var(--ctl-m)] w-[calc(100%+2*var(--s2))] justify-start gap-3 px-2 text-s outline-none focus-visible:bg-[var(--hover)] aria-[current=true]:text-text" onClick={() => onPick(choice.kind)}><span className="flex-none">{choice.label}</span><span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-text-3">{CHOICE_HINT[choice.kind]}</span></button>)}
+          {group.choices.map((choice) => <button key={choice.kind} type="button" title={CHOICE_HINT[choice.kind]} aria-current={choice.kind === current || undefined} className="tb-btn -mx-2 flex h-auto min-h-[var(--ctl-m)] w-[calc(100%+2*var(--s2))] justify-start gap-3 px-2 text-s focus-visible:bg-[var(--hover)] aria-[current=true]:text-text" onClick={() => onPick(choice.kind)}><span className="flex-none">{choice.label}</span><span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-text-3">{CHOICE_HINT[choice.kind]}</span></button>)}
         </PopGroup>)}
         {choices.length === 0 && <p className="p-2 text-s text-text-2">맞는 조건이 없습니다</p>}
       </div>

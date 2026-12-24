@@ -155,11 +155,6 @@
   background: var(--accent-soft);
 }
 
-.idx-series-line:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .idx-series-line { height: var(--touch-min); }
 }

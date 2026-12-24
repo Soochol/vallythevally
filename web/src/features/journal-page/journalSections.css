@@ -548,7 +548,6 @@
 }
 .jrn-pt-mx button:hover { outline: 1px solid var(--line); }
 .jrn-pt-mx button[aria-pressed="true"] { outline: 2px solid var(--text); }
-.jrn-pt-mx button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .jrn-pt-mx button b { font-size: var(--fs-s); font-weight: 500; }
 .jrn-pt-mx button small { font-size: var(--fs-xs); color: var(--text-2); }
 .jrn-pt-mx-zero { border-radius: var(--r-s); background: repeating-linear-gradient(135deg, var(--line-subtle) 0 2px, transparent 2px 6px); }

@@ -100,7 +100,7 @@ export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panel
         onKeyDown={(e) => onDialogKeyDown(e, onClose)}
         onPointerDown={onPointerDown}
         className={
-          `ui-dialog flex ${width} flex-col overflow-hidden rounded-l outline-none` +
+          `ui-dialog flex ${width} flex-col overflow-hidden rounded-l` +
           sheetClass +
           (panelClassName ? ` ${panelClassName}` : "")
         }

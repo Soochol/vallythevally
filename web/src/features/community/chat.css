@@ -160,18 +160,6 @@
   }
 }
 
-.ch-ico:focus-visible,
-.ch-tool-btn:focus-visible,
-.ch-like:focus-visible,
-.ch-sym:focus-visible,
-.ch-send-btn:focus-visible,
-.ch-toast-action:focus-visible,
-.ch-av-btn:focus-visible,
-.ch-name-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .ch-body {
   position: relative;
   display: flex;

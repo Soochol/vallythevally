@@ -1,7 +1,6 @@
 .acct-menu-anchor { display: inline-flex; flex: none; align-items: center; margin-inline-start: var(--size-6); }
 .acct-trigger { display: inline-grid; place-items: center; width: var(--ctl-m); height: var(--ctl-m); padding: 0; border: 0; border-radius: var(--r-round); background: transparent; color: var(--text-2); cursor: pointer; }
 .acct-trigger:hover { background: var(--hover); box-shadow: 0 0 0 var(--s0) var(--hover); }
-.acct-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .acct-trigger[aria-expanded="true"] { background: var(--hover); box-shadow: 0 0 0 var(--s0) var(--hover); }
 
 .acct-avatar { --seed-h: 214; position: relative; display: inline-grid; flex: none; place-items: center; border-radius: var(--r-round); background: hsl(var(--seed-h) 42% 34%); color: hsl(var(--seed-h) 70% 92%); font-weight: 600; line-height: 1; }
@@ -35,7 +34,6 @@
 .acct-me-today b { color: var(--text); font-weight: 600; }
 .acct-me-rule { margin: 0; }
 .acct-me-rule summary { padding: var(--s1) 0; color: var(--text-2); font-size: var(--fs-s); cursor: pointer; }
-.acct-me-rule summary:focus-visible { outline: none; box-shadow: var(--ring-focus); border-radius: var(--r-s); }
 .acct-me-rule ul { margin: var(--s1) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-s); line-height: 1.7; }
 
 .acct-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--ctl-m); color: var(--text-2); font-size: var(--fs-s); }
@@ -57,7 +55,6 @@
 .acct-theme { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
 .acct-theme-item { display: grid; justify-items: center; gap: var(--s1); padding: var(--s0) var(--s0) 0; border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-3); font-size: var(--fs-xs); cursor: pointer; }
 .acct-theme-item[data-selected] { color: var(--text); font-weight: 600; }
-.acct-theme-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .acct-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); min-height: var(--ctl-m); padding: 0 var(--ctrl-pad-x); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-s); text-align: left; cursor: pointer; }
 .acct-item:hover, .acct-item:focus-visible { background: var(--hover); outline: none; }

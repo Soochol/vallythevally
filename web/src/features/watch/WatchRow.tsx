@@ -182,7 +182,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
           else onInsertBlankAbove(list.id, row);
         }}
         style={template}
-        className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left outline-none`}
+        className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left`}
       >
         <SymbolMark code={code} name={name} />
         <span className={`min-w-0 ${unknown ? "opacity-50" : ""}`}>

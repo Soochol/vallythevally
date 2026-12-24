@@ -85,11 +85,6 @@
   background: var(--hover);
 }
 
-.rq-row:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
 .rq-row[data-selected="true"],
 .rq-row[data-selected="true"]:hover {
   background: var(--accent-soft);

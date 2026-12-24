@@ -133,7 +133,6 @@
 .br-tr-brush-sel[data-can-pan=true] { cursor:grab; }
 .br-tr-brush-handle { cursor:ew-resize; }
 .br-tr-pin { cursor:pointer; }
-.br-tr-pin:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .br-foot-group { display:inline-flex; flex:0 1 auto; align-items:baseline; gap:var(--s1); min-width:0; }
 .br-foot-rest-muted { display:none; color:var(--text-3); }
 .br-foot-top { display:none; }
