@@ -5,7 +5,6 @@ import { formatKstClockSeconds, kstDay } from "../../lib/time";
 import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt } from "../book-replay/ReplayStrip";
-import { useLiveGate } from "../workspace/windowVisibility";
 import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
 import { formatQuantity } from "./format";
 import { type FooterView, type TotalSide, totalLabel } from "./footerView";
@@ -44,7 +43,7 @@ function replayRatioText(ask: number | null, bid: number | null): string {
 }
 
 export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
-  const liveSec = useServerSeconds(useLiveGate(view.kind !== "replay"));
+  const liveSec = useServerSeconds(false);
   if (view.kind === "replay") {
     const atText = formatReplayAt(view.at);
     const monthDay = atText.slice(0, "MM/DD".length);
@@ -69,7 +68,6 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
       </time>
     );
   }
-  const clock = formatKstClockSeconds(liveSec);
   const ratio = formatTotalRatio(ask, bid);
   const withRatio = (label: string): string => (ratio === "-" ? label : `${label} · 매도/매수 잔량 ${ratio}`);
   if (view.kind === "afterHours") {
@@ -83,20 +81,18 @@ export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
       </button>
     );
   }
-  const dateTime = new Date(liveSec * 1000).toISOString();
-  if (view.kind === "clock") {
-    const label = `서버 시각 ${clock} · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
+  if (view.kind === "regular") {
+    const label = `정규장 총잔량 보는 중 · 누르면 ${AFTER_HOURS_SESSION_LABEL[view.session]} 종가 잔량`;
     return (
-      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="clock" onClick={onToggle}>
-        <time dateTime={dateTime}><ClockText clock={clock} /></time>
+      <button type="button" className="mw-strip-clock" title={withRatio(label)} aria-label={label} data-testid="footer-clock" data-view="regular" onClick={onToggle}>
+        정규장
       </button>
     );
   }
-  const label = `서버 시각 ${clock}`;
   return (
-    <time className="mw-strip-clock" dateTime={dateTime} title={withRatio(label)} aria-label={withRatio(label)} data-testid="footer-clock" data-view="clock">
-      <ClockText clock={clock} />
-    </time>
+    <span className="mw-strip-clock" title={withRatio("총잔량")} data-testid="footer-clock" data-view="regular">
+      정규장
+    </span>
   );
 }
 

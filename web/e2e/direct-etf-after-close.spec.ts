@@ -214,7 +214,7 @@ async function expectClosingBook(book: Locator, options?: { readonly expectNote?
   const clock = book.getByTestId("footer-clock");
   await expect(async () => {
     if ((await clock.getAttribute("data-view")) === "after-hours") await clock.click();
-    await expect(clock).toHaveAttribute("data-view", "clock", { timeout: 1_000 });
+    await expect(clock).toHaveAttribute("data-view", "regular", { timeout: 1_000 });
     await expect(book.getByTestId("book-total-ask")).toHaveText("900", { timeout: 1_000 });
     await expect(book.getByTestId("book-total-bid")).toHaveText("900", { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });

@@ -220,7 +220,7 @@ test("접수 합계 칸은 사다리 주문 칸과 같은 열이고 사다리 �
   expect(sell.y).toBeGreaterThanOrEqual(ladder.y + ladder.height - 1);
   expect(Math.abs((sell.y + sell.height / 2) - (ask.y + ask.height / 2))).toBeLessThanOrEqual(2);
   const footerClock = page.getByTestId("footer-clock");
-  await expect(footerClock).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+  await expect(footerClock).toHaveText("정규장");
   await expect(footerClock).toHaveAttribute("title", /매도\/매수 잔량/);
 });
 

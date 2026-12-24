@@ -137,7 +137,7 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 
   await expect(lockRow(page)).toHaveCount(0);
   await expect(win(page).getByTestId("order-quantity-row")).toBeVisible();
   await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
-  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await expect(status(page)).toHaveCount(0);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,000");
   await cellAt(page, "buy", 70_100).dblclick();

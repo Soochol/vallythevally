@@ -74,7 +74,7 @@ async function startReplayAt(clock: string, period: "1m" | "5m" = "5m") {
   });
 }
 
-test("복기 중에는 별도 열 머리 없이 바닥 가운데 시계 자리에 복기 시각이 오고 실시간 시계는 대체된다", async () => {
+test("복기 중에는 별도 열 머리 없이 바닥 가운데 정규장 자리에 복기 시각이 온다", async () => {
   setup();
   const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
   await waitFor(() => expect(within(orderWindow()).getAllByTestId("order-chip")).toHaveLength(1));

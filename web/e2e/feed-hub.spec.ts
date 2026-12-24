@@ -290,7 +290,7 @@ test.describe("확장 실시간 채널", () => {
       await expect(page.getByTestId("book-total-bid")).toContainText("56,780");
     });
 
-    test("허브로 새 잔량이 오면 조회 없이 값이 바뀌고 시계를 누르면 정규 총잔량이 된다", async ({ page, scenario, hub }) => {
+    test("허브로 새 잔량이 오면 조회 없이 값이 바뀌고 가운데 글자를 누르면 정규 총잔량이 된다", async ({ page, scenario, hub }) => {
       const state = scenario.documents.uiState();
       scenario.documents.saveUiState({ ...state, venue: "krx", revision: state.revision + 1 });
       marketWindows(scenario);

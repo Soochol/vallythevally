@@ -83,11 +83,11 @@ test.describe("장전 시간외 잔량의 직결·허브 경로", () => {
     await expect(bid(page)).toHaveText("0");
   });
 
-  test("NXT 보기는 호가를 직결로 받고 시간외 잔량이 와도 시계만 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
+  test("NXT 보기는 호가를 직결로 받고 시간외 잔량이 와도 정규장만 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
     await showDirectMeta(context);
     setUp(scenario, "nxt", true);
     await open(page, true);
-    await expect(clock(page)).toHaveAttribute("data-view", "clock");
+    await expect(clock(page)).toHaveAttribute("data-view", "regular");
     await expect.poll(() => directCarries(kiwoom)).toContain(`0D:${CODE}_AL`);
     await expect.poll(() => hubStreams(hub)).not.toContain(`book|nxt|${CODE}`);
     sendTo(kiwoom, KEY_ONE.appKey, afterHoursFrame(CODE, "083512", 13_770, 0));

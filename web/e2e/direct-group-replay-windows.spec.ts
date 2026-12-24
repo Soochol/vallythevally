@@ -39,7 +39,7 @@ test("같은 그룹의 차트·10호가·호가주문·체결·프로그램 체�
 
   const otherGroup = [bookOf(page, "book-b"), orderOf(page, "order-b"), tradesOf(page, "trades-b"), programOf(page, "program-b"), brokersOf(page, "brokers-b")];
   for (const root of otherGroup) await expect(root).not.toHaveAttribute("data-replay");
-  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await pollSaved(() => activeFeedSubs(scenario, "book", GROUP_B.code).length).toBeGreaterThan(0);
 
   const bookSub = activeFeedSubs(scenario, "book", GROUP_B.code).at(-1)!.sub;
@@ -69,7 +69,7 @@ test("09:20 1분봉을 가리키면 막대와 그 그룹의 모든 창이 09:20:
     await expect(root.getByTestId("footer-clock")).toHaveText("11/25 09:20:59");
   }
   await expect(page.locator('[data-window-header="brokers-a"]').getByTestId("brokers-time")).toHaveText("09:20");
-  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
 });
 
 const rowsOf = (root: Locator) => root.getByTestId("ladder-info").evaluateAll((rows): [string, string][] => rows.map((row) => [row.querySelector("span")?.textContent ?? "", row.querySelector("b")?.textContent ?? ""]));
@@ -91,7 +91,7 @@ test("복기 중 시가·고가·저가·기준가 카드는 그 시각의 값�
   }
 });
 
-test("자료가 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊긴 범위와 앞뒤 단추가 나오며 실시간 시계가 사라진다", async ({ page, scenario }) => {
+test("자료가 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊긴 범위와 앞뒤 단추가 나오며 정규장 글자가 사라진다", async ({ page, scenario }) => {
   await openPlan(page, scenario, withDays(GAP_SHAPE));
   await openExplore(page, "cell-0");
   await clickTimelineAtSecond(page, "cell-0", secOfDay(9, 7, 30));
@@ -107,7 +107,7 @@ test("자료가 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊�
     await expect(root.getByTestId("replay-gap-before")).toHaveText("09:04 보기");
     await expect(root.getByTestId("replay-gap-after")).toHaveText("09:10 보기");
   }
-  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "regular");
   await releaseFocus(page);
   await page.keyboard.press("Space");
   await expect(barOf(page, "cell-0")).toHaveAttribute("data-mode", "explore");
