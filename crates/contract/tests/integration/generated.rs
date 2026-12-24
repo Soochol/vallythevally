@@ -5,6 +5,7 @@ use contract::audit::*;
 use contract::client_device::{ClientApp, ClientDevice, ClientOs};
 use contract::broker_profile::*;
 use contract::documents::*;
+use contract::email_login::*;
 use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
@@ -243,6 +244,14 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OpsHubStatus>(),
         generated::<OpsTapStatus>(),
         generated::<OpsFeedLatency>(),
+        generated::<LoginMethods>(),
+        generated::<EmailLoginRequest>(),
+        generated::<EmailLoginSent>(),
+        generated::<EmailLoginCode>(),
+        generated::<EmailLoginToken>(),
+        generated::<SignupRefusal>(),
+        generated::<LoginProgress>(),
+        generated::<LoginLinkOffer>(),
     ]
 }
 
