@@ -35,7 +35,7 @@ import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
 import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard";
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
 import { useCell } from "./stores/layout";
-import { usePersistStore } from "./stores/persist";
+import { useIsVisitor, usePersistStore } from "./stores/persist";
 import { useSelectionStore } from "./stores/selection";
 import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
@@ -91,8 +91,9 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
-  const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page);
-  const chatOpen = useCommPanelStore((s) => s.chatOpen);
+  const visitor = useIsVisitor();
+  const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page) && !visitor;
+  const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const shellBodyRef = useRef<HTMLDivElement>(null);
 

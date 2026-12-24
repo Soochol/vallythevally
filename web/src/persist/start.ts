@@ -1,8 +1,9 @@
 import { loadAccount } from "../session/accountApi";
 import { useAccountStore } from "../stores/account";
 import type { AccountStatus } from "../api/accountTypes";
+import { isVisitor } from "../stores/persist";
 import { boot, suspendSetup } from "./boot";
-import { type SetupLifecycle, stepFor } from "./startFlow";
+import { opensSetup, type SetupLifecycle, stepFor } from "./startFlow";
 
 export interface StartDeps {
   loadAccount(): Promise<void>;
@@ -10,6 +11,7 @@ export interface StartDeps {
   boot(): Promise<void>;
   suspendSetup(): void;
   reload(): void;
+  visiting(): boolean;
   subscribe(listener: (status: AccountStatus) => void): () => void;
 }
 
@@ -19,13 +21,14 @@ export const browserStartDeps: StartDeps = {
   boot,
   suspendSetup,
   reload: () => location.reload(),
+  visiting: isVisitor,
   subscribe: (listener) => useAccountStore.subscribe((s, prev) => s.status !== null && s.status !== prev.status && listener(s.status)),
 };
 
 export async function start(deps: StartDeps = browserStartDeps): Promise<void> {
   let lifecycle: SetupLifecycle = "waiting";
   deps.subscribe((status) => {
-    const step = stepFor(lifecycle, status);
+    const step = deps.visiting() && opensSetup(status) ? "reload" : stepFor(lifecycle, status);
     if (step === "boot") {
       lifecycle = "running";
       void deps.boot();

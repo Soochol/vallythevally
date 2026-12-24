@@ -232,7 +232,7 @@ function watchlistWindowsOf(layout: Layout): LegacyWatchWindow[] {
   return layout.windows.flatMap((w) => (w.kind === "watchlist" ? [{ id: w.id, grid: w.grid, view: w.view, list: w.list }] : []));
 }
 
-function buildEditableLayout(
+export function buildEditableLayout(
   source: Layout,
   lists: readonly Watchlist[],
   gridOverrides: ReadonlyMap<string, WatchGrid> | null,

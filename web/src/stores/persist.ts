@@ -4,7 +4,7 @@ import type { SaveState } from "../persist/saver";
 export const SAVE_TARGETS = ["layout", "ui", "watchlist"] as const;
 export type SaveTarget = (typeof SAVE_TARGETS)[number];
 
-export type BootPhase = { kind: "restoring" } | { kind: "ready" } | { kind: "offline"; message: string };
+export type BootPhase = { kind: "restoring" } | { kind: "ready" } | { kind: "visitor" } | { kind: "offline"; message: string };
 
 interface PersistState {
   phase: BootPhase;
@@ -21,3 +21,7 @@ export const usePersistStore = create<PersistState>()((set) => ({
   setPhase: (phase) => set({ phase }),
   setSave: (target, state) => set((s) => ({ saves: { ...s.saves, [target]: state } })),
 }));
+
+export const isVisitor = (): boolean => usePersistStore.getState().phase.kind === "visitor";
+
+export const useIsVisitor = (): boolean => usePersistStore((s) => s.phase.kind === "visitor");
