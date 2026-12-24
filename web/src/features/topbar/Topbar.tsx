@@ -20,7 +20,7 @@ export function Topbar() {
         <MockBadge />
       </div>
       <div className="topbar-search-slot">
-        <FindButton label="종목·지표 찾기" name="종목·지표·명령 찾기" onClick={() => openSearch()} />
+        <FindButton label="종목·창·지표 찾기" name="종목·창·지표·명령 찾기" onClick={() => openSearch()} />
         <TopbarClock />
         <ShellAlertButton variant="desktop" />
       </div>

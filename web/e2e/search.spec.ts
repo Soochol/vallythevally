@@ -130,7 +130,7 @@ test("시장 필터와 > 명령 모드에서 명령을 실행한다", async ({ p
   const input = dialog.getByRole("combobox");
   await input.fill("005930");
   await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
-  await dialog.getByRole("button", { name: "코스닥", exact: true }).click();
+  await dialog.getByRole("button", { name: "ETF", exact: true }).click();
   await expect(dialog.getByRole("option")).toHaveCount(0);
   await dialog.getByRole("button", { name: "전체", exact: true }).click();
   await expect(dialog.getByRole("option")).toHaveCount(1);
@@ -195,17 +195,17 @@ test("시장 표시는 값이 없는 줄도 있는 줄과 같은 왼쪽 끝에 �
   expect(markStyle).toEqual({ text: markStyle.text, color: markStyle.text, background: "rgba(0, 0, 0, 0)", weight: "600" });
 });
 
-test("코스닥 필터로 결과가 없으면 전체에서 찾기가 보이고 누르면 결과가 나온다", async ({ page }) => {
+test("ETF 필터로 결과가 없으면 전체에서 찾기가 보이고 누르면 결과가 나온다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await dialog.getByRole("combobox").fill("005930");
   await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
-  await dialog.getByRole("button", { name: "코스닥", exact: true }).click();
+  await dialog.getByRole("button", { name: "ETF", exact: true }).click();
   await expect(dialog.getByRole("option")).toHaveCount(0);
   await expect(dialog).toContainText("조건에 맞는 종목이 없습니다");
-  await expect(dialog).toContainText("코스닥 안에서는 찾지 못했습니다");
+  await expect(dialog).toContainText("ETF 안에서는 찾지 못했습니다");
   await dialog.getByRole("button", { name: "전체에서 찾기", exact: true }).click();
   await expect(dialog.getByRole("option")).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "전체", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -350,7 +350,7 @@ test("화면에 보이는 결과만 묶어서 시세를 묻고 스크롤하면 �
 test("Tab은 검색 안에 머물고 필터 버튼의 Enter는 종목을 열지 않는다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const opener = page.getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
+  const opener = page.getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   const input = dialog.getByRole("combobox");

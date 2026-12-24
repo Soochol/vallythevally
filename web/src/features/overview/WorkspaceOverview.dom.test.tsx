@@ -3,14 +3,13 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { workArea } from "../../layout/canvas/geometry";
-import { MAX_WINDOWS, windowId } from "../../layout/kinds";
+import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, DEFAULT_LAYOUT_ID, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { useLayoutsStore } from "../layouts/controller";
 import { layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
-import { WINDOW_LIMIT_REASON } from "../workspace/manage";
 import { WorkspaceOverview } from "./WorkspaceOverview";
 import { WorkspaceRailButton } from "./WorkspaceRailButton";
 
@@ -75,73 +74,49 @@ test("레일 단추가 이름과 열린 창·가려진 창 수를 말하고 가�
   expect(button.querySelectorAll("rect")).toHaveLength(2);
 });
 
-test("창을 누르면 맨 앞으로 오고 펼쳐 보기가 닫힌다", () => {
+const SECOND = { id: "01900000-0000-7000-8000-000000000902", name: "단타", updatedAt: 1_762_650_000 };
+const names = (overview: ReturnType<typeof open>) => [...overview.getByRole("group", { name: "레이아웃 목록" }).querySelectorAll(".ov-name")].map((element) => element.textContent);
+
+test("저장된 레이아웃 이름만 보이고 창을 찾거나 더하는 칸은 없다", () => {
+  useLayoutsStore.setState({ layouts: [...LAYOUTS, SECOND] });
   const overview = open();
-  fireEvent.click(overview.getByRole("button", { name: "차트" }));
-  expect(useLayoutStore.getState().layout.placement.canvas?.order.at(-1)).toBe(chart);
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(names(overview)).toEqual(["기본", "단타"]);
+  expect(overview.queryByRole("textbox")).toBeNull();
+  expect(overview.queryByRole("button", { name: "창 더하기" })).toBeNull();
+  expect(document.activeElement).toBe(overview.getByRole("button", { name: "기본" }));
 });
 
-test("핀은 항상 위를 바꾸고 마지막 차트는 닫지 못한다", () => {
+test("방향키와 포인터로 고른 이름에 초점과 도구가 따라가고 끝에서 멈춘다", () => {
+  useLayoutsStore.setState({ layouts: [...LAYOUTS, SECOND] });
   const overview = open();
-  fireEvent.click(overview.getByRole("button", { name: "관심종목 항상 위" }));
-  expect(useLayoutStore.getState().layout.placement.canvas?.alwaysOnTop).toEqual([watchlist]);
-  expect(overview.getByRole<HTMLButtonElement>("button", { name: "차트 닫기" }).disabled).toBe(true);
+  const second = overview.getByRole("button", { name: "단타" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second);
+  expect(overview.getByRole("button", { name: "사본 만들기" })).toBeTruthy();
+  fireEvent.keyDown(second, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second);
+  fireEvent.pointerMove(overview.getByRole("button", { name: "기본" }));
+  expect(document.activeElement).toBe(overview.getByRole("button", { name: "기본" }));
+  expect(overview.getByRole("button", { name: "다른 이름으로 저장" })).toBeTruthy();
 });
 
-test("이름이 맞는 열린 창이 있으면 Enter로 그 창이 앞으로 온다", () => {
+test("숫자 키는 그 차례의 레이아웃을 열고 없는 차례는 무시한다", async () => {
+  const select = vi.spyOn(layoutMenu, "select").mockResolvedValue();
+  useLayoutsStore.setState({ layouts: [...LAYOUTS, SECOND] });
   const overview = open();
-  const search = overview.getByRole("textbox", { name: "창 찾기·더하기" });
-  fireEvent.change(search, { target: { value: "차트" } });
-  fireEvent.keyDown(search, { key: "Enter" });
-  expect(useLayoutStore.getState().layout.windows).toHaveLength(3);
-  expect(useLayoutStore.getState().layout.placement.canvas?.order.at(-1)).toBe(chart);
+  act(() => useLayoutsStore.setState({ phase: "ready", layouts: [...LAYOUTS, SECOND] }));
+  await waitFor(() => expect(overview.getByRole("button", { name: "단타" }).getAttribute("aria-disabled")).toBeNull());
+  fireEvent.keyDown(document.activeElement!, { key: "3" });
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.activeElement!, { key: "2" });
+  expect(select).toHaveBeenCalledExactlyOnceWith(SECOND.id);
 });
 
-test("열린 창에 없으면 Enter로 새 창을 더하고 펼쳐 보기는 남는다", () => {
+test("지금 레이아웃 이름을 누르면 펼쳐 보기만 닫힌다", () => {
   const overview = open();
-  const search = overview.getByRole("textbox", { name: "창 찾기·더하기" });
-  fireEvent.change(search, { target: { value: "고래" } });
-  fireEvent.keyDown(search, { key: "Enter" });
-  expect(useLayoutStore.getState().layout.windows.map((window) => window.kind)).toContain("whale");
-  expect(overview.queryByRole("menu", { name: "창 더하기" })).toBeNull();
-  expect(screen.getByRole("dialog", { name: "작업 화면 펼쳐 보기" })).toBeTruthy();
-});
-
-test("Shift를 누른 채 더하면 판이 열려 있다", () => {
-  const overview = open();
-  fireEvent.click(overview.getByRole("button", { name: "창 더하기" }));
-  fireEvent.click(overview.getByRole("menuitem", { name: "체결" }), { shiftKey: true });
-  fireEvent.click(overview.getByRole("menuitem", { name: "체결" }), { shiftKey: true });
-  expect(useLayoutStore.getState().layout.windows.filter((window) => window.kind === "trades")).toHaveLength(2);
-  expect(overview.getByRole("menu", { name: "창 더하기" })).toBeTruthy();
-});
-
-test("Esc는 판을 먼저 닫고 그다음 펼쳐 보기를 닫는다", () => {
-  const overview = open();
-  fireEvent.click(overview.getByRole("button", { name: "창 더하기" }));
-  const search = overview.getByRole("textbox", { name: "창 찾기·더하기" });
-  fireEvent.keyDown(search, { key: "Escape" });
-  expect(overview.queryByRole("menu", { name: "창 더하기" })).toBeNull();
-  fireEvent.keyDown(search, { key: "Escape" });
+  fireEvent.click(overview.getByRole("button", { name: "기본" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "레이아웃: 기본" }));
-});
-
-test("맞는 창 종류가 없으면 그렇다고 말한다", () => {
-  const overview = open();
-  fireEvent.change(overview.getByRole("textbox", { name: "창 찾기·더하기" }), { target: { value: "없는이름" } });
-  expect(overview.getByRole("status").textContent).toBe("“없는이름”에 맞는 창이 없습니다");
-});
-
-test("창 한도에 차면 이유를 말하고 더하지 않는다", () => {
-  const base = structuredClone(useLayoutStore.getState().layout);
-  while (base.windows.length < MAX_WINDOWS) base.windows.push({ id: windowId(`trades-${base.windows.length}`), kind: "trades", link: null });
-  useLayoutStore.getState().load(base);
-  const overview = open();
-  fireEvent.click(overview.getByRole("button", { name: "창 더하기" }));
-  expect(overview.getByRole("status").textContent).toBe(WINDOW_LIMIT_REASON);
-  expect(overview.getByRole<HTMLButtonElement>("menuitem", { name: "체결" }).disabled).toBe(true);
 });
 
 test("저장하지 않은 변경이 있을 때만 되돌리기와 저장이 보인다", () => {
@@ -161,13 +136,6 @@ test("이름 바꾸기 중 Esc는 이름 칸만 닫고 하나뿐인 레이아웃
   fireEvent.keyDown(name, { key: "Escape" });
   expect(overview.queryByRole("textbox", { name: "레이아웃 이름" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "작업 화면 펼쳐 보기" })).toBeTruthy();
-});
-
-test("도킹에서는 핀 단추가 없다", () => {
-  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, placementMode: "dock" } }));
-  useLayoutStore.getState().setCanvasArea(null);
-  const overview = open();
-  expect(overview.queryByRole("button", { name: /항상 위/ })).toBeNull();
 });
 
 test("페이지를 떠나며 닫으면 초점을 옮기지 않는다", () => {

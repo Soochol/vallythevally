@@ -10,7 +10,7 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
+const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true });
 const dayButton = (page: Page) => chartPeriods(page).getByRole("button", { name: "일", exact: true });
 
 test("마우스를 올려도 툴팁은 뜨지 않고 기본 title만 숨기며 초점에서는 툴팁이 뜬다", async ({ page }) => {

@@ -23,7 +23,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
   {
     id: "search",
     title: "종목을 빠르게 찾아 차트를 바꾸세요",
-    body: "상단 종목 검색 단추나 / 키로 어디서든 종목과 지표를 찾아 바로 열 수 있습니다.",
+    body: "상단 종목 검색 단추나 / 키로 어디서든 종목과 창, 지표를 찾아 바로 열 수 있습니다.",
     action: "advance",
   },
   {
@@ -47,8 +47,8 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
   {
     id: "layout",
     title: "레이아웃 틀로 새 화면을 만들어 보세요",
-    body: "오른쪽 막대의 이 단추를 누르면 작업 화면이 펼쳐집니다. 옆으로 넘겨 다른 레이아웃을 열고, 맨 끝에서 새 레이아웃을 만듭니다.",
-    openBody: "오른쪽 끝의 '새 레이아웃'을 눌러 보세요. '기본' 틀로 새 레이아웃이 생기고 지금 레이아웃은 그대로 남습니다.",
+    body: "오른쪽 막대의 이 단추를 누르면 작업 화면이 펼쳐집니다. 이름을 눌러 다른 레이아웃을 열고, 왼쪽 아래에서 새 레이아웃을 만듭니다.",
+    openBody: "왼쪽 아래의 '새 레이아웃 만들기'를 눌러 보세요. '기본' 틀로 새 레이아웃이 생기고 지금 레이아웃은 그대로 남습니다.",
     action: "layout-menu",
   },
   {

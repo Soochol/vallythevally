@@ -3,7 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { expectSaved, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
-import { layoutTrigger, overview, overviewSearch, openOverview, closeOverview, addWindow, layoutCards, layoutCard, openLayoutCard, chooseLayout, createLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
+import { layoutTrigger, overview, pickedLayoutName, openOverview, closeOverview, addWindow, layoutCards, layoutCard, openLayoutCard, chooseLayout, createLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
@@ -53,7 +53,7 @@ test("긴 레이아웃 이름도 좁은 화면의 펼쳐 보기 안에 들어온
     await openOverview(page);
     await expect(layoutCard(page, name)).toHaveAttribute("aria-current", "true");
     const area = (await menu(page).boundingBox())!;
-    const label = (await layoutCard(page, name).locator(".ov-card-name").boundingBox())!;
+    const label = (await layoutCard(page, name).boundingBox())!;
     expect(label.x).toBeGreaterThanOrEqual(area.x);
     expect(label.x + label.width).toBeLessThanOrEqual(area.x + area.width);
     await closeOverview(page);
@@ -232,22 +232,22 @@ test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기�
   expect(restored!.x).toBeCloseTo(before!.x, 0);
 });
 
-test("펼쳐 보기를 키보드로 열고 넘기고 닫으며 초점이 차트 단추로 돌아온다", async ({ page, scenario }) => {
+test("펼쳐 보기를 키보드로 열고 고르고 닫으며 초점이 차트 단추로 돌아온다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: "01900000-0000-7000-8000-0000000000b1", name: "복기", revision: 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).focus();
   await page.keyboard.press("Enter");
-  await expect(overviewSearch(page)).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expect(layoutCard(page, "복기")).toHaveAttribute("data-centered", "");
-  await expect(layoutCard(page, "복기").getByRole("button", { name: "열기", exact: true })).toBeEnabled();
+  await expect(pickedLayoutName(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(layoutCard(page, "복기")).toHaveAttribute("data-picked", "");
+  await expect(pickedLayoutName(page)).toBeFocused();
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
   await page.keyboard.press("Enter");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await expect(trigger(page)).toBeFocused();
   await page.keyboard.press("Space");
-  await expect(overviewSearch(page)).toBeFocused();
+  await expect(pickedLayoutName(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
   await expect(trigger(page)).toBeFocused();
@@ -274,7 +274,7 @@ test("레이아웃 목록을 읽지 못해도 펼쳐 보기는 열려 있고 초
   await trigger(page).focus();
   await page.keyboard.press("Enter");
   await reading.received;
-  await expect(overviewSearch(page)).toBeFocused();
+  await expect(pickedLayoutName(page)).toBeFocused();
   reading.reply({ status: 503, body: { error: { code: "internal", message: "목록 연결 끊김" } } });
   await expect(page.getByRole("status").filter({ hasText: "목록 연결 끊김" })).toBeVisible();
   await expect(menu(page)).toBeVisible();
@@ -290,7 +290,7 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await trigger(page).focus();
     await page.keyboard.press("Enter");
-    await expect(overviewSearch(page)).toBeFocused();
+    await expect(pickedLayoutName(page)).toBeFocused();
     await menu(page).getByRole("button", { name: "지우기", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alertdialog").getByRole("button", { name: "취소", exact: true })).toBeFocused();
@@ -307,13 +307,40 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
   });
 }
 
+test("열지 않은 레이아웃의 이름 바꾸기·사본 만들기·지우기는 지금 화면과 초안을 그대로 둔다", async ({ page, scenario }) => {
+  scenario.documents.saveLayout({ ...scenario.documents.layout(), id: SECOND_LAYOUT, name: "복기", revision: 1 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await addWindow(page, /^체결/);
+  await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  await openOverview(page);
+  const submit = async (kind: string, name: string) => {
+    await menu(page).getByRole("button", { name: kind, exact: true }).click();
+    await menu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill(name);
+    await page.keyboard.press("Enter");
+  };
+  await layoutCard(page, "복기").hover();
+  await submit("이름 바꾸기", "단타");
+  await expectLayoutOrder(page, ["기본", "단타"]);
+  await submit("사본 만들기", "단타 2");
+  await expectLayoutOrder(page, ["기본", "단타", "단타 2"]);
+  await layoutCard(page, "단타").hover();
+  await menu(page).getByRole("button", { name: "지우기", exact: true }).click();
+  await page.getByRole("button", { name: "레이아웃 지우기", exact: true }).click();
+  await expectLayoutOrder(page, ["기본", "단타 2"]);
+  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
+  await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  await expect(canvasWindow(page, "trades")).toBeVisible();
+  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
+});
+
 test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 초점을 유지한다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const open = async (kind: "다른 이름으로 저장" | "이름 바꾸기") => {
     await expect(trigger(page)).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(overviewSearch(page)).toBeFocused();
+    await expect(pickedLayoutName(page)).toBeFocused();
     await expect(menu(page).getByRole("button", { name: kind, exact: true })).toBeEnabled();
     await menu(page).getByRole("button", { name: kind, exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -326,7 +353,7 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
   await renamed.getByRole("textbox", { name: "레이아웃 이름" }).fill("키보드1");
   await page.keyboard.press("Enter");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 키보드1");
-  await expect(overviewSearch(page)).toBeFocused();
+  await expect(pickedLayoutName(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(renamed).toBeHidden();
   await expect(trigger(page)).toBeFocused();
@@ -440,16 +467,16 @@ test("옆 레이아웃의 배치 그림을 한 번 받아 캐시한다", async (
   const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname === `/api/layouts/${otherId}`);
 
   await openOverview(page);
-  const other = layoutCard(page, "스캘핑");
+  const other = overview(page).locator(`[data-layout-picture="${otherId}"]`);
   await held.received;
   await expect(other.locator(".wp")).toHaveCount(0);
   held.reply({ body: scenario.documents.layout(otherId) });
   await expect(other.locator('.wp[data-kind="book"]')).toBeAttached();
   await expect(other.locator('.wp[data-kind="whale"]')).toBeAttached();
 
-  await page.keyboard.press("ArrowRight");
-  await expect(other).toHaveAttribute("data-centered", "");
-  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowDown");
+  await expect(other).toHaveAttribute("data-shown", "");
+  await page.keyboard.press("ArrowUp");
   await closeOverview(page);
   await openOverview(page);
   await expect(other.locator('.wp[data-kind="whale"]')).toBeAttached();
@@ -478,7 +505,7 @@ test("레이아웃 편집은 자동 저장하지 않고 변경됨을 표시하�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
 
-  await trigger(page).click();
+  await openOverview(page);
   await expect(menu(page).getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
   await expect(menu(page).getByRole("button", { name: "되돌리기", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -606,7 +633,7 @@ test("이름 바꾸기·새 레이아웃·지우기는 현재 초안을 서버�
 
   await nameLayout(page, "이름 바꾸기", "메인");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 메인");
-  await expect(overviewSearch(page)).toBeFocused();
+  await expect(pickedLayoutName(page)).toBeFocused();
   await closeOverview(page);
   await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
   await expect(canvasWindow(page, "trades")).toBeVisible();

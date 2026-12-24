@@ -62,7 +62,7 @@ directTest("주문 수량 칸에서 Tab을 눌러도 수량 칸에 남고 값은
 test("작업 화면에서는 막고 종목 검색 안에서는 Tab이 동작한다", async ({ page }) => {
   await open(page);
   await keepsFocus(page, layoutTrigger(page));
-  await page.getByRole("button", { name: "종목·지표·명령 찾기", exact: true }).click();
+  await page.getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await expect(input).toBeFocused();

@@ -85,7 +85,7 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
   await expect(totalsRow).toHaveCount(1);
   await expect(totalsRow).toContainText(NET_SHARES);
 
-  await page.getByRole("button", { name: "종목·지표·명령 찾기" }).click();
+  await page.getByRole("button", { name: "종목·창·지표·명령 찾기" }).click();
   const searchBox = page.getByRole("dialog").getByRole("combobox");
   await searchBox.fill("000660");
   await page.getByRole("dialog").getByRole("option").filter({ hasText: "000660" }).first().click();

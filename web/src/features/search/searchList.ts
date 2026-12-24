@@ -1,7 +1,7 @@
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { SearchResult, SymbolSearchFilters } from "../../api/queries";
 
-export type SearchGroup = "watch" | "recent" | "result";
+export type SearchGroup = "watch" | "recent" | "etf" | "result";
 
 export interface SearchRow {
   info: SymbolInfo;
@@ -19,7 +19,7 @@ export interface SearchListOptions {
   readonly recentFirst?: boolean;
 }
 
-export const GROUP_LABEL: Record<SearchGroup, string> = { watch: "관심종목", recent: "최근 본 종목", result: "검색 결과" };
+export const GROUP_LABEL: Record<SearchGroup, string> = { watch: "관심종목", recent: "최근 본 종목", etf: "ETF", result: "검색 결과" };
 
 export function searchList(
   query: string,

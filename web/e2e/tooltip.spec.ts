@@ -20,7 +20,7 @@ function descriptionReader(cdp: CDPSession) {
   };
 }
 
-const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
+const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·창·지표·명령 찾기", exact: true });
 
 test("마우스를 올린 단추는 툴팁을 띄우지 않으면서 기본 title을 숨기고 접근 가능한 설명을 유지하며 떠나면 복원한다", async ({ page }) => {
   await page.clock.install();
@@ -28,18 +28,18 @@ test("마우스를 올린 단추는 툴팁을 띄우지 않으면서 기본 titl
   const description = descriptionReader(await page.context().newCDPSession(page));
   const search = searchButton(page);
   const tip = page.getByRole("tooltip");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
+  expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await search.hover();
   await expect(search).not.toHaveAttribute("title");
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
+  expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(search).toHaveAttribute("title", "종목 검색 (/)");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
+  expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");
 });
 
 test("키보드 초점을 옮기면 툴팁이 뜨고 Shift를 눌러 닫아도 접근 가능한 설명이 유지된다", async ({ page }) => {
@@ -52,7 +52,7 @@ test("키보드 초점을 옮기면 툴팁이 뜨고 Shift를 눌러 닫아도 �
   await expect(tip).toHaveText("종목 검색/");
   await page.keyboard.press("Shift");
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
+  expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");
 });
 
 test("글자와 같은 title은 호버에서도 초점에서도 툴팁과 접근 가능한 설명을 만들지 않는다", async ({ page }) => {

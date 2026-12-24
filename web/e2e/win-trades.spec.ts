@@ -321,11 +321,12 @@ test("체결창은 /api/quotes 대신 당일 요약을 한 번 읽고 10초가 �
       return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes("005930");
     }).length;
   await pollSaved(() => count("/api/symbols/005930/day-summary")).toBe(1);
+  const quotesBySearch = stockQuotes();
   await expect(rows(page).first().locator(".tr-price")).toHaveAttribute("data-dir", "up");
   await expect(rows(page).nth(3).locator(".tr-price")).toHaveAttribute("data-dir", "down");
   await page.clock.fastForward(10_000);
   expect(count("/api/symbols/005930/day-summary")).toBe(1);
-  expect(stockQuotes()).toBe(0);
+  expect(stockQuotes()).toBe(quotesBySearch);
 });
 
 test("작업 영역 복귀 중 당일 체결 응답 전에 받은 실시간 체결도 누적에 더한다", async ({ page, scenario }) => {

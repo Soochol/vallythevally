@@ -10,11 +10,11 @@ import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
 import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
 import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
-import { clearBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
-import { clearGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
+import { clearBrokerBoardScopes, hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
+import { clearGroupSymbols, readGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
 import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { clearLayoutDraft, readLayoutDraft, readUnsaved } from "../../persist/unsaved";
+import { clearLayoutDraft, readLayoutDraft, readUnsaved, renameLayoutDraft } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { clearActiveWindow } from "../../stores/activeWindow";
 import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
@@ -88,7 +88,7 @@ export interface LayoutCommandsDeps {
 }
 
 export function createLayoutCommands(deps: LayoutCommandsDeps) {
-  let pendingDelete: { id: string; next: RestoredLayout } | null = null;
+  let pendingDelete: { id: string; next: RestoredLayout | null } | null = null;
   const refresh = async () => {
     const layouts = await deps.list();
     useLayoutsStore.setState({ layouts });
@@ -104,7 +104,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     clearGroupSymbols(pending.id);
     clearBrokerBoardScopes(pending.id);
     clearSimilarMirror(pending.id);
-    deps.install(pending.next);
+    if (pending.next) deps.install(pending.next);
     await afterMutation();
   };
   const reconcileDeletion = async () => {
@@ -197,6 +197,17 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         deps.install(next);
       } finally { await afterMutation(); }
     }),
+    copy: (id: string, input: string) => run(async () => {
+      const nextName = name(input);
+      const source = await deps.get(id);
+      const saved = await deps.put({ id: deps.uuid(), name: nextName, sync: source.sync, windows: source.windows, placement: source.placement, revision: Date.now() });
+      try {
+        const { layout } = await deps.restore(saved, { ignoreDraft: true });
+        const original = { ...layout, id };
+        writeGroupSymbols(layout, readGroupSymbols(original));
+        writeBrokerBoardScopes({ ...hydrateBrokerBoardScopes(original), id: layout.id });
+      } finally { await afterMutation(); }
+    }),
     createFromPreset: (presetId: LayoutPresetId) => run(async () => {
       const preset = presetById(presetId);
       const nextName = nextPresetLayoutName(preset.name, await refresh());
@@ -207,12 +218,9 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         deps.install(next);
       } finally { await afterMutation(); }
     }),
-    rename: (input: string) => run(async () => {
-      const { layout: snapshot } = useLayoutStore.getState();
-      const nextName = name(input, snapshot.id);
-      const latest = await deps.get(snapshot.id);
-      const saver = layoutAutosave().savers.layout;
-      const serverWasAhead = latest.revision > saver.baseRevision();
+    rename: (input: string, id = useLayoutStore.getState().layout.id) => run(async () => {
+      const nextName = name(input, id);
+      const latest = await deps.get(id);
       const saved = await deps.put({
         id: latest.id,
         name: nextName,
@@ -221,18 +229,24 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         placement: latest.placement,
         revision: Math.max(Date.now(), latest.revision + 1),
       });
+      if (id !== useLayoutStore.getState().layout.id) {
+        renameLayoutDraft(id, nextName, { from: latest.revision, to: saved.revision });
+        await afterMutation();
+        return;
+      }
+      const saver = layoutAutosave().savers.layout;
+      const serverWasAhead = latest.revision > saver.baseRevision();
       saver.noteServerSaved(saved.revision, Date.now(), undefined, !serverWasAhead);
       useLayoutStore.getState().applyServerRename(nextName);
       const after = useLayoutStore.getState();
       if (after.hasDraft) saver.recordDraft(after.layout, after.dirty);
       await afterMutation();
     }),
-    delete: () => run(async () => {
-      const id = useLayoutStore.getState().layout.id;
+    delete: (id = useLayoutStore.getState().layout.id) => run(async () => {
       const layouts = await refresh();
       const first = layouts.find((layout) => layout.id !== id);
       if (!first) throw new Error("레이아웃은 하나 이상 있어야 합니다");
-      const next = await deps.restore(await deps.get(first.id));
+      const next = id === useLayoutStore.getState().layout.id ? await deps.restore(await deps.get(first.id)) : null;
       const pending = { id, next };
       pendingDelete = pending;
       try { await deps.delete(id); }

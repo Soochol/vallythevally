@@ -11,7 +11,8 @@ import { confirmAction, confirmChoice } from "../overlay/Confirm";
 import { releaseMaximization } from "../workspace/canvasRelease";
 import { layoutCommands, layoutNameProblem, showLayoutError, useLayoutsStore } from "./controller";
 
-export type LayoutNaming = { operation: "saveAs" | "rename"; value: string; error: string | null };
+type LayoutTarget = { readonly id: string; readonly name: string };
+export type LayoutNaming = { operation: "saveAs" | "copy" | "rename"; target: LayoutTarget; value: string; error: string | null };
 export type Surface =
   | { kind: "closed" }
   | { kind: "menu"; naming: LayoutNaming | null }
@@ -191,11 +192,10 @@ export const layoutMenu = {
       useCoachStore.getState().dispatch({ type: "preset_created" });
     } catch (error) { showLayoutError(error); }
   },
-  startNaming(operation: LayoutNaming["operation"]) {
+  startNaming(operation: LayoutNaming["operation"], { id, name }: LayoutTarget) {
     const { surface } = useLayoutMenuPresentation.getState();
     if (surface.kind !== "menu" || !available()) return;
-    const current = useLayoutStore.getState().layout.name;
-    focus({ kind: "menu", naming: { operation, value: operation === "rename" ? current : `${current.slice(0, 17)} 사본`, error: null } }, "name");
+    focus({ kind: "menu", naming: { operation, target: { id, name }, value: operation === "rename" ? name : `${name.slice(0, 17)} 사본`, error: null } }, "name");
   },
   changeName(value: string) {
     const { surface } = useLayoutMenuPresentation.getState();
@@ -213,22 +213,30 @@ export const layoutMenu = {
     const { surface } = useLayoutMenuPresentation.getState();
     if (surface.kind !== "menu" || !surface.naming || !available()) return;
     const { naming } = surface;
-    const problem = layoutNameProblem(naming.value, useLayoutsStore.getState().layouts, naming.operation === "rename" ? useLayoutStore.getState().layout.id : undefined);
+    const problem = layoutNameProblem(naming.value, useLayoutsStore.getState().layouts, naming.operation === "rename" ? naming.target.id : undefined);
     if (problem) { rejectName(naming, problem); return; }
     try {
-      await layoutCommands[naming.operation](naming.value);
-      if (naming.operation === "rename") focus({ kind: "menu", naming: null }, "menu");
-      else close();
+      if (naming.operation === "saveAs") {
+        await layoutCommands.saveAs(naming.value);
+        close();
+        return;
+      }
+      if (naming.operation === "rename") await layoutCommands.rename(naming.value, naming.target.id);
+      else await layoutCommands.copy(naming.target.id, naming.value);
+      focus({ kind: "menu", naming: null }, "menu");
     } catch (error) { rejectName(naming, error); }
   },
-  async confirmDelete() {
+  async confirmDelete({ id, name }: LayoutTarget) {
     if (!available()) return;
-    const name = useLayoutStore.getState().layout.name;
+    const staysOpen = id !== useLayoutStore.getState().layout.id;
     handoff();
     useLayoutMenuPresentation.setState({ surface: { kind: "confirming" }, focus: null });
     try {
-      if (await confirmAction(`${name} 레이아웃을 지웁니다`, { action: "레이아웃 지우기", danger: true, detail: [LAYOUT_DELETE_EFFECT] })) await layoutCommands.delete();
+      if (await confirmAction(`${name} 레이아웃을 지웁니다`, { action: "레이아웃 지우기", danger: true, detail: [LAYOUT_DELETE_EFFECT] })) await layoutCommands.delete(id);
     } catch (error) { showLayoutError(error); }
-    finally { close(); }
+    finally {
+      if (staysOpen) focus({ kind: "menu", naming: null }, "menu");
+      else close();
+    }
   },
 };
