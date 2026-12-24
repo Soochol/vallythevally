@@ -1,7 +1,7 @@
 use crate::common;
 
 use api::admission::GuardSettings;
-use api::mail::{EmailDelivery, LoginMail, LoginMailer, MailFailure, MailFuture};
+use api::mail::{EmailDelivery, LoginMail, LoginMailer, MailFailure, MailFuture, Quota};
 use api::store::{SESSION_ABSOLUTE_SECONDS, SignupGate, SignupSettings};
 use common::{Browser, Device, Harness, Options, START_SECS, captured_logs, location};
 use contract::email_login::{LoginLinkOffer, LoginMethods, LoginProgress, SignupRefusal};
@@ -11,7 +11,6 @@ use reqwest::Method;
 use serde_json::json;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use url::Url;
 
@@ -20,7 +19,7 @@ const CLIENT_IP_HEADER: &str = "cf-connecting-ip";
 #[derive(Default)]
 struct Outbox {
     sent: Mutex<Vec<Arc<LoginMail>>>,
-    failing: AtomicBool,
+    failing: Mutex<Option<Quota>>,
 }
 
 struct Recorder(Arc<Outbox>);
@@ -28,8 +27,8 @@ struct Recorder(Arc<Outbox>);
 impl LoginMailer for Recorder {
     fn send(&self, mail: LoginMail) -> MailFuture<'_> {
         Box::pin(async move {
-            if self.0.failing.load(Ordering::SeqCst) {
-                return Err(MailFailure("합성 실패"));
+            if let Some(quota) = *self.0.failing.lock().unwrap() {
+                return Err(MailFailure { quota, reason: "합성 실패" });
             }
             self.0.sent.lock().unwrap().push(Arc::new(mail));
             Ok(())
@@ -40,6 +39,10 @@ impl LoginMailer for Recorder {
 impl Outbox {
     fn count(&self) -> usize {
         self.sent.lock().unwrap().len()
+    }
+
+    fn fail(&self, quota: Option<Quota>) {
+        *self.failing.lock().unwrap() = quota;
     }
 
     fn last(&self) -> Arc<LoginMail> {
@@ -472,7 +475,7 @@ async fn a_failed_send_answers_mail_failed_and_leaves_the_earlier_mail_usable() 
     let site = site().await;
     let mut browser = site.harness.browser();
     let mail = site.mail_for(&mut browser, "failing@example.test").await;
-    site.outbox.failing.store(true, Ordering::SeqCst);
+    site.outbox.fail(Some(Quota::Unused));
     assert_eq!(error_of(site.request(&mut browser, "failing@example.test").await).await, (503, "mail_failed".to_owned()));
     let pool = site.database().await;
     let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM email_logins").fetch_one(&pool).await.unwrap();
@@ -516,7 +519,7 @@ async fn neither_the_link_token_nor_the_code_is_written_to_the_database_or_the_l
     assert!(matches!(site.open_link(&mut phone, &mail).await, LoginProgress::OtherBrowser { .. }));
     site.enter_code(&mut browser, &another_code(&mail.code)).await;
     assert!(is_signed_in(&site.open_link(&mut browser, &mail).await, "/chart?symbol=005930"));
-    site.outbox.failing.store(true, Ordering::SeqCst);
+    site.outbox.fail(Some(Quota::Unused));
     assert_eq!(site.request(&mut browser, "secret@example.test").await.status(), 503);
     assert_absent("로그인 뒤");
 
@@ -933,4 +936,32 @@ async fn a_google_or_naver_login_never_rewrites_the_address_of_an_account_made_b
     let mut later = site.harness.login("naver", "n-mine").await;
     let view = session_of(&mut later).await.unwrap();
     assert_eq!((view.email.as_deref(), view.nickname.as_deref()), (Some("mine@example.test"), Some("새별")));
+}
+
+#[tokio::test]
+async fn a_mail_that_certainly_never_left_gives_its_slot_back() {
+    let site = site_with(7, Options::default()).await;
+    let mut browser = site.harness.browser();
+    site.outbox.fail(Some(Quota::Unused));
+    for attempt in 0..8 {
+        assert_eq!(error_of(site.request(&mut browser, "unsent@example.test").await).await, (503, "mail_failed".to_owned()), "{attempt}");
+    }
+    site.outbox.fail(None);
+    for _ in 0..5 {
+        assert_eq!(site.request(&mut browser, "unsent@example.test").await.status(), 200);
+    }
+    assert_eq!(site.request(&mut browser, "unsent@example.test").await.status(), 429);
+    assert_eq!(site.outbox.count(), 5);
+}
+
+#[tokio::test]
+async fn a_mail_the_provider_may_have_counted_keeps_its_slot() {
+    let site = site().await;
+    let mut browser = site.harness.browser();
+    site.outbox.fail(Some(Quota::MayBeUsed));
+    for attempt in 0..5 {
+        assert_eq!(error_of(site.request(&mut browser, "counted@example.test").await).await, (503, "mail_failed".to_owned()), "{attempt}");
+    }
+    site.outbox.fail(None);
+    assert_eq!(error_of(site.request(&mut browser, "counted@example.test").await).await, (429, "mail_limited".to_owned()));
 }

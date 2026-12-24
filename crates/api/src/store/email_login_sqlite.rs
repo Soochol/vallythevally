@@ -31,7 +31,7 @@ pub(crate) struct NewEmailLogin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SendSlot {
-    Reserved { expires_at: i64 },
+    Reserved { expires_at: i64, send: i64 },
     Limited { retry_at: i64 },
 }
 
@@ -137,7 +137,7 @@ impl SqliteStore {
                     return Ok(Verdict::Rollback(SendSlot::Limited { retry_at }));
                 }
                 let expires_at = now + EMAIL_LOGIN_SECONDS;
-                sqlx::query("INSERT INTO email_sends (email_hash, client_hash, sent_at) VALUES ($1, $2, $3)").bind(&login.email_hash).bind(&login.client_hash).bind(now).execute(&mut *connection).await?;
+                let send = sqlx::query("INSERT INTO email_sends (email_hash, client_hash, sent_at) VALUES ($1, $2, $3)").bind(&login.email_hash).bind(&login.client_hash).bind(now).execute(&mut *connection).await?.last_insert_rowid();
                 sqlx::query("INSERT INTO email_logins (email, email_hash, browser_hash, link_hash, code_hash, return_to, app_handoff, offer_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
                     .bind(&login.email)
                     .bind(&login.email_hash)
@@ -154,16 +154,19 @@ impl SqliteStore {
                 if let Some(offer_hash) = login.offer_hash.as_deref() {
                     sqlx::query("UPDATE login_offers SET expires_at = MAX(expires_at, $2) WHERE offer_hash = $1").bind(offer_hash).bind(expires_at).execute(&mut *connection).await?;
                 }
-                Ok(Verdict::Commit(SendSlot::Reserved { expires_at }))
+                Ok(Verdict::Commit(SendSlot::Reserved { expires_at, send }))
             })
         })
         .await
     }
 
-    pub(crate) async fn discard_email_login(&self, link_hash: Vec<u8>) -> Result<(), sqlx::Error> {
+    pub(crate) async fn discard_email_login(&self, link_hash: Vec<u8>, refunded_send: Option<i64>) -> Result<(), sqlx::Error> {
         self.synced(move |connection| {
             Box::pin(async move {
                 sqlx::query("DELETE FROM email_logins WHERE link_hash = $1").bind(link_hash).execute(&mut *connection).await?;
+                if let Some(send) = refunded_send {
+                    sqlx::query("DELETE FROM email_sends WHERE rowid = $1").bind(send).execute(&mut *connection).await?;
+                }
                 Ok(Verdict::Commit(()))
             })
         })

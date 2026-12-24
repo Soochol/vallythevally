@@ -1,6 +1,6 @@
 use crate::app::{AppState, Shared, cookie_value, parse_body, with_cookie};
 use crate::error::ApiError;
-use crate::mail::LoginMail;
+use crate::mail::{LoginMail, Quota};
 use crate::secrets::{random_string, sha256};
 use crate::sign_in::{Destination, OfferSecret};
 use crate::store::email_login_sqlite::{EMAIL_LOGIN_SECONDS, EmailProof, EmailVerification, NewEmailLogin, SendSlot};
@@ -110,15 +110,15 @@ pub(crate) async fn send_login(state: &AppState, headers: &HeaderMap, outgoing: 
         offer_hash: outgoing.offer_hash,
         email: outgoing.email.clone(),
     };
-    let expires_at = match state.store.reserve_email_login(login, now, delivery.daily_limit).await? {
-        SendSlot::Reserved { expires_at } => expires_at,
+    let (expires_at, send) = match state.store.reserve_email_login(login, now, delivery.daily_limit).await? {
+        SendSlot::Reserved { expires_at, send } => (expires_at, send),
         SendSlot::Limited { retry_at } => return Err(ApiError::mail_limited((retry_at - now).max(1))),
     };
     let link = format!("{}/login#token={token}", state.config.public_url.origin());
     let mail = LoginMail { to: outgoing.email, code, link, connecting: outgoing.connecting };
     if let Err(failure) = delivery.mailer.send(mail).await {
-        tracing::warn!(reason = failure.0, "로그인 메일을 보내지 못했습니다");
-        state.store.discard_email_login(link_hash(&token)).await?;
+        tracing::warn!(reason = failure.reason, "로그인 메일을 보내지 못했습니다");
+        state.store.discard_email_login(link_hash(&token), (failure.quota == Quota::Unused).then_some(send)).await?;
         return Err(ApiError::mail_failed());
     }
     let cookie = state.cookie(state.email_cookie_name, &browser_secret, EMAIL_LOGIN_SECONDS);

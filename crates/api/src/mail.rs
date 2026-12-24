@@ -61,7 +61,46 @@ impl LoginMail {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MailFailure(pub &'static str);
+pub enum Quota {
+    Unused,
+    MayBeUsed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailFailure {
+    pub quota: Quota,
+    pub reason: &'static str,
+}
+
+impl MailFailure {
+    pub const fn unused(reason: &'static str) -> MailFailure {
+        MailFailure { quota: Quota::Unused, reason }
+    }
+
+    pub const fn may_be_used(reason: &'static str) -> MailFailure {
+        MailFailure { quota: Quota::MayBeUsed, reason }
+    }
+}
+
+const SMTP_TIMED_OUT: &str = "SMTP 응답이 시간 안에 오지 않았다";
+
+fn smtp_failure(error: &lettre::transport::smtp::Error) -> MailFailure {
+    if error.is_timeout() {
+        MailFailure::may_be_used(SMTP_TIMED_OUT)
+    } else if error.is_tls() {
+        MailFailure::unused("SMTP TLS 연결에 실패했다")
+    } else if error.is_permanent() {
+        MailFailure::may_be_used("SMTP 서버가 메일을 거절했다")
+    } else if error.is_transient() {
+        MailFailure::unused("SMTP 서버가 잠시 받지 않는다")
+    } else if error.is_client() {
+        MailFailure::unused("SMTP 대화를 이어 가지 못했다")
+    } else if error.to_string().starts_with("Connection error") {
+        MailFailure::unused("SMTP 서버에 연결하지 못했다")
+    } else {
+        MailFailure::may_be_used("SMTP 전송에 실패했다")
+    }
+}
 
 pub type MailFuture<'a> = Pin<Box<dyn Future<Output = Result<(), MailFailure>> + Send + 'a>>;
 
@@ -112,7 +151,7 @@ impl SmtpMailer {
     }
 
     fn build(settings: &SmtpSettings, root_certificate_pem: Option<&[u8]>) -> Result<SmtpMailer, MailFailure> {
-        let unusable = |_| MailFailure("SMTP TLS 설정을 만들지 못했다");
+        let unusable = |_| MailFailure::unused("SMTP TLS 설정을 만들지 못했다");
         let mut parameters = TlsParameters::builder(settings.host.clone());
         if let Some(pem) = root_certificate_pem {
             parameters = parameters.add_root_certificate(Certificate::from_pem(pem).map_err(unusable)?);
@@ -132,13 +171,13 @@ impl SmtpMailer {
     }
 
     fn message(&self, mail: &LoginMail) -> Result<Message, MailFailure> {
-        let to = mail.to.parse::<Mailbox>().map_err(|_| MailFailure("받는 주소를 읽지 못했다"))?;
+        let to = mail.to.parse::<Mailbox>().map_err(|_| MailFailure::unused("받는 주소를 읽지 못했다"))?;
         Message::builder()
             .from(self.from.clone())
             .to(to)
             .subject(mail.subject())
             .multipart(MultiPart::alternative_plain_html(mail.text(), mail.html()))
-            .map_err(|_| MailFailure("메일을 만들지 못했다"))
+            .map_err(|_| MailFailure::unused("메일을 만들지 못했다"))
     }
 }
 
@@ -147,11 +186,8 @@ impl LoginMailer for SmtpMailer {
         Box::pin(async move {
             let message = self.message(&mail)?;
             match tokio::time::timeout(SMTP_TIMEOUT, self.transport.send(message)).await {
-                Err(_) => Err(MailFailure("SMTP 응답이 시간 안에 오지 않았다")),
-                Ok(Err(error)) if error.is_tls() => Err(MailFailure("SMTP TLS 연결에 실패했다")),
-                Ok(Err(error)) if error.is_permanent() => Err(MailFailure("SMTP 서버가 메일을 거절했다")),
-                Ok(Err(error)) if error.is_transient() => Err(MailFailure("SMTP 서버가 잠시 받지 않는다")),
-                Ok(Err(_)) => Err(MailFailure("SMTP 전송에 실패했다")),
+                Err(_) => Err(MailFailure::may_be_used(SMTP_TIMED_OUT)),
+                Ok(Err(error)) => Err(smtp_failure(&error)),
                 Ok(Ok(_)) => Ok(()),
             }
         })

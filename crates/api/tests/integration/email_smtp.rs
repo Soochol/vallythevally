@@ -1,4 +1,4 @@
-use api::mail::{LoginMail, LoginMailer, SmtpMailer, SmtpSecurity};
+use api::mail::{LoginMail, LoginMailer, Quota, SmtpMailer, SmtpSecurity};
 use api::settings::Settings;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -62,11 +62,14 @@ fn authority() -> Authority {
     Authority { root_pem: root.to_pem().unwrap(), acceptor: Arc::new(acceptor.build()) }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Behaviour {
     Starttls,
     Implicit,
     PlainOnly,
+    Refusing(&'static str),
+    HangingUp,
+    Silent,
 }
 
 #[derive(Default)]
@@ -95,7 +98,7 @@ fn say(stream: &mut impl Write, line: &str) -> Option<()> {
     stream.flush().ok()
 }
 
-fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bool, offer_starttls: bool) -> Option<bool> {
+fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bool, behaviour: Behaviour) -> Option<bool> {
     loop {
         let line = read_line(stream)?;
         {
@@ -106,7 +109,7 @@ fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bo
         match verb.as_str() {
             "EHLO" => {
                 say(stream, "250-fake")?;
-                if offer_starttls {
+                if behaviour != Behaviour::PlainOnly && !encrypted {
                     say(stream, "250-STARTTLS")?;
                 }
                 say(stream, "250 AUTH PLAIN")?;
@@ -116,6 +119,10 @@ fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bo
                 return Some(true);
             }
             "AUTH" => say(stream, "235 ok")?,
+            "RCPT" if matches!(behaviour, Behaviour::Refusing(_)) => {
+                let Behaviour::Refusing(reply) = behaviour else { return None };
+                say(stream, reply)?;
+            }
             "DATA" => {
                 say(stream, "354 send")?;
                 let mut message = String::new();
@@ -128,6 +135,9 @@ fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bo
                     message.push('\n');
                 }
                 heard.lock().unwrap().message = message;
+                if behaviour == Behaviour::HangingUp {
+                    return Some(false);
+                }
                 say(stream, "250 queued")?;
             }
             "QUIT" => {
@@ -141,9 +151,12 @@ fn converse<S: Read + Write>(stream: &mut S, heard: &Mutex<Heard>, encrypted: bo
 
 fn serve(socket: TcpStream, behaviour: Behaviour, acceptor: &SslAcceptor, heard: &Mutex<Heard>) -> Option<()> {
     let mut socket = socket;
+    if behaviour == Behaviour::Silent {
+        std::thread::park();
+    }
     if behaviour != Behaviour::Implicit {
         say(&mut socket, "220 fake")?;
-        if !converse(&mut socket, heard, false, behaviour == Behaviour::Starttls)? {
+        if !converse(&mut socket, heard, false, behaviour)? {
             return Some(());
         }
     }
@@ -151,7 +164,7 @@ fn serve(socket: TcpStream, behaviour: Behaviour, acceptor: &SslAcceptor, heard:
     if behaviour == Behaviour::Implicit {
         say(&mut secured, "220 fake")?;
     }
-    converse(&mut secured, heard, true, false)?;
+    converse(&mut secured, heard, true, behaviour)?;
     Some(())
 }
 
@@ -192,13 +205,17 @@ fn mail() -> LoginMail {
 
 fn mailer(behaviour: Behaviour, authority: &Authority, trusted: bool) -> (SmtpMailer, Arc<Mutex<Heard>>) {
     let (port, heard) = fake_smtp(behaviour, authority.acceptor.clone());
-    let port = port.to_string();
     let security = if behaviour == Behaviour::Implicit { "tls" } else { "starttls" };
+    (mailer_to(port, security, authority, trusted), heard)
+}
+
+fn mailer_to(port: u16, security: &str, authority: &Authority, trusted: bool) -> SmtpMailer {
+    let port = port.to_string();
     let mut extra = MAIL_VALUES.to_vec();
     extra.extend([("TIKK_API_SMTP_PORT", port.as_str()), ("TIKK_API_SMTP_SECURITY", security)]);
     let settings = Settings::from_values(&values(&extra)).unwrap().mail.unwrap();
     let mailer = if trusted { SmtpMailer::trusting(&settings.smtp, &authority.root_pem) } else { SmtpMailer::new(&settings.smtp) };
-    (mailer.unwrap(), heard)
+    mailer.unwrap()
 }
 
 fn decoded(body: &str, encoding: &str) -> String {
@@ -284,6 +301,32 @@ async fn the_smtp_mailer_never_sends_over_plain_text_or_to_an_unverified_server(
         assert!(said.iter().all(|line| !line.starts_with("AUTH") && !line.starts_with("MAIL")), "{said:?}");
         assert!(heard.message.is_empty());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_send_failure_says_whether_the_provider_may_have_counted_the_mail() {
+    let authority = authority();
+    for (behaviour, trusted, quota) in [
+        (Behaviour::PlainOnly, true, Quota::Unused),
+        (Behaviour::Starttls, false, Quota::Unused),
+        (Behaviour::Implicit, false, Quota::Unused),
+        (Behaviour::Refusing("451 4.7.1 try again later"), true, Quota::Unused),
+        (Behaviour::Refusing("550 5.1.1 no such mailbox"), true, Quota::MayBeUsed),
+        (Behaviour::HangingUp, true, Quota::MayBeUsed),
+    ] {
+        let (mailer, _) = mailer(behaviour, &authority, trusted);
+        assert_eq!(mailer.send(mail()).await.unwrap_err().quota, quota, "{behaviour:?} {trusted}");
+    }
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let refused = mailer_to(closed, "starttls", &authority, true).send(mail()).await.unwrap_err();
+    assert_eq!(refused.quota, Quota::Unused);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_answers_keeps_the_slot() {
+    let authority = authority();
+    let (mailer, _) = mailer(Behaviour::Silent, &authority, true);
+    assert_eq!(mailer.send(mail()).await.unwrap_err().quota, Quota::MayBeUsed);
 }
 
 #[test]

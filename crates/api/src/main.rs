@@ -33,7 +33,7 @@ async fn run() -> Result<(), String> {
     let mail = match settings.mail.as_ref() {
         None => None,
         Some(mail) => {
-            let mailer = api::mail::SmtpMailer::new(&mail.smtp).map_err(|failure| failure.0.to_owned())?;
+            let mailer = api::mail::SmtpMailer::new(&mail.smtp).map_err(|failure| failure.reason.to_owned())?;
             Some(api::mail::EmailDelivery { mailer: Arc::new(mailer), daily_limit: mail.daily_limit })
         }
     };
