@@ -4,7 +4,9 @@ import { applyMarketUrlPatch, parseMarketUrlState, periodOf, rrgModeOf, unitOf }
 describe("marketUrlState", () => {
   it("기간·단위·순환 지도 값을 해석한다", () => {
     expect(periodOf("60")).toBe("60");
-    expect(periodOf("5")).toBe("today");
+    expect(periodOf("5")).toBe("5");
+    expect(periodOf("10")).toBe("10");
+    expect(periodOf("7")).toBe("today");
     expect(periodOf(null)).toBe("today");
     expect(unitOf("week", "60")).toBe("week");
     expect(unitOf("week", "20")).toBe("day");

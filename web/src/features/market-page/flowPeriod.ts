@@ -2,7 +2,7 @@ import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPer
 import type { MarketOverviewTurnoverDay } from "../../api/generated/MarketOverviewTurnoverDay";
 import { DAY_SECONDS } from "../../lib/kst";
 
-export const FLOW_PERIODS = ["today", "20", "60", "120", "1y", "3y", "5y"] as const satisfies readonly ("today" | MarketOverviewPeriod)[];
+export const FLOW_PERIODS = ["today", "5", "10", "20", "60", "120", "1y", "3y", "5y"] as const satisfies readonly ("today" | MarketOverviewPeriod)[];
 export type FlowPeriod = (typeof FLOW_PERIODS)[number];
 
 export const FLOW_UNITS = ["day", "week", "month"] as const;
@@ -11,6 +11,7 @@ export type FlowUnit = (typeof FLOW_UNITS)[number];
 export const PERIOD_LABEL: Record<"today" | MarketOverviewPeriod, string> = {
   today: "오늘",
   "5": "5일",
+  "10": "10일",
   "20": "20일",
   "60": "60일",
   "120": "120일",
@@ -20,7 +21,7 @@ export const PERIOD_LABEL: Record<"today" | MarketOverviewPeriod, string> = {
 };
 export const FLOW_UNIT_LABEL: Record<FlowUnit, string> = { day: "일", week: "주", month: "월" };
 
-export const PERIOD_DAYS: Record<MarketOverviewPeriod, number> = { "5": 5, "20": 20, "60": 60, "120": 120, "1y": 250, "3y": 750, "5y": 1250 };
+export const PERIOD_DAYS: Record<MarketOverviewPeriod, number> = { "5": 5, "10": 10, "20": 20, "60": 60, "120": 120, "1y": 250, "3y": 750, "5y": 1250 };
 
 const FULL_PERIOD_SHARE = 0.95;
 
@@ -35,6 +36,8 @@ export const indexDaysOf = (period: MarketOverviewPeriod, atLeast: number): numb
 
 const UNITS_OF_PERIOD: Record<FlowPeriod, readonly [FlowUnit, ...FlowUnit[]]> = {
   today: ["day"],
+  "5": ["day"],
+  "10": ["day"],
   "20": ["day"],
   "60": ["day", "week"],
   "120": ["day", "week"],

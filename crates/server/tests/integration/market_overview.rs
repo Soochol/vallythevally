@@ -386,7 +386,7 @@ async fn flow_periods_20d_to_5y_carry_daily_institution_detail_from_live_and_led
         "insurance": 55, "bank": 56, "otherFinancial": 57, "state": 58, "otherCorporation": 59
     });
 
-    for period in ["20", "60"] {
+    for period in ["10", "20", "60"] {
         let body = h.ok(&format!("/api/market-overview/flow?market=kospi&period={period}")).await;
         assert_eq!(body["period"], period);
         let rows = body["investors"]["value"].as_array().unwrap();

@@ -178,8 +178,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await page.goto("/home");
     const periodGroup = periodOf(page);
     await expect(periodGroup).toBeVisible();
-    await expect(periodGroup.getByRole("button")).toHaveText(["오늘", "20일", "60일", "120일", "1년", "3년", "5년"]);
-    await expect(periodGroup.getByRole("button", { name: "5일", exact: true })).toHaveCount(0);
+    await expect(periodGroup.getByRole("button")).toHaveText(["오늘", "5일", "10일", "20일", "60일", "120일", "1년", "3년", "5년"]);
 
     const cardEl = futuresCard(page);
     await periodGroup.getByRole("button", { name: "60일", exact: true }).click();

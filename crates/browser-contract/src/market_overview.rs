@@ -10,6 +10,9 @@ pub enum MarketOverviewPeriod {
     #[serde(rename = "5")]
     #[ts(rename = "5")]
     Days5,
+    #[serde(rename = "10")]
+    #[ts(rename = "10")]
+    Days10,
     #[serde(rename = "20")]
     #[ts(rename = "20")]
     Days20,
@@ -34,6 +37,7 @@ impl MarketOverviewPeriod {
     pub const fn days(self) -> usize {
         match self {
             MarketOverviewPeriod::Days5 => 5,
+            MarketOverviewPeriod::Days10 => 10,
             MarketOverviewPeriod::Days20 => 20,
             MarketOverviewPeriod::Days60 => 60,
             MarketOverviewPeriod::Days120 => 120,

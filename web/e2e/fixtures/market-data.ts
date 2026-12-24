@@ -508,7 +508,7 @@ const parseScope = (raw: string | null): MarketOverviewScope | null => {
   return null;
 };
 
-const PERIODS: readonly MarketOverviewPeriod[] = ["5", "20", "60", "120", "1y", "3y", "5y"];
+const PERIODS: readonly MarketOverviewPeriod[] = ["5", "10", "20", "60", "120", "1y", "3y", "5y"];
 
 const parsePeriod = (raw: string | null): MarketOverviewPeriod => PERIODS.find((period) => period === raw) ?? "20";
 
