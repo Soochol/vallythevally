@@ -346,7 +346,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const capture = tabOp ? root.current! : grabButton ?? pressed;
     const tab = tabOp ? pressed.parentElement : null;
     const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip: tab ? event.clientX - tab.getBoundingClientRect().left : 0, tabWidth: tab?.offsetWidth ?? 0 };
-    if (operation.kind !== "float-move") focusWithoutActivation(pressed, { focusVisible: false });
+    focusWithoutActivation(grabButton ?? pressed);
     gesture.begin(start);
     if (!tabOp) {
       chooseDockWindow(window.id);

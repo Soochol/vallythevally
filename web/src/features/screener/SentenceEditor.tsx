@@ -165,7 +165,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       ))}
       </div>
     </div>
-    <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3 outline-none">
+    <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3">
       <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
     </div>
     <footer className="flex flex-none items-center gap-2 px-4 pb-3 pt-1">

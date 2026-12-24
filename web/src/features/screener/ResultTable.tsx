@@ -126,7 +126,7 @@ const ResultRow = memo(function ResultRow({
           data-chart-control
           data-result-row
           aria-current={active || undefined}
-          className="block w-full min-w-0 text-left outline-none"
+          className="block w-full min-w-0 text-left"
           aria-haspopup={desktop ? "menu" : undefined}
           aria-expanded={desktop ? menuOpen : undefined}
           aria-keyshortcuts={desktop ? "Shift+Enter Shift+F10" : undefined}

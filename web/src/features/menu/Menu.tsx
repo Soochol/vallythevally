@@ -335,7 +335,7 @@ function MenuButton({ item, showIconSlot, onClose, onAfterKeepOpen, register }: 
       data-option-value={checkable ? item.value : undefined}
       title={title}
       disabled={item.disabled}
-      className={`ui-menu-item group hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-text phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
+      className={`ui-menu-item group hover:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-text phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
       onClick={(e) => {
         const keepOpen = item.kind === "check"
           || (item.kind === "action" && (typeof item.keepOpen === "function" ? item.keepOpen(e) : Boolean(item.keepOpen)));

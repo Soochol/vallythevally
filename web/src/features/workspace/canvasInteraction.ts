@@ -153,9 +153,9 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     if (operation.kind === "move" && grabButton === null && isInteractiveTarget(event.target)) return;
     const state = useLayoutStore.getState();
     if (state.layout.placement.canvas !== canvas) return;
-    if (operation.kind === "resize") event.preventDefault();
+    event.preventDefault();
     event.stopPropagation();
-    if (operation.kind === "resize") focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`), { focusVisible: false });
+    focusWithoutActivation(grabButton ?? document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
     const rect = rectsForArea(canvas, refs, area)[window.id]!;
     const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, rect, area, expected: canvas, session: state.session, topology, capture: grabButton ?? (event.currentTarget as HTMLElement) };
     const next = bringToFront(canvas, window.id);

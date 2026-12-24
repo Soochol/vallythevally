@@ -13,15 +13,8 @@ export interface ColumnMaxes {
 }
 
 export function computeColumnMaxes(rows: readonly ScreenerRow[]): ColumnMaxes {
-  let traded = 0;
-  let program = 0;
-  let whale = 0;
-  for (const row of rows) {
-    if (row.tradedMillionWon !== undefined && row.tradedMillionWon > traded) traded = row.tradedMillionWon;
-    if (row.programNetMillionWon !== undefined && Math.abs(row.programNetMillionWon) > program) program = Math.abs(row.programNetMillionWon);
-    if (row.whaleNetMillionWon !== undefined && Math.abs(row.whaleNetMillionWon) > whale) whale = Math.abs(row.whaleNetMillionWon);
-  }
-  return { traded, program, whale };
+  const largest = (column: "tradedMillionWon" | "programNetMillionWon" | "whaleNetMillionWon") => rows.reduce((max, row) => Math.max(max, Math.abs(row[column] ?? 0)), 0);
+  return { traded: largest("tradedMillionWon"), program: largest("programNetMillionWon"), whale: largest("whaleNetMillionWon") };
 }
 
 export function formatSignedMillion(value: number): string {
@@ -88,6 +81,8 @@ export function renderRateContent(row: ScreenerRow) {
   );
 }
 
+const AMOUNT_CELL = "relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5";
+
 export function renderExtraContent(
   col: ScreenerExtraColumn,
   row: ScreenerRow,
@@ -101,7 +96,7 @@ export function renderExtraContent(
     const val = row.tradedMillionWon;
     if (val === undefined) return <span className="text-text-3">—</span>;
     return (
-      <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
+      <span className={AMOUNT_CELL}>
         {showBars && maxes.traded > 0 && (
           <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
         )}
@@ -109,25 +104,14 @@ export function renderExtraContent(
       </span>
     );
   }
-  if (col === "programNetMillionWon") {
-    const val = row.programNetMillionWon;
+  if (col === "programNetMillionWon" || col === "whaleNetMillionWon") {
+    const val = row[col];
+    const max = col === "programNetMillionWon" ? maxes.program : maxes.whale;
     if (val === undefined) return <span className="text-text-3">—</span>;
     return (
-      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
-        {showBars && maxes.program > 0 && val !== 0 && (
-          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
-        )}
-        <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
-      </span>
-    );
-  }
-  if (col === "whaleNetMillionWon") {
-    const val = row.whaleNetMillionWon;
-    if (val === undefined) return <span className="text-text-3">—</span>;
-    return (
-      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden whitespace-nowrap rounded-s px-0.5">
-        {showBars && maxes.whale > 0 && val !== 0 && (
-          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
+      <span title={withTitle ? formatSignedMillion(val) : undefined} className={AMOUNT_CELL}>
+        {showBars && max > 0 && val !== 0 && (
+          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, max)}%` }} />
         )}
         <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
       </span>

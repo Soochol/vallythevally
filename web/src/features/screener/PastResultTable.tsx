@@ -111,7 +111,7 @@ const PastResultRow = memo(function PastResultRow({
               data-chart-control
               data-result-row
               aria-current={active || undefined}
-              className="block w-full min-w-0 text-left outline-none"
+              className="block w-full min-w-0 text-left"
             >
               <span className="flex min-w-0 items-center gap-1">
                 <SymbolName name={row.name} />
