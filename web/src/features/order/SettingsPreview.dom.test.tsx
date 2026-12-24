@@ -77,7 +77,7 @@ test("호가 미리보기는 등락률을 끄면 등락률을 보이지 않는�
 });
 
 test("호가 미니 그리드 미리보기는 켠 항목만 보인다", () => {
-  const all = { ...DEFAULT_TAPE_MATRIX_SHOW, rate: true, bars: true, totals: true, vi: true, skip: false };
+  const all = { ...DEFAULT_TAPE_MATRIX_SHOW, rate: true, bars: true, totals: true, vi: true, skip: false, divider: true };
   const { rerender } = render(<TapePreview show={all} />);
   const preview = screen.getByTestId("tape-preview");
   const shown = () => ({
@@ -88,7 +88,7 @@ test("호가 미니 그리드 미리보기는 켠 항목만 보인다", () => {
     rows: preview.querySelectorAll(".tm-prev-r").length,
   });
   expect(shown()).toEqual({ rate: true, bars: true, totals: true, vi: true, rows: 4 });
-  rerender(<TapePreview show={{ rate: false, bars: false, totals: false, vi: false, skip: true }} />);
+  rerender(<TapePreview show={{ rate: false, bars: false, totals: false, vi: false, skip: true, divider: true }} />);
   expect(shown()).toEqual({ rate: false, bars: false, totals: false, vi: false, rows: 3 });
 });
 

@@ -461,7 +461,7 @@ test("360×260 최소 창에서 상단 바와 칸 가로 넘침이 없고 종목
   expect(metrics.titleWidth).toBeGreaterThan(20);
 });
 
-test("같은 연동 색 칸 클릭은 10호가창 종목을 바꾸고 선택 테두리를 표시한다", async ({ page, scenario }) => {
+test("같은 연동 색 칸 클릭은 10호가창 종목을 바꾸고 고른 칸은 테두리 없이 이름 줄 면과 굵은 이름으로 나타난다", async ({ page, scenario }) => {
   seedTape(scenario, { link: "a", grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -469,6 +469,11 @@ test("같은 연동 색 칸 클릭은 10호가창 종목을 바꾸고 선택 테
   await cellAt(page, 1).click();
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "000660");
   await expect(cellAt(page, 1)).toHaveAttribute("data-selected", "");
+  await expect(cellAt(page, 1)).toHaveCSS("box-shadow", "none");
+  await expect(cellAt(page, 1).locator(".tm-card-head")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(cellAt(page, 1).locator(".tm-card-title")).toHaveCSS("font-weight", "600");
+  await expect(cellAt(page, 0).locator(".tm-card-head")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(cellAt(page, 0).locator(".tm-card-title")).toHaveCSS("font-weight", "500");
 });
 
 const WATCH_SYMBOLS = { lists: [{ id: "main", name: "기본", symbols: ["005930", "086520", "005935"] }] };
@@ -569,7 +574,7 @@ test("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다
   await expect(cellAt(page, 0)).toBeFocused();
 });
 
-test("카드와 호가 줄에 선이 없고 현재가 줄은 올린 면이며 매도·매수 20줄과 합계는 그대로다", async ({ page, scenario }) => {
+test("가격 칸은 매도·매수 바탕색으로 나뉘고 현재가는 등락색 테두리이며 줄 사이 선은 옅고 매도와 매수 사이 선만 진하고 20줄과 합계는 그대로다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   pinQuote(scenario, "005930", BASE);
   await page.goto("/chart");
@@ -579,15 +584,19 @@ test("카드와 호가 줄에 선이 없고 현재가 줄은 올린 면이며 �
   const look = await first.evaluate((card) => {
     const borders = ["Top", "Right", "Bottom", "Left"].map((side) => getComputedStyle(card)[`border${side}Width` as "borderTopWidth"]);
     const lines = [...card.querySelectorAll(".tm-lvl")].map((row) => getComputedStyle(row).boxShadow);
-    const current = card.querySelector(".tm-lvl[data-current] .tm-px")!;
-    const other = card.querySelector(".tm-lvl:not([data-current]) .tm-px")!;
+    const current = getComputedStyle(card.querySelector(".tm-lvl[data-current] .tm-px")!);
+    const priceBackgrounds = (side: string) => [...new Set([...card.querySelectorAll(`.tm-lvl[data-side="${side}"] .tm-px`)].map((price) => getComputedStyle(price).backgroundColor))];
+    const dividers = [...card.querySelectorAll(".tm-lvl")].map((row) => getComputedStyle(row).backgroundImage);
     const head = card.querySelector(".tm-card-head")!;
     const foot = card.querySelector(".tm-card-foot")!;
     return {
       borders,
       lines,
-      currentBackground: getComputedStyle(current).backgroundColor,
-      otherBackground: getComputedStyle(other).backgroundColor,
+      dividers: dividers.map((image) => (image === "none" ? "none" : image === dividers[10] ? "strong" : "faint")),
+      currentShadow: current.boxShadow,
+      currentColor: current.color,
+      askBackgrounds: priceBackgrounds("ask"),
+      bidBackgrounds: priceBackgrounds("bid"),
       headLine: getComputedStyle(head).borderBottomWidth,
       footLine: getComputedStyle(foot).borderTopWidth,
     };
@@ -596,10 +605,69 @@ test("카드와 호가 줄에 선이 없고 현재가 줄은 올린 면이며 �
   expect(new Set(look.lines)).toEqual(new Set(["none"]));
   expect(look.headLine).toBe("0px");
   expect(look.footLine).toBe("0px");
-  expect(look.otherBackground).toBe("rgba(0, 0, 0, 0)");
-  expect(look.currentBackground).not.toBe("rgba(0, 0, 0, 0)");
+  expect(look.dividers).toEqual(Array.from({ length: 20 }, (_, index) => (index === 0 ? "none" : index === 10 ? "strong" : "faint")));
+  expect(look.currentShadow).toBe(`${look.currentColor} 0px 0px 0px 1px inset`);
+  expect(look.askBackgrounds).toHaveLength(1);
+  expect(look.bidBackgrounds).toHaveLength(1);
+  expect(look.askBackgrounds).not.toEqual(look.bidBackgrounds);
+  expect([...look.askBackgrounds, ...look.bidBackgrounds]).not.toContain("rgba(0, 0, 0, 0)");
   await expect(first.getByTestId("tape-totals-0")).toContainText("매도");
   await expect(first.getByTestId("tape-totals-0")).toContainText("매수");
+});
+
+test("칸의 매수 호가 왼쪽에 체결강도와 최근 체결 아홉 건이 보이고 큰 체결은 띠로 드러나며 좁은 칸은 수량만 남고 가격과 겹치지 않는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] } });
+  const history = Array.from({ length: 12 }, (_, index) => ({ time: `09:59:${String(40 - index).padStart(2, "0")}`, price: BASE, quantity: index === 1 ? 1_200 : index % 2 === 0 ? 7 : -7, exchange: null, strength: 112.4 }));
+  scenario.reply("/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: history, skippedRows: 0 } });
+  await page.goto("/chart");
+  const card = cellAt(page, 0);
+  const trades = card.getByTestId("tape-trades-0");
+  await expect(trades.locator(".tm-trade")).toHaveCount(9);
+  await expect(trades.locator(".tm-strength")).toHaveText("체결강도112.40%");
+  await expect(trades.locator(".tm-trade[data-hl]")).toHaveText(["70,0001,200"]);
+  await expect(trades.locator(".tm-trade-price").first()).toBeVisible();
+
+  const measure = () => card.evaluate((element) => {
+    const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+    const list = box(".tm-trades");
+    const bid = box('.tm-lvl[data-side="bid"]');
+    const price = box('.tm-lvl[data-side="bid"] .tm-px');
+    const clipped = [...element.querySelectorAll(".tm-trades span, .tm-trades b")].filter((text) => {
+      const at = text.getBoundingClientRect();
+      return at.width > 0 && (at.left < list.left - 0.5 || at.right > list.right + 0.5);
+    }).length;
+    return { top: Math.round(list.top - bid.top), gapToPrice: Math.round(price.left - list.right), clipped };
+  });
+  expect(await measure()).toEqual({ top: 0, gapToPrice: 0, clipped: 0 });
+
+  for (const width of [283, 184]) {
+    await sizeWindow(page, width, 600);
+    await expect(trades.locator(".tm-trade-price").first()).toBeHidden();
+    await expect(trades.locator(".tm-trade-qty").first()).toBeVisible();
+    expect(await measure()).toEqual({ top: 0, gapToPrice: 0, clipped: 0 });
+  }
+});
+
+test("표시 설정의 구분선과 큰 체결 강조를 끄면 모든 줄 사이 선과 체결 띠가 사라지고 구분선은 새로 고침해도 꺼져 있다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] } });
+  scenario.reply("/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [{ time: "09:59:40", price: BASE, quantity: 1_200, exchange: null, strength: 112.4 }], skippedRows: 0 } });
+  await page.goto("/chart");
+  const card = cellAt(page, 0);
+  const linedRows = () => card.locator(".tm-lvl").evaluateAll((rows) => rows.filter((row) => getComputedStyle(row).backgroundImage !== "none").length);
+  await expect(card.locator(".tm-trade[data-hl]")).toHaveCount(1);
+  expect(await linedRows()).toBe(19);
+  await page.getByTestId("tape-settings-btn").click();
+  const settings = page.getByTestId("tape-settings-popover");
+  await settings.getByRole("switch", { name: "구분선" }).click();
+  await settings.getByRole("switch", { name: "큰 체결 강조" }).click();
+  await expect(card.locator(".tm-trade[data-hl]")).toHaveCount(0);
+  await expect(card.locator(".tm-trade")).toHaveCount(1);
+  expect(await linedRows()).toBe(0);
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
+  await page.reload();
+  await expect(card.locator(".tm-lvl")).toHaveCount(20);
+  expect(await linedRows()).toBe(0);
 });
 
 test("빈 칸의 끌어다 놓거나 눌러서 검색 안내는 호버에서는 뜨지 않고 초점 툴팁으로 나오며 빈 칸을 누르면 종목 검색이 열린다", async ({ page, scenario }) => {
@@ -637,7 +705,15 @@ test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표�
   const settings = page.getByTestId("tape-settings-popover");
   await expect(settings.locator(".pop-frame-title")).toHaveText("표시 설정");
   await expect(settings.getByRole("checkbox")).toHaveCount(0);
-  await expect(settings.getByRole("switch")).toHaveCount(5);
+  await expect(settings.getByRole("switch")).toHaveCount(7);
+  const previewTotals = settings.locator(".tm-prev-total");
+  await expect(previewTotals).toHaveText("매도503,493매수642,943");
+  const totals = settings.getByRole("switch", { name: "총잔량", exact: true });
+  await totals.click();
+  await expect(previewTotals).toHaveCount(0);
+  await expect(cellAt(page, 0).getByTestId("tape-totals-0")).toHaveCount(0);
+  await totals.click();
+  await expect(previewTotals).toBeVisible();
   const bars = settings.getByRole("switch", { name: "잔량 막대" });
   await expect(bars).toHaveAttribute("aria-checked", "true");
   await bars.click();

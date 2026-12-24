@@ -52,12 +52,13 @@ export const DEFAULT_TAPE_MATRIX_SHOW: TapeMatrixShow = Object.freeze({
   totals: true,
   vi: true,
   skip: false,
+  divider: true,
 });
 
 const MAX_LEGACY_SYMBOLS = 12;
 const LEGACY_AUTO_COLS: TapeMatrixCols = "auto";
 const STORAGE_PREFIX = "vally:tape-matrix:";
-const SHOW_KEYS = ["rate", "bars", "totals", "vi", "skip"] as const satisfies readonly (keyof TapeMatrixShow)[];
+const SHOW_KEYS = ["rate", "bars", "totals", "vi", "skip", "divider"] as const satisfies readonly (keyof TapeMatrixShow)[];
 const LEGACY_COLS: readonly TapeMatrixCols[] = ["auto", "2", "3", "4"];
 const LEGACY_DEPTHS: readonly TapeMatrixDepth[] = ["fit", "5", "10"];
 
@@ -68,9 +69,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const absent = (value: unknown): boolean => value === undefined || value === null;
 const inRange = (value: unknown, max: number): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
 
-export function isTapeMatrixShow(value: unknown): value is TapeMatrixShow {
+export function isStoredTapeMatrixShow(value: unknown): value is Partial<TapeMatrixShow> {
   if (!isRecord(value)) return false;
-  return SHOW_KEYS.every((key) => typeof value[key] === "boolean");
+  return SHOW_KEYS.every((key) => value[key] === undefined || typeof value[key] === "boolean");
 }
 
 export function isDefaultTapeMatrixShow(show: TapeMatrixShow): boolean {
@@ -247,7 +248,7 @@ export function isTapeMatrixDraftFields(w: Record<string, unknown>): boolean {
   }
   if (!absent(w.cols) && !isLegacyCols(w.cols)) return false;
   if (!absent(w.depth) && !isLegacyDepth(w.depth)) return false;
-  if (!absent(w.show) && !isTapeMatrixShow(w.show)) return false;
+  if (!absent(w.show) && !isStoredTapeMatrixShow(w.show)) return false;
   return true;
 }
 

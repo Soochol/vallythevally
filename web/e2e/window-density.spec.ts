@@ -361,6 +361,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
 test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 따르고 24px 클릭 하한·11px 글자 하한을 지킨다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
+  scenario.reply(`/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },

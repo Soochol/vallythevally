@@ -41,6 +41,7 @@ test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글�
   const windows: LayoutWindow[] = [...layout.windows, { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 1, cells: [{ symbol: CODE }] } }];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
+  scenario.reply(`/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindowById(page, "tape_matrix");

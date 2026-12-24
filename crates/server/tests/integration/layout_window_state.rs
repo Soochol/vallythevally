@@ -28,7 +28,7 @@ pub(crate) fn every_kind_windows() -> Vec<Value> {
         json!({"id": "w-themes", "link": "f", "kind": "themes"}),
         json!({"id": "w-tape-matrix", "link": null, "kind": "tape_matrix",
                "grid": {"cols": 3, "rows": 2, "cells": [null, {"symbol": "005930", "venue": "nxt"}, {"symbol": "000660"}]},
-               "symbols": ["005930", "000660"], "cols": "3", "depth": "10", "show": {"rate": false, "bars": true, "totals": true, "vi": false, "skip": true}}),
+               "symbols": ["005930", "000660"], "cols": "3", "depth": "10", "show": {"rate": false, "bars": true, "totals": true, "vi": false, "skip": true, "divider": false}}),
         json!({"id": "w-whale", "link": "g", "kind": "whale"}),
         json!({"id": "w-similar", "link": null, "kind": "similar", "lastRef": {"code": "005930", "start": "2026-03-02", "end": "2026-03-20"},
                "filters": {"align": false, "pos": true, "dtw": true, "vol": "spike", "slope": "same", "slope60": true, "barPosition": true, "dir": "most", "period": "1y", "scope": "market"}}),
@@ -84,7 +84,7 @@ const EVERY_KIND_OLD_ROWS: &[OldRow] = &[
         link: None,
         columns: &[(
             "tape_matrix",
-            r#"{"grid":{"cols":3,"rows":2,"cells":[null,{"symbol":"005930","venue":"nxt"},{"symbol":"000660"}]},"symbols":["005930","000660"],"cols":"3","depth":"10","show":{"rate":false,"bars":true,"totals":true,"vi":false,"skip":true}}"#,
+            r#"{"grid":{"cols":3,"rows":2,"cells":[null,{"symbol":"005930","venue":"nxt"},{"symbol":"000660"}]},"symbols":["005930","000660"],"cols":"3","depth":"10","show":{"rate":false,"bars":true,"totals":true,"vi":false,"skip":true,"divider":false}}"#,
         )],
     },
     OldRow { id: "w-whale", kind: "whale", link: Some("g"), columns: &[] },

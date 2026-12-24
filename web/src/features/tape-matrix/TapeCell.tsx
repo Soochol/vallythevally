@@ -29,15 +29,10 @@ import { TAPE_DEPTH } from "./tapeGridLayout";
 import { focusTapeCell } from "./tapeCellSearch";
 import { clearTapeCell } from "./tapeGridActions";
 import { TapeDropLabel } from "./TapeDropLabel";
+import { TapeTrades } from "./TapeTrades";
+import { priceToneClass } from "./priceToneClass";
 import { useTapeCellDrop } from "./useTapeCellDrop";
 import { useVenueLastTrade } from "./useVenueLastTrade";
-
-function priceToneClass(price: number, prevClose: number | null): string {
-  if (prevClose === null || prevClose <= 0) return "";
-  if (price > prevClose) return "tm-up";
-  if (price < prevClose) return "tm-down";
-  return "";
-}
 
 function tapeRejectedMessage(code: ShownRejection): string {
   switch (code) {
@@ -114,6 +109,7 @@ function LadderRow({
   return (
     <div
       className="tm-lvl"
+      data-side={side}
       data-current={isCurrent ? "" : undefined}
       data-expected={isExpected ? "" : undefined}
     >
@@ -245,6 +241,7 @@ export const TapeCell = memo(function TapeCell({
       data-venue-chosen={venueChosen ? cellVenue : undefined}
       data-selected={selected ? "" : undefined}
       data-rate={show.rate ? "" : undefined}
+      data-divider={show.divider ? "" : undefined}
       data-nobars={show.bars ? undefined : ""}
       data-drop-over={dropped ? "" : undefined}
       aria-label={`${number}번 칸 ${name}`}
@@ -360,6 +357,7 @@ export const TapeCell = memo(function TapeCell({
                 showRate={show.rate}
               />
             ))}
+            <TapeTrades index={index} symbol={code} venue={shown} active={active} prevClose={prevClose} />
           </>
         )}
       </div>

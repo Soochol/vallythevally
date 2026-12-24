@@ -278,19 +278,21 @@ describe("배열과 빈 칸", () => {
     expect(within(toolbar).getAllByRole("button").map((b) => b.getAttribute("data-testid"))).toEqual(["tape-array-btn", "tape-clear-all-btn", "tape-settings-btn"]);
   });
 
-  it("표시 설정은 등락률·잔량 막대·총잔량·VI·빈 호가 건너뛰기만 담고 단수·열 수·전체 비우기는 없다", async () => {
+  it("표시 설정은 등락률·구분선·잔량 막대·총잔량·VI·빈 호가 건너뛰기와 큰 체결 강조를 담고 단수·열 수·전체 비우기는 없다", async () => {
     seedWindow();
     renderWindow();
     fireEvent.click(screen.getByTestId("tape-settings-btn"));
     const pop = await screen.findByTestId("tape-settings-popover");
     expect(within(pop).queryAllByRole("checkbox")).toHaveLength(0);
-    expect(within(pop).getAllByRole("switch")).toHaveLength(5);
+    expect(within(pop).getAllByRole("switch")).toHaveLength(7);
     expect(within(pop).getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-label") ?? toggle.textContent)).toEqual([
       "호가별 등락률",
+      "구분선",
       "잔량 막대",
-      "총잔량 비율 바",
+      "총잔량",
       "VI·예상체결 표시",
       "빈 호가 건너뛰기",
+      "큰 체결 강조",
     ]);
     expect(within(pop).queryByText(/단수|열 수|비우기/)).toBeNull();
     const barsSwitch = within(pop).getByRole("switch", { name: "잔량 막대" });
@@ -303,7 +305,7 @@ describe("배열과 빈 칸", () => {
 
 describe("칸", () => {
   it("종목이 든 칸은 호가가 몇 단 오든 매도 10단·매수 10단 20줄을 그린다", () => {
-    seedWindow({ cols: 3, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }] }, { rate: true, bars: true, totals: true, vi: true, skip: true });
+    seedWindow({ cols: 3, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }] }, { rate: true, bars: true, totals: true, vi: true, skip: true, divider: true });
     feeds.set("005930", idleFeed({ book: bookOf(70_000, 10) }));
     feeds.set("000660", idleFeed({ book: bookOf(190_000, 3) }));
     renderWindow();
@@ -814,7 +816,7 @@ describe("칸 상태 표시", () => {
     renderWindow();
     expect(screen.getByTestId("tape-expected-0").textContent).toContain("예상체결 70,300");
     expect(screen.getByTestId("tape-badge-0").textContent).toBe("예상");
-    const showVi = (shown: boolean) => act(() => useLayoutStore.getState().setWindowTapeMatrix(winId, { show: { rate: true, bars: true, totals: true, vi: shown, skip: false } }));
+    const showVi = (shown: boolean) => act(() => useLayoutStore.getState().setWindowTapeMatrix(winId, { show: { rate: true, bars: true, totals: true, vi: shown, skip: false, divider: true } }));
     showVi(false);
     expect(screen.queryByTestId("tape-expected-0")).toBeNull();
     showVi(true);

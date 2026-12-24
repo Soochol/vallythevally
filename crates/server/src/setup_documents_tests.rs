@@ -348,7 +348,7 @@ fn tape_matrix_window_keeps_its_flat_wire_shape() {
     let populated = serde_json::json!({
         "id": "tm1", "link": null, "kind": "tape_matrix",
         "symbols": ["005930", "000660"], "cols": "3", "depth": "10",
-        "show": {"rate": false, "bars": true, "totals": true, "vi": true, "skip": false}
+        "show": {"rate": false, "bars": true, "totals": true, "vi": true, "skip": false, "divider": true}
     });
     let window: api::LayoutWindow = serde_json::from_value(populated.clone()).unwrap();
     assert_eq!(serde_json::to_value(&window).unwrap(), populated);
@@ -405,7 +405,7 @@ fn tape_matrix_window_validates_symbols_and_reads_legacy_documents() {
             symbols: Some(twelve.clone()),
             cols: Some(api::TapeMatrixCols::Three),
             depth: Some(api::TapeMatrixDepth::Five),
-            show: Some(api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: false, skip: true }),
+            show: Some(api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: false, skip: true, divider: true }),
         }))
     )
     .is_ok());

@@ -756,10 +756,35 @@ test("좁은 10호가 창의 짧은 잔량은 막대 끝에서 4px 떨어진다"
   await expect(book(page).locator(".mw-qty-value")).toHaveCount(20);
   const gaps = await book(page).locator(".mw-qty:has(> .mw-qty-value)").evaluateAll((cells) => cells.map((cell) => {
     const outer = cell.getBoundingClientRect();
-    const inner = cell.querySelector(".mw-qty-value")!.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(cell.querySelector(".mw-qty-value")!);
+    const inner = text.getBoundingClientRect();
     return Math.round(cell.getAttribute("data-side") === "ask" ? outer.right - inner.right : inner.left - outer.left);
   }));
   expect(new Set(gaps)).toEqual(new Set([4]));
+});
+
+test("10호가 창은 폭에 따라 가격 칸을 호가주문 창처럼 줄이고 300px까지 정보란을 보이며 합계에 면이 없고 넓은 창에서는 사다리가 560px로 가운데에 놓인다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const row = ladderRows(page).first();
+  const resize = async (width: number) => {
+    await bookGroup(page).evaluate((element, px) => { element.style.left = "0px"; element.style.width = `${px}px`; }, width);
+    await expect.poll(async () => Math.round((await bookGroup(page).boundingBox())!.width)).toBe(width);
+  };
+  for (const [width, price, rateShown] of [[430, 132, true], [380, 118, true], [340, 72, false], [312, 72, false]] as const) {
+    await resize(width);
+    await expect.poll(async () => Math.round((await row.locator(".mw-px").boundingBox())!.width), { message: `${width}px` }).toBe(price);
+    await expect(row.locator(".mw-px small")).toBeVisible({ visible: rateShown });
+    await expect(infoCard(page)).toBeVisible();
+  }
+  for (const id of ["book-total-ask", "book-total-bid"]) await expect(page.getByTestId(id)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await resize(800);
+  const outer = (await book(page).boundingBox())!;
+  for (const part of [page.getByTestId("price-ladder"), page.getByTestId("book-totals")]) {
+    const box = (await part.boundingBox())!;
+    expect(box.width).toBe(560);
+    expect(Math.abs(box.x - outer.x - (outer.x + outer.width - box.x - box.width))).toBeLessThanOrEqual(1);
+  }
 });
 
 test("교차 호가에서 같은 가격은 매도 줄과 매수 줄로 나뉘고 현재가 행은 하나다", async ({ page, scenario }) => {

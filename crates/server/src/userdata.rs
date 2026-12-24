@@ -1938,7 +1938,7 @@ mod tests {
         assert_eq!(normalized.depth, Some(TapeMatrixDepth::Ten));
         assert_eq!((normalized.cols, normalized.show), (None, None));
         let partial: TapeMatrixSettings = serde_json::from_str(r#"{"show":{"rate":false}}"#).unwrap();
-        assert_eq!(partial.show, Some(TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: false }));
+        assert_eq!(partial.show, Some(TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: false, divider: true }));
         assert_eq!(serde_json::to_string(&defaults.normalized()).unwrap(), "{}");
     }
 
@@ -1959,7 +1959,7 @@ mod tests {
             get_layout(&db, "L-tm").await.unwrap().windows[1].content,
             WindowContent::TapeMatrix(TapeMatrixSettings::default())
         );
-        let custom_show = crate::api::TapeMatrixShow { rate: false, bars: true, totals: false, vi: true, skip: true };
+        let custom_show = crate::api::TapeMatrixShow { rate: false, bars: true, totals: false, vi: true, skip: true, divider: true };
         let windows = vec![
             chart("c", "005930", Some(Venue::Krx)),
             LayoutWindow {
@@ -2030,7 +2030,7 @@ mod tests {
                 link: Some(LinkColor::A),
                 content: WindowContent::TapeMatrix(TapeMatrixSettings {
                     grid: Some(crate::api::TapeMatrixGrid { cols: 1, rows: 1, cells: vec![tape_cell("005930", None)] }),
-                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true }),
+                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true, divider: true }),
                     ..Default::default()
                 }),
             },
@@ -2099,7 +2099,7 @@ mod tests {
                 "shown",
                 TapeMatrixSettings {
                     symbols: symbols(&[]),
-                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true }),
+                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true, divider: true }),
                     ..Default::default()
                 },
             ),
