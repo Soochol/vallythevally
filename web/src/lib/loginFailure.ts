@@ -8,6 +8,7 @@ const TEXT: Record<string, string> = {
   state: "이 브라우저에서 시작한 로그인이 아니어서 받지 않았습니다. 다시 로그인하세요",
   cancelled: CANCELLED,
   access_denied: CANCELLED,
+  link_mismatch: "고른 계정이 이 이메일의 계정이 아니어서 연결하지 않았습니다. 다시 고르세요",
   account_limit: ACCOUNT_LIMIT_TEXT,
   signup_paused: SIGNUP_PAUSED_TEXT,
   rate_limited: RATE_LIMITED_TEXT,

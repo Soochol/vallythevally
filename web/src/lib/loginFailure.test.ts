@@ -21,6 +21,7 @@ describe("로그인 실패 이유 문장", () => {
   test("취소는 오류처럼 보이지 않는 문장이다", () => {
     expect(loginFailureText("cancelled")).toBe("로그인을 취소했습니다");
     expect(loginFailureText("access_denied")).toBe("로그인을 취소했습니다");
+    expect(loginFailureText("link_mismatch")).toContain("연결하지 않았습니다");
   });
 
   test("모르는 이유와 이유 없음은 일반 문장이다", () => {
