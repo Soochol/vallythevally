@@ -68,7 +68,7 @@ test("도킹한 차트의 머리 글자를 누르면 그 차트가 고른 칸이
   await expect(page.locator('[data-dock-window="cell-0"]')).not.toHaveAttribute("data-active-cell");
 });
 
-test("키보드로 머리 단추에 가면 초점 고리가 보인다", async ({ page }) => {
+test("키보드로 머리 단추에 가도 초점 테두리가 없다", async ({ page }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const period = chartPeriods(page).getByRole("button", { name: "주", exact: true });
@@ -77,5 +77,6 @@ test("키보드로 머리 단추에 가면 초점 고리가 보인다", async ({
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(period).toBeFocused();
-  await expect(period).not.toHaveCSS("box-shadow", "none");
+  await expect(period).toHaveCSS("outline-style", "none");
+  await expect(period).toHaveCSS("box-shadow", "none");
 });
