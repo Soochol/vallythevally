@@ -8,6 +8,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Bar } from "../src/api/generated/Bar";
 import { toChartTime } from "../src/lib/time";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
+import { DEFAULT_PRICE_LINE } from "../src/chart/priceLine";
 import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { chartHead } from "./chart-head";
@@ -27,7 +28,7 @@ const frames = (page: Page) => page.evaluate(() => new Promise<void>((resolve) =
 
 async function seed(scenario: Scenario, compare = false, hidden = false) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const settings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: compare ? ["IDX:001"] : [], indicators: [
+  const settings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, priceLine: DEFAULT_PRICE_LINE, compare: compare ? ["IDX:001"] : [], indicators: [
     { id: "ma", spec: { kind: "ma", method: "sma", period: 2 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
     { id: "revenue", spec: { kind: "revenue" }, panel: "revenue", visible: !hidden, style: { colors: ["ind-2"], width: 1 } },
   ], panels: [{ id: "revenue", stretch: 0.4 }] };

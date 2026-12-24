@@ -11,6 +11,8 @@ import {
   type Time,
 } from "lightweight-charts";
 import type { Quote } from "../api/generated/Quote";
+import { dashPattern } from "./dayLevelsPrimitive";
+import { BAR_COLOR_LINE, type RenderedPriceLine } from "./priceLine";
 import type { ThemeTokens } from "./theme";
 
 export const LAST_PRICE_LINE_OPACITY = 0.55;
@@ -45,6 +47,7 @@ export interface LastPriceHost {
   hidden?(): boolean;
   override?(): LastPriceOverride | null;
   glow?(): boolean;
+  line?(): RenderedPriceLine | null;
 }
 
 interface Placed {
@@ -139,20 +142,29 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
 
   private drawLine(target: DrawTarget): void {
     const placed = this.placed;
-    if (!placed) return;
+    const line = this.host.line ? this.host.line() : BAR_COLOR_LINE;
+    if (!placed || !line) return;
     target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
-      const thickness = Math.max(1, Math.round(verticalPixelRatio));
+      const thickness = Math.max(1, Math.round(line.width * verticalPixelRatio));
       const top = Math.round(placed.y * verticalPixelRatio - thickness / 2);
       const glow = this.host.glow?.() ?? false;
-      context.globalAlpha = LAST_PRICE_LINE_OPACITY;
-      context.fillStyle = placed.color;
+      const color = line.color ?? placed.color;
+      context.save();
+      context.globalAlpha = line.color === null ? LAST_PRICE_LINE_OPACITY : 1;
+      context.strokeStyle = color;
       if (glow) {
         const fade = context.createLinearGradient(0, 0, bitmapSize.width, 0);
         fade.addColorStop(0, "transparent");
-        fade.addColorStop(1, placed.color);
-        context.fillStyle = fade;
+        fade.addColorStop(1, color);
+        context.strokeStyle = fade;
       }
-      context.fillRect(0, top, bitmapSize.width, thickness);
+      context.lineWidth = thickness;
+      context.setLineDash(dashPattern(line.dash, horizontalPixelRatio));
+      context.beginPath();
+      context.moveTo(0, top + thickness / 2);
+      context.lineTo(bitmapSize.width, top + thickness / 2);
+      context.stroke();
+      context.restore();
       if (glow && placed.lastBarX !== null) {
         const x = placed.lastBarX * horizontalPixelRatio;
         const y = placed.y * verticalPixelRatio;

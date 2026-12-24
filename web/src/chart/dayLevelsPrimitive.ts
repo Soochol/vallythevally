@@ -41,7 +41,7 @@ const EMPTY_STATE: DayLevelsRenderState = {
   tokens: DEFAULT_TOKENS,
 };
 
-function dashPattern(dash: DayLevelDash, hpr: number): number[] {
+export function dashPattern(dash: DayLevelDash, hpr: number): number[] {
   if (dash === "dashed") return [6 * hpr, 4 * hpr];
   if (dash === "dotted") return [1.5 * hpr, 3.5 * hpr];
   return [];

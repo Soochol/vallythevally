@@ -5,6 +5,7 @@ import type { KstDate } from "../src/api/generated/KstDate";
 import type { Layout } from "../src/api/generated/Layout";
 import { kstDateOf } from "../src/chart/barJump";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
+import { DEFAULT_PRICE_LINE } from "../src/chart/priceLine";
 import type { ChartSettings } from "../src/chart/settings";
 import { installAxisProbe } from "./axis-probe";
 import { installChartProbe } from "./chart-probe";
@@ -153,7 +154,7 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
     regularHoursOnly: false,
     candlesOnTop: false,
     scalePriceOnly: false,
-    dayLevels: DEFAULT_DAY_LEVELS,
+    dayLevels: DEFAULT_DAY_LEVELS, priceLine: DEFAULT_PRICE_LINE,
     compare: [],
     indicators: [
       { id: "foreign-1", spec: { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-flow", visible: true, axis: "right", style: { colors: ["ind-1"], width: 1 } },

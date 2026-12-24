@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import type { Period } from "../../api/generated/Period";
 import { sameDayLevels } from "../../chart/dayLevels";
+import { samePriceLine } from "../../chart/priceLine";
 import { clampRightOffset, resolveRightOffset, RIGHT_OFFSET_DEFAULT, RIGHT_OFFSET_MAX, RIGHT_OFFSET_MIN, RIGHT_OFFSET_PRESETS, type RightOffsetResolution } from "../../chart/rightOffset";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
@@ -18,6 +19,7 @@ import { TextButton } from "../ui/WindowRows";
 import type { WindowId } from "../../layout/kinds";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 import { DayLevelsSection } from "./DayLevelsSection";
+import { PriceLineRow } from "./PriceLineRow";
 import { CHART_SETTINGS_SECTIONS, type ChartSettingsSectionId } from "./menus";
 
 const BAR_PRESETS = [null, 60, 120, 240, 480] as const;
@@ -62,6 +64,7 @@ function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSet
       || settings.showOhlcChange !== DEFAULT_SHOW_OHLC_CHANGE
       || settings.showExtremes !== defaults.showExtremes
       || settings.extremeBasis !== defaults.extremeBasis
+      || !samePriceLine(settings.priceLine, defaults.priceLine)
       || (periodProfileOf(period) === "minute" && !sameDayLevels(settings.dayLevels, defaults.dayLevels));
   }
   if (sectionId === "axes") {
@@ -134,6 +137,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       candlesOnTop: defaults.candlesOnTop,
       scalePriceOnly: defaults.scalePriceOnly,
       dayLevels: defaults.dayLevels,
+      priceLine: defaults.priceLine,
     });
   };
 
@@ -143,6 +147,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <div className="cs-group">
           <div className="cs-row"><span className="cs-name">봉 모양</span><Segmented variant="plain" mode="pressed" label="봉 모양" options={STYLE_OPTIONS} value={settings.style} onChange={(style) => setStyle(cellId, style)} /></div>
           <SettingSwitch label="캔들을 지표 위에" detail="가격 패널 지표보다 앞에 그림" title="이동평균·볼린저·일목 등 가격 패널 지표 위에 캔들을 그림" checked={settings.candlesOnTop} onChange={(on) => setCandlesOnTop(cellId, on)} />
+          <PriceLineRow cellId={cellId} value={settings.priceLine} />
           <div className="cs-divider" />
           <SettingSwitch label="범례" detail="지표·비교 종목 값을 왼쪽 위에 표시" title="현재가·지표·비교 종목 범례를 표시. 종목명·주기·봉 값(시·고·저·종)은 항상 보임" checked={settings.showLegend} onChange={(on) => setShowLegend(cellId, on)} />
           <SettingSwitch label="봉 값 등락률" detail="시·고·저·종 옆에 직전 봉 대비 %" title="차트에 마우스를 올린 동안 시·고·저·종 옆에 직전 봉 종가 대비 % · 모든 봉 주기에 유지" checked={settings.showOhlcChange} onChange={(on) => setShowOhlcChange(cellId, on)} />

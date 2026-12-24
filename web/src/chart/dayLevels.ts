@@ -109,7 +109,7 @@ const hasExactKeys = (obj: Record<string, unknown>, expected: readonly string[])
   return keys.length === expected.length && expected.every((key) => Object.hasOwn(obj, key));
 };
 
-const isDayLevelWidth = (x: unknown): x is LineWidth =>
+export const isDayLevelWidth = (x: unknown): x is LineWidth =>
   (DAY_LEVEL_WIDTHS as readonly unknown[]).includes(x);
 
 export const isDayLevelColor = (x: unknown): x is DayLevelColor =>

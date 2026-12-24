@@ -74,6 +74,7 @@ import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
+import { samePriceLine } from "./priceLine";
 import { expectedPriceOverride, lastDataOf, type LastPriceOverride } from "./lastPriceTag";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
@@ -753,6 +754,7 @@ export class ChartController {
     this.syncCompare();
     this.timeTravel.renderBadge();
     this.dayLevels.sync(next, this.tokens);
+    if (prev !== null && !samePriceLine(prev.settings.priceLine, next.settings.priceLine)) this.main.api.applyOptions({});
     this.daySeparators.sync();
     this.paneLeftAxes.sync();
     this.legend.setDisplay(next.settings);
