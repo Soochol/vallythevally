@@ -1,16 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LadderRow } from "../market-window/ladder";
 import {
-  clearCollapseMemory,
+  AUCTION_FOLDED_KEY,
+  type FoldableSession,
+  forgetLoadedCollapse,
   isSessionCollapsed,
-  setSessionCollapsed,
   toggleSessionCollapsed,
 } from "./collapseMemory";
 import { computeEmptyRowDock, LADDER_TOP_PAD_PX } from "./emptyRowDock";
 import { type ActiveAuctionSession, resolveExpectedTimer, resolveViTimer } from "./model";
 import { ENDED_HOLD_SEC, remainingHoldSeconds } from "./useExpectedSessionLatch";
-
-afterEach(clearCollapseMemory);
 
 function makeRow(index: number, price: number | null): LadderRow {
   return {
@@ -263,14 +262,42 @@ describe("resolveExpectedTimer", () => {
 });
 
 describe("collapseMemory", () => {
-  it("접기 상태는 창과 세션 키 단위로만 기억하고 다른 창·다음 세션에는 영향을 주지 않는다", () => {
-    setSessionCollapsed("order-1", "auction:005930:1:opening", true);
-    expect(isSessionCollapsed("order-1", "auction:005930:1:opening")).toBe(true);
-    expect(isSessionCollapsed("book-1", "auction:005930:1:opening")).toBe(false);
-    expect(isSessionCollapsed("order-1", "vi:005930:krx:up:200")).toBe(false);
+  const samsungOpening: FoldableSession = { kind: "auction", sessionKey: "auction:005930:1:opening" };
+  const hynixClosing: FoldableSession = { kind: "auction", sessionKey: "auction:000660:2:closing" };
+  const samsungVi: FoldableSession = { kind: "vi", sessionKey: "vi:005930:krx:up:200" };
+  const hynixVi: FoldableSession = { kind: "vi", sessionKey: "vi:000660:krx:up:200" };
 
-    toggleSessionCollapsed("order-1", "auction:005930:1:opening");
-    expect(isSessionCollapsed("order-1", "auction:005930:1:opening")).toBe(false);
+  beforeEach(() => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    });
+    forgetLoadedCollapse();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    forgetLoadedCollapse();
+  });
+
+  it("동시호가를 한 번 접으면 모든 창과 종목에서 접히고 다시 불러와도 남으며 펴면 모두 펴진다", () => {
+    toggleSessionCollapsed("order-1", samsungOpening);
+    expect(isSessionCollapsed("book-1", hynixClosing)).toBe(true);
+    forgetLoadedCollapse();
+    expect(isSessionCollapsed("order-1", samsungOpening)).toBe(true);
+
+    toggleSessionCollapsed("book-1", hynixClosing);
+    expect(isSessionCollapsed("order-1", samsungOpening)).toBe(false);
+    expect(localStorage.getItem(AUCTION_FOLDED_KEY)).toBeNull();
+  });
+
+  it("VI는 창과 세션마다 따로 접히고 동시호가에 영향을 주지 않는다", () => {
+    toggleSessionCollapsed("order-1", samsungVi);
+    expect(isSessionCollapsed("order-1", samsungVi)).toBe(true);
+    expect(isSessionCollapsed("book-1", samsungVi)).toBe(false);
+    expect(isSessionCollapsed("order-1", hynixVi)).toBe(false);
+    expect(isSessionCollapsed("order-1", samsungOpening)).toBe(false);
   });
 });
 

@@ -93,11 +93,11 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "10호가": {
-    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 1,
+    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 0,
     popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
-    toolbar: NONE, summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
+    toolbar: NONE, summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 1,
     popovers: [
       search,
       { name: "호가주문 설정", open: "[data-testid=order-settings-button]" },

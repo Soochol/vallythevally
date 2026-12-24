@@ -11,7 +11,7 @@ import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved } from "./harness";
-import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoDots, infoFlip, infoLabels, infoRowTops, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
 import { addWindow } from "./workspace-overview";
@@ -973,41 +973,38 @@ test("상세 정보 카드가 사다리 1~10행 자리에 있고 시세 쪽에 �
   expect(card.x).toBeGreaterThanOrEqual(price.x + price.width - 1);
 });
 
-test("쪽을 넘겨도 정보란 높이와 점 좌표가 같아 같은 자리를 눌러 왕복한다", async ({ page, scenario }) => {
+test("정보란은 점 두 개와 빈 영역 어디를 눌러도 서로 바뀌고 높이와 점 자리는 그대로다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoTab(page, "시세")).toHaveAttribute("title", "시세");
-  await expect(infoTab(page, "종목")).toHaveAttribute("title", "종목");
   const beforeHeight = (await infoCard(page).boundingBox())!.height;
-  const quoteDot = await center(infoTab(page, "시세"));
-  const stockDot = await center(infoTab(page, "종목"));
-  await page.mouse.click(stockDot.x, stockDot.y);
-  await expect(infoTab(page, "종목")).toHaveAttribute("aria-selected", "true");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  expect((await infoCard(page).boundingBox())!.height).toBe(beforeHeight);
-  expect(await center(infoTab(page, "시세"))).toEqual(quoteDot);
-  expect(await center(infoTab(page, "종목"))).toEqual(stockDot);
-  await page.mouse.click(quoteDot.x, quoteDot.y);
-  await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
+  const dots = [await center(infoDots(page).nth(0)), await center(infoDots(page).nth(1))];
+  const emptyBelowRows = async () => {
+    const flip = (await infoFlip(page).boundingBox())!;
+    return { x: flip.x + 4, y: flip.y + 4 };
+  };
+  const spots = [dots[0]!, dots[0]!, dots[1]!, dots[1]!, await emptyBelowRows()];
+  for (const [index, spot] of spots.entries()) {
+    await page.mouse.click(spot.x, spot.y);
+    await expect(infoLabels(page)).toHaveText(index % 2 === 0 ? INFO_PAGE_2 : INFO_PAGE_1);
+    expect((await infoCard(page).boundingBox())!.height).toBe(beforeHeight);
+    expect([await center(infoDots(page).nth(0)), await center(infoDots(page).nth(1))]).toEqual(dots);
+  }
+  const back = await emptyBelowRows();
+  await page.mouse.click(back.x, back.y);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
-test("탭은 초점이 가면 화살표·Enter·Space로 바뀐다", async ({ page, scenario }) => {
+test("정보란 넘김 단추는 초점을 지키며 Enter·Space로 바뀐다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await infoTab(page, "시세").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  await expect(infoTab(page, "종목")).toBeFocused();
-  await page.keyboard.press("ArrowLeft");
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await infoTab(page, "종목").focus();
+  await infoFlip(page).focus();
   await page.keyboard.press("Enter");
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
-  await infoTab(page, "시세").focus();
+  await expect(infoFlip(page)).toBeFocused();
+  await expect(infoFlip(page)).toHaveAccessibleName("시세 정보 보기");
   await page.keyboard.press("Space");
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
@@ -1020,7 +1017,7 @@ test("호가주문창에서 카드를 더블클릭해도 주문 요청이 없다
   await info.first().dblclick();
   await info.last().dblclick();
   await infoCard(page).dblclick({ position: { x: 3, y: 3 } });
-  await infoTab(page, "시세").dblclick();
+  await infoFlip(page).dblclick();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-dragging", "");
   expect(api.writes).toEqual([]);

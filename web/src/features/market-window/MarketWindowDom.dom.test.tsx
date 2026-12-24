@@ -38,7 +38,7 @@ function WithHeadSlots({ id, children }: { readonly id: WindowId; readonly child
   );
 }
 
-test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및 거래량↔동시간비 유지", async () => {
+test("정보란 칸 클릭·Enter·Space 뒤집기, 정보란 넘김 왕복 유지 및 거래량↔동시간비 유지", async () => {
   const env = setupOrderEnv();
   const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
@@ -57,19 +57,9 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및
   });
   expect(openRate.textContent).toContain("−0.14%");
 
-  fireEvent.click(screen.getByRole("tab", { name: "종목" }));
+  fireEvent.click(screen.getByRole("button", { name: "종목 정보 보기" }));
   await waitFor(() => expect(infoSlotEl("상한가")).toBeTruthy());
-  const stockTab = screen.getByRole("tab", { name: "종목" });
-  const panel = screen.getByRole("tabpanel");
-  expect(panel.getAttribute("aria-labelledby")).toBe(stockTab.id);
-  expect(stockTab.getAttribute("aria-controls")).toBe(panel.id);
-
-  fireEvent.click(stockTab);
-  expect(infoSlotEl("상한가")).toBeTruthy();
-  expect(stockTab.getAttribute("aria-selected")).toBe("true");
-  expect(document.activeElement).toBe(stockTab);
-
-  fireEvent.click(screen.getByRole("tab", { name: "시세" }));
+  fireEvent.click(screen.getByRole("button", { name: "시세 정보 보기" }));
   expect(infoSlotEl("시가")?.textContent).toContain("−0.14%");
 
   fireEvent.click(infoSlotEl("시가")!);
@@ -153,7 +143,7 @@ test("정규장 VI 발동 시 예상가와 수량이 보이고 해제 뒤 KRX �
   const offEnv = setupOrderEnv();
   const offView = renderWithProviders(<BookWindow id={windowId("book")} />);
   await offView.findByTestId("price-ladder");
-  fireEvent.click(offView.getByRole("tab", { name: "종목" }));
+  fireEvent.click(offView.getByRole("button", { name: "종목 정보 보기" }));
   await waitFor(() => expect(infoSlotEl("상승VI")?.textContent).toContain("-"));
   expect(infoSlotEl("하락VI")?.textContent).toContain("-");
   expect(offEnv.daySummaryCalls("krx")).toBe(0);
@@ -349,7 +339,7 @@ test("NXT VI 발동 시 호가창 헤더와 종목 정보 카드가 NXT·통합�
     }
   });
 
-  fireEvent.click(screen.getByRole("tab", { name: "종목" }));
+  fireEvent.click(screen.getByRole("button", { name: "종목 정보 보기" }));
 
   const viTopCombined = await waitFor(() => screen.getByTestId("order-vi-top"));
   expect(viTopCombined.querySelector(".od-xbar-lbl-full")?.textContent).toBe("상승 VI · NXT");
