@@ -500,7 +500,7 @@ export function ChatTab({
             >
               {chatQuery.isPending ? (
                 <Skeleton label="채팅을 불러오는 중" shape="row" rows={5} />
-              ) : chatQuery.isError ? (
+              ) : chatQuery.isLoadingError ? (
                 <ErrorState
                   message="채팅을 불러오지 못했습니다"
                   retry={() => void chatQuery.refetch()}

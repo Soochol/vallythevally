@@ -26,7 +26,7 @@ function Coverage({ onDenied }: { readonly onDenied?: () => void }) {
   if (denied) return null;
   return (
     <Section id="collector-coverage" title="날짜별 커버리지" note="최근 날짜부터">
-      {coverage.isPending ? <Skeleton label="커버리지를 불러오는 중" /> : coverage.isError ? <ErrorState message="커버리지를 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void coverage.refetch()} /> : coverage.data.days.length === 0 ? <Empty>정리된 날짜가 없습니다.</Empty> : (
+      {coverage.isPending ? <Skeleton label="커버리지를 불러오는 중" /> : coverage.isLoadingError ? <ErrorState message="커버리지를 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void coverage.refetch()} /> : coverage.data.days.length === 0 ? <Empty>정리된 날짜가 없습니다.</Empty> : (
         <Table label="날짜별 커버리지" head={["날짜", "상태", "원문 대조", "받은 종목 / 계획 종목"]}>
           {coverage.data.days.map((day) => {
             const state = dayStateOf(day.state);
@@ -55,7 +55,7 @@ function Disk({ onDenied }: { readonly onDenied?: () => void }) {
   if (denied) return null;
   return (
     <Section id="collector-disk" title="디스크 사용량">
-      {disk.isPending ? <Skeleton label="디스크 사용량을 불러오는 중" /> : disk.isError ? <ErrorState message="디스크 사용량을 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void disk.refetch()} /> : <DiskBody disk={disk.data} />}
+      {disk.isPending ? <Skeleton label="디스크 사용량을 불러오는 중" /> : disk.isLoadingError ? <ErrorState message="디스크 사용량을 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void disk.refetch()} /> : <DiskBody disk={disk.data} />}
     </Section>
   );
 }

@@ -43,7 +43,7 @@ import "./investors.css";
 import { linkUserText } from "../status/linkText";
 import { ColHead } from "../ui/ColHead";
 import { Segmented } from "../ui/Segmented";
-import { WindowToolbar } from "../ui/WindowRows";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
 
 const SCROLL_LOAD_THRESHOLD_PX = 24;
 
@@ -161,6 +161,7 @@ const InvestorsTable = memo(function InvestorsTable({
   today,
   hasNextPage,
   isFetchingNextPage,
+  olderPaused,
   endReason,
   onLoadMore,
 }: {
@@ -171,6 +172,7 @@ const InvestorsTable = memo(function InvestorsTable({
   readonly today: KstDate;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
+  readonly olderPaused: boolean;
   readonly endReason: HistoryEndReason;
   readonly onLoadMore: () => void;
 }) {
@@ -184,11 +186,11 @@ const InvestorsTable = memo(function InvestorsTable({
   const handleScroll = useCallback(() => {
     windowed.onScroll();
     const el = windowed.scroller.current;
-    if (!el || !hasNextPage || isFetchingNextPage) return;
+    if (!el || !hasNextPage || isFetchingNextPage || olderPaused) return;
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_LOAD_THRESHOLD_PX) {
       onLoadMore();
     }
-  }, [windowed, hasNextPage, isFetchingNextPage, onLoadMore]);
+  }, [windowed, hasNextPage, isFetchingNextPage, olderPaused, onLoadMore]);
 
   const tableStyle = {
     "--inv-cols": gridTemplate,
@@ -314,7 +316,12 @@ const InvestorsTable = memo(function InvestorsTable({
             );
           })}
         </div>
-        {footerText !== null && (
+        {olderPaused && !isFetchingNextPage ? (
+          <div className="inv-footer" data-testid="investors-older-paused">
+            <span>여기까지 불러왔습니다</span>
+            <TextButton onClick={onLoadMore}>이어서 보기</TextButton>
+          </div>
+        ) : footerText !== null && (
           <div className="inv-footer" data-testid="investors-footer">
             {footerText}
           </div>
@@ -429,6 +436,7 @@ function InvestorsStockBody({
           today={data.today}
           hasNextPage={data.hasNextPage}
           isFetchingNextPage={data.isFetchingNextPage}
+          olderPaused={data.olderPaused}
           endReason={data.endReason}
           onLoadMore={data.fetchNextPage}
         />

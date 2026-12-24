@@ -264,7 +264,7 @@ export function OverlapTab({
       </Notice>
     );
   }
-  if (details.some((detail) => detail.isError)) {
+  if (details.some((detail) => detail.isLoadingError)) {
     return <Failure what="바구니 ETF의 구성" retry={() => details.forEach((detail) => void detail.refetch())} />;
   }
   if (details.some((detail) => !detail.data)) return <Loading label="구성을 불러오는 중입니다" />;

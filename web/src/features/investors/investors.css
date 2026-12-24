@@ -243,6 +243,10 @@
 }
 
 .inv-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--win-gap);
   padding: var(--win-gap) var(--win-pad-x);
   text-align: center;
   font-size: var(--fs-row-sub);

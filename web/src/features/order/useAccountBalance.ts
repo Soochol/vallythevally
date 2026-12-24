@@ -7,7 +7,7 @@ import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
 import { holdingsForFunding } from "./holdingSummary";
 import { noticesOf } from "./orderLive";
-import { isRetryingRateLimit, ORDER_READ_RETRY } from "./orderRefresh";
+import { isRetryShown, ORDER_READ_RETRY } from "./orderRefresh";
 import { balanceQueryKey } from "./orderQueryKeys";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { useLiveGate } from "../workspace/windowVisibility";
@@ -108,7 +108,7 @@ export function useAccountBalance(account: string | null, enabled: boolean, fund
   return {
     data: balance.data ?? null,
     isError: balance.isError,
-    isRefreshing: isRetryingRateLimit(balance),
+    isRefreshing: isRetryShown(balance),
     updatedAt: balance.dataUpdatedAt,
     refetch: () => {
       void balance.refetch();

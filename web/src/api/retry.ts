@@ -57,6 +57,11 @@ export function retryDelay(failureCount: number, error: unknown, now = currentNo
   return scheduledByServer ? wait + Math.floor(random() * RETRY_JITTER_MS) : wait;
 }
 
+export const NETWORK_READ_RETRY = {
+  retry: (failureCount: number, error: Error): boolean => error instanceof ApiRequestError && error.code === "network" && shouldRetry(failureCount, error),
+  retryDelay: (failureCount: number, error: Error): number => retryDelay(failureCount, error),
+};
+
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException("Aborted", "AbortError");
 }

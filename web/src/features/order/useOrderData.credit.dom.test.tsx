@@ -49,8 +49,10 @@ test("신용계좌가 아니라는 거절을 받으면 신용 한도를 되풀�
   view.unmount();
 });
 
-test("다른 사유로 실패하면 사유를 남기고 신용 한도를 계속 다시 묻는다", async () => {
+test("응답이 없으면 다시 받아 본 뒤 사유를 남기고 신용 한도를 계속 다시 묻는다", async () => {
   const view = await openWithRejection("broker_unavailable", "응답이 늦어지고 있습니다");
+  expect(view.result.current.credit).toEqual({ kind: "loading" });
+  await act(() => vi.advanceTimersByTimeAsync(8_000));
   expect(view.result.current.credit).toEqual({ kind: "unavailable", cause: "query_failed", reason: "응답이 늦어지고 있습니다" });
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(credit.calls).toBeGreaterThan(2);

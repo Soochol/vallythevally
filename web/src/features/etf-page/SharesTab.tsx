@@ -461,7 +461,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
   const shownLedger = showAllLedger ? sortedLedger : sortedLedger.slice(0, LEDGER_VISIBLE_ROWS);
 
   if (series.isPending) return <Loading label="상장좌수·자금 흐름을 불러오는 중입니다" />;
-  if (series.isError) {
+  if (series.isLoadingError) {
     const missing = series.error instanceof ApiRequestError && series.error.code === "not_found";
     return missing ? (
       <Notice title="상장좌수 자료가 없는 ETF입니다" role="alert">

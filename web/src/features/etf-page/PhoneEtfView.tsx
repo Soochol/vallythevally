@@ -176,7 +176,7 @@ function PhoneHoldingsPane({
   const ranked = useMemo(() => rankHoldings(holdings), [holdings]);
 
   if (detail.isPending) return <Loading label="구성을 불러오는 중입니다" />;
-  if (detail.isError) {
+  if (detail.isLoadingError) {
     const missing = detail.error instanceof ApiRequestError && detail.error.code === "not_found";
     return missing ? (
       <Notice title="찾을 수 없는 ETF입니다" role="alert" />

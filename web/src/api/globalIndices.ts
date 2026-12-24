@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { GlobalIndicesSnapshot } from "./generated/GlobalIndicesSnapshot";
 import { getJson } from "./http";
+import { NETWORK_READ_RETRY } from "./retry";
 
 export const GLOBAL_INDICES_QUERY_KEY = ["market-overview", "global-indices"] as const;
 
@@ -13,6 +14,6 @@ export function useGlobalIndices() {
     queryFn: ({ signal }) => fetchGlobalIndices(signal),
     refetchInterval: 30_000,
     staleTime: 15_000,
-    retry: false,
+    ...NETWORK_READ_RETRY,
   });
 }

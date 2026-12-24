@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isOpsDeniedError, useCollectorStatus } from "../../session/collectorApi";
 import { usePublicMode } from "../../api/serverMode";
 import { Skeleton, ErrorState } from "../overlay/State";
+import { Notice } from "../ui/Notice";
 import { useNotificationAccess } from "./alerts";
 import { BoardErrorBoundary } from "./BoardErrorBoundary";
 import { CollectorStore } from "./CollectorStore";
@@ -33,10 +34,11 @@ function BoardContent({ onDenied }: { readonly onDenied?: () => void }) {
   }, [denied, onDenied]);
   if (denied) return null;
   if (status.isPending) return <Skeleton label="시세 수신 현황판을 불러오는 중" />;
-  if (status.isError) return <ErrorState message="시세 수신 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
+  if (status.isLoadingError) return <ErrorState message="시세 수신 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
   const page = status.data;
   return (
     <div className="sys-stack">
+      {status.isRefetchError && <Notice tone="warning" action={{ label: "다시 시도", onClick: () => void status.refetch() }}>최신 상태를 받지 못해 마지막으로 받은 상태를 보입니다</Notice>}
       <DaemonBand page={page} />
       {page.status === null ? <Empty>감독 데몬에서 받은 상태가 아직 없습니다.</Empty> : <Today status={page.status} />}
       {page.status && <Keys status={page.status} />}

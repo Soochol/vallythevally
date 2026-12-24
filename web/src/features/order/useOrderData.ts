@@ -22,7 +22,7 @@ import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import { detailOf, noticesOf } from "./orderLive";
 import { accountQueryKey, balanceQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 import { guardOrderRead, ORDER_POLL_MS as POLL_MS, orderExecutionsQuery } from "./orderExecutionsQuery";
-import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
+import { isRetryShown, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf, holdingsForFunding, sellOrderQuantity } from "./holdingSummary";
 import { sellableQuantity } from "./orderCheck";
 import type { AccountBalanceState } from "./useAccountBalance";
@@ -215,10 +215,10 @@ export function useOrderData(
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;
     const reads = [
-      { name: "미체결", isError: openOrders.isError, refreshing: isRetryingRateLimit(openOrders), updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } },
-      { name: "주문 상태", isError: commands.isError, refreshing: isRetryingRateLimit(commands), updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } },
+      { name: "미체결", isError: openOrders.isError, refreshing: isRetryShown(openOrders), updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } },
+      { name: "주문 상태", isError: commands.isError, refreshing: isRetryShown(commands), updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } },
       { name: "잔고", isError: balanceState.isError, refreshing: balanceState.isRefreshing, updatedAt: balanceState.updatedAt, refetch: balanceState.refetch },
-      { name: "체결 내역", isError: executions.isError, refreshing: isRetryingRateLimit(executions), updatedAt: executions.dataUpdatedAt, refetch: () => { void executions.refetch(); } },
+      { name: "체결 내역", isError: executions.isError, refreshing: isRetryShown(executions), updatedAt: executions.dataUpdatedAt, refetch: () => { void executions.refetch(); } },
     ];
     const failed = reads.filter((read) => read.isError && !read.refreshing);
     const shown = failed.length > 0 ? failed : reads.filter((read) => read.refreshing);

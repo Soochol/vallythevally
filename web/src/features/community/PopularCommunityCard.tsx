@@ -40,7 +40,7 @@ export function PopularCommunityCard({ limit = 3, enabled, className = "" }: Pop
 
       {queryEnabled && postsQuery.isPending ? (
         <Skeleton label="인기 글을 불러오는 중" shape="row" rows={3} />
-      ) : queryEnabled && postsQuery.isError ? (
+      ) : queryEnabled && postsQuery.isLoadingError ? (
         <ErrorState message="인기 글을 불러오지 못했습니다" retry={() => void postsQuery.refetch()} />
       ) : posts.length === 0 ? (
         <EmptyState title="아직 올라온 분석 글이 없습니다" />

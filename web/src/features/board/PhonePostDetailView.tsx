@@ -74,6 +74,8 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
     queryFn: ({ signal }) => fetchPostDetail(postId, signal),
     staleTime: 15_000,
   });
+  const removed = detailQuery.error instanceof ApiRequestError && detailQuery.error.code === "not_found";
+  const unreadable = detailQuery.isLoadingError || removed;
 
   const post = detailQuery.data?.post;
   const comments = detailQuery.data?.comments ?? [];
@@ -253,7 +255,7 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
 
           {detailQuery.isPending ? (
             <Skeleton label="글을 불러오는 중" shape="card" rows={3} />
-          ) : detailQuery.isError || !post ? (
+          ) : unreadable || !post ? (
             <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />
           ) : (
             <>

@@ -152,7 +152,7 @@ export function NewsTab({
     <div ref={listRef} className="comm-news-list">
       {inboxQuery.isPending ? (
         <Skeleton label="소식을 불러오는 중" shape="row" rows={5} />
-      ) : inboxQuery.isError ? (
+      ) : inboxQuery.isLoadingError ? (
         <ErrorState message="소식을 불러오지 못했습니다" retry={() => void inboxQuery.refetch()} />
       ) : !hasEntries ? (
         <EmptyState title="새 소식이 없습니다" />

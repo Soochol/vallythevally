@@ -507,7 +507,7 @@ export function BoardPage() {
           notices={notices}
           posts={posts}
           isPending={postsQuery.isPending}
-          isError={postsQuery.isError}
+          isError={postsQuery.isLoadingError}
           hasMore={hasMore}
           isOperator={isOp}
           signedIn={signedIn}
@@ -533,7 +533,7 @@ export function BoardPage() {
         notices={notices}
         posts={posts}
         isPending={postsQuery.isPending}
-        isError={postsQuery.isError}
+        isError={postsQuery.isLoadingError}
         hasMore={hasMore}
         signedIn={signedIn}
         modalOpen={editorOpen || nickDialogOpen}
