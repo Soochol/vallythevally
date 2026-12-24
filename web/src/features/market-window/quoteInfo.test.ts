@@ -16,13 +16,13 @@ const shape = (lines: readonly InfoLine[]) => lines.map((line) => line.item.labe
 test("시세 쪽은 시가·고가·저가·KRX종가·기준가·거래량·거래대금 순이다", () => {
   const lines = quoteInfoItems(0, known);
   expect(shape(lines)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
-  expect(items(lines).map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "-", "70,000", "123만", "1조 103억"]);
+  expect(items(lines).map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "—", "70,000", "123만", "1조 103억"]);
 });
 
 test("종목 쪽은 상한가·하한가·상승VI·하락VI·시가총액 순이다", () => {
   const lines = quoteInfoItems(1, known);
   expect(shape(lines)).toEqual(["상한가", "하한가", "상승VI", "하락VI", "시가총액"]);
-  expect(items(lines).map((item) => item.value)).toEqual(["91,000", "49,000", "-", "-", "824억"]);
+  expect(items(lines).map((item) => item.value)).toEqual(["91,000", "49,000", "—", "—", "824억"]);
 });
 
 test("시가·고가·저가와 상한가·하한가는 기준가 대비 색이고 나머지는 색이 없다", () => {
@@ -32,16 +32,16 @@ test("시가·고가·저가와 상한가·하한가는 기준가 대비 색이�
 
 test("기준가를 모르면 값은 보이되 색은 없다", () => {
   const lines = items(quoteInfoItems(0, { ...known, previousClose: null }));
-  expect(lines.map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "-", "-", "123만", "1조 103억"]);
+  expect(lines.map((item) => item.value)).toEqual(["70,100", "71,000", "69,000", "—", "—", "123만", "1조 103억"]);
   expect(lines.map((item) => item.tone)).toEqual([null, null, null, null, null, null, null]);
   expect(items(quoteInfoItems(1, { ...known, previousClose: null })).map((item) => item.tone)).toEqual([null, null, null, null, null]);
 });
 
 test("모르는 값은 두 쪽 모두 대시다", () => {
   expect(quoteInfoItems(0, none).map((line) => line.kind)).toEqual(Array(7).fill("item"));
-  expect(items(quoteInfoItems(0, none)).map((item) => item.value)).toEqual(["-", "-", "-", "-", "-", "-", "-"]);
+  expect(items(quoteInfoItems(0, none)).map((item) => item.value)).toEqual(["—", "—", "—", "—", "—", "—", "—"]);
   expect(quoteInfoItems(1, none).map((line) => line.kind)).toEqual(Array(5).fill("item"));
-  expect(items(quoteInfoItems(1, none)).map((item) => item.value)).toEqual(["-", "-", "-", "-", "-"]);
+  expect(items(quoteInfoItems(1, none)).map((item) => item.value)).toEqual(["—", "—", "—", "—", "—"]);
 });
 
 test("거래대금과 시가총액은 조·억·만 순으로 줄이고 1만 미만은 원이다", () => {
@@ -84,7 +84,7 @@ test("탭 줄을 뺀 자리에 시세 쪽이 위에서부터 들어가고 첫 �
 
 test("거래량이 0이면 평균가는 대시고 시가·고가·저가·종가 토글은 넷을 함께 바꾸며 다른 칸은 자기만 바꾼다", () => {
   const zeroVolume = quoteInfoItems(0, { ...known, summary: { ...known.summary, volume: 0 } }, new Set(["base"])).find((line) => line.key === "base");
-  expect(zeroVolume).toEqual({ kind: "item", key: "base", flipped: true, item: { label: "평균가", value: "-", tone: null } });
+  expect(zeroVolume).toEqual({ kind: "item", key: "base", flipped: true, item: { label: "평균가", value: "—", tone: null } });
   const afterHigh = toggleInfoKey(new Set(), "high");
   expect([...afterHigh].sort()).toEqual(["close", "high", "low", "open"]);
   const afterBase = toggleInfoKey(afterHigh, "base");

@@ -33,7 +33,6 @@ describe("summarizePeriod", () => {
     });
 
     const s5 = summarizePeriod(rows, "d5");
-    expect(s5.requestedDays).toBe(5);
     expect(s5.actualDays).toBe(5);
     expect(s5.actors.map((a) => [a.key, a.total, a.ratio])).toEqual([
       ["individual", -500, 500 / 1500],
@@ -46,7 +45,6 @@ describe("summarizePeriod", () => {
     expect(s20.actors[1].total).toBe(6000);
 
     const s60 = summarizePeriod(rows, "d60");
-    expect(s60.requestedDays).toBe(60);
     expect(s60.actualDays).toBe(25);
     expect(s60.actors[1].total).toBe(7500);
   });

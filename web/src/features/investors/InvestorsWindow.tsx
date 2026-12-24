@@ -128,7 +128,7 @@ const SummaryBar = memo(function SummaryBar({
                 {suffix}
               </span>
             </div>
-            {actor.streak !== null ? (
+            {actor.streak !== null && (
               <span
                 className="inv-summary-note"
                 data-testid={`investors-streak-${actor.key}`}
@@ -137,8 +137,6 @@ const SummaryBar = memo(function SummaryBar({
               >
                 {streakLabel}
               </span>
-            ) : (
-              <span className="inv-summary-note">{summary.requestedDays}일 합계</span>
             )}
             <div className="inv-bar-track" aria-hidden="true">
               <span className="inv-bar-zero" />

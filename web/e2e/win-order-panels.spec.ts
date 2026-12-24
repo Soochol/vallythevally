@@ -376,6 +376,19 @@ for (const ladderDensity of ["nano", "micro", "ultra", "compact", "normal", "spa
   });
 });
 
+test("좁은 호가주문 창의 짧은 잔량은 막대 끝에서 4px 떨어진다", async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true, ladderDensity: "normal", levelQuantity: 12 });
+  const frame = page.locator('[data-canvas-window="order"]');
+  await frame.evaluate((element) => { (element as HTMLElement).style.width = "300px"; });
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(300);
+  const gaps = await win(page).locator(".mw-qty:has(> .mw-qty-value)").evaluateAll((cells) => cells.map((cell) => {
+    const outer = cell.getBoundingClientRect();
+    const inner = cell.querySelector(".mw-qty-value")!.getBoundingClientRect();
+    return Math.round(cell.getAttribute("data-side") === "ask" ? outer.right - inner.right : inner.left - outer.left);
+  }));
+  expect(new Set(gaps)).toEqual(new Set([4]));
+});
+
 test("여유 밀도의 여유 간격 호가주문 창은 299–320px에서도 300px 기준선(14px)을 지키고 8자리 잔량이 칸을 넘지 않는다", async ({ page, scenario }) => {
   await useLook(page, "editorial-dark", "spacious");
   await openNarrowest(page, scenario, { rate: true, ladderDensity: "spacious", levelQuantity: 12_345_678 });
@@ -963,7 +976,7 @@ test("상세 정보 카드가 사다리 1~10행 자리에 있고 시세 쪽에 �
   const info = page.getByTestId("ladder-info");
   await expect(info).toHaveCount(7);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "-", "70,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "—", "70,000", "123만", "864억"]);
   const rowTops = await tops(ladderRows(page));
   expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
   const card = (await infoCard(page).boundingBox())!;
@@ -1342,7 +1355,7 @@ test.describe("정규장 마감 뒤", () => {
     await closeBars.received;
     await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
     const close = page.getByTestId("ladder-info").and(page.locator('[data-label="KRX종가"]')).locator("b");
-    await expect(close).toHaveText("-");
+    await expect(close).toHaveText("—");
     const before = await infoRowTops(page);
 
     const t = Date.parse("2026-11-18T15:30:00+09:00") / 1000;

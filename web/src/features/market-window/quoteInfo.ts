@@ -69,7 +69,7 @@ export interface QuoteInfoInput {
   readonly krxClose?: number | null;
 }
 
-const orDash = (value: number | null | undefined, format: (value: number) => string): string => (value == null ? "-" : format(value));
+const orDash = (value: number | null | undefined, format: (value: number) => string): string => (value == null ? "—" : format(value));
 const won = (price: number): string => formatPrice(price, false);
 const decimalPercent = (value: number): string => `${formatDecimal(value)}%`;
 const positiveBase = (value: number | null | undefined): number | null => (value != null && value > 0 ? value : null);

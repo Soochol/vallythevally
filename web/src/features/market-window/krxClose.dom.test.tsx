@@ -88,7 +88,7 @@ test("정규장 마감 뒤 KRX종가 조회는 당일 요약 응답을 기다리
   await waitFor(() => expect(summaryRequested).toBe(true));
   await waitFor(() => expect(env.krxCloseCalls()).toBe(1));
   expect(env.barsCalls()).toBe(0);
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
 
   releaseSummary!();
   await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("171,700"));
@@ -122,7 +122,7 @@ test("정규장 마감 전에는 KRX종가 칸을 대시로 두고 15:31이 되�
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   expect(env.krxCloseCalls()).toBe(0);
   expect(env.barsCalls()).toBe(0);
 
@@ -184,7 +184,7 @@ test("15:30 봉을 아직 받지 못하면 대시로 두고 30초마다 다시 �
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(env.barsCalls()).toBe(1));
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   await act(async () => {
     vi.advanceTimersByTime(29_000);
   });
@@ -205,7 +205,7 @@ test("15:30 체결이 없는 종목은 15:35에 그 전 마지막 정규장 봉�
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   for (let elapsed = 0; elapsed < 4 * 60_000; elapsed += 30_000) {
     await act(async () => {
       vi.advanceTimersByTime(30_000);
@@ -298,7 +298,7 @@ test("16:00 뒤 처음 연 창에서 봉 조회가 한 번 실패해도 다시 �
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(failures).toBe(1));
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   await act(async () => {
     vi.advanceTimersByTime(31_000);
   });
@@ -317,7 +317,7 @@ test("16:00 뒤에 받은 자료에 정규장 봉이 없으면 더 묻지 않는
     vi.advanceTimersByTime(5 * 60_000);
   });
   expect(env.barsCalls()).toBe(1);
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   view.client.clear();
   view.unmount();
 });
@@ -342,7 +342,7 @@ for (const { name, date, clock, shown } of [
       await act(async () => {
         vi.advanceTimersByTime(2_000);
       });
-      expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+      expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
       expect(env.krxCloseCalls()).toBe(0);
       expect(env.barsCalls()).toBe(0);
     }
@@ -405,7 +405,7 @@ test("개장 지연일(수능 10:00~16:30) 15:31에는 KRX종가를 확정하지
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
 
-  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—");
   expect(env.krxCloseCalls()).toBe(0);
   expect(env.barsCalls()).toBe(0);
 
@@ -435,7 +435,7 @@ test("수능일 tradingHours가 늦게 도착해 15:31에 미리 받아 둔 KRX�
       tradingHours: { "20261109": { openMinute: 600, closeMinute: 990 } },
     });
   });
-  await waitFor(() => expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-"));
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("—"));
   expect(env.barsCalls()).toBe(0);
 
   env.krxClose = DAILY_CLOSE;

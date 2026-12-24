@@ -82,7 +82,7 @@ describe("newsModel", () => {
     expect(formatNewsTime("09:05:12")).toBe("09:05");
     expect(formatNewsTime("143022")).toBe("14:30");
     expect(formatReturnRate(2.35)).toBe("+2.35%");
-    expect(formatReturnRate(-1.2)).toBe("-1.20%");
+    expect(formatReturnRate(-1.2)).toBe("−1.20%");
     expect(formatReturnRate(0.001)).toBe("0.00%");
     expect(returnTone(2.35)).toBe("up");
     expect(returnTone(-1.2)).toBe("down");

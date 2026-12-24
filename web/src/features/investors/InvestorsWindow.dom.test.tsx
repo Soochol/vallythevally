@@ -226,7 +226,7 @@ describe("InvestorsWindow", () => {
 });
 
 describe("InvestorsWindow 요약 칸", () => {
-  test("연속 일수가 없으면 요약 칸 안내는 기간 합계이고 이름·금액·안내가 따로 있다", async () => {
+  test("연속 일수가 없으면 요약 칸은 이름과 금액만 보인다", async () => {
     vi.spyOn(investorsApi, "fetchInvestorDays").mockImplementation(async (_code, from, to, unit) =>
       historyOf([sampleDay("2026-11-06", 1), sampleDay("2026-11-09", 2)], unit, from, to),
     );
@@ -236,7 +236,7 @@ describe("InvestorsWindow 요약 칸", () => {
     });
     const cards = [...screen.getByTestId("investors-summary").querySelectorAll("[data-summary-actor]")];
     expect(cards.map((card) => card.querySelector(".inv-summary-label")?.textContent)).toEqual(["개인", "외국인", "기관계"]);
-    expect(cards.map((card) => card.querySelector(".inv-summary-note")?.textContent)).toEqual(["20일 합계", "20일 합계", "20일 합계"]);
+    expect(cards.map((card) => card.querySelector(".inv-summary-note")?.textContent)).toEqual([undefined, undefined, undefined]);
     expect(cards.map((card) => card.querySelector(".inv-summary-val")?.textContent)).toEqual(["−12억", "+20억", "−7.5억"]);
     expect(screen.queryByTestId("investors-streak-foreign")).toBeNull();
   });

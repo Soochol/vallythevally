@@ -100,7 +100,7 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   await rightPanel(page).getByRole("group", { name: "가격 축" }).getByRole("button", { name: "로그", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => settings(scenario).scale).toBe("log");
-  await expect(gear).toHaveAttribute("data-modified", "true");
+  await expect(rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("data-modified", "true");
 
   await rightPanel(page).getByRole("tab", { name: "시간", exact: true }).click();
   await rightPanel(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "120", exact: true }).click();

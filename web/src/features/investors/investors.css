@@ -61,6 +61,7 @@
 }
 
 .inv-summary-top {
+  margin-bottom: var(--s0);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -93,8 +94,9 @@
 
 .inv-bar-track {
   position: relative;
+  flex: none;
   height: 4px;
-  margin-top: var(--s1);
+  margin-top: auto;
   border-radius: var(--r-s);
   background: var(--line-subtle);
   overflow: hidden;

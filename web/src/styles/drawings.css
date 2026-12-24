@@ -25,12 +25,13 @@
 .draw-tool[data-tone=warn][aria-pressed=true] { color:var(--warning); background:var(--warning-soft); }
 .draw-tool[data-tone=warn]:not([aria-pressed]) { color:var(--warning); }
 .draw-tool[data-pinned-run]::after { content:""; position:absolute; top:3px; right:3px; width:4px; height:4px; border-radius:var(--r-pill); background:var(--accent); }
-.draw-util-badge { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 var(--s0); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:400; line-height:14px; text-align:center; pointer-events:none; background:var(--accent); color:var(--accent-ink); }
-.draw-util-badge[data-strength=strong] { background:var(--warning); color:var(--on-data); }
+.draw-util-badge { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 var(--s0); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:400; line-height:14px; text-align:center; pointer-events:none; color:var(--text-3); }
+.draw-util-badge[data-strength=strong] { color:var(--warning); }
 .draw-group { display:flex; position:relative; align-items:center; width:100%; justify-content:center; }
 .draw-group-toggle { position:absolute; right:0; top:2px; bottom:2px; display:flex; align-items:center; }
 .draw-group-dot { display:grid; place-items:center; width:10px; height:100%; color:var(--text-3); border-radius:var(--r-s); opacity:.55; transition:opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .draw-group:hover .draw-group-dot, .draw-group[data-open] .draw-group-dot, .draw-group-dot:focus-visible { opacity:1; }
+@media (hover:hover) and (pointer:fine) { .draw-group:not(:hover, [data-open]) .draw-group-dot:not(:focus-visible) { opacity:0; } }
 .draw-group-dot:hover { color:var(--text); background:var(--hover); }
 .draw-group[data-open] .draw-group-dot { color:var(--text); background:var(--accent-soft); }
 .draw-tool-menu { min-width:calc(240px + 8px); max-height:calc(100dvh - 16px); overflow:auto; }

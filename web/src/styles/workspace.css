@@ -126,8 +126,6 @@ html.dock-resizing-junction, html.dock-resizing-junction * { cursor:move !import
 .dock-chart-settings:hover:not([aria-disabled=true]), .dock-chart-settings:focus-visible:not([aria-disabled=true]), .dock-head-more:hover, .dock-head-more:focus-visible, .dock-head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .dock-chart-settings[aria-disabled=true], .dock-chart-settings[aria-disabled=true] * { color:var(--text-off); cursor:not-allowed; }
 .dock-chart-settings[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
-.dock-chart-settings-dot { position:absolute; top:var(--size-3); right:var(--size-3); width:var(--size-5); height:var(--size-5); border-radius:var(--r-round); background:var(--accent); opacity:0; pointer-events:none; transition:opacity var(--dur-fast) var(--ease); }
-:is(.dock-chart-settings, .window-chart-settings, .head-more)[data-modified=true] .dock-chart-settings-dot { opacity:1; }
 .dock-input-shield { position:fixed; inset:0; z-index:100; cursor:grabbing; }
 .dock-drop-preview { box-sizing:border-box; position:absolute; z-index:101; border:var(--s0) solid var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 18%,transparent); pointer-events:none; }
 .dock-drop-level { box-sizing:border-box; position:absolute; z-index:100; border:var(--s0) dashed var(--line-strong); border-radius:var(--r-l); pointer-events:none; }
@@ -191,7 +189,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .chart-period-seg { --period-active-bg:var(--raised); height:var(--ctl-s); padding:0; gap:var(--s0); overflow:visible; border:0; background:transparent; flex:none; }
 .chart-period-seg .ui-seg-item { width:var(--ctl-s); height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--s1); border-block:0; border-radius:var(--r-s); gap:var(--s0); color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
 .chart-period-seg .chart-period-wide { width:36px; }
-.chart-period-seg .chart-period-minute { width:64px; justify-content:space-between; padding:0 var(--s1) 0 var(--s2); font-variant-numeric:tabular-nums; }
+.chart-period-seg .chart-period-minute { width:64px; justify-content:flex-end; gap:var(--s1); padding:0 var(--s1) 0 var(--s2); font-variant-numeric:tabular-nums; }
 .chart-period-seg .chart-period-compact { width:auto; min-width:var(--ctl-s); }
 .chart-period-seg .ui-seg-item:not([aria-pressed="true"]):not([aria-disabled="true"]):hover { background-color:var(--hover); color:var(--text); }
 .chart-period-seg .ui-seg-item[aria-pressed="true"] { background-color:var(--period-active-bg); color:var(--text); font-weight:600; box-shadow:none; }

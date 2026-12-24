@@ -120,3 +120,10 @@ test("LiveStatus는 aria-pressed 없이 멈추기·이어 받기 라벨과 상�
   const failed = html(h(LiveStatus, { failure: "오류", stopped: false, onToggle: noop }));
   expect(failed).toContain('data-state="failed"');
 });
+
+test("LiveStatus의 조용한 표시는 정상으로 받을 때만 켜진다", () => {
+  expect(html(h(LiveStatus, { quiet: true, live: true, stopped: false, onToggle: noop }))).toContain("data-quiet");
+  for (const abnormal of [{ failure: "오류" }, { loading: true }, { stopped: true, live: false }]) {
+    expect(html(h(LiveStatus, { quiet: true, live: true, stopped: false, onToggle: noop, ...abnormal }))).not.toContain("data-quiet");
+  }
+});

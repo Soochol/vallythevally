@@ -92,7 +92,7 @@ export function formatNewsTime(time: string): string {
 export function formatReturnRate(rate: number): string {
   const formatted = Math.abs(rate).toFixed(2);
   if (formatted === "0.00") return "0.00%";
-  return `${rate > 0 ? "+" : "-"}${formatted}%`;
+  return `${rate > 0 ? "+" : "−"}${formatted}%`;
 }
 
 export function returnTone(rate: number): ReturnTone {

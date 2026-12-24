@@ -246,6 +246,8 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
     && first.viewport.pricePane?.top === second.viewport.pricePane?.top && first.viewport.pricePane?.height === second.viewport.pricePane?.height;
 }
 
+const HOVER_ONLY_PARTS = "[data-chart-hover-hide], [data-chart-hover-space], [data-indicator-tools]:not(:has(> [data-indicator-command=\"collapse\"]:not([hidden])))";
+
 /**
  * 칸 왼쪽 위 범례(frontend.md §2.3). React가 아니라 컨트롤러가 DOM을 직접 고친다.
  * 휴대폰에서는 머리줄과 가격줄을 휴대폰 머리가 대신하므로 숨긴다(§4).
@@ -313,6 +315,7 @@ export class Legend {
   private measuringTier: LegendTier | null = null;
   private avoidBox: LegendBox | null = null;
   private rowsBox: LegendBox | null = null;
+  private quietRowsBox: LegendBox | null = null;
   private ohlcBottomInPane: number | null = null;
   private notifyAvoid = true;
   private pointed = false;
@@ -446,10 +449,18 @@ export class Legend {
   }
 
   get avoidBoxes(): readonly LegendBox[] {
+    return this.boxesWith(this.rowsBox);
+  }
+
+  get quietAvoidBoxes(): readonly LegendBox[] {
+    return this.boxesWith(this.quietRowsBox);
+  }
+
+  private boxesWith(rows: LegendBox | null): readonly LegendBox[] {
     if (!this.avoidBox) return [];
     if (this.ohlcBottomInPane === null) return [this.avoidBox];
     const head = { ...this.avoidBox, bottom: this.ohlcBottomInPane };
-    return this.rowsBox ? [head, this.rowsBox] : [head];
+    return rows ? [head, rows] : [head];
   }
 
   get ohlcBottom(): number | null {
@@ -753,8 +764,8 @@ export class Legend {
     return { right: Math.max(box.left, ...boxes.map((rect) => rect.right)), bottom: Math.max(box.top, ...boxes.map((rect) => rect.bottom)) };
   }
 
-  private rowBounds(root: HTMLElement, top: number): Omit<LegendBox, "left"> | null {
-    const leaves = [...root.querySelectorAll("*")].filter((element) => element.childElementCount === 0).map((element) => element.getBoundingClientRect())
+  private rowBounds(root: HTMLElement, top: number, hidden: string | null = null): Omit<LegendBox, "left"> | null {
+    const leaves = [...root.querySelectorAll("*")].filter((element) => element.childElementCount === 0 && (hidden === null || element.closest(hidden) === null)).map((element) => element.getBoundingClientRect())
       .filter((rect) => rect.width > 0 && rect.height > 0 && rect.top >= top - 1);
     if (leaves.length === 0) return null;
     return { top: Math.min(...leaves.map((rect) => rect.top)), right: Math.max(...leaves.map((rect) => rect.right)), bottom: Math.max(...leaves.map((rect) => rect.bottom)) };
@@ -846,6 +857,7 @@ export class Legend {
     this.presentation = { kind: "invalidated" };
     const previousAvoid = this.avoidBox;
     const previousRows = this.rowsBox;
+    const previousQuietRows = this.quietRowsBox;
     const previousOhlcBottom = this.ohlcBottomInPane;
     const { viewport, chart: chartBox } = inputs;
     if (!viewport.pricePane) {
@@ -853,9 +865,10 @@ export class Legend {
       delete this.host.dataset.legendTier;
       this.avoidBox = null;
       this.rowsBox = null;
+      this.quietRowsBox = null;
       this.ohlcBottomInPane = null;
       this.presentation = { kind: "settled", inputs };
-      if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
+      if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || !sameAvoidBox(previousQuietRows, this.quietRowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
       return;
     }
     const paneBottom = chartBox.y + viewport.pricePane.top + viewport.pricePane.height;
@@ -882,14 +895,18 @@ export class Legend {
       this.avoidBox = { left: measured.origin.left - chartBox.x, top: measured.origin.top - chartBox.y, right: measured.content.right - chartBox.x, bottom: measured.content.bottom - chartBox.y };
       const ohlcRect = measured.root.querySelector<HTMLElement>("[data-ohlc-line]")?.getBoundingClientRect();
       this.ohlcBottomInPane = inputs.desktop && ohlcRect && ohlcRect.height > 0 ? ohlcRect.bottom - chartBox.y - viewport.pricePane.top : null;
-      const rows = this.ohlcBottomInPane !== null && ohlcRect ? this.rowBounds(measured.root, ohlcRect.bottom) : null;
-      this.rowsBox = rows && { left: this.avoidBox.left, top: rows.top - chartBox.y, right: rows.right - chartBox.x, bottom: rows.bottom - chartBox.y };
+      const rowsBoxOf = (hidden: string | null): LegendBox | null => {
+        const rows = this.ohlcBottomInPane !== null && ohlcRect && this.avoidBox ? this.rowBounds(measured!.root, ohlcRect.bottom, hidden) : null;
+        return rows && this.avoidBox && { left: this.avoidBox.left, top: rows.top - chartBox.y, right: rows.right - chartBox.x, bottom: rows.bottom - chartBox.y };
+      };
+      this.rowsBox = rowsBoxOf(null);
+      this.quietRowsBox = rowsBoxOf(HOVER_ONLY_PARTS);
     } finally {
       this.measuringTier = null;
       measured?.root.remove();
     }
     this.presentation = { kind: "settled", inputs };
-    if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
+    if (this.notifyAvoid && (!sameAvoidBox(previousAvoid, this.avoidBox) || !sameAvoidBox(previousRows, this.rowsBox) || !sameAvoidBox(previousQuietRows, this.quietRowsBox) || previousOhlcBottom !== this.ohlcBottomInPane)) this.presentationHost.onAvoidChange?.();
   }
 
   dispose(): void {

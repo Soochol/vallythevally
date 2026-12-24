@@ -158,7 +158,7 @@ test("큰 체결 강조 기준을 넘은 줄만 방향 색 띠가 깔리고 체�
   }
 });
 
-test("큰 체결 줄은 왼쪽 끝부터 스크롤 막대 앞까지 곧은 면이고 글자는 12px에 있으며 연동 창은 종목 줄이 없다", async ({ page, scenario }) => {
+test("큰 체결 줄은 창의 왼쪽 끝부터 오른쪽 끝까지 곧은 면이고 글자는 12px에 있으며 연동 창은 종목 줄이 없다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
@@ -177,7 +177,7 @@ test("큰 체결 줄은 왼쪽 끝부터 스크롤 막대 앞까지 곧은 면�
     };
   });
   expect(look.left).toBe(0);
-  expect(look.right).toBe(4);
+  expect(look.right).toBe(0);
   expect(look.textLeft).toBe(12);
   expect(look.radius).toBe("0px");
   expect(look.hasToolbar).toBe(false);

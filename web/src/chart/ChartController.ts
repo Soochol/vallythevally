@@ -119,6 +119,8 @@ function sameBarList(a: readonly Bar[], b: readonly Bar[]): boolean {
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
+const LEGEND_VALUES_ON_HOVER_QUERY = "(width >= 48rem) and (hover: hover) and (pointer: fine)";
+
 export class ChartController {
   private readonly el: HTMLElement;
   private readonly chart: IChartApi;
@@ -827,10 +829,15 @@ export class ChartController {
     return lastX !== null && x > lastX;
   }
 
+  private legendValuesShown(): boolean {
+    return this.hovered || !matchMedia(LEGEND_VALUES_ON_HOVER_QUERY).matches;
+  }
+
   private setHovered(hovered: boolean): void {
     if (this.hovered === hovered) return;
     this.hovered = hovered;
     this.el.dataset.chartHover = hovered ? "true" : "false";
+    this.renderExtremes();
   }
 
   private readonly onPointerEnter = (event: PointerEvent): void => {
@@ -1575,7 +1582,7 @@ export class ChartController {
     const found = first <= lastIndex ? findExtremes(this.bars, first, lastIndex) : null;
     const last = found ? this.bars[lastIndex] : undefined;
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
-    const surface = { paneWidth, paneHeight, legend: this.legend.avoidBoxes };
+    const surface = { paneWidth, paneHeight, legend: this.legendValuesShown() ? this.legend.avoidBoxes : this.legend.quietAvoidBoxes };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
     const isIndex = isIndexCode(view.symbol);
     const tag = ({ index, price }: Extreme): ExtremeTag | null => {

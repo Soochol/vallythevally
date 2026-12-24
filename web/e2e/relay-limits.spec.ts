@@ -168,7 +168,9 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect.poll(() => bidRows.count()).toBe(baselineBids);
 
     await activateWindow(page, /^체결/);
-    const tradesNoticeH = await expectNoticeMatchesSlotHeight(tradesWin, "trades-status-slot");
+    await expect(tradesWin.getByTestId("relay-limit-notice")).toBeVisible();
+    const tradesNoticeH = (await tradesWin.getByTestId("relay-limit-notice").boundingBox())!.height;
+    expect((await tradesWin.getByTestId("trades-status-slot").boundingBox())!.height).toBe(0);
     const limitedTradeBodyBox = await tradesWin.getByTestId("trade-body").boundingBox();
     expect(limitedTradeBodyBox).not.toBeNull();
     expect(Math.abs(baselineTradeBodyBox!.height - limitedTradeBodyBox!.height - tradesNoticeH)).toBeLessThanOrEqual(2);

@@ -127,6 +127,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
               live={polling}
               stopped={stopped}
               statusTestId="themes-live-status"
+              quiet
               onToggle={() => setStopped((prev) => !prev)}
             /></WindowHeadOr>
           ) : undefined

@@ -165,7 +165,7 @@
 .chart-extreme>i { position:absolute; left:-4px; width:8px; height:5px; }
 .chart-extreme>span { position:absolute; left:0; top:0; color:var(--text-3); font-size:var(--fs-xs); line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; text-shadow:0 0 2px var(--chart-bg), 0 0 2px var(--chart-bg), 0 0 3px var(--chart-bg); }
 .chart-extreme b { font-weight:500; }
-.chart-extreme em { display:inline-block; min-width:4.5em; margin-left:var(--s0); text-align:right; font-style:normal; }
+.chart-extreme em { display:inline-block; min-width:4.5em; margin-left:var(--s0); text-align:left; font-style:normal; }
 .chart-extreme em:empty { display:none; }
 .chart-extreme[data-extreme=high]>i { top:-8px; background:var(--up); clip-path:polygon(0 0, 100% 0, 50% 100%); }
 .chart-extreme[data-extreme=low]>i { top:3px; background:var(--down); clip-path:polygon(50% 0, 100% 100%, 0 100%); }
