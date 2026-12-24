@@ -28,13 +28,13 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
 
 test.use(PHONE);
 
-test("홈은 하단 메뉴 없이 돈의 강·내 관심·돈이 몰린 종목을 차례로 보여 주고 터치 대상·글자 크기를 지킨다", async ({ page, scenario }) => {
+test("시장의 오늘 칸은 돈의 강·내 관심·돈이 몰린 종목을 차례로 보여 주고 터치 대상·글자 크기를 지킨다", async ({ page, scenario }) => {
   serveRankings(scenario);
   seedWatchlist(scenario, ["005930", "000660", "035420"]);
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.getByTestId("home-index-chart")).toContainText("2,650.12");
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "오늘", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(home.locator("[data-watch-symbol]")).toHaveCount(3);
   await expect(home.locator("[data-home-rank-symbol]")).toHaveCount(5);
   await expect(home.locator("[data-home-card]")).toHaveCount(3);

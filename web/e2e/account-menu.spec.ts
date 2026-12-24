@@ -239,7 +239,7 @@ test.describe("휴대폰 폭", () => {
   test("내 것 탭의 계정 카드에 닉네임이 보이고 계정 설정의 내 정보가 화면 안에 들어온다", async ({ page, scenario }) => {
     scenario.publicMode.enable(NAVER_SESSION);
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await openPhoneMenuItem(page, "계정 · 설정");
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane).toBeVisible();

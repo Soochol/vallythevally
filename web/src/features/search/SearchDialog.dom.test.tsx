@@ -453,7 +453,7 @@ describe("SearchDialog", () => {
       expect(listText.indexOf("바로 가기")).toBeLessThan(listText.indexOf("관심종목"));
 
       const shortcuts = screen.getByRole("group", { name: "바로 가기" });
-      for (const label of ["시장 종합", "히트맵", "매매 복기", "외국인 순매수"]) {
+      for (const label of ["시장", "히트맵", "매매 복기", "외국인 순매수"]) {
         const button = within(shortcuts).getByRole("button", { name: label });
         expect(button.className).toContain("min-h-[var(--touch-min)]");
       }
@@ -529,7 +529,7 @@ describe("SearchDialog", () => {
     expect(screen.queryByText(/차트 이미지/)).toBeNull();
     expect(screen.queryByText(/로그 축/)).toBeNull();
     expect(screen.queryByText(/스크리너 실행/)).toBeNull();
-    expect(screen.getByRole("option", { name: /시장 종합 열기/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /시장 열기/ })).toBeTruthy();
     client.clear();
   });
 

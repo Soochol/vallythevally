@@ -1,5 +1,5 @@
 import { type ComponentType, lazy, type LazyExoticComponent, type RefObject } from "react";
-import { isPhoneScreenName, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
+import { isPhoneScreenName, type PhoneMarketTabId, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
 
 export interface PhoneStockContext {
   readonly listSymbols?: readonly string[];
@@ -26,6 +26,7 @@ export interface PhoneScreenProps {
   readonly onSelectStockSymbol?: (symbol: string) => void;
   readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;
   readonly onOpenFlow: (section?: string) => void;
+  readonly onOpenMarketTab?: (tab: PhoneMarketTabId) => void;
   readonly onOpenMenu: () => void;
   readonly onSetSection: (section: string) => void;
   readonly onBack: () => void;

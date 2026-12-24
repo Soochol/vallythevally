@@ -4,7 +4,7 @@ import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { type ContentPageId, isContentPage, type PageId } from "../page-rail/pages";
+import { type ContentPageId, isContentPage, type PageId, pathOfPage } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { registerPhoneSurface } from "../surface/surfacePort";
@@ -26,6 +26,7 @@ import {
   normalizeStockSection,
   parsePhoneRoute,
   PHONE_PRIMARY_SCREENS,
+  type PhoneMarketTabId,
   type PhonePrimaryScreen,
   type PhoneScreenName,
 } from "./routes";
@@ -227,6 +228,20 @@ export function PhoneShell({
     [clearOverlays, navigate],
   );
 
+  const openToday = useCallback(() => {
+    clearOverlays();
+    navigate(buildPhoneUrl({ kind: "screen", screen: "home", section: null }), { replace: true });
+  }, [clearOverlays, navigate]);
+
+  const openMarketTab = useCallback(
+    (tab: PhoneMarketTabId) => {
+      clearOverlays();
+      usePhoneShellStore.getState().setMarketTab(tab);
+      navigate({ pathname: pathOfPage("market"), search: `?view=${tab}` }, { replace: true });
+    },
+    [clearOverlays, navigate],
+  );
+
   const setSection = useCallback(
     (section: string) => {
       if (!onWorkspace) return;
@@ -337,8 +352,9 @@ export function PhoneShell({
       onOpenMenu: openMenu,
       onOpenSearch: openSearch,
       onOpenHome: () => openScreen("home"),
+      onOpenToday: openToday,
     }),
-    [menuOpen, openMenu, openSearch, openScreen],
+    [menuOpen, openMenu, openSearch, openScreen, openToday],
   );
   const activeMenuId = useMemo(
     () => activePhoneMenuId({ page, route, screenerOpen }),
@@ -369,6 +385,7 @@ export function PhoneShell({
     onSelectStockSymbol: selectStockSymbol,
     onOpenScreen: openScreen,
     onOpenFlow: openFlow,
+    onOpenMarketTab: openMarketTab,
     onOpenMenu: openMenu,
     onSetSection: setSection,
     onBack: goBack,

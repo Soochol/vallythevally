@@ -259,7 +259,7 @@ test("시장 카드 그래프 간격, 종목 분포와 구간 이름의 왼쪽 �
 
   await page.setViewportSize(PHONE.viewport);
   await page.goto("/market");
-  await page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab", { name: "등락 · 공시", exact: true }).click();
+  await page.getByRole("tablist", { name: "시장 하단 메뉴" }).getByRole("tab", { name: "등락 · 공시", exact: true }).click();
   const phoneBreadth = page.getByTestId("phone-breadth-distribution");
   await expect(phoneBreadth).toBeVisible();
   await expect(phoneBreadth.getByTestId("phone-breadth-tick")).toHaveCount(8);

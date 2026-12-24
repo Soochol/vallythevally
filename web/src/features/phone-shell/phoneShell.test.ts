@@ -222,7 +222,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     const groups = buildPhoneMenuGroups(false, { operator: false });
     expect(groups.map((group) => ({ id: group.id, label: group.label, ids: group.items.map((item) => item.id) }))).toEqual([
       { id: "mine", label: "내 화면", ids: ["home", "watch", "journal"] },
-      { id: "market", label: "시장", ids: ["market", "heatmap", "rank", "flow", "etf", "screener"] },
+      { id: "market", label: "시장 자료", ids: ["heatmap", "rank", "flow", "etf", "screener"] },
       { id: "other", label: "그 밖", ids: ["community", "chat", "backtest", "me"] },
     ]);
 
@@ -230,7 +230,6 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "home",
       "watch",
       "journal",
-      "market",
       "heatmap",
       "rank",
       "flow",
@@ -248,7 +247,6 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "home",
       "watch",
       "journal",
-      "market",
       "heatmap",
       "rank",
       "flow",
@@ -264,7 +262,6 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "home",
       "watch",
       "journal",
-      "market",
       "heatmap",
       "rank",
       "flow",
@@ -325,7 +322,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
         screenerOpen: false,
       }),
     ).toBe("flow");
-    expect(activePhoneMenuId({ page: "market", route: homeRoute, screenerOpen: false })).toBe("market");
+    expect(activePhoneMenuId({ page: "market", route: homeRoute, screenerOpen: false })).toBe("home");
     expect(activePhoneMenuId({ page: "board", route: homeRoute, screenerOpen: false })).toBe("community");
     expect(activePhoneMenuId({ page: "requests", route: homeRoute, screenerOpen: false })).toBe("requests");
     expect(activePhoneMenuId({ page: "ops", route: homeRoute, screenerOpen: false })).toBe("ops");
@@ -390,7 +387,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     ).toEqual({ kind: "title", title: "종목" });
     expect(
       resolvePhoneHeaderTitle({ page: "market", route: homeRoute, pathname: "/market", screenerOpen: false }),
-    ).toEqual({ kind: "title", title: "시장 종합" });
+    ).toEqual({ kind: "brand" });
     expect(
       resolvePhoneHeaderTitle({ page: "heatmap", route: homeRoute, pathname: "/heatmap", screenerOpen: false }),
     ).toEqual({ kind: "title", title: "히트맵" });

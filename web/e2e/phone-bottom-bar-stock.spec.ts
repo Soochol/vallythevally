@@ -378,10 +378,10 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "market",
-    expectedTitle: "시장 종합",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/market");
-      await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+      await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     },
   },
   {
@@ -541,8 +541,8 @@ test("AC4·AC5 탭 전환은 히스토리를 덮어써 뒤로 1번에 이전 화
   await expect(page).toHaveURL(/screen=watch/);
   await expect(watch).toBeVisible();
 
-  await openPhoneMenuItem(page, "시장 종합");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   await openPhoneMenuItem(page, "종목");
   await expect(page).toHaveURL(/screen=stock/);

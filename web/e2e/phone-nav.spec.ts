@@ -48,12 +48,13 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·순위·수급·내 것·�
 
   await header.getByTestId("phone-menu-button").click();
   await expect(menuSheet.locator("[data-phone-menu-item='flow']")).toHaveAttribute("aria-current", "page");
-  await menuSheet.getByRole("button", { name: "시장 종합", exact: true }).click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await menuSheet.getByRole("button", { name: "시장", exact: true }).click();
+  await page.getByRole("tab", { name: "업종 · 테마", exact: true }).click();
+  await expect(page).toHaveURL(/\/market\?view=rotation$/);
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
   await header.getByTestId("phone-menu-button").click();
-  await expect(menuSheet.locator("[data-phone-menu-item='market']")).toHaveAttribute("aria-current", "page");
+  await expect(menuSheet.locator("[data-phone-menu-item='home']")).toHaveAttribute("aria-current", "page");
   await menuSheet.getByRole("button", { name: "히트맵", exact: true }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
@@ -121,7 +122,7 @@ test("랜딩과 로그아웃 화면에는 사이트 머리와 메뉴가 없다",
 test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있고 종목 머리에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
   await openPhoneMenuItem(page, "계정 · 설정");
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
@@ -143,8 +144,36 @@ test("페이지 자료가 늦게 도착해도 사이트 머리 위치가 밀리�
   await expect(header).toBeVisible();
   const before = await header.boundingBox();
   held.reply({ body: indexCardWithoutBreadth("kospi") });
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toContainText("2,650.12");
+  await expect(page.getByRole("main", { name: "시장", exact: true })).toContainText("2,650.12");
   const after = await header.boundingBox();
   expect(Math.round(after!.y)).toBe(Math.round(before!.y));
   expect(Math.round(after!.height)).toBe(Math.round(before!.height));
+});
+
+test("시장은 하단 메뉴 네 칸으로 오늘·수급·업종과 테마·등락과 공시를 오가고 메뉴에는 시장 하나만 있다", async ({ page }) => {
+  await page.goto("/?screen=watch");
+  await openPhoneMenuItem(page, "시장");
+  const bar = page.getByRole("tablist", { name: "시장 하단 메뉴" });
+  await expect(bar.getByRole("tab")).toHaveText(["오늘", "수급", "업종 · 테마", "등락 · 공시"]);
+  await expect(bar.getByRole("tab", { name: "오늘" })).toHaveAttribute("aria-selected", "true");
+
+  await bar.getByRole("tab", { name: "등락 · 공시" }).click();
+  await expect(page).toHaveURL(/\/market\?view=breadth$/);
+  await expect(page.getByTestId("phone-breadth-distribution")).toBeVisible();
+  await expect(bar.getByRole("tab", { name: "등락 · 공시" })).toHaveAttribute("aria-selected", "true");
+
+  await bar.getByRole("tab", { name: "오늘" }).click();
+  await expect(page).toHaveURL(/screen=home/);
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await expect(bar.getByRole("tab", { name: "오늘" })).toHaveAttribute("aria-selected", "true");
+
+  await page.getByTestId("phone-menu-button").click();
+  const menuSheet = page.getByTestId("phone-menu-sheet");
+  await expect(menuSheet.locator("[data-phone-menu-item='home']")).toHaveAttribute("aria-current", "page");
+  await expect(menuSheet.getByRole("button", { name: "시장 종합" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menuSheet).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/screen=watch/);
 });

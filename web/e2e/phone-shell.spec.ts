@@ -129,7 +129,7 @@ test("복원 중 뼈대와 콘텐츠 페이지가 safe-area 여백을 지킨다"
 
   await page.goto("/market");
   await emulateSafeArea(page);
-  const market = page.getByRole("main", { name: "시장 종합", exact: true });
+  const market = page.getByRole("main", { name: "시장", exact: true });
   await expectSafeAreaRespected(page, market);
 });
 

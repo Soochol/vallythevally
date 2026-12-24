@@ -24,6 +24,7 @@ import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client
 import { putWatchSymbol, removeSymbolFromAllWatchlists } from "../watch/watchlistEdits";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { pathOfPage } from "../page-rail/pages";
+import { buildPhoneUrl } from "../phone-shell/routes";
 import { screenEditingFor } from "../screener/useScreenEditing";
 import { WINDOW_FAMILIES, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { addWindow, blockedReason, workspaceRoom } from "../workspace/manage";
@@ -306,7 +307,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const firstWatchIndex = showPhoneShortcuts ? rows.findIndex((row) => row.kind === "symbol" && row.group === "watch") : -1;
   const phoneShortcuts = showPhoneShortcuts
     ? [
-      { id: "market", label: "시장 종합", icon: <MarketIcon size={16} />, onSelect: () => { close(); navigate(pathOfPage("market")); } },
+      { id: "market", label: "시장", icon: <MarketIcon size={16} />, onSelect: () => { close(); navigate(buildPhoneUrl({ kind: "screen", screen: "home", section: null })); } },
       { id: "heatmap", label: "히트맵", icon: <HeatmapIcon size={16} />, onSelect: () => { close(); navigate(pathOfPage("heatmap")); } },
       { id: "journal", label: "매매 복기", icon: <TradesIcon size={16} />, onSelect: () => { close(); navigate(pathOfPage("journal")); } },
       ...(firstScreen && firstScreen.name.trim() !== ""

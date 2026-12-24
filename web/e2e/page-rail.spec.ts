@@ -595,13 +595,13 @@ test.describe("390×844", () => {
 
   test("세로 메뉴는 없고 사이트 머리와 메뉴로 페이지와 홈을 오간다", async ({ page }) => {
     await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await expect(rail(page)).toBeHidden();
     const header = page.getByTestId("phone-site-header");
     await expect(header).toBeVisible();
     await header.getByTestId("phone-menu-button").click();
     const menuSheet = page.getByTestId("phone-menu-sheet");
-    await expect(menuSheet.locator("[data-phone-menu-item='market']")).toHaveAttribute("aria-current", "page");
+    await expect(menuSheet.locator("[data-phone-menu-item='home']")).toHaveAttribute("aria-current", "page");
     await menuSheet.getByRole("button", { name: "시장", exact: true }).click();
     await expect(page).toHaveURL(/\/\?screen=home$/);
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
