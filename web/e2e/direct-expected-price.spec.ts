@@ -43,9 +43,9 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
   test("탭 제목의 가격과 등락률이 예상체결가와 *로 바뀌고 첫 체결에 체결가로 돌아간다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     sendBook(app, "08:55:01", 35_700, 35_700);
-    await expect(page).toHaveTitle(/^KODEX 200 35,700\* ▲2\.00%/);
+    await expect(page).toHaveTitle("KODEX 200 +2.00% 35,700*");
     sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
-    await expect(page).toHaveTitle(/^KODEX 200 35,650 ▲1\.86%/);
+    await expect(page).toHaveTitle("KODEX 200 +1.86% 35,650");
   });
 
   test("보유종목의 현재가·평가손익·수익률은 예상체결가가 와도 마지막 체결가 기준 값을 유지한다", async ({ page, scenario, kiwoom, hub }) => {

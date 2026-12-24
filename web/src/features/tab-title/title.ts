@@ -1,4 +1,4 @@
-import { formatPrice } from "../../lib/format";
+import { formatPercent, formatPrice } from "../../lib/format";
 
 export const UNSEEN_FILL_PREFIX = "● 체결 · ";
 export const MOCK_TITLE_PREFIX = "[모의] ";
@@ -24,19 +24,16 @@ export interface TitleParts {
 }
 
 function rateText(changeRate: number): string {
-  const hundredths = Math.round(Math.abs(changeRate) * 100);
-  if (hundredths === 0) return "0%";
-  const glyph = changeRate > 0 ? "▲" : "▼";
-  return `${glyph}${(hundredths / 100).toFixed(2)}%`;
+  return Math.round(changeRate * 100) === 0 ? "0%" : formatPercent(changeRate);
 }
 
 function symbolText({ name, quote }: TitleSymbol): string {
-  if (quote === null) return `${name} · `;
-  return `${name} ${formatPrice(quote.price, quote.isIndex)}${quote.expected ? "*" : ""} ${rateText(quote.changeRate)} · `;
+  if (quote === null) return name;
+  return `${name} ${rateText(quote.changeRate)} ${formatPrice(quote.price, quote.isIndex)}${quote.expected ? "*" : ""}`;
 }
 
 export function composeTitle({ base, mock, unseenFill, symbol }: TitleParts): string {
-  return `${unseenFill ? UNSEEN_FILL_PREFIX : ""}${mock ? MOCK_TITLE_PREFIX : ""}${symbol === null ? "" : symbolText(symbol)}${base}`;
+  return `${unseenFill ? UNSEEN_FILL_PREFIX : ""}${mock ? MOCK_TITLE_PREFIX : ""}${symbol === null ? base : symbolText(symbol)}`;
 }
 
 export type FaviconDot = "danger" | "warning" | "success";
