@@ -1065,6 +1065,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
       { id: windowId("orphan"), link: "d", kind: "trades" },
     ],
   });
+  useLayoutStore.setState({ groupSymbols: {} });
   const chartlessTrades = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
   state().openWindow("themes");

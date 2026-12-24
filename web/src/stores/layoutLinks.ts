@@ -3,7 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { LINK_COLORS } from "../api/linkColors";
 import { carriesPinnedSymbol, WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { isIndexCode } from "../lib/symbol";
-import { readGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
+import { chartlessFollowsLinks, readGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { activeWindowId } from "./activeWindow";
 import type { ChartWindowState, EditableLayout, PinnableWindowState, WindowState } from "./layoutModel";
 
@@ -145,8 +145,13 @@ export function seedSymbolForWindow(
 
 export function seedGroupSymbols(layout: EditableLayout): GroupSymbols {
   const symbols: GroupSymbols = readGroupSymbols(layout);
-  for (const chart of chartWindows(layout)) {
+  const charts = chartWindows(layout);
+  for (const chart of charts) {
     if (chart.link !== null) symbols[chart.link] ??= chart.symbol;
+  }
+  const firstStock = charts.find((chart) => !isIndexCode(chart.symbol))?.symbol;
+  if (firstStock !== undefined) {
+    for (const link of chartlessFollowsLinks(layout)) symbols[link] ??= firstStock;
   }
   return symbols;
 }

@@ -213,7 +213,7 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
 });
 
-test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미선택 상태에서도 인라인 종목 입력이 규칙대로 동작한다", async ({ page, scenario }) => {
+test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 차트 없는 색의 장전 창에서도 인라인 종목 입력이 규칙대로 동작한다", async ({ page, scenario }) => {
   seedWindows(
     scenario,
     [
@@ -274,8 +274,8 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   await page.keyboard.press("Escape");
 
-  await expect(page.getByTestId("premarket-symbol-name")).toHaveCount(0);
-  await expect(page.getByTestId("premarket-window").getByTestId("unlinked-empty-state")).toBeVisible();
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("premarket-window").getByTestId("unlinked-empty-state")).toHaveCount(0);
 });
 
 test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주문 창에서도 인라인 종목 입력이 간섭이나 잘림 없이 동작한다", async ({ page, scenario }) => {
