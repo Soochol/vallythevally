@@ -13,11 +13,12 @@ export function useLoginStart() {
     setError(null);
     try {
       if (isDesktopApp()) {
-        markLoginStarted();
+        if (provider !== "email") markLoginStarted();
         await beginDesktopLogin(provider);
         setLeaving(null);
         return;
       }
+      if (provider === "email") return;
       markLoginStarted();
       window.location.assign(loginStartPath(provider));
     } catch (e) {

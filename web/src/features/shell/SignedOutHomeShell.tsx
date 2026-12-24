@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { safeReturnTo } from "../../lib/loginLink";
+import { requestEmailLogin } from "../../session/emailLogin";
 import { useAccountStore } from "../../stores/account";
+import { useLoginMethods } from "../email-login/useLoginMethods";
+import { useMailLogin } from "../email-login/useMailLogin";
 import { LoginPopover } from "../landing/LoginPopover";
 import { LoginPromptProvider } from "../landing/loginPrompt";
 import { useLoginStart } from "../landing/useLoginStart";
@@ -14,9 +18,14 @@ export function SignedOutHomeShell() {
   const loginRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLElement>(null);
   const [openedBy, setOpenedBy] = useState<HTMLElement | null>(null);
+  const methods = useLoginMethods();
+  const mail = useMailLogin({
+    request: (email) => requestEmailLogin({ email, returnTo: safeReturnTo(window.location.pathname + window.location.search), appLogin: null }),
+  });
+  const [resumed] = useState(() => mail.pending !== null);
   useEffect(() => {
-    if (failure !== null) setOpenedBy(loginRef.current);
-  }, [failure]);
+    if (failure !== null || resumed) setOpenedBy(loginRef.current);
+  }, [failure, resumed]);
   anchorRef.current = openedBy;
   const prompt = useMemo(() => ({ openedBy, toggle: (trigger: HTMLElement) => setOpenedBy((current) => (current === trigger ? null : trigger)) }), [openedBy]);
   const { leaving, error, login } = useLoginStart();
@@ -60,6 +69,8 @@ export function SignedOutHomeShell() {
           failure={failure}
           leaving={leaving}
           error={error}
+          methods={methods}
+          mail={mail}
           onLogin={(provider) => void login(provider)}
           onClose={() => setOpenedBy(null)}
         />

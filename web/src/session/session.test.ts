@@ -3,7 +3,7 @@ import { ApiRequestError } from "../api/http";
 import { useServerClock } from "../api/serverClock";
 import { useAccountStore } from "../stores/account";
 import { useServerModeStore } from "../api/serverMode";
-import { isOperator, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
+import { isOperator, linkStartPath, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -22,6 +22,7 @@ afterEach(() => {
 describe("세션 응답을 계정 상태로 바꾼다", () => {
   test("provider와 만든 시각이 있으면 로그인한 상태다", () => {
     expect(statusOfSession({ provider: "naver", createdAt: 1_762_650_000 })).toMatchObject({ state: "signed_in", provider: "naver", signedInAt: 1_762_650_000 });
+    expect(statusOfSession({ provider: "email", createdAt: 1_762_650_000 })).toMatchObject({ state: "signed_in", provider: "email" });
   });
 
   test("모르는 provider나 빠진 값은 받지 않는다", () => {
@@ -102,6 +103,7 @@ describe("로그인 상태 읽기", () => {
 test("로그인 시작 경로는 provider마다 하나다", () => {
   expect(loginStartPath("google")).toBe("/v1/session/google/start");
   expect(loginStartPath("naver")).toBe("/v1/session/naver/start");
+  expect(linkStartPath("naver")).toBe("/v1/auth/naver/start?link=1");
 });
 
 describe("catalogEditor 세션 권한 반영", () => {

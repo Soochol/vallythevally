@@ -2,7 +2,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import type { AccountProvider } from "../../api/accountTypes";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { logoutOtherDevices } from "../../session/accountActions";
-import { readSession } from "../../session/session";
+import { readSession, useSessionProfileStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { CheckIcon } from "../../ui/icons";
@@ -11,9 +11,23 @@ import { rememberedVersion, rememberVersion, resetSyncBlob, vaultSyncProblemText
 import { PortalLink } from "../direct-feed/PortalLinks";
 import { openSystemSettings } from "../system-settings/open";
 
-const LOGIN_SECURITY: Readonly<Record<AccountProvider, { readonly name: string; readonly url: string }>> = {
-  google: { name: "Google", url: "https://myaccount.google.com/security" },
-  naver: { name: "네이버", url: "https://nid.naver.com/user2/help/myInfoV2?menu=security" },
+interface LoginSecurity {
+  readonly title: string;
+  readonly note: string;
+  readonly url: string | null;
+}
+
+const GOOGLE_SECURITY_URL = "https://myaccount.google.com/security";
+const NAVER_SECURITY_URL = "https://nid.naver.com/user2/help/myInfoV2?menu=security";
+const MAIL_SECURITY_URLS: Readonly<Record<string, string>> = { "gmail.com": GOOGLE_SECURITY_URL, "naver.com": NAVER_SECURITY_URL };
+
+const LOGIN_SECURITY: Readonly<Record<AccountProvider, (email: string | null) => LoginSecurity>> = {
+  google: () => ({ title: "Google 비밀번호 변경", note: "로그인에 쓰는 계정입니다", url: GOOGLE_SECURITY_URL }),
+  naver: () => ({ title: "네이버 비밀번호 변경", note: "로그인에 쓰는 계정입니다", url: NAVER_SECURITY_URL }),
+  email: (email) => {
+    const domain = email?.split("@").at(-1)?.toLowerCase() ?? "";
+    return { title: "메일 계정 비밀번호 변경", note: "로그인 메일을 받는 곳입니다", url: Object.hasOwn(MAIL_SECURITY_URLS, domain) ? MAIL_SECURITY_URLS[domain]! : null };
+  },
 };
 
 const downloadedAt = (ms: number): string =>
@@ -55,6 +69,8 @@ function RefusalSteps({ account, item, progress, onClose }: { readonly account: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const provider = useAccountStore((state) => (state.status?.state === "signed_in" ? state.status.provider : null));
+  const email = useSessionProfileStore((state) => state.email);
+  const security = provider === null ? null : LOGIN_SECURITY[provider](email);
   const keys = useKeyPresenceStore((state) => state.keys);
   const brokers = [...new Set(keys.map((key) => key.broker))];
 
@@ -101,11 +117,13 @@ function RefusalSteps({ account, item, progress, onClose }: { readonly account: 
             </button>
           )}
         </Step>
-        {provider !== null && (
-          <Step order={4} title={`${LOGIN_SECURITY[provider].name} 비밀번호 변경`} note="로그인에 쓰는 계정입니다">
-            <a className="btn btn-sm" href={LOGIN_SECURITY[provider].url} target="_blank" rel="noopener noreferrer">
-              열기
-            </a>
+        {security !== null && (
+          <Step order={4} title={security.title} note={security.note}>
+            {security.url !== null && (
+              <a className="btn btn-sm" href={security.url} target="_blank" rel="noopener noreferrer">
+                열기
+              </a>
+            )}
           </Step>
         )}
       </ol>

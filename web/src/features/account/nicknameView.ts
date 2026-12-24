@@ -1,8 +1,9 @@
 import type { AccountProvider } from "../../api/accountTypes";
 import { graphemeCount, MAX_DISPLAY_NAME, normalizeDisplayName, normalizeProviderNickname } from "../../persist/profile";
-import { PROVIDER_NAME } from "./provider";
 
 export const NO_NICKNAME_TEXT = "닉네임 없음";
+
+const NICKNAME_SOURCE: Readonly<Record<AccountProvider, string>> = { google: "Google", naver: "네이버", email: "가입한 계정" };
 
 export interface NicknameInput {
   provider: AccountProvider;
@@ -36,7 +37,7 @@ export function nicknameView({ provider, customName, providerNickname }: Nicknam
       display: custom,
       actionLabel: "바꾸기",
       initialDraft: custom,
-      providerNote: { nickname: providerNick, text: `${PROVIDER_NAME[provider]} 닉네임: ${providerNick}`, revertLabel: "되돌리기" },
+      providerNote: { nickname: providerNick, text: `${NICKNAME_SOURCE[provider]} 닉네임: ${providerNick}`, revertLabel: "되돌리기" },
     };
   }
   if (custom !== null && providerNick === null) {

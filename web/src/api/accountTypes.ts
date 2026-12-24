@@ -1,6 +1,9 @@
+import type { LoginProvider } from "./generated/contract/LoginProvider";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 
-export type AccountProvider = "google" | "naver";
+export type AccountProvider = LoginProvider;
+
+export type ExternalProvider = Exclude<AccountProvider, "email">;
 
 export type SyncState = { state: "running" };
 
