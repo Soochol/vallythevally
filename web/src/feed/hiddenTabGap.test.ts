@@ -890,8 +890,8 @@ describe("실시간 거래원 창과 차트 지표 가린 탭 검증", () => {
     const configs: IndicatorConfig[] = [
       { id: "cvd", spec: { kind: "tickCvd", showWhale: true, showLarge: true, showMid: true, showRetail: true }, panel: "p1", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4"], width: 1 } },
       { id: "tv", spec: { kind: "tapeVelocity", metric: "tps", showStrength: true }, panel: "p2", visible: true, style: { colors: ["ind-5", "ind-6"], width: 1 } },
-      { id: "pg", spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true }, panel: "p3", visible: true, style: { colors: ["ind-7", "ind-8"], width: 1 } },
-      { id: "fb", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "p4", visible: true, style: { colors: ["ind-9", "ind-10"], width: 1 } },
+      { id: "pg", spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true }, panel: "p3", visible: true, style: { colors: ["ind-7", "ind-8"], width: 1 } },
+      { id: "fb", spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" }, panel: "p4", visible: true, style: { colors: ["ind-9", "ind-10"], width: 1 } },
     ];
 
     const mountChart = () => {

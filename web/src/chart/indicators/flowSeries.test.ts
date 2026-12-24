@@ -53,6 +53,7 @@ describe("formatFlowValue", () => {
 describe("buildInvestorSeries", () => {
   const baseSpec: ForeignFlowSpec = {
     kind: "foreignFlow",
+    view: "oscillator",
     displayMode: "histogram",
     aggregation: "bar",
     unit: "eok",
@@ -77,15 +78,9 @@ describe("buildInvestorSeries", () => {
     expect(barEok.byTime.get(bars[2]!.t)).toEqual({ bar: 200, cum: 250, estimated: true });
     expect(barEok.byTime.get(bars[0]!.t)?.estimated).toBe(false);
 
-    const cumEok = buildInvestorSeries(bars, "D", days, estimated, "foreign", {
-      ...baseSpec,
-      aggregation: "cumulative",
-    });
-    expect(cumEok.bar.map((p) => p.v)).toEqual([100, 50, 250]);
-    expect(cumEok.line.map((p) => p.v)).toEqual([100, 50, 250]);
-
     const bothShares = buildInvestorSeries(bars, "D", days, estimated, "institution", {
       kind: "institutionFlow",
+      view: "lineOscillator",
       displayMode: "both",
       aggregation: "cumulative",
       unit: "shares",
@@ -124,6 +119,7 @@ describe("buildInvestorSeries", () => {
 describe("buildProgramFlowSeries", () => {
   const progSpec: ProgramFlowSpec = {
     kind: "programFlow",
+    view: "area",
     displayMode: "histogram",
     aggregation: "cumulative",
     unit: "eok",
@@ -146,13 +142,14 @@ describe("buildProgramFlowSeries", () => {
     ]);
 
     const cumRes = buildProgramFlowSeries(bars, "5m", points, null, progSpec);
-    expect(cumRes.bar.map((p) => p.v)).toEqual([1.2, 3, -0.5]);
+    expect(cumRes.cum.map((p) => p.v)).toEqual([1.2, 3, -0.5]);
+    expect(cumRes.bar.map((p) => Number(p.v.toFixed(4)))).toEqual([1.2, 1.8, -0.5]);
     expect(cumRes.share.map((p) => p.v)).toEqual([15, 22, 10]);
 
-    const barRes = buildProgramFlowSeries(bars, "5m", points, null, { ...progSpec, aggregation: "bar" });
-    expect(barRes.bar.map((p) => Number(p.v.toFixed(4)))).toEqual([1.2, 1.8, -0.5]);
+    const fromMidday = buildProgramFlowSeries(bars.slice(1), "5m", points, null, progSpec);
+    expect(fromMidday.bar.map((p) => Number(p.v.toFixed(4)))).toEqual([1.8, -0.5]);
 
-    const bothShares = buildProgramFlowSeries(bars, "5m", points, null, { ...progSpec, displayMode: "both", unit: "shares" });
+    const bothShares = buildProgramFlowSeries(bars, "5m", points, null, { ...progSpec, unit: "shares" });
     expect(bothShares.bar.map((p) => p.v)).toEqual([1_500, 2_500, -700]);
     expect(bothShares.cum.map((p) => p.v)).toEqual([1_500, 4_000, -700]);
   });
@@ -169,14 +166,11 @@ describe("buildProgramFlowSeries", () => {
       [d2, { t: d2, netBuyAmountMillionWon: -200, netBuyQty: -4_200, buyAmountMillionWon: 400, sellAmountMillionWon: 600, programSharePct: 14 }],
     ]);
 
-    const dailyBar = buildProgramFlowSeries(bars, "D", points, null, { ...progSpec, aggregation: "bar" });
+    const dailyBar = buildProgramFlowSeries(bars, "D", points, null, progSpec);
     expect(dailyBar.bar.map((p) => p.v)).toEqual([5, -2]);
     expect(dailyBar.cum.map((p) => p.v)).toEqual([5, 3]);
 
-    const dailyCum = buildProgramFlowSeries(bars, "D", points, null, { ...progSpec, aggregation: "cumulative" });
-    expect(dailyCum.bar.map((p) => p.v)).toEqual([5, 3]);
-
-    const dailyShares = buildProgramFlowSeries(bars, "D", points, null, { ...progSpec, aggregation: "bar", unit: "shares" });
+    const dailyShares = buildProgramFlowSeries(bars, "D", points, null, { ...progSpec, unit: "shares" });
     expect(dailyShares.bar.map((p) => p.v)).toEqual([10_000, -4_200]);
   });
 });

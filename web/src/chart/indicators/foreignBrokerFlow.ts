@@ -187,7 +187,7 @@ export function buildForeignBrokerFlowSeries(
   let prevCum: number | null = null;
   let prevKind: ResolvedSourceKind | null = null;
 
-  const visit = (t: UnixSeconds, pt: ForeignBrokerSeriesPoint) => {
+  const visit = (t: UnixSeconds, pt: ForeignBrokerSeriesPoint, drawn = true) => {
     const day = kstDay(t);
     const sameDay = prevDay === day;
     const raw = resolveWithKind(pt.foreignEstNetQty, pt.top5ForeignNetQty, spec.source);
@@ -206,11 +206,19 @@ export function buildForeignBrokerFlowSeries(
     prevDay = day;
     prevCum = resolved.cum;
     prevKind = resolved.kind;
+    if (!drawn) return;
     byTime.set(t, { bar: barVal, cum: resolved.cum });
     pushSeriesPoint(barPoints, t, barVal, prevHad && !sourceSwitched);
     pushSeriesPoint(cumPoints, t, resolved.cum, prevHad && !sourceSwitched);
     prevHad = true;
   };
+
+  const firstBarT = bars[0]?.t;
+  if (firstBarT !== undefined) {
+    const earlierSameDay = [...points.values()].filter((pt) => pt.t < firstBarT && kstDay(pt.t) === kstDay(firstBarT)).sort((a, b) => a.t - b.t);
+    for (const pt of earlierSameDay) visit(pt.t, pt, false);
+    prevHad = true;
+  }
 
   for (let i = 0; i < bars.length; i++) {
     const t = bars[i]!.t;

@@ -1,4 +1,4 @@
-import type { FlowAggregation, FlowDisplayMode, FlowUnit, FreshWallDisplay, IndicatorKind, IndicatorSpec, QuoteTotalsUnit, QuoteTotalsView } from "./indicators/kinds";
+import type { FlowAggregation, FlowDisplayMode, FlowUnit, FlowView, FreshWallDisplay, IndicatorKind, IndicatorSpec, QuoteRatioView, QuoteTotalsUnit, QuoteTotalsView } from "./indicators/kinds";
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -376,10 +376,12 @@ const isEmptyArray = (x: unknown): x is never[] => Array.isArray(x) && x.length 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const isNumOrNull = (x: unknown): x is number | null => x === null || isNum(x);
-const QUOTE_TOTALS_VIEWS = ["net", "split"] as const satisfies readonly QuoteTotalsView[];
+const QUOTE_TOTALS_VIEWS = ["net", "netLine", "split"] as const satisfies readonly QuoteTotalsView[];
+const QUOTE_RATIO_VIEWS = ["area", "line"] as const satisfies readonly QuoteRatioView[];
 const QUOTE_TOTALS_UNITS = ["shares", "won"] as const satisfies readonly QuoteTotalsUnit[];
 const QUOTE_DEPTH_SOURCES = ["priceMax", "peak", "close"] as const satisfies readonly QuoteDepthSource[];
 const FRESH_WALL_DISPLAYS = ["number", "line", "both"] as const satisfies readonly FreshWallDisplay[];
+const FLOW_VIEWS = ["area", "line", "oscillator", "lineOscillator"] as const satisfies readonly FlowView[];
 const FLOW_DISPLAY_MODES = ["histogram", "line", "both"] as const satisfies readonly FlowDisplayMode[];
 const FLOW_AGGREGATIONS = ["bar", "cumulative"] as const satisfies readonly FlowAggregation[];
 const FLOW_UNITS = ["eok", "shares"] as const satisfies readonly FlowUnit[];
@@ -639,6 +641,11 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   };
 }
 
+function viewBeforeViews(displayMode: FlowDisplayMode, aggregation: FlowAggregation): FlowView {
+  if (displayMode === "both") return "lineOscillator";
+  return aggregation === "cumulative" ? "area" : "oscillator";
+}
+
 export function readSpecShape(raw: unknown): IndicatorSpec | null {
   if (!isRecord(raw) || typeof raw.kind !== "string" || !(raw.kind in KINDS)) return null;
   const r = raw;
@@ -653,7 +660,7 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
         showRatio: typeof r.showRatio === "boolean" ? r.showRatio : true,
       };
     case "quoteRatio":
-      return { kind: "quoteRatio" };
+      return { kind: "quoteRatio", view: isOneOf(QUOTE_RATIO_VIEWS, r.view) ? r.view : "area" };
     case "revenue":
     case "operating_income":
     case "owner_roe":
@@ -741,25 +748,27 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
     case "foreignBrokerFlow":
       return (r.source === "auto" || r.source === "fid261" || r.source === "top5")
         && isOneOf(FLOW_DISPLAY_MODES, r.displayMode)
-        ? { kind: "foreignBrokerFlow", source: r.source, displayMode: r.displayMode }
+        ? { kind: "foreignBrokerFlow", view: isOneOf(FLOW_VIEWS, r.view) ? r.view : viewBeforeViews(r.displayMode, r.displayMode === "line" ? "cumulative" : "bar"), source: r.source, displayMode: r.displayMode }
         : null;
     case "foreignFlow":
     case "institutionFlow":
       return isOneOf(FLOW_DISPLAY_MODES, r.displayMode)
         && isOneOf(FLOW_AGGREGATIONS, r.aggregation)
         && isOneOf(FLOW_UNITS, r.unit)
-        ? { kind: raw.kind, displayMode: r.displayMode, aggregation: r.aggregation, unit: r.unit }
+        ? { kind: raw.kind, view: isOneOf(FLOW_VIEWS, r.view) ? r.view : viewBeforeViews(r.displayMode, r.aggregation), displayMode: r.displayMode, aggregation: r.aggregation, unit: r.unit }
         : null;
-    case "programFlow":
+    case "programFlow": {
       if (typeof r.showShare !== "boolean") return null;
+      const view = isOneOf(FLOW_VIEWS, r.view) ? r.view : "area";
       if (r.displayMode === undefined && r.aggregation === undefined && r.unit === undefined) {
-        return { kind: "programFlow", displayMode: "line", aggregation: "cumulative", unit: "eok", showShare: r.showShare };
+        return { kind: "programFlow", view, displayMode: "line", aggregation: "cumulative", unit: "eok", showShare: r.showShare };
       }
       return isOneOf(FLOW_DISPLAY_MODES, r.displayMode)
         && isOneOf(FLOW_AGGREGATIONS, r.aggregation)
         && isOneOf(FLOW_UNITS, r.unit)
-        ? { kind: "programFlow", displayMode: r.displayMode, aggregation: r.aggregation, unit: r.unit, showShare: r.showShare }
+        ? { kind: "programFlow", view, displayMode: r.displayMode, aggregation: r.aggregation, unit: r.unit, showShare: r.showShare }
         : null;
+    }
     default:
       return null;
   }

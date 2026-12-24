@@ -565,11 +565,11 @@ test("총잔량 설정을 저장했다가 그대로 읽고 없앤 단위나 모�
 
   const ratioSettings: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,
-    indicators: [{ id: "ratio", spec: { kind: "quoteRatio" }, panel: "quotes", visible: true, style: { colors: ["down", "up"], width: 2 } }],
+    indicators: [{ id: "ratio", spec: { kind: "quoteRatio", view: "area" }, panel: "quotes", visible: true, style: { colors: ["down", "up"], width: 2 } }],
     panels: [{ id: "quotes", stretch: 0.25 }],
   };
   expect(parseChartSettings(JSON.parse(JSON.stringify(ratioSettings)))).toEqual(ratioSettings);
-  expect(readSpecShape({ kind: "quoteRatio" })).toEqual({ kind: "quoteRatio" });
+  expect(readSpecShape({ kind: "quoteRatio", view: "area" })).toEqual({ kind: "quoteRatio", view: "area" });
 });
 
 test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은 style.colors로 옮기며 틀린 값은 거절한다", () => {
@@ -619,9 +619,9 @@ test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은
 
 test("계층별 CVD와 수급 지표 설정을 저장했다가 읽고 옛 프로그램 수급 모양도 호환하며 잘못된 값은 거절한다", () => {
   const cvd = { kind: "tickCvd", showWhale: true, showLarge: true, showMid: false, showRetail: true } as const;
-  const prog = { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: true } as const;
-  const foreign = { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" } as const;
-  const inst = { kind: "institutionFlow", displayMode: "line", aggregation: "cumulative", unit: "shares" } as const;
+  const prog = { kind: "programFlow", view: "area", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: true } as const;
+  const foreign = { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" } as const;
+  const inst = { kind: "institutionFlow", view: "area", displayMode: "line", aggregation: "cumulative", unit: "shares" } as const;
   const settings: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
@@ -635,6 +635,7 @@ test("계층별 CVD와 수급 지표 설정을 저장했다가 읽고 옛 프로
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
   expect(readSpecShape({ kind: "programFlow", showShare: false })).toEqual({
     kind: "programFlow",
+    view: "area",
     displayMode: "line",
     aggregation: "cumulative",
     unit: "eok",
@@ -642,6 +643,7 @@ test("계층별 CVD와 수급 지표 설정을 저장했다가 읽고 옛 프로
   });
   expect(readSpecShape({ kind: "programFlow", showShare: true })).toEqual({
     kind: "programFlow",
+    view: "area",
     displayMode: "line",
     aggregation: "cumulative",
     unit: "eok",
@@ -1072,4 +1074,30 @@ test("오른쪽 여백이 없는 옛 저장값과 주기 템플릿은 6으로 �
   expect(sanitizeChartSettings({ ...rsi, style: "broken", rightOffset: 24 }).rightOffset).toBe(24);
   expect(sanitizeChartSettings({ ...rsi, style: "broken", rightOffset: 150 }).rightOffset).toBe(6);
   expect(sanitizeChartSettings({ style: "candle", scale: "normal", rightOffset: 18 }).rightOffset).toBe(18);
+});
+
+test("프로그램 수급의 그래프는 저장한 값을 읽고 값이 없거나 모르는 값이면 면으로 읽는다", () => {
+  const saved = { kind: "programFlow", view: "lineOscillator", displayMode: "histogram", aggregation: "cumulative", unit: "shares", showShare: true } as const;
+  expect(readSpecShape(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  expect(readSpecShape({ ...saved, view: undefined })).toEqual({ ...saved, view: "area" });
+  expect(readSpecShape({ ...saved, view: "unknown" })).toEqual({ ...saved, view: "area" });
+  expect(readSpecShape({ kind: "programFlow", showShare: false })).toMatchObject({ view: "area" });
+});
+
+test("그래프 값이 없는 옛 수급 지표는 보던 모양에 맞는 그래프로 읽는다", () => {
+  const viewOf = (raw: Record<string, unknown>) => {
+    const spec = readSpecShape(raw);
+    return spec && "view" in spec ? spec.view : null;
+  };
+  const foreign = (displayMode: string, aggregation: string) => viewOf({ kind: "foreignFlow", displayMode, aggregation, unit: "eok" });
+  expect(foreign("histogram", "bar")).toBe("oscillator");
+  expect(foreign("line", "bar")).toBe("oscillator");
+  expect(foreign("histogram", "cumulative")).toBe("area");
+  expect(foreign("line", "cumulative")).toBe("area");
+  expect(foreign("both", "bar")).toBe("lineOscillator");
+  const broker = (displayMode: string) => viewOf({ kind: "foreignBrokerFlow", source: "auto", displayMode });
+  expect([broker("histogram"), broker("line"), broker("both")]).toEqual(["oscillator", "area", "lineOscillator"]);
+  expect(viewOf({ kind: "institutionFlow", view: "line", displayMode: "histogram", aggregation: "bar", unit: "eok" })).toBe("line");
+  expect([viewOf({ kind: "quoteRatio" }), viewOf({ kind: "quoteRatio", view: "line" })]).toEqual(["area", "line"]);
+  expect(viewOf({ kind: "quoteTotals", view: "netLine" })).toBe("netLine");
 });

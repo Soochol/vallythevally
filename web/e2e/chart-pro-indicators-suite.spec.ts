@@ -77,7 +77,7 @@ test("프로 트레이더 보조지표 4종이 데이터와 함께 그려지고 
       { id: "av1", spec: { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "open", anchorTime: null }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
       { id: "vp1", spec: { kind: "volumeProfile", mode: "vrvp", bins: 32, showDelta: true, valueAreaPct: 70 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
       { id: "tv1", spec: { kind: "tapeVelocity", metric: "tps", showStrength: true }, panel: "p1", visible: true, style: { colors: ["ind-3", "ind-4"], width: 1 } },
-      { id: "fb1", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "p2", visible: true, style: { colors: ["ind-4", "ind-5"], width: 1 } },
+      { id: "fb1", spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" }, panel: "p2", visible: true, style: { colors: ["ind-4", "ind-5"], width: 1 } },
     ],
     [{ id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.25 }],
   );
@@ -153,7 +153,7 @@ test("체결강도·속도와 외국계 추정 순매수는 자료 폴더 미설
     scenario,
     [
       { id: "tv1", spec: { kind: "tapeVelocity", metric: "tps", showStrength: true }, panel: "p1", visible: true, style: { colors: ["ind-3", "ind-4"], width: 1 } },
-      { id: "fb1", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "p2", visible: true, style: { colors: ["ind-4", "ind-5"], width: 1 } },
+      { id: "fb1", spec: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" }, panel: "p2", visible: true, style: { colors: ["ind-4", "ind-5"], width: 1 } },
     ],
     [{ id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.25 }],
   );

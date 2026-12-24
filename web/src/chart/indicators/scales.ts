@@ -1,5 +1,5 @@
 import type { IndicatorConfig, Panel } from "../settings";
-import { isFinancial, isFinancialBar, isFlow, isProgramFlow, type IndicatorSpec } from "./kinds";
+import { isFinancial, isFinancialBar, isFlow, type IndicatorSpec } from "./kinds";
 
 export const SCALE_DOMAINS = [
   "bound_0_100",
@@ -32,7 +32,7 @@ export interface ResolvedScale {
 
 export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
   if (isFlow(spec)) {
-    const isCum = isProgramFlow(spec) || (spec.displayMode !== "both" && spec.aggregation === "cumulative");
+    const isCum = spec.view !== "oscillator";
     if (spec.unit === "shares") return isCum ? "flow_shares_cum" : "flow_shares";
     return isCum ? "flow_won_cum" : "flow_won";
   }
@@ -53,7 +53,7 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
     case "tapeVelocity":
       return spec.metric === "buyRatio" ? "bound_0_100" : "volume";
     case "foreignBrokerFlow":
-      return spec.displayMode === "line" ? "flow_shares_cum" : "flow_shares";
+      return spec.view === "oscillator" ? "flow_shares" : "flow_shares_cum";
     case "dps":
       return "financial_per_share";
     default:

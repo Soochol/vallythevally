@@ -355,7 +355,7 @@ test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보�
   const cellId = firstCellId();
   const id = useLayoutStore.getState().addIndicator(
     cellId,
-    { kind: "quoteRatio" },
+    { kind: "quoteRatio", view: "area" },
     { colors: ["down", "up"], width: 2 },
     "panel",
   )!;
@@ -400,9 +400,9 @@ const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style
     spec: KINDS.ichimoku.defaults,
     style: { colors: [] },
   },
-  { name: "foreignFlow(both)", spec: { kind: "foreignFlow", displayMode: "both", aggregation: "cumulative", unit: "eok" } },
-  { name: "institutionFlow(line)", spec: { kind: "institutionFlow", displayMode: "line", aggregation: "cumulative", unit: "eok" } },
-  { name: "programFlow(share)", spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true } },
+  { name: "foreignFlow(both)", spec: { kind: "foreignFlow", view: "lineOscillator", displayMode: "both", aggregation: "cumulative", unit: "eok" } },
+  { name: "institutionFlow(line)", spec: { kind: "institutionFlow", view: "area", displayMode: "line", aggregation: "cumulative", unit: "eok" } },
+  { name: "programFlow(share)", spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true } },
 ];
 
 test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르지 않은 색상표·테마 스와치를 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async (entry) => {

@@ -50,11 +50,11 @@ import {
   type ForeignBrokerFlowSpec,
   isForeignBrokerFlow,
   isProgramFlow,
-  isSignedFlowLine,
   isTapeVelocity,
   isTickCvd,
   LINE_LABEL,
   lineColor,
+  partColor,
   type PlotLineId,
   type ProgramFlowSpec,
   specLines,
@@ -830,7 +830,7 @@ export class MicroIndicatorController {
 
   programSeriesFor(config: IndicatorConfig): ProgramFlowSeriesData {
     if (!isProgramFlow(config.spec)) {
-      return { bar: [], line: [], cum: [], share: [], byTime: new Map() };
+      return { bar: [], cum: [], share: [], byTime: new Map() };
     }
     const bars = this.host.bars();
     const period = this.target?.period ?? "1m";
@@ -865,10 +865,8 @@ export class MicroIndicatorController {
     }
     const spec = config.spec;
     const lines = specLines(spec);
-    const primaryIdx = colorLine(spec);
-    const primary = primaryIdx !== null
-      ? indicatorColorValue(tokens, lineColor(spec, config.style.colors, primaryIdx))
-      : tokens.text2;
+    const shareColor = indicatorColorValue(tokens, partColor(spec, config.style.colors, "programShare"));
+    const primary = spec.showShare ? shareColor : tokens.text2;
     if (!config.visible) return { id: config.id, name: specName(spec), color: primary, values: [], state: "hidden", panel };
     const state = this.program.state;
     const series = this.programSeriesFor(config);
@@ -884,28 +882,14 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
-    const values: LegendValue[] = lines.map((lineId, i) => {
-      if (lineId === "programShare") {
-        const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
-        return { text: `${LINE_LABEL[lineId]} ${entry ? formatSharePct(entry.sharePct) : "—"}`, color };
-      }
-      if (lineId === "flowBar") {
-        const val = entry
-          ? (spec.displayMode === "both" ? entry.bar : spec.aggregation === "cumulative" ? entry.cum : entry.bar)
-          : null;
-        const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
-        return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
-      }
-      const val = !entry
-        ? null
-        : lineId === "flowCum"
-          ? entry.cum
-          : spec.aggregation === "cumulative"
-            ? entry.cum
-            : entry.bar;
-      const value = val === null ? "—" : formatFlowValue(val, spec.unit);
-      return { text: value, color: val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down };
+    const signed = (value: number | undefined, label = ""): LegendValue => ({
+      text: `${label}${value === undefined ? "—" : formatFlowValue(value, spec.unit)}`,
+      color: value === undefined || value === 0 ? tokens.text2 : value > 0 ? tokens.up : tokens.down,
     });
+    const values: LegendValue[] = [];
+    if (lines.includes("flowCum")) values.push(signed(entry?.cum));
+    if (lines.includes("flowBar")) values.push(signed(entry?.bar, spec.view === "oscillator" ? "" : "봉별 "));
+    if (spec.showShare) values.push({ text: `${LINE_LABEL.programShare} ${entry ? formatSharePct(entry.sharePct) : "—"}`, color: shareColor });
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
   }
 
@@ -981,10 +965,7 @@ export class MicroIndicatorController {
     }
     const spec = config.spec;
     const lines = specLines(spec);
-    const primaryIdx = colorLine(spec);
-    const primary = primaryIdx !== null
-      ? indicatorColorValue(tokens, lineColor(spec, config.style.colors, primaryIdx))
-      : tokens.text2;
+    const primary = tokens.text2;
     if (!config.visible) return { id: config.id, name: specName(spec), color: primary, values: [], state: "hidden", panel };
     const state = this.foreignBroker.state;
     const series = this.foreignBrokerSeriesFor(config);
@@ -1000,17 +981,10 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
-    const values: LegendValue[] = lines.map((lineId, i) => {
-      if (lineId === "foreignBrokerBar") {
-        const val = entry ? entry.bar : null;
-        const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
-        return { text: `${LINE_LABEL.foreignBrokerBar} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
-      }
-      const val = entry ? entry.cum : null;
-      const color = isSignedFlowLine(spec)
-        ? val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down
-        : indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
-      return { text: `${LINE_LABEL.foreignBrokerCum} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
+    const values: LegendValue[] = lines.map((lineId) => {
+      const val = !entry ? null : lineId === "foreignBrokerBar" ? entry.bar : entry.cum;
+      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
+      return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
     });
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
   }

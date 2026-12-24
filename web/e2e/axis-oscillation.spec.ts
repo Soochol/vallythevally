@@ -156,8 +156,8 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
     dayLevels: DEFAULT_DAY_LEVELS,
     compare: [],
     indicators: [
-      { id: "foreign-1", spec: { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-flow", visible: true, axis: "right", style: { colors: ["ind-1"], width: 1 } },
-      { id: "inst-1", spec: { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "shares" }, panel: "p-flow", visible: true, axis: "left", style: { colors: ["ind-2"], width: 1 } },
+      { id: "foreign-1", spec: { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-flow", visible: true, axis: "right", style: { colors: ["ind-1"], width: 1 } },
+      { id: "inst-1", spec: { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "shares" }, panel: "p-flow", visible: true, axis: "left", style: { colors: ["ind-2"], width: 1 } },
     ],
     panels: [{ id: "p-flow", stretch: 0.35 }],
   };

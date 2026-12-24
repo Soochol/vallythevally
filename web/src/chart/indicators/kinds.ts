@@ -15,9 +15,10 @@ export type QuoteDepthSpec = {
   dynamicContrast?: boolean;
 };
 export type QuoteTotalsUnit = "shares" | "won";
-export type QuoteTotalsView = "net" | "split";
+export type QuoteTotalsView = "net" | "netLine" | "split";
+export type QuoteRatioView = "area" | "line";
 export type QuoteTotalsSpec = { kind: "quoteTotals"; view: QuoteTotalsView; showAsk: boolean; showBid: boolean; unit: QuoteTotalsUnit; showRatio: boolean };
-export type QuoteRatioSpec = { kind: "quoteRatio" };
+export type QuoteRatioSpec = { kind: "quoteRatio"; view: QuoteRatioView };
 export type FreshWallDisplay = "number" | "line" | "both";
 export type FreshWallSpec = { kind: "freshWall"; display: FreshWallDisplay; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
 export const FRESH_WALL_WINDOW_MIN = 1;
@@ -33,21 +34,25 @@ export type TickCvdSpec = {
 export type FlowDisplayMode = "histogram" | "line" | "both";
 export type FlowAggregation = "bar" | "cumulative";
 export type FlowUnit = "eok" | "shares";
+export type FlowView = "area" | "line" | "oscillator" | "lineOscillator";
 
 export type ForeignFlowSpec = {
   kind: "foreignFlow";
+  view: FlowView;
   displayMode: FlowDisplayMode;
   aggregation: FlowAggregation;
   unit: FlowUnit;
 };
 export type InstitutionFlowSpec = {
   kind: "institutionFlow";
+  view: FlowView;
   displayMode: FlowDisplayMode;
   aggregation: FlowAggregation;
   unit: FlowUnit;
 };
 export type ProgramFlowSpec = {
   kind: "programFlow";
+  view: FlowView;
   displayMode: FlowDisplayMode;
   aggregation: FlowAggregation;
   unit: FlowUnit;
@@ -78,6 +83,7 @@ export type TapeVelocitySpec = {
 };
 export type ForeignBrokerFlowSpec = {
   kind: "foreignBrokerFlow";
+  view: FlowView;
   source: "auto" | "fid261" | "top5";
   displayMode: FlowDisplayMode;
 };
@@ -90,7 +96,7 @@ export type FinancialSpec = Extract<IndicatorSpec, { kind: FinancialMetric }>;
 export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매출액", operating_income: "영업이익", owner_roe: "지배주주 ROE", investing_cash_flow: "투자활동 현금흐름", dps: "DPS", debt_ratio: "부채비율" };
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
 export const isQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => spec.kind === "quoteTotals";
-export const isNetQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => isQuoteTotals(spec) && spec.view === "net";
+export const isNetQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => isQuoteTotals(spec) && spec.view !== "split";
 export const isQuoteRatio = (spec: IndicatorSpec): spec is QuoteRatioSpec => spec.kind === "quoteRatio";
 export const usesQuoteTotalsFeed = (spec: IndicatorSpec): spec is QuoteTotalsSpec | QuoteRatioSpec => isQuoteTotals(spec) || isQuoteRatio(spec);
 export const isQuoteDepth = (spec: IndicatorSpec): spec is QuoteDepthSpec => spec.kind === "quoteDepth";
@@ -108,6 +114,8 @@ export const isVolumeProfile = (spec: IndicatorSpec): spec is VolumeProfileSpec 
 export const isProPriceOverlay = (spec: IndicatorSpec): spec is AnchoredVwapSpec | VolumeProfileSpec => isAnchoredVwap(spec) || isVolumeProfile(spec);
 export const isTapeVelocity = (spec: IndicatorSpec): spec is TapeVelocitySpec => spec.kind === "tapeVelocity";
 export const isForeignBrokerFlow = (spec: IndicatorSpec): spec is ForeignBrokerFlowSpec => spec.kind === "foreignBrokerFlow";
+export type ViewedFlowSpec = FlowSpec | ForeignBrokerFlowSpec;
+export const isViewedFlow = (spec: IndicatorSpec): spec is ViewedFlowSpec => isFlow(spec) || isForeignBrokerFlow(spec);
 export const isMicroFeed = (spec: IndicatorSpec): spec is MicroSpec | TapeVelocitySpec | ForeignBrokerFlowSpec => isMicro(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isProIndicator = (spec: IndicatorSpec): spec is ProIndicatorSpec => isAnchoredVwap(spec) || isVolumeProfile(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFinancial(spec) && !isQuote(spec) && !isMicro(spec) && !isInvestorFlow(spec) && !isProIndicator(spec);
@@ -151,7 +159,6 @@ export type PlotLineId =
   | "cvdMid"
   | "cvdRetail"
   | "flowBar"
-  | "flowLine"
   | "flowCum"
   | "programShare"
   | "avwap"
@@ -216,7 +223,7 @@ export type ChoiceLayout = "inline" | "grid";
 
 export interface FieldCondition {
   readonly key: string;
-  readonly value: string;
+  readonly oneOf: readonly string[];
 }
 
 export type SpecField =
@@ -243,16 +250,28 @@ interface KindInfo<K extends IndicatorKind> {
 
 type Registry = { [K in IndicatorKind]: KindInfo<K> };
 
+const FLOW_VIEW_FIELD: SpecField = {
+  key: "view",
+  label: "그래프",
+  type: "choice",
+  layout: "grid",
+  options: [["area", "면"], ["line", "라인"], ["oscillator", "오실레이터"], ["lineOscillator", "라인+오실레이터"]],
+};
 const FLOW_FIELDS: SpecField[] = [
-  { key: "displayMode", label: "표시 형태", type: "choice", options: [["histogram", "세로 바"], ["line", "라인"], ["both", "바+누적선"]] },
-  { key: "aggregation", label: "집계 방식", type: "choice", options: [["bar", "봉별"], ["cumulative", "누적"]] },
+  FLOW_VIEW_FIELD,
   { key: "unit", label: "단위", type: "choice", options: [["eok", "억 원"], ["shares", "주"]] },
 ];
 
+const PROGRAM_SHARE_SLOT = 1;
+
+function viewLines(view: FlowView, bar: PlotLineId, cumulative: PlotLineId): PlotLineId[] {
+  if (view === "oscillator") return [bar];
+  return view === "lineOscillator" ? [bar, cumulative] : [cumulative];
+}
+
 export function flowLines(spec: FlowSpec): PlotLineId[] {
-  if (isProgramFlow(spec)) return spec.showShare ? ["flowCum", "programShare"] : ["flowCum"];
-  if (spec.displayMode === "histogram") return ["flowBar"];
-  return spec.displayMode === "line" ? ["flowLine"] : ["flowBar", "flowCum"];
+  const lines = viewLines(spec.view, "flowBar", "flowCum");
+  return isProgramFlow(spec) && spec.showShare ? [...lines, "programShare"] : lines;
 }
 
 const int = (key: string, label: string, unit?: string): SpecField => ({ key, label, type: "int", unit });
@@ -355,15 +374,18 @@ export const KINDS: Registry = {
   programFlow: {
     label: "프로그램 수급",
     place: "panel",
-    defaults: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
-    fields: [...FLOW_FIELDS.filter((field) => field.key === "unit"), { key: "showShare", label: "프로그램 비중(%) 표시", type: "flag" }],
-    name: () => "프로그램 수급",
+    defaults: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
+    fields: [
+      ...FLOW_FIELDS,
+      { key: "showShare", label: "프로그램 비중(%) 표시", type: "flag" },
+    ],
+    name: (s) => (s.view === "oscillator" ? "프로그램 봉별 순매수" : "프로그램 수급"),
     lines: flowLines,
   },
   foreignFlow: {
     label: "외국인 순매수",
     place: "panel",
-    defaults: { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+    defaults: { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     fields: FLOW_FIELDS,
     name: () => "외국인 순매수",
     lines: flowLines,
@@ -371,7 +393,7 @@ export const KINDS: Registry = {
   institutionFlow: {
     label: "기관 순매수",
     place: "panel",
-    defaults: { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
+    defaults: { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     fields: FLOW_FIELDS,
     name: () => "기관 순매수",
     lines: flowLines,
@@ -381,9 +403,9 @@ export const KINDS: Registry = {
     place: "panel",
     defaults: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true },
     fields: [
-      { key: "view", label: "그래프", type: "choice", layout: "grid", options: [["net", "차이"], ["split", "매도·매수 따로"]] },
-      { key: "showAsk", label: "매도 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
-      { key: "showBid", label: "매수 총잔량", type: "flag", visibleWhen: { key: "view", value: "split" } },
+      { key: "view", label: "그래프", type: "choice", layout: "grid", options: [["net", "차이 (면)"], ["netLine", "차이 (라인)"], ["split", "매도·매수 따로"]] },
+      { key: "showAsk", label: "매도 총잔량", type: "flag", visibleWhen: { key: "view", oneOf: ["split"] } },
+      { key: "showBid", label: "매수 총잔량", type: "flag", visibleWhen: { key: "view", oneOf: ["split"] } },
       {
         key: "unit",
         label: "표시 단위",
@@ -394,7 +416,7 @@ export const KINDS: Registry = {
           ["won", "금액", "억 원"],
         ],
       },
-      { key: "showRatio", label: "호가비 함께 보기", type: "flag", visibleWhen: { key: "view", value: "net" } },
+      { key: "showRatio", label: "호가비 함께 보기", type: "flag", visibleWhen: { key: "view", oneOf: ["net", "netLine"] } },
     ],
     parts: [
       { id: "quoteAsk", role: "line", defaultColor: "down", followsPrimary: false },
@@ -402,7 +424,7 @@ export const KINDS: Registry = {
     ],
     name: (s) => (s.unit === "shares" ? "총잔량" : "총잔량 금액"),
     lines: (s) => {
-      if (s.view === "net") return ["quoteBid"];
+      if (s.view !== "split") return ["quoteBid"];
       const out: PlotLineId[] = [];
       if (s.showAsk) out.push("quoteAsk");
       if (s.showBid) out.push("quoteBid");
@@ -414,8 +436,8 @@ export const KINDS: Registry = {
     place: "panel",
     defaultWidth: 2,
     editableLineWidth: true,
-    defaults: { kind: "quoteRatio" },
-    fields: [],
+    defaults: { kind: "quoteRatio", view: "area" },
+    fields: [{ key: "view", label: "그래프", type: "choice", options: [["area", "면"], ["line", "라인"]] }],
     parts: [
       { id: "ask", role: "line", slot: 0, label: "매도 많음 색", defaultColor: "down", followsPrimary: false },
       { id: "bid", role: "line", slot: 1, label: "매수 많음 색", defaultColor: "up", followsPrimary: false },
@@ -501,13 +523,13 @@ export const KINDS: Registry = {
   foreignBrokerFlow: {
     label: "외국계 추정 순매수",
     place: "panel",
-    defaults: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+    defaults: { kind: "foreignBrokerFlow", view: "lineOscillator", source: "auto", displayMode: "both" },
     fields: [
       { key: "source", label: "집계 기준", type: "choice", options: [["auto", "자동 (FID267 우선)"], ["fid261", "FID 261..268 전체"], ["top5", "0F 상위 5개 창구"]] },
-      { key: "displayMode", label: "표시 형태", type: "choice", options: [["histogram", "세로 바"], ["line", "라인"], ["both", "바+누적선"]] },
+      FLOW_VIEW_FIELD,
     ],
     name: () => "외국계 추정 순매수",
-    lines: (s) => (s.displayMode === "both" ? ["foreignBrokerBar", "foreignBrokerCum"] : s.displayMode === "line" ? ["foreignBrokerCum"] : ["foreignBrokerBar"]),
+    lines: (s) => viewLines(s.view, "foreignBrokerBar", "foreignBrokerCum"),
   },
 };
 
@@ -583,7 +605,6 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
   cvdMid: "중형",
   cvdRetail: "소형",
   flowBar: "순매수",
-  flowLine: "순매수",
   flowCum: "누적",
   programShare: "비중",
   avwap: "AVWAP",
@@ -598,13 +619,12 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
   foreignBrokerCum: "누적 순매수",
 };
 
-export const isSignedFlowLine = (spec: IndicatorSpec): boolean =>
-  (isInvestorFlow(spec) || isForeignBrokerFlow(spec)) && spec.displayMode === "line";
+export const isSignedFlowLine = (spec: IndicatorSpec): boolean => isViewedFlow(spec) && !isProgramFlow(spec) && spec.view !== "oscillator";
 
 export function colorLine(spec: IndicatorSpec): number | null {
-  if (isQuote(spec) || isSignedFlowLine(spec)) return null;
+  if (isQuote(spec)) return null;
   if (isFinancial(spec) && isFinancialBar(spec.kind)) return null;
-  if (isProgramFlow(spec)) return spec.showShare ? 1 : null;
+  if (isViewedFlow(spec)) return isProgramFlow(spec) && spec.showShare ? PROGRAM_SHARE_SLOT : null;
   const i = specLines(spec).findIndex((l) => !isBarLine(l));
   return i < 0 ? null : i;
 }
@@ -620,6 +640,11 @@ const wrap = (i: number, groupOffset = 0): IndicatorToken =>
 export function partsOf(spec: IndicatorSpec): readonly ColorPart[] {
   const declared = KINDS[spec.kind].parts;
   if (declared) return declared;
+  if (isViewedFlow(spec)) {
+    return specLines(spec)
+      .filter((id) => !isBarLine(id) || spec.view === "oscillator")
+      .map((id) => ({ id, role: "line" as const, slot: id === "programShare" ? PROGRAM_SHARE_SLOT : 0, followsPrimary: true }));
+  }
   return specLines(spec).map((id, slot) => ({ id, role: "line" as const, slot, followsPrimary: true }));
 }
 

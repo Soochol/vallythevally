@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
-import { colorsFrom, isFinancial, isFinancialBar, isFlow, isQuote, isVolumeProfile, KIND_ORDER, KINDS, validateNonTechnicalSpec } from "../../chart/indicators/kinds";
+import { colorsFrom, isFinancial, isFinancialBar, isViewedFlow, isQuote, isVolumeProfile, KIND_ORDER, KINDS, validateNonTechnicalSpec } from "../../chart/indicators/kinds";
 import type { HexColor } from "../../lib/colors";
 import { addIndicator, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../../chart/settings";
 import {
@@ -107,13 +107,13 @@ test("색 견본은 색을 고를 선이 있을 때만 보인다", () => {
   expect(hasColor(edit(volume, { maPeriod: "" }))).toBe(true);
   const foreign = formFromSpec(KINDS.foreignFlow.defaults);
   expect(hasColor(foreign)).toBe(false);
-  expect(hasColor(edit(foreign, { displayMode: "line" }))).toBe(false);
-  expect(hasColor(edit(foreign, { displayMode: "both" }))).toBe(true);
+  expect(hasColor(edit(foreign, { view: "line" }))).toBe(false);
+  expect(hasColor(edit(foreign, { view: "lineOscillator" }))).toBe(false);
   const prog = formFromSpec(KINDS.programFlow.defaults);
   expect(hasColor(prog)).toBe(false);
   expect(hasColor(edit(prog, { showShare: "true" }))).toBe(true);
   expect(hasColor(formFromSpec(KINDS.volumeProfile.defaults))).toBe(false);
-  for (const kind of KIND_ORDER.filter((k) => { const spec = KINDS[k].defaults; return k !== "volume" && !isQuote(spec) && !isFlow(spec) && !isVolumeProfile(spec) && !(isFinancial(spec) && isFinancialBar(spec.kind)); })) expect(hasColor(formFromSpec(KINDS[kind].defaults))).toBe(true);
+  for (const kind of KIND_ORDER.filter((k) => { const spec = KINDS[k].defaults; return k !== "volume" && !isQuote(spec) && !isViewedFlow(spec) && !isVolumeProfile(spec) && !(isFinancial(spec) && isFinancialBar(spec.kind)); })) expect(hasColor(formFromSpec(KINDS[kind].defaults))).toBe(true);
 });
 
 test("주 버튼은 무엇이 추가될지를 말하고, 편집이면 변경 적용이다", () => {
@@ -169,8 +169,9 @@ test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 
   expect(foreignDraft.barOpacity).toBe(0.72);
   expect(draftStyle(foreignDraft, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1, barOpacity: 0.72 });
   expect(hasBarOpacity(foreignDraft.form)).toBe(true);
-  expect(hasBarOpacity(edit(foreignDraft.form, { displayMode: "line" }))).toBe(false);
-  expect(draftStyle({ ...foreignDraft, form: edit(foreignDraft.form, { displayMode: "line" }) }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
+  expect(hasBarOpacity(edit(foreignDraft.form, { view: "line" }))).toBe(false);
+  expect(hasBarOpacity(edit(foreignDraft.form, { view: "lineOscillator" }))).toBe(true);
+  expect(draftStyle({ ...foreignDraft, form: edit(foreignDraft.form, { view: "line" }) }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
   expect(KIND_ORDER.filter(canOverlayPrice)).toEqual(["volume"]);
   expect(KIND_ORDER.filter(hasBarOpacity)).toEqual(["volume", "tapeVelocity", "foreignBrokerFlow", "foreignFlow", "institutionFlow"]);
 });

@@ -351,7 +351,7 @@ test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트�
     const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
     const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
     return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
-  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: true }]);
+  }).toEqual([{ spec: { kind: "quoteRatio", view: "area" }, visible: true }]);
 
   const ratioRow = page.locator("[data-indicator-row]").filter({ hasText: "호가비" });
   await expect(ratioRow).toHaveCount(1);
@@ -362,7 +362,7 @@ test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트�
     const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
     const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
     return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
-  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: false }]);
+  }).toEqual([{ spec: { kind: "quoteRatio", view: "area" }, visible: false }]);
 
   await rows(page).nth(0).getByRole("button").click();
   await saveLayout(page);
@@ -370,5 +370,5 @@ test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트�
     const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
     const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
     return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
-  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: true }]);
+  }).toEqual([{ spec: { kind: "quoteRatio", view: "area" }, visible: true }]);
 });

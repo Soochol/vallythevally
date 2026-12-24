@@ -394,7 +394,7 @@ describe("QuoteIndicatorController", () => {
       onTotalsChanged: () => {},
       onDepthChanged: () => {},
     });
-    const ratioConfig: IndicatorConfig = { ...TOTALS_CONFIG, id: "ratio", spec: { kind: "quoteRatio" }, style: { colors: ["down", "up"], width: 2 } };
+    const ratioConfig: IndicatorConfig = { ...TOTALS_CONFIG, id: "ratio", spec: { kind: "quoteRatio", view: "area" }, style: { colors: ["down", "up"], width: 2 } };
     const valuesOf = (ask: number, bid: number, spec: IndicatorConfig["spec"]) => {
       controller.setTotalsOverride({
         state: "ready",
@@ -439,7 +439,7 @@ describe("QuoteIndicatorController", () => {
   it("opens totalsFeed for quoteRatio alone and formats ratioRow for values, zero sides, empty, statuses, and custom colors", () => {
     const ratioConfig: IndicatorConfig = {
       id: "ratio",
-      spec: { kind: "quoteRatio" },
+      spec: { kind: "quoteRatio", view: "area" },
       panel: "quotes",
       visible: true,
       style: { colors: ["down", "up"], width: 2 },

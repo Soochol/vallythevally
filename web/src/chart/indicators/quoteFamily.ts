@@ -427,7 +427,7 @@ export class QuoteIndicatorController {
     if (statusText !== null) {
       values = [{ text: statusText, color: tokens.text2 }];
     } else if (pt) {
-      values = config.spec.view === "net" ? netTotalsLegend(config.spec, pt, tokens) : splitTotalsLegend(config.spec, pt, tokens);
+      values = config.spec.view !== "split" ? netTotalsLegend(config.spec, pt, tokens) : splitTotalsLegend(config.spec, pt, tokens);
     } else {
       values = [{ text: "—", color: tokens.text2 }];
     }

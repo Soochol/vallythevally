@@ -168,19 +168,19 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
   await expect(foreignRow).toContainText("+20.0만주");
 
-  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
-  await expect(foreignRow).toContainText("+30.0만주");
-
-  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "라인", exact: true }).click();
-  await expect(detail.getByRole("group", { name: "굵기" })).toBeVisible();
-
-  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "바+누적선", exact: true }).click();
-  await expect(detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true })).toBeDisabled();
-  await expect(foreignRow).toContainText("+20.0만주");
+  const graph = detail.getByRole("group", { name: "그래프" });
+  await graph.getByRole("button", { name: "면", exact: true }).click();
   await expect(foreignRow).toContainText("누적 +30.0만주");
 
-  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "세로 바", exact: true }).click();
-  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
+  await graph.getByRole("button", { name: "라인", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "굵기" })).toBeVisible();
+
+  await graph.getByRole("button", { name: "라인+오실레이터", exact: true }).click();
+  await expect(foreignRow).toContainText("순매수 +20.0만주");
+  await expect(foreignRow).toContainText("누적 +30.0만주");
+
+  await graph.getByRole("button", { name: "오실레이터", exact: true }).click();
+  await expect(foreignRow).not.toContainText("누적");
   await panel.getByRole("button", { name: "패널 닫기" }).click();
 
   await pickChartPeriod(page, "주");
@@ -211,9 +211,9 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
     scale: "normal",
     compare: [],
     indicators: [
-      { id: "foreign-1", spec: { kind: "foreignFlow", displayMode: "both", aggregation: "bar", unit: "shares" }, panel: "p-foreign", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } },
-      { id: "inst-1", spec: { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-inst", visible: true, style: { colors: ["ind-3"], width: 1 } },
-      { id: "prog-1", spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "p-prog", visible: true, style: { colors: ["ind-4"], width: 1 } },
+      { id: "foreign-1", spec: { kind: "foreignFlow", view: "lineOscillator", displayMode: "both", aggregation: "bar", unit: "shares" }, panel: "p-foreign", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } },
+      { id: "inst-1", spec: { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-inst", visible: true, style: { colors: ["ind-3"], width: 1 } },
+      { id: "prog-1", spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "p-prog", visible: true, style: { colors: ["ind-4"], width: 1 } },
     ],
     panels: [
       { id: "p-foreign", stretch: 0.25 },
@@ -268,7 +268,7 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
 
   await pollSaved(() =>
     parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.find((i) => i.id === "foreign-1")?.spec,
-  ).toEqual({ kind: "foreignFlow", displayMode: "both", aggregation: "bar", unit: "shares" });
+  ).toEqual({ kind: "foreignFlow", view: "lineOscillator", displayMode: "both", aggregation: "bar", unit: "shares" });
 });
 
 test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을 공유하고 누적·주 단위로 바꾸면 좌측 축 없이 독립 스케일로 바뀐다", async ({ page, scenario }) => {
@@ -279,8 +279,8 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
     scale: "normal",
     compare: [],
     indicators: [
-      { id: "foreign-1", spec: { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-foreign", visible: true, style: { colors: ["ind-1"], width: 1 } },
-      { id: "inst-1", spec: { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-inst", visible: true, style: { colors: ["ind-2"], width: 1 } },
+      { id: "foreign-1", spec: { kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-foreign", visible: true, style: { colors: ["ind-1"], width: 1 } },
+      { id: "inst-1", spec: { kind: "institutionFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" }, panel: "p-inst", visible: true, style: { colors: ["ind-2"], width: 1 } },
     ],
     panels: [
       { id: "p-foreign", stretch: 0.25 },
@@ -315,12 +315,12 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
   await expect.poll(() => plotWidth(page)).toBeLessThan(widthBefore);
   const widthBesidePanel = await plotWidth(page);
-  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
+  await detail.getByRole("group", { name: "그래프" }).getByRole("button", { name: "면", exact: true }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
   expect(await plotWidth(page)).toBe(widthBesidePanel);
 
-  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
+  await detail.getByRole("group", { name: "그래프" }).getByRole("button", { name: "오실레이터", exact: true }).click();
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
   expect(await plotWidth(page)).toBe(widthBesidePanel);
 
