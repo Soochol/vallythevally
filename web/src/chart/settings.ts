@@ -6,6 +6,7 @@ import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
+import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
@@ -162,6 +163,7 @@ export interface ChartSettings {
   candlesOnTop: boolean;
   scalePriceOnly: boolean;
   dayLevels: DayLevelsSettings;
+  priceLine: PriceLineSettings;
 }
 
 export const VISIBLE_BARS_MIN = 10;
@@ -223,6 +225,7 @@ export const SAVED_CHART_BASE_SETTINGS: ChartSettings = {
   candlesOnTop: false,
   scalePriceOnly: false,
   dayLevels: DEFAULT_DAY_LEVELS,
+  priceLine: DEFAULT_PRICE_LINE,
 };
 
 export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare" | "showOhlcChange">;
@@ -249,6 +252,7 @@ const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = 
   candlesOnTop: false,
   scalePriceOnly: true,
   dayLevels: DEFAULT_DAY_LEVELS,
+  priceLine: DEFAULT_PRICE_LINE,
 };
 
 const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {
@@ -354,6 +358,7 @@ export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSetting
     && a.candlesOnTop === b.candlesOnTop
     && a.scalePriceOnly === b.scalePriceOnly
     && sameDayLevels(a.dayLevels, b.dayLevels)
+    && samePriceLine(a.priceLine, b.priceLine)
     && sameJsonValue(a.panels, b.panels)
     && sameJsonValue(a.indicators, b.indicators);
 }
@@ -414,6 +419,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
   if (typeof candlesOnTop !== "boolean" || typeof scalePriceOnly !== "boolean") return null;
   const dayLevels = raw.dayLevels === undefined ? DEFAULT_DAY_LEVELS : readDayLevels(raw.dayLevels);
   if (dayLevels === null) return null;
+  const priceLine = readPriceLine(raw.priceLine) ?? DEFAULT_PRICE_LINE;
   return {
     style,
     scale,
@@ -429,6 +435,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     candlesOnTop,
     scalePriceOnly,
     dayLevels,
+    priceLine,
   };
 }
 
@@ -485,6 +492,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : SAVED_CHART_BASE_SETTINGS.showLegend;
   const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : SAVED_CHART_BASE_SETTINGS.showOhlcChange;
   const dayLevels = readDayLevels(raw.dayLevels) ?? DEFAULT_DAY_LEVELS;
+  const priceLine = readPriceLine(raw.priceLine) ?? DEFAULT_PRICE_LINE;
   const compare = isCompareList(raw.compare) ? raw.compare : [];
   const rawPanels = Array.isArray(raw.panels) ? raw.panels : [];
   const validPanels: Panel[] = [];
@@ -498,7 +506,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
   if (rawIndicators === null) {
-    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, compare };
+    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, priceLine, compare };
   }
   const validIndicators: IndicatorConfig[] = [];
   const indicatorIds = new Set<string>();
@@ -519,6 +527,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
     showLegend,
     showOhlcChange,
     dayLevels,
+    priceLine,
     compare,
     indicators: validIndicators,
     panels,

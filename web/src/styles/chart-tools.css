@@ -35,6 +35,7 @@
 .cs-level-group { display:flex; flex-direction:column; gap:var(--s1); }
 .cs-level-group-label { font-size:var(--ctrl-fs-sub); font-weight:500; color:var(--text-3); }
 .cs-level-row { display:grid; grid-template-columns:auto 38px minmax(0, 1fr) 52px 54px; align-items:center; gap:var(--s1); min-height:var(--ctl-m); }
+.cs-level-row[data-full-name] { grid-template-columns:auto auto minmax(0, 1fr) 52px 54px; }
 .cs-level-name { font-size:var(--ctrl-fs-s); font-weight:500; color:var(--text); white-space:nowrap; }
 .cs-level-row[data-off=true] .cs-level-name { color:var(--text-2); }
 .cs-level-color { display:inline-flex; align-items:center; gap:var(--s1); min-width:0; width:100%; height:var(--ctl-s); padding:0 var(--s1); border:1px solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text); font-size:var(--ctrl-fs-sub); cursor:pointer; }

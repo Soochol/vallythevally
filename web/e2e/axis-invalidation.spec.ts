@@ -1,6 +1,7 @@
 import type { IPriceScaleApi } from "lightweight-charts";
 import { KINDS } from "../src/chart/indicators/kinds";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
+import { DEFAULT_PRICE_LINE } from "../src/chart/priceLine";
 import type { ChartSettings } from "../src/chart/settings";
 import type { Layout } from "../src/api/generated/Layout";
 import { installChartProbe } from "./chart-probe";
@@ -33,7 +34,7 @@ test.use({ clockStart: "20261109100030" });
 test("같은 가격의 체결·worker 프레임은 어떤 축도 무효화하지 않는다", async ({ page, scenario }) => {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const specs = [KINDS.volume.defaults, KINDS.rsi.defaults, KINDS.macd.defaults, KINDS.stochSlow.defaults];
-  const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: [], indicators: specs.map((spec, i) => ({ id: `i${i}`, spec, panel: `p${i}`, visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } })), panels: specs.map((_, i) => ({ id: `p${i}`, stretch: 0.3 })) };
+  const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, priceLine: DEFAULT_PRICE_LINE, compare: [], indicators: specs.map((spec, i) => ({ id: `i${i}`, spec, panel: `p${i}`, visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } })), panels: specs.map((_, i) => ({ id: `p${i}`, stretch: 0.3 })) };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings }) });
 
   await page.addInitScript(installChartProbe);

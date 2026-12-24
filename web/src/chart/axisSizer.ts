@@ -19,6 +19,7 @@ import type { PanelLegendExtent } from "./indicators/legendRows";
 import type { ChartViewport } from "./chartViewport";
 import { effectiveRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 import { lastPriceColor, type LastPriceHost, type LastPriceOverride } from "./lastPriceTag";
+import { BAR_COLOR_LINE, DEFAULT_PRICE_LINE, renderedPriceLine } from "./priceLine";
 import type { MainSeries } from "./series";
 import { shownScale } from "./settings";
 import type { ThemeTokens } from "./theme";
@@ -102,6 +103,9 @@ export class AxisSizer {
     hidden: () => this.host.savedModeActive(),
     override: () => this.host.lastPriceOverride?.() ?? null,
     glow: () => this.host.lastPriceGlow ?? false,
+    line: () => this.host.lastPriceGlow
+      ? BAR_COLOR_LINE
+      : renderedPriceLine(this.host.view()?.settings.priceLine ?? DEFAULT_PRICE_LINE, this.host.tokens()),
   };
 
   private percentBase(): number | null {
