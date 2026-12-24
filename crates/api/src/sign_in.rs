@@ -90,7 +90,7 @@ impl AppState {
 
     pub(crate) async fn open_session(&self, account: AccountId, provider: LoginProvider) -> Result<String, ApiError> {
         let session = random_string(32);
-        self.store.insert_session(&session, account, self.clock.now_secs()).await?;
+        self.store.insert_session(&session, account, provider, self.clock.now_secs()).await?;
         self.store.append_audit(account, self.clock.now_ms(), None, AuditEvent::Login { provider }).await?;
         tracing::info!(provider = provider.as_str(), account = %account.to_base64url(), "로그인");
         Ok(self.session_cookie(&session, SESSION_ABSOLUTE_SECONDS))

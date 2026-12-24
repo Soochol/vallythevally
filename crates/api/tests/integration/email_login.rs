@@ -605,6 +605,52 @@ async fn a_verified_new_email_matching_a_google_account_is_offered_the_choice_an
 }
 
 #[tokio::test]
+async fn an_account_made_by_google_shows_the_method_of_each_login_and_every_linked_method() {
+    let site = site().await;
+    site.external_profile("both@example.test");
+    let mut original = site.harness.login("google", "both-google").await;
+    let before = session_of(&mut original).await.unwrap();
+    assert_eq!((before.provider, before.linked_providers), (LoginProvider::Google, vec![LoginProvider::Google]));
+
+    let mut linking = site.harness.browser();
+    let mail = site.mail_for(&mut linking, "both@example.test").await;
+    assert!(matches!(site.open_link(&mut linking, &mail).await, LoginProgress::ChooseLink));
+    site.external(&mut linking, "google", "both-google", CONNECT).await;
+
+    let linked = vec![LoginProvider::Email, LoginProvider::Google];
+    let mut by_email = site.sign_in_by_email("both@example.test").await;
+    let view = session_of(&mut by_email).await.unwrap();
+    assert_eq!((view.account, view.provider, view.linked_providers), (before.account, LoginProvider::Email, linked.clone()));
+    let kept = session_of(&mut original).await.unwrap();
+    assert_eq!((kept.provider, kept.linked_providers), (LoginProvider::Google, linked));
+}
+
+#[tokio::test]
+async fn an_account_made_by_email_shows_the_method_of_each_login_and_every_linked_method() {
+    let site = site().await;
+    let mut original = site.sign_in_by_email("reverse@example.test").await;
+    let before = session_of(&mut original).await.unwrap();
+    assert_eq!((before.provider, before.linked_providers), (LoginProvider::Email, vec![LoginProvider::Email]));
+
+    let mut linked = vec![LoginProvider::Email];
+    for (provider, subject) in [("google", "reverse-google"), ("naver", "reverse-naver")] {
+        site.external_profile("reverse@example.test");
+        let mut linking = site.harness.browser();
+        assert_eq!(site.external(&mut linking, provider, subject, "").await, site.login_page());
+        assert_eq!(choose(&mut linking, "/v1/login-link/email").await.status(), 200);
+        let mail = site.outbox.last();
+        assert!(is_signed_in(&site.open_link(&mut linking, &mail).await, "/"));
+        linked.push(LoginProvider::parse(provider).unwrap());
+        let kept = session_of(&mut original).await.unwrap();
+        assert_eq!((kept.provider, &kept.linked_providers), (LoginProvider::Email, &linked));
+
+        let mut external = site.harness.login(provider, subject).await;
+        let view = session_of(&mut external).await.unwrap();
+        assert_eq!((view.account, view.provider, &view.linked_providers), (before.account, LoginProvider::parse(provider).unwrap(), &linked));
+    }
+}
+
+#[tokio::test]
 async fn the_offer_lists_naver_and_a_new_account_can_be_chosen_instead() {
     let site = site().await;
     site.external_profile("two@example.test");
@@ -911,7 +957,8 @@ async fn an_app_login_keeps_its_handoff_through_both_link_directions() {
     let done = Url::parse(&site.external(&mut system, "google", "appjoin-google", CONNECT).await).unwrap();
     assert_eq!((done.host_str(), done.port()), (Some("127.0.0.1"), Some(41234)));
     let code = done.query_pairs().find(|(key, _)| key == "code").unwrap().1.into_owned();
-    assert_eq!(finish_in_app(&site, &code).await.account, google_account);
+    let view = finish_in_app(&site, &code).await;
+    assert_eq!((view.account, view.provider), (google_account, LoginProvider::Google));
     assert!(session_of(&mut system).await.is_none());
 
     site.external_profile("appjoin@example.test");
@@ -924,7 +971,8 @@ async fn an_app_login_keeps_its_handoff_through_both_link_directions() {
     assert_eq!(choose(&mut system, "/v1/login-link/email").await.status(), 200);
     let mail = site.outbox.last();
     let pairs = loopback_pairs(&site.open_link(&mut system, &mail).await);
-    assert_eq!(finish_in_app(&site, &pairs["code"]).await.account, google_account);
+    let view = finish_in_app(&site, &pairs["code"]).await;
+    assert_eq!((view.account, view.provider), (google_account, LoginProvider::Email));
     assert_eq!(site.account_of("naver", "appjoin-naver").await, google_account);
 }
 

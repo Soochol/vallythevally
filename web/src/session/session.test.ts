@@ -3,7 +3,7 @@ import { ApiRequestError } from "../api/http";
 import { useServerClock } from "../api/serverClock";
 import { useAccountStore } from "../stores/account";
 import { useServerModeStore } from "../api/serverMode";
-import { isOperator, linkStartPath, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
+import { isOperator, linkStartPath, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useLinkedProvidersStore, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -168,6 +168,19 @@ describe("roles 파싱과 운영자 판정", () => {
     useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: "acct-op" });
     useAccountStore.setState({ status: { state: "signed_out" } });
     expect(isOperator()).toBe(false);
+  });
+});
+
+describe("연결된 로그인 방법", () => {
+  test("응답의 목록을 저장하고 목록이 없으면 이번에 로그인한 방법만 두고 401이면 지운다", async () => {
+    await readSession(reply(200, { provider: "email", linkedProviders: ["email", "naver", "kakao"], createdAt: 5 }));
+    expect(useLinkedProvidersStore.getState().providers).toEqual(["email", "naver"]);
+
+    await readSession(reply(200, { provider: "google", createdAt: 6 }));
+    expect(useLinkedProvidersStore.getState().providers).toEqual(["google"]);
+
+    await readSession(reply(401, { code: "unauthorized" }));
+    expect(useLinkedProvidersStore.getState().providers).toEqual([]);
   });
 });
 

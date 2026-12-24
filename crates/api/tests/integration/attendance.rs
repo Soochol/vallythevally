@@ -100,8 +100,8 @@ async fn same_day_requests_submit_zero_extra_db_writes_and_reopen_warms_once() {
     };
     let token_a = "attendance-zero-writes-session-token-a-0001";
     let token_b = "attendance-zero-writes-session-token-b-0002";
-    store.insert_session(token_a, account, common::START_SECS).await.unwrap();
-    store.insert_session(token_b, account, common::START_SECS).await.unwrap();
+    store.insert_session(token_a, account, LoginProvider::Google, common::START_SECS).await.unwrap();
+    store.insert_session(token_b, account, LoginProvider::Google, common::START_SECS).await.unwrap();
 
     let jobs_before_first = store.stats().jobs;
     assert!(store.touch_session(token_a, common::START_SECS).await.unwrap().is_some());

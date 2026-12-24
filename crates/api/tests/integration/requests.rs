@@ -712,7 +712,7 @@ async fn refresh_session(store: &Store, browser: &mut Browser, account: AccountI
     *serial += 1;
     let token = format!("req-retention-session-000{:018}", *serial);
     assert_eq!(token.len(), 43);
-    without_auto_advance(store.insert_session(&token, account, now_secs)).await.unwrap();
+    without_auto_advance(store.insert_session(&token, account, LoginProvider::Google, now_secs)).await.unwrap();
     browser.cookies.insert("tikk_session".to_owned(), token);
 }
 

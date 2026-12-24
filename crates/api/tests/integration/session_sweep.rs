@@ -88,7 +88,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
         )
         .await
         .unwrap();
-    store.insert_session("boot-expired-session-000000000000000000000", account, START_SECS - SESSION_ABSOLUTE_SECONDS - 1).await.unwrap();
+    store.insert_session("boot-expired-session-000000000000000000000", account, LoginProvider::Google, START_SECS - SESSION_ABSOLUTE_SECONDS - 1).await.unwrap();
     assert_eq!(expired_counts(&pool, START_SECS).await, (1, 1));
 
     tokio::time::pause();
@@ -127,7 +127,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
             )
             .await
             .unwrap();
-        store.insert_session("tick-expired-session-000000000000000000000", account, now_before_tick).await.unwrap();
+        store.insert_session("tick-expired-session-000000000000000000000", account, LoginProvider::Google, now_before_tick).await.unwrap();
     })
     .await;
 

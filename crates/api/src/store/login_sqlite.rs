@@ -1,4 +1,5 @@
 use super::ai::AiQuotaKey;
+use super::session_cache::Forget;
 use super::sqlite::{SqliteStore, account_id, corrupt, decode_error};
 use super::sqlite_writer::Verdict;
 use super::{IdentityEntry, SignupGate, SignupSettings, TermsVersion};
@@ -208,7 +209,15 @@ impl SqliteStore {
     }
 
     pub(crate) async fn link_offer(&self, method: VerifiedMethod, offer_hash: Vec<u8>, now: i64) -> Result<Linking, sqlx::Error> {
-        self.synced(move |connection| Box::pin(async move { Ok(Verdict::Commit(link_in(connection, &method, &offer_hash, now).await?)) })).await
+        self.synced(move |connection| {
+            Box::pin(async move {
+                Ok(match link_in(connection, &method, &offer_hash, now).await? {
+                    Linking::Linked(account) => Verdict::CommitAndForget(Linking::Linked(account), Forget::Account(account)),
+                    refused @ (Linking::OfferGone | Linking::OtherAccount) => Verdict::Commit(refused),
+                })
+            })
+        })
+        .await
     }
 
     pub(crate) async fn login_offer(&self, offer_hash: &[u8], now: i64) -> Result<Option<LoginOffer>, sqlx::Error> {

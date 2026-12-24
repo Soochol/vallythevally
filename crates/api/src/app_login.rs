@@ -442,7 +442,7 @@ async fn finish(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
         return Ok(invalid_grant(html_error));
     }
     let session = random_string(32);
-    if let Err(error) = state.store.insert_session(&session, record.account, now).await {
+    if let Err(error) = state.store.insert_session(&session, record.account, record.provider, now).await {
         if error.as_database_error().is_some_and(|database| database.is_foreign_key_violation()) {
             return Ok(invalid_grant(html_error));
         }

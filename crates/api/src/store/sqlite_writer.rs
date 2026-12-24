@@ -626,6 +626,7 @@ mod tests {
         let record = SessionRecord {
             account: AccountId::from_bytes([7; 16]),
             provider: LoginProvider::Google,
+            linked_providers: vec![LoginProvider::Google],
             created_at: 10,
             device_key: None,
             profile: AccountProfile::default(),

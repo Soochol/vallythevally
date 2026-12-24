@@ -12,7 +12,7 @@ const COMMUNITY_KEEP_NOTE =
   "커뮤니티에 쓴 글·댓글·채팅은 지워지지 않고 ‘탈퇴한 사용자’로 표시됩니다. 지우려면 계정을 삭제하기 전에 직접 지우세요.";
 
 interface Props {
-  readonly provider: AccountProvider;
+  readonly linkedProviders: readonly AccountProvider[];
   readonly phrase: string;
   readonly busy: boolean;
   readonly error: string | null;
@@ -21,7 +21,7 @@ interface Props {
   onCancel(): void;
 }
 
-export function DeleteAccountConfirm({ provider, phrase, busy, error, onPhraseChange, onConfirm, onCancel }: Props) {
+export function DeleteAccountConfirm({ linkedProviders, phrase, busy, error, onPhraseChange, onConfirm, onCancel }: Props) {
   return (
     <ConfirmDialog
       title={DELETE_TITLE}
@@ -35,7 +35,7 @@ export function DeleteAccountConfirm({ provider, phrase, busy, error, onPhraseCh
     >
       <p>{DELETE_WARNING} <strong className="text-text">{DELETE_IRREVERSIBLE}</strong></p>
       <p className="text-s">{COMMUNITY_KEEP_NOTE}</p>
-      {provider === "naver" && <p className="text-s">{NAVER_UNLINK_NOTE}</p>}
+      {linkedProviders.includes("naver") && <p className="text-s">{NAVER_UNLINK_NOTE}</p>}
       <Field label={`확인하려면 “${DELETE_PHRASE}”을 입력하세요`} autoFocus value={phrase} autoComplete="off" spellCheck={false} disabled={busy} onChange={(e) => onPhraseChange(e.target.value)} />
     </ConfirmDialog>
   );

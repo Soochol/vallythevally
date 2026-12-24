@@ -28,6 +28,7 @@ mod script_assist;
 mod secrets;
 mod session_cache;
 mod session_connector;
+mod session_provider_migration;
 mod session_sweep;
 mod settings;
 mod shared_reads;

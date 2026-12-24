@@ -9,6 +9,7 @@ import type { FixtureReply, UserDocuments } from "./scenario";
 
 export interface PublicSession {
   provider: AccountProvider;
+  linkedProviders?: readonly AccountProvider[];
   createdAt: number;
   nickname?: string | null;
   email?: string | null;

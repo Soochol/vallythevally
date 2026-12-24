@@ -91,8 +91,22 @@ const NO_PROFILE: SessionProfile = { nickname: null, email: null };
 
 export const useSessionProfileStore = create<SessionProfile>()(() => NO_PROFILE);
 
+interface LinkedProvidersStore {
+  readonly providers: readonly AccountProvider[];
+}
+
+const NO_LINKED_PROVIDERS: LinkedProvidersStore = { providers: [] };
+
+export const useLinkedProvidersStore = create<LinkedProvidersStore>()(() => NO_LINKED_PROVIDERS);
+
+function parseLinkedProviders(value: unknown, signedInWith: AccountProvider): readonly AccountProvider[] {
+  const providers = Array.isArray(value) ? value.filter(isProvider) : [];
+  return providers.length > 0 ? providers : [signedInWith];
+}
+
 interface ParsedSession {
   readonly status: Extract<AccountStatus, { state: "signed_in" }>;
+  readonly linkedProviders: readonly AccountProvider[];
   readonly catalogEditor: boolean;
   readonly roles: readonly Role[];
   readonly profile: SessionProfile;
@@ -107,8 +121,9 @@ function rateLimitMessage(body: unknown): string {
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
-  const { provider, createdAt, account, catalogEditor, roles, nickname, email } = body as {
+  const { provider, linkedProviders, createdAt, account, catalogEditor, roles, nickname, email } = body as {
     provider?: unknown;
+    linkedProviders?: unknown;
     createdAt?: unknown;
     account?: unknown;
     catalogEditor?: unknown;
@@ -125,6 +140,7 @@ export function parseSessionView(body: unknown): ParsedSession | null {
       signedInAt: createdAt,
       sync: NO_SYNC,
     },
+    linkedProviders: parseLinkedProviders(linkedProviders, provider),
     catalogEditor: catalogEditor === true,
     roles: parseRoles(roles),
     profile: {
@@ -180,6 +196,7 @@ export async function readSession(fetcher: typeof fetch = fetch, signal?: AbortS
   if (res.status === 401) {
     useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
     useSessionProfileStore.setState(NO_PROFILE);
+    useLinkedProvidersStore.setState(NO_LINKED_PROVIDERS);
     return { state: "signed_out" };
   }
   if (res.status === 429) {
@@ -195,5 +212,6 @@ export async function readSession(fetcher: typeof fetch = fetch, signal?: AbortS
   if (parsed === null) throw new ApiRequestError("internal", "로그인 상태 응답이 올바르지 않습니다");
   useSessionCapabilitiesStore.setState({ catalogEditor: parsed.catalogEditor, roles: parsed.roles, accountId: parsed.status.accountId });
   useSessionProfileStore.setState(parsed.profile);
+  useLinkedProvidersStore.setState({ providers: parsed.linkedProviders });
   return parsed.status;
 }

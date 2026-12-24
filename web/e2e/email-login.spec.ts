@@ -307,6 +307,23 @@ test("이메일로 로그인한 계정은 계정 메뉴와 내 정보에 이메�
   await expect(myInfo.getByText(EMAIL, { exact: true })).toBeVisible();
 });
 
+for (const { provider, shown, hidden } of [
+  { provider: "email", shown: "이메일 로그인", hidden: "네이버 로그인" },
+  { provider: "naver", shown: "네이버 로그인", hidden: "이메일 로그인" },
+] as const) {
+  test(`이메일과 네이버를 연결한 계정이 ${provider}로 로그인하면 계정 메뉴에 ${shown}만 보이고 탈퇴에 네이버 연동 해제 안내가 보인다`, async ({ page, scenario }) => {
+    scenario.publicMode.enable({ provider, linkedProviders: ["email", "naver"], createdAt: scenario.now / 1000, email: EMAIL });
+    await page.goto("/chart");
+    await page.getByTestId("account-menu-button").click();
+    const menu = page.getByRole("menu", { name: "계정 메뉴" });
+    await expect(menu.getByText(shown)).toBeVisible();
+    await expect(menu.getByText(hidden)).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "계정 설정" }).click();
+    await page.getByRole("button", { name: "계정 삭제…" }).click();
+    await expect(page.getByRole("alertdialog", { name: "계정을 삭제할까요?" })).toContainText("네이버 계정 설정에서 직접 해제할 수 있습니다");
+  });
+}
+
 test("새 계정 만들기는 로그인해 첫 화면으로 간다", async ({ page, scenario }) => {
   serveOffer(scenario, { id: OFFER_ID, verified: "email", email: EMAIL, candidates: ["google"] });
   progressReply(scenario, "/v1/login-link/new-account", { state: "signed_in", returnTo: "/" });

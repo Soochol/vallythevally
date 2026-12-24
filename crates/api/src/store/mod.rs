@@ -220,6 +220,7 @@ pub struct TermsAcceptance {
 pub struct SessionRecord {
     pub account: AccountId,
     pub provider: LoginProvider,
+    pub linked_providers: Vec<LoginProvider>,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
     pub profile: AccountProfile,
