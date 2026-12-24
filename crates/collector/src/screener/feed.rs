@@ -151,11 +151,6 @@ impl QuerySocketFeed {
         self
     }
 
-    pub fn poll_shared(&self) {
-        self.symbols.poll(&self.shared_dir);
-        self.snapshots.poll(&self.shared_dir);
-    }
-
     pub fn current_snapshot(&self) -> Option<Arc<Loaded<SnapshotBody>>> {
         self.snapshots.poll(&self.shared_dir);
         self.snapshots.current()

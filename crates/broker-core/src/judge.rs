@@ -7,7 +7,6 @@ pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
 pub const ABSENT_RECHECK_MS: i64 = 2_000;
 pub const PROBE_RETRY_MS: i64 = 3_000;
 pub const MAX_PROBE_FAILURES: u8 = 3;
-pub const REVIVAL_RETRY_MS: i64 = 5_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {

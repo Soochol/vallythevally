@@ -156,12 +156,6 @@ impl HubHandle {
         rx.await.ok().flatten()
     }
 
-    pub async fn is_krx_vi_active(&self, code: StockCode) -> bool {
-        let (reply, rx) = oneshot::channel();
-        self.send(HubInput::KrxViActive { code, reply });
-        rx.await.unwrap_or(false)
-    }
-
     pub async fn expected_history(&self, code: StockCode, venue: Venue, day: KstDate) -> Vec<BoardSession> {
         let (reply, rx) = oneshot::channel();
         self.send(HubInput::ExpectedHistory { code, venue, day, reply });
@@ -224,7 +218,6 @@ enum HubInput {
     },
     RolloverWhales(KstDate),
     Snapshot { key: SeriesKey, reply: oneshot::Sender<Option<HubSnapshot>> },
-    KrxViActive { code: StockCode, reply: oneshot::Sender<bool> },
     ExpectedHistory { code: StockCode, venue: Venue, day: KstDate, reply: oneshot::Sender<Vec<BoardSession>> },
     Ping { reply: oneshot::Sender<()> },
     DailyReset,
@@ -593,9 +586,6 @@ impl MarketHub {
                     recent_confirmed: ks.recent_confirmed.iter().copied().collect(),
                 });
                 let _ = reply.send(snap);
-            }
-            HubInput::KrxViActive { code, reply } => {
-                let _ = reply.send(self.vi.is_active_at(code, ViMarket::Krx, now));
             }
             HubInput::ExpectedHistory { code, venue, day, reply } => {
                 let _ = reply.send(self.expected_history.sessions_for(code, venue, day, now));

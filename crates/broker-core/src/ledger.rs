@@ -8,7 +8,6 @@ pub fn same_account(left: &BrokerAccountRef, right: &BrokerAccountRef) -> bool {
 }
 
 pub const MAX_ORDER_RECORDS: usize = 10_000;
-pub const ORDER_BOOK_IDLE_MS: i64 = 24 * 3_600_000;
 
 pub enum OrderState<W> {
     InFlight(W),
@@ -27,13 +26,6 @@ impl<W> std::fmt::Debug for OrderRecord<W> {
             OrderState::Done(_) => "OrderRecord(done)",
         })
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Revival {
-    Idle,
-    Busy,
-    Done,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,13 +60,11 @@ pub struct OrderBook<C, W> {
     used_ms: i64,
     unresolved: Vec<Unresolved<C>>,
     claimed: HashSet<OrderNo>,
-    revival: Revival,
-    revival_after_ms: i64,
 }
 
 impl<C: Clone, W> OrderBook<C, W> {
     pub fn new(now_ms: i64) -> OrderBook<C, W> {
-        OrderBook { records: HashMap::new(), keys: VecDeque::new(), used_ms: now_ms, unresolved: Vec::new(), claimed: HashSet::new(), revival: Revival::Idle, revival_after_ms: i64::MIN }
+        OrderBook { records: HashMap::new(), keys: VecDeque::new(), used_ms: now_ms, unresolved: Vec::new(), claimed: HashSet::new() }
     }
 
     pub fn touch(&mut self, now_ms: i64) {
@@ -115,22 +105,6 @@ impl<C: Clone, W> OrderBook<C, W> {
     pub fn forget(&mut self, key: &IdempotencyKey) {
         self.records.remove(key);
         self.keys.retain(|kept| kept != key);
-    }
-
-    pub fn revival(&self) -> Revival {
-        self.revival
-    }
-
-    pub fn set_revival(&mut self, revival: Revival) {
-        self.revival = revival;
-    }
-
-    pub fn revival_after(&self) -> i64 {
-        self.revival_after_ms
-    }
-
-    pub fn retry_revival_at(&mut self, at_ms: i64) {
-        self.revival_after_ms = at_ms;
     }
 
     pub fn hold(&mut self, entry: Unresolved<C>) {

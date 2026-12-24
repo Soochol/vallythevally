@@ -39,25 +39,6 @@ fn aggregate_finished(merged_finished: &BTreeMap<u16, (u32, QuoteCell)>) -> [Vec
 }
 
 impl KrxStockQuoteCells {
-    pub fn of_finished(minutes: &BTreeMap<u16, QuoteCell>) -> Option<KrxStockQuoteCells> {
-        let regular: BTreeMap<u16, QuoteCell> = minutes
-            .iter()
-            .filter_map(|(&minute, &cell)| {
-                let normalized = cell.normalized();
-                (is_krx_regular_minute(minute) && !normalized.is_empty()).then_some((minute, normalized))
-            })
-            .collect();
-        if regular.is_empty() {
-            return None;
-        }
-        let finished = Arc::new(std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &regular)));
-        if finished.iter().all(Vec::is_empty) {
-            return None;
-        }
-        let current_overrides = std::array::from_fn(|_| Vec::new());
-        Some(KrxStockQuoteCells { finished, current_overrides })
-    }
-
     fn build_with_cached(
         cached: Option<&CachedFinishedStock>,
         current_entries: &[CurrentQuoteCellEntry],

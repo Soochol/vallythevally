@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api_id::ApiId;
-use crate::market::{MarketRequest, ParsedRows, clock_text, collect_rows, collect_rows_observing, million_won, optional, without_commas};
+use crate::market::{MarketRequest, ParsedRows, clock_text, collect_rows, million_won, optional, without_commas};
 use crate::realtime::{kiwoom_stock_code, level_centi};
 use crate::wire::{WireError, signed, unsigned};
 
@@ -141,10 +141,6 @@ impl StockTradesResponse {
     pub fn trades(&self) -> ParsedRows<browser_contract::TradePrint> {
         collect_rows(&self.cntr_infr, parse_trade_row)
     }
-
-    pub fn trades_observing(&self, on_error: impl FnMut(&WireError)) -> ParsedRows<browser_contract::TradePrint> {
-        collect_rows_observing(&self.cntr_infr, parse_trade_row, on_error)
-    }
 }
 
 fn parse_trade_row(r: &TradeRow) -> Result<browser_contract::TradePrint, WireError> {
@@ -230,10 +226,6 @@ pub struct ProgramTradeRow {
 impl StockProgramTradesResponse {
     pub fn points(&self) -> ParsedRows<browser_contract::ProgramTradePoint> {
         collect_rows(&self.stk_tm_prm_trde_trnsn, parse_program_trade_row)
-    }
-
-    pub fn points_observing(&self, on_error: impl FnMut(&WireError)) -> ParsedRows<browser_contract::ProgramTradePoint> {
-        collect_rows_observing(&self.stk_tm_prm_trde_trnsn, parse_program_trade_row, on_error)
     }
 }
 

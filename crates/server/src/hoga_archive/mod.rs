@@ -288,10 +288,6 @@ pub fn hhmmss_mmm_to_sec(ts_ms: i64) -> Option<u32> {
     hhmmss_mmm_to_day_ms(ts_ms).map(|ms| (ms / MS_PER_SECOND) as u32)
 }
 
-pub fn hhmmss_mmm_to_minute(ts_ms: i64) -> Option<u32> {
-    hhmmss_mmm_to_day_ms(ts_ms).map(|ms| (ms / MS_PER_MINUTE) as u32)
-}
-
 pub fn day_minute_to_hhmmss_mmm(minute: u16) -> i64 {
     let clamped = minute.min(1440);
     let hour = i64::from(clamped / 60);

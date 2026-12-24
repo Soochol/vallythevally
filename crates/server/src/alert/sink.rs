@@ -90,11 +90,6 @@ impl AlertRouter {
         AlertRouter { rules: vec![RouteRule { min_severity: Severity::P3Info, sink }] }
     }
 
-    pub fn with_rule(mut self, min_severity: Severity, sink: Arc<dyn AlertSink>) -> AlertRouter {
-        self.rules.push(RouteRule { min_severity, sink });
-        self
-    }
-
     pub async fn deliver(&self, message: &FormattedMessage) -> bool {
         let mut any_delivered = false;
         for rule in &self.rules {

@@ -2,12 +2,10 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Sqlite, Transaction};
-use tokio::sync::watch;
 
 use crate::api::KiwoomEnvironment;
 
@@ -44,7 +42,6 @@ pub struct AppDb {
     read: SqlitePool,
     /// 쓰기 풀. 크기 1. 모든 쓰기가 이 연결 하나로 줄 선다.
     write: SqlitePool,
-    released: Arc<watch::Sender<u64>>,
 }
 
 impl AppDb {
@@ -69,14 +66,8 @@ impl AppDb {
             .foreign_keys(true)
             .busy_timeout(BUSY_TIMEOUT)
             .synchronous(SqliteSynchronous::Normal);
-        let released = Arc::new(watch::channel(0u64).0);
-        let on_release = released.clone();
         let write = SqlitePoolOptions::new()
             .max_connections(1)
-            .after_release(move |_, _| {
-                on_release.send_modify(|count| *count += 1);
-                Box::pin(async { Ok(true) })
-            })
             .connect_with(options.clone())
             .await?;
         let existed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = '_sqlx_migrations')").fetch_one(&write).await?;
@@ -88,11 +79,7 @@ impl AppDb {
             return Err(DbError(format!("이 사용자 자료 DB는 투자구분 {stored}의 것이라 {} 서버로 열 수 없습니다. 투자구분마다 DB 파일을 따로 씁니다", environment.as_str())));
         }
         let read = SqlitePoolOptions::new().max_connections(READ_POOL).connect_with(options.read_only(true)).await?;
-        Ok(AppDb { read, write, released })
-    }
-
-    pub fn write_releases(&self) -> watch::Receiver<u64> {
-        self.released.subscribe()
+        Ok(AppDb { read, write })
     }
 
     pub fn read(&self) -> &SqlitePool {
@@ -148,19 +135,13 @@ impl AppDb {
             .foreign_keys(true)
             .busy_timeout(BUSY_TIMEOUT)
             .synchronous(SqliteSynchronous::Off);
-        let released = Arc::new(watch::channel(0u64).0);
-        let on_release = released.clone();
         let write = SqlitePoolOptions::new()
             .max_connections(1)
-            .after_release(move |_, _| {
-                on_release.send_modify(|count| *count += 1);
-                Box::pin(async { Ok(true) })
-            })
             .connect_with(options.clone())
             .await
             .unwrap();
         let read = SqlitePoolOptions::new().max_connections(1).connect_with(options.read_only(true)).await.unwrap();
-        AppDb { read, write, released }
+        AppDb { read, write }
     }
 
     #[cfg(test)]

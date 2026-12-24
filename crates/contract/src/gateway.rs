@@ -400,8 +400,6 @@ pub struct AccountFunds {
     pub collateral_rate_centi: Option<u32>,
 }
 
-pub const MAX_FILL_RANGE_DAYS: i64 = 31;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]

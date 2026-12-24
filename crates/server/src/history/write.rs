@@ -436,11 +436,6 @@ impl HistoryWriter {
         self.commit_rows(&prepared, None).await
     }
 
-    pub async fn put_daily_bars_batch(&self, rows: &[(Feed, DailyBar)]) -> Result<(), HistoryError> {
-        let prepared = prepare_slice(rows, |(feed, bar)| prepare_daily_row(*feed, bar))?;
-        self.commit_rows(&prepared, None).await
-    }
-
     pub async fn put_daily_bars_and_extend(
         &self,
         feed: Feed,
@@ -511,11 +506,6 @@ impl HistoryWriter {
         self.commit_rows(&prepared, None).await
     }
 
-    pub async fn put_foreign_days_batch(&self, rows: &[(StockCode, ForeignHoldingDay)]) -> Result<(), HistoryError> {
-        let prepared = prepare_slice(rows, |(code, row)| prepare_foreign_row(*code, row))?;
-        self.commit_rows(&prepared, None).await
-    }
-
     pub async fn put_foreign_days_and_extend(
         &self,
         code: StockCode,
@@ -529,11 +519,6 @@ impl HistoryWriter {
 
     pub async fn put_credit_days(&self, code: StockCode, rows: &[CreditDay]) -> Result<(), HistoryError> {
         let prepared = prepare_slice(rows, |row| prepare_credit_row(code, row))?;
-        self.commit_rows(&prepared, None).await
-    }
-
-    pub async fn put_credit_days_batch(&self, rows: &[(StockCode, CreditDay)]) -> Result<(), HistoryError> {
-        let prepared = prepare_slice(rows, |(code, row)| prepare_credit_row(*code, row))?;
         self.commit_rows(&prepared, None).await
     }
 

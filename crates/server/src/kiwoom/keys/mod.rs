@@ -18,7 +18,7 @@ use crate::api::Broker;
 pub use factory::{KeySetup, KisFactory, Lane, LaneFactory};
 pub use kis_account::{HtsId, KisAccountNumber, KisAccountSettings};
 pub use state::{KeyBlock, KeyError, KeyUnusable};
-pub use views::{ConnectedLanes, Connection, KeyView, KisAccountView, ListedKey};
+pub use views::{ConnectedLanes, Connection, KeyView, ListedKey};
 
 use state::{Entry, EntryLane, Inner, next_serial};
 

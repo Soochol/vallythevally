@@ -84,10 +84,6 @@ impl MinuteBar {
         MinuteBarKey { symbol: self.symbol.clone(), instrument: self.instrument, venue: self.venue, minute: self.minute }
     }
 
-    pub fn has_key(&self, symbol: &str, instrument: MinuteInstrument, venue: Option<MinuteVenue>, minute: u16) -> bool {
-        self.symbol == symbol && self.instrument == instrument && self.venue == venue && self.minute == minute
-    }
-
     pub fn absorb(&mut self, trade: MinuteTrade) {
         self.high = self.high.max(trade.price);
         self.low = self.low.min(trade.price);
