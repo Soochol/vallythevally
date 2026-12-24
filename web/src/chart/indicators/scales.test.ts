@@ -23,8 +23,8 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf({ kind: "rsi", period: 14, signal: null })).toBe("bound_0_100");
   expect(scaleDomainOf({ kind: "stochSlow", k: 5, d: 3, smooth: 3 })).toBe("bound_0_100");
   expect(scaleDomainOf({ kind: "volume", maPeriod: 20 })).toBe("volume");
-  expect(scaleDomainOf({ kind: "quoteTotals", unit: "shares", showRatio: true })).toBe("volume");
-  expect(scaleDomainOf({ kind: "quoteTotals", unit: "won", showRatio: true })).toBe("quote_won");
+  expect(scaleDomainOf({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true })).toBe("volume");
+  expect(scaleDomainOf({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true })).toBe("quote_won");
   expect(scaleDomainOf({ kind: "quoteRatio" })).toBe("quote_ratio");
   expect(scaleDomainOf({ kind: "macd", fast: 12, slow: 26, signal: 9 })).toBe("oscillator_zero");
   expect(scaleDomainOf(PROG_BAR)).toBe("flow_won_cum");
@@ -81,7 +81,7 @@ test("같은 스케일 도메인은 우측 축을 공유하고 단위가 다른 
   expect(priceScaleIdFor(config("prog", PROG_BAR), "overlay")).toBe("overlay:prog");
 
   const withRatio = resolvePanelScales([
-    config("totals", { kind: "quoteTotals", unit: "won", showRatio: true }),
+    config("totals", { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true }),
     config("ratio", { kind: "quoteRatio" }),
   ], "p1");
   expect(withRatio.get("totals")?.slot).toBe("right");

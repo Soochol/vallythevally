@@ -205,6 +205,63 @@ test("호가비 스위치를 끄면 마우스를 올린 봉의 호가비만 사�
   await expect(values).toHaveText(NET_SHARES);
 });
 
+test("매도·매수 따로를 고르면 두 총잔량이 각각 보이고 한쪽만 남길 수 있으며 새로고침해도 유지된다", async ({ page, scenario }) => {
+  const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      chartSettings: {
+        v: 2,
+        style: "candle",
+        scale: "normal",
+        compare: [],
+        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "shares" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+        panels: [{ id: "quotes", stretch: 0.28 }],
+      },
+    }),
+  });
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    (request) => {
+      const to = new URL(request.url()).searchParams.get("to") ?? "2026-11-09";
+      const points = bars.map((b, i) => ({ ...samplePoint(b.t), ask: Math.round(ASK_SHARES * (1 + 0.5 * Math.sin(i / 9))), bid: Math.round(BID_SHARES * (1 + 0.4 * Math.cos(i / 13))) }));
+      points[points.length - 1] = samplePoint(bars.at(-1)!.t);
+      const body: QuoteTotalsPage = { available: true, venue: "combined", days: [{ date: to, state: "closed" }], points };
+      return { body };
+    },
+  );
+
+  await openChart(page, "/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const totalsRow = page.locator("[data-indicator-row='qt']");
+  const values = totalsRow.locator("[data-indicator-values]");
+  await page.mouse.move(2, 2);
+  await totalsRow.locator("[data-indicator-edit]").click();
+  const detail = detailRegion(page, "총잔량 설정");
+  const ask = detail.getByRole("switch", { name: "매도 총잔량" });
+  const bid = detail.getByRole("switch", { name: "매수 총잔량" });
+  await expect(ask).toHaveCount(0);
+  await detail.getByRole("button", { name: "매도·매수 따로", exact: true }).click();
+  await expect(detail.getByRole("switch", { name: "호가비 함께 보기" })).toHaveCount(0);
+  await expect(values).toHaveText(`매도${formatVolume(ASK_SHARES)}매수${formatVolume(BID_SHARES)}`);
+  await page.screenshot({ path: test.info().outputPath("split.png") });
+
+  await ask.click();
+  await expect(values).toHaveText(`매수${formatVolume(BID_SHARES)}`);
+  await expect(bid).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
+  await reloadChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(values).toHaveText(`매수${formatVolume(BID_SHARES)}`);
+});
+
 test("서버에 호가 자료 폴더가 없으면 자료 폴더 미설정 안내를 보인다", async ({ page, scenario }) => {
   scenario.on(
     (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),

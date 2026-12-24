@@ -550,15 +550,18 @@ test("작은 양수 패널 비율도 저장 과정에서 0으로 반올림하지
 test("총잔량 설정을 저장했다가 그대로 읽고 없앤 단위나 모르는 단위는 잔량으로, 호가비 값이 없는 저장분은 켜짐으로 읽는다", () => {
   const settings: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,
-    indicators: [{ id: "totals", spec: { kind: "quoteTotals", unit: "won", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    indicators: [{ id: "totals", spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: false }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [{ id: "quotes", stretch: 0.25 }],
   };
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
-  expect(readSpecShape({ kind: "quoteTotals" })).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
-  expect(readSpecShape({ kind: "quoteTotals", unit: "unknown" })).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
-  expect(readSpecShape({ kind: "quoteTotals", unit: "won" })).toEqual({ kind: "quoteTotals", unit: "won", showRatio: true });
-  expect(readSpecShape({ kind: "quoteTotals", unit: "density" })).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
-  expect(readSpecShape({ kind: "quoteTotals", unit: "turnover" })).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
+  const split = { kind: "quoteTotals", view: "split", showAsk: false, showBid: true, unit: "won", showRatio: true } as const;
+  expect(readSpecShape(JSON.parse(JSON.stringify(split)))).toEqual(split);
+  expect(readSpecShape({ kind: "quoteTotals", view: "unknown" })).toMatchObject({ view: "net", showAsk: true, showBid: true });
+  expect(readSpecShape({ kind: "quoteTotals" })).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "unknown" })).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "won" })).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "density" })).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "turnover" })).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
 
   const ratioSettings: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,

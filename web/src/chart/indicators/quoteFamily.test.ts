@@ -21,7 +21,7 @@ const bar = (minute: number): Bar => ({ t: (T0 + minute * 60) as UnixSeconds, o:
 
 const TOTALS_CONFIG: IndicatorConfig = {
   id: "totals",
-  spec: { kind: "quoteTotals", unit: "shares", showRatio: true },
+  spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true },
   panel: "quotes",
   visible: true,
   style: { colors: ["ind-1"], width: 1 },
@@ -412,15 +412,24 @@ describe("QuoteIndicatorController", () => {
       [60_000, 0, { text: "+6만", color: TOKENS.down }, { text: "매수 잔량 없음", color: TOKENS.text2 }],
       [0, 60_000, { text: "−6만", color: TOKENS.up }, { text: "매도 잔량 없음", color: TOKENS.text2 }],
     ] as const) {
-      const { totals, ratio } = valuesOf(ask, bid, { kind: "quoteTotals", unit: "shares", showRatio: true });
+      const { totals, ratio } = valuesOf(ask, bid, { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
       expect(ratio).toEqual([reading]);
       expect(totals.values).toEqual([net, { text: "호가비", color: TOKENS.text2 }, ...ratio]);
     }
 
-    expect(valuesOf(0, 0, { kind: "quoteTotals", unit: "shares", showRatio: true }).totals.values).toEqual([{ text: "0", color: TOKENS.text2 }]);
-    expect(valuesOf(61_287, 110_859, { kind: "quoteTotals", unit: "shares", showRatio: false }).totals.values.map((v) => v.text)).toEqual(["−5만"]);
+    expect(valuesOf(0, 0, { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true }).totals.values).toEqual([{ text: "0", color: TOKENS.text2 }]);
+    expect(valuesOf(61_287, 110_859, { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: false }).totals.values.map((v) => v.text)).toEqual(["−5만"]);
 
-    const won = valuesOf(61_287, 110_859, { kind: "quoteTotals", unit: "won", showRatio: true }).totals;
+    const split = { kind: "quoteTotals", view: "split", showAsk: true, showBid: true, unit: "shares", showRatio: true } as const;
+    expect(valuesOf(61_287, 110_859, split).totals.values).toEqual([
+      { text: "매도", color: TOKENS.text2 },
+      { text: "6만", color: TOKENS.down },
+      { text: "매수", color: TOKENS.text2 },
+      { text: "11만", color: TOKENS.up },
+    ]);
+    expect(valuesOf(61_287, 110_859, { ...split, showAsk: false }).totals.values.map((v) => v.text)).toEqual(["매수", "11만"]);
+
+    const won = valuesOf(61_287, 110_859, { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true }).totals;
     expect(won.name).toBe("총잔량 금액");
     expect(won.values.map((v) => v.text)).toEqual(["−49.6억", "호가비", "0.55배"]);
 

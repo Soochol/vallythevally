@@ -136,6 +136,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
           </Row>
         )}
         {KINDS[kind].fields.map((f) => {
+          if (f.type === "flag" && f.visibleWhen && draft.form.text[f.visibleWhen.key] !== f.visibleWhen.value) return null;
           const errors = placed.byField[f.key] ?? [];
           const inputId = `${ids}-${f.key}`;
           const errorId = `${inputId}-error`;
@@ -177,9 +178,13 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               kind === "tickCvd"
               && checked
               && KINDS.tickCvd.fields.filter((field) => draft.form.text[field.key] === "true").length <= 1;
+            const lockLastSide =
+              kind === "quoteTotals"
+              && checked
+              && ((f.key === "showAsk" && draft.form.text.showBid !== "true") || (f.key === "showBid" && draft.form.text.showAsk !== "true"));
             return (
               <Row key={f.key} label={f.label}>
-                <Switch ariaLabel={f.label} label={checked ? "켜짐" : "꺼짐"} checked={checked} disabled={lockLastTier} className="ind-form-switch" onChange={(next) => setText(f.key, next ? "true" : "false")} />
+                <Switch ariaLabel={f.label} label={checked ? "켜짐" : "꺼짐"} checked={checked} disabled={lockLastTier || lockLastSide} className="ind-form-switch" onChange={(next) => setText(f.key, next ? "true" : "false")} />
                 <Errors id={errorId} messages={errors} />
               </Row>
             );

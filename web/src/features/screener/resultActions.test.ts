@@ -153,14 +153,14 @@ test("총잔량 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 
   expect(useUiStore.getState().prefs.venue).toBe("krx");
   expect(cell()).toMatchObject({ symbol: "000660", period: "5m" });
   const added = cell().chartSettings.indicators.find((ind) => ind.spec.kind === "quoteTotals");
-  expect(added?.spec).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
+  expect(added?.spec).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true });
   expect(added?.visible).toBe(true);
 
-  useLayoutStore.getState().updateIndicator(CELL, added!.id, { spec: { kind: "quoteTotals", unit: "won", showRatio: false }, visible: false });
+  useLayoutStore.getState().updateIndicator(CELL, added!.id, { spec: { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: false }, visible: false });
   await openResult(query, "035420", null, { period: "15m", venue: "krx", quoteTotalsShares: true });
   const updated = cell().chartSettings.indicators.filter((ind) => ind.spec.kind === "quoteTotals");
   expect(updated).toHaveLength(1);
-  expect(updated[0]!.spec).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: false });
+  expect(updated[0]!.spec).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: false });
   expect(updated[0]!.visible).toBe(true);
 });
 

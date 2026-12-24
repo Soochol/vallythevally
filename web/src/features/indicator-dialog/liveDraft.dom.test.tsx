@@ -314,7 +314,7 @@ test("총잔량 설정은 잔량·금액 단위 그리드와 호가비 스위치
   const cellId = firstCellId();
   const id = useLayoutStore.getState().addIndicator(
     cellId,
-    { kind: "quoteTotals", unit: "won", showRatio: true },
+    { kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true },
     { colors: ["ind-1"], width: 1 },
     "panel",
   )!;
@@ -339,16 +339,16 @@ test("총잔량 설정은 잔량·금액 단위 그리드와 호가비 스위치
 
   fireEvent.click(screen.getByRole("switch", { name: "호가비 함께 보기" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "won", showRatio: false });
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: false });
   });
 
   fireEvent.click(within(group).getByRole("button", { name: "잔량(주)" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: false });
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: false });
   });
 
   revert();
-  expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "won", showRatio: true });
+  expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "won", showRatio: true });
 });
 
 test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보이고 변경 시 스토어에 즉시 반영된다", async () => {

@@ -1,4 +1,5 @@
 import {
+  type AutoscaleInfo,
   HistogramSeries,
   type IChartApi,
   type IPriceLine,
@@ -38,7 +39,7 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isSignedFlowLine, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
+import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isSignedFlowLine, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -47,7 +48,7 @@ import { tapeMetricValue } from "./tapeVelocity";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
 import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
-import { quoteRatioValue, netQuoteTotal } from "./quoteTotals";
+import { quoteRatioValue, netQuoteTotal, quoteTotalValue } from "./quoteTotals";
 import {
   anchoredVwapLinePoints,
   columnsOf,
@@ -70,7 +71,7 @@ type Status = { kind: "pending" } | { kind: "ready" } | { kind: "hidden" } | { k
 type Kind = IndicatorConfig["spec"]["kind"];
 
 const isNetArea = (config: IndicatorConfig, id: LineId): boolean =>
-  (isQuoteTotals(config.spec) && id === "quoteBid") || (isProgramFlow(config.spec) && id === "flowCum") || isSignedFlowLine(config.spec);
+  isNetQuoteTotals(config.spec) || (isProgramFlow(config.spec) && id === "flowCum") || isSignedFlowLine(config.spec);
 
 interface BaselineStyle {
   readonly baseValue: number;
@@ -192,6 +193,12 @@ const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   id === "flowCum" ||
   (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both");
 const EXCLUDE_AUTOSCALE = () => null;
+const SPLIT_TOTALS_LINE_WIDTH = 1.25;
+const autoscaleFromZero = (autoscale: () => AutoscaleInfo | null): AutoscaleInfo | null => {
+  const info = autoscale();
+  if (!info?.priceRange) return info;
+  return { ...info, priceRange: { minValue: Math.min(0, info.priceRange.minValue), maxValue: info.priceRange.maxValue } };
+};
 type OrderedSeries = Pick<ISeriesApi<SeriesType, Time>, "seriesOrder" | "setSeriesOrder">;
 
 function isQuoteHistoryTail(prev: readonly Bar[], next: History, bar: Bar): boolean {
@@ -941,7 +948,7 @@ export class IndicatorLayer {
         continue;
       }
       for (const line of s.lines) {
-        const v = this.quoteValue(quotePt, spec);
+        const v = this.quoteValue(quotePt, spec, line.id);
         if (v === null) {
           if (line.points.at(-1)?.t === bar.t) {
             line.points = line.points.slice(0, -1);
@@ -949,7 +956,7 @@ export class IndicatorLayer {
           }
           continue;
         }
-        const prevVal = prevPt ? this.quoteValue(prevPt, spec) : null;
+        const prevVal = prevPt ? this.quoteValue(prevPt, spec, line.id) : null;
         const brk = prevBar !== undefined && prevVal === null;
         const qp: Point = brk ? { t: bar.t, v, break: true } : { t: bar.t, v };
         line.points = applyToPoints(line.points, { op: "update", point: qp });
@@ -1532,7 +1539,7 @@ export class IndicatorLayer {
         this.updateQuoteStatus(s);
         if (s.config.visible) {
           for (const line of s.lines) {
-            line.points = this.buildQuotePoints(this.quotes.totalsView(), s.config.spec);
+            line.points = this.buildQuotePoints(this.quotes.totalsView(), s.config.spec, line.id);
             if (line.points.length) this.draw(line, line.points);
           }
         }
@@ -1796,7 +1803,7 @@ export class IndicatorLayer {
     };
     if (isQuoteTotals(config.spec)) {
       const color = resolvePartColor(config, id, tokens);
-      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: 2 as const, crosshairMarkerVisible: false };
+      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: SPLIT_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
     if (config.spec.kind === "ichimoku") {
@@ -2225,14 +2232,16 @@ export class IndicatorLayer {
     s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
 
-  private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec): number | null {
+  private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, id: LineId): number | null {
     if (isQuoteRatio(spec)) return quoteRatioValue(pt);
-    return netQuoteTotal(spec.unit, pt);
+    if (spec.view === "net") return netQuoteTotal(spec.unit, pt);
+    return quoteTotalValue(spec.unit, id === "quoteAsk" ? "ask" : "bid", pt);
   }
 
   private buildQuotePoints(
     view: QuoteView<QuoteTotalPoint> | null,
     spec: QuoteTotalsSpec | QuoteRatioSpec,
+    id: LineId,
   ): Point[] {
     if (!view) return [];
     const out: Point[] = [];
@@ -2244,7 +2253,7 @@ export class IndicatorLayer {
         prevHad = false;
         continue;
       }
-      const v = this.quoteValue(pt, spec);
+      const v = this.quoteValue(pt, spec, id);
       if (v === null) {
         prevHad = false;
         continue;
@@ -2261,7 +2270,7 @@ export class IndicatorLayer {
     const view = this.quotes.totalsView();
     if (!view || from === null) {
       for (const line of s.lines) {
-        line.points = this.buildQuotePoints(view, spec);
+        line.points = this.buildQuotePoints(view, spec, line.id);
         this.queue.push(line, { op: "set", points: line.points });
       }
       return;
@@ -2277,7 +2286,7 @@ export class IndicatorLayer {
         while (pIdx < line.points.length && line.points[pIdx]!.t < t) pIdx++;
         const existing = pIdx < line.points.length && line.points[pIdx]!.t === t ? pIdx : -1;
         const q = view.at(t);
-        const v = q ? this.quoteValue(q, spec) : null;
+        const v = q ? this.quoteValue(q, spec, line.id) : null;
         if (v === null) {
           if (existing >= 0) {
             needRedraw = true;
@@ -2288,7 +2297,7 @@ export class IndicatorLayer {
         let brk = false;
         if (i > 0) {
           const prevQ = view.at(this.display[i - 1]!.t);
-          brk = !prevQ || this.quoteValue(prevQ, spec) === null;
+          brk = !prevQ || this.quoteValue(prevQ, spec, line.id) === null;
         }
         const point: Point = brk ? { t, v, break: true } : { t, v };
         if (existing >= 0) {
@@ -2304,7 +2313,7 @@ export class IndicatorLayer {
       }
       if (!needRedraw && pIdx < line.points.length) needRedraw = true;
       if (needRedraw) {
-        line.points = this.buildQuotePoints(view, spec);
+        line.points = this.buildQuotePoints(view, spec, line.id);
         this.queue.push(line, { op: "set", points: line.points });
       } else {
         for (const u of updates) {
