@@ -112,13 +112,15 @@ test("10호가는 최소 200×536까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => shown(book.locator(".mw-info-layer"))).toBe(1);
 
   await resize(page, "book", { w: 310 });
-  await expect.poll(() => shown(book.locator(".mw-info-layer"))).toBe(0);
+  await expect.poll(() => hostSize(page, "book").then((size) => size.w)).toBe(310);
+  expect(await shown(book.locator(".mw-info-layer"))).toBe(1);
   expect(await shown(book.locator(".mw-box-layer"))).toBe(1);
   expect(await clippedTexts(book)).toEqual([]);
   await shot(page, info, "book", "book-W1");
 
   await resize(page, "book", { w: 290 });
   await expect.poll(() => shown(book.locator(".mw-box-layer"))).toBe(0);
+  expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
   expect(await clippedTexts(book)).toEqual([]);
   await shot(page, info, "book", "book-W0");
 
