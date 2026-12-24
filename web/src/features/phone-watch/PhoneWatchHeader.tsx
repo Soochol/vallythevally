@@ -33,7 +33,7 @@ const SORT_LABELS: Readonly<Record<PhoneWatchSortKey, string>> = {
 };
 
 export function putGroupForPhoneList(list: Watchlist): string {
-  return defaultPutGroup(list, null) ?? list.groups[0]!.id;
+  return defaultPutGroup(list) ?? list.groups[0]!.id;
 }
 
 export interface PhoneWatchListPickerProps {

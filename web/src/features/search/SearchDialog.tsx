@@ -8,7 +8,7 @@ import { screensQuery } from "../../api/screener";
 import { compareRefusal } from "../../chart/settings";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
-import { allWatchlistSymbols, defaultPutGroup, WATCHLIST_TITLE } from "../../lib/watchlist";
+import { allWatchlistSymbols, WATCHLIST_TITLE } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
   chartWindows,
@@ -21,7 +21,7 @@ import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { watchlistAtCapNotice, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
-import { putWatchSymbol, removeSymbolFromAllWatchlists } from "../watch/watchlistEdits";
+import { putWatchSymbol, putWatchSymbolAtEnd, removeSymbolFromAllWatchlists } from "../watch/watchlistEdits";
 import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { pathOfPage } from "../page-rail/pages";
 import { buildPhoneUrl } from "../phone-shell/routes";
@@ -122,9 +122,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const pillRef = useRef<HTMLButtonElement>(null);
   const targetList = resolveList(lists, variant.purpose === "watch" ? putTarget?.listId : undefined);
   const hasAbove = variant.purpose === "watch" && putTarget !== null && putTarget.listId === targetList.id && putTarget.above !== undefined;
-  const resolvedGroupId = defaultPutGroup(targetList, hasAbove ? putTarget.groupId : null);
-  const putGroup = targetList.groups.find((g) => g.id === resolvedGroupId) ?? targetList.groups[0]!;
-  const putAbove = hasAbove && putTarget.groupId === putGroup.id ? putTarget : null;
+  const putAbove = hasAbove && targetList.groups.some((g) => g.id === putTarget.groupId) ? putTarget : null;
   const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const effectiveMarket: MarketFilter = !desktop && query === "" ? "all" : market;
@@ -184,7 +182,8 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    putWatchSymbol(targetList, info, putGroup.id, putAbove?.before, putAbove?.above);
+    if (putAbove === null) putWatchSymbolAtEnd(targetList, info);
+    else putWatchSymbol(targetList, info, putAbove.groupId, putAbove.before, putAbove.above);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && allSymbols.has(info.code)) {

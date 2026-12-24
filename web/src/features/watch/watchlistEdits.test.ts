@@ -23,6 +23,7 @@ import {
   moveMemoToList,
   putSymbolInNewWatchlist,
   putWatchSymbol,
+  putWatchSymbolAtEnd,
   putWatchSymbolAtPutTarget,
   removeSymbolFromAllWatchlists,
   removeSymbolFromWatchlist,
@@ -32,6 +33,7 @@ import {
   stepMemo,
   toggleWatchList,
 } from "./watchlistEdits";
+import { useWatchRevealStore } from "./watchReveal";
 
 let autosave: Autosave | null = null;
 let server: Watchlists;
@@ -207,7 +209,7 @@ test("다른 목록으로 끈 행은 복사하거나 옮기고 되돌리기 한 
   expect(toastText()).toBe("이미 둘째에 있습니다");
 });
 
-test("다른 목록으로 보내기는 옮기기·복사를 첫 묶음에 반영하고 되돌리기 한 번으로 두 목록이 돌아온다", async () => {
+test("다른 목록으로 보내기는 옮기기·복사를 맨 끝에 반영하고 되돌리기 한 번으로 두 목록이 돌아온다", async () => {
   const multiGroupTarget: Watchlist = {
     id: "L2",
     name: "스윙",
@@ -223,7 +225,7 @@ test("다른 목록으로 보내기는 옮기기·복사를 첫 묶음에 반영
   expect(toastText()).toBe("에이 · 스윙으로 옮겼습니다");
   await saved();
   expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["X"], ["X", "B"]]);
-  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "A"], ["D"]]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C"], ["D", "A"]]);
   toastUndo().run();
   await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES, multiGroupTarget]));
 
@@ -231,7 +233,7 @@ test("다른 목록으로 보내기는 옮기기·복사를 첫 묶음에 반영
   expect(toastText()).toBe("에이 · 스윙에 넣었습니다");
   await saved();
   expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A", "X"], ["X", "B"]]);
-  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "A"], ["D"]]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C"], ["D", "A"]]);
   toastUndo().run();
   await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES, multiGroupTarget]));
 
@@ -239,7 +241,7 @@ test("다른 목록으로 보내기는 옮기기·복사를 첫 묶음에 반영
   await saved();
   expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A"], ["X", "B"]]);
   expect(server.lists[0]!.symbols).toEqual(["A", "X", "B"]);
-  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "X"], ["D"]]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C"], ["D", "X"]]);
 
   expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "L", "move", "에이")).toBe(false);
   expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "missing", "move", "에이")).toBe(false);
@@ -356,29 +358,37 @@ test("키 사용자 한도에 차면 모든 넣기가 같은 한도 알림을 �
   expect(putWatchSymbol(before[0]!, { code: full[0]!, name: "있던종목" }, "g2")).toBe("joined");
 });
 
-test("히트맵 빠른 넣기는 넣을 곳 목록의 첫 묶음에 넣고 데스크톱과 같은 문구와 되돌리기를 보인다", async () => {
+test("히트맵 빠른 넣기는 넣을 곳 목록의 맨 끝에 넣고 데스크톱과 같은 문구와 되돌리기를 보인다", async () => {
   seed([
     { id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "반도체", symbols: [] }, { id: "g2", name: "2차전지", symbols: [] }] },
     { id: "L2", name: "스윙", symbols: [], groups: [{ id: "g3", name: "주도주", symbols: [] }, { id: "g4", name: "후보", symbols: [] }] },
   ], 1);
   expect(putWatchSymbolAtPutTarget({ code: "005930", name: "삼성전자" })).toBe("added");
-  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([["005930"], []]);
-  expect(toastText()).toBe("삼성전자 · 반도체에 넣었습니다");
+  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([[], ["005930"]]);
+  expect(toastText()).toBe("삼성전자 · 2차전지에 넣었습니다");
   await saved();
   toastUndo().run();
   await vi.waitFor(() => expect(server.lists[0]!.symbols).toEqual([]));
 
-  useSelectionStore.setState({ putTarget: { listId: "L2", groupId: "g4" } });
+  useSelectionStore.setState({ putTarget: { listId: "L2", groupId: "g3" } });
   putWatchSymbolAtPutTarget({ code: "086520", name: "에코프로" });
-  expect(useWatchlistStore.getState().lists[1]!.groups.map((g) => g.symbols)).toEqual([["086520"], []]);
-  expect(toastText()).toBe("에코프로 · 주도주에 넣었습니다");
+  expect(useWatchlistStore.getState().lists[1]!.groups.map((g) => g.symbols)).toEqual([[], ["086520"]]);
+  expect(toastText()).toBe("에코프로 · 후보에 넣었습니다");
   expect(putWatchSymbolAtPutTarget({ code: "086520", name: "에코프로" })).toBe("already");
-  expect(toastText()).toBe("이미 주도주에 있습니다");
+  expect(toastText()).toBe("이미 스윙에 있습니다");
 
   seed([{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "", symbols: [] }] }], 1);
   useSelectionStore.setState({ putTarget: null });
   putWatchSymbolAtPutTarget({ code: "005930", name: "삼성전자" });
   expect(toastText()).toBe("삼성전자 · 관심종목에 넣었습니다");
+});
+
+test("목록만 골라 넣으면 다른 묶음에 이미 있는 종목은 늘리지 않고 그 줄을 보여 달라고 한다", () => {
+  seed([TWO_PLACES]);
+  const before = useWatchlistStore.getState().lists;
+  expect(putWatchSymbolAtEnd(before[0]!, { code: "A", name: "가" })).toBe("already");
+  expect(useWatchlistStore.getState().lists).toBe(before);
+  expect(useWatchRevealStore.getState().request).toEqual({ listId: "L", code: "A" });
 });
 
 test("칸에서 만든 목록은 그 칸에 놓이고 되돌리기 한 번으로 목록과 칸 자리가 함께 돌아온다", async () => {

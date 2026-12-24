@@ -122,6 +122,24 @@ test("이미 다른 목록에 있는 종목도 고른 목록에 더하고 되돌
   await pollSaved(() => servedLists(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520"]]]);
 });
 
+test("목록만 골라 넣으면 맨 끝에 넣어 그 줄까지 스크롤하고 이미 있는 종목은 늘리지 않고 보여 준다", async ({ scenario, page }) => {
+  const filler = Array.from({ length: 40 }, (_, i) => String(100000 + i));
+  seedSingle(scenario, ["005930", "086520", ...filler], [
+    { id: "g1", name: "", symbols: ["005930", "086520"] },
+    { id: "g2", name: "", symbols: filler },
+  ]);
+  await openWatchSearch(page);
+  await put(page, "000660");
+  await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["", [...filler, "000660"]]]);
+  await expect(panel(page).locator('li[data-code="000660"]')).toBeInViewport();
+  await expect(panel(page).locator('li[data-code="086520"]')).not.toBeInViewport();
+
+  await put(page, "086520");
+  await expect(panel(page).locator('li[data-code="086520"]')).toBeInViewport();
+  await expect(panel(page).locator('li[data-code="086520"]')).toHaveCount(1);
+  expect(servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["", [...filler, "000660"]]]);
+});
+
 test("알약에서 없는 이름을 쳐 새 목록을 만들고 넣는다", async ({ scenario, page }) => {
   seedLists(scenario);
   await openWatchSearch(page);

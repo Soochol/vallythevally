@@ -51,6 +51,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { currentWatchlistSymbolCap, listById, resolveList, type WatchlistRemoval, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
+import { requestWatchReveal } from "./watchReveal";
 
 export interface WatchSymbol {
   readonly code: SymbolCode;
@@ -133,9 +134,18 @@ export function putWatchSymbol(list: Watchlist, symbol: WatchSymbol, groupId: st
   return outcome;
 }
 
+export function putWatchSymbolAtEnd(list: Watchlist, symbol: WatchSymbol): PutOutcome {
+  if (list.symbols.includes(symbol.code)) {
+    requestWatchReveal(list.id, symbol.code);
+    toast(`이미 ${list.name}에 있습니다`);
+    return "already";
+  }
+  const groupId = defaultPutGroup(list);
+  return groupId === null ? "missing" : putWatchSymbol(list, symbol, groupId);
+}
+
 export function putWatchSymbolAtPutTarget(symbol: WatchSymbol): PutOutcome {
-  const list = resolveList(watchlists().lists, useSelectionStore.getState().putTarget?.listId);
-  return putWatchSymbol(list, symbol, defaultPutGroup(list, null) ?? list.groups[0]!.id);
+  return putWatchSymbolAtEnd(resolveList(watchlists().lists, useSelectionStore.getState().putTarget?.listId), symbol);
 }
 
 export function putSymbolInNewWatchlist(listName: string, symbol: WatchSymbol): boolean {

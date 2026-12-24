@@ -7,7 +7,6 @@ import type { WindowId } from "../../layout/kinds";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
-import { defaultPutGroup } from "../../lib/watchlist";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
@@ -22,7 +21,7 @@ import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
-import { putWatchSymbol, removeSymbolFromWatchlist } from "../watch/watchlistEdits";
+import { putWatchSymbolAtEnd, removeSymbolFromWatchlist } from "../watch/watchlistEdits";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
 import type { StockSectionId } from "./store";
 
@@ -154,9 +153,7 @@ export function StockHeader({
       kind: isIndex ? "index" : "common",
       nxtEnabled: false,
     };
-    const groupId = defaultPutGroup(activeList, null) ?? activeList.groups[0]?.id;
-    if (!groupId) return;
-    putWatchSymbol(activeList, targetInfo, groupId);
+    putWatchSymbolAtEnd(activeList, targetInfo);
   };
 
   const replayMode = usePhoneReplayToolbarMode();

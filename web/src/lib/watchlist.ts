@@ -131,9 +131,8 @@ function insertBefore(codes: readonly SymbolCode[], code: SymbolCode, before: Sy
   return at < 0 ? [...codes, code] : [...codes.slice(0, at), code, ...codes.slice(at)];
 }
 
-export function defaultPutGroup(list: Watchlist, remembered: string | null = null): string | null {
-  if (remembered !== null && list.groups.some((g) => g.id === remembered)) return remembered;
-  return list.groups[0]?.id ?? null;
+export function defaultPutGroup(list: Watchlist): string | null {
+  return list.groups.at(-1)?.id ?? null;
 }
 
 export const MAX_WATCHLIST_ID_BYTES = 64;
