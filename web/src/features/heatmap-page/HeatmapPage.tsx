@@ -241,8 +241,8 @@ export function HeatmapPage() {
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
   const leasedCodes = useMemo(
-    () => (zoomedSection !== null ? zoomedSection.symbols : codes),
-    [zoomedSection, codes],
+    () => zoomedSection?.symbols ?? (publicMode ? [] : codes),
+    [zoomedSection, publicMode, codes],
   );
   const missingCodes = useMemo(() => {
     const known = new Set<SymbolCode>(extraNames.keys());

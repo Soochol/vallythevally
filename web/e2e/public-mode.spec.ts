@@ -227,13 +227,13 @@ test("공개 모드에서 관심종목 현재가는 60초가 지나도 한 번�
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
   const boardCalls = () => scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board").length;
   expect(boardCalls()).toBe(1);
-  expect(stockQuoteCalls()).toHaveLength(2);
+  expect(stockQuoteCalls()).toHaveLength(1);
 
   await page.clock.runFor(5_000);
   await expect.poll(boardCalls).toBe(2);
   await page.clock.runFor(5_000);
   await expect.poll(boardCalls).toBe(3);
-  expect(stockQuoteCalls()).toHaveLength(2);
+  expect(stockQuoteCalls()).toHaveLength(1);
   listenerOnlyForbidden(scenario);
 });
 

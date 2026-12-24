@@ -111,7 +111,7 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
   heatmapTest.use({ clockStart: tradingStamp("08:55:00") });
 
   heatmapTest("PC 타일과 한 줄 표시가 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
-    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom");
+    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom&zoom=chips");
     await expectTileRate(page, "−0.50%", false);
     announceExpected(hub);
     await expectTileRate(page, "+3.00%", true);
@@ -127,7 +127,7 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
 
   heatmapTest("PC 타일은 새 시세가 없으면 15:20 장 마감 동시호가 시작에 마지막 체결의 등락률로 돌아온다", async ({ page, scenario, hub }) => {
     await page.clock.install({ time: scenario.now });
-    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom");
+    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom&zoom=chips");
     await expectTileRate(page, "−0.50%", false);
     announceExpected(hub);
     await expectTileRate(page, "+3.00%", true);
@@ -136,7 +136,7 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
   });
 
   heatmapTest("PC 리스트 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
-    await openHeatmap(page, scenario, hub, "/heatmap?view=list");
+    await openHeatmap(page, scenario, hub, "/heatmap?view=list&zoom=chips");
     const row = main(page).locator(`.hm-list-row[data-code="${HEAT}"]`);
     await expect(row).toHaveAccessibleName("SK하이닉스 99,500 −0.50%");
     announceExpected(hub);
@@ -182,7 +182,7 @@ heatmapTest.describe("키 없는 사용자의 휴대폰 히트맵", () => {
   heatmapTest.use({ ...PHONE, clockStart: tradingStamp("08:55:00") });
 
   heatmapTest("휴대폰 지도 타일이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
-    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom");
+    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom&zoom=chips");
     await expectTileRate(page, "−0.50%", false);
     announceExpected(hub);
     await expectTileRate(page, "+3.00%", true);
@@ -192,7 +192,7 @@ heatmapTest.describe("키 없는 사용자의 휴대폰 히트맵", () => {
   });
 
   heatmapTest("휴대폰 리스트 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
-    await openHeatmap(page, scenario, hub, "/heatmap?view=list");
+    await openHeatmap(page, scenario, hub, "/heatmap?view=list&zoom=chips");
     const row = main(page).locator(`.hm-list-phone-row[data-code="${HEAT}"] .phone-stock-row`);
     await expect(row.locator(".phone-stock-row-price")).toHaveText("99,500");
     announceExpected(hub);

@@ -1,6 +1,7 @@
 import { type ShownPrice, shownPriceOf } from "../../lib/expectedQuote";
 import { type CSSProperties, useCallback, useSyncExternalStore } from "react";
 import { formatPercent, formatPrice } from "../../lib/format";
+import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import type { SnapshotRow } from "./arrange";
 
@@ -38,7 +39,7 @@ export function useNumberColumnStyle(rows: readonly SnapshotRow[]): CSSPropertie
     [rows],
   );
   const widest = useSyncExternalStore(subscribe, () => {
-    const found = widestNumbers(rows.map((row) => shownPriceOf(quoteBook.get(row.code).quote, row)));
+    const found = widestNumbers(rows.map((row) => shownPriceOf(liveQuoteOf(quoteBook.get(row.code)), row)));
     return found && `${found.price} ${found.rate}`;
   });
   if (widest === null) return undefined;

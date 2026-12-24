@@ -123,13 +123,13 @@ function seedSingleColumnWatchLayout(scenario: Scenario, watchCodes: readonly st
   });
 }
 
-test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목을 지키고 히트맵부터 잘린다, 스크리너 결과는 허브에 없다", async ({ page, context, scenario, hub }) => {
-  const watchCodes = makeCodes(200_001, 120);
+test("키 없는 사용자는 허브 100종목 몫 안에서 창·관심종목을 지키고 확대한 히트맵 테마부터 잘린다, 전체 히트맵과 스크리너 결과는 허브에 없다", async ({ page, context, scenario, hub }) => {
+  const watchCodes = makeCodes(200_001, 80);
   const screenerCodes = makeCodes(300_001, 30);
-  const heatmapCodes = makeCodes(400_001, 120);
+  const heatmapCodes = makeCodes(400_001, 60);
   registerSyntheticSymbols(scenario, [...watchCodes, ...screenerCodes, ...heatmapCodes]);
 
-  const watchGroups = Array.from({ length: 4 }, (_, index) => ({ id: `quota-${index}`, name: `할당 ${index + 1}`, symbols: watchCodes.slice(index * 30, (index + 1) * 30) }));
+  const watchGroups = Array.from({ length: 4 }, (_, index) => ({ id: `quota-${index}`, name: `할당 ${index + 1}`, symbols: watchCodes.slice(index * 20, (index + 1) * 20) }));
 
   const heatmapTable: HeatmapTable = Object.fromEntries(
     [CODE, ...watchCodes, ...screenerCodes, ...heatmapCodes].map((code, index) => [code, { rate: (index % 7) - 3, traded: 100_000 - index * 100 }]),
@@ -193,12 +193,15 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   const heatmapTab = await context.newPage();
   await heatmapTab.setViewportSize({ width: 1440, height: 900 });
   await heatmapTab.goto("/heatmap");
-  await expect(heatmapTab.getByRole("button", { name: "할당 테마 확대" })).toBeVisible();
+  const zoomTrigger = heatmapTab.getByRole("button", { name: "할당 테마 확대" });
+  await expect(zoomTrigger).toBeVisible();
+  expect(heatmapCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
+  await zoomTrigger.click();
 
-  await expect.poll(() => activeHubStockSymbols(hub).size).toBe(200);
+  await expect.poll(() => activeHubStockSymbols(hub).size).toBe(100);
   const active = activeHubStockSymbols(hub);
-  expect(active.size).toBe(200);
-  expect(tracker.max()).toBeLessThanOrEqual(200);
+  expect(active.size).toBe(100);
+  expect(tracker.max()).toBeLessThanOrEqual(100);
   for (const code of tabOneExpected) {
     expect(active.has(code)).toBe(true);
   }
@@ -206,7 +209,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   await expect(screenerRows(page).first()).not.toContainText("실시간 아님");
   const subscribedHeatmap = heatmapCodes.filter((code) => active.has(code));
   const cutHeatmap = heatmapCodes.filter((code) => !active.has(code));
-  expect(subscribedHeatmap.length).toBe(200 - tabOneExpected.length);
+  expect(subscribedHeatmap.length).toBe(100 - tabOneExpected.length);
   expect(subscribedHeatmap.length).toBeGreaterThan(0);
   expect(cutHeatmap.length).toBe(heatmapCodes.length - subscribedHeatmap.length);
   expect(hub.connections).toHaveLength(1);
