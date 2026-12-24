@@ -24,8 +24,8 @@ function accessQueryOptions(enabled: boolean) {
   };
 }
 
-export function useBookReplayAccess() {
-  return useQuery(accessQueryOptions(true));
+export function useBookReplayAccess(enabled = true) {
+  return useQuery(accessQueryOptions(enabled));
 }
 
 export function useBookReplayAvailable(enabled: boolean): boolean {

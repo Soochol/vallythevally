@@ -30,6 +30,8 @@ import { formatShortDay } from "../../replay/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../../feed/tradeTape";
 import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
+import { isVisitor } from "../../stores/persist";
+import { passVisitorGate } from "../../stores/visitorGate";
 
 export interface TickReplayMenuContext {
   readonly days: ReadonlySet<string>;
@@ -151,8 +153,10 @@ function chartItems(
     kind: "action",
     label: "관심종목에 넣기",
     hint: symbolMembershipHint(useWatchlistStore.getState().lists, view.symbol),
-    keepOpen: true,
-    onSelect: onOpenWatchPicker,
+    keepOpen: !isVisitor(),
+    onSelect: () => {
+      if (passVisitorGate("watchlist")) onOpenWatchPicker();
+    },
   };
   const pointHeading = chartPointHeading(view, point);
   const barTime = surface.barTimeAt(at);
@@ -163,7 +167,9 @@ function chartItems(
   ];
   return [
     { kind: "heading", label: [pointHeading.title, ...(pointHeading.aside === undefined ? [] : [pointHeading.aside])].join(" · ") },
-    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
+    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => {
+      if (passVisitorGate("drawing")) surface.placeHorizontalLine(at);
+    } },
     watchAction,
     ...(timeActions.length > 0 ? [{ kind: "separator" as const }, ...timeActions] : []),
     { kind: "separator" },

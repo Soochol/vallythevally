@@ -109,6 +109,7 @@ import { usePersistStore } from "./persist";
 import { useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
 import { windowRefs } from "./windowRefs";
+import { passVisitorGate } from "./visitorGate";
 
 export * from "./layoutLinks";
 export * from "./layoutModel";
@@ -461,6 +462,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       else get().selectTab(shown.id);
     },
     openWindow: (kind, targetGroup, options) => {
+      if (!passVisitorGate({ window: kind })) return null;
       const { layout, lastUsedLink, groupSymbols } = get();
       const { windows, placement } = layout;
       if (!canCreateWindow(kind) || windows.length >= MAX_WINDOWS || windows.filter((w) => w.kind === kind).length >= WINDOW_KINDS[kind].maxCount) return null;

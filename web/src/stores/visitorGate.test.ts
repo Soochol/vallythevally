@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { WINDOW_KINDS, type WindowKind } from "../layout/kinds";
+import { useCommPanelStore } from "./commPanel";
+import { useDrawingSession } from "./drawingSession";
+import { useLayoutStore } from "./layout";
+import { usePersistStore } from "./persist";
+import { passVisitorGate, useLoginPromptStore } from "./visitorGate";
+
+const visitorWindows: readonly WindowKind[] = ["chart", "book", "trades", "program", "ranking"];
+const memberWindows = (Object.keys(WINDOW_KINDS) as WindowKind[]).filter((kind) => !visitorWindows.includes(kind));
+
+beforeEach(() => {
+  usePersistStore.getState().setPhase({ kind: "visitor" });
+  useLoginPromptStore.setState({ open: false });
+});
+
+describe("방문자 로그인 문", () => {
+  test.each(visitorWindows)("%s 창은 로그인 없이 연다", (kind) => {
+    expect(passVisitorGate({ window: kind })).toBe(true);
+    expect(useLoginPromptStore.getState().open).toBe(false);
+  });
+
+  test.each(memberWindows)("%s 창은 로그인 창을 연다", (kind) => {
+    expect(passVisitorGate({ window: kind })).toBe(false);
+    expect(useLoginPromptStore.getState().open).toBe(true);
+  });
+
+  test.each(["layout", "watchlist", "drawing", "replay", "community", "settings"] as const)("%s 기능은 로그인 창을 연다", (feature) => {
+    expect(passVisitorGate(feature)).toBe(false);
+    expect(useLoginPromptStore.getState().open).toBe(true);
+  });
+
+  test.each([["workspace", true], ["home", true], ["heatmap", false], ["journal", false]])("%s 페이지 통과는 %s", (page, passes) => {
+    expect(passVisitorGate({ page })).toBe(passes);
+  });
+
+  test("로그인한 사람은 어느 것도 막지 않는다", () => {
+    usePersistStore.getState().setPhase({ kind: "ready" });
+    expect(passVisitorGate("layout")).toBe(true);
+    expect(passVisitorGate({ window: "order" })).toBe(true);
+    expect(useLoginPromptStore.getState().open).toBe(false);
+  });
+
+  test("막힌 창은 배치에 더하지 않고, 그리기 도구는 잡히지 않고, 채팅은 열리지 않는다", () => {
+    const before = useLayoutStore.getState().layout.windows.length;
+
+    expect(useLayoutStore.getState().openWindow("order")).toBeNull();
+    useDrawingSession.getState().setTool(useLayoutStore.getState().layout.windows[0]!.id, "trendline");
+    useCommPanelStore.getState().toggleChat();
+
+    expect(useLayoutStore.getState().layout.windows).toHaveLength(before);
+    expect(useDrawingSession.getState().tool).toBeNull();
+    expect(useCommPanelStore.getState().chatOpen).toBe(false);
+  });
+});

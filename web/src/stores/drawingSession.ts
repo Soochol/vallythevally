@@ -4,6 +4,7 @@ import type { DrawingBody, DrawingTool } from "../chart/drawings/types";
 import type { ModeId } from "../chart/drawings/gestures";
 import type { WindowId } from "../layout/kinds";
 import { useSelectionStore } from "./selection";
+import { passVisitorGate } from "./visitorGate";
 
 export type DrawingEditor = { kind: "settings" | "text"; original: DrawingBody; draft: DrawingBody; committed: DrawingBody };
 export interface Popup { x: number; y: number; id: string | null; fromChart?: boolean }
@@ -40,7 +41,10 @@ export const useDrawingSession = create<DrawingSession>()((set) => {
   const patch = (s: DrawingSession, cellId: WindowId, change: Partial<CellDrawing>) => ({ cells: { ...s.cells, [cellId]: { ...cellDrawing(s, cellId), ...change } } });
   return {
     tool: null, mode: null, pinnedTool: null, clip: null, cells: {},
-    setTool: (cellId, tool, pinned = false) => set((s) => ({ tool, mode: null, pinnedTool: pinned ? tool : null, ...patch(s, cellId, { selected: [], popup: null }) })),
+    setTool: (cellId, tool, pinned = false) => {
+      if (tool !== null && !passVisitorGate("drawing")) return;
+      set((s) => ({ tool, mode: null, pinnedTool: pinned ? tool : null, ...patch(s, cellId, { selected: [], popup: null }) }));
+    },
     select: (cellId, ids, toggle = false) => set((s) => {
       const current = cellDrawing(s, cellId).selected;
       return patch(s, cellId, { selected: toggle ? [...current.filter((id) => !ids.includes(id)), ...ids.filter((id) => !current.includes(id))] : ids });

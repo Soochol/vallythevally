@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccountStore } from "../../stores/account";
+import { useSelectionStore } from "../../stores/selection";
 import { closeLoginPrompt, openLoginPrompt, useLoginPromptStore } from "../../stores/visitorGate";
 import { LoginPanel, useLoginPanel } from "../landing/LoginPanel";
 
@@ -9,6 +10,9 @@ export function VisitorLoginButton() {
   const panel = useLoginPanel();
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   const [resumed] = useState(() => panel.mail.pending !== null);
+  useEffect(() => {
+    if (open) useSelectionStore.getState().closeDialog();
+  }, [open]);
   useEffect(() => {
     if (failure !== null || resumed) openLoginPrompt();
     return closeLoginPrompt;

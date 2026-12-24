@@ -19,6 +19,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
+import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
@@ -65,7 +66,7 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
     if (editorHidden) keepDrawingEditor(cellId, false);
   }, [cellId, editorHidden, cell.editor]);
   const isMinuteStock = view !== null && isMinutePeriod(view.period) && !isIndexCode(view.symbol);
-  const access = useBookReplayAccess();
+  const access = useBookReplayAccess(!useIsVisitor());
   const available = bookReplayAvailable(access);
   const daysQuery = useBookReplayDays(view?.symbol ?? "", desktop && available && isMinuteStock);
   const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));

@@ -13,6 +13,7 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { listGroups } from "../../layout/dock/tree";
 import { chartWindows, fittedDock, useLayoutStore, type EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { passVisitorGate } from "../../stores/visitorGate";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { menuIndex } from "../../ui/position";
 import { periodBarLabel } from "../../lib/symbol";
@@ -153,7 +154,7 @@ function DrawingRail() {
           : pinnedButton(pinnedTools[shownPins - 1]!))}
       </div>
       <div className="draw-rail-break" />
-      {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id }))}><Icon path={m.icon} /></button>)}
+      {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => { if (passVisitorGate("drawing")) action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id })); }}><Icon path={m.icon} /></button>)}
       <MagnetButton action={action} keys={keys} />
       <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
       <MoreButton cellId={cellId} action={action} keys={keys} treeOpen={treeOpen} />
