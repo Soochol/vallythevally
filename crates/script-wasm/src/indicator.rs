@@ -1,4 +1,5 @@
 use script::Indicator;
+use script::exec::ExecError;
 use script::stream::{Bar, IndicatorRun};
 
 pub struct Columns<'a> {
@@ -30,7 +31,7 @@ fn bars<'a>(c: &'a Columns) -> Result<impl Iterator<Item = Bar> + 'a, String> {
     let program_known = !c.program_net.is_empty();
     for (name, len) in [("open", c.open.len()), ("high", c.high.len()), ("low", c.low.len()), ("close", c.close.len()), ("volume", c.volume.len()), ("program", if program_known { c.program_net.len() } else { total })] {
         if len != total {
-            return Err(format!("봉 열 `{name}`의 길이가 {len}인데 {total}이어야 합니다."));
+            return Err(ExecError::LengthMismatch { field: name, len, expected: total }.to_string());
         }
     }
     Ok((0..total).map(move |i| Bar { t: c.t[i], open: c.open[i], high: c.high[i], low: c.low[i], close: c.close[i], volume: c.volume[i], program_net: if program_known { c.program_net[i] } else { f64::NAN } }))

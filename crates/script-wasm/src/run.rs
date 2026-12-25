@@ -1,5 +1,6 @@
 use backtest::metrics::thinned;
 use backtest::{Date, ExitReason, Market, Stock, Strategy};
+use script::exec::ExecError;
 use serde_json::{Value, json};
 
 pub const TRADES_SHOWN: usize = 500;
@@ -88,7 +89,7 @@ fn owned(c: &Columns, bar_seconds: f64) -> Result<Vec<(Owned, Vec<Date>)>, Strin
     let total = c.t.len();
     for (name, column) in [("open", c.open), ("high", c.high), ("low", c.low), ("close", c.close), ("volume", c.volume)] {
         if column.len() != total {
-            return Err(format!("봉 열 `{name}`의 길이가 {}인데 {total}이어야 합니다.", column.len()));
+            return Err(ExecError::LengthMismatch { field: name, len: column.len(), expected: total }.to_string());
         }
     }
     if c.offsets.len() != c.codes.len() + 1 || c.offsets.first() != Some(&0) || c.offsets.last().map(|&o| o as usize) != Some(total) || c.offsets.windows(2).any(|w| w[1] < w[0]) {

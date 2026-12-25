@@ -6,6 +6,7 @@ use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::indicator::{Indicator, Plot};
+use crate::josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 
@@ -152,22 +153,6 @@ pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagno
 
 fn is_strategy_call(expr: &Expr) -> bool {
     matches!(&expr.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if StrategyFunction::from_name(name).is_some()))
-}
-
-fn has_batchim(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    match lower.chars().last() {
-        Some('0' | '1' | '3' | '6' | '7' | '8') => true,
-        Some('l' | 'm' | 'n') => true,
-        Some(syllable @ '가'..='힣') => !(syllable as u32 - '가' as u32).is_multiple_of(28),
-        Some('e') => ["le", "me", "ne"].iter().any(|ending| lower.ends_with(ending)),
-        Some('g') => lower.ends_with("ng"),
-        _ => false,
-    }
-}
-
-pub(crate) fn particle<'p>(word: &str, after_batchim: &'p str, after_vowel: &'p str) -> &'p str {
-    if has_batchim(word) { after_batchim } else { after_vowel }
 }
 
 pub(crate) fn topic(word: &str) -> String {

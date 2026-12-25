@@ -8,6 +8,7 @@ mod format;
 mod kernels;
 pub mod graph;
 pub mod indicator;
+mod josa;
 mod lexer;
 pub mod limits;
 mod parser;

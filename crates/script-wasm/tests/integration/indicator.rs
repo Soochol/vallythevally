@@ -69,6 +69,17 @@ fn bars_that_do_not_line_up_and_code_with_errors_are_refused() {
 }
 
 #[test]
+fn a_short_column_is_refused_with_the_particle_of_the_expected_length() {
+    let refused = |len: usize| {
+        let full = vec![1.0; len];
+        let columns = Columns { t: &full, open: &full, high: &full, low: &full, close: &full[..len - 1], volume: &full, program_net: &[] };
+        Run::new(SOURCE, &[], &[], &columns).err().unwrap()
+    };
+    assert_eq!(refused(5), "봉 열 `close`의 길이가 4인데 5여야 합니다.");
+    assert_eq!(refused(10), "봉 열 `close`의 길이가 9인데 10이어야 합니다.");
+}
+
+#[test]
 fn the_analysis_tells_the_chart_what_to_draw_and_reads_it_back_in_korean() {
     let analysis = service::analyze_indicator("n = param(20, 5, 60, step=5, label=\"기간\")\nplot(sma(close, n), \"평균\")\nplot(ichimoku_span_a(), \"A\", shift=25)\nplot(ichimoku_span_b(), \"B\", shift=25)\nplot(close, \"후행\", shift=-25)\n");
     assert_eq!(analysis["ok"], json!(true), "{analysis}");

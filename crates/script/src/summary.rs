@@ -2,6 +2,7 @@ use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
 use crate::indicator::Indicator;
+use crate::josa::{particle, toward};
 use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,21 +13,20 @@ pub struct SummaryLine {
 
 const MAX_PHRASE: usize = 240;
 
-fn has_batchim(text: &str) -> bool {
-    match text.chars().rev().find(|c| !matches!(c, ')' | ' ' | '%')) {
-        Some(c @ '가'..='힣') => !(c as u32 - 0xAC00).is_multiple_of(28),
-        Some(c) if c.is_ascii_digit() => matches!(c, '0' | '1' | '3' | '6' | '7' | '8'),
-        Some(c) if c.is_ascii_alphabetic() => matches!(c.to_ascii_lowercase(), 'l' | 'm' | 'n'),
-        _ => false,
-    }
+fn spoken(text: &str) -> &str {
+    text.trim_end_matches(|c: char| !c.is_alphanumeric())
 }
 
 fn subject(text: &str) -> String {
-    format!("{text}{}", if has_batchim(text) { "이" } else { "가" })
+    format!("{text}{}", particle(spoken(text), "이", "가"))
 }
 
 fn object(text: &str) -> String {
-    format!("{text}{}", if has_batchim(text) { "을" } else { "를" })
+    format!("{text}{}", particle(spoken(text), "을", "를"))
+}
+
+fn with(text: &str) -> String {
+    format!("{text}{}", particle(spoken(text), "과", "와"))
 }
 
 fn of(text: &str) -> String {
@@ -103,13 +103,13 @@ impl Phrases<'_> {
                     CompareOp::Ge => format!("{} {} 이상", subject(&a), b),
                     CompareOp::Lt => format!("{} {}보다 작음", subject(&a), b),
                     CompareOp::Le => format!("{} {} 이하", subject(&a), b),
-                    CompareOp::Eq => format!("{} {}와 같음", subject(&a), b),
-                    CompareOp::Ne => format!("{} {}와 다름", subject(&a), b),
+                    CompareOp::Eq => format!("{} {} 같음", subject(&a), with(&b)),
+                    CompareOp::Ne => format!("{} {} 다름", subject(&a), with(&b)),
                 }
             }
             Node::And(a, b) => format!("{}, 그리고 {}", self.raw(a), self.raw(b)),
             Node::Or(a, b) => format!("({} 또는 {})", self.raw(a), self.raw(b)),
-            Node::Not(a) => format!("({})이 아님", self.raw(a)),
+            Node::Not(a) => format!("{} 아님", subject(&format!("({})", self.raw(a)))),
             Node::Select { test, then, otherwise } => format!("({}이면 {}, 아니면 {})", self.raw(test), self.raw(then), self.raw(otherwise)),
             Node::Call(builtin, args) => self.call(builtin, &args),
         }
@@ -156,8 +156,8 @@ impl Phrases<'_> {
             Builtin::BarsSince => format!("({}) 뒤 지난 봉 수", x(0)),
             Builtin::Defined => format!("{} 값이 있음", x(0)),
             Builtin::Abs => format!("|{}|", x(0)),
-            Builtin::Min => format!("{}와 {} 중 작은 값", x(0), x(1)),
-            Builtin::Max => format!("{}와 {} 중 큰 값", x(0), x(1)),
+            Builtin::Min => format!("{} {} 중 작은 값", with(&x(0)), x(1)),
+            Builtin::Max => format!("{} {} 중 큰 값", with(&x(0)), x(1)),
             Builtin::Log => format!("log({})", x(0)),
             Builtin::Sqrt => format!("√({})", x(0)),
             Builtin::Round => format!("{} 반올림", x(0)),
@@ -244,7 +244,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 };
                 let capital = phrases.graph.constant(*capital).map_or_else(|| "?".into(), won);
                 let compared = match benchmark {
-                    Some(index) if !period.is_minute() => format!(", {}{} 비교", index.korean(), if has_batchim(index.korean()) { "과" } else { "와" }),
+                    Some(index) if !period.is_minute() => format!(", {} 비교", with(index.korean())),
                     _ => String::new(),
                 };
                 format!("「{name}」 {} 전략{range}, 시작 자산 {capital}{compared}.", period_name(*period))
@@ -277,7 +277,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                     None => format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세는 매도일의 법정 세율.", value(*commission), value(*slippage)),
                 }
             }
-            Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
+            Action::Plot { value: shown, label } => format!("표시: {} 「{label}」{} 그린다.", object(&phrases.phrase(*shown)), toward(spoken(label))),
             Action::Fills { volume_share, price_limits, halted, tick } => {
                 let on = |id: &ExprId| phrases.graph.constant(*id).is_some_and(|v| v != 0.0);
                 format!(
@@ -295,7 +295,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                     crate::program::Every::Monthly => "매달",
                     crate::program::Every::Quarterly => "매 분기",
                 };
-                format!("리밸런싱: {every} 마지막 봉에 {}이 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.", phrases.phrase(*hold))
+                format!("리밸런싱: {every} 마지막 봉에 {} 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.", subject(&phrases.phrase(*hold)))
             }
             Action::Holdout(Holdout::Percent(pct)) => format!("표본 밖 검증: 마지막 {}% 구간을 봉인한다.", value(*pct)),
             Action::Holdout(Holdout::From(from)) => format!("표본 밖 검증: {from}부터 봉인한다."),

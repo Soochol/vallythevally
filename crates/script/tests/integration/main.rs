@@ -12,4 +12,5 @@ mod indicator;
 mod kernels;
 mod no_panic;
 mod statements;
+mod summary;
 mod timeframe;
