@@ -120,7 +120,7 @@ test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대에�
   const indicatorsTab = screen.getByRole("tab", { name: /^지표/ });
   pointerDown(indicatorsTab);
   fireEvent.click(indicatorsTab);
-  fireEvent.click(screen.getByRole("option", { name: "RSI" }));
+  fireEvent.click(await screen.findByRole("option", { name: "RSI" }));
   fireEvent.click(await screen.findByRole("button", { name: "색 더 보기" }));
   fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
   const colorDialog = screen.getByRole("dialog", { name: "선 색" });

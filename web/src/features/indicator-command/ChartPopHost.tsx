@@ -3,7 +3,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type ChartPop } from "../../stores/selection";
 import { Popover } from "../../ui/Popover";
-import { IndicatorAddPanel } from "./IndicatorAddPanel";
+import { IndicatorAdd, loadIndicatorAdd } from "./IndicatorAdd";
 import { loadIndicatorDetail } from "./IndicatorDetail";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
@@ -29,6 +29,7 @@ export function preloadChartPops(): void {
   void loadIndicatorPopover().catch(() => {});
   void loadLegendPopover().catch(() => {});
   void loadIndicatorDetail().catch(() => {});
+  void loadIndicatorAdd().catch(() => {});
 }
 
 export function ChartPopHost() {
@@ -80,9 +81,11 @@ function IndicatorBubble({ pop, onClose }: { pop: Extract<ChartPop, { kind: "ind
 
 function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>; onClose(): void }) {
   const anchor = useRef(pop.anchor);
-  return <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="지표 더하기" data-chart-control="" className="chart-pop" onKeyDown={undoKeys}>
-    <IndicatorAddPanel cellId={pop.cellId} section={pop.section} autoFocus onSection={(section) => useSelectionStore.getState().openChartPop({ ...pop, section })} />
-  </Popover>;
+  return <Suspense fallback={null}>
+    <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="지표 더하기" data-chart-control="" className="chart-pop" onKeyDown={undoKeys}>
+      <IndicatorAdd cellId={pop.cellId} section={pop.section} autoFocus onSection={(section) => useSelectionStore.getState().openChartPop({ ...pop, section })} />
+    </Popover>
+  </Suspense>;
 }
 
 function SettingsPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "settings" }>; onClose(): void }) {
