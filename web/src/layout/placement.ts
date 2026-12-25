@@ -9,7 +9,9 @@ export type DockNode =
 export type DockFloat = { id: string; tabs: WindowId[]; active: WindowId; rect: Rect };
 export type DockPlacement = { root: DockNode; floats: DockFloat[] };
 export type CanvasPlacement = { rects: Record<WindowId, Rect>; order: WindowId[]; alwaysOnTop?: WindowId[] };
-export type Placement = { v: 1; dock: DockPlacement | null; canvas: CanvasPlacement | null };
+export type FilledNeighbour = { window: WindowId; before: Rect; after: Rect };
+export type TuckedWindow = { window: WindowId; filled: FilledNeighbour[] };
+export type Placement = { v: 1; dock: DockPlacement | null; canvas: CanvasPlacement | null; tucked?: TuckedWindow[] };
 
 export const MAX_DOCK_DEPTH = 32;
 
@@ -100,6 +102,29 @@ function readCanvas(raw: unknown): CanvasPlacement | null {
   return alwaysOnTop && alwaysOnTop.length > 0 ? { ...base, alwaysOnTop } : base;
 }
 
+function readFilled(raw: unknown): FilledNeighbour | null {
+  if (!isFields(raw) || !isString(raw.window)) return null;
+  const before = readRect(raw.before);
+  const after = readRect(raw.after);
+  return before && after ? { window: windowId(raw.window), before, after } : null;
+}
+
+function readTucked(raw: unknown): TuckedWindow[] | null {
+  if (!Array.isArray(raw)) return null;
+  const tucked: TuckedWindow[] = [];
+  for (const entry of raw) {
+    if (!isFields(entry) || !isString(entry.window) || !Array.isArray(entry.filled)) return null;
+    const filled: FilledNeighbour[] = [];
+    for (const value of entry.filled) {
+      const neighbour = readFilled(value);
+      if (!neighbour) return null;
+      filled.push(neighbour);
+    }
+    tucked.push({ window: windowId(entry.window), filled });
+  }
+  return tucked;
+}
+
 export function parsePlacement(raw: unknown): Placement {
   if (isFields(raw) && Object.keys(raw).length === 0) return { v: 1, dock: null, canvas: null };
   if (!isFields(raw) || raw.v !== 1) {
@@ -113,7 +138,9 @@ export function parsePlacement(raw: unknown): Placement {
     if (!parsed) bad.push(key);
     return parsed;
   };
-  const placement: Placement = { v: 1, dock: pick("dock", raw.dock, readDock), canvas: pick("canvas", raw.canvas, readCanvas) };
+  const base: Placement = { v: 1, dock: pick("dock", raw.dock, readDock), canvas: pick("canvas", raw.canvas, readCanvas) };
+  const tucked = pick("tucked", raw.tucked, readTucked);
+  const placement: Placement = tucked && tucked.length > 0 ? { ...base, tucked } : base;
   if (bad.length) console.warn(`배치의 ${bad.join(", ")} 모양이 틀려 버립니다`, raw);
   return placement;
 }

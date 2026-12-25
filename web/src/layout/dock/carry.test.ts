@@ -210,3 +210,30 @@ test("떠 있는 창을 접힌 도킹 묶음에 붙이거나 떠 있는 창끼�
     floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: rect1 }],
   });
 });
+
+const floatRect = { x: 0.2, y: 0.2, w: 0.3, h: 0.3 };
+const floating = (name: string, ...tabs: string[]) => ({ id: name, tabs: tabs.map(windowId), active: windowId(tabs[0]!), rect: floatRect });
+const movedRect = { x: 0.5, y: 0.4, w: 0.3, h: 0.3 };
+
+test("떠 있는 창을 옮겨도 그 창에 넣어 둔 탭과 통째로 넣어 둔 떠 있는 창이 남는다", () => {
+  const saved: DockPlacement = { root: group("g1", ["c"]), floats: [floating("f1", "b", "w"), floating("f2", "o")] };
+  const drawn: DockPlacement = { root: saved.root, floats: [floating("f1", "b")] };
+  const next: DockPlacement = { root: saved.root, floats: [{ ...floating("f1", "b"), rect: movedRect }] };
+  expect(carryMove(saved, drawn, next, windowId("b")).floats).toEqual([floating("f2", "o"), { ...floating("f1", "b", "w"), rect: movedRect }]);
+});
+
+test("새로 띄운 창의 id가 넣어 둔 떠 있는 창과 겹치면 넣어 둔 쪽에 다른 id를 준다", () => {
+  const saved: DockPlacement = { root: row(0.5, group("g1", ["c"]), group("g2", ["b"])), floats: [floating("f1", "o")] };
+  const drawn: DockPlacement = { root: saved.root, floats: [] };
+  const next = detachWindow(drawn, windowId("b"), movedRect);
+  const carried = carryMove(saved, drawn, next, windowId("b"));
+  expect(carried.floats.map((float) => float.tabs)).toEqual([["o"], ["b"]]);
+  expect(new Set(carried.floats.map((float) => float.id)).size).toBe(2);
+});
+
+test("넣어 둔 탭이 낀 묶음에서 순서를 바꿔도 넣어 둔 탭은 남는다", () => {
+  const saved = placed(row(0.5, group("g1", ["c"]), group("g2", ["b", "w", "o"])));
+  const drawn = placed(row(0.5, group("g1", ["c"]), group("g2", ["b", "o"])));
+  const carried = carryMove(saved, drawn, putTab(drawn, windowId("o"), "g2", 0), windowId("o"));
+  expect(tabsOf(carried)).toEqual([["c"], ["o", "b", "w"]]);
+});

@@ -175,3 +175,25 @@ test("예전 형식 떠 있는 창이 새 형식 f1 앞에 있어도 겹치지 �
   ]);
   expect(warn).not.toHaveBeenCalled();
 });
+
+const tucked = [{ window: "w", filled: [{ window: "c1", before: { x: 0, y: 0, w: 0.7, h: 1 }, after: { x: 0, y: 0, w: 1, h: 1 } }] }, { window: "o", filled: [] }];
+
+test("넣어 둔 창 목록은 넣은 순서대로 읽는다", () => {
+  const warn = silence();
+  const raw = { v: 1, dock, canvas, tucked };
+  expect(JSON.parse(JSON.stringify(parsePlacement(JSON.parse(JSON.stringify(raw)))))).toEqual(raw);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test("빈 목록은 키를 두지 않는다", () => {
+  expect(parsePlacement({ v: 1, dock, canvas, tucked: [] })).not.toHaveProperty("tucked");
+});
+
+test.each([["객체", {}], ["창 없음", [{ filled: [] }]], ["filled 없음", [{ window: "w" }]], ["사각형이 틀림", [{ window: "w", filled: [{ window: "c1", before: {}, after: {} }] }]]])("tucked 모양이 틀리면(%s) tucked만 버리고 알린다", (_name, value) => {
+  const warn = silence();
+  const read = parsePlacement({ v: 1, dock, canvas, tucked: value });
+  expect(read).not.toHaveProperty("tucked");
+  expect(read.dock).not.toBeNull();
+  expect(read.canvas).not.toBeNull();
+  expect(warn).toHaveBeenCalledOnce();
+});

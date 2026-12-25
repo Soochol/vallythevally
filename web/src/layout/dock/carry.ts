@@ -1,6 +1,6 @@
 import type { WindowId } from "../kinds";
-import type { DockNode, DockPlacement } from "../placement";
-import { isFloating } from "./floats";
+import type { DockFloat, DockNode, DockPlacement } from "../placement";
+import { isFloating, newFloatId } from "./floats";
 import { findGroup, groupOfWindow, listGroups, newGroupId, nodeAt, putTab, replaceAt, updateSplit, withoutWindow, type Branch, type SplitNode, type SplitPath } from "./tree";
 
 const groupIds = (node: DockNode): Set<string> => new Set(listGroups(node).map((group) => group.id));
@@ -65,7 +65,39 @@ function reorderHome(saved: DockPlacement, order: readonly WindowId[], window: W
   const home = groupOfWindow(saved.root, window);
   if (!home) return saved;
   const tabs = order.filter((tab) => home.tabs.includes(tab));
-  return tabs.every((tab, index) => tab === home.tabs[index]) ? saved : putTab(saved, window, home.id, tabs.indexOf(window));
+  const current = home.tabs.filter((tab) => tabs.includes(tab));
+  if (tabs.every((tab, index) => tab === current[index])) return saved;
+  const others = home.tabs.filter((tab) => tab !== window);
+  const previous = tabs[tabs.indexOf(window) - 1];
+  return putTab(saved, window, home.id, previous ? others.indexOf(previous) + 1 : others.indexOf(tabs[1]!));
+}
+
+function woven(tabs: readonly WindowId[], original: readonly WindowId[], unseen: readonly WindowId[]): WindowId[] {
+  const result = [...tabs];
+  for (const tab of unseen) {
+    const previous = original.slice(0, original.indexOf(tab)).findLast((candidate) => result.includes(candidate));
+    result.splice(previous ? result.indexOf(previous) + 1 : 0, 0, tab);
+  }
+  return result;
+}
+
+function withUnseenTabs(saved: readonly DockFloat[], drawn: DockPlacement, next: DockFloat[]): DockFloat[] {
+  const seen = new Set([...tabsOf(drawn.root), ...drawn.floats.flatMap((float) => float.tabs)]);
+  const drawnIds = new Set(drawn.floats.map((float) => float.id));
+  let floats = next;
+  const apart: DockFloat[] = [];
+  for (const float of saved) {
+    const unseen = float.tabs.filter((tab) => !seen.has(tab));
+    const [first] = unseen;
+    if (!first) continue;
+    if (drawnIds.has(float.id) && floats.some((candidate) => candidate.id === float.id)) {
+      floats = floats.map((candidate) => (candidate.id === float.id ? { ...candidate, tabs: woven(candidate.tabs, float.tabs, unseen) } : candidate));
+    } else {
+      const id = [...floats, ...apart].some((candidate) => candidate.id === float.id) ? newFloatId([...floats, ...apart, ...saved]) : float.id;
+      apart.push({ ...float, id, tabs: unseen, active: unseen.includes(float.active) ? float.active : first });
+    }
+  }
+  return apart.length > 0 ? [...apart, ...floats] : floats;
 }
 
 export function carryMove(saved: DockPlacement, drawn: DockPlacement, next: DockPlacement, window: WindowId): DockPlacement {
@@ -73,7 +105,7 @@ export function carryMove(saved: DockPlacement, drawn: DockPlacement, next: Dock
   if (order) return reorderHome(saved, order, window);
   const rest = withoutWindow(saved, window);
   if (!rest) return saved;
-  if (isFloating(next, window)) return { root: rest.root, floats: next.floats };
+  if (isFloating(next, window)) return { root: rest.root, floats: withUnseenTabs(saved.floats, drawn, next.floats) };
   const path = pathOfWindow(next.root, window);
   const target = groupOfWindow(next.root, window);
   if (!path || !target) return saved;
