@@ -2,8 +2,10 @@ import { create } from "zustand";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
-import { type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
+import { addIndicator, type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
+import type { LibraryEntry } from "../../stores/customIndicators";
+import { customConfigsOf, isDrawable, newCustomIndicator } from "../indicator-dialog/customConfig";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import {
   patchPhoneStateRecord,
@@ -92,6 +94,8 @@ export interface PhoneStockStore extends PersistedStockSettings {
   toggleIndicatorKind(kind: IndicatorKind): void;
   removeIndicator(id: string): void;
   toggleIndicatorVisible(id: string): void;
+  toggleCustomIndicator(entry: LibraryEntry): void;
+  setCustomParam(id: string, key: string, value: number): void;
   addPriceAlert(symbol: SymbolCode, price: number): PhonePriceAlert | null;
   removePriceAlert(id: string): void;
   hydrateFromStorage(): void;
@@ -192,6 +196,30 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         },
       };
     });
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
+  },
+
+  toggleCustomIndicator: (entry) => {
+    const existing = customConfigsOf(get().chartSettings, entry.id);
+    if (existing.length > 0) {
+      for (const config of existing) get().removeIndicator(config.id);
+      return;
+    }
+    if (!isDrawable(entry)) return;
+    const { spec, style, placement } = newCustomIndicator(entry, get().chartSettings.indicators);
+    set((state) => ({ chartSettings: addIndicator(state.chartSettings, spec, style, () => makeIndicatorId("custom"), placement).settings }));
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
+  },
+
+  setCustomParam: (id, key, value) => {
+    set((state) => ({
+      chartSettings: {
+        ...state.chartSettings,
+        indicators: state.chartSettings.indicators.map((item) =>
+          item.id === id && item.spec.kind === "custom" ? { ...item, spec: { ...item.spec, params: { ...item.spec.params, [key]: value } } } : item,
+        ),
+      },
+    }));
     patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 

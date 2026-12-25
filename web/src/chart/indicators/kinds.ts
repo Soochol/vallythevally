@@ -5,6 +5,7 @@ import type { QuoteDepthSource } from "../../api/generated/QuoteDepthSource";
 import type { SpecValidation } from "../../wasm/indicators/indicators.js";
 import { isHexColor, isPaletteColorToken, PRESET_COLORS, shiftPaletteToken, type HexColor, type PaletteColorToken } from "../../lib/colors";
 import { adaptHexForBackground } from "../../lib/colorContrast";
+import { CUSTOM_FALLBACK_NAME, customLineIds, customName, customTitle, customParams, isCustom, type CustomLineId, type CustomSpec } from "./custom";
 
 export type QuoteDepthSpec = {
   kind: "quoteDepth";
@@ -91,7 +92,7 @@ export type ProIndicatorSpec = AnchoredVwapSpec | VolumeProfileSpec | TapeVeloci
 export type InvestorFlowSpec = ForeignFlowSpec | InstitutionFlowSpec;
 export type FlowSpec = InvestorFlowSpec | ProgramFlowSpec;
 export type MicroSpec = TickCvdSpec | ProgramFlowSpec;
-export type IndicatorSpec = TechnicalSpec | { [K in FinancialMetric]: { kind: K } }[FinancialMetric] | QuoteSpec | MicroSpec | InvestorFlowSpec | ProIndicatorSpec;
+export type IndicatorSpec = TechnicalSpec | { [K in FinancialMetric]: { kind: K } }[FinancialMetric] | QuoteSpec | MicroSpec | InvestorFlowSpec | ProIndicatorSpec | CustomSpec;
 export type FinancialSpec = Extract<IndicatorSpec, { kind: FinancialMetric }>;
 export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매출액", operating_income: "영업이익", owner_roe: "지배주주 ROE", investing_cash_flow: "투자활동 현금흐름", dps: "DPS", debt_ratio: "부채비율" };
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
@@ -118,7 +119,7 @@ export type ViewedFlowSpec = FlowSpec | ForeignBrokerFlowSpec;
 export const isViewedFlow = (spec: IndicatorSpec): spec is ViewedFlowSpec => isFlow(spec) || isForeignBrokerFlow(spec);
 export const isMicroFeed = (spec: IndicatorSpec): spec is MicroSpec | TapeVelocitySpec | ForeignBrokerFlowSpec => isMicro(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isProIndicator = (spec: IndicatorSpec): spec is ProIndicatorSpec => isAnchoredVwap(spec) || isVolumeProfile(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
-export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFinancial(spec) && !isQuote(spec) && !isMicro(spec) && !isInvestorFlow(spec) && !isProIndicator(spec);
+export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFinancial(spec) && !isQuote(spec) && !isMicro(spec) && !isInvestorFlow(spec) && !isProIndicator(spec) && !isCustom(spec);
 
 export function validateNonTechnicalSpec(spec: IndicatorSpec): SpecValidation {
   if (isTickCvd(spec) && !spec.showWhale && !spec.showLarge && !spec.showMid && !spec.showRetail) {
@@ -170,7 +171,8 @@ export type PlotLineId =
   | "tapeBar"
   | "tapeStrength"
   | "foreignBrokerBar"
-  | "foreignBrokerCum";
+  | "foreignBrokerCum"
+  | CustomLineId;
 
 export type IndicatorKind = IndicatorSpec["kind"];
 export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }>;
@@ -533,6 +535,15 @@ export const KINDS: Registry = {
     name: () => "외국계 추정 순매수",
     lines: (s) => viewLines(s.view, "foreignBrokerBar", "foreignBrokerCum"),
   },
+  custom: {
+    label: CUSTOM_FALLBACK_NAME,
+    place: "panel",
+    overPrice: true,
+    defaults: { kind: "custom", indicatorId: "", params: {}, definition: null },
+    fields: [],
+    name: customTitle,
+    lines: customLineIds,
+  },
 };
 
 export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteRatio", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
@@ -551,6 +562,7 @@ export interface NameParts { readonly head: string; readonly tokens: readonly Na
 const NAME_PARTS = new WeakMap<IndicatorSpec, NameParts>();
 
 export function nameParts(spec: IndicatorSpec): NameParts {
+  if (isCustom(spec)) return { head: customName(spec), tokens: customParams(spec).map(({ key, value }) => ({ key, text: String(value) })) };
   const known = NAME_PARTS.get(spec);
   if (known) return known;
   const name = specName(spec);

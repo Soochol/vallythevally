@@ -5,6 +5,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
+import { CUSTOM_VIEWS, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
@@ -63,7 +64,7 @@ export interface IndicatorConfig {
   spec: IndicatorSpec;
   panel: "price" | Panel["id"];
   visible: boolean;
-  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle };
+  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles };
   axis?: IndicatorAxis;
 }
 
@@ -97,6 +98,7 @@ function normalizeIndicatorStyle(kind: IndicatorKind, style: IndicatorConfig["st
     barOpacity: barOpacityOf(style, kind),
     overlayHeight: overlayHeightOf(style),
     ...(kind === "ichimoku" ? { ichimoku: ichimokuStyleOf(style) } : {}),
+    ...(kind === "custom" ? { plots: style.plots ?? {} } : {}),
   };
 }
 export function sameIndicatorStyle(
@@ -609,6 +611,26 @@ function readPanel(raw: unknown): Panel | null {
   return { id: raw.id, stretch: raw.stretch > 0 ? raw.stretch : DEFAULT_PANEL_STRETCH, ...(raw.collapsed === undefined ? {} : { collapsed: raw.collapsed }) };
 }
 
+function readPlotStyles(raw: unknown): CustomPlotStyles | null {
+  if (!isRecord(raw)) return null;
+  const styles: [string, CustomPlotStyle][] = [];
+  for (const [label, entry] of Object.entries(raw)) {
+    if (!isRecord(entry)) return null;
+    const { color, width, view } = entry;
+    if (width !== undefined && !isOneOf(WIDTHS, width)) return null;
+    if (view !== undefined && !isOneOf(CUSTOM_VIEWS, view)) return null;
+    styles.push([label, {
+      ...(isIndicatorColor(color) ? { color } : {}),
+      ...(width === undefined ? {} : { width }),
+      ...(view === undefined ? {} : { view }),
+    }]);
+  }
+  return Object.fromEntries(styles);
+}
+
+const readParams = (raw: unknown): Record<string, number> | null =>
+  isRecord(raw) && Object.values(raw).every(isNum) ? { ...(raw as Record<string, number>) } : null;
+
 function readIndicator(raw: unknown): IndicatorConfig | null {
   if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.panel !== "string" || typeof raw.visible !== "boolean") return null;
   const spec = readSpecShape(raw.spec);
@@ -623,6 +645,8 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   if (overlayHeight !== undefined && !isVolumeOverlayHeight(overlayHeight)) return null;
   const ichimoku = style.ichimoku === undefined ? undefined : readIchimokuStyle(style.ichimoku);
   if (style.ichimoku !== undefined && ichimoku === null) return null;
+  const plots = spec.kind !== "custom" || style.plots === undefined ? undefined : readPlotStyles(style.plots);
+  if (plots === null) return null;
   if (spec.kind === "ichimoku" && isRecord(style.ichimoku)) {
     if (isIndicatorColor(style.ichimoku.spanAColor)) colors = setPartColor(spec, colors, "spanA", style.ichimoku.spanAColor);
     if (isIndicatorColor(style.ichimoku.spanBColor)) colors = setPartColor(spec, colors, "spanB", style.ichimoku.spanBColor);
@@ -645,6 +669,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
       ...(barOpacity === undefined ? {} : { barOpacity }),
       ...(overlayHeight === undefined ? {} : { overlayHeight }),
       ...(ichimoku === undefined || ichimoku === null ? {} : { ichimoku }),
+      ...(plots === undefined ? {} : { plots }),
     },
     ...(axis === undefined || axis === "auto" ? {} : { axis }),
   };
@@ -710,6 +735,10 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
             maxOpacity: r.maxOpacity,
           }
         : null;
+    case "custom": {
+      const params = readParams(r.params);
+      return typeof r.indicatorId === "string" && r.indicatorId !== "" && params ? { kind: "custom", indicatorId: r.indicatorId, params, definition: null } : null;
+    }
     case "ma":
       return (r.method === "sma" || r.method === "ema") && isNum(r.period) ? { kind: "ma", method: r.method, period: r.period } : null;
     case "bollinger":
@@ -808,15 +837,16 @@ export function addIndicator(
   placement: Placement = placementOf(spec),
 ): { settings: ChartSettings; id: string } {
   const id = makeId();
+  const saved = storedSpec(spec);
   if ((placementsOf(spec.kind).includes(placement) ? placement : placementOf(spec)) === "price") {
-    return { id, settings: { ...s, indicators: [...s.indicators, { id, spec, panel: "price", visible: true, style }] } };
+    return { id, settings: { ...s, indicators: [...s.indicators, { id, spec: saved, panel: "price", visible: true, style }] } };
   }
   const panel = makeId();
   return {
     id,
     settings: {
       ...s,
-      indicators: [...s.indicators, { id, spec, panel, visible: true, style }],
+      indicators: [...s.indicators, { id, spec: saved, panel, visible: true, style }],
       panels: [...s.panels, { id: panel, stretch: DEFAULT_PANEL_STRETCH }],
     },
   };
@@ -824,7 +854,8 @@ export function addIndicator(
 
 /** 같은 종류 안에서만 바꾼다. 놓인 패널은 그대로다. */
 export function updateIndicator(s: ChartSettings, id: string, patch: Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">>): ChartSettings {
-  const indicators = s.indicators.map((i) => (i.id === id && (!patch.spec || patch.spec.kind === i.spec.kind) ? { ...i, ...patch } : i));
+  const saved = patch.spec ? { ...patch, spec: storedSpec(patch.spec) } : patch;
+  const indicators = s.indicators.map((i) => (i.id === id && (!patch.spec || patch.spec.kind === i.spec.kind) ? { ...i, ...saved } : i));
   return indicators.every((i, n) => i === s.indicators[n]) ? s : { ...s, indicators };
 }
 

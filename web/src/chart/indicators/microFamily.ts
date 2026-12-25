@@ -60,6 +60,7 @@ import {
   specLines,
   specName,
 } from "./kinds";
+import { usesProgramNet } from "./custom";
 import type { IndicatorRow, LegendValue } from "./layer";
 import {
   applyLiveTradeToTape,
@@ -69,6 +70,9 @@ import {
   tapeMetricLabel,
   tapeMetricValue,
 } from "./tapeVelocity";
+
+const PROGRAM_WON_SPEC: ProgramFlowSpec = { kind: "programFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok", showShare: false };
+const WON_PER_EOK = 1e8;
 
 export const MID_MIN_WON = 5_000_000;
 export const LARGE_MIN_WON = 30_000_000;
@@ -535,7 +539,7 @@ export class MicroIndicatorController {
     const programEligible = target !== null && !isIndexCode(target.symbol);
     const intradayEligible = programEligible && isIntraday(target.period);
     const hasCvd = configs.some((c) => isTickCvd(c.spec) && c.visible);
-    const hasProgram = configs.some((c) => isProgramFlow(c.spec) && c.visible);
+    const hasProgram = configs.some((c) => (isProgramFlow(c.spec) || usesProgramNet(c.spec)) && c.visible);
     const hasProgramShare = configs.some((c) => isProgramFlow(c.spec) && c.visible && c.spec.showShare);
     const hasTape = configs.some((c) => isTapeVelocity(c.spec) && c.visible);
     const hasForeignBroker = configs.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
@@ -821,6 +825,15 @@ export class MicroIndicatorController {
       return { text, color };
     });
     return { id: config.id, name: specName(config.spec), color: primary, values, state: "ok", panel };
+  }
+
+  programWonFor(bars: readonly Bar[]): Float64Array {
+    const period = this.target?.period ?? "1m";
+    const points = buildProgramFlowSeries(bars, period, this.program.points, this.programLiveLatestT(), PROGRAM_WON_SPEC).byTime;
+    return Float64Array.from(bars, (bar) => {
+      const entry = points.get(bar.t);
+      return entry ? Math.round(entry.bar * WON_PER_EOK) : Number.NaN;
+    });
   }
 
   programSeriesFor(config: IndicatorConfig): ProgramFlowSeriesData {

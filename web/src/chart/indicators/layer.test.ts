@@ -7,8 +7,8 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { normalizeHex, PALETTE_HEX } from "../../lib/colors";
 import type { History } from "../barFeed";
 import { trackedValuesOf } from "../legendShapes";
-import type { IndicatorConfig, Panel } from "../settings";
-import type { ThemeTokens } from "../theme";
+import { DEFAULT_FLOW_BAR_OPACITY, type IndicatorConfig, type Panel } from "../settings";
+import { type ThemeTokens, withAlpha } from "../theme";
 import { toChartTime } from "../../lib/time";
 import { createHub, type PortListener, type WorkerLike } from "./client";
 import { formatPrice, formatVolume } from "../../lib/format";
@@ -1428,7 +1428,8 @@ test("일목균형표 기간 파라미터 변경은 워커 엔진을 다시 계�
   const createMsg = f.sent.filter((m) => m.type === "create").at(-1);
   expect(createMsg?.type).toBe("create");
   if (createMsg?.type === "create") {
-    expect(JSON.parse(createMsg.engines[0]!.spec)).toEqual(updatedSpec.spec);
+    const request = createMsg.engines[0]!;
+    expect("spec" in request && JSON.parse(request.spec)).toEqual(updatedSpec.spec);
     const nextDraws: Draws = {
       conversion: set(range(0, 19), 200),
       base: set(range(0, 19), 180),
@@ -2586,5 +2587,98 @@ test("프로그램 매매 선은 실시간 값과 새 봉마다 전체를 다시
   f.layer.flush();
   expect(f.active.every((s, i) => s.setDataCalls > setsBefore[i]!)).toBe(true);
   expect(f.active.map((s) => s.data)).toEqual(updated);
+  f.layer.dispose();
+});
+
+function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" | "none"; view?: "line" | "bar" }[], extra: { series?: string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]> } = {}): IndicatorConfig {
+  return {
+    id: "mine",
+    spec: {
+      kind: "custom",
+      indicatorId: "doc",
+      params: {},
+      definition: {
+        name: "내 힘",
+        source: "plot(close, \"힘\")",
+        params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: { line: 1, col: 1, endLine: 1, endCol: 1 } }],
+        plots: plots.map(({ label, tone = "none", view = "line" }) => ({ label, shift: 0, scale: "other" as const, tone, view, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
+        series: extra.series ?? ["close"],
+        place: "own",
+        cloud: null,
+      },
+    },
+    panel: "p",
+    visible: true,
+    style: { colors: plots.map(() => "ind-1" as const), width: 1, ...(extra.styles ? { plots: extra.styles } : {}) },
+  } as unknown as IndicatorConfig;
+}
+
+const CUSTOM_PANELS: Panel[] = [{ id: "p", stretch: 0.25 }];
+const customCreated = (gen: number, lines: readonly { label: string; draw: LineDraw }[]): Exclude<FromWorker, { type: "fatal" }> => ({
+  type: "created",
+  chart: 1,
+  results: [{ id: "mine", gen, ok: true, lines: lines.map(({ label }) => ({ id: `plot:${label}` as const, shift: 0 })), draws: lines.map(({ draw }) => draw) }],
+});
+
+test("내 지표는 선마다 이름과 값을 범례에 보이고, 색을 고르지 않은 음수 막대는 부호 색을 쓰며 숨긴 선은 빼고 그린다", () => {
+  const config = customConfig([{ label: "힘" }, { label: "차이", view: "bar" }, { label: "보조" }], { styles: { 보조: { view: "hidden" } } });
+  const f = fixture("1m", [config], CUSTOM_PANELS);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(customCreated(1, [
+    { label: "힘", draw: set(range(0, 19), 3) },
+    { label: "차이", draw: { op: "set", points: [{ t: at(18), v: 2 }, { t: at(19), v: -2 }] } },
+    { label: "보조", draw: set(range(0, 19), 7) },
+  ]));
+  f.layer.flush();
+
+  const row = f.layer.rows(at(19))[0]!;
+  expect(row.name).toBe("내 힘 20");
+  expect(row.tokens).toEqual([{ key: "n", text: "20" }]);
+  expect(row.values.map((value) => value.text)).toEqual(["힘 3", "차이 −2"]);
+  const [, bars, hidden] = f.active;
+  expect(bars!.data.map((point) => point.color)).toEqual([withAlpha(TOKENS.up, DEFAULT_FLOW_BAR_OPACITY), withAlpha(TOKENS.down, DEFAULT_FLOW_BAR_OPACITY)]);
+  expect(Object.assign({}, ...hidden!.options)).toMatchObject({ visible: false });
+});
+
+test("내 지표의 코드를 고쳐 선이 늘어도 다시 계산한 값이 오기 전까지 있던 선의 점을 그대로 보인다", () => {
+  const f = fixture("1m", [customConfig([{ label: "힘" }])], CUSTOM_PANELS);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(customCreated(1, [{ label: "힘", draw: set(range(0, 19), 3) }]));
+  f.layer.flush();
+  const before = f.active[0]!.data;
+
+  f.layer.setConfigs([customConfig([{ label: "새 선" }, { label: "힘" }])], CUSTOM_PANELS);
+
+  expect(f.active.map((series) => series.data)).toContainEqual(before);
+  const create = f.sent.filter((m) => m.type === "create").at(-1);
+  expect(create?.type === "create" && create.engines.map((engine) => "script" in engine && engine.script.lines.map((line) => line.id))).toEqual([["plot:새 선", "plot:힘"]]);
+});
+
+test("프로그램 자료가 늦게 와도 내 지표가 봉마다 원 단위 값을 받고, 실시간 값은 진행 중 봉에 이어진다", async () => {
+  let arrive!: () => void;
+  const gate = new Promise<void>((resolve) => (arrive = resolve));
+  const config = customConfig([{ label: "프로그램" }], { series: ["program_net"] });
+  const f = fixture("1m", [config], CUSTOM_PANELS, false, undefined, {
+    fetchProgramSeries: async (symbol, period) => {
+      await gate;
+      return { symbol, period, state: "ready", points: CONFIRMED.map((b, i) => ({ t: b.t, netBuyAmountMillionWon: 100 * (i + 1), netBuyQty: 10 * i, buyAmountMillionWon: 300, sellAmountMillionWon: 100, programSharePct: 25 })) };
+    },
+  });
+  f.layer.setMicroTarget({ symbol: "005930", period: "1m" }, true);
+  f.layer.reset(history(CONFIRMED));
+  const creates = () => f.sent.filter((m) => m.type === "create");
+  expect(creates().at(-1)?.type === "create" && creates().length).toBeGreaterThan(0);
+  const first = creates().at(-1)! as Extract<ToWorker, { type: "create" }>;
+  expect(Array.from(first.program!.cols).every(Number.isNaN)).toBe(true);
+
+  arrive();
+  await vi.waitFor(() => expect(creates().length).toBeGreaterThan(1));
+  const late = creates().at(-1)! as Extract<ToWorker, { type: "create" }>;
+  expect(Array.from(late.program!.cols).slice(1, 4)).toEqual([1e8, 1e8, 1e8]);
+
+  const next = bar(20);
+  f.layer.advance(history(CONFIRMED, next), next, "live");
+  expect(f.layer.applyLiveProgram("005930", { t: (at(20) + 5) as UnixSeconds, price: 70_200, sellQty: 100, sellAmount: 100, buyQty: 400, buyAmount: 450, netQty: 3000, netQtyChange: 500, netAmount: 2500, netAmountChange: 150 })).toBe(true);
+  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", program: 500 * 1e6 });
   f.layer.dispose();
 });

@@ -1,12 +1,12 @@
 import type { Period } from "../../api/generated/Period";
-import type { BarTuple, Columns, Created, EngineErrorKind, EngineResult, Failed, FromWorker, LineDraw, LineInfo, Point, ToWorker } from "./protocol";
+import type { Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
 
 export interface Engine {
   lines(): string[];
   shift(index: number): number;
   line(index: number): Float64Array;
-  preview(...bar: BarTuple): Float64Array;
-  pushConfirmed(...bar: BarTuple): Float64Array;
+  preview(...bar: EngineBar): Float64Array;
+  pushConfirmed(...bar: EngineBar): Float64Array;
   free(): void;
 }
 
@@ -16,12 +16,35 @@ export interface Wasm {
   futureBarStarts(period: Period, lastStart: number, n: number): Float64Array;
 }
 
+export interface ScriptRuntime {
+  newEngine(request: ScriptRequest, cols: Columns, program: Float64Array): Engine;
+}
+
+export interface ScriptHost {
+  load(): Promise<ScriptRuntime>;
+  emit(message: FromWorker): void;
+}
+
+type Create = Extract<ToWorker, { type: "create" }>;
+
+interface Waiting {
+  msg: Create;
+  request: Extract<EngineRequest, { script: ScriptRequest }>;
+  bars: { kind: "preview" | "confirm"; bar: EngineBar }[];
+}
+
+interface Chart {
+  period: Period;
+  held: Map<string, Held>;
+  waiting: Map<string, Waiting>;
+}
+
 interface Held {
   gen: number;
   engine: Engine;
   lines: LineInfo[];
   ahead: number;
-  volumeLine: number;
+  candle: boolean[];
   times: number[];
   up: boolean[];
   future: number[];
@@ -40,43 +63,87 @@ class EngineFailure extends Error {
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class Engines {
-  private readonly charts = new Map<number, { period: Period; held: Map<string, Held> }>();
+  private readonly charts = new Map<number, Chart>();
+  private script: ScriptRuntime | null = null;
+  private loading = false;
 
-  constructor(private readonly wasm: Wasm) {}
+  constructor(private readonly wasm: Wasm, private readonly scriptHost?: ScriptHost) {}
 
   handle(msg: ToWorker): FromWorker | null {
     switch (msg.type) {
       case "create":
         return { type: "created", chart: msg.chart, results: this.create(msg) };
       case "bar":
-        return { type: "tail", chart: msg.chart, results: this.bar(msg.chart, msg.kind, msg.bar) };
+        return { type: "tail", chart: msg.chart, results: this.bar(msg.chart, msg.kind, [...msg.bar, msg.program ?? Number.NaN]) };
       case "drop":
         this.drop(msg.chart, msg.ids);
         return null;
     }
   }
 
-  private create(msg: Extract<ToWorker, { type: "create" }>): (Created | Failed)[] {
-    const chart = this.charts.get(msg.chart) ?? { period: msg.period, held: new Map() };
+  private create(msg: Create): (Created | Failed)[] {
+    const chart: Chart = this.charts.get(msg.chart) ?? { period: msg.period, held: new Map(), waiting: new Map() };
     chart.period = msg.period;
     this.charts.set(msg.chart, chart);
-    return msg.engines.map(({ id, spec }): Created | Failed => {
-      this.free(chart.held, id);
-      try {
-        const held = this.build(msg, spec);
-        chart.held.set(id, held);
-        return { id, gen: msg.gen, ok: true, lines: held.lines, draws: held.lines.map((_, li): LineDraw => ({ op: "set", points: this.allPoints(held, li) })) };
-      } catch (e) {
-        const kind = e instanceof EngineFailure ? e.kind : "calc";
-        return { id, gen: msg.gen, ok: false, error: kind, message: messageOf(e) };
-      }
-    });
+    const results: (Created | Failed)[] = [];
+    for (const request of msg.engines) {
+      this.free(chart.held, request.id);
+      chart.waiting.delete(request.id);
+      if ("script" in request && !this.script) chart.waiting.set(request.id, { msg, request, bars: [] });
+      else results.push(this.created(chart, msg, request, []));
+    }
+    if (chart.waiting.size > 0) this.loadScript();
+    return results;
   }
 
-  private build(msg: Extract<ToWorker, { type: "create" }>, spec: string): Held {
-    const errors = this.wasm.specErrors(spec);
-    if (errors) throw new EngineFailure("spec", errors.join(" "));
-    const engine = this.wasm.newEngine(spec, msg.cols);
+  private created(chart: Chart, msg: Create, request: EngineRequest, missed: Waiting["bars"]): Created | Failed {
+    const { id } = request;
+    try {
+      const held = this.build(msg, request);
+      chart.held.set(id, held);
+      for (const { kind, bar } of missed) this.step(chart.period, held, kind, bar);
+      return { id, gen: msg.gen, ok: true, lines: held.lines, draws: held.lines.map((_, li): LineDraw => ({ op: "set", points: this.allPoints(held, li) })) };
+    } catch (e) {
+      this.free(chart.held, id);
+      const kind = e instanceof EngineFailure ? e.kind : "calc";
+      return { id, gen: msg.gen, ok: false, error: kind, message: messageOf(e) };
+    }
+  }
+
+  private loadScript(): void {
+    const host = this.scriptHost;
+    if (this.loading || !host) return;
+    this.loading = true;
+    host.load().then(
+      (script) => {
+        this.script = script;
+        this.loading = false;
+        this.drain((chart, { msg, request, bars }) => this.created(chart, msg, request, bars));
+      },
+      (e: unknown) => {
+        this.loading = false;
+        this.drain((_, { msg, request }) => ({ id: request.id, gen: msg.gen, ok: false, error: "calc", message: messageOf(e) }));
+      },
+    );
+  }
+
+  private drain(settle: (chart: Chart, waiting: Waiting) => Created | Failed): void {
+    for (const [chartId, chart] of this.charts) {
+      if (chart.waiting.size === 0) continue;
+      const waiting = [...chart.waiting.values()];
+      chart.waiting.clear();
+      this.scriptHost?.emit({ type: "created", chart: chartId, results: waiting.map((one) => settle(chart, one)) });
+    }
+  }
+
+  private build(msg: Create, request: EngineRequest): Held {
+    let engine: Engine;
+    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.program?.cols ?? new Float64Array());
+    else {
+      const errors = this.wasm.specErrors(request.spec);
+      if (errors) throw new EngineFailure("spec", errors.join(" "));
+      engine = this.wasm.newEngine(request.spec, msg.cols);
+    }
     try {
       const lines = engine.lines().map((id, i) => ({ id, shift: engine.shift(i) }) as LineInfo);
       const ahead = Math.max(0, ...lines.map((l) => l.shift));
@@ -84,22 +151,28 @@ export class Engines {
       const up = Array.from(msg.cols.c, (c, i) => c >= msg.cols.o[i]!);
       let current: Held["current"] = null;
       if (msg.current) {
-        current = { t: msg.current[0], values: Array.from(engine.preview(...msg.current)) };
+        current = { t: msg.current[0], values: Array.from(engine.preview(...msg.current, msg.program?.current ?? Number.NaN)) };
         times.push(msg.current[0]);
         up.push(msg.current[4] >= msg.current[1]);
       }
       const last = times[times.length - 1];
       const future = ahead > 0 && last !== undefined ? Array.from(this.wasm.futureBarStarts(msg.period, last, ahead)) : [];
-      return { gen: msg.gen, engine, lines, ahead, volumeLine: lines.findIndex((l) => l.id === "volume"), times, up, future, current };
+      const candle = "script" in request ? request.script.lines.map((l) => l.candle) : lines.map((l) => l.id === "volume");
+      return { gen: msg.gen, engine, lines, ahead, candle, times, up, future, current };
     } catch (e) {
       safeFree(engine);
       throw e;
     }
   }
 
-  private bar(chartId: number, kind: "preview" | "confirm", bar: BarTuple): EngineResult[] {
+  private bar(chartId: number, kind: "preview" | "confirm", bar: EngineBar): EngineResult[] {
     const chart = this.charts.get(chartId);
     if (!chart) return [];
+    for (const { bars } of chart.waiting.values()) {
+      const last = bars.at(-1);
+      if (last?.kind === "preview" && last.bar[0] === bar[0]) bars.pop();
+      bars.push({ kind, bar });
+    }
     return [...chart.held].map(([id, held]): EngineResult => {
       try {
         return { id, gen: held.gen, ok: true, draws: this.step(chart.period, held, kind, bar) };
@@ -110,7 +183,7 @@ export class Engines {
     });
   }
 
-  private step(period: Period, held: Held, kind: "preview" | "confirm", bar: BarTuple): LineDraw[] {
+  private step(period: Period, held: Held, kind: "preview" | "confirm", bar: EngineBar): LineDraw[] {
     const t = bar[0];
     const last = held.times[held.times.length - 1];
     const sameBar = held.current?.t === t;
@@ -151,14 +224,17 @@ export class Engines {
     const k = index + held.lines[li]!.shift;
     const t = k < 0 ? undefined : k < held.times.length ? held.times[k] : held.future[k - held.times.length];
     if (t === undefined || Number.isNaN(v)) return null;
-    return li === held.volumeLine ? { t, v, up: held.up[index]! } : { t, v };
+    return held.candle[li] ? { t, v, up: held.up[index]! } : { t, v };
   }
 
   private drop(chartId: number, ids: string[] | "all"): void {
     const chart = this.charts.get(chartId);
     if (!chart) return;
-    for (const id of ids === "all" ? [...chart.held.keys()] : ids) this.free(chart.held, id);
-    if (chart.held.size === 0) this.charts.delete(chartId);
+    for (const id of ids === "all" ? [...chart.held.keys(), ...chart.waiting.keys()] : ids) {
+      this.free(chart.held, id);
+      chart.waiting.delete(id);
+    }
+    if (chart.held.size === 0 && chart.waiting.size === 0) this.charts.delete(chartId);
   }
 
   private free(held: Map<string, Held>, id: string): void {

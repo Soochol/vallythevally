@@ -1,5 +1,9 @@
-import { useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { isCustom } from "../../chart/indicators/custom";
 import { KINDS, specName } from "../../chart/indicators/kinds";
+import { CodeButton } from "../indicator-command/CodeButton";
+import { codeTargetOf } from "../indicator-command/codeTarget";
+import { CustomSettings } from "../indicator-command/CustomSettings";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
@@ -64,8 +68,9 @@ function IndicatorSheetLoader({ cellId, indicatorId, field, onSelect, onClose }:
       ?.chartSettings.indicators.find((item) => item.id === indicatorId) ?? null,
   );
   if (!initial.current) return null;
+  const Content = isCustom(initial.current.spec) ? CustomSheetContent : IndicatorSheetContent;
   return (
-    <IndicatorSheetContent
+    <Content
       cellId={cellId}
       initial={initial.current}
       field={field}
@@ -75,17 +80,85 @@ function IndicatorSheetLoader({ cellId, indicatorId, field, onSelect, onClose }:
   );
 }
 
-function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: {
+interface SheetContentProps {
   cellId: WindowId;
   initial: IndicatorConfig;
   field: string | null;
   onSelect(indicatorId: string): void;
   onClose(): void;
+}
+
+function SheetFrame({ sheet, title, onClose, children, onKeyDown }: {
+  sheet: RefObject<HTMLDivElement | null>;
+  title: string;
+  onClose(): void;
+  children: ReactNode;
+  onKeyDown?(event: KeyboardEvent): void;
 }) {
+  const onPointerDown = useSheetDrag(sheet, true, onClose);
+  return (
+    <div ref={sheet} role="dialog" aria-label={`${title} 설정`} data-chart-control="" className="ip-sheet" onPointerDown={onPointerDown} onKeyDown={onKeyDown}>
+      <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
+        <span />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function IndicatorSwitch({ indicators, currentId, onSelect }: { indicators: readonly IndicatorConfig[]; currentId: string; onSelect(indicatorId: string): void }) {
+  if (indicators.length <= 1) return null;
+  return (
+    <div className="ip-switch" role="group" aria-label="이 칸의 지표">
+      {indicators.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="ui-chip ip-switch-chip"
+          data-size="xs"
+          aria-current={item.id === currentId ? "true" : undefined}
+          onClick={() => onSelect(item.id)}
+        >
+          {specName(item.spec)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CustomSheetContent({ cellId, initial, field, onSelect, onClose }: SheetContentProps) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const indicators = useCell(cellId).chartSettings.indicators;
+  const live = indicators.find((item) => item.id === initial.id) ?? initial;
+
+  return (
+    <SheetFrame sheet={sheet} title={specName(initial.spec)} onClose={onClose}>
+      <PopoverFrame
+        className="ip-frame"
+        head={{
+          title: specName(initial.spec),
+          aside: <IndicatorEditorActions cellId={cellId} live={live} onRemoved={onClose} />,
+          onClose,
+          closeLabel: "설정 닫기",
+        }}
+        footer={(
+          <>
+            <span>바로 반영 · Ctrl+Z로 되돌리기</span>
+            <CodeButton target={codeTargetOf(cellId, live)} />
+          </>
+        )}
+      >
+        <IndicatorSwitch indicators={indicators} currentId={initial.id} onSelect={onSelect} />
+        <CustomSettings cellId={cellId} configId={initial.id} field={field} />
+      </PopoverFrame>
+    </SheetFrame>
+  );
+}
+
+function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: SheetContentProps) {
   const sheet = useRef<HTMLDivElement>(null);
   const editor = useIndicatorEditor(cellId, initial);
   const indicators = useCell(cellId).chartSettings.indicators;
-  const onPointerDown = useSheetDrag(sheet, true, onClose);
 
   useEffect(() => {
     if (field === null) return;
@@ -96,18 +169,7 @@ function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: {
   }, [field]);
 
   return (
-    <div
-      ref={sheet}
-      role="dialog"
-      aria-label={`${specName(initial.spec)} 설정`}
-      data-chart-control=""
-      className="ip-sheet"
-      onPointerDown={onPointerDown}
-      onKeyDown={editor.undoKeys}
-    >
-      <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
-        <span />
-      </div>
+    <SheetFrame sheet={sheet} title={specName(initial.spec)} onClose={onClose} onKeyDown={editor.undoKeys}>
       <PopoverFrame
         className="ip-frame"
         head={{
@@ -122,27 +184,13 @@ function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: {
             <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>
               처음 값으로
             </button>
+            <CodeButton target={codeTargetOf(cellId, editor.live)} />
           </>
         )}
       >
-        {indicators.length > 1 && (
-          <div className="ip-switch" role="group" aria-label="이 칸의 지표">
-            {indicators.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="ui-chip ip-switch-chip"
-                data-size="xs"
-                aria-current={item.id === initial.id ? "true" : undefined}
-                onClick={() => onSelect(item.id)}
-              >
-                {specName(item.spec)}
-              </button>
-            ))}
-          </div>
-        )}
+        <IndicatorSwitch indicators={indicators} currentId={initial.id} onSelect={onSelect} />
         <IndicatorEditorBody cellId={cellId} editor={editor} onClose={onClose} />
       </PopoverFrame>
-    </div>
+    </SheetFrame>
   );
 }

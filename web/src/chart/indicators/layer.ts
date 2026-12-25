@@ -41,6 +41,9 @@ import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverla
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type FlowView, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
+import { isCustom, usesProgramNet, type CustomView } from "./custom";
+import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customLineWidth, customPaint, customScaleId, formatCustom, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
+import { lineShape } from "./customResolve";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -54,6 +57,7 @@ import {
   anchoredVwapLinePoints,
   columnsOf,
   computeAnchoredVwapForBars,
+  engineRequest,
   firstAtOrAfter,
   isPlainVolume,
   ReplayFutureIndicators,
@@ -88,6 +92,8 @@ type Plot =
 type Line = Plot & {
   priceOverlay: boolean;
   id: LineId;
+  shape: CustomView;
+  paint?: CustomPaint;
   shift: number;
   barOpacity: number;
   points: Point[];
@@ -204,15 +210,17 @@ function fillsBaseline(config: IndicatorConfig): boolean {
 const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
 
 const sameLineIds = (a: readonly LineId[], b: readonly LineId[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+const sameComputation = (prev: IndicatorConfig["spec"], next: IndicatorConfig["spec"]): boolean =>
+  isCustom(next)
+    ? isCustom(prev) && prev.indicatorId === next.indicatorId
+    : isTechnical(next) && prev.kind === next.kind && sameLineIds(specLines(prev), specLines(next));
 const recomputesInPlace = (shown: Shown, next: IndicatorConfig): boolean =>
   shown.lines.length > 0
   && shown.config.visible
   && next.visible
-  && isTechnical(next.spec)
-  && shown.config.spec.kind === next.spec.kind
-  && sameLineIds(specLines(shown.config.spec), specLines(next.spec));
+  && sameComputation(shown.config.spec, next.spec);
 const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
-const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && !isBarLine(id) && !isVolumeOverPrice(config);
+const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && lineShape(config, id) !== "bar" && !isVolumeOverPrice(config) && !offPriceScale(config, id);
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   id === "programShare" ||
   id === "tapeStrength" ||
@@ -251,6 +259,7 @@ export class IndicatorLayer {
   private panelScales = new Map<string, Map<string, ResolvedScale>>();
   private panelTopMargins: ReadonlyMap<Panel["id"], number> = new Map();
   private gen = 0;
+  private programSent: Float64Array = new Float64Array();
   private history: History | null = null;
   private display: Bar[] = [];
   private readonly allTimes = new Set<UnixSeconds>();
@@ -431,6 +440,7 @@ export class IndicatorLayer {
       tokens: () => this.host.tokens(),
       viTimes: () => this.viTimes,
       isBroken: () => this.broken,
+      programOf: (bars) => this.micro.programWonFor(bars),
       configs: () => this.configs,
       shownEntries: () => this.shown.values(),
       shownById: (id) => this.shown.get(id),
@@ -465,7 +475,10 @@ export class IndicatorLayer {
         configs: () => this.configs,
         regularHoursOnly: () => this.host.regularHoursOnly?.() ?? false,
         onTickCvdChanged: (from) => this.applyTickCvdUpdate(from),
-        onProgramChanged: () => this.applyProgramUpdate(),
+        onProgramChanged: () => {
+          this.applyProgramUpdate();
+          this.syncScriptProgram();
+        },
         onTapeVelocityChanged: (from) => this.applyTapeVelocityUpdate(from),
         onForeignBrokerChanged: () => this.applyForeignBrokerUpdate(),
       },
@@ -503,6 +516,20 @@ export class IndicatorLayer {
       if (s.config.visible) this.syncProgramFlow(s, true);
     }
     this.host.requestFrame();
+  }
+
+  private syncScriptProgram(): void {
+    const configs = this.configs.filter((c) => c.visible && usesProgramNet(c.spec));
+    if (configs.length === 0 || this.broken || !this.history) return;
+    const sent = this.programSent;
+    const values = this.micro.programWonFor(this.display);
+    const changed = values.length === sent.length ? values.findIndex((value, i) => !Object.is(value, sent[i])) : values.length;
+    if (changed < 0) return;
+    this.programSent = values;
+    const bar = this.display.at(-1);
+    const onlyForming = values.length === sent.length && changed === values.length - 1 && bar !== undefined && this.committedT !== null && bar.t > this.committedT;
+    if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), program: values[changed]! });
+    else this.create(configs);
   }
 
   private applyTapeVelocityUpdate(from: UnixSeconds | null): void {
@@ -605,6 +632,7 @@ export class IndicatorLayer {
 
     const fresh: IndicatorConfig[] = [];
     const survivingIds = new Set<string>();
+    let reshaped = false;
     for (const config of configs) {
       const s = this.shown.get(config.id);
       const recomputes = s !== undefined && recomputesInPlace(s, config);
@@ -620,6 +648,7 @@ export class IndicatorLayer {
       const prev = s.config;
       s.config = config;
       survivingIds.add(config.id);
+      if (isCustom(config.spec) && s.lines.length > 0 && shapeKey(prev, specLines(prev.spec)) !== shapeKey(config, specLines(config.spec))) reshaped = true;
       if (recomputes && prev.spec !== config.spec) fresh.push(config);
       if (prev.visible !== config.visible) {
         if (config.visible) {
@@ -638,7 +667,7 @@ export class IndicatorLayer {
         this.applyVolumeOverlayMargins(s);
       }
     }
-    if (this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevVolMergedById, survivingIds)) {
+    if (!reshaped && this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevVolMergedById, survivingIds)) {
       const added = configs
         .filter((config) => {
           const s = this.shown.get(config.id);
@@ -953,7 +982,12 @@ export class IndicatorLayer {
     this.advanceMicro(bar);
     this.quotes.advanceDepthLegends(this.configs, bar);
     if (this.configs.some((c) => c.visible && usesWorker(c)) && !this.broken) {
-      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar) });
+      let program: number | undefined;
+      if (this.configs.some((c) => c.visible && usesProgramNet(c.spec))) {
+        this.programSent = this.micro.programWonFor(this.display);
+        program = this.programSent.at(-1);
+      }
+      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar), ...(program === undefined ? {} : { program }) });
     }
   }
 
@@ -1024,7 +1058,7 @@ export class IndicatorLayer {
         console.error(`지표 선(${line.id})을 점 사본으로 다시 그림: ${e instanceof Error ? e.message : String(e)}`);
         this.draw(line, line.points);
       }
-      if (line.id === "spanA" || line.id === "spanB") cloudDirty = true;
+      if (line.id === "spanA" || line.id === "spanB" || line.paint !== undefined) cloudDirty = true;
     }
     if (cloudDirty) {
       for (const s of this.shown.values()) {
@@ -1043,7 +1077,7 @@ export class IndicatorLayer {
     for (const s of this.shown.values()) {
       this.styleLines(s);
       if (isFinancial(s.config.spec)) this.drawFinancial(s);
-      for (const line of s.lines) if (isBarLine(line.id)) this.draw(line, line.points);
+      for (const line of s.lines) if (line.shape === "bar") this.draw(line, line.points);
     }
     this.quotes.redrawHeatmap();
     this.volumeProfile.redraw();
@@ -1139,12 +1173,13 @@ export class IndicatorLayer {
           ? []
           : config.spec.kind === "ichimoku"
             ? this.ichimokuLegendValues(config, s, time, tokens)
-            : s.lines.map((line) => {
+            : s.lines.filter((line) => line.shape !== "hidden").map((line) => {
                 const pt = this.pointForLegend(line, time);
-                const color = isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
-                return { text: this.legendText(config, pt), color };
+                const color = line.paint ? customLegendColor(line.paint, line.shape === "bar", tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
+                return { text: this.legendText(config, pt, line.id), color };
               });
-      const primary = lines.findIndex((l) => !isBarLine(l));
+      const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden");
+      const customSwatch = isCustom(config.spec) ? lines[primary] ?? lines.find((l) => lineShape(config, l) !== "hidden") : undefined;
       const group: IndicatorRowGroup | undefined =
         config.panel === "price" && config.spec.kind === "ma"
           ? {
@@ -1159,7 +1194,9 @@ export class IndicatorLayer {
         tokens: nameParts(config.spec).tokens,
         color: config.spec.kind === "ichimoku"
           ? ichimokuSwatchColor(ichimokuStyleOf(config.style), ichimokuPalette(tokens, config.style.colors))
-          : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
+          : customSwatch !== undefined
+            ? resolvePartColor(config, customSwatch, tokens)
+            : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
         values,
         state,
         panel: panelInfo,
@@ -1228,6 +1265,7 @@ export class IndicatorLayer {
           }
         } else {
           for (const line of shown.lines) {
+            if (line.shape === "hidden") continue;
             this.syncLineLegend(line, config, totalTimes);
             slots.push(line.legendValues.values);
           }
@@ -1251,15 +1289,15 @@ export class IndicatorLayer {
   private syncLineLegend(line: Line, config: IndicatorConfig, totalTimes: number): void {
     const wantGap = line.points.length < totalTimes;
     if (line.legendDirty) {
-      const values = line.points.map((point) => this.legendText(config, point));
-      if (wantGap) values.push("—");
+      const values = line.points.map((point) => this.legendText(config, point, line.id));
+      if (wantGap) values.push(this.legendText(config, undefined, line.id));
       line.legendValues.syncAll(values);
       line.legendHasGap = wantGap;
       line.legendDirty = false;
       return;
     }
     if (wantGap && !line.legendHasGap) {
-      line.legendValues.push("—");
+      line.legendValues.push(this.legendText(config, undefined, line.id));
       line.legendHasGap = true;
     } else if (!wantGap && line.legendHasGap) {
       line.legendValues.truncate(line.points.length);
@@ -1270,7 +1308,7 @@ export class IndicatorLayer {
   private updateLineLegend(line: Line, config: IndicatorConfig, prevLen: number, lastT: UnixSeconds | undefined, point: Point): void {
     if (line.legendDirty) return;
     if (lastT !== undefined && point.t < lastT) return;
-    const text = this.legendText(config, point);
+    const text = this.legendText(config, point, line.id);
     if (lastT === point.t) line.legendValues.setAt(prevLen - 1, text);
     else if (line.legendHasGap) line.legendValues.pushBeforeLast(text);
     else line.legendValues.push(text);
@@ -1402,7 +1440,7 @@ export class IndicatorLayer {
   }
 
   private create(configs: IndicatorConfig[]): void {
-    configs = configs.filter((c) => isTechnical(c.spec));
+    configs = configs.filter((c) => isTechnical(c.spec) || isCustom(c.spec));
     const h = this.history;
     if (!h || configs.length === 0) return;
     const gen = ++this.gen;
@@ -1429,6 +1467,13 @@ export class IndicatorLayer {
     const last = this.display[this.display.length - 1];
     const current = last && last !== h.bars[h.bars.length - 1] ? tuple(last) : null;
     const cols = columnsOf(h.bars);
+    let program: Float64Array | undefined;
+    let currentProgram = Number.NaN;
+    if (configs.some((c) => usesProgramNet(c.spec))) {
+      this.programSent = this.micro.programWonFor(this.display);
+      program = this.programSent.slice(0, h.bars.length);
+      if (current) currentProgram = this.programSent.at(-1) ?? Number.NaN;
+    }
     this.port.post(
       {
         type: "create",
@@ -1437,9 +1482,10 @@ export class IndicatorLayer {
         period: this.host.period(),
         cols,
         current,
-        engines: configs.map((c) => ({ id: c.id, spec: JSON.stringify(c.spec) })),
+        engines: configs.map(engineRequest),
+        ...(program ? { program: { cols: program, current: currentProgram } } : {}),
       },
-      transferOf(cols),
+      transferOf(cols, program),
     );
   }
 
@@ -1641,11 +1687,14 @@ export class IndicatorLayer {
       if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
       if ((isVolumeOverPrice(config) || mergedVolume) && id === "volume") series.setSeriesOrder(0);
       const guides = i === 0 ? (GUIDES[config.spec.kind] ?? []).map((price) => series.createPriceLine(this.guide(price))) : [];
-      const same = kept[i]?.id === id ? kept[i] : undefined;
+      const same = kept.find((line) => line.id === id);
+      if (offPriceScale(config, id)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: CUSTOM_PRICE_PANE_MARGINS });
       const line: Line = {
         ...plot,
         priceOverlay: isOverlay(config, id),
         id,
+        shape: lineShape(config, id),
+        paint: customPaint(config, id),
         shift: same?.shift ?? 0,
         barOpacity: effectiveBarOpacity(config),
         points: same?.points ?? [],
@@ -1684,6 +1733,7 @@ export class IndicatorLayer {
 
   private lineScaleId(config: IndicatorConfig, id: LineId): string {
     if (isVolumeOverPrice(config)) return `volume:${config.id}`;
+    if (offPriceScale(config, id)) return customScaleId(config);
     if (isBarLine(id) && isZeroAligned(config, id)) return `${id}:${config.id}`;
     if (id === "programShare" || id === "tapeStrength") return `${id}:${config.id}`;
     return this.paneOf(config) > 0 ? priceScaleIdFor(config, this.resolvedScaleOf(config).slot) : "right";
@@ -1698,8 +1748,8 @@ export class IndicatorLayer {
     const priceFormat = this.linePriceFormat(config, id);
     const scaleId = this.lineScaleId(config, id);
     const scaleOverride = scaleId === "right" ? {} : { priceScaleId: scaleId };
-    if (isQuoteRatio(config.spec) || isNetArea(config, id)) {
-      const options = { ...this.baselineOptions(config), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
+    if (isQuoteRatio(config.spec) || isNetArea(config, id) || (isCustom(config.spec) && lineShape(config, id) === "area" && !isOverlay(config, id))) {
+      const options = { ...this.baselineOptions(config, id), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
       return {
         overlay: true,
         baseline: { baseValue: options.baseValue, top: options.topColor, bottom: options.bottomColor },
@@ -1707,7 +1757,7 @@ export class IndicatorLayer {
       };
     }
     const options = { ...this.lineOptions(config, id), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
-    const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : isBarLine(id);
+    const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : lineShape(config, id) === "bar";
     if (!bar) return { overlay: true, series: addOverlayLine(this.host.chart, options, pane, isOverlay(config, id)) };
     return { overlay: false, series: this.host.chart.addSeries(HistogramSeries, options, pane) };
   }
@@ -1740,7 +1790,7 @@ export class IndicatorLayer {
   }
 
   private addCloud(config: IndicatorConfig): IchimokuCloudSeries | undefined {
-    if (config.spec.kind !== "ichimoku" || config.panel !== "price") return undefined;
+    if (cloudLineIds(config) === null) return undefined;
     return addIchimokuCloud(this.host.chart, this.cloudOptions(config), 0);
   }
 
@@ -1748,10 +1798,12 @@ export class IndicatorLayer {
     const style = ichimokuStyleOf(config.style);
     const tokens = this.host.tokens();
     const opacities = ichimokuLineOpacities(tokens.chartBg);
-    const bullColor = resolvePartColor(config, "cloudBull", tokens, opacities.spanA);
-    const bearColor = resolvePartColor(config, "cloudBear", tokens, opacities.spanB);
-    const spanA = shown?.lines.find((l) => l.id === "spanA")?.points ?? [];
-    const spanB = shown?.lines.find((l) => l.id === "spanB")?.points ?? [];
+    const pair = cloudLineIds(config) ?? (["spanA", "spanB"] as const);
+    const [bull, bear] = isCustom(config.spec) ? pair : (["cloudBull", "cloudBear"] as const);
+    const bullColor = resolvePartColor(config, bull, tokens, opacities.spanA);
+    const bearColor = resolvePartColor(config, bear, tokens, opacities.spanB);
+    const spanA = shown?.lines.find((l) => l.id === pair[0])?.points ?? [];
+    const spanB = shown?.lines.find((l) => l.id === pair[1])?.points ?? [];
     const rawDimAfterT = this.replayFuture.cloudDimAfterT(spanA, spanB);
     const dimAfterTime = rawDimAfterT === undefined
       ? undefined
@@ -1759,7 +1811,7 @@ export class IndicatorLayer {
         ? null
         : (toChartTime(rawDimAfterT) as number);
     return {
-      visible: config.visible && style.showCloud,
+      visible: config.visible && style.showCloud && pair.every((id) => lineShape(config, id) !== "hidden"),
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
@@ -1779,8 +1831,9 @@ export class IndicatorLayer {
     if (this.replayFuture.isActive()) {
       s.cloud.applyOptions(this.cloudOptions(s.config, s));
     }
-    const spanALine = s.lines.find((l) => l.id === "spanA");
-    const spanBLine = s.lines.find((l) => l.id === "spanB");
+    const pair = cloudLineIds(s.config);
+    const spanALine = s.lines.find((l) => l.id === pair?.[0]);
+    const spanBLine = s.lines.find((l) => l.id === pair?.[1]);
     const spanA = spanALine ? this.replayFuture.mergedPoints(spanALine, spanALine.points) : [];
     const spanB = spanBLine ? this.replayFuture.mergedPoints(spanBLine, spanBLine.points) : [];
     s.cloud.setData(buildIchimokuCloudPoints(spanA, spanB, this.replayFuture.fullBars() ?? this.display));
@@ -1889,6 +1942,7 @@ export class IndicatorLayer {
     }
     const colorToken = partColor(config.spec, config.style.colors, id);
     const color = indicatorColorValue(tokens, colorToken);
+    if (isCustom(config.spec)) return this.customLineOptions(config, id, color, common, autoscaleInfoProvider);
     if (isBarLine(id) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) return common;
     const line = {
       ...common,
@@ -1900,19 +1954,46 @@ export class IndicatorLayer {
     return isOverlay(config, id) ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
   }
 
-  private baselineOptions(config: IndicatorConfig) {
+  private customLineOptions(
+    config: IndicatorConfig,
+    id: LineId,
+    color: string,
+    common: { visible: boolean; priceLineVisible: boolean; lastValueVisible: boolean; title: string },
+    autoscaleInfoProvider: (() => null) | undefined,
+  ) {
+    const shape = lineShape(config, id);
+    const base = { ...common, visible: config.visible && shape !== "hidden" };
+    if (shape === "bar") return base;
+    const overlay = isOverlay(config, id);
+    const line = {
+      ...base,
+      ...this.toned(config, color),
+      lineWidth: customLineWidth(config, id),
+      lineStyle: "solid" as const,
+      opacity: 1,
+      ...(shape === "area" && overlay ? { fillColor: withAlpha(color, CUSTOM_AREA_ALPHA) } : {}),
+    };
+    return overlay ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
+  }
+
+  private baselineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
+    const paint = customPaint(config, id);
+    const signed = paint !== undefined && paint.tone === "sign" && !paint.chosen;
+    const own = paint !== undefined && !signed ? indicatorColorValue(tokens, paint.color) : null;
     const net = !isQuoteRatio(config.spec);
     const [topColor, bottomColor] = isQuoteRatio(config.spec)
       ? [resolvePartColor(config, "ask", tokens), resolvePartColor(config, "bid", tokens)]
       : isQuoteTotals(config.spec)
         ? [tokens.down, tokens.up]
-        : [tokens.up, tokens.down];
+        : own !== null
+          ? [own, own]
+          : [tokens.up, tokens.down];
     const dimTopColor = mixOpaqueHex(topColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const dimBottomColor = mixOpaqueHex(bottomColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const faded = this.fades(config);
     return {
-      visible: config.visible,
+      visible: config.visible && lineShape(config, id) !== "hidden",
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
@@ -1923,15 +2004,24 @@ export class IndicatorLayer {
       dimTopColor,
       dimBottomColor,
       filled: fillsBaseline(config),
-      lineWidth: baselineLineWidth(config),
+      lineWidth: paint ? customLineWidth(config, id) : baselineLineWidth(config),
       opacity: 1,
     };
   }
 
   private styleLines(s: Shown): void {
     s.lines.forEach((line) => {
+      const paint = customPaint(s.config, line.id);
+      if (paint && line.paint && !samePaint(paint, line.paint)) {
+        line.paint = { ...paint, signed: line.paint.signed };
+        line.legendDirty = true;
+        if (!line.overlay && line.points.length) {
+          this.queue.forget(line);
+          this.draw(line, line.points);
+        }
+      }
       if (line.overlay && line.baseline) {
-        const options = this.baselineOptions(s.config);
+        const options = this.baselineOptions(s.config, line.id);
         const baselineChanged =
           line.baseline.baseValue !== options.baseValue ||
           line.baseline.top !== options.topColor ||
@@ -1977,6 +2067,7 @@ export class IndicatorLayer {
     if (config.panel === "price" && !isVolumeOverPrice(config)) {
       return axisPriceFormat(this.host.isIndex() ? "index" : "price", this.host.isIndex() ? 0.01 : 1, this.host.priceAxisGeometry?.() ?? this.axisGeometry(config));
     }
+    if (isCustom(config.spec)) return axisPriceFormat(customAxisUnit(config.spec.definition), 0.01, this.axisGeometry(config));
     const unit = config.spec.kind === "volume" ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" ? "number" : this.host.isIndex() ? "index" : "price";
     return axisPriceFormat(unit, 0.01, this.axisGeometry(config));
   }
@@ -2015,7 +2106,8 @@ export class IndicatorLayer {
     };
   }
 
-  private legendText(config: IndicatorConfig, point: Point | undefined): string {
+  private legendText(config: IndicatorConfig, point: Point | undefined, id?: LineId): string {
+    if (id !== undefined && isCustom(config.spec)) return `${id.slice("plot:".length)} ${point ? formatCustom(config, id, point.v, this.host.isIndex()) : "—"}`;
     return point ? this.format(config, point.v) : "—";
   }
 
@@ -2407,6 +2499,7 @@ export class IndicatorLayer {
 
   private draw(line: Line, points: readonly Point[]): void {
     const rendered = this.replayFuture.mergedPoints(line, points);
+    if (line.paint?.tone === "none") line.paint.signed = rendered.some((point) => point.v < 0);
     if (line.overlay) {
       const baseline = line.baseline;
       line.series.setData(line.priceOverlay ? this.overlayRows(rendered) : rendered.map((pt) => this.toOverlayPoint(pt, baseline)));
@@ -2417,6 +2510,7 @@ export class IndicatorLayer {
   }
 
   private put(line: Line, pt: Point): void {
+    if (line.paint?.tone === "none" && !line.paint.chosen && !line.paint.signed && !line.overlay && pt.v < 0) return this.draw(line, line.points);
     if (line.overlay) {
       const row = line.priceOverlay ? this.overlayPoint(pt) : this.toOverlayPoint(pt, line.baseline);
       if (line.drawnLastT !== null && pt.t < line.drawnLastT) {
@@ -2461,7 +2555,7 @@ export class IndicatorLayer {
   private redrawBars(s: Shown): void {
     for (const line of s.lines) {
       line.barOpacity = effectiveBarOpacity(s.config);
-      if (isBarLine(line.id) && line.points.length) {
+      if (line.shape === "bar" && line.points.length) {
         this.queue.forget(line);
         this.draw(line, line.points);
       }
@@ -2500,8 +2594,9 @@ export class IndicatorLayer {
 
   private toChart(line: Line, pt: Point) {
     const time = toChartTime(pt.t);
-    if (!isBarLine(line.id)) return { time, value: pt.v };
+    if (line.shape !== "bar") return { time, value: pt.v };
     const t = this.host.tokens();
+    if (line.paint) return { time, value: pt.v, color: customBarColor(line.paint, pt, t, line.barOpacity) };
     if (pt.dim) {
       if (line.id === "volume") return { time, value: pt.v, color: pt.up !== false ? t.candleUpVolDim : t.candleDownVolDim };
       if (line.id === "tapeBar") return { time, value: pt.v, color: mixOpaqueHex(pt.up !== false ? t.up : t.down, t.chartBg, SERIES_DIM_MIX) };

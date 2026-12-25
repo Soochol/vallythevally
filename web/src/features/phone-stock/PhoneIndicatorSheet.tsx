@@ -1,7 +1,10 @@
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+import { customParams, isCustom, type CustomParam } from "../../chart/indicators/custom";
 import { type IndicatorKind, KINDS, QUICK_MA_PERIODS } from "../../chart/indicators/kinds";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
+import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
+import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneStockStore } from "./store";
 
@@ -30,12 +33,67 @@ export interface PhoneIndicatorSheetProps {
   readonly onClose: () => void;
 }
 
+function PhoneParam({ configId, param }: { configId: string; param: CustomParam }) {
+  const [text, setText] = useState(String(param.value));
+  const { low, high } = param.spec;
+  const within = (value: string) => value.trim() !== "" && Number(value) >= low && Number(value) <= high;
+
+  useEffect(() => {
+    setText((current) => (Number(current) === param.value ? current : String(param.value)));
+  }, [param.value]);
+
+  return (
+    <label className="phone-stock-ind-param">
+      <span>{param.label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        className="ui-field w-24"
+        value={text}
+        aria-invalid={!within(text)}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (within(event.target.value)) usePhoneStockStore.getState().setCustomParam(configId, param.key, Number(event.target.value));
+        }}
+        onBlur={() => setText(String(param.value))}
+      />
+    </label>
+  );
+}
+
+function PhoneCustomIndicator({ entry }: { entry: LibraryEntry }) {
+  const chartSettings = usePhoneStockStore((s) => s.chartSettings);
+  const config = customConfigsOf(chartSettings, entry.id)[0];
+  const params = config && isCustom(config.spec) && entry.definition ? customParams({ ...config.spec, definition: entry.definition }) : [];
+  return (
+    <>
+      <button
+        type="button"
+        aria-pressed={config !== undefined}
+        disabled={config === undefined && !isDrawable(entry)}
+        className="phone-stock-ind-row"
+        onClick={() => usePhoneStockStore.getState().toggleCustomIndicator(entry)}
+      >
+        <span>{entry.name}</span>
+        <span className="phone-stock-ind-state">{config ? "켜짐" : "꺼짐"}</span>
+      </button>
+      {config && params.map((param) => <PhoneParam key={param.key} configId={config.id} param={param} />)}
+    </>
+  );
+}
+
 export function PhoneIndicatorSheet({ open, onClose }: PhoneIndicatorSheetProps) {
   const titleId = useId();
   const period = usePhoneShellStore((s) => s.period);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
   const toggleMaPeriod = usePhoneStockStore((s) => s.toggleMaPeriod);
   const toggleIndicatorKind = usePhoneStockStore((s) => s.toggleIndicatorKind);
+  const library = useCustomIndicators((s) => s.entries);
+
+  useEffect(() => {
+    if (open) void ensureCustomIndicators();
+  }, [open]);
 
   if (!open) return null;
 
@@ -89,6 +147,15 @@ export function PhoneIndicatorSheet({ open, onClose }: PhoneIndicatorSheetProps)
             })}
           </div>
         </section>
+
+        {library.length > 0 && (
+          <section className="phone-stock-sheet-group">
+            <h3 className="phone-stock-sheet-label">내 지표</h3>
+            <div className="phone-stock-ind-list">
+              {library.map((entry) => <PhoneCustomIndicator key={entry.id} entry={entry} />)}
+            </div>
+          </section>
+        )}
 
         <section className="phone-stock-sheet-group">
           <h3 className="phone-stock-sheet-label">보조 지표</h3>

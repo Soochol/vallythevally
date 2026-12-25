@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import type { ChartSettingsPanelDetail } from "../../stores/selection";
 import { resetDomAfterEach } from "../../test/domSetup";
+import type { LibraryEntry } from "../../stores/customIndicators";
+import { useCustomIndicators } from "../../stores/customIndicators";
+import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 
 vi.mock("../../chart/indicators/validate", () => ({
@@ -104,4 +107,64 @@ test("검색 칸에서 오른쪽 방향키는 가리키는 켜진 줄을 펼치�
   fireEvent.change(search, { target: { value: "rsi" } });
   fireEvent.keyDown(search, { key: "ArrowRight" });
   expect(expanded()).toBeTruthy();
+});
+const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };
+const MINE: LibraryEntry = {
+  id: "doc",
+  name: "프로그램 힘",
+  source: "",
+  look: { plots: [], place: null },
+  revision: 1,
+  definition: {
+    name: "프로그램 힘",
+    source: "",
+    params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: SPAN }],
+    plots: [{ label: "힘", shift: 0, scale: "other", tone: "none", view: "line", at: SPAN }],
+    series: ["close"],
+    place: "own",
+    cloud: null,
+  },
+};
+const mine = () => chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.filter((i) => i.spec.kind === "custom");
+
+test("내 지표는 켜고 끌 수 있고, 펼쳐서 고친 숫자와 모양은 이 차트의 설정에만 남는다", async () => {
+  useCustomIndicators.setState({ status: "ready", entries: [MINE] });
+  renderPanel(true);
+  const row = await screen.findByRole("option", { name: "프로그램 힘" });
+  expect(row.getAttribute("aria-checked")).toBe("false");
+
+  fireEvent.click(row);
+  expect(await screen.findByText("켜면 숫자와 선 모양을 바꿀 수 있습니다.")).toBeTruthy();
+  fireEvent.click(row.parentElement!.querySelector(".ia-switch")!);
+  await waitFor(() => expect(mine()).toHaveLength(1));
+  expect(mine()).toMatchObject([{ spec: { indicatorId: "doc", params: {}, definition: null }, style: { plots: { 힘: { color: expect.any(String) } } } }]);
+
+  fireEvent.change(screen.getByRole("textbox", { name: "기간" }), { target: { value: "55" } });
+  fireEvent.click(within(screen.getByRole("group", { name: "힘 모양" })).getByRole("button", { name: "막대" }));
+  expect(mine()).toMatchObject([{ spec: { params: { n: 55 } }, style: { plots: { 힘: { view: "bar" } } } }]);
+  expect(useCustomIndicators.getState().entries).toEqual([MINE]);
+
+  fireEvent.change(screen.getByRole("textbox", { name: "기간" }), { target: { value: "999" } });
+  expect(screen.getByRole("alert").textContent).toBe("2~200 사이여야 합니다.");
+  expect(mine()[0]!.spec).toMatchObject({ params: { n: 55 } });
+
+  fireEvent.click(screen.getByRole("button", { name: "처음 값으로" }));
+  expect(mine()[0]!.spec).toMatchObject({ params: {} });
+  fireEvent.click(row.parentElement!.querySelector(".ia-switch")!);
+  await waitFor(() => expect(mine()).toEqual([]));
+  useCustomIndicators.setState({ status: "loading", entries: [] });
+});
+
+test("새 지표 만들기와 코드 열기는 코드 판에 열 대상을 넘긴다", async () => {
+  useCustomIndicators.setState({ status: "ready", entries: [MINE] });
+  renderPanel(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "+ 새 지표 만들기" }));
+  expect(useCustomIndicatorPanel.getState().target).toEqual({ kind: "new", cellId: firstCellId() });
+
+  fireEvent.click(await screen.findByRole("option", { name: "프로그램 힘" }));
+  fireEvent.click(await screen.findByRole("button", { name: "코드 열기" }));
+  expect(useCustomIndicatorPanel.getState().target).toEqual({ kind: "mine", indicatorId: "doc", configId: null, cellId: firstCellId() });
+  useCustomIndicators.setState({ status: "loading", entries: [] });
+  useCustomIndicatorPanel.getState().close();
 });

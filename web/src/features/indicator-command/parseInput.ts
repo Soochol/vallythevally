@@ -28,6 +28,7 @@ const ALIASES: Record<IndicatorKind, readonly string[]> = {
   investing_cash_flow: ["투자활동 현금흐름", "투자현금흐름", "icf"],
   dps: ["DPS", "주당배당금", "배당"],
   debt_ratio: ["부채비율", "debt"],
+  custom: [],
 };
 
 export interface IndicatorCandidate {
