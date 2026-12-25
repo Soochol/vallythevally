@@ -82,6 +82,7 @@ const FLOWS: EtfFlowRanking = {
   sort: "amount",
   fromDate: "2026-11-03",
   toDate: "2026-11-09",
+  dailyDates: [],
   summary: {
     totalEtfCount: 2,
     totalAumWon: 900_000_000_000,
@@ -130,6 +131,7 @@ const ACCUMULATION: EtfAccumulation = {
   fromDate: "2026-11-03",
   toDate: "2026-11-09",
   collectedDays: 5,
+  comparedDays: [],
   maAsOf: "2026-11-09",
   rows: [
     {
@@ -155,6 +157,7 @@ const STOCK_HOLDERS: EtfStockHolders = {
   name: "SK하이닉스",
   ma: { ma20: "above", ma60: "above", ma120: "above" },
   maAsOf: "2026-11-09",
+  flow5dWon: null,
   holders: [
     { fund: FUND_444200, weightBps: 2400 },
     { fund: FUND_091160, weightBps: 1900 },

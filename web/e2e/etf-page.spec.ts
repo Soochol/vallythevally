@@ -84,6 +84,7 @@ const syntheticSellAccumulation = (rowCount: number): EtfAccumulation => {
     fromDate: "2026-11-11",
     toDate: "2026-11-18",
     collectedDays: 6,
+    comparedDays: [],
     maAsOf: "2026-11-18",
     rows,
   };
@@ -163,6 +164,7 @@ const syntheticBuyAccumulation236 = (): EtfAccumulation => {
     fromDate: "2026-11-11",
     toDate: "2026-11-18",
     collectedDays: 6,
+    comparedDays: [],
     maAsOf: "2026-11-18",
     rows,
   };
@@ -374,6 +376,101 @@ test.describe("1440×900", () => {
     await expect(table.getByRole("row")).toHaveCount(MEGA.holdings.length + 1);
     await expect(table.getByRole("row", { name: /^삼성전자/ }).getByRole("cell").last()).toHaveText("27.50%");
     await expect(table.getByRole("row", { name: /^현대차/ }).getByRole("cell").last()).toHaveText("바꾸지 않음");
+  });
+
+  test("벽은 금액으로 바꾸고 하루씩 넘겨 볼 수 있다", async ({ page, scenario }) => {
+    const asked: string[] = [];
+    scenario.on((url) => url.pathname === "/api/etf/accumulation" && url.searchParams.has("on"), (request) => {
+      const { searchParams } = new URL(request.url());
+      asked.push(searchParams.get("on")!);
+      return { body: { ...ACCUMULATION_5_ACTIVE, fromDate: "2026-11-17", toDate: "2026-11-18", rows: searchParams.get("direction") === "sell" ? [] : ACCUMULATION_5_ACTIVE.rows.slice(0, 1) } };
+    });
+    await page.goto("/etf");
+    const section = region(page, "담은 종목과 덜어낸 종목");
+    await section.getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
+    await expect(section).toContainText(/약 [\d,]+억원/);
+    const days = section.getByRole("group", { name: "비교할 날짜" });
+    await expect(days).toContainText("5일 합계");
+    await days.getByRole("button", { name: "하루 앞" }).click();
+    await expect(days).toContainText("11월 18일");
+    await expect(wall(page).getByRole("button")).toHaveCount(1);
+    expect(new Set(asked)).toEqual(new Set(["2026-11-18"]));
+    await days.getByRole("button", { name: "하루 뒤" }).click();
+    await expect(days).toContainText("5일 합계");
+    await expect(wall(page).getByRole("button")).toHaveCount(4);
+  });
+
+  test("종목 알림은 고른 갈래를 이 브라우저에 기억한다", async ({ page }) => {
+    await page.goto("/etf");
+    const panel = stockPanel(page, "SK하이닉스");
+    await panel.getByRole("button", { name: "알림 받기" }).click();
+    const pop = page.getByRole("dialog", { name: "SK하이닉스 ETF 알림" });
+    await expect(pop.getByRole("switch", { name: "새로 담은 ETF가 나오면" })).toBeChecked();
+    await pop.getByRole("switch", { name: "ETF 3개 이상이 같은 날 담으면" }).click();
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await page.reload();
+    await panel.getByRole("button", { name: "알림 받는 중" }).click();
+    await expect(pop.getByRole("switch", { name: "ETF 3개 이상이 같은 날 담으면" })).toBeChecked();
+    await expect(pop.getByRole("switch", { name: "ETF 3개 이상이 같은 날 덜어내면" })).not.toBeChecked();
+  });
+
+  test("새 자료가 나오면 ETF 알림이 울린다", async ({ page, scenario }) => {
+    await page.addInitScript(() => localStorage.setItem("vally.etfAlerts", JSON.stringify({ rules: [{ code: "000660", name: "SK하이닉스", kinds: ["added"], seenThrough: "2026-11-17" }], rings: [] })));
+    scenario.reply("/api/etf/stock-news", { body: { latestDay: "2026-11-18", items: [{ day: "2026-11-18", code: "000660", name: "SK하이닉스", addedFunds: ["KODEX 반도체"], removedFunds: [], buyingEtfCount: 1, sellingEtfCount: 0 }] } });
+    await page.goto("/etf");
+    await expect(page.getByText("KODEX 반도체가 SK하이닉스를 새로 담았습니다")).toBeVisible();
+  });
+
+  test("담은 뒤 성적과 마감 주문은 날짜와 어림임을 밝힌다", async ({ page }) => {
+    await page.goto("/etf");
+    const scores = region(page, "담은 뒤 성적");
+    await expect(scores).toContainText("담은 종목은 다음 날 평균 +2.4%, 덜어낸 종목은 −1.1%였습니다");
+    await expect(scores).toContainText("아직 4거래일치라 우연일 수 있습니다");
+    const leverage = region(page, "레버리지 ETF 마감 주문");
+    await leverage.getByRole("slider", { name: "코스피200 등락률" }).fill("2");
+    await expect(leverage.getByRole("group", { name: "코스피200, 약 1,000억원 사야 함" })).toContainText("평소의 2.0배");
+    await leverage.getByRole("button", { name: "지금 등락률로" }).click();
+    await expect(leverage.getByRole("group", { name: "코스피200, 약 1,000억원 사야 함" })).toHaveCount(0);
+  });
+
+  test("자금은 날마다 보는 막대로 시작하고 돈이 닿은 종목을 누르면 종목 판으로 간다", async ({ page }) => {
+    await page.goto("/etf");
+    const flows = region(page, "ETF 자금 흐름");
+    await expect(flows.getByRole("group", { name: "국내 지수, 5일 합계 −320억원" })).toBeVisible();
+    await expect(flows.getByRole("img", { name: "11월 20일 나간 돈 80억원" })).toBeVisible();
+    await region(page, "ETF 돈이 닿은 종목").getByRole("button", { name: /^삼성전자/ }).click();
+    await expect(stockPanel(page, "삼성전자")).toBeInViewport();
+    await expect(stockPanel(page, "삼성전자")).toContainText("5일 동안 이 종목에 약");
+  });
+
+  test("지도에서 ETF를 고르면 겹치는 ETF만 켜지고 종목 이름으로도 찾는다", async ({ page }) => {
+    await page.goto("/etf");
+    const map = region(page, "ETF 지도");
+    await map.getByRole("button", { name: "KODEX 반도체" }).click();
+    await expect(map).toContainText("KODEX 반도체와 가장 많이 겹치는 ETF");
+    await expect(map.locator('[data-code="444200"]')).toHaveAttribute("data-lit", "true");
+    await expect(map.locator('[data-code="426030"]')).toHaveAttribute("data-lit", "false");
+    await map.getByRole("searchbox").fill("삼성전자");
+    await expect(map).toContainText("삼성전자를 담고 있는 ETF 2개");
+  });
+
+  test("뜯어보기는 넣은 ETF를 종목으로 나누고 새로 고침해도 남는다", async ({ page }) => {
+    await page.goto("/etf");
+    const bundle = region(page, "내 ETF 뜯어보기");
+    for (const name of ["KODEX 반도체", "SOL 코리아메가테크액티브"]) {
+      await bundle.getByRole("button", { name: "ETF 더하기" }).click();
+      await page.getByRole("dialog", { name: "뜯어볼 ETF" }).getByRole("textbox", { name: "뜯어볼 ETF 찾기" }).fill(name);
+      await page.keyboard.press("Enter");
+    }
+    await expect(bundle).toContainText("200만원 가운데 53만원이 삼성전자입니다");
+    await page.reload();
+    await expect(bundle).toContainText("200만원 가운데 53만원이 삼성전자입니다");
+  });
+
+  test("ETF 화면은 같은 날 KODEX 200에 넣은 돈과 견준다", async ({ page }) => {
+    await page.goto("/etf?code=444200");
+    await expect(region(page, "코스피200보다 나았나")).toContainText(/에 100만원씩 넣었다면 이 ETF는 \d+만원, KODEX 200은 \d+만원이 됐습니다/);
   });
 
   for (const theme of ["editorial-dark", "editorial-light"]) {

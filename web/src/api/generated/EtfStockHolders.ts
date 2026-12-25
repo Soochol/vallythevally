@@ -3,4 +3,4 @@ import type { EtfMaStates } from "./EtfMaStates";
 import type { EtfStockHolder } from "./EtfStockHolder";
 import type { KstDate } from "./KstDate";
 
-export type EtfStockHolders = { code: string, name: string | null, ma: EtfMaStates, maAsOf: KstDate | null, holders: Array<EtfStockHolder>, };
+export type EtfStockHolders = { code: string, name: string | null, ma: EtfMaStates, maAsOf: KstDate | null, flow5dWon: number | null, holders: Array<EtfStockHolder>, };

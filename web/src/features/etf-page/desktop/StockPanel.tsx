@@ -4,10 +4,12 @@ import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import { SymbolMark } from "../../list/SymbolMark";
 import { ErrorState, Skeleton } from "../../overlay/State";
 import { useSendSymbol } from "../../pages/sendSymbol";
-import { signedText, toneOf, weightText } from "./etfText";
+import { aboutWon, signedText, toneOf, weightText } from "./etfText";
+import { type MarketCaps, moveWon } from "./moveAmounts";
+import { StockAlertButton } from "./StockAlertButton";
 import type { FundMove, MoveSide } from "./stockMoves";
 import { useDayRates } from "./useDayRates";
-import type { StockMovesResult } from "./useStockMoves";
+import { spanText, type StockMovesResult } from "./useStockMoves";
 import { largestWeight, WeightMoveRow } from "./WeightMoveRow";
 
 const SHOWN_ROWS = 8;
@@ -20,7 +22,7 @@ const NO_MOVES_TEXT: Readonly<Record<StockMovesResult["state"], string>> = {
   "too-few-days": "바꾼 ETF는 이틀치 자료가 모이면 나옵니다.",
 };
 
-function MovedSide({ side, rows, limit, scaleBps, catalog, onOpenFund }: { side: MoveSide; rows: readonly FundMove[]; limit: number; scaleBps: number; catalog: ReadonlySet<string>; onOpenFund: (code: string) => void }) {
+function MovedSide({ side, rows, limit, scaleBps, caps, catalog, onOpenFund }: { side: MoveSide; rows: readonly FundMove[]; limit: number; scaleBps: number; caps: MarketCaps; catalog: ReadonlySet<string>; onOpenFund: (code: string) => void }) {
   const [everyRowShown, setEveryRowShown] = useState(false);
   const shown = everyRowShown ? rows : rows.slice(0, limit);
   return (
@@ -30,33 +32,35 @@ function MovedSide({ side, rows, limit, scaleBps, catalog, onOpenFund }: { side:
         <span className="eb-hint">빈 점은 전, 찬 점은 뒤 비중</span>
       </div>
       {shown.map((move) => (
-        <WeightMoveRow key={move.fundCode} name={move.fundName} move={move} scaleBps={scaleBps} onOpen={catalog.has(move.fundCode) ? () => onOpenFund(move.fundCode) : undefined} />
+        <WeightMoveRow key={move.fundCode} name={move.fundName} move={move} won={moveWon(move, caps)} scaleBps={scaleBps} onOpen={catalog.has(move.fundCode) ? () => onOpenFund(move.fundCode) : undefined} />
       ))}
       {shown.length < rows.length && <button type="button" className="btn eb-more" onClick={() => setEveryRowShown(true)}>그 밖에 {rows.length - shown.length}개 보기</button>}
     </div>
   );
 }
 
-function MovedFunds({ bought, sold, catalog, onOpenFund }: { bought: readonly FundMove[]; sold: readonly FundMove[]; catalog: ReadonlySet<string>; onOpenFund: (code: string) => void }) {
+function MovedFunds({ bought, sold, caps, catalog, onOpenFund }: { bought: readonly FundMove[]; sold: readonly FundMove[]; caps: MarketCaps; catalog: ReadonlySet<string>; onOpenFund: (code: string) => void }) {
   const smallerLimit = Math.min(bought.length, sold.length, SHOWN_ROWS / 2);
   const sides: readonly { side: MoveSide; rows: readonly FundMove[] }[] = [{ side: "bought", rows: bought }, { side: "sold", rows: sold }];
   return sides
     .filter(({ rows }) => rows.length > 0)
     .toSorted((a, b) => b.rows.length - a.rows.length)
     .map(({ side, rows }, index) => (
-      <MovedSide key={side} side={side} rows={rows} limit={index === 0 ? SHOWN_ROWS - smallerLimit : smallerLimit} scaleBps={largestWeight([...bought, ...sold])} catalog={catalog} onOpenFund={onOpenFund} />
+      <MovedSide key={side} side={side} rows={rows} limit={index === 0 ? SHOWN_ROWS - smallerLimit : smallerLimit} scaleBps={largestWeight([...bought, ...sold])} caps={caps} catalog={catalog} onOpenFund={onOpenFund} />
     ));
 }
 
 export function StockPanel({
   code,
   wallMoves,
+  caps,
   funds,
   startHere,
   onOpenFund,
 }: {
   code: string;
   wallMoves: StockMovesResult;
+  caps: MarketCaps;
   funds: readonly EtfFundSummary[];
   startHere: boolean;
   onOpenFund: (code: string) => void;
@@ -70,6 +74,7 @@ export function StockPanel({
   const moves = wallMoves.state === "ready" ? (wallMoves.stocks.find((entry) => entry.code === code) ?? null) : null;
   const name = moves?.name ?? stock.data?.name ?? code;
   const rate = rates.get(code) ?? null;
+  const touchedWon = stock.data?.flow5dWon ?? 0;
   const heaviest = Math.max(1, holders[0]?.weightBps ?? 0);
   useEffect(() => {
     if (startHere) panel.current?.scrollIntoView({ block: "center" });
@@ -85,13 +90,17 @@ export function StockPanel({
         </div>
         <p className="eb-stock-story">
           {wallMoves.state === "ready" && (moves === null
-            ? `최근 ${wallMoves.days}일 동안 비중을 바꾼 액티브 ETF가 없습니다.`
-            : `최근 ${wallMoves.days}일 동안 액티브 ETF ${moves.bought.length}개가 담고 ${moves.sold.length}개가 덜어냈습니다.`)}
+            ? `${spanText(wallMoves)} 비중을 바꾼 액티브 ETF가 없습니다.`
+            : `${spanText(wallMoves)} 액티브 ETF ${moves.bought.length}개가 담고 ${moves.sold.length}개가 덜어냈습니다.`)}
           {stock.data !== undefined && ` 지금은 ETF ${funds.length}개 가운데 ${holders.length}개에 들어 있습니다.`}
+          {touchedWon !== 0 && <> ETF에 들고 난 돈을 비중대로 나누면 5일 동안 이 종목{touchedWon > 0 ? "에" : "에서"} <span data-tone={toneOf(touchedWon)}>약 {aboutWon(touchedWon)}이 {touchedWon > 0 ? "들어온" : "나간"}</span> 셈입니다.</>}
         </p>
-        <button type="button" className="btn" onClick={() => send({ code, name })}>차트 열기</button>
+        <div className="eb-actions">
+          <button type="button" className="btn" onClick={() => send({ code, name })}>차트 열기</button>
+          <StockAlertButton key={code} code={code} name={name} />
+        </div>
       </div>
-      <div className="eb-stock-part">{moves === null ? <p className="eb-quiet">{NO_MOVES_TEXT[wallMoves.state]}</p> : <MovedFunds key={code} bought={moves.bought} sold={moves.sold} catalog={catalog} onOpenFund={onOpenFund} />}</div>
+      <div className="eb-stock-part">{moves === null ? <p className="eb-quiet">{NO_MOVES_TEXT[wallMoves.state]}</p> : <MovedFunds key={code} bought={moves.bought} sold={moves.sold} caps={caps} catalog={catalog} onOpenFund={onOpenFund} />}</div>
       <div className="eb-stock-part">
         <h3 className="page-part-title">가장 크게 담고 있는 ETF</h3>
         {stock.isPending && <Skeleton label="담고 있는 ETF를 불러오는 중" shape="row" rows={SHOWN_ROWS} />}

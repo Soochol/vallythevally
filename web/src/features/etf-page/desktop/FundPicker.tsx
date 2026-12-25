@@ -5,7 +5,7 @@ import { CloseIcon, SearchIcon } from "../../../ui/icons";
 import { EmptyState } from "../../overlay/State";
 import { type FundFigures, searchFunds, sortFoundFunds } from "./fundSearch";
 
-export function FundPicker({ funds, figures, onPick, onClose }: { funds: readonly EtfFundSummary[]; figures: FundFigures; onPick: (code: string) => void; onClose: () => void }) {
+export function FundPicker({ funds, figures, title = "다른 ETF", onPick, onClose }: { funds: readonly EtfFundSummary[]; figures: FundFigures; title?: string; onPick: (code: string) => void; onClose: () => void }) {
   const titleId = useId();
   const [query, setQuery] = useState("");
   const found = useMemo(() => sortFoundFunds(searchFunds(funds, query), "cap", figures), [funds, query, figures]);
@@ -18,12 +18,12 @@ export function FundPicker({ funds, figures, onPick, onClose }: { funds: readonl
           if (found[0] !== undefined) onPick(found[0].code);
         }}
       >
-        <h2 id={titleId} className="text-l font-semibold">다른 ETF</h2>
+        <h2 id={titleId} className="text-l font-semibold">{title}</h2>
         <label className="eb-picker-search">
           <SearchIcon size={16} />
-          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ETF 이름이나 운용사" aria-label="다른 ETF 찾기" autoComplete="off" spellCheck={false} />
+          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ETF 이름이나 운용사" aria-label={`${title} 찾기`} autoComplete="off" spellCheck={false} />
         </label>
-        <button type="button" className="icon-btn" aria-label="다른 ETF 찾기 닫기" onClick={onClose}>
+        <button type="button" className="icon-btn" aria-label={`${title} 찾기 닫기`} onClick={onClose}>
           <CloseIcon />
         </button>
       </form>

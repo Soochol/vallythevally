@@ -60,13 +60,13 @@ impl Rig {
 async fn empty_and_single_day_collections_return_empty_rows_gracefully() {
     let rig = Rig::start().await;
     let empty = rig.ok("/api/etf/accumulation").await;
-    assert_eq!(empty, json!({"window": 5, "style": "active", "direction": "buy", "fromDate": null, "toDate": null, "collectedDays": 0, "maAsOf": null, "rows": []}));
+    assert_eq!(empty, json!({"window": 5, "style": "active", "direction": "buy", "fromDate": null, "toDate": null, "collectedDays": 0, "comparedDays": [], "maAsOf": null, "rows": []}));
 
     rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
     let single = rig.ok("/api/etf/accumulation").await;
-    assert_eq!(single, json!({"window": 5, "style": "active", "direction": "buy", "fromDate": null, "toDate": null, "collectedDays": 1, "maAsOf": null, "rows": []}));
+    assert_eq!(single, json!({"window": 5, "style": "active", "direction": "buy", "fromDate": null, "toDate": null, "collectedDays": 1, "comparedDays": [], "maAsOf": null, "rows": []}));
     let single_sell = rig.ok("/api/etf/accumulation?direction=sell").await;
-    assert_eq!(single_sell, json!({"window": 5, "style": "active", "direction": "sell", "fromDate": null, "toDate": null, "collectedDays": 1, "maAsOf": null, "rows": []}));
+    assert_eq!(single_sell, json!({"window": 5, "style": "active", "direction": "sell", "fromDate": null, "toDate": null, "collectedDays": 1, "comparedDays": [], "maAsOf": null, "rows": []}));
     rig.stop().await;
 }
 
@@ -551,5 +551,61 @@ async fn extreme_scale_underflow_never_emits_increased_with_null_real_change() {
     let samsung = rows.iter().find(|r| r["code"] == "005930").unwrap();
     assert_eq!(samsung["kind"], "unchanged");
     assert!(rows.iter().all(|r| r["kind"] != "increased" || r["realChange"].is_f64()));
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn one_day_can_be_compared_with_the_collected_day_right_before_it() {
+    let rig = Rig::start().await;
+    rig.store(ACTIVE_A, "2026-11-16", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
+    rig.store(ACTIVE_A, "2026-11-17", &[("005930", 100.0, 4000), ("000660", 100.0, 4000), ("035420", 50.0, 2000)]);
+    rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 3000), ("000660", 100.0, 3000), ("035420", 50.0, 2000), ("005380", 50.0, 2000)]);
+
+    let codes = |body: &Value| body["rows"].as_array().unwrap().iter().map(|row| row["code"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let first = rig.ok("/api/etf/accumulation?window=5&style=active&on=2026-11-17").await;
+    assert_eq!((first["fromDate"].as_str(), first["toDate"].as_str()), (Some("2026-11-16"), Some("2026-11-17")));
+    assert_eq!(first["comparedDays"], json!(["2026-11-17", "2026-11-18"]));
+    assert_eq!(codes(&first), ["035420"]);
+    assert_eq!(codes(&rig.ok("/api/etf/accumulation?window=5&style=active&on=2026-11-18").await), ["005380"]);
+    assert_eq!(rig.ok("/api/etf/accumulation?window=5&style=active").await["comparedDays"], json!(["2026-11-17", "2026-11-18"]));
+
+    for absent in ["2026-11-16", "2026-11-15"] {
+        assert_eq!(rig.get(&format!("/api/etf/accumulation?window=5&style=active&on={absent}")).await.0, 404, "{absent}");
+    }
+    assert_eq!(rig.get("/api/etf/accumulation?window=5&on=yesterday").await.0, 400);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn stock_news_lists_only_asked_stocks_after_the_seen_day() {
+    let rig = Rig::start().await;
+    rig.store(ACTIVE_A, "2026-11-16", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
+    rig.store(ACTIVE_A, "2026-11-17", &[("005930", 100.0, 4000), ("000660", 100.0, 4000), ("035420", 50.0, 2000)]);
+    rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
+
+    let news = rig.ok("/api/etf/stock-news?codes=035420&since=2026-11-16").await;
+    assert_eq!(news["latestDay"], "2026-11-18");
+    let days: Vec<(&str, usize, usize)> = news["items"].as_array().unwrap().iter().map(|item| (item["day"].as_str().unwrap(), item["addedFunds"].as_array().unwrap().len(), item["removedFunds"].as_array().unwrap().len())).collect();
+    assert_eq!(days, [("2026-11-18", 0, 1), ("2026-11-17", 1, 0)]);
+    assert_eq!(rig.ok("/api/etf/stock-news?codes=035420&since=2026-11-17").await["items"].as_array().unwrap().len(), 1);
+    assert_eq!(rig.ok("/api/etf/stock-news?codes=035420").await["items"], json!([]));
+    assert_eq!(rig.get("/api/etf/stock-news?codes=").await.0, 400);
+    assert_eq!(rig.get("/api/etf/stock-news?codes=abc").await.0, 400);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn new_reads_answer_empty_instead_of_failing_before_any_data_arrives() {
+    let rig = Rig::start().await;
+    let scores = rig.ok("/api/etf/move-scores?horizon=5").await;
+    assert_eq!((scores["horizonDays"].as_u64(), scores["measuredDays"].as_u64(), &scores["rows"]), (Some(5), Some(0), &json!([])));
+    assert_eq!(rig.ok("/api/etf/premiums").await["rows"], json!([]));
+    assert_eq!(rig.ok("/api/etf/stock-flows?window=1").await["inflows"], json!([]));
+    assert_eq!(rig.ok("/api/etf/leverage").await["rows"].as_array().unwrap().len(), 4);
+    let map = rig.ok("/api/etf/map").await;
+    assert!(map["funds"].as_array().unwrap().len() > 50);
+    assert!(map["width"].as_f64().unwrap() > map["height"].as_f64().unwrap());
+    assert_eq!(rig.get("/api/etf/move-scores?horizon=3").await.0, 400);
+    assert_eq!(rig.get("/api/etf/stock-flows?window=60").await.0, 400);
     rig.stop().await;
 }
