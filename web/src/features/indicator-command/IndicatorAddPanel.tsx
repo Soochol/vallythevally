@@ -10,7 +10,7 @@ import { readChartBackgroundHex } from "../../chart/theme";
 import { symbolSub } from "../../lib/symbol";
 import { allWatchlistSymbols } from "../../lib/watchlist";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
+import { ensureCustomIndicators, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection, ChartSettingsPanelDetail } from "../../stores/selection";
@@ -117,6 +117,8 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     : detail === null ? -1 : rows.findIndex((row) => row.kind === "switch" && row.candidate.kind === detail.kind);
   const expandedKey = expandedIndex < 0 ? null : rows[expandedIndex]!.key;
   const scroller = useRef<HTMLDivElement>(null);
+  const [gone, setGone] = useState<{ entry: LibraryEntry; index: number } | null>(null);
+  const goneAt = gone && !library.some((entry) => entry.id === gone.entry.id) ? Math.min(gone.index, customRows.length) : -1;
   const scrollBefore = useRef<number | null>(null);
 
   const activeIndex = rows.length === 0 ? -1 : Math.min(active, rows.length - 1);
@@ -234,7 +236,8 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     refocus();
   };
 
-  const closeDeleted = () => {
+  const closeDeleted = (entry: LibraryEntry) => {
+    setGone({ entry, index: customRows.findIndex((row) => row.entry.id === entry.id) });
     setOffEntry(null);
     if (detail !== null) inline?.onDetail(null);
   };
@@ -318,9 +321,21 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     </li>;
   };
 
+  const restoreGone = ({ id, name, source, look }: LibraryEntry) => {
+    setGone(null);
+    saveEntry({ id, name, source, look }).catch(() => {});
+    refocus();
+  };
+
+  const goneLine = gone !== null && goneAt >= 0 && <li role="presentation" className="ia-mine">
+    <span className="ia-mine-note">‘{gone.entry.name}’ 지움</span>
+    <button type="button" className="ia-more" onClick={() => restoreGone(gone.entry)}>되돌리기</button>
+  </li>;
+
   const mineTail = (
     <>
       {customRows.length === 0 && <li role="presentation" className="ia-group">{MINE_GROUP}</li>}
+      {goneAt === customRows.length && goneLine}
       {libraryFailed && <li role="presentation" className="ia-mine">
         <span className="ia-mine-note">내 지표를 불러오지 못했습니다.</span>
         <button type="button" className="ia-more" onClick={() => void ensureCustomIndicators()}>다시 시도</button>
@@ -345,6 +360,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     if (row.kind === "custom") {
       return <Fragment key={row.key}>
         {showGroup && <li role="presentation" className="ia-group">{row.group}</li>}
+        {goneAt === index && goneLine}
         <Suspense fallback={null}>
           <CustomAddRow cellId={cellId} entry={row.entry} rowKey={row.key} optionId={optionId(index)} inline={inline !== undefined} current={current} expanded={expandedKey === row.key} chartBg={chartBg}
             onPoint={() => pointRow(index, "mouse")} onRun={() => run(row)} onPress={() => (expandedKey === row.key ? collapseCustom() : expandCustom(row.entry))} onOpenField={(field) => expandCustom(row.entry, field)} />
@@ -399,7 +415,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
       {listbox(`${ids}-list`, 0, split, empty)}
       {expandedKey !== null && inline && <>
         {rows[expandedIndex]!.kind === "custom"
-          ? <Suspense fallback={null}><CustomFold cellId={cellId} entry={(rows[expandedIndex] as CustomRow).entry} configId={detail?.indicatorId ?? null} field={detail?.field ?? null} onDeleted={closeDeleted} /></Suspense>
+          ? <Suspense fallback={null}><CustomFold cellId={cellId} entry={(rows[expandedIndex] as CustomRow).entry} configId={detail?.indicatorId ?? null} field={detail?.field ?? null} onDeleted={() => closeDeleted((rows[expandedIndex] as CustomRow).entry)} /></Suspense>
           : inline.renderDetail(detail!)}
         {split < rows.length && listbox(`${ids}-list-after`, split, rows.length)}
       </>}

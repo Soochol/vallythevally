@@ -14,8 +14,8 @@ import type { DictionaryEntry } from "./dictionary/types";
 import { indicatorExtensions, showDrop, type EditorHooks } from "./editorExtensions";
 import { Knobs } from "./Knobs";
 import { useIndicatorLanguage } from "./language";
-import { nextColor, PlotRows, type Place } from "./PlotRows";
-import type { PlotLook } from "./types";
+import { nextColor, PlotRows } from "./PlotRows";
+import type { Place, PlotLook } from "./types";
 import "./indicatorEditor.css";
 
 const ERROR_DELAY_MS = 700;
@@ -38,7 +38,7 @@ export interface IndicatorEditorProps {
   onPlace(place: Place): void;
   canUndo: boolean;
   onUndo(): void;
-  save: { kind: "auto"; state: keyof typeof SAVE_STATE } | { kind: "login"; onSave(): void };
+  save: { kind: "auto"; state: keyof typeof SAVE_STATE | null } | { kind: "login"; onSave(): void };
   onClose(): void;
 }
 
@@ -185,7 +185,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
               }}
               onBlur={() => setDraftName(null)}
             />
-            {save.kind === "auto" && <span className="ci-saved" data-state={save.state} role="status">{SAVE_STATE[save.state]}</span>}
+            {save.kind === "auto" && save.state !== null && <span className="ci-saved" data-state={save.state} role="status">{SAVE_STATE[save.state]}</span>}
             <button type="button" className="btn btn-sm btn-ghost" disabled={!props.canUndo} onClick={props.onUndo}>되돌리기</button>
             <button type="button" className="btn btn-sm btn-ghost" aria-pressed={showDictionary} onClick={() => setShowDictionary(!showDictionary)}>사전</button>
             {save.kind === "login" && <button type="button" className="btn btn-sm" onClick={save.onSave}>저장</button>}

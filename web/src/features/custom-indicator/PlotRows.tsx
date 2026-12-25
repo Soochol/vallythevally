@@ -3,15 +3,13 @@ import type { ScriptPlotSpec } from "../../wasm/script/script";
 import { Select } from "../menu/Select";
 import { ownNumber, type CodeNumber } from "./code/plots";
 import { NumberStepper } from "./NumberStepper";
-import type { PlotLook } from "./types";
+import type { Place, PlotLook } from "./types";
 
 const CYCLE: readonly string[] = INDICATOR_COLORS.slice(0, 8);
 const VIEWS = [{ value: "line", label: "선" }, { value: "bar", label: "막대" }, { value: "area", label: "면" }, { value: "hidden", label: "숨김" }] as const;
 const WIDTHS = [{ value: 1, label: "가늘게" }, { value: 2, label: "보통" }, { value: 3, label: "굵게" }] as const;
 const PLACES = [{ value: "auto", label: "저절로" }, { value: "price", label: "봉 위" }, { value: "own", label: "아래 패널" }] as const;
 const DEFAULT_WIDTH = 1;
-
-export type Place = (typeof PLACES)[number]["value"];
 
 export const nextColor = (color: string | null): string => CYCLE[(CYCLE.indexOf(color ?? "") + 1) % CYCLE.length]!;
 

@@ -33,6 +33,7 @@ FEATURE_SPEC_PREFIXES = {
     "color": ("color-popover", "theme", "chart-settings"),
     "commands": ("completion-controls", "hotkey-bindings"),
     "community": ("community", "chat-bubbles", "level-badge", "page-rail"),
+    "custom-indicator": ("custom-indicator", "indicator"),
     "data-age": ("pending-frame", "realtime"),
     "dialog": ("float-menus", "shared-overlays"),
     "direct-feed": ("direct-feed",),

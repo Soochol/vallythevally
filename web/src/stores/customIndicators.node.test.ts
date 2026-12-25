@@ -5,7 +5,7 @@ import type { CustomIndicator } from "../api/generated/CustomIndicator";
 import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
 import { ApiRequestError } from "../api/http";
 import initScript from "../wasm/script/script.js";
-import { readLocalCustomIndicators, resetCustomIndicators } from "./customIndicatorLibrary";
+import { discardDocument, flushDocuments, readLocalCustomIndicators, resetCustomIndicators } from "./customIndicatorLibrary";
 import { ensureCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, removeEntry, saveEntry, useCustomIndicators } from "./customIndicators";
 import { usePersistStore } from "./persist";
 import { runLatestToastUndo, useSelectionStore, visibleToasts } from "./selection";
@@ -88,6 +88,52 @@ test("계정 저장이 실패하면 알리고, 고친 내용은 화면에 남는
   expect(names()).toEqual(["첫째"]);
   expect(toasts()).toContain("‘첫째’ 지표를 저장하지 못했습니다");
 });
+
+test("계정에는 잇달아 고친 것 중 마지막 것만 잠시 뒤에 보낸다", async () => {
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([]);
+  const put = vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => stored(input));
+  await ensureCustomIndicators();
+
+  const saves = ["가", "나", "다"].map((name) => saveEntry(draft("a", name)));
+  await vi.waitFor(() => expect(names()).toEqual(["다"]));
+  expect(put).not.toHaveBeenCalled();
+
+  await Promise.all(saves);
+  expect(put.mock.calls.map(([input]) => input.name)).toEqual(["다"]);
+});
+
+test("판을 닫거나 화면을 떠나면 기다리던 저장을 바로 보낸다", async () => {
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([]);
+  const put = vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => stored(input));
+  await ensureCustomIndicators();
+
+  const saved = saveEntry(draft("a", "첫째"));
+  await vi.waitFor(() => expect(names()).toEqual(["첫째"]));
+  flushDocuments(true);
+  await saved;
+  expect(put.mock.calls).toEqual([[expect.objectContaining({ name: "첫째" }), true]]);
+});
+
+test("만들자마자 버린 지표는 계정에 올리지 않는다", async () => {
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([]);
+  const put = vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => stored(input));
+  const remove = vi.spyOn(api, "deleteCustomIndicator").mockRejectedValue(new ApiRequestError("not_found", "없습니다"));
+  await ensureCustomIndicators();
+  const before = toasts();
+
+  const saved = saveEntry(draft("a", "첫째"));
+  await vi.waitFor(() => expect(names()).toEqual(["첫째"]));
+  await discardDocument("a");
+  await saved;
+  expect(put).not.toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledWith("a");
+  expect(names()).toEqual([]);
+  expect(toasts()).toEqual(before);
+});
+
 test("브라우저 저장소를 쓸 수 없어도 로그인 상태가 바뀔 때 앱 부팅을 막지 않는다", () => {
   const blocked = () => {
     throw new DOMException("denied", "SecurityError");
