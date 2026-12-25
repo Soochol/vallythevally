@@ -23,6 +23,18 @@ const chains = new Map<string, Promise<unknown>>();
 const unsaved = new Map<string, CustomIndicatorInput | null>();
 let definer: DefineCustomIndicator | null = null;
 
+const SAVE_PAUSE_MS = 800;
+
+interface Waiting {
+  doc: CustomIndicatorInput;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  readonly done: Promise<void>;
+  settle(sent: Promise<void>): void;
+}
+
+const waiting = new Map<string, Waiting>();
+const failed = new WeakSet<CustomIndicatorInput>();
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function isStoredDoc(value: unknown): value is CustomIndicatorInput {
@@ -61,15 +73,15 @@ function nextRevision(previous: number): number {
   return Math.max(previous + 1, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin)) + 1, Date.now() + 1);
 }
 
-async function putAccount(doc: CustomIndicatorInput): Promise<CustomIndicatorInput> {
+async function putAccount(doc: CustomIndicatorInput, keepalive?: boolean): Promise<CustomIndicatorInput> {
   try {
-    return inputOf(await saveCustomIndicator(doc));
+    return inputOf(await saveCustomIndicator(doc, keepalive));
   } catch (error) {
     if (!(error instanceof ApiRequestError && error.code === "stale_revision")) throw error;
     const newer = Number(/revision\s+(\d+)/.exec(error.message)?.[1] ?? 0);
     const retry = { ...doc, revision: nextRevision(Math.max(doc.revision, newer)) };
     revisions.set(doc.id, retry.revision);
-    return inputOf(await saveCustomIndicator(retry));
+    return inputOf(await saveCustomIndicator(retry, keepalive));
   }
 }
 
@@ -100,6 +112,7 @@ async function load(mode: Mode): Promise<void> {
   if (loadedMode !== mode) {
     docs = new Map();
     unsaved.clear();
+    for (const id of [...waiting.keys()]) cancelWaiting(id);
     useCustomIndicators.setState({ status: "loading", entries: [] });
   }
   loadedMode = mode;
@@ -149,10 +162,62 @@ function chained<T>(id: string, run: () => Promise<T>): Promise<T> {
 
 const currentMode = (): Mode => modeOf(usePersistStore.getState().phase) ?? "account";
 
-async function persist(doc: CustomIndicatorInput): Promise<void> {
+async function persist(doc: CustomIndicatorInput, keepalive?: boolean): Promise<void> {
   if (currentMode() === "local") writeLocal([...readLocalCustomIndicators().filter((held) => held.id !== doc.id), doc]);
-  else await putAccount(doc);
+  else await putAccount(doc, keepalive);
 }
+
+function cancelWaiting(id: string): void {
+  const held = waiting.get(id);
+  if (!held) return;
+  waiting.delete(id);
+  clearTimeout(held.timer);
+  held.settle(Promise.resolve());
+}
+
+function send(id: string, keepalive?: boolean): void {
+  const held = waiting.get(id);
+  if (!held) return;
+  waiting.delete(id);
+  clearTimeout(held.timer);
+  held.settle(chained(id, () => persist(held.doc, keepalive)));
+}
+
+function afterPause(doc: CustomIndicatorInput): Promise<void> {
+  if (currentMode() === "local") return chained(doc.id, () => persist(doc));
+  let held = waiting.get(doc.id);
+  if (!held) {
+    let settle!: Waiting["settle"];
+    const done = new Promise<void>((resolve, reject) => {
+      settle = (sent) => void sent.then(resolve, reject);
+    });
+    held = { doc, timer: undefined, done, settle };
+    waiting.set(doc.id, held);
+  }
+  held.doc = doc;
+  clearTimeout(held.timer);
+  held.timer = setTimeout(() => send(doc.id), SAVE_PAUSE_MS);
+  return held.done;
+}
+
+async function store(doc: CustomIndicatorInput): Promise<void> {
+  try {
+    await afterPause(doc);
+  } catch (error) {
+    failed.add(doc);
+    throw error;
+  }
+  if (unsaved.get(doc.id) === doc) unsaved.delete(doc.id);
+}
+
+export function flushDocuments(keepalive?: boolean): void {
+  for (const doc of unsaved.values()) {
+    if (doc && failed.delete(doc)) store(doc).catch(() => {});
+  }
+  for (const id of [...waiting.keys()]) send(id, keepalive);
+}
+
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => flushDocuments(true));
 
 export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
   await loadLibrary(true);
@@ -169,42 +234,53 @@ export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
   unsaved.set(doc.id, doc);
   publish(useCustomIndicators.getState().status);
   try {
-    await chained(doc.id, () => persist(doc));
-    if (unsaved.get(doc.id) === doc) unsaved.delete(doc.id);
+    await store(doc);
   } catch (error) {
     if (unsaved.get(doc.id) === doc) useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 저장하지 못했습니다`, { tone: "error" });
     throw error;
   }
 }
 
-export function removeDocument(id: string): void {
-  const doc = docs.get(id);
-  if (!doc) return;
+function drop(id: string): Promise<void> {
+  cancelWaiting(id);
   docs.delete(id);
   unsaved.set(id, null);
   publish(useCustomIndicators.getState().status);
+  return chained(id, async () => {
+    if (currentMode() === "local") writeLocal(readLocalCustomIndicators().filter((held) => held.id !== id));
+    else await deleteCustomIndicator(id).catch((error: unknown) => {
+      if (!(error instanceof ApiRequestError && error.code === "not_found")) throw error;
+    });
+  }).then(() => {
+    if (unsaved.get(id) === null) unsaved.delete(id);
+  });
+}
+
+export function removeDocument(id: string): void {
+  const doc = docs.get(id);
+  if (!doc) return;
   let undone = false;
   const restore = () => {
     undone = true;
     void saveDocument({ id: doc.id, name: doc.name, source: doc.source, look: doc.look }).catch(() => {});
   };
+  const dropped = drop(id);
   useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지웠습니다`, { available: () => !undone, run: restore });
-  void chained(id, async () => {
-    if (currentMode() === "local") writeLocal(readLocalCustomIndicators().filter((held) => held.id !== id));
-    else await deleteCustomIndicator(id);
-  }).then(
-    () => {
-      if (unsaved.get(id) === null) unsaved.delete(id);
-    },
-    (error: unknown) => {
-      console.warn("내 지표를 지우지 못했습니다", error);
-      if (undone || unsaved.get(id) !== null) return;
-      unsaved.delete(id);
-      docs.set(id, doc);
-      publish(useCustomIndicators.getState().status);
-      useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지우지 못했습니다`, { tone: "error" });
-    },
-  );
+  dropped.catch((error: unknown) => {
+    console.warn("내 지표를 지우지 못했습니다", error);
+    if (undone || unsaved.get(id) !== null) return;
+    unsaved.delete(id);
+    docs.set(id, doc);
+    publish(useCustomIndicators.getState().status);
+    useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지우지 못했습니다`, { tone: "error" });
+  });
+}
+
+export async function discardDocument(id: string): Promise<void> {
+  await loadLibrary(true);
+  definer ??= await loadCustomDefiner();
+  if (!docs.has(id)) return;
+  await drop(id).catch((error: unknown) => console.warn("내 지표를 지우지 못했습니다", error));
 }
 
 export function resetCustomIndicators(): void {
@@ -216,5 +292,7 @@ export function resetCustomIndicators(): void {
   revisions.clear();
   chains.clear();
   unsaved.clear();
+  for (const held of waiting.values()) clearTimeout(held.timer);
+  waiting.clear();
   useCustomIndicators.setState({ status: "loading", entries: [] });
 }
