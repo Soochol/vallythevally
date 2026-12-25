@@ -37,3 +37,9 @@ test("영문은 약어의 글자 이름과 낱말의 끝소리로 본다", () =>
   expect(["LG", "HMM", "SOL", "KRX", "NAVER", "TIGER", "PER"].map(object)).toEqual(["LG를", "HMM을", "SOL을", "KRX를", "NAVER를", "TIGER를", "PER을"]);
   expect(["Google", "Momentum", "Ctrl+K", "Enter", "Trading", "setup.json"].map(object)).toEqual(["Google을", "Momentum을", "Ctrl+K를", "Enter를", "Trading을", "setup.json을"]);
 });
+
+test("단축키 이름은 끝의 기호나 키 이름을 읽는 소리로 본다", () => {
+  expect(["Ctrl+/", "Ctrl+-", "Ctrl+=", "Ctrl+↑", "Num +", "Ctrl+L", "Tab", "PageUp", "Home", "Space"].map(topic)).toEqual([
+    "Ctrl+/는", "Ctrl+-는", "Ctrl+=는", "Ctrl+↑는", "Num +는", "Ctrl+L은", "Tab은", "PageUp은", "Home은", "Space는",
+  ]);
+});

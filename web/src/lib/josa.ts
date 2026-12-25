@@ -9,11 +9,11 @@ const DIGIT_FINAL: readonly FinalConsonant[] = ["other", "rieul", "none", "other
 const LATIN_FINAL: readonly (readonly [ending: RegExp, final: FinalConsonant])[] = [
   [/[A-Z]{3}ER$/, "none"],
   [/([Ll]|R|le)$/, "rieul"],
-  [/([MNmn]|me|ne|ng)$/, "other"],
+  [/([MNmn]|me|ne|ng|[Tt]ab|[Uu]p)$/, "other"],
 ];
 
 function spoken(word: string): string {
-  const closed = word.replace(/[^\p{L}\p{N}%)]+$/u, "");
+  const closed = word.replace(/[\s"'“”‘’「」『』.,!?…]+$/, "");
   if (!closed.endsWith(")")) return closed;
   const opened = closed.lastIndexOf("(");
   const before = spoken(closed.slice(0, Math.max(opened, 0)));
