@@ -13,7 +13,6 @@ import { TopbarSlot } from "./TopbarSlot";
 export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
   const navOnTop = !showsPageRail(page);
-  const find = <FindButton label="종목 찾기" onClick={() => openSearch("page")} />;
 
   return (
     <header
@@ -27,16 +26,11 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
           <BrandLink />
           <MockBadge />
         </div>
-        {navOnTop ? <TopbarSlot /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
+        {navOnTop ? <SiteNav page={page} /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
       </div>
-      {navOnTop && (
-        <div className="page-topbar-center">
-          {find}
-          <SiteNav page={page} />
-        </div>
-      )}
       <div className="page-topbar-end">
-        {!navOnTop && find}
+        {navOnTop && <TopbarSlot />}
+        <FindButton label="종목 찾기" onClick={() => openSearch("page")} />
         <TopbarClock />
         <AlertBell />
         <ShellAlertButton variant="desktop" />

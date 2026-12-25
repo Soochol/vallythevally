@@ -56,14 +56,10 @@ export function SignedOutHomeShell() {
             <BrandLink />
             <MockBadge />
           </div>
-          <TopbarSlot />
+          {desktop && <SignedOutSiteNav openedPath={openedBy === loginRef.current ? null : openedPath} onNeedLogin={toggleLogin} />}
         </div>
-        {desktop && (
-          <div className="page-topbar-center">
-            <SignedOutSiteNav openedPath={openedBy === loginRef.current ? null : openedPath} onNeedLogin={toggleLogin} />
-          </div>
-        )}
         <div className="page-topbar-end">
+          <TopbarSlot />
           <TopbarClock />
           <button
             ref={loginRef}
