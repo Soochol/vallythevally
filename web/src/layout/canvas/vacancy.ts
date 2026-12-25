@@ -1,0 +1,78 @@
+import type { WindowId } from "../kinds";
+import type { Rect } from "../placement";
+import { acrossOf, overlaps, spanOf, WINDOW_GAP, withSpan, type Area, type Axis, type Size, type Span } from "./geometry";
+import type { Offset } from "./snap";
+
+const EDGE_TOLERANCE = 0.5;
+const FIT_TOLERANCE = 5;
+
+export function emptyRectAt(point: Offset, others: readonly Rect[], area: Area, min: Size): Rect | null {
+  if (point.x < 0 || point.y < 0 || point.x > area.w || point.y > area.h) return null;
+  const tops = [0, ...others.map((other) => other.y + other.h + WINDOW_GAP).filter((top) => top <= point.y)];
+  const bottoms = [area.h, ...others.map((other) => other.y - WINDOW_GAP).filter((bottom) => bottom >= point.y)];
+  let widest: Rect | null = null;
+  for (const top of tops) {
+    for (const bottom of bottoms) {
+      const h = bottom - top;
+      if (h < min.h - EDGE_TOLERANCE) continue;
+      let left = 0;
+      let right: number = area.w;
+      let covered = false;
+      for (const other of others) {
+        if (other.y + other.h + WINDOW_GAP <= top + EDGE_TOLERANCE || other.y - WINDOW_GAP >= bottom - EDGE_TOLERANCE) continue;
+        if (other.x + other.w + WINDOW_GAP <= point.x) left = Math.max(left, other.x + other.w + WINDOW_GAP);
+        else if (other.x - WINDOW_GAP >= point.x) right = Math.min(right, other.x - WINDOW_GAP);
+        else covered = true;
+      }
+      const w = right - left;
+      if (!covered && w >= min.w - EDGE_TOLERANCE && (!widest || w * h > widest.w * widest.h)) widest = { x: left, y: top, w, h };
+    }
+  }
+  return widest;
+}
+
+type NeighbourSide = { axis: Axis; lies: "before" | "after" };
+
+const FILL_ORDER: readonly NeighbourSide[] = [
+  { axis: "x", lies: "after" },
+  { axis: "x", lies: "before" },
+  { axis: "y", lies: "before" },
+  { axis: "y", lies: "after" },
+];
+
+const endOf = ({ start, size }: Span): number => start + size;
+
+function tiles(spans: readonly Span[], cover: Span): boolean {
+  let reach = cover.start - WINDOW_GAP;
+  for (const span of spans) {
+    if (Math.abs(span.start - reach - WINDOW_GAP) > FIT_TOLERANCE) return false;
+    reach = endOf(span);
+  }
+  return spans.length > 0 && Math.abs(reach - endOf(cover)) <= FIT_TOLERANCE;
+}
+
+export function fillVacancy(vacated: Rect, rects: ReadonlyMap<WindowId, Rect>): ReadonlyMap<WindowId, Rect> | null {
+  if ([...rects.values()].some((rect) => overlaps(rect, vacated))) return null;
+  for (const { axis, lies } of FILL_ORDER) {
+    const across = acrossOf(axis);
+    const hole = spanOf(vacated, axis);
+    const cover = spanOf(vacated, across);
+    const flush = [...rects]
+      .filter(([, rect]) => {
+        const along = spanOf(rect, axis);
+        const gap = lies === "after" ? along.start - endOf(hole) : hole.start - endOf(along);
+        const side = spanOf(rect, across);
+        return Math.abs(gap - WINDOW_GAP) < FIT_TOLERANCE && side.start >= cover.start - FIT_TOLERANCE && endOf(side) <= endOf(cover) + FIT_TOLERANCE;
+      })
+      .sort(([, a], [, b]) => spanOf(a, across).start - spanOf(b, across).start);
+    if (!tiles(flush.map(([, rect]) => spanOf(rect, across)), cover)) continue;
+    return new Map(
+      flush.map(([id, rect]) => {
+        const along = spanOf(rect, axis);
+        const grown = lies === "after" ? { start: hole.start, size: endOf(along) - hole.start } : { start: along.start, size: endOf(hole) - along.start };
+        return [id, withSpan(rect, axis, grown)];
+      }),
+    );
+  }
+  return null;
+}
