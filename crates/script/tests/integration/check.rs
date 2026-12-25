@@ -84,6 +84,54 @@ fn numbers_and_parentheses_take_the_particle_of_the_word_before() {
 }
 
 #[test]
+fn names_and_type_names_take_their_own_particle() {
+    for (code, at, message) in [
+        ("holdout(100)", (1, 9), "`holdout`의 `pct`는 0 초과 100 미만이어야 합니다: 100"),
+        ("x = open.foo", (1, 10), "속성 접근 `.foo`는 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x = open.mean", (1, 10), "속성 접근 `.mean`은 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x = open.foo()", (1, 10), "속성 접근 `.foo`는 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x = open.mean()", (1, 10), "속성 접근 `.mean`은 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x = close.rolling(5)", (1, 11), "속성 접근 `.rolling`은 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x = close.volume", (1, 11), "속성 접근 `.volume`은 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x.foo = 1", (1, 3), "속성 접근 `.foo`는 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("x.mean = 1", (1, 3), "속성 접근 `.mean`은 쓸 수 없습니다. `.shift(n)`만 받습니다."),
+        ("def f(n, n):\n    return n", (1, 10), "매개변수 `n`을 두 번 썼습니다."),
+        ("def f(x, x):\n    return x", (1, 10), "매개변수 `x`를 두 번 썼습니다."),
+        ("x = close if close > open else close > open", (1, 5), "조건식의 두 값은 형이 같아야 하는데 숫자 계열과 참거짓 계열입니다."),
+        ("x = 1 if close > open else 1 > 2", (1, 5), "조건식의 두 값은 형이 같아야 하는데 숫자와 참거짓입니다."),
+        ("x = 1 > 2 if close > open else 1", (1, 5), "조건식의 두 값은 형이 같아야 하는데 참거짓과 숫자입니다."),
+        ("x = qqqqqn", (1, 5), "`qqqqqn`이라는 이름이 없습니다."),
+        ("x = qqqqqq", (1, 5), "`qqqqqq`라는 이름이 없습니다."),
+        ("x = opeb", (1, 5), "`opeb`라는 이름이 없습니다. `open`을 뜻했나요?"),
+        ("x = smaa(close, 5)", (1, 5), "`smaa`라는 이름이 없습니다. `sma`를 뜻했나요?"),
+        ("x = sma(close, len=5)", (1, 16), "`sma`에는 `len`이라는 인수가 없습니다. 받는 인수: `x`, `n`"),
+        ("x = sma(close, size=5)", (1, 16), "`sma`에는 `size`라는 인수가 없습니다. 받는 인수: `x`, `n`"),
+        ("x = tf(\"1W\", len=close)", (1, 14), "`tf`에는 `len`이라는 인수가 없습니다. 받는 인수: `period`, `x`"),
+        ("def f(x=1):\n    return x\ny = f(len=close)", (3, 7), "`f`에는 `len`이라는 인수가 없습니다."),
+        ("strategy(\"월\", period=\"1M\")\nx = tf(\"1M\", close)", (2, 5), "`tf`의 봉 주기 \"1M\"은 전략 봉 주기 \"1M\"보다 길어야 합니다."),
+        ("strategy(1)", (1, 10), "`strategy`의 `name`은 문자열이어야 합니다."),
+        ("sell(when=close > open, label=1)", (1, 31), "`sell`의 `label`은 문자열이어야 합니다."),
+        ("fills(price_limits=1)", (1, 20), "`fills`의 `price_limits`는 `True`나 `False`입니다."),
+        ("x = None", (1, 5), "`None`은 전략 코드에서 쓰지 않습니다. 값이 없는 칸은 결측으로 처리됩니다."),
+        ("global x", (1, 1), "`global`은 전략 코드에서 쓰지 않습니다. 함수는 값을 `return`으로 돌려주세요."),
+        ("x = in", (1, 5), "여기에 `in`이 올 수 없습니다."),
+        ("x = if", (1, 5), "여기에 `if`가 올 수 없습니다."),
+        ("x = f\"a\"", (1, 5), "문자열 접두사 `f`는 전략 코드에서 쓰지 않습니다. 문자열은 `\"…\"`로 씁니다."),
+    ] {
+        let errors = support::errors(&with_buy(code));
+        let error = &errors[0];
+        assert_eq!((error.message.as_str(), (error.span.start.line, error.span.start.col)), (message, at), "{code}");
+    }
+    assert_eq!(only("buy(when=close > open, max_positions=close)").message, "`buy`의 `max_positions`는 숫자여야 하는데 숫자 계열(`close`)입니다.");
+    for (code, message) in [
+        ("def f(x):\n    return run(x)\n\ndef run(x):\n    return f(x)\n\ny = f(close)", "`run`을 거쳐"),
+        ("def f(x):\n    return g(x)\n\ndef g(x):\n    return f(x)\n\ny = f(close)", "`g`를 거쳐"),
+    ] {
+        has(&with_buy(code), Category::Blocked(Blocked::Recursion), message);
+    }
+}
+
+#[test]
 fn types_are_checked_with_the_offending_text() {
     let error = only(&with_buy("x = rsi(close, close)"));
     assert_eq!(error.message, "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)이 왔습니다.");

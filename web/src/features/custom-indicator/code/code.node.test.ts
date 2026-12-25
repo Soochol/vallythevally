@@ -211,6 +211,11 @@ describe("고침 단추", () => {
     expect([fix.label, fix.source]).toEqual(["고치기 → close", 'plot(close, "값")']);
   });
 
+  it("잘못 친 이름에 받침이 있어도 고친다", () => {
+    const fix = fixed('plot(opne, "값")')!;
+    expect([fix.label, fix.source]).toEqual(["고치기 → open", 'plot(open, "값")']);
+  });
+
   it("답이 하나가 아닌 오류에는 고침 단추가 없다", () => {
     expect(fixed('buy(when=close > open)')).toBeNull();
   });

@@ -131,6 +131,8 @@ fn execution_errors_take_the_particle_of_the_number() {
     for (error, message) in [
         (ExecError::ParamOutOfRange { param: ParamId(0), value: 31.0, low: 10.0, high: 30.0 }, "`param` 0의 값 31이 최소 10과 최대 30 사이가 아닙니다."),
         (ExecError::ParamOutOfRange { param: ParamId(0), value: 32.0, low: 2.0, high: 30.0 }, "`param` 0의 값 32가 최소 2와 최대 30 사이가 아닙니다."),
+        (ExecError::CrossSection("rank_pct"), "`rank_pct`는 모든 종목을 함께 봐야 하는 횡단면 계산이라 종목 하나로는 계산할 수 없습니다."),
+        (ExecError::CrossSection("column"), "`column`은 모든 종목을 함께 봐야 하는 횡단면 계산이라 종목 하나로는 계산할 수 없습니다."),
         (ExecError::UnknownParam(ParamId(1)), "`param` 1이 없습니다."),
         (ExecError::UnknownParam(ParamId(2)), "`param` 2가 없습니다."),
         (ExecError::LengthMismatch { field: "open", len: 1, expected: 10 }, "봉 열 `open`의 길이가 1인데 10이어야 합니다."),

@@ -287,6 +287,14 @@ fn refused_once(source: &str, line: u32, needles: &[&str]) {
 const LINE: &str = "plot(close, \"a\")\n";
 
 #[test]
+fn a_repeated_plot_name_takes_its_own_particle() {
+    for (label, needle) in [("종가", "\"종가\"가 이미"), ("20일선", "\"20일선\"이 이미"), ("이평(20)", "\"이평(20)\"이 이미"), ("MA(20)", "\"MA(20)\"가 이미")] {
+        let line = format!("plot(close, \"{label}\")\n");
+        refused_once(&line.repeat(2), 2, &[needle]);
+    }
+}
+
+#[test]
 fn trading_calls_are_refused_with_what_to_do_instead() {
     refused_once(&format!("{LINE}buy(when=close > open)\n"), 2, &["`buy`", "plot(조건"]);
     refused_once(&format!("{LINE}sell(when=close > open)\n"), 2, &["`sell`", "plot(조건"]);
