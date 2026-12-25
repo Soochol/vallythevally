@@ -148,7 +148,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
   }) => {
     new CommunityFixture(scenario, {
       accountId: "acct-op",
-      nickname: "tikk 운영",
+      nickname: "리트레이딩 운영",
       roles: ["operator"],
       posts: [
         makeSamplePost({
@@ -158,7 +158,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
           pinnedNotice: true,
           title: "운영자 공지 글",
           authorAccount: "acct-op",
-          authorName: "tikk 운영",
+          authorName: "리트레이딩 운영",
           authorIsOperator: true,
           authorLevel: null,
         }),
@@ -178,7 +178,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
             postId: "post-op",
             body: "운영자 댓글",
             authorAccount: "acct-op",
-            authorName: "tikk 운영",
+            authorName: "리트레이딩 운영",
             authorIsOperator: true,
             authorLevel: null,
             isMine: true,
@@ -204,7 +204,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
       chatMessages: [
         sampleChat(1, `${BASE_DAY}T09:10:00+09:00`, {
           accountId: "acct-op-2",
-          authorName: "tikk 운영2",
+          authorName: "리트레이딩 운영2",
           authorIsOperator: true,
           authorLevel: null,
           authorAttendanceDays: null,
@@ -228,9 +228,9 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await expect(readPane.locator(".ch-av-bar")).toHaveCount(0);
 
     await readPane.locator(".board-detail-meta .comm-author-btn").click();
-    const opDialog = page.getByRole("dialog", { name: "tikk 운영 활동 기록" });
+    const opDialog = page.getByRole("dialog", { name: "리트레이딩 운영 활동 기록" });
     await expect(opDialog).toBeVisible();
-    await expect(opDialog).toContainText("tikk 운영자입니다");
+    await expect(opDialog).toContainText("리트레이딩 운영자입니다");
     await expect(opDialog.locator(".lv-pill")).toHaveCount(0);
     await expect(opDialog.locator(".ch-av-bar")).toHaveCount(0);
     await expect(opDialog.getByRole("button")).toHaveCount(0);
@@ -365,7 +365,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
       await scenario.install(opContext);
       new CommunityFixture(scenario, {
         accountId: "acct-op",
-        nickname: "tikk 운영",
+        nickname: "리트레이딩 운영",
         roles: ["operator"],
         profiles: sharedProfiles,
         posts: sharedPosts,
@@ -669,7 +669,7 @@ test.describe("모바일 레벨 배지·프로필·제재 팝오버 (360×800 / 
         await scenario.install(opContext);
         new CommunityFixture(scenario, {
           accountId: "acct-op",
-          nickname: "tikk 운영",
+          nickname: "리트레이딩 운영",
           roles: ["operator"],
           ...seedOpts,
         });

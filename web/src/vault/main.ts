@@ -1055,7 +1055,7 @@ async function main(): Promise<void> {
     return;
   }
   if (!embeddedByApp(config)) {
-    root.textContent = "금고는 tikk 앱 화면 안에서만 엽니다.";
+    root.textContent = "금고는 리트레이딩 앱 화면 안에서만 엽니다.";
     announceUnavailable();
     return;
   }

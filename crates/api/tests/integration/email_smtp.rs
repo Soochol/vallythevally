@@ -270,11 +270,11 @@ fn assert_delivered(heard: &Heard) {
     assert!(heard.encrypted.iter().any(|line| line.starts_with("AUTH PLAIN ")), "{:?}", heard.encrypted);
     assert!(heard.encrypted.iter().any(|line| line.starts_with("MAIL FROM:<login@tikk.test>")));
     assert!(heard.encrypted.iter().any(|line| line.starts_with("RCPT TO:<reader@example.test>")));
-    assert_eq!(subject(&heard.message), "tikk 로그인 482 913");
+    assert_eq!(subject(&heard.message), "리트레이딩 로그인 482 913");
     for content_type in ["text/plain", "text/html"] {
         let body = part(&heard.message, content_type);
         assert!(body.contains("https://tikk.test/login#token=synthetic"), "{body}");
-        assert!(body.contains("482 913") && body.contains("네이버 로그인을 이 이메일의 tikk 계정에 연결"), "{body}");
+        assert!(body.contains("482 913") && body.contains("네이버 로그인을 이 이메일의 리트레이딩 계정에 연결"), "{body}");
     }
 }
 

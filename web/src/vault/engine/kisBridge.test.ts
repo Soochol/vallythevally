@@ -104,11 +104,11 @@ describe("한투 다리 운반 규칙", () => {
   });
 
   test("앱 전용 금고 경로(/app/vault.html)에서 워커 스크립트 경로도 /app/assets/*로 바꾼다", () => {
-    const base = new URL("https://vault.tikk.trading/assets/worker-abc.js");
-    expect(workerScriptUrl(base, "/vault.html").toString()).toBe("https://vault.tikk.trading/assets/worker-abc.js");
-    expect(workerScriptUrl(base, "/app/vault.html").toString()).toBe("https://vault.tikk.trading/app/assets/worker-abc.js");
-    expect(workerScriptUrl(new URL("https://vault.tikk.trading/app/assets/worker-abc.js"), "/app/vault.html").toString()).toBe(
-      "https://vault.tikk.trading/app/assets/worker-abc.js",
+    const base = new URL("https://vault.retrading.io/assets/worker-abc.js");
+    expect(workerScriptUrl(base, "/vault.html").toString()).toBe("https://vault.retrading.io/assets/worker-abc.js");
+    expect(workerScriptUrl(base, "/app/vault.html").toString()).toBe("https://vault.retrading.io/app/assets/worker-abc.js");
+    expect(workerScriptUrl(new URL("https://vault.retrading.io/app/assets/worker-abc.js"), "/app/vault.html").toString()).toBe(
+      "https://vault.retrading.io/app/assets/worker-abc.js",
     );
   });
 });
@@ -347,7 +347,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
         type: "attach_app",
         account: parseVaultAccountId("acct-A")!,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
-        auditOrigin: "https://tikk.trading",
+        auditOrigin: "https://retrading.io",
         place: "app",
         kisBridge: BRIDGE,
       },

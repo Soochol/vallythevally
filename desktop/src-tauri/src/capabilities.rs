@@ -58,7 +58,7 @@ mod tests {
         let remote = &entries["remote"];
         assert_eq!(remote["local"], serde_json::json!(false));
         assert_eq!(remote["windows"], serde_json::json!(["main", "window-*"]));
-        assert_eq!(remote["remote"]["urls"], serde_json::json!(["https://tikk.trading/*"]));
+        assert_eq!(remote["remote"]["urls"], serde_json::json!(["https://retrading.io/*"]));
         assert_eq!(remote["permissions"], serde_json::json!(["allow-begin-login", "allow-shell-info"]));
     }
 

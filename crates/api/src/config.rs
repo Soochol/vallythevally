@@ -168,7 +168,7 @@ pub fn parse_account_list(name: &str, value: &str) -> Result<HashSet<AccountId>,
 }
 
 pub fn parse_vault_origin(value: &str) -> Result<String, ConfigError> {
-    service_env::parse_origin(value).ok_or_else(|| ConfigError("금고 출처는 경로 없는 https 출처여야 합니다(예: https://vault.tikk.trading)".into()))
+    service_env::parse_origin(value).ok_or_else(|| ConfigError("금고 출처는 경로 없는 https 출처여야 합니다(예: https://vault.retrading.io)".into()))
 }
 
 pub const GOOGLE_AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";

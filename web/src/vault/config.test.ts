@@ -5,16 +5,16 @@ import { validAccountNo, validHtsId, VaultStore } from "./store";
 
 describe("금고 설정", () => {
   test("직결 설정만 받고 direct가 없거나 true가 아니면 거절한다", () => {
-    expect(parseConfig({ direct: true, appOrigin: "https://tikk.trading" })).toEqual({ direct: true, appOrigin: "https://tikk.trading" });
-    expect(parseConfig({ direct: true, appOrigin: "https://tikk.trading", auditUrl: "https://tikk.trading/" })).toEqual({
+    expect(parseConfig({ direct: true, appOrigin: "https://retrading.io" })).toEqual({ direct: true, appOrigin: "https://retrading.io" });
+    expect(parseConfig({ direct: true, appOrigin: "https://retrading.io", auditUrl: "https://retrading.io/" })).toEqual({
       direct: true,
-      appOrigin: "https://tikk.trading",
-      auditUrl: "https://tikk.trading",
+      appOrigin: "https://retrading.io",
+      auditUrl: "https://retrading.io",
     });
-    expect(parseConfig({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: "AAAA" })).toBeNull();
-    expect(parseConfig({ direct: false, appOrigin: "https://tikk.trading" })).toBeNull();
-    expect(parseConfig({ direct: "on", appOrigin: "https://tikk.trading" })).toBeNull();
-    expect(parseConfig({ direct: true, appOrigin: "https://tikk.trading/" })).toBeNull();
+    expect(parseConfig({ appOrigin: "https://retrading.io", gatewayUrl: "https://gw.retrading.io", rootPublicKey: "AAAA" })).toBeNull();
+    expect(parseConfig({ direct: false, appOrigin: "https://retrading.io" })).toBeNull();
+    expect(parseConfig({ direct: "on", appOrigin: "https://retrading.io" })).toBeNull();
+    expect(parseConfig({ direct: true, appOrigin: "https://retrading.io/" })).toBeNull();
     expect(parseConfig(null)).toBeNull();
   });
 
@@ -25,16 +25,16 @@ describe("금고 설정", () => {
     expect(parseVaultAccountId(123)).toBeNull();
 
     const okFetch = vi.fn(async () => new Response(JSON.stringify({ account: "acct-1" }), { status: 200 }));
-    expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, okFetch as unknown as typeof fetch)).toBe("acct-1");
-    expect(okFetch).toHaveBeenCalledWith("https://tikk.trading/v1/session", {
+    expect(await sessionAccount({ appOrigin: "https://retrading.io" }, okFetch as unknown as typeof fetch)).toBe("acct-1");
+    expect(okFetch).toHaveBeenCalledWith("https://retrading.io/v1/session", {
       credentials: "include",
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
     const blankFetch = vi.fn(async () => new Response(JSON.stringify({ account: "   " }), { status: 200 }));
-    expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, blankFetch as unknown as typeof fetch)).toBeNull();
+    expect(await sessionAccount({ appOrigin: "https://retrading.io" }, blankFetch as unknown as typeof fetch)).toBeNull();
     const errFetch = vi.fn(async () => new Response(null, { status: 401 }));
-    expect(await sessionAccount({ appOrigin: "https://tikk.trading" }, errFetch as unknown as typeof fetch)).toBeNull();
+    expect(await sessionAccount({ appOrigin: "https://retrading.io" }, errFetch as unknown as typeof fetch)).toBeNull();
   });
 });
 

@@ -43,6 +43,8 @@ const RESERVED_NICKNAME_TOKENS: &[&str] = &[
     "admin",
     "tikk",
     "티크",
+    "retrading",
+    "리트레이딩",
     "탈퇴한사용자",
 ];
 
@@ -306,6 +308,10 @@ mod tests {
             "TIKK_Official",
             "티크",
             "티크공식",
+            "retrading",
+            "ReTrading_Official",
+            "리트레이딩",
+            "리트레이딩 공식",
             "탈퇴한 사용자",
         ] {
             assert!(validate_nickname(bad).is_err(), "{bad}");

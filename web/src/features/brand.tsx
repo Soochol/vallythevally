@@ -1,70 +1,58 @@
-export const BRAND_WORDMARK = "tikk";
+export const BRAND_WORDMARK = "retrading";
 
-const K_GLYPH_PATH = "M108 0H446V332L518 416L784 0H1174L768 614L1158 1086H774L460 692H446V1448H108Z";
-
-const L1_TICKS: readonly { x: number; height: number; up?: true }[] = [
-  { x: 0, height: 1 },
-  { x: 2, height: 2 },
-  { x: 4, height: 1 },
-  { x: 6, height: 2 },
-  { x: 8, height: 3 },
-  { x: 10, height: 5, up: true },
-  { x: 12, height: 2 },
-  { x: 14, height: 1 },
-  { x: 16, height: 3 },
-  { x: 18, height: 2 },
-  { x: 20, height: 1 },
-  { x: 22, height: 2 },
-  { x: 24, height: 3 },
-  { x: 26, height: 1 },
-  { x: 28, height: 2 },
-  { x: 30, height: 1 },
-  { x: 32, height: 2 },
-  { x: 34, height: 3 },
+const SYMBOL_STRANDS: readonly { path: string; color: string }[] = [
+  { path: "M22 102V60A42 42 0 0 1 64 18H98", color: "var(--inv-individual)" },
+  { path: "M38 102V60A26 26 0 0 1 64 34H86", color: "var(--inv-foreign)" },
+  { path: "M54 102V60A10 10 0 0 1 64 50H74", color: "var(--inv-institution)" },
 ];
 
-export function BrandLogo() {
+const WORDMARK_WIDTH = 638;
+const WORDMARK_HEIGHT = 140;
+
+const WORDMARK_LETTERS: readonly { x: number; path: string }[] = [
+  { x: 11, path: "M0 100V40M0 70A30 30 0 0 1 28 40" },
+  { x: 68, path: "M0 70H60A30 30 0 1 0 51.2 91.2" },
+  { x: 168, path: "M0 14V78A22 22 0 0 0 22 100H26M-13 40H24" },
+  { x: 221, path: "M0 100V40M0 70A30 30 0 0 1 28 40" },
+  { x: 278, path: "M60 40V100M30 40A30 30 0 1 0 30 100A30 30 0 1 0 30 40" },
+  { x: 365, path: "M60 8V100M30 40A30 30 0 1 0 30 100A30 30 0 1 0 30 40" },
+  { x: 452, path: "M0 40V100M0 12V12.1" },
+  { x: 479, path: "M0 100V40M0 70A30 30 0 0 1 60 70V100" },
+  { x: 566, path: "M60 40V104A28 28 0 0 1 9 119M30 40A30 30 0 1 0 30 100A30 30 0 1 0 30 40" },
+];
+
+export function BrandSymbol({ size = 24 }: { size?: number }) {
   return (
-    <>
-      <svg width={36} height={26} viewBox="0 0 36 26" aria-hidden="true">
-        <g transform="translate(0 18)" fill="currentColor">
-          <path transform="translate(0.000 0) scale(0.009766 -0.009766)" d="M714 1086H516V1346H180V1086H34V838H180V302C178 82 322 -16 560 -16C640 -16 696 -8 728 -4V254C690 252 636 248 608 250C550 252 516 272 516 340V838H714Z" />
-          <path transform="translate(7.417 0) scale(0.009766 -0.009766)" d="M108 0H446V1086H108Z" />
-          <path transform="translate(12.627 0) scale(0.009766 -0.009766)" d={K_GLYPH_PATH} />
-          <path transform="translate(23.873 0) scale(0.009766 -0.009766)" d={K_GLYPH_PATH} />
-          <circle cx="10.122" cy="-15.109" r="2.000" />
-        </g>
-        {L1_TICKS.map((tick) => (
-          <rect
-            key={tick.x}
-            x={tick.x}
-            y={26 - tick.height}
-            width={1}
-            height={tick.height}
-            fill={tick.up ? "var(--up)" : "currentColor"}
-            fillOpacity={tick.up ? undefined : 0.45}
-          />
+    <svg className="brand-symbol" width={size} height={size} viewBox="10 10 100 100" aria-hidden="true">
+      <g fill="none" strokeWidth={12} strokeLinecap="round">
+        {SYMBOL_STRANDS.map((strand) => (
+          <path key={strand.color} d={strand.path} stroke={strand.color} />
         ))}
-      </svg>
-      <span className="sr-only">{BRAND_WORDMARK}</span>
-    </>
+      </g>
+    </svg>
   );
 }
 
 export function BrandWordmark({ className }: { className?: string }) {
-  const classes = className ? `brand-wordmark ${className}` : "brand-wordmark";
-  const dotIndex = BRAND_WORDMARK.indexOf("i");
-  if (dotIndex < 0) return <span className={classes}>{BRAND_WORDMARK}</span>;
-  const before = BRAND_WORDMARK.slice(0, dotIndex);
-  const after = BRAND_WORDMARK.slice(dotIndex + 1);
   return (
-    <span className={classes}>
+    <span className={className ? `brand-wordmark ${className}` : "brand-wordmark"}>
+      <svg viewBox={`0 0 ${WORDMARK_WIDTH} ${WORDMARK_HEIGHT}`} aria-hidden="true">
+        <g fill="none" stroke="currentColor" strokeWidth={11} strokeLinecap="round" strokeLinejoin="round">
+          {WORDMARK_LETTERS.map((letter) => (
+            <path key={letter.x} transform={`translate(${letter.x} 0)`} d={letter.path} />
+          ))}
+        </g>
+      </svg>
       <span className="sr-only">{BRAND_WORDMARK}</span>
-      <span aria-hidden="true">
-        {before}
-        <span className="brand-idot">ı</span>
-        {after}
-      </span>
+    </span>
+  );
+}
+
+export function BrandLogo() {
+  return (
+    <span className="brand-logo">
+      <BrandSymbol />
+      <BrandWordmark />
     </span>
   );
 }

@@ -15,7 +15,7 @@ const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
 const topLink = (page: Page, name: string) => page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
-const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
+const brand = (page: Page) => page.getByRole("link", { name: "retrading", exact: true });
 const loggedInHome = (page: Page) => page.getByTestId("logged-in-home");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const clickDisclosureOf = async (page: Page, code: string) => {
@@ -443,7 +443,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
 
-test("tikk 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 보인다", async ({ page }) => {
+test("retrading 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 보인다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toBeVisible();
   await brand(page).click();

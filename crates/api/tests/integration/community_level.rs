@@ -436,7 +436,7 @@ async fn operator_and_withdrawn_users_have_null_level_everywhere() {
         .await
         .unwrap();
     assert!(op_profile_default.is_operator);
-    assert_eq!(op_profile_default.display_name, "tikk 운영");
+    assert_eq!(op_profile_default.display_name, "리트레이딩 운영");
     assert_eq!(op_profile_default.level, None);
     assert_eq!(op_profile_default.attendance_days, None);
     assert_eq!(op_profile_default.post_count, None);

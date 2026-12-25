@@ -201,7 +201,7 @@ test("전에 중계 우선을 켜 둔 브라우저도 허브가 거절한 ETF를
   expect(registeredSymbols(kiwoom)).toEqual(new Set([ETF, CODE, OTHER]));
 });
 
-test("증권사 · 계좌에는 이 PC의 IP 줄과 메뉴·큰 숫자·점선·tikk 중계가 없고 머리에 계좌번호 보기와 계좌 연결이 있다", async ({ page, context, scenario }) => {
+test("증권사 · 계좌에는 이 PC의 IP 줄과 메뉴·큰 숫자·점선·리트레이딩 중계가 없고 머리에 계좌번호 보기와 계좌 연결이 있다", async ({ page, context, scenario }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page, false);
@@ -217,7 +217,7 @@ test("증권사 · 계좌에는 이 PC의 IP 줄과 메뉴·큰 숫자·점선·
   await expect(rowManage(page, KEY_ONE.label)).toBeVisible();
   await expect(dialog.locator(".bk-num")).toHaveCount(0);
   await expect(dialog.locator(".bk-line")).toHaveCount(0);
-  await expect(page.getByTestId("direct-keys")).not.toContainText("tikk 중계");
+  await expect(page.getByTestId("direct-keys")).not.toContainText("리트레이딩 중계");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(page.getByTestId("direct-keys").getByRole("button", { name: /더 보기/ })).toHaveCount(0);
 });

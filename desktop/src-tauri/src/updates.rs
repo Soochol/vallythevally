@@ -14,8 +14,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const PLUGIN_CONFIG_KEY: &str = "updater";
 const NOTICE_WINDOW: &str = "update";
 const NOTICE_PAGE: &str = "update.html";
-const NOTICE_TITLE: &str = "tikk 업데이트";
-const MAIN_TITLE: &str = "tikk";
+const NOTICE_TITLE: &str = "retrading 업데이트";
+const MAIN_TITLE: &str = "retrading";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

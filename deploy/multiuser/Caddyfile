@@ -31,15 +31,15 @@
 }
 
 (vault-csp-direct) {
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://retrading.io https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://retrading.io; base-uri 'none'; form-action 'none'"
 }
 
 (vault-csp-direct-app) {
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org http://127.0.0.1:* ws://127.0.0.1:*; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://retrading.io https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org http://127.0.0.1:* ws://127.0.0.1:*; frame-ancestors https://retrading.io; base-uri 'none'; form-action 'none'"
 }
 
 (vault-worker-csp-app) {
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org http://127.0.0.1:* ws://127.0.0.1:*"
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://retrading.io https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org http://127.0.0.1:* ws://127.0.0.1:*"
 }
 
 (client-ip) {
@@ -84,7 +84,7 @@
 	}
 	handle {
 		root * /opt/tikk/web
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.tikk.trading; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.tikk.trading"
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.retrading.io; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.retrading.io"
 		try_files {path} /index.html
 		file_server
 	}
@@ -128,7 +128,7 @@
 	}
 	handle /assets/* {
 		root * /opt/tikk/web
-		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org"
+		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://retrading.io https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org"
 		file_server
 	}
 	handle /vault.html {
@@ -154,32 +154,32 @@
 	}
 }
 
-tikk.trading {
+retrading.io {
 	import direct
 	import app-site
 }
 
-vault.tikk.trading {
+vault.retrading.io {
 	import direct
 	import vault-site
 }
 
-rt.tikk.trading {
+rt.retrading.io {
 	import direct
 	import rt-site
 }
 
-http://tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081}, http://127.0.0.1:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+http://retrading.io:{$TIKK_ENTRY_TUNNEL_PORT:8081}, http://127.0.0.1:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 	import tunnel
 	import app-site
 }
 
-http://vault.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+http://vault.retrading.io:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 	import tunnel
 	import vault-site
 }
 
-http://rt.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+http://rt.retrading.io:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 	import tunnel
 	import rt-site
 }

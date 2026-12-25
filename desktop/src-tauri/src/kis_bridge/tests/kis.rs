@@ -35,7 +35,7 @@ fn rest_bridge_enforces_origin_ticket_prefix_header_allowlist_and_cors() {
 
         let app_origin = client
             .get(format!("{base}/kis/real/rest/uapi/domestic-stock/v1/trading/inquire-balance"))
-            .header(ORIGIN, "https://tikk.trading")
+            .header(ORIGIN, "https://retrading.io")
             .header(TICKET_HEADER, handle.ticket())
             .send()
             .await
@@ -154,7 +154,7 @@ fn ws_bridge_enforces_origin_and_ticket_strips_protocol_upstream_and_relays_fram
         let ws_url = format!("ws://127.0.0.1:{}/kis/real/ws", handle.port());
 
         let mut wrong_origin = ws_url.clone().into_client_request().unwrap();
-        wrong_origin.headers_mut().insert(ORIGIN, HeaderValue::from_static("https://tikk.trading"));
+        wrong_origin.headers_mut().insert(ORIGIN, HeaderValue::from_static("https://retrading.io"));
         wrong_origin
             .headers_mut()
             .insert(SEC_WEBSOCKET_PROTOCOL, HeaderValue::from_str(&format!("{WS_PROTOCOL_PREFIX}{}", handle.ticket())).unwrap());

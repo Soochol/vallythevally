@@ -28,7 +28,7 @@ export interface NewDeviceLedger {
 export const EMPTY_LEDGER: NewDeviceLedger = { cursor: 0, joined: false, confirmed: [], waiting: [] };
 
 const OS_LABEL: Readonly<Record<ClientOs, string | null>> = { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android", ios: "iOS", other: null };
-const APP_LABEL: Readonly<Record<ClientApp, string | null>> = { desktop: "tikk 앱", chrome: "Chrome", edge: "Edge", safari: "Safari", firefox: "Firefox", samsung: "삼성 인터넷", whale: "네이버 웨일", other: null };
+const APP_LABEL: Readonly<Record<ClientApp, string | null>> = { desktop: "리트레이딩 앱", chrome: "Chrome", edge: "Edge", safari: "Safari", firefox: "Firefox", samsung: "삼성 인터넷", whale: "네이버 웨일", other: null };
 
 export function deviceText(device: ClientDevice | null): string {
   const names = device === null ? [] : [OS_LABEL[device.os], APP_LABEL[device.app]].filter((name) => name != null);

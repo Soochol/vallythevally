@@ -460,7 +460,7 @@ def free_loopback_ports(count):
 
 class VaultSiteConnection(http.client.HTTPSConnection):
     def __init__(self, port):
-        super().__init__("vault.tikk.trading", port, context=ssl._create_unverified_context(), timeout=5)
+        super().__init__("vault.retrading.io", port, context=ssl._create_unverified_context(), timeout=5)
 
     def connect(self):
         plain = socket.create_connection(("127.0.0.1", self.port), self.timeout)

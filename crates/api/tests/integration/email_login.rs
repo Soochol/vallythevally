@@ -234,7 +234,7 @@ async fn the_requesting_browser_opening_the_link_signs_in_without_a_code_and_ret
     assert_eq!(mail.to, "new.user@example.test");
     assert!(mail.link.starts_with(&format!("{}/login#token=", site.harness.base)));
     assert_eq!(token_of(&mail).len(), 43);
-    assert_eq!(mail.subject(), format!("tikk 로그인 {} {}", &mail.code[..3], &mail.code[3..]));
+    assert_eq!(mail.subject(), format!("리트레이딩 로그인 {} {}", &mail.code[..3], &mail.code[3..]));
     for body in [mail.text(), mail.html()] {
         assert!(body.contains(&mail.link));
         assert!(body.contains(&format!("{} {}", &mail.code[..3], &mail.code[3..])));

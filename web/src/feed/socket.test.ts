@@ -38,9 +38,9 @@ describe("browserHubDeps", () => {
     const close = vi.fn();
     const events: HubSocketEvents = { open, text, binary, close };
 
-    const handle = browserHubDeps().connect("wss://rt.tikk.trading/v1/feed?ticket=t1", events);
+    const handle = browserHubDeps().connect("wss://rt.retrading.io/v1/feed?ticket=t1", events);
     const ws = FakeWebSocket.last!;
-    expect(ws.url).toBe("wss://rt.tikk.trading/v1/feed?ticket=t1");
+    expect(ws.url).toBe("wss://rt.retrading.io/v1/feed?ticket=t1");
     expect(ws.binaryType).toBe("arraybuffer");
 
     ws.onopen?.();

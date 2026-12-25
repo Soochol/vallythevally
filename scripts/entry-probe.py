@@ -349,7 +349,7 @@ def parse_arguments(argv):
         description="공개 입구의 경유지·요청 지연·새 연결·WebSocket 왕복을 재고 1단계 통과선을 판정한다.",
         epilog=f"WebSocket 왕복은 환경 변수 {TICKET_ENV}에 rt 입장권(60초 유효, 연결할 때만 검사)을 넣으면 잰다. 종료 코드: 0 통과, 1 실패, 2 사용법 오류, 3 못 잰 항목 있음.",
     )
-    parser.add_argument("--base", default="https://tikk.trading")
+    parser.add_argument("--base", default="https://retrading.io")
     parser.add_argument("--ws-url", help="기본: wss://rt.<base 호스트>/v1/feed")
     parser.add_argument("--label", help="회선 이름(예: KT 유선)")
     parser.add_argument("--requests", type=bounded(int, 1, MAX_REQUESTS), default=100)

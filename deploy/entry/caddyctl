@@ -9,7 +9,8 @@ vault_dir="${TIKK_VAULT_DIR:-$HOME/vally-data/tikk-vault}"
 image="${TIKK_CADDY_IMAGE:-caddy:2.11.9-alpine}"
 name="${TIKK_CADDY_NAME:-tikk-caddy}"
 previous="$name-prev"
-public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
+public_host="${TIKK_PUBLIC_HOST:-retrading.io}"
+previous_public_host="${TIKK_PREVIOUS_PUBLIC_HOST:-$public_host}"
 limit="${TIKK_ENTRY_WAIT:-60}"
 live="$caddy_dir/Caddyfile"
 backup="$caddy_dir/Caddyfile.before-entry"
@@ -78,15 +79,15 @@ status_of() {
 }
 
 gateway_has_no_site() {
-    [ "$(answer_of "gw.$public_host" /internal/probe '%{http_code} %{size_download}')" = "200 0" ]
+    [ "$(answer_of "gw.$1" /internal/probe '%{http_code} %{size_download}')" = "200 0" ]
 }
 
 tunnel_answers() {
-    [ "$(status_of "$public_host" /)" = 200 ] || return 1
-    [ "$(status_of "$public_host" /api/server-mode)" = 200 ] || return 1
-    [ "$(status_of "vault.$public_host" /vault.html)" = 200 ] || return 1
-    gateway_has_no_site || return 1
-    case "$(status_of "rt.$public_host" /v1/feed)" in
+    [ "$(status_of "$1" /)" = 200 ] || return 1
+    [ "$(status_of "$1" /api/server-mode)" = 200 ] || return 1
+    [ "$(status_of "vault.$1" /vault.html)" = 200 ] || return 1
+    gateway_has_no_site "$1" || return 1
+    case "$(status_of "rt.$1" /v1/feed)" in
         400|401|426) return 0 ;;
     esac
     return 1
@@ -107,7 +108,7 @@ wait_until() {
 }
 
 new_entry_is_up() {
-    tunnel_answers && direct_listens
+    tunnel_answers "$public_host" && direct_listens
 }
 
 restore_previous() {
@@ -121,7 +122,7 @@ restore_previous() {
         cat "$backup" > "$live"
         docker restart "$name" >/dev/null
     fi
-    wait_until tunnel_answers || die "이전 컨테이너를 되살렸지만 터널 길이 응답하지 않습니다. docker logs $name 를 확인하세요"
+    wait_until tunnel_answers "$previous_public_host" || die "이전 컨테이너를 되살렸지만 터널 길이 응답하지 않습니다. docker logs $name 를 확인하세요"
 }
 
 apply() {
@@ -132,7 +133,7 @@ apply() {
         die "$previous가 남아 있습니다. 지난 전환을 확정(docker rm $previous)하거나 rollback 하세요"
     fi
     validate "$repo_caddyfile" || die "새 Caddyfile이 검증에 실패해 아무것도 바꾸지 않았습니다"
-    tunnel_answers || die "지금 터널 길이 응답하지 않아 아무것도 바꾸지 않았습니다"
+    tunnel_answers "$previous_public_host" || die "지금 터널 길이 응답하지 않아 아무것도 바꾸지 않았습니다"
     mkdir -p "$caddy_dir/data" "$caddy_dir/config"
     cp "$live" "$backup"
     docker rename "$name" "$previous"

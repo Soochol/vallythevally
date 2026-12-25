@@ -186,7 +186,7 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await expectHomeChromeAligned(page);
   const homeBar = bar(page);
-  const homeLogo = homeBar.getByRole("link", { name: "tikk", exact: true });
+  const homeLogo = homeBar.getByRole("link", { name: "retrading", exact: true });
   await expect(homeLogo).toHaveAttribute("href", "/");
   await expect(homeLogo).toHaveAttribute("title", "시장으로 이동");
   await expect(homeBar.locator(".page-topbar-title")).toHaveCount(0);
@@ -233,7 +233,7 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   const marketMain = page.getByRole("main", { name: "시장", exact: true });
   await expect(marketMain.getByRole("heading", { name: "시장", level: 1 })).toBeVisible();
   const marketBar = bar(page);
-  const logoLink = marketBar.getByRole("link", { name: "tikk", exact: true });
+  const logoLink = marketBar.getByRole("link", { name: "retrading", exact: true });
   await expect(logoLink).toHaveAttribute("href", "/");
   await expect(logoLink).toHaveAttribute("title", "시장으로 이동");
   await expect(marketBar.locator(".page-topbar-title")).toHaveCount(0);

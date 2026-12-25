@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "tikk",
+  "productName": "retrading",
   "version": "0.1.0",
   "identifier": "trading.tikk.desktop",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "tikk",
+        "title": "retrading",
         "width": 1440,
         "height": 900,
         "zoomHotkeysEnabled": true,

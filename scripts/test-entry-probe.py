@@ -271,14 +271,14 @@ class CommandTest(unittest.TestCase):
             ["--interval", "0"],
             ["--ws-url", "ws://rt.example.test/v1/feed"],
             ["--ws-url", "wss://rt.example.test/v1/feed?ticket=x"],
-            ["--base", "tikk.trading"],
+            ["--base", "retrading.io"],
         )
         for argv in refused:
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 probe.parse_arguments(argv)
 
     def test_the_feed_address_follows_the_base_host(self):
-        self.assertEqual(probe.parse_arguments([]).ws_url, "wss://rt.tikk.trading/v1/feed")
+        self.assertEqual(probe.parse_arguments([]).ws_url, "wss://rt.retrading.io/v1/feed")
 
 
 if __name__ == "__main__":

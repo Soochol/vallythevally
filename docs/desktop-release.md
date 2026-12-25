@@ -1,6 +1,6 @@
 # 데스크톱 앱 릴리스와 자동 업데이트
 
-배포한 앱(`tikk`, 식별자 `trading.tikk.desktop`)이 새 판을 스스로 받고, 변조된 갱신본은 받지 않게 하는 릴리스 절차다. 구조와 결정은 [ADR 0086](adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)에 있다. 개발 빌드와 실행은 [데스크톱 앱 빌드](desktop-builds.md)를 본다.
+배포한 앱(`retrading`, 식별자 `trading.tikk.desktop`)이 새 판을 스스로 받고, 변조된 갱신본은 받지 않게 하는 릴리스 절차다. 구조와 결정은 [ADR 0086](adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)에 있다. 개발 빌드와 실행은 [데스크톱 앱 빌드](desktop-builds.md)를 본다.
 
 이 문서의 명령 가운데 **GitHub Release 만들기, 인증서 구매·발급, 업데이트 서명 키 생성은 모두 사용자 승인 뒤의 일이다.** 저장소에는 서명 비밀키도 인증서도 넣지 않는다.
 
@@ -56,7 +56,7 @@ pnpm tauri signer generate -w "<릴리스 기계의 키 폴더>/tikk-update.key"
    pnpm tauri build --bundles nsis --config "$env:TEMP\tikk-release.conf.json"
    ```
 
-   산출물은 `desktop\src-tauri\target\release\bundle\nsis\`의 `tikk_<판>_x64-setup.exe`와 `.sig`다.
+   산출물은 `desktop\src-tauri\target\release\bundle\nsis\`의 `retrading_<판>_x64-setup.exe`와 `.sig`다.
 
 4. 갱신 목록을 만든다. 서명이 이 판에 묶여 있는지 검사하고, 서명 파일을 목록에 옮긴다.
 
@@ -94,7 +94,7 @@ pnpm tauri signer generate -w "<릴리스 기계의 키 폴더>/tikk-update.key"
 1. 태그와 초안 Release를 만든다.
 
    ```sh
-   gh release create v<판> --repo Soochol/vallythevally --draft --title "tikk <판>" --notes-file <변경 요약 파일>
+   gh release create v<판> --repo Soochol/vallythevally --draft --title "retrading <판>" --notes-file <변경 요약 파일>
    ```
 
 2. 자산을 올린다. 설치 파일, 서명 파일, 갱신 목록이다.

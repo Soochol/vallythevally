@@ -1,6 +1,6 @@
 # 개발·프리뷰 서버 운영
 
-`vally-server`를 로컬 개발과 서버 PC 프리뷰에서 띄우는 절차다. 실서버는 `tikk.trading` 정문(`tikk-api`, `tikk-feed`)과 수집기이고 [서버 PC 실서버 운영](server-operations.md)이 다룬다. 실제 tailnet 이름과 IP 주소는 저장소에 적지 않는다.
+`vally-server`를 로컬 개발과 서버 PC 프리뷰에서 띄우는 절차다. 실서버는 `retrading.io` 정문(`tikk-api`, `tikk-feed`)과 수집기이고 [서버 PC 실서버 운영](server-operations.md)이 다룬다. 실제 tailnet 이름과 IP 주소는 저장소에 적지 않는다.
 
 이 문서의 자리표시는 다음과 같다.
 
@@ -16,7 +16,7 @@
 |---|---|---|---|---|---|---|
 | 로컬 개발 | 개발 PC | `python3 scripts/dev.py serve` | `127.0.0.1:8082` | `mock` | `~/vally-data/dev-local` | `http://127.0.0.1:5173` (HMR), `http://127.0.0.1:8082` |
 | 서버 PC 프리뷰 | 서버 PC | `vally-dev.service` (`scripts/dev-preview.sh`) | `127.0.0.1:8082` | `mock` | `~/vally-data/dev` + 읽기 전용 공용 자료 | `https://server.<tailnet>.ts.net:8443` |
-| 실서버 | 서버 PC | `tikk-api`, `tikk-feed`, 수집기 유닛 | 루프백(`tikk-api` 8790, `tikk-feed` 8792), 입구는 Caddy | 수집기 키 `real` | `~/vally-data/tikk-api`, `~/vally-data/hoga`, `~/vally-data/server` | `https://tikk.trading` |
+| 실서버 | 서버 PC | `tikk-api`, `tikk-feed`, 수집기 유닛 | 루프백(`tikk-api` 8790, `tikk-feed` 8792), 입구는 Caddy | 수집기 키 `real` | `~/vally-data/tikk-api`, `~/vally-data/hoga`, `~/vally-data/server` | `https://retrading.io` |
 
 로컬 개발과 서버 PC 프리뷰는 모두 모의 투자구분(`VALLY_KIWOOM_ENV=mock`)으로만 뜬다. 실서버 서비스는 건드리지 않는다.
 

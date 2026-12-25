@@ -41,7 +41,7 @@ export function serveRequests(scenario: Scenario): void {
         status: "answered",
         messages: [
           { id: "message-1", authorRole: "user", authorName: owner.authorName, body: "테마를 접으면 스크롤이 맨 위로 올라갑니다", createdAtMs: scenario.now - 5 * HOUR },
-          { id: "message-2", authorRole: "ops", authorName: "tikk 운영", body: "같은 증상을 확인했습니다.", createdAtMs: scenario.now - 2 * HOUR },
+          { id: "message-2", authorRole: "ops", authorName: "리트레이딩 운영", body: "같은 증상을 확인했습니다.", createdAtMs: scenario.now - 2 * HOUR },
         ],
       },
       ...Array.from({ length: 9 }, (_, index) => ({

@@ -36,23 +36,23 @@ impl LoginMail {
     }
 
     pub fn subject(&self) -> String {
-        format!("tikk 로그인 {}", self.spaced_code())
+        format!("리트레이딩 로그인 {}", self.spaced_code())
     }
 
     fn lead(&self) -> String {
         match self.connecting {
             None => "아래 단추를 누르면 로그인됩니다.".to_owned(),
-            Some(provider) => format!("{} 로그인을 이 이메일의 tikk 계정에 연결하려는 요청입니다. 로그인하던 브라우저에서 아래 단추를 누르면 연결됩니다.", brand(provider)),
+            Some(provider) => format!("{} 로그인을 이 이메일의 리트레이딩 계정에 연결하려는 요청입니다. 로그인하던 브라우저에서 아래 단추를 누르면 연결됩니다.", brand(provider)),
         }
     }
 
     pub fn text(&self) -> String {
-        format!("tikk\n\n{}\n{}\n\n{NUMBER_HINT}\n{}\n\n{CAUTION}\n", self.lead(), self.link, self.spaced_code())
+        format!("리트레이딩\n\n{}\n{}\n\n{NUMBER_HINT}\n{}\n\n{CAUTION}\n", self.lead(), self.link, self.spaced_code())
     }
 
     pub fn html(&self) -> String {
         format!(
-            "<!doctype html><html lang=\"ko\"><body style=\"margin:0;padding:24px;background:#f2f4f6;font-family:system-ui,sans-serif;color:#191f28\"><div style=\"max-width:420px;margin:0 auto;padding:32px;background:#ffffff;border-radius:16px;text-align:center\"><p style=\"margin:0 0 20px;font-size:20px;font-weight:700\">tikk</p><p style=\"margin:0 0 20px;font-size:15px;line-height:1.6\">{}</p><a href=\"{}\" style=\"display:inline-block;padding:14px 28px;border-radius:12px;background:#3182f6;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none\">tikk 로그인</a><p style=\"margin:28px 0 8px;font-size:13px;color:#6b7684\">{NUMBER_HINT}</p><p style=\"margin:0 0 24px;font-size:32px;font-weight:700;letter-spacing:4px\">{}</p><p style=\"margin:0;font-size:12px;line-height:1.6;color:#8b95a1\">{CAUTION}</p></div></body></html>",
+            "<!doctype html><html lang=\"ko\"><body style=\"margin:0;padding:24px;background:#f2f4f6;font-family:system-ui,sans-serif;color:#191f28\"><div style=\"max-width:420px;margin:0 auto;padding:32px;background:#ffffff;border-radius:16px;text-align:center\"><p style=\"margin:0 0 20px;font-size:20px;font-weight:700\">retrading</p><p style=\"margin:0 0 20px;font-size:15px;line-height:1.6\">{}</p><a href=\"{}\" style=\"display:inline-block;padding:14px 28px;border-radius:12px;background:#3182f6;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none\">리트레이딩 로그인</a><p style=\"margin:28px 0 8px;font-size:13px;color:#6b7684\">{NUMBER_HINT}</p><p style=\"margin:0 0 24px;font-size:32px;font-weight:700;letter-spacing:4px\">{}</p><p style=\"margin:0;font-size:12px;line-height:1.6;color:#8b95a1\">{CAUTION}</p></div></body></html>",
             self.lead(),
             self.link,
             self.spaced_code()
