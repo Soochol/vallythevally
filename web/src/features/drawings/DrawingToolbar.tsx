@@ -11,6 +11,7 @@ import type { DrawingPrefs } from "../../chart/drawings/prefs";
 import { MODES } from "../../chart/drawings/modes";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { listGroups } from "../../layout/dock/tree";
+import { visibleDock, visibleWindows } from "../../layout/tucked";
 import { chartWindows, fittedDock, useLayoutStore, type EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { passVisitorGate } from "../../stores/visitorGate";
@@ -96,8 +97,8 @@ function usePinnedRoom(run: React.RefObject<HTMLElement | null>, count: number) 
 }
 
 function chartShown(layout: EditableLayout, mode: "dock" | "canvas") {
-  if (mode === "canvas") return chartWindows(layout).length > 0;
-  const dock = fittedDock(layout);
+  if (mode === "canvas") return visibleWindows(chartWindows(layout), layout.placement).length > 0;
+  const dock = visibleDock(fittedDock(layout), layout.placement.tucked);
   const shown = [...listGroups(dock.root).map((group) => group.active), ...dock.floats.map((float) => float.active)];
   return layout.windows.some((w) => w.kind === "chart" && shown.includes(w.id));
 }

@@ -11,7 +11,7 @@ import { WindowFrame } from "./WindowFrame";
 import { WindowHeader } from "./WindowHeader";
 import { framesWithoutGap } from "./frameEdges";
 
-export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: CanvasPlacement; windows: readonly WindowState[]; refs: readonly WindowRef[]; area: Area }) {
+export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canvas: CanvasPlacement; windows: readonly WindowState[]; roster: readonly WindowState[]; refs: readonly WindowRef[]; area: Area }) {
   const interaction = useCanvasInteraction(canvas, windows, refs, area);
   const active = useSelectionStore((s) => s.activeCell);
   const boxes = rectsForArea(interaction.shown, refs, area);
@@ -20,6 +20,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
   const focus = windows.find((window) => window.id === interaction.maximized);
   const drawn = focus ? enlargedRects(placed, focus.id, area, enlargeShare(focus.kind)) : placed;
   const { preview, movingWindow } = interaction;
+  const frontmost = interaction.shown.order.findLast((id) => placed.has(id));
   const carried = preview && movingWindow ? { id: movingWindow, rect: preview.carried } : null;
   const edged = framesWithoutGap(new Map([...drawn].filter(([id]) => id !== carried?.id)), layers);
   return (
@@ -34,17 +35,17 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
             <WindowFrame
               key={window.id}
               id={window.id}
-              name={windowName(windows, window)}
+              name={windowName(roster, window)}
               rect={rect}
               insetBottom={listInsetBelowArea(window.kind, box, area)}
-              layer={chip ? windows.length + 1 : layers.get(window.id) ?? 1}
+              layer={chip ? roster.length + 1 : layers.get(window.id) ?? 1}
               carried={chip ?? undefined}
               resizable={!focus && !chip}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
               bindings={interaction.bindings(window)}
               maximized={interaction.maximized === window.id}
-              front={interaction.shown.order.at(-1) === window.id}
+              front={frontmost === window.id}
               alwaysOnTop={alwaysOnTop}
               edged={edged.has(window.id)}
               dragging={interaction.movingWindow === window.id}
@@ -63,10 +64,10 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
           );
         })}
         {preview && (
-          <div className="canvas-landing" data-canvas-landing={preview.kind} style={{ left: preview.rect.x, top: preview.rect.y, width: preview.rect.w, height: preview.rect.h, zIndex: windows.length + 2 }}>
+          <div className="canvas-landing" data-canvas-landing={preview.kind} style={{ left: preview.rect.x, top: preview.rect.y, width: preview.rect.w, height: preview.rect.h, zIndex: roster.length + 2 }}>
             <div className="dock-drop-caption">
               <span>{preview.label}</span>
-              <span className="dock-drop-sub">{preview.sub}</span>
+              {preview.sub && <span className="dock-drop-sub">{preview.sub}</span>}
             </div>
           </div>
         )}

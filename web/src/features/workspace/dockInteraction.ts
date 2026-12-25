@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { toPx, toRatio, workArea, type Area } from "../../layout/canvas/geometry";
+import { toPx, toRatio, workArea, type Area, type Size } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import { carryMove } from "../../layout/dock/carry";
 import { canDetach, detachedRect, detachFloatTab, detachWindow, findFloat, floatMinSize, floatOfWindow, floatRects, frontFloat, LAST_DOCKED_NOTICE, moveFloat } from "../../layout/dock/floats";
@@ -7,13 +7,15 @@ import type { DockSpace } from "../../layout/dock/geometry";
 import { groupOfWindow } from "../../layout/dock/tree";
 import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { DockFloat, DockPlacement, Rect } from "../../layout/placement";
+import { tuckRefusal } from "../../layout/tucked";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { blockedMessage, commandAt, evaluateView, REORDER_TAB_LABEL, type DockCommand, type DockPlan } from "./dockCommands";
 import { reducesMotion } from "../../lib/motion";
-import { closeWindow } from "./manage";
+import { closeWindow, tuckWindow } from "./manage";
+import { TUCK_LABEL, TUCK_LAST_DOCKED, TUCK_LAST_VISIBLE, TUCK_ZONE, tuckBand } from "./canvasDrag";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
 import { dropAt, evaluateStrip, type StripDrop, type StripGrab } from "./tabStrip";
 import { contentX, dockHitAt, readStripView, scrollerForHost, type DockHit, type StripHost } from "./tabStripDom";
@@ -45,7 +47,8 @@ type ActiveDrag = { window: WindowId; operation: Operation };
 type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; area: Area; dock: DockPlacement; saved: DockPlacement; expected: DockPlacement | null; session: number; topology: string; capture: HTMLElement; grip: number; tabWidth: number };
 export type TabGrab = { window: WindowId; point: Point; hint: string | null };
 export type StripLanding = { kind: "strip"; host: StripHost; own: boolean; window: WindowId; width: number; label: string; refusal: string | null; drop: StripDrop };
-type Landing = { kind: "none" } | StripLanding | { kind: "area"; plan: Exclude<DockPlan, { kind: "unchanged" }> };
+type TuckLanding = { kind: "tuck"; window: WindowId; plan: Exclude<DockPlan, { kind: "unchanged" }> };
+type Landing = { kind: "none" } | StripLanding | { kind: "area"; plan: Exclude<DockPlan, { kind: "unchanged" }> } | TuckLanding;
 type Outcome = { draft: DockPlacement; next: DockPlacement; landing: Landing; guides: Guides; atMinimum: boolean; grab: TabGrab | null; leavingFloat: string | null };
 const NO_LANDING: Landing = { kind: "none" };
 const STRIP_SCROLL_SPEED = 600;
@@ -58,6 +61,22 @@ const needsFixedArea = (operation: Operation) =>
   operation.kind === "float-move" || operation.kind === "float-resize" || (operation.kind === "float-tab" && operation.whole);
 
 const isTabOperation = (operation: Operation) => operation.kind === "dock-tab" || operation.kind === "float-tab";
+
+const carriedFloat = (operation: Operation) => (operation.kind === "float-move" || (operation.kind === "float-tab" && operation.whole) ? operation : null);
+
+function tuckLanding(start: Start, area: Size): TuckLanding {
+  const { layout } = useLayoutStore.getState();
+  const refusal = tuckRefusal({ ...layout.placement, dock: start.saved }, layout.windows, start.window.id, "dock");
+  const rect = tuckBand(area);
+  const plan: TuckLanding["plan"] = refusal
+    ? { kind: "blocked", rect, label: refusal === "last-visible" ? TUCK_LAST_VISIBLE : TUCK_LAST_DOCKED }
+    : { kind: "change", dock: start.dock, rect, label: TUCK_LABEL };
+  return { kind: "tuck", window: start.window.id, plan };
+}
+
+const landingText = (plan: Exclude<DockPlan, { kind: "unchanged" }> | null): string => (plan === null ? "" : plan.kind === "blocked" ? blockedMessage(plan) : plan.label);
+
+const landingPlan = (landing: Landing | undefined) => (landing?.kind === "area" || landing?.kind === "tuck" ? landing.plan : null);
 
 function moveFloatDraft(dock: DockPlacement, floatId: string, rect: Rect, offset: Point, windows: readonly WindowRef[], area: Area) {
   const boxes = floatRects(dock, windows, area);
@@ -184,6 +203,16 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       leavingFloat: null,
     };
 
+    if (start.operation.kind !== "float-resize") {
+      const bounds = root.current!.getBoundingClientRect();
+      if (point.y - bounds.top > bounds.height - TUCK_ZONE) {
+        const carried = carriedFloat(start.operation);
+        const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
+        const draft = carried ? moveFloatDraft(start.dock, carried.floatId, carried.rect, offset, room.windows, start.area).dock : start.dock;
+        return { ...idle, draft, landing: tuckLanding(start, area) };
+      }
+    }
+
     if (start.operation.kind === "float-move") {
       const { floatId, rect } = start.operation;
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
@@ -279,7 +308,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     onComplete(start, point, modifiers, wasDragging, accepted) {
       if (!accepted) return;
       const result = wasDragging ? evaluate(start, point, modifiers) : null;
-      if (result) {
+      if (result?.landing.kind === "tuck") {
+        tuckWindow(result.landing.window);
+      } else if (result) {
         if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(result.landing.plan), { tone: "warning" });
         if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
@@ -396,7 +427,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const area = space && workArea(space.area.w, space.area.h);
     if (!enabled || !space || !area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const rect = detachedRect(dock, window, space, area);
-    if (rect && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: detachWindow(saved, window, rect) })) { chooseDockWindow(window); focusTab(window); }
+    if (!rect) return;
+    const detached = detachWindow(dock, window, rect);
+    if (detached !== dock && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: carryMove(saved, dock, detached, window) })) { chooseDockWindow(window); focusTab(window); }
   };
   const duplicate = (window: WindowId) => {
     const copy = useLayoutStore.getState().duplicateWindow(window);
@@ -463,9 +496,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     dragCursor,
     activeResize,
     movingFloat,
-    preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null,
+    preview: landingPlan(outcome?.landing),
     sorting: outcome?.landing.kind === "strip" ? outcome.landing : null,
-    landingLabel: outcome?.landing.kind === "area" ? (outcome.landing.plan.kind === "blocked" ? blockedMessage(outcome.landing.plan) : outcome.landing.plan.label) : outcome?.landing.kind === "strip" ? outcome.landing.label : "",
+    landingLabel: outcome?.landing.kind === "strip" ? outcome.landing.label : landingText(landingPlan(outcome?.landing)),
     menu,
     setMenu,
     detach,

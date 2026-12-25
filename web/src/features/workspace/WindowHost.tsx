@@ -8,10 +8,10 @@ import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
 const VisitorRealtimeNotice = lazy(() => import("../visitor/VisitorRealtimeNotice").then((module) => ({ default: module.VisitorRealtimeNotice })));
 
-type WindowHostProps = { window: WindowState; panel: string | null; parking: RefObject<HTMLDivElement | null> };
+type WindowHostProps = { window: WindowState; panel: string | null; kept?: boolean; parking: RefObject<HTMLDivElement | null> };
 
 export const WindowHost = memo(
-  function WindowHost({ window, panel, parking }: WindowHostProps) {
+  function WindowHost({ window, panel, kept = false, parking }: WindowHostProps) {
     const [host] = useState(() => {
       const element = document.createElement("div");
       element.className = "dock-window-host";
@@ -30,7 +30,7 @@ export const WindowHost = memo(
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
     return createPortal(
-      window.kind === "chart" || active ? (
+      window.kind === "chart" || active || kept ? (
         <WindowVisibleProvider value={visible}>
           <ScreenPartBoundary fallback={<ScreenPartFailure />}>
             <Suspense fallback={null}>
@@ -47,5 +47,6 @@ export const WindowHost = memo(
     prev.window.id === next.window.id
     && prev.window.kind === next.window.kind
     && prev.panel === next.panel
+    && prev.kept === next.kept
     && prev.parking === next.parking,
 );

@@ -196,6 +196,21 @@ for (const { mode, name } of MODES) {
   });
 }
 
+for (const { mode, name } of MODES) {
+  test(`${name}: 크게 본 채로 한 벌 더 놓으면 크게 보기를 풀고 Ctrl+Z 한 번에 돌아온다`, async ({ page, scenario }) => {
+    seed(scenario, mode);
+    await open(page);
+    const before = await shownWindows(page);
+    await frameOf(page, "cell-0").locator(".dock-tabs, [data-window-header]").first().dblclick({ position: { x: 200, y: 12 } });
+    await expect.poll(async () => (await boxOf(frameOf(page, "cell-0"))).width).toBeGreaterThan(before.find(({ id }) => id === "cell-0")!.box.w);
+    await addSet(page, "left");
+    await expect(frames(page)).toHaveCount(6);
+    await expect(page.locator("[data-maximized], .dock-restore")).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expectSameBoxes(page, before);
+  });
+}
+
 test("떠 있는 창의 닫기를 Shift로 눌러도 같은 연동 색의 한 벌이 닫힌다", async ({ page, scenario }) => {
   const root = { ...DOCK_ROOT, first: { kind: "split", dir: "column", ratio: 0.6, first: group("g1", "cell-0"), second: group("g3", "cell-1") } };
   seed(scenario, "dock", WINDOWS, { v: 1, dock: { root, floats: [{ id: "f1", tabs: ["trades"], active: "trades", rect: { x: 0.3, y: 0.2, w: 0.25, h: 0.5 } }] }, canvas: null });

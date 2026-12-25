@@ -3,6 +3,7 @@ import { fitCanvas, isAlwaysOnTop, rectsForArea } from "../../layout/canvas/arra
 import { floatOfWindow } from "../../layout/dock/floats";
 import { groupOfWindow } from "../../layout/dock/tree";
 import type { WindowId, WindowKind } from "../../layout/kinds";
+import { isTucked, visibleDock } from "../../layout/tucked";
 import type { Area } from "../../layout/canvas/geometry";
 import type { CanvasPlacement, DockPlacement, Rect } from "../../layout/placement";
 import { fittedDock, windowName, windowRefs, useLayoutStore, type EditableLayout, type WindowState } from "../../stores/layout";
@@ -12,7 +13,7 @@ const COVERED_WARNING_FRACTION = 0.5;
 const FULLY_COVERED_FRACTION = 0.99;
 const PULSE_MS = 600;
 
-export type OpenWindowStatus = "front" | "clear" | "partial" | "covered" | "tab-hidden" | "tab-shown";
+export type OpenWindowStatus = "front" | "clear" | "partial" | "covered" | "tab-hidden" | "tab-shown" | "tucked";
 
 export type OpenWindowRow = {
   id: WindowId;
@@ -78,14 +79,16 @@ type CanvasInput = { layout: EditableLayout; placement: CanvasPlacement | null; 
 
 export function describeCanvasWindows({ layout, placement, area, density }: CanvasInput): OpenWindowsView {
   const refs = windowRefs(layout.windows, density);
-  const fitted = fitCanvas(placement, refs, area);
+  const { tucked } = layout.placement;
+  const fitted = fitCanvas(placement, refs, area, tucked);
   const rects = rectsForArea(fitted, refs, area);
-  const layerOf = new Map(fitted.order.map((id, index) => [id, index]));
-  const topId = fitted.order.at(-1);
+  const shownOrder = fitted.order.filter((id) => !isTucked(layout.placement, id));
+  const layerOf = new Map(shownOrder.map((id, index) => [id, index]));
+  const topId = shownOrder.at(-1);
   const rows = layout.windows.map((window): OpenWindowRow => {
-    const rect = rects[window.id];
+    const rect = isTucked(layout.placement, window.id) ? undefined : rects[window.id];
     const layer = layerOf.get(window.id) ?? 0;
-    const above = fitted.order.slice(layer + 1).flatMap((id) => rects[id] ?? []);
+    const above = shownOrder.slice(layer + 1).flatMap((id) => rects[id] ?? []);
     const fraction = rect ? coveredFraction(rect, above) : 0;
     return {
       id: window.id,
@@ -93,14 +96,15 @@ export function describeCanvasWindows({ layout, placement, area, density }: Canv
       name: windowName(layout.windows, window),
       link: window.link,
       alwaysOnTop: isAlwaysOnTop(fitted, window.id),
-      status: statusOf(fraction, window.id === topId),
+      status: isTucked(layout.placement, window.id) ? "tucked" : statusOf(fraction, window.id === topId),
       coveredFraction: fraction,
     };
   });
   return { mode: "canvas", rows, warnedCount: rows.filter((row) => row.coveredFraction >= COVERED_WARNING_FRACTION).length };
 }
 
-export function describeDockWindows(layout: EditableLayout, dock: DockPlacement): OpenWindowsView {
+export function describeDockWindows(layout: EditableLayout, whole: DockPlacement): OpenWindowsView {
+  const dock = visibleDock(whole, layout.placement.tucked);
   const rows = layout.windows.map((window): OpenWindowRow => {
     const group = groupOfWindow(dock.root, window.id);
     const float = group ? null : floatOfWindow(dock, window.id);
@@ -111,7 +115,7 @@ export function describeDockWindows(layout: EditableLayout, dock: DockPlacement)
       name: windowName(layout.windows, window),
       link: window.link,
       alwaysOnTop: false,
-      status: hidden ? "tab-hidden" : "tab-shown",
+      status: isTucked(layout.placement, window.id) ? "tucked" : hidden ? "tab-hidden" : "tab-shown",
       coveredFraction: 0,
     };
   });

@@ -59,6 +59,7 @@ const BROKER_SPECS = [
   "**/win-order-popover-look.spec.ts",
   "**/win-order-style.spec.ts",
   "**/win-symbol-set-order.spec.ts",
+  "**/win-tuck-order.spec.ts",
   "**/window-baseline.spec.ts",
   "**/workspace-tick-replay.spec.ts",
 ];

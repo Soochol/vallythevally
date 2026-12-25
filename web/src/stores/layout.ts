@@ -34,7 +34,7 @@ import {
   type PriceScale,
 } from "../chart/settings";
 import { bringToFront, fitCanvas, rectsForArea } from "../layout/canvas/arrange";
-import type { Area } from "../layout/canvas/geometry";
+import { workArea, type Area } from "../layout/canvas/geometry";
 import { canvasWithVacancyFilled } from "../layout/canvas/vacancy";
 import { attachFloat, closeDockWindow, floatOfWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
 import { fitDock } from "../layout/dock/fit";
@@ -42,7 +42,7 @@ import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
 import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree";
 import { duplicateRefusal } from "../layout/duplicate";
-import { visibleWindows } from "../layout/tucked";
+import { fitTucked, isTucked, tuckInDock, tuckOnCanvas, tuckRefusal, untuck, visibleWindows, type TuckRefusal } from "../layout/tucked";
 import { canCreateWindow, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
@@ -171,6 +171,8 @@ interface LayoutState {
   setDock(dock: DockPlacement): void;
   settleDock(dock: DockPlacement): void;
   selectTab(window: WindowId): void;
+  tuckWindow(window: WindowId): TuckRefusal | null;
+  untuckWindow(window: WindowId): void;
   showWindow(kind: OtherWindowKind, targetGroup?: string, options?: NewWindowOptions): void;
   openWindow(kind: OtherWindowKind, targetGroup?: string, options?: NewWindowOptions): WindowId | null;
   duplicateWindow(window: WindowId): WindowId | null;
@@ -249,7 +251,13 @@ type LayoutSessionReset = Pick<
   "layout" | "dockOrigins" | "lastUsedLink" | "groupSymbols" | "lockedWindows" | "steps" | "redos" | "session"
 >;
 
-function sessionStateFor(layout: EditableLayout, preferredLink: LinkColor | null, session: number): LayoutSessionReset {
+function tuckedFitted(layout: EditableLayout): EditableLayout {
+  const placement = fitTucked(layout.placement, layout.windows, useUiStore.getState().prefs.placementMode);
+  return placement === layout.placement ? layout : { ...layout, placement };
+}
+
+function sessionStateFor(stored: EditableLayout, preferredLink: LinkColor | null, session: number): LayoutSessionReset {
+  const layout = tuckedFitted(stored);
   return {
     layout,
     dockOrigins: readDockOrigins(layout),
@@ -276,9 +284,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   const settle = (dock: DockPlacement) =>
     set((s) => (dock === s.layout.placement.dock ? s : { dockOrigins: reconcileOrigins(s.layout.placement.dock, dock, s.dockOrigins), layout: { ...s.layout, placement: { ...s.layout.placement, dock } }, hasDraft: true, revision: s.revision + 1 }));
   const setSurface = () => setSurfaceOf(canvasActive(), get().canvasArea, get().workspaceArea);
-  const arrange = ({ windows, placement }: Arrangement, mode: "dirty" | "quiet" = "dirty", linked?: GroupSymbols) =>
+  const arrange = ({ windows, placement: requested }: Arrangement, mode: "dirty" | "quiet" = "dirty", linked?: GroupSymbols) =>
     set((s) => {
-      if (windows === s.layout.windows && placement === s.layout.placement) return s;
+      if (windows === s.layout.windows && requested === s.layout.placement) return s;
+      const placement = fitTucked(requested, windows, useUiStore.getState().prefs.placementMode);
       const step = { id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } };
       const lastUsedLink = resolveLastUsedLink(windows, s.lastUsedLink);
       return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, linked ? { ...s.groupSymbols, ...linked } : s.groupSymbols), lastUsedLink, layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], ...(mode === "dirty" ? { dirty: true } : {}), hasDraft: true, revision: s.revision + 1 };
@@ -336,7 +345,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     attachFloat: (floatId) => {
       const state = get();
       const dock = state.layout.placement.dock;
-      if (dock && useUiStore.getState().prefs.placementMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, floatId, state.dockOrigins, windowRefs(state.layout.windows)) });
+      if (dock && useUiStore.getState().prefs.placementMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, floatId, state.dockOrigins, windowRefs(state.layout.windows), state.layout.placement.tucked) });
     },
     workspaceArea: null,
     setWorkspaceArea: (workspaceArea) => set({ workspaceArea }),
@@ -425,7 +434,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const current = step.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
         const redo = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
-        return { ...returnToArrangementStep(s, step), dirty: true, hasDraft: true, steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
+        const returned = returnToArrangementStep(s, step);
+        return { ...returned, layout: tuckedFitted(returned.layout), dirty: true, hasDraft: true, steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
       });
     },
     redoArrangement: () => {
@@ -434,15 +444,44 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const current = redo.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
         const step = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
-        return { ...returnToArrangementStep(s, redo), dirty: true, hasDraft: true, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
+        const returned = returnToArrangementStep(s, redo);
+        return { ...returned, layout: tuckedFitted(returned.layout), dirty: true, hasDraft: true, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
       });
     },
     setDock: (dock) => arrangeDock(get().layout.windows, dock),
     settleDock: settle,
+    tuckWindow: (window) => {
+      const { layout, canvasArea } = get();
+      const { windows, placement } = layout;
+      if (!windows.some((w) => w.id === window) || isTucked(placement, window)) return null;
+      const refs = windowRefs(windows);
+      const onCanvas = canvasActive() && canvasArea;
+      const refusal = tuckRefusal(placement, windows, window, onCanvas ? "canvas" : "dock");
+      if (refusal) return refusal;
+      if (onCanvas) {
+        const canvas = fitCanvas(placement.canvas, refs, onCanvas, placement.tucked);
+        arrange({ windows, placement: tuckOnCanvas({ ...placement, canvas }, window, { windows: refs, area: onCanvas }) });
+      } else {
+        arrange({ windows, placement: tuckInDock({ ...placement, dock: fittedDock(layout) }, window, windows) });
+      }
+      return null;
+    },
+    untuckWindow: (window) => {
+      const { layout, canvasArea, workspaceArea } = get();
+      const { windows, placement } = layout;
+      const area = canvasArea ?? (workspaceArea && workArea(workspaceArea.w, workspaceArea.h));
+      if (!area) return;
+      const dock = canvasActive() ? placement.dock : fittedDock(layout);
+      if (isTucked(placement, window)) arrange({ windows, placement: untuck({ ...placement, dock }, window, { windows: windowRefs(windows), area }) });
+    },
     selectTab: (window) => {
       const { layout, canvasArea } = get();
+      if (isTucked(layout.placement, window)) {
+        get().untuckWindow(window);
+        return;
+      }
       if (canvasActive() && canvasArea) {
-        arrangeCanvas(layout.windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(layout.windows), canvasArea), window), "quiet");
+        arrangeCanvas(layout.windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(layout.windows), canvasArea, layout.placement.tucked), window), "quiet");
         return;
       }
       const dock = fittedDock(layout);
@@ -458,14 +497,19 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
     showWindow: (kind, targetGroup, options) => {
       const { windows, placement } = get().layout;
-      const shown = windows.find((w) => w.kind === kind);
+      const ofKind = windows.filter((w) => w.kind === kind);
+      const shown = visibleWindows(ofKind, placement)[0] ?? ofKind[0];
       if (!shown) {
         get().openWindow(kind, targetGroup, options);
         return;
       }
+      if (isTucked(placement, shown.id)) {
+        get().untuckWindow(shown.id);
+        return;
+      }
       const canvasArea = get().canvasArea;
       if (canvasActive() && canvasArea) {
-        arrangeCanvas(windows, bringToFront(fitCanvas(placement.canvas, windowRefs(windows), canvasArea), shown.id), "quiet");
+        arrangeCanvas(windows, bringToFront(fitCanvas(placement.canvas, windowRefs(windows), canvasArea, placement.tucked), shown.id), "quiet");
         return;
       }
       const dock = fittedDock(get().layout);
@@ -486,7 +530,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const id = freeWindowId(windows, kind);
       const next = [...windows, blankWindow(id, kind, useUiStore.getState().prefs.venue, link)];
       if (useCanvas) {
-        arrangeCanvas(next, bringToFront(fitCanvas(placement.canvas, windowRefs(next), canvasArea), id));
+        arrangeCanvas(next, bringToFront(fitCanvas(placement.canvas, windowRefs(next), canvasArea, placement.tucked), id));
       } else {
         arrangeDock(next, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(placement.dock, windowRefs(next)), id));
       }
@@ -526,7 +570,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const added = targetGroupSymbol !== null ? chartWithSymbol(baseAdded, targetGroupSymbol) : baseAdded;
       const windows = [...layout.windows, added];
       if (useCanvas) {
-        arrangeCanvas(windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea), id));
+        arrangeCanvas(windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea, layout.placement.tucked), id));
       } else {
         const refs = windowRefs(windows);
         arrangeDock(windows, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(room ? placeBeside(dock!, id, source.id, { ...room, windows: refs }) : dock!, refs), id));
@@ -544,10 +588,11 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const canvasArea = get().canvasArea;
       if (canvasActive() && canvasArea) {
         const before = windowRefs(layout.windows);
-        const boxes = rectsForArea(fitCanvas(layout.placement.canvas, before, canvasArea), before, canvasArea);
-        const others = new Map(windows.map((window) => [window.id, boxes[window.id]!]));
-        const fitted = fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea);
-        const canvas = canvasWithVacancyFilled(fitted, boxes[closing.id]!, others, canvasArea);
+        const { tucked } = layout.placement;
+        const boxes = rectsForArea(fitCanvas(layout.placement.canvas, before, canvasArea, tucked), before, canvasArea);
+        const others = new Map(visibleWindows(windows, layout.placement).map((window) => [window.id, boxes[window.id]!]));
+        const fitted = fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea, tucked);
+        const canvas = isTucked(layout.placement, closing.id) ? fitted : canvasWithVacancyFilled(fitted, boxes[closing.id]!, others, canvasArea);
         arrangeCanvas(windows, replacement ? bringToFront(canvas, replacement) : canvas);
       } else {
         const dock = closeDockWindow(fittedDock(layout), id, windowRefs(windows));

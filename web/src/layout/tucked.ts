@@ -16,6 +16,8 @@ const SAME_RATIO = 1e-9;
 
 const hiddenIds = (tucked: readonly TuckedWindow[] | undefined): Set<WindowId> => new Set((tucked ?? []).map(({ window }) => window));
 
+export const isTucked = (placement: { readonly tucked?: readonly TuckedWindow[] | undefined }, window: WindowId): boolean => hiddenIds(placement.tucked).has(window);
+
 export function visibleWindows<Window extends { id: WindowId }>(windows: readonly Window[], placement: { readonly tucked?: readonly TuckedWindow[] | undefined }): Window[] {
   const hidden = hiddenIds(placement.tucked);
   return windows.filter(({ id }) => !hidden.has(id));

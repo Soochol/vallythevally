@@ -2,6 +2,7 @@ import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { type Area, clamp, workArea } from "../../layout/canvas/geometry";
 import { fitDock } from "../../layout/dock/fit";
 import { presetPlacementFor } from "../../layout/presets";
+import { isTucked, visibleDock } from "../../layout/tucked";
 import { layoutDock } from "../../layout/dock/geometry";
 import { canvasFromDock, dockFromCanvas } from "../../layout/modes";
 import { DOCK_GAP } from "../workspace/size";
@@ -56,11 +57,12 @@ export function previewBoxes(input: {
   if (mode === "canvas") {
     const area = canvasArea ?? DEFAULT_CANVAS_AREA;
     const canvas = placement.canvas === null && placement.dock !== null
-      ? canvasFromDock(fitDock(placement.dock, [first, ...rest]), [first, ...rest], { dock: { area, gap: DOCK_GAP }, canvas: area })
-      : fitCanvas(placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null), refs, area);
+      ? canvasFromDock(fitDock(placement.dock, [first, ...rest]), [first, ...rest], { dock: { area, gap: DOCK_GAP }, canvas: area }, placement.tucked)
+      : fitCanvas(placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null), refs, area, placement.tucked);
     const rects = rectsForArea(canvas, refs, area);
     const boxes: PreviewBox[] = [];
     for (const id of canvas.order) {
+      if (isTucked(placement, id)) continue;
       const rect = rects[id];
       const kind = kindById.get(id);
       if (!rect || !kind) continue;
@@ -74,9 +76,10 @@ export function previewBoxes(input: {
     }
     return boxes;
   }
-  const dock = placement.dock === null && placement.canvas !== null
+  const whole = placement.dock === null && placement.canvas !== null
     ? dockFromCanvas(placement.canvas, [first, ...rest], { h: DOCK_VIRTUAL_AREA.h, gap: DOCK_VIRTUAL_GAP })
     : fitDock(placement.dock, [first, ...rest]);
+  const dock = visibleDock(whole, placement.tucked);
   const laid = layoutDock(dock.root, DOCK_VIRTUAL_AREA, DOCK_VIRTUAL_GAP);
   const boxes: PreviewBox[] = laid.groups.map(({ group, rect }) => {
     const activeKind = kindById.get(group.active) ?? kindById.get(group.tabs[0]!);

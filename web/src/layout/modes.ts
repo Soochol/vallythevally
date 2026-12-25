@@ -4,7 +4,7 @@ import { floatRects } from "./dock/floats";
 import { defaultDock, fitDock, type StackRoom, type WindowList } from "./dock/fit";
 import { drawDock, layoutDock, wholePixels, type Size } from "./dock/geometry";
 import type { WindowId } from "./kinds";
-import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
+import type { CanvasPlacement, DockPlacement, Placement, Rect, TuckedWindow } from "./placement";
 import { presetPlacementFor } from "./presets";
 
 export type LayoutMode = "dock" | "canvas";
@@ -17,10 +17,12 @@ const stackRoom = (room: PlacementRoom): StackRoom => {
   return { h: px.area.h, gap: px.gap };
 };
 
-export function canvasFromDock(dock: DockPlacement, windows: WindowList, room: PlacementRoom): CanvasPlacement {
+export function canvasFromDock(dock: DockPlacement, windows: WindowList, room: PlacementRoom, tucked: readonly TuckedWindow[] = []): CanvasPlacement {
   const rects = new Map<WindowId, Rect>();
   const order: WindowId[] = [];
-  const placeTabs = (tabs: readonly WindowId[], active: WindowId, rect: Rect) => {
+  const hidden = new Set(tucked.map(({ window }) => window));
+  const placeTabs = (tabs: readonly WindowId[], stored: WindowId, rect: Rect) => {
+    const active = hidden.has(stored) ? tabs.find((id) => !hidden.has(id)) ?? stored : stored;
     const inactive = tabs.filter((id) => id !== active);
     inactive.forEach((id, index) => {
       const window = windows.find((candidate) => candidate.id === id);
@@ -44,7 +46,8 @@ export function canvasFromDock(dock: DockPlacement, windows: WindowList, room: P
   for (const float of dock.floats) {
     placeTabs(float.tabs, float.active, drawnFloats[float.id]!);
   }
-  if (countOverlaps([...rects.values()]) > TIDY_OVERLAP_LIMIT) return fitCanvas(null, windows, room.canvas);
+  const shownRects = [...rects].flatMap(([id, rect]) => (hidden.has(id) ? [] : [rect]));
+  if (countOverlaps(shownRects) > TIDY_OVERLAP_LIMIT) return fitCanvas(null, windows, room.canvas);
   return { rects: Object.fromEntries([...rects].map(([id, rect]) => [id, toRatio(rect, room.canvas)])), order };
 }
 
@@ -58,15 +61,15 @@ export function dockFromCanvas(canvas: CanvasPlacement, windows: WindowList, roo
 
 export function placementForMode(placement: Placement, windows: WindowList, target: LayoutMode, room: PlacementRoom): Placement {
   const presetCanvas = target === "canvas" && !placement.dock && !placement.canvas ? presetPlacementFor(windows)?.canvas : null;
-  if (presetCanvas) return { ...placement, canvas: fitCanvas(presetCanvas, windows, room.canvas) };
+  if (presetCanvas) return { ...placement, canvas: fitCanvas(presetCanvas, windows, room.canvas, placement.tucked) };
   if (target === "dock") {
     const dock = placement.dock ? fitDock(placement.dock, windows) : placement.canvas ? dockFromCanvas(placement.canvas, windows, stackRoom(room)) : defaultDock(windows, stackRoom(room));
     return dock === placement.dock ? placement : { ...placement, dock };
   }
   if (placement.canvas) {
-    const canvas = fitCanvas(placement.canvas, windows, room.canvas);
+    const canvas = fitCanvas(placement.canvas, windows, room.canvas, placement.tucked);
     return canvas === placement.canvas ? placement : { ...placement, canvas };
   }
   const dock = fitDock(placement.dock, windows);
-  return { ...placement, dock, canvas: canvasFromDock(dock, windows, room) };
+  return { ...placement, dock, canvas: canvasFromDock(dock, windows, room, placement.tucked) };
 }

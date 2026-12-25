@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fitCanvas } from "../../layout/canvas/arrange";
+import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { workArea } from "../../layout/canvas/geometry";
 import { placementForMode } from "../../layout/modes";
+import { isTucked, visibleDock, visibleWindows } from "../../layout/tucked";
 import { carryRatios } from "../../layout/dock/carry";
 import { fitDock } from "../../layout/dock/fit";
-import { floatOfWindow } from "../../layout/dock/floats";
+import { floatOfWindow, floatRects } from "../../layout/dock/floats";
 import { drawDock, layoutDock, type DockSpace } from "../../layout/dock/geometry";
 import { findJunctions } from "../../layout/dock/junction";
-import type { DockPlacement } from "../../layout/placement";
+import type { DockPlacement, Rect } from "../../layout/placement";
 import { groupOfWindow, listGroups } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import { useScrollbarWidth } from "../../lib/scrollbarWidth";
@@ -28,6 +29,9 @@ import { DockTabMenu } from "./DockTabMenu";
 import { SymbolDragOverlay } from "./SymbolDragOverlay";
 import { chooseDockWindow, floatPanelId, useDockInteraction } from "./dockInteraction";
 import { enlargedDockRects } from "./enlargedDock";
+import { peekRect } from "./peekRect";
+import { TuckedPeek } from "./TuckedPeek";
+import { TUCK_PEEK_PANEL_ID, useTuckPeek } from "./tuckPeek";
 import { floatKey, groupKey, useDockMaximize } from "./useDockMaximize";
 import { WindowHost } from "./WindowHost";
 import { DOCK_GAP, useElementSize } from "./size";
@@ -58,13 +62,14 @@ export function Workspace() {
     [mode, placement, refs, area, canvasArea],
   );
   const canvas = useMemo(
-    () => (canvasArea ? fitCanvas(settledPlacement?.canvas ?? placement.canvas, refs, canvasArea) : null),
-    [settledPlacement, placement.canvas, refs, canvasArea],
+    () => (canvasArea ? fitCanvas(settledPlacement?.canvas ?? placement.canvas, refs, canvasArea, placement.tucked) : null),
+    [settledPlacement, placement.canvas, placement.tucked, refs, canvasArea],
   );
+  const shownWindows = useMemo(() => visibleWindows(windows, placement), [windows, placement]);
   const [draft, setDraft] = useState<DockPlacement | null>(null);
   const [pick, setPick] = useState<WindowId | null>(null);
   const space: DockSpace | null = useMemo(() => area && { area, gap: DOCK_GAP, windows: refs }, [area, refs]);
-  const drawn = useMemo(() => (space && mode === "dock" ? drawDock(dock, space, pick) : { dock, folds: 0 }), [dock, space, mode, pick]);
+  const drawn = useMemo(() => (space && mode === "dock" ? drawDock(visibleDock(dock, placement.tucked), space, pick) : { dock, folds: 0 }), [dock, placement.tucked, space, mode, pick]);
   const interaction = useDockInteraction({ root, dock: drawn.dock, saved: dock, space, enabled: mode === "dock", onPick: setPick });
   const pending = draft ?? interaction.shown;
   const shown = useMemo(() => (space && pending !== drawn.dock ? drawDock(pending, space, pick).dock : pending), [pending, drawn.dock, space, pick]);
@@ -127,6 +132,12 @@ export function Workspace() {
     });
   }, [shownCharts, activeCell, mode]);
 
+  useEffect(() => {
+    if (!isTucked(placement, activeCell)) return;
+    const [chart] = shownWindows.filter((window) => window.kind === "chart");
+    if (chart) useSelectionStore.getState().setActiveCell(chart.id);
+  }, [placement, shownWindows, activeCell]);
+
   useLayoutEffect(() => {
     const state = useLayoutStore.getState();
     state.setWorkspaceArea(area);
@@ -139,23 +150,41 @@ export function Workspace() {
     state.setCanvasArea(null);
   }, []);
 
+  const peeked = useTuckPeek((s) => s.window);
+  const anchor = useTuckPeek((s) => s.anchor);
+  const raised = peeked !== null && isTucked(placement, peeked) ? windows.find((window) => window.id === peeked) : undefined;
+  const placeOf = (id: WindowId): Rect | undefined => {
+    if (mode === "canvas") return canvas && canvasArea ? rectsForArea(canvas, refs, canvasArea)[id] : undefined;
+    if (!space) return undefined;
+    const float = floatOfWindow(dock, id);
+    const room = workArea(space.area.w, space.area.h);
+    if (float) return room ? floatRects(dock, refs, room)[float.id] : undefined;
+    return layoutDock(dock.root, space.area, space.gap).groups.find(({ group }) => group.tabs.includes(id))?.rect;
+  };
+  const place = raised && placeOf(raised.id);
+  const peek = raised && place && canvasArea ? { window: raised, rect: peekRect(place, anchor - (root.current?.getBoundingClientRect().left ?? 0), canvasArea) } : null;
+
   const boxes = space && layoutDock(shown.root, space.area, space.gap);
   const enlarged = space && boxes && maximize.maximized ? enlargedDockRects(shown, boxes, maximize.maximized, windows, space) : null;
   const maximizedGroup = boxes?.groups.find(({ group }) => groupKey(group.id) === maximize.maximized)?.group.id ?? null;
   const preview = interaction.preview;
   return (
     <main ref={root} aria-label="작업 영역" className="workspace" data-dock-dragging={interaction.dragging ? "" : undefined} onLostPointerCapture={interaction.lostCapture}>
-      {mode === "canvas" && canvas && canvasArea ? <CanvasWorkspace canvas={canvas} windows={windows} refs={refs} area={canvasArea} /> : null}
+      {mode === "canvas" && canvas && canvasArea ? <CanvasWorkspace canvas={canvas} windows={shownWindows} roster={windows} refs={refs} area={canvasArea} /> : null}
       {mode === "dock" && boxes?.groups.map(({ group, rect }, index) => <DockGroup key={group.id} group={group} rect={enlarged?.get(groupKey(group.id)) ?? rect} number={index + 1} interaction={interaction} maximized={maximizedGroup === group.id} onToggleMaximize={() => maximize.toggle(groupKey(group.id))} />)}
       {mode === "dock" && space && !enlarged && boxes?.gutters.map((box) => <Divider key={box.path.join("-") || "root"} box={box} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
       {mode === "dock" && space && !enlarged && boxes && findJunctions(boxes).map((junction) => <DockJunction key={`${junction.rowPath.join("-")}|${junction.columnPath.join("-")}`} junction={junction} layout={boxes} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
       {mode === "dock" && area && <DockFloats dock={shown} windows={windows} refs={refs} area={area} interaction={interaction} enlarged={enlarged} maximized={maximize.maximized} onToggleMaximize={(float) => maximize.toggle(floatKey(float))} />}
       <div ref={parking} hidden inert />
+      {peek && <TuckedPeek key={peek.window.id} window={peek.window} rect={peek.rect} />}
       {windows.map((window) => {
         const group = groupOfWindow(shown.root, window.id);
         const float = group ? null : floatOfWindow(shown, window.id);
-        const panel = mode === "canvas"
-          ? (canvas && canvasArea ? canvasPanelId(window.id) : null)
+        const tucked = isTucked(placement, window.id);
+        const panel = peek?.window.id === window.id
+          ? TUCK_PEEK_PANEL_ID
+          : mode === "canvas"
+          ? (canvas && canvasArea && !tucked ? canvasPanelId(window.id) : null)
           : boxes
             ? (float
                 ? (float.active === window.id ? floatPanelId(float.id) : null)
@@ -163,7 +192,7 @@ export function Workspace() {
                   ? `window-panel-${group.id}`
                   : null)
             : null;
-        return <WindowHost key={window.id} window={window} panel={panel} parking={parking} />;
+        return <WindowHost key={window.id} window={window} panel={panel} kept={tucked} parking={parking} />;
       })}
       {mode === "dock" && interaction.dragging && <div className="dock-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
       {mode === "dock" && area && preview && <DockDropPreview preview={preview} area={area} />}

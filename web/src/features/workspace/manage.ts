@@ -1,15 +1,22 @@
 import { LINK_COLORS } from "../../api/linkColors";
 import type { DuplicateRefusal } from "../../layout/duplicate";
 import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } from "../../layout/kinds";
-import { touchWindow } from "../../stores/activeWindow";
+import { visibleWindows, type TuckRefusal } from "../../layout/tucked";
+import { activeWindowId, touchWindow } from "../../stores/activeWindow";
 import { chartWindows, type DockRoom, type SymbolSetRefusal, type SymbolSetRequest, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { currentDockGap } from "./size";
 import { focusAfterClose } from "./focus";
+import { releaseMaximization } from "./canvasRelease";
+import { TUCK_LAST_DOCKED, TUCK_LAST_VISIBLE } from "./canvasDrag";
 
 export const WINDOW_LIMIT_REASON = `창은 ${MAX_WINDOWS}개까지 둘 수 있습니다`;
 const kindLimitReason = (kind: WindowKind) => `${WINDOW_KINDS[kind].name} 창은 ${WINDOW_KINDS[kind].maxCount}개까지 둘 수 있습니다`;
 export const CHART_LIMIT_REASON = kindLimitReason("chart");
+const TUCK_REFUSAL: Record<TuckRefusal, string> = {
+  "last-visible": TUCK_LAST_VISIBLE,
+  "last-docked": TUCK_LAST_DOCKED,
+};
 
 export function duplicateReason(refusal: DuplicateRefusal): string {
   return refusal.kind === "kind-full" ? kindLimitReason(refusal.windowKind) : WINDOW_LIMIT_REASON;
@@ -57,7 +64,29 @@ export function latestArrangementUndo(): ToastUndo {
   };
 }
 
+export function tuckWindow(id: WindowId): void {
+  const selection = useSelectionStore.getState();
+  const refusal = useLayoutStore.getState().tuckWindow(id);
+  if (refusal) {
+    selection.showToast(TUCK_REFUSAL[refusal], { tone: "warning" });
+    return;
+  }
+  releaseMaximization();
+  const { layout } = useLayoutStore.getState();
+  const [chart] = visibleWindows(chartWindows(layout), layout.placement);
+  if (selection.activeCell === id && chart) selection.setActiveCell(chart.id);
+  if (activeWindowId() === id) touchWindow(useSelectionStore.getState().activeCell);
+}
+
+export function untuckWindow(id: WindowId): void {
+  releaseMaximization();
+  useLayoutStore.getState().untuckWindow(id);
+  touchWindow(id);
+  if (chartWindows(useLayoutStore.getState().layout).some((window) => window.id === id)) useSelectionStore.getState().setActiveCell(id);
+}
+
 export function addSymbolSet(request: Omit<SymbolSetRequest, "activeCell">): void {
+  releaseMaximization();
   const selection = useSelectionStore.getState();
   const result = useLayoutStore.getState().addSymbolSet({ ...request, activeCell: selection.activeCell });
   if (result.kind === "refused") selection.showToast(symbolSetReason(result.reason));
@@ -96,7 +125,8 @@ export function closeWindow(id: WindowId, name: string): boolean {
   const state = useLayoutStore.getState();
   const selection = useSelectionStore.getState();
   const keepFocus = headerFocusKeeper(id);
-  const replacement = selection.activeCell === id ? chartWindows(state.layout).find((window) => window.id !== id)?.id : undefined;
+  const others = chartWindows(state.layout).filter((window) => window.id !== id);
+  const replacement = selection.activeCell === id ? (visibleWindows(others, state.layout.placement)[0] ?? others[0])?.id : undefined;
   if (!state.closeWindow(id, replacement)) return false;
   if (replacement) selection.setActiveCell(replacement);
   keepFocus(replacement ?? null);
