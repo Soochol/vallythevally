@@ -8,6 +8,7 @@ import { type ImportRun, useImportRunStore } from "./importRun";
 import { exportBundle } from "./transfer";
 import { BUNDLE_IMPORT_TITLE, SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "./types";
 import "../system-settings/data-tab.css";
+import { object } from "../../lib/josa";
 
 type ExportPhase =
   | { readonly kind: "idle" }
@@ -25,7 +26,7 @@ function importRunNotice(run: ImportRun) {
     case "running":
       return (
         <Notice tone="info" action={{ label: "진행 보기", onClick: () => openSystemSettings({ kind: "bundle-import", file: run.file }) }}>
-          {run.file.name}을 가져오는 중입니다.
+          {object(run.file.name)} 가져오는 중입니다.
         </Notice>
       );
     case "done":

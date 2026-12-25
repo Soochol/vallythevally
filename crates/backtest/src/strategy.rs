@@ -173,7 +173,7 @@ impl fmt::Display for StrategyError {
         match self {
             StrategyError::Exec(e) => write!(f, "{e}"),
             StrategyError::NoBuy => write!(f, "`buy(when=…)`가 없습니다."),
-            StrategyError::BadValue { what, value } => write!(f, "{what} 값 {value}을 쓸 수 없습니다."),
+            StrategyError::BadValue { what, value } => write!(f, "{what} 값 {value}{} 쓸 수 없습니다.", josa::particle(&value.to_string(), "을", "를")),
         }
     }
 }

@@ -5,10 +5,11 @@ import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { DailyFlow } from "./DailyFlow";
 import type { FlowWindow } from "./desktopUrl";
-import { asSubject, dayText, plainWon, signedWon, toneOf } from "./etfText";
+import { dayText, plainWon, signedWon, toneOf } from "./etfText";
 import { dailyFlowGroupsOf, type FlowGroup, flowGroupsOf, flowHeadline, flowSegments, SUMMED_DAYS } from "./flowGroups";
 import { PageBlock } from "./PageBlock";
 import { usePointerTip } from "./usePointerTip";
+import { subject } from "../../../lib/josa";
 
 const MIN_COLLECTED_DAYS = 2;
 const EVERY_FUND = 1_000;
@@ -101,7 +102,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
     const { totalEtfCount, inflowTotalWon, outflowTotalWon } = ranking.summary;
     const span = ranking.fromDate === null || ranking.fromDate === ranking.toDate ? dayText(ranking.toDate) : `${dayText(ranking.fromDate)}부터 ${dayText(ranking.toDate)}까지`;
     const late = holdingsDate !== null && ranking.toDate < holdingsDate ? ` 자금 자료는 ${dayText(ranking.toDate)}까지만 있어 구성 자료보다 늦습니다.` : "";
-    return `ETF ${totalEtfCount.toLocaleString("ko-KR")}개를 모두 더하면 ${asSubject(plainWon(inflowTotalWon))} 들어오고 ${asSubject(plainWon(outflowTotalWon))} 나갔습니다. ${span}의 자료입니다.${late}`;
+    return `ETF ${totalEtfCount.toLocaleString("ko-KR")}개를 모두 더하면 ${subject(plainWon(inflowTotalWon))} 들어오고 ${subject(plainWon(outflowTotalWon))} 나갔습니다. ${span}의 자료입니다.${late}`;
   })();
 
   return (

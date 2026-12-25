@@ -1,7 +1,8 @@
 import type { EtfLeverageFund } from "../../../api/generated/EtfLeverageFund";
 import type { EtfLeverageRow } from "../../../api/generated/EtfLeverageRow";
 import type { EtfLeverageTarget } from "../../../api/generated/EtfLeverageTarget";
-import { aboutWon, asSubject } from "./etfText";
+import { aboutWon } from "./etfText";
+import { subject } from "../../../lib/josa";
 
 export const TARGET_NAME: Readonly<Record<EtfLeverageTarget, string>> = { kospi200: "코스피200", kosdaq150: "코스닥150", samsung_electronics: "삼성전자", sk_hynix: "SK하이닉스" };
 
@@ -39,7 +40,7 @@ export function leverageHeadline(orders: readonly LeverageOrder[], asked: boolea
   const total = orders.reduce((sum, order) => sum + order.won, 0);
   const when = asked ? "이대로 마감하면" : "지금 등락률로 마감하면";
   const unusual = orders.filter((order) => (order.timesUsual ?? 0) >= UNUSUAL_TIMES).toSorted((a, b) => b.timesUsual! - a.timesUsual!)[0];
-  const busiest = unusual === undefined ? "" : `. ${asSubject(TARGET_NAME[unusual.target])} ${timesText(unusual.timesUsual!)}로 가장 큽니다`;
+  const busiest = unusual === undefined ? "" : `. ${subject(TARGET_NAME[unusual.target])} ${timesText(unusual.timesUsual!)}로 가장 큽니다`;
   if (Math.abs(total) < NEARLY_NOTHING_WON) return `${when} 사고팔 금액이 거의 없습니다`;
   return `${when} 모두 더해 약 ${aboutWon(total)}어치를 ${total > 0 ? "사야" : "팔아야"} 합니다${busiest}`;
 }

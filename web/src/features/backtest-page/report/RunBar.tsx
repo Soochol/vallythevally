@@ -6,7 +6,7 @@ import type { RunPhase } from "../useBacktestRun";
 import { PopoverFrame } from "../../overlay/PopoverFrame";
 import { Popover } from "../../../ui/Popover";
 import { BADGE_LABEL, RUN_LIMIT_MS } from "../workbench";
-import { koreanDate } from "./josa";
+import { koreanDate } from "./wording";
 import { plainMessage } from "./plainMessage";
 
 export interface RunView {

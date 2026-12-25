@@ -5,6 +5,7 @@ import { ApiRequestError } from "../../../api/http";
 import { withReadRetry } from "../../../api/retry";
 import { deleteStrategy, fetchStrategies, fetchStrategy, saveStrategy } from "../../../api/strategies";
 import { copyName, nameOf, newId, nextRevision, readOpened, runOf, writeOpened, type Opened } from "../drawer";
+import { object } from "../../../lib/josa";
 
 export type SaveState = "new" | "saved" | "changed";
 
@@ -69,7 +70,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     try {
       const saved = await saveStrategy({ id: opened?.id ?? newId(), name: nameOf(source), source, lastRun: result ? runOf(result, Math.floor(Date.now() / 1000)) : null, revision: nextRevision(opened?.revision ?? 0) });
       remember({ id: saved.id, revision: saved.revision, source });
-      setNote({ tone: "ok", text: `「${saved.name}」을 저장했습니다` });
+      setNote({ tone: "ok", text: `${object(`「${saved.name}」`)} 저장했습니다` });
       void refresh();
     } catch (error: unknown) {
       setNote({ tone: "error", text: reasonOf(error, "저장하지 못했습니다") });
@@ -94,7 +95,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
       if (signal.aborted) return false;
       onOpen(strategy.source);
       remember({ id: strategy.id, revision: strategy.revision, source: strategy.source });
-      setNote({ tone: "ok", text: `「${strategy.name}」을 열었습니다` });
+      setNote({ tone: "ok", text: `${object(`「${strategy.name}」`)} 열었습니다` });
       return true;
     } catch (error: unknown) {
       if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "전략을 열지 못했습니다") });
@@ -107,7 +108,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
       const strategy = await withReadRetry((s) => fetchStrategy(id, s), signal);
       if (signal.aborted) return;
       const copy = await saveStrategy({ id: newId(), name: copyName(strategy.name), source: strategy.source, lastRun: strategy.lastRun, revision: nextRevision(0) });
-      setNote({ tone: "ok", text: `「${copy.name}」을 만들었습니다` });
+      setNote({ tone: "ok", text: `${object(`「${copy.name}」`)} 만들었습니다` });
       void refresh();
     } catch (error: unknown) {
       if (!signal.aborted) setNote({ tone: "error", text: reasonOf(error, "복제하지 못했습니다") });
@@ -122,7 +123,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     try {
       await deleteStrategy(summary.id);
       if (opened?.id === summary.id) remember(null);
-      setNote({ tone: "ok", text: `「${summary.name}」을 지웠습니다` });
+      setNote({ tone: "ok", text: `${object(`「${summary.name}」`)} 지웠습니다` });
       void refresh();
     } catch (error: unknown) {
       setNote({ tone: "error", text: reasonOf(error, "지우지 못했습니다") });

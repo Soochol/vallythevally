@@ -1,3 +1,5 @@
+import { subject } from "../../../lib/josa";
+
 export const BACKTEST_MINUTE_PERIODS = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"] as const;
 export type BacktestMinutePeriod = (typeof BACKTEST_MINUTE_PERIODS)[number];
 
@@ -58,7 +60,7 @@ export function planMinute(period: string, codes: readonly string[], start: stri
   const wrong = codes.filter((c) => !/^[0-9A-Z]{6}$/.test(c));
   if (wrong.length > 0) problems.push(`종목코드는 여섯 자리입니다: ${wrong.join(", ")}`);
   if (from < oldest) problems.push(`분봉은 오늘부터 1년 전(${oldest})까지만 받을 수 있습니다. strategy의 start를 ${oldest} 이후로 고치세요.`);
-  if (from > to) problems.push(`시작일 ${from}이 끝날 ${to}보다 뒤입니다.`);
+  if (from > to) problems.push(`시작일 ${subject(from)} 끝날 ${to}보다 뒤입니다.`);
   else if (dayNumber(to) - dayNumber(from) > MAX_DAYS) problems.push(`기간은 1년(${MAX_DAYS}일)까지입니다. 지금 ${dayNumber(to) - dayNumber(from)}일입니다.`);
   const days = Math.max(0, dayNumber(to) - dayNumber(from) + 1);
   const bars = Math.ceil(SESSION_MINUTES / minuteOf(period)) * Math.ceil((days * TRADING_DAYS_PER_YEAR) / 365);

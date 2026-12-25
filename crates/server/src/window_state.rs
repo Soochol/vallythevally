@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use setup::{MAX_STORED_WATCH_GROUPS, MAX_WATCHLIST_ID_BYTES};
 
 use crate::api::{self, IndexIntradayView, InvestorView, NewsScope, WatchGrid, WatchView, WindowContent};
-use crate::setup_documents::{MAX_SCREEN_ID_BYTES, Refusal, invalid};
+use crate::setup_documents::{MAX_SCREEN_ID_BYTES, Refusal, invalid, subject};
 use crate::userdata::wire_name;
 
 pub(crate) struct StoredWindow {
@@ -107,7 +107,7 @@ fn check_index_intraday(
     if let Some(items) = series {
         let mut seen = HashSet::new();
         if let Some(dup) = items.iter().find(|s| !seen.insert(**s)) {
-            return Err(invalid(format!("창 {window_id}의 지수 목록에 {}가 두 번 있습니다", wire_name(dup))));
+            return Err(invalid(format!("창 {window_id}의 지수 목록에 {} 두 번 있습니다", subject(&wire_name(dup)))));
         }
     }
     if let Some(styles) = view.as_ref().and_then(|v| v.styles.as_ref()) {
@@ -214,7 +214,7 @@ fn check_tape_matrix_symbols(window_id: &str, symbols: &Option<Vec<api::SymbolCo
             return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 주식 코드여야 합니다: {}", code.0)));
         }
         if !seen.insert(code.0.as_str()) {
-            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목에 {}가 두 번 있습니다", code.0)));
+            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목에 {} 두 번 있습니다", subject(&code.0))));
         }
     }
     Ok(())

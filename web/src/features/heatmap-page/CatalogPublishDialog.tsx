@@ -12,6 +12,7 @@ import { DialogFrame } from "../../ui/DialogParts";
 import { ChevronIcon, ChevronRightIcon, CloseIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { Notice } from "../ui/Notice";
+import { toward } from "../../lib/josa";
 
 const MAX_PUBLISH_NOTE_CHARS = 40;
 
@@ -267,7 +268,7 @@ export function CatalogPublishDialog({ catalog, mine, names, onPublished, onClos
           disabled={unchanged || publishing}
           onClick={() => void handlePublish()}
         >
-          {publishing ? "게시 중…" : `v${baseCatalog.version + 1}로 게시`}
+          {publishing ? "게시 중…" : `${toward(`v${baseCatalog.version + 1}`)} 게시`}
         </button>
       </div>
     </DialogFrame>

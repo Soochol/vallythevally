@@ -4,11 +4,12 @@ import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Field } from "../../ui/Field";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import type { FinderSort, FundKind } from "./desktopUrl";
-import { asObject, plainWon, signedWon, toneOf, weightText } from "./etfText";
+import { plainWon, signedWon, toneOf, weightText } from "./etfText";
 import { type FundFigures, MISSING_TEXT, ofKind, searchFunds, sortFoundFunds } from "./fundSearch";
 import { PageBlock } from "./PageBlock";
 import { changedHoldings } from "./stockMoves";
 import { useStockHolders } from "./useStockHolders";
+import { object } from "../../../lib/josa";
 
 const FIRST_ROWS = 24;
 
@@ -93,7 +94,7 @@ export function FinderSection({
       name="ETF 찾기"
       lead={
         stock !== null && found.length > 0
-          ? `${asObject(stock.name)} 담고 있는 ETF ${found.length}개를 비중이 큰 순서로 보여 줍니다.`
+          ? `${object(stock.name)} 담고 있는 ETF ${found.length}개를 비중이 큰 순서로 보여 줍니다.`
           : "ETF 이름, 운용사, 종목 이름으로 찾습니다. 종목 이름을 넣으면 그 종목을 담고 있는 ETF가 나옵니다."
       }
     >
@@ -108,7 +109,7 @@ export function FinderSection({
       ) : waiting ? (
         <Skeleton label="종목을 담은 ETF를 찾는 중" shape="row" />
       ) : stock !== null && found.length === 0 ? (
-        <EmptyState title={`${asObject(stock.name)} 담고 있는 ${KIND_NAME[kind]}ETF가 없습니다`} />
+        <EmptyState title={`${object(stock.name)} 담고 있는 ${KIND_NAME[kind]}ETF가 없습니다`} />
       ) : found.length === 0 ? (
         <EmptyState title="맞는 ETF나 종목이 없습니다">이름의 일부만 넣어 보세요.</EmptyState>
       ) : (

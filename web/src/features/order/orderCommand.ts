@@ -15,7 +15,6 @@ import { UNSUPPORTED_TEXT } from "./statusText";
 import { afterHoursName, UNSUPPORTED_AFTER_HOURS_TEXT } from "./afterHoursOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { etfOrEtnAfterHoursText, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
-import { withDirectionJosa } from "./josa";
 import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
 import { setOrderFunding } from "./orderApi";
@@ -39,6 +38,7 @@ import { routeLabel } from "../../layout/windows/orderSettings";
 import type { PendingWrite } from "./pendingWrites";
 import { CANCEL_REFUSAL, type OrderStatus, statusOfReplayLocked } from "./statusText";
 import type { PlaceRequest } from "./useOrderWrites";
+import { toward } from "../../lib/josa";
 
 export interface OrderCommandContext {
   readonly code: SymbolCode;
@@ -192,7 +192,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     const action = fix === null || fix.kind === "route_sor"
       ? undefined
       : fix.kind === "fit_quantity"
-        ? { label: `${withDirectionJosa(fix.quantity)} 보내기`, run: () => resend(fix.quantity) }
+        ? { label: `${toward(fix.quantity.toLocaleString("ko-KR"))} 보내기`, run: () => resend(fix.quantity) }
         : { label: FIX_LABEL[fix.kind], run: () => void setOrderFunding(fix.kind === "funding_cash" ? "cash" : "cash_margin", accountRef) };
     sink.say({ tone: "error", text: block.text, action });
   };

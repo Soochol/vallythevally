@@ -5,6 +5,7 @@ import { Failure, Loading, Notice } from "./EtfStates";
 import { formatPercent } from "./etfModel";
 import type { SimilarUrlState } from "./etfUrlState";
 import { type SortAccessors, sortRows } from "./tableSort";
+import { partner } from "../../lib/josa";
 
 const TOP_SIMILAR_LIMIT = 6;
 const FULL_BPS = 10_000;
@@ -49,7 +50,7 @@ export function SimilarTab({
     <section className="phone-etf-card" aria-label="유사 ETF 목록">
       <div className="phone-etf-sec-row">
         <h3 className="phone-etf-sec-title">
-          {fundName}와 구성이 비슷한 ETF · 상위 {items.length}개
+          {partner(fundName)} 구성이 비슷한 ETF · 상위 {items.length}개
         </h3>
       </div>
       <ul className="phone-etf-list" aria-label="유사 ETF 목록">

@@ -33,7 +33,7 @@ describe("분봉 받기 한도", () => {
     ]);
     expect(planMinute("5m", [], null, null, TODAY)!.problems).toEqual(["종목을 하나 이상 적으세요."]);
     expect(planMinute("5m", ["5930"], null, null, TODAY)!.problems).toEqual(["종목코드는 여섯 자리입니다: 5930"]);
-    expect(planMinute("5m", ["005930"], "2026-11-02", "2026-11-01", TODAY)!.problems).toEqual(["시작일 2026-11-02이 끝날 2026-11-01보다 뒤입니다."]);
+    expect(planMinute("5m", ["005930"], "2026-11-02", "2026-11-01", TODAY)!.problems).toEqual(["시작일 2026-11-02가 끝날 2026-11-01보다 뒤입니다."]);
   });
 
   it("오늘보다 늦은 끝날은 오늘로 자르고 코드는 대문자·중복 없이 읽는다", () => {

@@ -1,5 +1,6 @@
 import type { EtfFlowRankRow } from "../../../api/generated/EtfFlowRankRow";
-import { asSubject, plainWon } from "./etfText";
+import { plainWon } from "./etfText";
+import { subject } from "../../../lib/josa";
 
 export const SUMMED_DAYS = 5;
 const DEFAULT_GROUP = "국내 업종과 테마";
@@ -71,9 +72,9 @@ export function flowHeadline(groups: readonly Pick<FlowGroup, "name" | "netWon">
   const lost = groups.at(-1);
   if (gained === undefined || lost === undefined) return null;
   const period = days === 1 ? "하루" : `${days}일`;
-  const inflow = gained.netWon > 0 ? `${gained.name}에 ${asSubject(plainWon(gained.netWon))} 들어왔습니다` : null;
+  const inflow = gained.netWon > 0 ? `${gained.name}에 ${subject(plainWon(gained.netWon))} 들어왔습니다` : null;
   if (lost.netWon < 0) {
-    const outflow = `${period} 사이 ${lost.name}에서 ${asSubject(plainWon(lost.netWon))}`;
+    const outflow = `${period} 사이 ${lost.name}에서 ${subject(plainWon(lost.netWon))}`;
     return inflow === null ? `${outflow} 빠졌습니다` : `${outflow} 빠지고 ${inflow}`;
   }
   return inflow === null ? null : `${period} 사이 ${inflow}`;

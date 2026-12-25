@@ -6,7 +6,7 @@ use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::indicator::{Indicator, Plot};
-use crate::josa::particle;
+use josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 

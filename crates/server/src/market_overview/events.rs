@@ -16,7 +16,7 @@ use crate::market_source::SourceFailure;
 use crate::shared_data::{DataKind, broker_of_part, to_api_broker};
 
 fn unsupported_by_source(feature: &str, now: domain::KstTime) -> crate::api::ApiErrorBody {
-    let refusal = SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {feature}을(를) 받을 수 없습니다"));
+    let refusal = SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {feature}{} 받을 수 없습니다", josa::particle(feature, "을", "를")));
     Lookup::MarketOverview.failure(BarError::Source(refusal), now).into_body()
 }
 

@@ -4,6 +4,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ApiRequestError } from "../../api/http";
 import { RETRY_JITTER_MS } from "../../api/retry";
 import { causeText, keptBarsLine, manualActionDetail, neutralFailureDetail, serverSecondsNow, shownFailureDetail } from "../../api/outage/upstreamOutage";
+import { object } from "../../lib/josa";
 
 const AUTO_RELOAD_REASONS: readonly (ApiErrorReason | null)[] = ["rate_limited", "account_read_limit"];
 export const MAX_AUTO_RELOAD_WAIT_MS = 60_000;
@@ -33,7 +34,7 @@ export interface CellErrorView {
 
 export function cellErrorView(error: ApiRequestError, symbol: SymbolCode, now: UnixSeconds = serverSecondsNow(), retrying = true): CellErrorView {
   if (error.code === "unknown_symbol") {
-    return { title: `종목 ${symbol}을 찾을 수 없습니다`, detail: "상장 폐지되었거나 코드가 바뀌었을 수 있습니다.", actions: ["search"] };
+    return { title: `종목 ${object(symbol)} 찾을 수 없습니다`, detail: "상장 폐지되었거나 코드가 바뀌었을 수 있습니다.", actions: ["search"] };
   }
   if (error.manualActionRequired) {
     return { title: "조회가 멈췄습니다", detail: manualActionDetail(error.reason), actions: ["systemSettings"] };

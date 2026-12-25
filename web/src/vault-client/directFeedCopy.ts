@@ -1,7 +1,7 @@
 import type { KeyOwnerPlace } from "../api/generated/contract/KeyOwnerPlace";
 import type { EgressRule } from "../api/generated/contract/profile/EgressRule";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
-import { endsWithFinalConsonant } from "../lib/josa";
+import { subject } from "../lib/josa";
 import { FORBIDDEN_PUBLIC_COPY } from "../lib/publicCopy";
 
 export const SEATS_PER_KEY = 198;
@@ -113,7 +113,7 @@ export const laneLimitText = (limit: number): string => `실시간 ${limit}건�
 export const portalLabel = (brokerName: string): string => `${brokerName} ${PORTAL_OPEN_ACTION}`;
 
 export const ipRefusedText = (shortName: string): string =>
-  `${shortName}${endsWithFinalConsonant(shortName) ? "이" : "가"} 이 PC의 IP를 거절했습니다. 등록한 뒤 다시 연결하세요`;
+  `${subject(shortName)} 이 PC의 IP를 거절했습니다. 등록한 뒤 다시 연결하세요`;
 
 export const ipPortalPathLabel = (shortName: string): string => `${shortName} 포털에서 등록할 곳`;
 

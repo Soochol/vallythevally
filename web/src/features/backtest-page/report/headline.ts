@@ -1,5 +1,6 @@
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
-import { percentText, withAnd } from "./josa";
+import { percentText } from "./wording";
+import { partner } from "../../../lib/josa";
 
 export interface Headline {
   title: string;
@@ -23,7 +24,7 @@ function gapClause(result: BacktestResult): string | null {
   const bench = result.benchmark;
   if (!bench || !Number.isFinite(bench.excessReturn)) return null;
   const points = Number((Math.abs(bench.excessReturn) * 100).toFixed(1));
-  if (points === 0) return `${withAnd(bench.name)} 비슷했습니다`;
+  if (points === 0) return `${partner(bench.name)} 비슷했습니다`;
   return `${bench.name}보다 ${points.toLocaleString("ko-KR")}%p ${bench.excessReturn > 0 ? "앞섰습니다" : "뒤졌습니다"}`;
 }
 

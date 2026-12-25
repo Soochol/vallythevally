@@ -638,7 +638,7 @@ pub(crate) struct BarsQuery {
 }
 
 pub(crate) fn parse_bars_query(q: &HashMap<String, String>) -> Result<BarsQuery, ApiFailure> {
-    let required = |k: &str| q.get(k).ok_or_else(|| ApiFailure::bad_request(format!("{k}가 없습니다")));
+    let required = |k: &str| q.get(k).ok_or_else(|| ApiFailure::bad_request(format!("{k}{} 없습니다", josa::particle(k, "이", "가"))));
     let symbol = Symbol::parse(required("symbol")?).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let period = Period::parse(required("period")?).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let venue = venue_param(q)?;

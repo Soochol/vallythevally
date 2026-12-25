@@ -18,6 +18,13 @@ fn a_refusal_reads_the_same_as_a_bundle_reason_and_as_an_http_failure() {
 }
 
 #[test]
+fn a_refusal_joins_the_particle_that_fits_the_word_before_it() {
+    assert_eq!(too_large_text("유사 패턴 본문", 2048), "유사 패턴 본문은 2KB를 넘을 수 없습니다");
+    assert_eq!(too_large_text("전략 코드", 2048), "전략 코드는 2KB를 넘을 수 없습니다");
+    assert_eq!([subject("005930"), subject("035422")], ["005930이", "035422가"]);
+}
+
+#[test]
 fn similar_window_validates_last_ref_code_and_dates() {
     let base_chart = api::LayoutWindow {
         id: api::WindowId::try_from("c1".to_string()).unwrap(),

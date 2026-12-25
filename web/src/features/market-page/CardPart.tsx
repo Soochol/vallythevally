@@ -13,6 +13,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel } from "./derivedFormat";
 import { useDiffersFromPageBasis } from "./pageBasisDay";
+import { object } from "../../lib/josa";
 
 export function FeedMark({ received }: { received: Broker | undefined }) {
   const source = useMarketSource();
@@ -101,11 +102,11 @@ export function Loaded<T>({ query, label, skeleton, children }: { query: UseQuer
   if (query.data !== undefined) return <>{children(query.data)}</>;
   if (query.isError) {
     const code = query.error instanceof ApiRequestError ? query.error.code : undefined;
-    const message = query.error instanceof Error ? query.error.message : `${label}을 받지 못했습니다`;
+    const message = query.error instanceof Error ? query.error.message : `${object(label)} 받지 못했습니다`;
     return <CardError message={message} code={code} retry={() => void query.refetch()} />;
   }
-  if (skeleton.placeholder !== undefined) return <div role="status" aria-label={`${label}을 받는 중`} className="mk-placeholder">{skeleton.placeholder}</div>;
-  return <Skeleton label={`${label}을 받는 중`} shape={skeleton.shape} minHeight={skeleton.minHeight} />;
+  if (skeleton.placeholder !== undefined) return <div role="status" aria-label={`${object(label)} 받는 중`} className="mk-placeholder">{skeleton.placeholder}</div>;
+  return <Skeleton label={`${object(label)} 받는 중`} shape={skeleton.shape} minHeight={skeleton.minHeight} />;
 }
 
 export function PartView<T>({ part, onRetry, children }: { part: MarketOverviewPart<T>; onRetry?: () => void; children: (value: T) => ReactNode }) {

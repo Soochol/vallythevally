@@ -42,6 +42,7 @@ import {
 import { barsOf } from "./indexBars";
 import { formatCount, formatEok, formatLevel, pointChangeOf, signedEok, signedPoints, signedRate, toneOf } from "./marketFormat";
 import { shownToggleLines, type TopSelection, type TopSelectionControls } from "./topSelection";
+import { object } from "../../lib/josa";
 
 const MISSING = "—";
 const BLANK = "\u00a0";
@@ -119,7 +120,7 @@ function toMarketHover(chart: FlowChart, stop: AxisMark | null, source: MarketCo
 
 function queryErrorView(error: unknown, label: string, retry: () => void): ReactNode {
   const code = error instanceof ApiRequestError ? error.code : undefined;
-  const message = error instanceof Error ? error.message : `${label}을 받지 못했습니다`;
+  const message = error instanceof Error ? error.message : `${object(label)} 받지 못했습니다`;
   return <CardError message={message} code={code} retry={retry} />;
 }
 

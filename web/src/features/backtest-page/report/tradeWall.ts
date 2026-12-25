@@ -1,7 +1,7 @@
 import type { BacktestExitReason } from "../../../api/generated/BacktestExitReason";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
 import { REASON_LABEL } from "../trades";
-import { toward } from "./josa";
+import { toward } from "../../../lib/josa";
 
 export type Grouping = "reason" | "date" | "hold";
 
@@ -70,7 +70,7 @@ function placementOf(columns: BacktestTradeColumns, index: number, grouping: Gro
   if (grouping === "reason") {
     const reason = columns.reasons[columns.reason[index]!] ?? "signal";
     const label = reason === "signal" ? labelOf(index) : null;
-    if (label !== null) return { order: REASON_ORDER.indexOf(reason), key: `${reason}:${label}`, label, phrase: `${label}${toward(label)} 판` };
+    if (label !== null) return { order: REASON_ORDER.indexOf(reason), key: `${reason}:${label}`, label, phrase: `${toward(label)} 판` };
     return { order: REASON_ORDER.indexOf(reason), key: reason, label: REASON_LABEL[reason], phrase: REASON_PHRASE[reason] };
   }
   if (grouping === "hold") {

@@ -277,7 +277,7 @@ async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
         assert!(!v["error"]["message"].as_str().unwrap_or("").is_empty(), "{case}: {v}");
     }
     let zero_n = screen_of("S1", "기본", vec![new_high("D", "high", 0, 1)]);
-    let message = "조건식 기본의 1번째 조건: n는 1 이상이어야 합니다";
+    let message = "조건식 기본의 1번째 조건: n은 1 이상이어야 합니다";
     let (saving, running) = (api.put(screens(vec![zero_n.clone()], 11).to_string()).await, api.run(&zero_n).await);
     assert_eq!((saving.0, saving.1["error"]["message"].as_str()), (400, Some(message)), "저장의 문구");
     assert_eq!((running.0, running.1["error"]["message"].as_str(), running.1["error"]["code"].as_str()), (400, Some(message), Some("bad_request")), "실행도 같은 문구");

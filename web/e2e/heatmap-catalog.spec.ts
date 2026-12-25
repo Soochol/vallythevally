@@ -221,10 +221,10 @@ test("운영자는 내 히트맵 diff를 확인하고 메모와 함께 게시할
   await expect(dlg).toContainText("− SK하이닉스");
 
   await dlg.getByLabel("메모").fill("12월 정리");
-  await dlg.getByRole("button", { name: "v6로 게시" }).click();
+  await dlg.getByRole("button", { name: "v6으로 게시" }).click();
 
   await expect(dlg).toHaveCount(0);
-  await expect(toast(page)).toContainText("추천 테마를 v6로 게시했습니다 · 12월 정리.");
+  await expect(toast(page)).toContainText("추천 테마를 v6으로 게시했습니다 · 12월 정리.");
   expect(env.publishedPayloads).toHaveLength(1);
   expect(env.publishedPayloads[0]).toMatchObject({
     baseVersion: 5,
@@ -266,7 +266,7 @@ test("운영자 게시 시 409 충돌이 나면 최신 버전으로 diff를 다�
   await main(page).getByRole("button", { name: /^테마 추가$/ }).click();
   await page.getByRole("dialog", { name: "테마 추가" }).getByRole("button", { name: /서버 공용 테마로 게시/ }).click();
   const dlg = page.getByRole("dialog", { name: "서버 공용 테마로 게시" });
-  await dlg.getByRole("button", { name: "v6로 게시" }).click();
+  await dlg.getByRole("button", { name: "v6으로 게시" }).click();
 
   await expect(dlg).toContainText("다른 곳에서 먼저 게시했습니다(v6)");
   await expect(dlg).toContainText("다른운영자테마");

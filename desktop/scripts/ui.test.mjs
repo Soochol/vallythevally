@@ -199,6 +199,17 @@ describe("desktop/ui/update.js", () => {
     assert.equal(rig.scheduled.size, 0);
   });
 
+  test("새 판 번호의 끝 숫자에 맞는 조사를 붙인다", async () => {
+    for (const [version, headline] of [["0.1.25", "새 판 0.1.25가 나왔습니다"], ["0.1.26", "새 판 0.1.26이 나왔습니다"]]) {
+      const rig = runScript("update.js", {
+        ids: ["headline", "detail", "notes", "progress", "primary", "secondary"],
+        invoke: async () => ({ state: "available", version, notes: "" }),
+      });
+      await flushMicrotasks();
+      assert.equal(rig.elements.get("headline").textContent, headline);
+    }
+  });
+
   test("M4: install_update 진행 중 연타해도 한 번만 호출되고 실패 뒤 낡은 폴링 응답은 버린다", async () => {
     let installCalls = 0;
     let rejectInstall;

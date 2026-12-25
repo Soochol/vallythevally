@@ -20,6 +20,7 @@ import type { SurgeField } from "../../api/generated/SurgeField";
 import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, isMinutePeriod, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, MINUTE_REGULAR_BARS_PER_DAY, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, hasPivotBreakoutOption, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 import "../screener/screenerPast.css";
+import { particle, towardParticle } from "../../lib/josa";
 
 export interface LineUi {
   label: string;
@@ -213,13 +214,6 @@ function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: Screen
   return { values: () => values, periodic: false };
 }
 
-const hasFinal = (word: string) => {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  return code >= 0 && code <= 11171 && code % 28 !== 0;
-};
-const subjectMark = (word: string) => (hasFinal(word) ? "이" : "가");
-const objectMark = (word: string) => (hasFinal(word) ? "을" : "를");
-const towardMark = (word: string) => (hasFinal(word) && (word.charCodeAt(word.length - 1) - 0xac00) % 28 !== 8 ? "으로" : "로");
 const labelOf = <T extends string>(options: Options<T>, value: T) => options.find(([v]) => v === value)?.[1] ?? "";
 
 export const Word = ({ children }: { children: ReactNode }) => <span className="sentence-word">{children}</span>;
@@ -329,8 +323,8 @@ export function KindFields({ ui, line, onChange }: KindProps) {
       return (
         <>
           {fields
-            ? <Word><Choice label={choice("값")} value={line.field} options={fields} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
-            : <span>{FIELD_LABEL[line.field]}{subjectMark(FIELD_LABEL[line.field])}</span>}
+            ? <Word><Choice label={choice("값")} value={line.field} options={fields} onChange={(field) => onChange({ ...line, field })} />{particle(FIELD_LABEL[line.field], "이", "가")}</Word>
+            : <span>{FIELD_LABEL[line.field]}{particle(FIELD_LABEL[line.field], "이", "가")}</span>}
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
           <span>{line.kind === "new_high" ? "최고" : "최저"}인</span>
         </>
@@ -341,8 +335,8 @@ export function KindFields({ ui, line, onChange }: KindProps) {
       return (
         <>
           {fields
-            ? <Word><Choice label={choice("값")} value={line.field} options={fields} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
-            : <span>{FIELD_LABEL[line.field]}{subjectMark(FIELD_LABEL[line.field])}</span>}
+            ? <Word><Choice label={choice("값")} value={line.field} options={fields} onChange={(field) => onChange({ ...line, field })} />{particle(FIELD_LABEL[line.field], "이", "가")}</Word>
+            : <span>{FIELD_LABEL[line.field]}{particle(FIELD_LABEL[line.field], "이", "가")}</span>}
           <RangeTokens ui={ui} keys={BOUNDS} unit={VALUE_UNIT[line.field]} min={line.min} max={line.max} end="인" onChange={(min, max) => onChange({ ...line, min, max })} />
         </>
       );
@@ -369,7 +363,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
     case "surge":
       return (
         <>
-          <Word><Choice label={choice("값")} value={line.field} options={SURGE_FIELDS} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
+          <Word><Choice label={choice("값")} value={line.field} options={SURGE_FIELDS} onChange={(field) => onChange({ ...line, field })} />{particle(FIELD_LABEL[line.field], "이", "가")}</Word>
           <span>직전</span>
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
           <span>평균의</span>
@@ -451,7 +445,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
     case "ma_position":
       return (
         <>
-          <Word><Choice label={choice("값")} value={line.field} options={PRICE_FIELDS} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
+          <Word><Choice label={choice("값")} value={line.field} options={PRICE_FIELDS} onChange={(field) => onChange({ ...line, field })} />{particle(FIELD_LABEL[line.field], "이", "가")}</Word>
           <Word>{number("length", line.length, (length) => onChange({ ...line, length }))}{unit}</Word>
           <Choice label={choice("계산 방식")} value={line.method} options={METHODS} onChange={(method) => onChange({ ...line, method })} />
           <span>이동평균</span>
@@ -509,7 +503,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
             <RangeTokens ui={ui} keys={BOUNDS} unit="" min={line.min} max={line.max} end="인" onChange={(min, max) => onChange({ ...line, min, max })} />
           ) : (
             <>
-              <Word>{number("value", line.value, (value) => onChange({ ...line, value }))}{objectMark(line.value)}</Word>
+              <Word>{number("value", line.value, (value) => onChange({ ...line, value }))}{particle(line.value, "을", "를")}</Word>
               {direction(line)}
               <span>돌파한</span>
             </>
@@ -532,7 +526,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
             </>
           ) : (
             <>
-              <Word><Choice label={choice("판정")} value={line.test} options={MACD_TESTS} onChange={(test) => onChange({ ...line, test })} />{objectMark(labelOf(MACD_TESTS, line.test))}</Word>
+              <Word><Choice label={choice("판정")} value={line.test} options={MACD_TESTS} onChange={(test) => onChange({ ...line, test })} />{particle(labelOf(MACD_TESTS, line.test), "을", "를")}</Word>
               {direction(line)}
               <span>{line.test === "signal_cross" ? "교차한" : "돌파한"}</span>
             </>
@@ -571,10 +565,10 @@ export function KindFields({ ui, line, onChange }: KindProps) {
           <span>배수</span>
           <Word>{number("k", line.k, (k) => onChange({ ...line, k }))})의</Word>
           {line.test === "outside" ? (
-            <Word><Choice label={choice("위치")} value={line.side} options={BOLLINGER_SIDES} onChange={(side) => onChange({ ...line, side })} />{towardMark(labelOf(BOLLINGER_SIDES, line.side))}</Word>
+            <Word><Choice label={choice("위치")} value={line.side} options={BOLLINGER_SIDES} onChange={(side) => onChange({ ...line, side })} />{towardParticle(labelOf(BOLLINGER_SIDES, line.side))}</Word>
           ) : (
             <>
-              <Word><Choice label={choice("밴드")} value={line.band} options={BANDS} onChange={(band) => onChange({ ...line, band })} />{objectMark(BAND_LABEL[line.band])}</Word>
+              <Word><Choice label={choice("밴드")} value={line.band} options={BANDS} onChange={(band) => onChange({ ...line, band })} />{particle(BAND_LABEL[line.band], "을", "를")}</Word>
               {direction(line)}
             </>
           )}

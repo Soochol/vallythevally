@@ -4,6 +4,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
 import { afterHoursWindows, DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingHours } from "../../lib/marketSession";
 import { priceKindSupported } from "../../orders/order/orderCapabilities";
+import { topic } from "../../lib/josa";
 
 const clockText = (second: number): string =>
   `${String(Math.floor(second / 3600)).padStart(2, "0")}:${String(Math.floor((second % 3600) / 60)).padStart(2, "0")}`;
@@ -73,7 +74,7 @@ export interface AfterHoursOrderGateInput {
 function opensText(second: number, rules: Readonly<Record<AfterHoursSession, AfterHoursOrderRule>>): string {
   const next = SESSIONS.map((session) => rules[session]).find((rule) => second < rule.from);
   if (next === undefined) return NEXT_DAY_OPENS_TEXT;
-  return `${next.name}는 ${clockText(next.from)}에 열립니다 (${clockText(next.from)}~${clockText(next.until)})`;
+  return `${topic(next.name)} ${clockText(next.from)}에 열립니다 (${clockText(next.from)}~${clockText(next.until)})`;
 }
 
 export function afterHoursOrderGate({ now, closedToday, capabilities, hours = DEFAULT_TRADING_HOURS }: AfterHoursOrderGateInput): AfterHoursOrderGate {

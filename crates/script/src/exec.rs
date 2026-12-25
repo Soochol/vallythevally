@@ -5,7 +5,7 @@ use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
 use crate::graph::{ExprId, Frame, Node, ParamId, Ty, arith};
-use crate::josa::particle;
+use josa::particle;
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::Plan;

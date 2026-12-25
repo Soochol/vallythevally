@@ -12,6 +12,7 @@ import { undoUntilLayoutChanges } from "../../stores/layoutUndo";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { widenWatchWindow } from "../workspace/canvasCommands";
+import { partner } from "../../lib/josa";
 
 function gridOfWindow(windows: readonly WindowState[], id: WindowId): WatchGrid {
   const window = windows.find((w) => w.id === id);
@@ -36,7 +37,7 @@ export function assignWatchCell(id: WindowId, cell: number, listId: string | nul
   const swapped = other >= 0 && other !== cell && other < count && was !== null;
   const name = useWatchlistStore.getState().lists.find((list) => list.id === listId)?.name ?? "";
   const text = swapped
-    ? `칸 ${cell + 1}과 칸 ${other + 1}의 자리를 바꿨습니다`
+    ? `칸 ${partner(String(cell + 1))} 칸 ${other + 1}의 자리를 바꿨습니다`
     : `칸 ${cell + 1}에 ${name} 목록을 놓았습니다`;
   useSelectionStore.getState().showToast(text, undoUntilLayoutChanges(() => writeWatchGrid(id, previous)));
 }

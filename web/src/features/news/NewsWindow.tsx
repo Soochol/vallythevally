@@ -35,6 +35,7 @@ import {
 } from "./newsModel";
 import { type SafeNewsNode, sanitizeNewsHtml } from "./sanitizeNewsHtml";
 import "./news.css";
+import { particle } from "../../lib/josa";
 
 const POLL_INTERVAL_MS = 30_000;
 const EMPTY_RETURNS: ReadonlyMap<KstDate, number> = new Map();
@@ -521,7 +522,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       if (hasQuery) {
         return (
           <div className="news-state-wrap">
-            <EmptyState title={`“${trimmedQuery}”이 들어간 제목이 없습니다`} />
+            <EmptyState title={`“${trimmedQuery}”${particle(trimmedQuery, "이", "가")} 들어간 제목이 없습니다`} />
           </div>
         );
       }

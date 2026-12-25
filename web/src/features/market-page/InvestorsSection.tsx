@@ -20,12 +20,12 @@ import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
 import { MARKETS } from "./marketUrlState";
 import { isNetLeadersWaiting, NET_LEADER_INVESTORS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
-import { topic } from "./river/riverStory";
 import type { TopSelectionControls } from "./topSelection";
 import { useFlowFigures } from "./useFlowFigures";
 import { useInView } from "./useInView";
 import { useNetLeaders } from "./useNetLeaders";
 import "./investors.css";
+import { topic } from "../../lib/josa";
 
 const SECTION = sectionOf("leaders");
 const LEADERS_SKELETON = { shape: "card", minHeight: "var(--iv-table-h)" } as const;

@@ -7,6 +7,7 @@ import { WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } fro
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 import { TAPE_INDEX_NOTICE, tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
+import { toward } from "../lib/josa";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
@@ -119,7 +120,7 @@ export function emptyDragImage(): HTMLCanvasElement {
 export function symbolDropBadgeText(kind: WindowKind, payload: SymbolDragPayload): string {
   if (kind === "tape_matrix" && !isStockCode(payload.code)) return TAPE_INDEX_NOTICE;
   if (kind === "tape_matrix") return `미니 그리드 첫 빈 칸에 ${payload.name}(${payload.code}) 추가`;
-  return `${payload.name}(${payload.code})로 전환`;
+  return `${toward(`${payload.name}(${payload.code})`)} 전환`;
 }
 
 export function symbolDragProps(payload: SymbolDragPayload) {

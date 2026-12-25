@@ -8,6 +8,7 @@ import { formatPercent } from "../compare";
 import { newId } from "../drawer";
 import type { Strategies } from "./useStrategies";
 import { Sparkline } from "./Sparkline";
+import { object } from "../../../lib/josa";
 
 interface Props {
   strategies: Strategies;
@@ -48,7 +49,7 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
     if (overlaying) return;
     setOverlaying(true);
     onRunning(true);
-    strategies.setNote({ tone: "ok", text: `「${summary.name}」을 돌려 지금 곡선에 겹치는 중입니다` });
+    strategies.setNote({ tone: "ok", text: `${object(`「${summary.name}」`)} 돌려 지금 곡선에 겹치는 중입니다` });
     try {
       const strategy = await strategies.read(summary.id, "겹쳐 보지 못했습니다");
       if (!strategy) return;
@@ -58,7 +59,7 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
         return;
       }
       onPin(strategy.name, response.result, strategy.source);
-      strategies.setNote({ tone: "ok", text: `「${strategy.name}」을 겹쳤습니다` });
+      strategies.setNote({ tone: "ok", text: `${object(`「${strategy.name}」`)} 겹쳤습니다` });
       closeSelf();
     } catch (error: unknown) {
       strategies.setNote({ tone: "error", text: error instanceof Error ? error.message : "겹쳐 보지 못했습니다" });

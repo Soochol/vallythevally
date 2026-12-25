@@ -142,7 +142,7 @@ async fn history_query<H: CollectedHost>(st: &H, code: &str, q: &HashMap<String,
         return Err(ApiFailure::bad_request("지수에는 투자자별 자료가 없습니다"));
     };
     let day = |k: &str| -> Result<KstDate, ApiFailure> {
-        let text = q.get(k).ok_or_else(|| ApiFailure::bad_request(format!("{k}가 없습니다")))?;
+        let text = q.get(k).ok_or_else(|| ApiFailure::bad_request(format!("{k}{} 없습니다", josa::particle(k, "이", "가"))))?;
         Ok(text.parse::<api::KstDate>().map_err(|e| ApiFailure::bad_request(format!("{k}: {e}")))?.0)
     };
     let (from, to) = (day("from")?, day("to")?);

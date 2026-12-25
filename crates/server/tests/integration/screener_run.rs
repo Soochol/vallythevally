@@ -2778,7 +2778,7 @@ async fn a_rank_condition_with_a_zero_place_is_refused() {
     let session = loaded(KrxMarket { days: days.clone(), stocks: ranked_day(&days) }).await;
     let (status, body) = session.api.run(&every(vec![rank("volume", 0)])).await;
     assert_eq!(status, 400, "{body}");
-    assert!(body.to_string().contains("within는 1 이상이어야 합니다"), "{body}");
+    assert!(body.to_string().contains("within은 1 이상이어야 합니다"), "{body}");
 }
 
 #[tokio::test]

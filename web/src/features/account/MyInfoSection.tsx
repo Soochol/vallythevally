@@ -11,6 +11,7 @@ import { formatSignedInAt } from "./accountMenu";
 import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
 import { PROVIDER_NAME } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";
+import { toward } from "../../lib/josa";
 
 export { NO_NICKNAME_TEXT };
 
@@ -80,7 +81,7 @@ export function MyInfoSection({ provider, profile, signedInAt }: Props) {
     }
   };
 
-  const signInLine = signedInAt === undefined ? `${PROVIDER_NAME[provider]}로 로그인` : `${PROVIDER_NAME[provider]}로 로그인, ${formatSignedInAt(signedInAt)}`;
+  const signInLine = signedInAt === undefined ? `${toward(PROVIDER_NAME[provider])} 로그인` : `${toward(PROVIDER_NAME[provider])} 로그인, ${formatSignedInAt(signedInAt)}`;
 
   return (
     <section aria-label="내 정보" className="acct-who">

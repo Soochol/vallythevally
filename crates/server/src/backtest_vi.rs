@@ -62,7 +62,7 @@ pub fn intervals(date: KstDate, events: &[CollectedViEvent]) -> Vec<[i64; 2]> {
 
 fn day_param(q: &HashMap<String, String>, name: &str) -> Result<KstDate, ApiFailure> {
     let text = q.get(name).map(String::as_str).unwrap_or_default();
-    Some(text).filter(|t| t.len() == 10 && t.as_bytes()[4] == b'-' && t.as_bytes()[7] == b'-').and_then(|t| KstDate::parse_yyyymmdd(&t.replace('-', ""))).ok_or_else(|| ApiFailure::bad_request(format!("{name}는 YYYY-MM-DD입니다: {text:?}")))
+    Some(text).filter(|t| t.len() == 10 && t.as_bytes()[4] == b'-' && t.as_bytes()[7] == b'-').and_then(|t| KstDate::parse_yyyymmdd(&t.replace('-', ""))).ok_or_else(|| ApiFailure::bad_request(format!("{name}{} YYYY-MM-DD입니다: {text:?}", josa::particle(name, "은", "는"))))
 }
 
 pub async fn vi(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<BacktestVi>, ApiFailure> {

@@ -1,12 +1,8 @@
-import { endsWithFinalConsonant } from "../../../lib/josa";
 import { MINUS } from "../../../lib/format";
 import { formatFlowWon } from "../etfModel";
 
 const WHOLE_PERCENT_FROM_BPS = 1_000;
 
-export const asSubject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "이" : "가"}`;
-export const asObject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "을" : "를"}`;
-export const asPartner = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "과" : "와"}`;
 
 export function dayText(isoDate: string): string {
   const [, month, day] = isoDate.split("-");

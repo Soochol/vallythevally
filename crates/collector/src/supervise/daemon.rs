@@ -839,7 +839,7 @@ fn alert_of(event: &JournalEvent) -> Option<(AlertKind, String)> {
     match event {
         JournalEvent::Handoff { from, to, stocks, .. } => Some((AlertKind::Handoff, format!("{from}의 {}종목을 {to}에 인계했습니다", stocks.len()))),
         JournalEvent::HandoffSkipped { key, reason } => Some((AlertKind::HandoffSkipped, format!("{key}의 몫을 인계하지 않았습니다: {reason}"))),
-        JournalEvent::KeyStopped { key, reason } => Some((AlertKind::KeyStopped, format!("{key}를 멈췄습니다: {reason}"))),
+        JournalEvent::KeyStopped { key, reason } => Some((AlertKind::KeyStopped, format!("{key}{} 멈췄습니다: {reason}", josa::particle(key.as_str(), "을", "를")))),
         JournalEvent::RegisterFailed { key, id, part, parts, reason, .. } => Some((AlertKind::RegisterFailed, format!("{key}의 등록 {id} {part}/{parts}번이 실패했습니다: {reason}"))),
         JournalEvent::MarketOpenMissing { deadline } => Some((AlertKind::MarketOpenMissing, format!("관측일인데 {deadline}까지 0s가 오지 않았습니다"))),
         _ => None,

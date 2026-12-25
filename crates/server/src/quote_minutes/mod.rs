@@ -148,7 +148,7 @@ fn parse_common(code: &str, q: &HashMap<String, String>) -> Result<CommonParams,
 }
 
 fn parse_date(q: &HashMap<String, String>, name: &str) -> Result<domain::KstDate, ApiFailure> {
-    let raw = q.get(name).ok_or_else(|| ApiFailure::bad_request(format!("{name}가 필요합니다")))?;
+    let raw = q.get(name).ok_or_else(|| ApiFailure::bad_request(format!("{name}{} 필요합니다", josa::particle(name, "이", "가"))))?;
     raw.parse::<KstDate>().map(|date| date.0).map_err(ApiFailure::bad_request)
 }
 

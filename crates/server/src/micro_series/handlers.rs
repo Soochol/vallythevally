@@ -203,7 +203,7 @@ fn parse_optional_unix(q: &HashMap<String, String>, name: &str) -> Result<Option
             raw.parse::<i64>()
                 .ok()
                 .filter(|secs| (0..=MAX_UNIX_SECS).contains(secs))
-                .ok_or_else(|| ApiFailure::bad_request(format!("{name}는 0~{MAX_UNIX_SECS} 사이 Unix 초여야 합니다: {raw}")))
+                .ok_or_else(|| ApiFailure::bad_request(format!("{name}{} 0~{MAX_UNIX_SECS} 사이 Unix 초여야 합니다: {raw}", josa::particle(name, "은", "는"))))
         })
         .transpose()
 }

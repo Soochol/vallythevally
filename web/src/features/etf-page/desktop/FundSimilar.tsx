@@ -4,9 +4,10 @@ import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import type { EtfHolding } from "../../../api/generated/EtfHolding";
 import { ErrorState, Skeleton } from "../../overlay/State";
 import { overlapBps } from "../etfModel";
-import { asPartner, weightText } from "./etfText";
+import { weightText } from "./etfText";
 import { comparedHoldings } from "./fundStory";
 import { PageBlock } from "./PageBlock";
+import { partner } from "../../../lib/josa";
 
 function CompareBar({ bps, largest }: { bps: number; largest: number }) {
   return (
@@ -23,7 +24,7 @@ function FundComparison({ fund, holdings, other, onOpenFund }: { fund: EtfFundSu
   const rows = comparedHoldings(holdings, detail.data.holdings);
   const largest = Math.max(1, ...rows.map((row) => Math.max(row.ownBps, row.otherBps)));
   return (
-    <div role="group" aria-label={`${asPartner(fund.name)} ${other.name} 비교`}>
+    <div role="group" aria-label={`${partner(fund.name)} ${other.name} 비교`}>
       <div className="eb-compare" data-head="true"><b>{fund.name}</b><span /><b>{other.name}</b></div>
       {rows.map((row) => (
         <div key={row.code} className="eb-compare">
@@ -66,7 +67,7 @@ export function FundSimilar({
   return (
     <PageBlock
       name="겹치는 ETF"
-      headline={other === null || overlap === null ? null : `${asPartner(other.name)} ${Math.round(overlap / 100)}% 겹칩니다`}
+      headline={other === null || overlap === null ? null : `${partner(other.name)} ${Math.round(overlap / 100)}% 겹칩니다`}
       lead="두 ETF에 함께 들어 있는 비중을 더한 값입니다."
       startHere={startHere}
     >

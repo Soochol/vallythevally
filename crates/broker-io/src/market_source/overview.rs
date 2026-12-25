@@ -30,11 +30,11 @@ impl OverviewFeatures {
 }
 
 pub fn unsupported(feature: OverviewFeature) -> SourceError {
-    SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", feature.label())))
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {}{} 받을 수 없습니다", feature.label(), josa::particle(feature.label(), "을", "를"))))
 }
 
 pub fn unsupported_board(label: &str) -> SourceError {
-    SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {label}을(를) 받을 수 없습니다")))
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {label}{} 받을 수 없습니다", josa::particle(label, "을", "를"))))
 }
 
 pub fn protocol(message: impl Into<String>) -> SourceError {

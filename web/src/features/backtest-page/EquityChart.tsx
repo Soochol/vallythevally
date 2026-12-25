@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 import { formatPercent } from "./compare";
-import { koreanDate } from "./report/josa";
+import { koreanDate } from "./report/wording";
 import { axisDate, endLabels, gainText, holdoutFrom } from "./report/chartLabels";
 import { ALL, dateTicks, episodes, episodeText, heightOf, drawdownWithin, narrowedSpan, niceTicks, plotted, rangeOf, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import "./equityChart.css";

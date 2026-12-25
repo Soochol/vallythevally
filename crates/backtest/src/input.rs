@@ -116,7 +116,7 @@ impl fmt::Display for InputError {
             InputError::CalendarNotAscending { index } => write!(f, "기준 달력이 오름차순이 아닙니다: {index}번째"),
             InputError::LengthMismatch { code } => write!(f, "{code}: 봉 열의 길이가 서로 다릅니다."),
             InputError::DaysNotAscending { code, index } => write!(f, "{code}: 봉 날짜가 오름차순이 아닙니다: {index}번째"),
-            InputError::DayOutsideCalendar { code, day } => write!(f, "{code}: 봉 날짜 번호 {day}가 기준 달력 밖입니다."),
+            InputError::DayOutsideCalendar { code, day } => write!(f, "{code}: 봉 날짜 번호 {day}{} 기준 달력 밖입니다.", josa::particle(&day.to_string(), "이", "가")),
             InputError::BadPrice { code, index } => write!(f, "{code}: {index}번째 봉의 가격이 양수가 아닙니다."),
         }
     }

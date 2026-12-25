@@ -265,3 +265,10 @@ test("문장의 숫자는 코드의 값을 반올림하지 않고 음수는 빼�
   expect(said("buy(when=close > sma(close, 5) * 1.00000001)\nstop_loss(8.12345)\n")).toMatch(/1\.00000001배.*\[?8\.12345%/);
   expect(said("buy(when=roc(close, 5) > -3)\n")).toContain("−3%");
 });
+
+test("조사는 괄호로 덧붙인 폭과 봉 단위가 아니라 바로 앞말에 맞춘다", () => {
+  expect(said("buy(when=bb_lower(close, 20, 2) > close)\n")).toContain("볼린저 아래 선(표준편차 2배)이 종가보다 높으면");
+  const waited = (period: string) => said(`strategy("전략", period="${period}")\nbuy(when=bars_since(cross_up(close, sma(close, 20))) < 3)\n`);
+  expect(waited("1W")).toContain("3주가 안 됐으면");
+  expect(waited("1D")).toContain("3일이 안 됐으면");
+});

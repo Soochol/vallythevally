@@ -25,6 +25,7 @@ import {
   type TransferRange,
 } from "./transfer";
 import type { TransferMode, TransferRangePreset } from "../../layout/windows/brokerPrefs";
+import { toward } from "../../lib/josa";
 
 export interface TransferViewProps {
   readonly snapshots: readonly FeedBrokers[];
@@ -564,7 +565,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   data-src={link.edge.src}
                   data-dst={link.edge.dst}
                   role="img"
-                  aria-label={`${link.edge.src}에서 ${link.edge.dst}로 ${formatEokWon(link.edge.valueWon)} 추정 이동`}
+                  aria-label={`${link.edge.src}에서 ${toward(link.edge.dst)} ${formatEokWon(link.edge.valueWon)} 추정 이동`}
                   d={link.path}
                   fill={link.edge.isOther ? OTHER_FACE_COLOR : sideColorToken("src")}
                   fillOpacity={opacity}

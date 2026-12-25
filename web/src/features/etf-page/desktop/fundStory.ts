@@ -1,7 +1,7 @@
 import type { EtfHolding } from "../../../api/generated/EtfHolding";
 import { commonHoldings, uniqueHoldings } from "../etfModel";
-import { asObject } from "./etfText";
 import type { HoldingMove, MoveSide } from "./stockMoves";
+import { object } from "../../../lib/josa";
 
 const RATE_COVERAGE_FOR_HEADLINE = 0.7;
 const SINGLE_STOCK_SHARE = 0.8;
@@ -74,9 +74,9 @@ export function pullRowsOf(day: FundDay): PullRows {
 export function fundMovesHeadline(moves: Readonly<Record<MoveSide, readonly HoldingMove[]>>, days: number): string {
   const [bought] = moves.bought;
   const [sold] = moves.sold;
-  if (bought !== undefined && sold !== undefined) return `${asObject(bought.name)} 가장 많이 담고, ${asObject(sold.name)} 가장 많이 덜어냈습니다`;
-  if (bought !== undefined) return `${asObject(bought.name)} 가장 많이 담았습니다`;
-  if (sold !== undefined) return `${asObject(sold.name)} 가장 많이 덜어냈습니다`;
+  if (bought !== undefined && sold !== undefined) return `${object(bought.name)} 가장 많이 담고, ${object(sold.name)} 가장 많이 덜어냈습니다`;
+  if (bought !== undefined) return `${object(bought.name)} 가장 많이 담았습니다`;
+  if (sold !== undefined) return `${object(sold.name)} 가장 많이 덜어냈습니다`;
   return `최근 ${days}일 동안 비중을 바꾼 종목이 없습니다`;
 }
 

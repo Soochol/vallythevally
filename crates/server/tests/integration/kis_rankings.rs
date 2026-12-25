@@ -452,8 +452,9 @@ async fn a_server_error_closes_the_ranking_path_with_the_reason_and_the_time_to_
 fn a_refused_request_closes_as_the_unsupported_by_source_reason() {
     let failure = Unsupported::Choice(RankingKind::InvestorNetBuy, "투자자 구분").into_failure();
     assert_eq!((failure.code, failure.reason), (api::ApiErrorCode::BadRequest, api::ApiErrorReason::UnsupportedBySource));
-    assert!(failure.message.contains("투자자별 순매수 순위") && failure.message.contains("투자자 구분"), "{}", failure.message);
-    assert!(Unsupported::Kind(RankingKind::Program).into_failure().message.contains("프로그램 순매수 순위"));
+    assert_eq!(failure.message, "지금 쓰는 시세 공급원은 투자자별 순매수 순위의 투자자 구분을 받을 수 없습니다");
+    assert_eq!(Unsupported::Choice(RankingKind::TradeVolume, "관리종목 제외").into_failure().message, "지금 쓰는 시세 공급원은 거래량 순위의 관리종목 제외를 받을 수 없습니다");
+    assert_eq!(Unsupported::Kind(RankingKind::Program).into_failure().message, "지금 쓰는 시세 공급원은 프로그램 순매수 순위를 받을 수 없습니다");
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,6 +1,6 @@
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import { nothingSold, VERDICT_THRESHOLDS, type NeighborCell, type ServerVerdictState, type SignalKey, type SignalTone, type VerdictReport, type VerdictSignal } from "../verdict";
-import { countWord, koreanDate, percentText, signedPercentText } from "./josa";
+import { countWord, koreanDate, percentText, signedPercentText } from "./wording";
 import { wonText } from "./wonText";
 
 export interface TrustBar {

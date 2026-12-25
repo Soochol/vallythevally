@@ -1,6 +1,7 @@
-import { aboutWon, asObject, dayText } from "./etfText";
+import { aboutWon, dayText } from "./etfText";
 import { type MarketCaps, sideWon } from "./moveAmounts";
 import { type MoveSide, netFunds, type StockMoves } from "./stockMoves";
+import { object } from "../../../lib/josa";
 
 export interface MovePeriod {
   readonly from: string;
@@ -17,7 +18,7 @@ export function mostMoved(stocks: readonly StockMoves[], side: MoveSide): StockM
 
 export function wonHeadline(stocks: readonly StockMoves[], caps: MarketCaps): string | null {
   const nets = stocks.map((stock) => ({ name: stock.name, won: sideWon(stock, "bought", caps) - sideWon(stock, "sold", caps) })).toSorted((a, b) => b.won - a.won);
-  const amountText = ({ name, won }: { readonly name: string; readonly won: number }) => `${asObject(name)} 약 ${aboutWon(won)}`;
+  const amountText = ({ name, won }: { readonly name: string; readonly won: number }) => `${object(name)} 약 ${aboutWon(won)}`;
   const [most, least] = [nets.at(0), nets.at(-1)];
   const bought = most !== undefined && most.won > 0 ? amountText(most) : null;
   const sold = least !== undefined && least.won < 0 ? amountText(least) : null;
@@ -30,10 +31,10 @@ export function wallHeadline(stocks: readonly StockMoves[]): string | null {
   const bought = mostMoved(stocks, "bought");
   const sold = mostMoved(stocks, "sold");
   if (bought !== null && sold !== null) {
-    return `액티브 ETF ${bought.bought.length}개가 ${asObject(bought.name)} 담고, ${sold.sold.length}개가 ${asObject(sold.name)} 덜어냈습니다`;
+    return `액티브 ETF ${bought.bought.length}개가 ${object(bought.name)} 담고, ${sold.sold.length}개가 ${object(sold.name)} 덜어냈습니다`;
   }
-  if (bought !== null) return `액티브 ETF ${bought.bought.length}개가 ${asObject(bought.name)} 담았습니다`;
-  if (sold !== null) return `액티브 ETF ${sold.sold.length}개가 ${asObject(sold.name)} 덜어냈습니다`;
+  if (bought !== null) return `액티브 ETF ${bought.bought.length}개가 ${object(bought.name)} 담았습니다`;
+  if (sold !== null) return `액티브 ETF ${sold.sold.length}개가 ${object(sold.name)} 덜어냈습니다`;
   return null;
 }
 

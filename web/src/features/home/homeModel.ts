@@ -6,7 +6,7 @@ import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntr
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
-import { endsWithFinalConsonant } from "../../lib/josa";
+import { partner } from "../../lib/josa";
 import { formatEok, readableThemeName } from "../market-page/marketFormat";
 import {
   formatMoveReasonPrimary,
@@ -43,14 +43,13 @@ const clamp = (low: number, value: number, high: number): number => Math.max(low
 
 const WON_PER_EOK = 100_000_000;
 
-const withAnd = (name: string): string => `${name}${endsWithFinalConsonant(name) ? "과" : "와"}`;
 
 export function buildRankingTitle(rows: readonly RankingRow[]): string | null {
   const top = rows.flatMap((row) => (row.figures.kind === "tradeAmount" ? [{ name: row.name, won: row.figures.tradeAmount }] : [])).slice(0, 2);
   const first = top[0];
   if (first === undefined) return null;
   const second = top[1];
-  const names = second === undefined ? first.name : `${withAnd(first.name)} ${second.name}`;
+  const names = second === undefined ? first.name : `${partner(first.name)} ${second.name}`;
   const eok = Math.round(top.reduce((sum, { won }) => sum + won, 0) / WON_PER_EOK);
   return `${names}에서 ${formatEok(eok)}원이 오갔습니다`;
 }
