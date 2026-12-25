@@ -5,6 +5,7 @@ import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/u
 import { useAppUpdateStore } from "../stores/appUpdate";
 import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
+import { accountLink, browserAccountLinkDeps } from "./accountLink";
 import { HubFeed, browserPageLife, type HiddenRelease, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
@@ -45,8 +46,8 @@ function inPageLink(): WorkerLink {
   return portLink(channel.port1);
 }
 
-function startFeed(workerName: string, url: string, ticket: () => Promise<string>, hiddenRelease: HiddenRelease | null): HubFeed {
-  const link = typeof SharedWorker === "function" ? sharedWorkerLink(workerName) : inPageLink();
+function startFeed(openShared: () => WorkerLink, url: string, ticket: () => Promise<string>, hiddenRelease: HiddenRelease | null): HubFeed {
+  const link = typeof SharedWorker === "function" ? openShared() : inPageLink();
   const feed = new HubFeed(link, async () => ({ url, ticket: await ticket() }), browserPageLife(), hiddenRelease);
   feed.watchOutdated(() => useAppUpdateStore.getState().note("feed"));
   return feed;
@@ -54,11 +55,11 @@ function startFeed(workerName: string, url: string, ticket: () => Promise<string
 
 export function startHubFeed(url: string): HubFeed {
   const signer = browserDeviceSigner();
-  return startFeed("tikk-feed", url, () => fetchRtTicket(signer), null);
+  return startFeed(() => accountLink(browserAccountLinkDeps(sharedWorkerLink)), url, () => fetchRtTicket(signer), null);
 }
 
 export function startVisitorHubFeed(url: string): HubFeed {
-  return startFeed("tikk-feed-visitor", url, () => fetchVisitorTicket(), {
+  return startFeed(() => sharedWorkerLink("tikk-feed-visitor"), url, () => fetchVisitorTicket(), {
     afterMs: VISITOR_HIDDEN_RELEASE_MS,
     later: (run, ms) => {
       const timer = setTimeout(run, ms);

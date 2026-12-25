@@ -626,3 +626,28 @@ test("다른 탭에서 계정이 바뀐 뒤 끊긴 실시간을 다시 이을 �
   await expect.poll(() => hub.open().length).toBe(1);
   expect(guard.acceptedFromOtherScreens()).toEqual([]);
 });
+
+test("먼저 연 탭과 다른 계정으로 연 탭은 자기 계정의 입장권으로 따로 연결하고, 같은 계정의 탭은 그 연결을 나눈다", async ({ page, context, scenario, hub }) => {
+  const [alice, bob] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"];
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: alice });
+  const guard = await ScreenAccountGuard.install(context, scenario);
+  const ticketAccounts = () => guard.accepted.filter((entry) => entry.path === "/v1/tickets").map((entry) => entry.screen);
+  marketWindows(scenario);
+  await showTab(page, /^체결/, "trades-window");
+  await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: bob });
+  marketWindows(scenario);
+  const second = await context.newPage();
+  await showTab(second, /^체결/, "trades-window");
+  await expect.poll(() => hub.connections.map((connection) => connection.received.some((m) => m.type === "subscribe" && m.channel === TRADES.channel && m.symbol === TRADES.symbol))).toEqual([true, true]);
+  expect(hub.connections.map((connection) => connection.ticket)).toEqual(hub.issued);
+  expect([...new Set(ticketAccounts())]).toEqual([alice, bob]);
+  expect(guard.acceptedFromOtherScreens()).toEqual([]);
+
+  const third = await context.newPage();
+  await showTab(third, /^체결/, "trades-window");
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "sell", venue: "unknown", strengthCenti: 11_234 }] });
+  for (const tab of [second, third]) await expect(rows(tab).first()).toContainText("71,400");
+  expect(hub.connections).toHaveLength(2);
+});
