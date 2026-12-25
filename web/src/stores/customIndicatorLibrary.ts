@@ -21,6 +21,7 @@ let docs = new Map<string, CustomIndicatorInput>();
 const revisions = new Map<string, number>();
 const chains = new Map<string, Promise<unknown>>();
 const unsaved = new Map<string, CustomIndicatorInput | null>();
+const unstored = new Set<string>();
 let definer: DefineCustomIndicator | null = null;
 
 const SAVE_PAUSE_MS = 800;
@@ -50,7 +51,7 @@ function isStoredDoc(value: unknown): value is CustomIndicatorInput {
 export function readLocalCustomIndicators(): CustomIndicatorInput[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(LOCAL_CUSTOM_INDICATORS_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter(isStoredDoc) : [];
+    return Array.isArray(parsed) ? parsed.filter(isStoredDoc).map((doc) => ({ ...doc, name: doc.name.trim() })) : [];
   } catch {
     return [];
   }
@@ -112,6 +113,7 @@ async function load(mode: Mode): Promise<void> {
   if (loadedMode !== mode) {
     docs = new Map();
     unsaved.clear();
+    unstored.clear();
     for (const id of [...waiting.keys()]) cancelWaiting(id);
     useCustomIndicators.setState({ status: "loading", entries: [] });
   }
@@ -125,6 +127,10 @@ async function load(mode: Mode): Promise<void> {
     for (const [id, doc] of unsaved) {
       if (doc) next.set(id, doc);
       else next.delete(id);
+    }
+    for (const id of unstored) {
+      const doc = docs.get(id);
+      if (doc) next.set(id, doc);
     }
     docs = next;
     for (const doc of docs.values()) revisions.set(doc.id, Math.max(doc.revision, revisions.get(doc.id) ?? 0));
@@ -219,6 +225,15 @@ export function flushDocuments(keepalive?: boolean): void {
 
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => flushDocuments(true));
 
+export async function holdDocument(input: CustomIndicatorDraft): Promise<void> {
+  await loadLibrary(true);
+  definer ??= await loadCustomDefiner();
+  if (docs.has(input.id)) return;
+  unstored.add(input.id);
+  docs.set(input.id, { ...input, revision: 0 });
+  publish(useCustomIndicators.getState().status);
+}
+
 export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
   await loadLibrary(true);
   if (!docs.has(input.id) && docs.size >= MAX_CUSTOM_INDICATORS) {
@@ -228,8 +243,9 @@ export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
   }
   definer ??= await loadCustomDefiner();
   const revision = nextRevision(revisions.get(input.id) ?? 0);
-  const doc: CustomIndicatorInput = { ...input, revision };
+  const doc: CustomIndicatorInput = { ...input, name: input.name.trim(), revision };
   revisions.set(doc.id, revision);
+  unstored.delete(doc.id);
   docs.set(doc.id, doc);
   unsaved.set(doc.id, doc);
   publish(useCustomIndicators.getState().status);
@@ -241,16 +257,23 @@ export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
   }
 }
 
+function forgetLocal(id: string): void {
+  const local = readLocalCustomIndicators();
+  if (local.some((doc) => doc.id === id)) writeLocal(local.filter((doc) => doc.id !== id));
+}
+
 function drop(id: string): Promise<void> {
   cancelWaiting(id);
   docs.delete(id);
   unsaved.set(id, null);
   publish(useCustomIndicators.getState().status);
   return chained(id, async () => {
-    if (currentMode() === "local") writeLocal(readLocalCustomIndicators().filter((held) => held.id !== id));
-    else await deleteCustomIndicator(id).catch((error: unknown) => {
-      if (!(error instanceof ApiRequestError && error.code === "not_found")) throw error;
-    });
+    if (currentMode() === "account") {
+      await deleteCustomIndicator(id).catch((error: unknown) => {
+        if (!(error instanceof ApiRequestError && error.code === "not_found")) throw error;
+      });
+    }
+    forgetLocal(id);
   }).then(() => {
     if (unsaved.get(id) === null) unsaved.delete(id);
   });
@@ -280,6 +303,11 @@ export async function discardDocument(id: string): Promise<void> {
   await loadLibrary(true);
   definer ??= await loadCustomDefiner();
   if (!docs.has(id)) return;
+  if (unstored.delete(id)) {
+    docs.delete(id);
+    publish(useCustomIndicators.getState().status);
+    return;
+  }
   await drop(id).catch((error: unknown) => console.warn("내 지표를 지우지 못했습니다", error));
 }
 
@@ -292,6 +320,7 @@ export function resetCustomIndicators(): void {
   revisions.clear();
   chains.clear();
   unsaved.clear();
+  unstored.clear();
   for (const held of waiting.values()) clearTimeout(held.timer);
   waiting.clear();
   useCustomIndicators.setState({ status: "loading", entries: [] });

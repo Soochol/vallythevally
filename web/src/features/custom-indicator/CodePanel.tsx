@@ -50,19 +50,32 @@ function openFor(target: CustomCodeTarget, language: IndicatorLanguage): Opened 
   return opened;
 }
 
-function takeReopenMarker(): { id: string; onChart: boolean } | null {
+type ReopenMarker =
+  | { readonly kind: "mine"; readonly id: string; readonly onChart: boolean }
+  | { readonly kind: "builtin"; readonly configId: string; readonly cellId: string; readonly draft: string };
+
+function takeReopenMarker(): ReopenMarker | null {
   try {
-    const marker = JSON.parse(sessionStorage.getItem(REOPEN_CODE_KEY) ?? "null") as { id?: unknown; onChart?: unknown } | null;
+    const marker = JSON.parse(sessionStorage.getItem(REOPEN_CODE_KEY) ?? "null") as Record<string, unknown> | null;
     sessionStorage.removeItem(REOPEN_CODE_KEY);
-    return typeof marker?.id === "string" ? { id: marker.id, onChart: marker.onChart === true } : null;
+    const { id, onChart, configId, cellId, draft } = marker ?? {};
+    if (typeof configId === "string" && typeof cellId === "string" && typeof draft === "string") return { kind: "builtin", configId, cellId, draft };
+    return typeof id === "string" ? { kind: "mine", id, onChart: onChart === true } : null;
   } catch {
     return null;
   }
 }
 
+function reopenBuiltin({ configId, cellId, draft }: Extract<ReopenMarker, { kind: "builtin" }>): void {
+  const drawing = chartWindows(useLayoutStore.getState().layout).filter((chart) => chart.chartSettings.indicators.some((config) => config.id === configId));
+  const cell = drawing.find((chart) => chart.id === cellId) ?? drawing[0];
+  if (cell) useCustomIndicatorPanel.getState().openCode({ kind: "builtin", configId, cellId: cell.id, draft });
+}
+
 function reopenAfterLogin(): void {
   useCustomIndicatorPanel.setState({ resume: false });
   const marker = takeReopenMarker();
+  if (marker?.kind === "builtin") return reopenBuiltin(marker);
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === marker?.id);
   const charts = chartWindows(useLayoutStore.getState().layout);
   const drawing = charts.find((chart) => entry && customConfigsOf(chart.chartSettings, entry.id).length > 0);
@@ -72,12 +85,19 @@ function reopenAfterLogin(): void {
   useCustomIndicatorPanel.getState().openCode({ kind: "mine", indicatorId: entry.id, configId: null, cellId: cell.id });
 }
 
+function markerFor(session: PanelSession): ReopenMarker | null {
+  const { stage, id, source, compiled } = session.snapshot().panel;
+  if (stage !== "original") return { kind: "mine", id, onChart: session.line() !== null };
+  const { target } = session;
+  return target.kind === "builtin" && source !== compiled.source ? { kind: "builtin", configId: target.configId, cellId: target.cellId, draft: source } : null;
+}
+
 function rememberForLogin(session: PanelSession): void {
   session.login();
-  const { stage, id } = session.snapshot().panel;
-  if (stage !== "original") {
+  const marker = markerFor(session);
+  if (marker) {
     try {
-      sessionStorage.setItem(REOPEN_CODE_KEY, JSON.stringify({ id, onChart: session.line() !== null }));
+      sessionStorage.setItem(REOPEN_CODE_KEY, JSON.stringify(marker));
     } catch (error) {
       console.warn("로그인 뒤에 코드 판을 다시 열 표시를 남기지 못했습니다", error);
     }
@@ -142,7 +162,7 @@ function SessionEditor({ session, language }: { session: PanelSession; language:
       onPlace={(place) => session.edit({ type: "place", place })}
       canUndo={canUndo(panel)}
       onUndo={session.undo}
-      save={visitor ? { kind: "login", onSave: () => rememberForLogin(session) } : { kind: "auto", state: panel.stage === "original" || panel.source !== panel.compiled.source ? null : save }}
+      save={visitor ? { kind: "login", onSave: () => rememberForLogin(session) } : { kind: "auto", state: panel.stage === "original" || panel.stage === "fresh" || panel.source !== panel.compiled.source ? null : save }}
       onClose={() => useCustomIndicatorPanel.getState().close()}
     />
   );

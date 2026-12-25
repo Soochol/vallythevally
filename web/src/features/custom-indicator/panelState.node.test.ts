@@ -51,9 +51,9 @@ describe("기본 지표의 코드를 연 판", () => {
 });
 
 describe("새 지표를 만든 판", () => {
-  it("열면서 저장하고, 고치지 않고 닫으면 차트의 선과 문서를 지운다", () => {
+  it("고치기 전에는 저장하지 않고, 고치지 않고 닫으면 차트의 선과 문서를 지운다", () => {
     const fresh = openFresh(doc);
-    expect(types(fresh.effects)).toEqual(["save"]);
+    expect(types(fresh.effects)).toEqual(["hold"]);
     expect(types(play(fresh.state, { type: "close" }).effects)).toEqual(["dropLine", "discard"]);
   });
 
@@ -65,7 +65,7 @@ describe("새 지표를 만든 판", () => {
   it("로그인하러 가면 고치지 않았어도 남긴다", () => {
     const { state, effects } = play(openFresh(doc).state, { type: "login" }, { type: "close" });
     expect(state.stage).toBe("mine");
-    expect(types(effects)).toEqual(["keepLine"]);
+    expect(types(effects)).toEqual(["keepLine", "save"]);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
-import { cell, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, expectSaved, pickChartPeriod, reloadChart, saveLayout, test, type Scenario } from "./harness";
 import { addDialog, closeAdd, openAdd, openGearDetail, rightPanel, switchOn } from "./indicator-ui";
 
 const stored = (id: string, name: string, source: string): CustomIndicator => ({ id, name, source, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 });
@@ -156,6 +156,42 @@ test("기본 지표의 코드는 고치기 전에는 아무것도 바꾸지 않�
   await expect(cell(page)).not.toContainText("내 이동평균");
   await expect(builtin).toHaveCount(1);
   await expect.poll(names(held)).toEqual([]);
+});
+
+test("기본 지표를 고친 뒤 봉 주기를 바꾸고 되돌려도 고친 봉 주기의 기본 지표가 돌아온다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  await open(page);
+  const builtin = cell(page).getByRole("button", { name: "이동평균 5 설정 열기" });
+  await (await openGearDetail(page, "이동평균")).getByRole("button", { name: "코드 열기" }).click();
+  await code(page).fill('plot(sma(close, 7), "7")');
+  await expect.poll(names(held)).toEqual(["내 이동평균"]);
+
+  await pickChartPeriod(page, "주");
+  await panel(page).getByRole("button", { name: "되돌리기" }).click();
+  await expect.poll(names(held)).toEqual([]);
+  await pickChartPeriod(page, "일");
+
+  await expect(builtin).toHaveCount(1);
+  await expect(cell(page)).not.toContainText("내 이동평균");
+});
+
+test("새 지표를 만들고 고치지 않은 채 새로 고치면 저장한 지표도 차트의 선도 남지 않는다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  await open(page);
+  const before = await legend(page).count();
+  await startNew(page);
+  await expect(legend(page).filter({ hasText: "새 지표" })).toHaveCount(1);
+  await pickChartPeriod(page, "주");
+  await saveLayout(page);
+  await expectSaved(page);
+
+  await reloadChart(page);
+  await pickChartPeriod(page, "일");
+
+  await expect(legend(page)).toHaveCount(before);
+  expect(JSON.stringify(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows)).not.toContain('"custom"');
+  await expect(panel(page)).toHaveCount(0);
+  expect(held.size).toBe(0);
 });
 
 test("숫자를 바꾸면 그 차트만, 코드를 바꾸면 그 지표를 쓰는 차트 모두가 바뀐다", async ({ page, scenario }) => {

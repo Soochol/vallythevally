@@ -6,7 +6,7 @@ import { useSelectionStore } from "./selection";
 export type CustomCodeTarget =
   | { kind: "new"; cellId: WindowId }
   | { kind: "mine"; indicatorId: string; configId: string | null; cellId: WindowId }
-  | { kind: "builtin"; configId: string; cellId: WindowId };
+  | { kind: "builtin"; configId: string; cellId: WindowId; draft?: string };
 
 export const REOPEN_CODE_KEY = "vally:code-panel-reopen";
 

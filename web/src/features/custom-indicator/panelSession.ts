@@ -1,9 +1,9 @@
-import { isCustom, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
+import { isCustom, keepOutOfStorage, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
 import { customPlacement, customStyle } from "../../chart/indicators/customResolve";
 import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsHistory";
-import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig } from "../../chart/settings";
+import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig, type PeriodProfile } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
-import { discardDocument, flushDocuments } from "../../stores/customIndicatorLibrary";
+import { discardDocument, flushDocuments, holdDocument } from "../../stores/customIndicatorLibrary";
 import type { CustomCodeTarget } from "../../stores/customIndicatorPanel";
 import { MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -53,6 +53,7 @@ interface Prepared {
   readonly state: PanelState;
   readonly effects: readonly PanelEffect[];
   readonly originalIds: readonly string[];
+  readonly copyStyle: Partial<IndicatorConfig["style"]>;
   readonly notice: string | null;
 }
 
@@ -63,21 +64,21 @@ function prepare(target: CustomCodeTarget, analyze: Analyze): Prepared | { reado
     const entry: LibraryEntry | undefined = entries.find((held) => held.id === target.indicatorId);
     if (!entry) return { refused: "gone" };
     const state = openMine({ id: entry.id, name: entry.name, compiled: compiled(entry.source), look: entry.look }, readDraft(entry.id, entry.source));
-    return { state, effects: [], originalIds: [], notice: null };
+    return { state, effects: [], originalIds: [], copyStyle: {}, notice: null };
   }
   if (entries.length >= MAX_CUSTOM_INDICATORS) return { refused: "full" };
   if (target.kind === "new") {
     const document = { id: crypto.randomUUID(), name: freshName(NEW_INDICATOR_NAME, takenNames()), compiled: compiled(NEW_INDICATOR_SOURCE), look: { place: null, plots: [] } };
-    return { ...openFresh(document), originalIds: [], notice: null };
+    return { ...openFresh(document), originalIds: [], copyStyle: {}, notice: null };
   }
   const indicators = cellOf(target.cellId)?.chartSettings.indicators ?? [];
   const clicked = indicators.find((config) => config.id === target.configId);
   if (!clicked) return { refused: "gone" };
-  const sources = clicked.spec.kind === "ma" ? indicators.filter((config) => config.spec.kind === "ma" && config.visible) : [clicked];
-  const builtin = builtinSource(sources);
+  const sources = clicked.spec.kind === "ma" ? indicators.filter((config) => config.spec.kind === "ma") : [clicked];
+  const builtin = builtinSource(sources, clicked.id);
   if (!builtin) return { refused: "gone" };
   const copy = { id: crypto.randomUUID(), name: freshName(builtin.name, takenNames()), compiled: compiled(builtin.source), look: builtin.look };
-  return { state: openOriginal(copy), effects: [], originalIds: sources.map((config) => config.id), notice: builtinNotice(builtin.base) };
+  return { state: openOriginal(copy, target.draft ?? null), effects: [], originalIds: builtin.ids, copyStyle: builtin.style, notice: builtinNotice(builtin.base) };
 }
 
 export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onGone: () => void): Opened {
@@ -89,7 +90,8 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
   let lineId: string | null = target.kind === "mine" ? target.configId : null;
   let beforeCopy: ChartSettings | null = null;
-  let freshProfile: ReturnType<typeof periodProfileOf> | null = null;
+  let copyProfile: PeriodProfile | null = null;
+  let freshProfile: PeriodProfile | null = null;
   let preview: Preview | null = null;
   let saves = 0;
   let listed = false;
@@ -101,6 +103,14 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   };
 
   const state = () => snapshot.panel;
+
+  const settingsOf = (profile: PeriodProfile) => {
+    const cell = cellOf(cellId);
+    if (!cell) return undefined;
+    return periodProfileOf(cell.period) === profile ? cell.chartSettings : cell.settingsByPeriod?.[profile];
+  };
+
+  const copyOnChart = () => copyProfile !== null && settingsOf(copyProfile)?.indicators.some((config) => config.id === lineId) === true;
 
   const line = (): IndicatorConfig | null => {
     const settings = cellOf(cellId)?.chartSettings;
@@ -144,9 +154,10 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     const others = settings.indicators.filter((config) => !originalIds.includes(config.id));
     const id = crypto.randomUUID();
     const spec: CustomSpec = { kind: "custom", indicatorId: state().id, params: {}, definition: null };
-    const next = replaceWithCopy(settings, originalIds, { id, spec, style: customStyle(definition, state().look, usedColors(others)) });
+    const next = replaceWithCopy(settings, originalIds, { id, spec, style: { ...customStyle(definition, state().look, usedColors(others)), ...prepared.copyStyle } });
     if (next === settings) return;
     beforeCopy = settings;
+    copyProfile = periodProfileOf(cell.period);
     lineId = id;
     asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
   };
@@ -163,20 +174,24 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     draft({ id, source }) {
       writeDraft(id, source === null ? null : { source, over: state().compiled.source });
     },
+    hold({ id, name, source, look }) {
+      keepOutOfStorage(id, true);
+      holdDocument({ id, name, source, look }).catch((error: unknown) => console.warn("새 지표를 만들지 못했습니다", error));
+    },
     discard({ id }) {
       listed = false;
-      void discardDocument(id);
+      void discardDocument(id).then(() => keepOutOfStorage(id, false));
     },
     copy: copyOntoChart,
     uncopy() {
-      const settings = cellOf(cellId)?.chartSettings;
-      if (!settings || !beforeCopy || lineId === null) return;
-      const next = restoreOriginals(settings, lineId, beforeCopy, originalIds);
+      if (!beforeCopy || !copyProfile || lineId === null) return;
+      const [before, profile, copyId] = [beforeCopy, copyProfile, lineId];
       beforeCopy = null;
       lineId = null;
-      asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
+      asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => restoreOriginals(current, copyId, before, originalIds)));
     },
     keepLine() {
+      keepOutOfStorage(state().id, false);
       const settings = cellOf(cellId)?.chartSettings;
       if (!settings || lineId === null) return;
       const without = removeIndicator(settings, lineId);
@@ -197,6 +212,9 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       const followed = followedCode(config, config.spec, previous, next, state().look.place === null);
       if (followed.spec !== config.spec) useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: followed.spec });
       if (followed.placement) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, followed.placement);
+    },
+    restore({ params }) {
+      updateLine((_config, spec) => ({ spec: Object.entries(params).reduce((held, [key, value]) => (Object.hasOwn(held.params, key) ? held : patchedParam(held, key, value)), spec) }));
     },
     chart({ change }) {
       if (change.type === "param") {
@@ -228,21 +246,25 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
 
   const heldLook = (label: string, patch: LookPatch): LookPatch => {
     const config = line();
-    const held = config ? config.style.plots?.[label] : state().look.plots.find((plot) => plot.label === label);
+    const held = config ? plotStyleOf(config.style.plots, label) : state().look.plots.find((plot) => plot.label === label);
     return Object.fromEntries(Object.keys(patch).map((key) => [key, held?.[key as keyof LookPatch] ?? null]));
+  };
+
+  const chosenNow = (): Readonly<Record<string, number>> => {
+    const config = line();
+    return config && isCustom(config.spec) ? config.spec.params : state().params;
   };
 
   const before = (change: Change): Change => {
     const panel = state();
     switch (change.type) {
       case "source":
-        return { type: "source", source: panel.source, labels: panel.source === panel.compiled.source ? panel.compiled.labels : null };
+        return { type: "source", source: panel.source, labels: panel.source === panel.compiled.source ? panel.compiled.labels : null, chosen: chosenNow() };
       case "name":
         return { type: "name", name: panel.name };
       case "param": {
-        const config = line();
-        const held = config && isCustom(config.spec) ? config.spec.params : panel.params;
-        return { ...change, value: held[change.key] ?? null };
+        const held = chosenNow();
+        return { ...change, value: Object.hasOwn(held, change.key) ? held[change.key]! : null };
       }
       case "look":
         return { ...change, patch: heldLook(change.label, change.patch) };
@@ -283,7 +305,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       preview = { kind: "edit", id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
       useIndicatorPreview.getState().set(cellId, preview);
     },
-    undo: () => send({ type: "undo" }),
+    undo: () => send({ type: "undo", keepCopy: state().history.at(-1)?.changes === "uncopy" && !copyOnChart() }),
     login: () => send({ type: "login" }),
     end() {
       if (ended) return;

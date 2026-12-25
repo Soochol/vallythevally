@@ -47,6 +47,46 @@ test("로그인 전에는 이 브라우저에 저장하고, 다시 열면 코드
   expect(useCustomIndicators.getState().entries[0]?.definition?.plots.map((plot) => plot.label)).toEqual(["값"]);
 });
 
+test("계정으로 못 옮긴 지표를 지우면 다음에 열 때 되살아나지 않는다", async () => {
+  await saveEntry(draft("a", "못 옮김"));
+  const account = new Map<string, CustomIndicator>();
+  let online = false;
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(api, "fetchCustomIndicators").mockImplementation(async () => [...account.values()]);
+  vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => {
+    if (!online) throw new ApiRequestError("network", "연결할 수 없습니다");
+    account.set(input.id, stored(input));
+    return stored(input);
+  });
+  const removed = vi.spyOn(api, "deleteCustomIndicator").mockImplementation(async (id) => void account.delete(id));
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  expect(names()).toEqual(["못 옮김"]);
+  online = true;
+  removeEntry("a");
+  await vi.waitFor(() => expect(removed).toHaveBeenCalled());
+  await new Promise((done) => setTimeout(done, 0));
+  resetCustomIndicators();
+  await ensureCustomIndicators();
+  expect(names()).toEqual([]);
+  expect(readLocalCustomIndicators()).toEqual([]);
+});
+
+test("브라우저에 남은 공백 있는 이름은 다듬어 계정으로 옮긴다", async () => {
+  localStorage.setItem(LOCAL_CUSTOM_INDICATORS_KEY, JSON.stringify([{ ...draft("a", "내 평균 "), revision: 5 }]));
+  const sent: string[] = [];
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([]);
+  vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => {
+    sent.push(input.name);
+    return stored(input);
+  });
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  expect(sent).toEqual(["내 평균"]);
+  expect(names()).toEqual(["내 평균"]);
+  expect(readLocalCustomIndicators()).toEqual([]);
+});
+
 test("지우면 바로 빠지고 되돌리기를 누르면 다시 저장된다", async () => {
   await saveEntry(draft("a", "첫째"));
   removeEntry("a");
