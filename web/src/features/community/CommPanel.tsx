@@ -1,11 +1,4 @@
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { type BoardFeed, markInboxRead } from "../../api/community";
@@ -20,13 +13,12 @@ import { RequestsSheetTab } from "../requests/RequestsSheetTab";
 import { Segmented } from "../ui/Segmented";
 import { shouldHandleCommunityEscape, usePageLayerEscape } from "./communityEscape";
 import { NewsTab } from "./NewsTab";
+import { SheetResizeHandle } from "./SheetResizeHandle";
 import { PriceAlertsTab } from "../price-alerts/PriceAlertsTab";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import {
-  clampSheetDragWidth,
   nearestSheetPreset,
   resolveSheetWidthPx,
-  SHEET_MIN_DRAG_WIDTH,
   SHEET_PUSH_QUERY,
   type SheetDisplayMode,
   sheetPaneLayoutFor,
@@ -107,15 +99,9 @@ function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
   const [boardEditorOpen, setBoardEditorOpen] = useState(false);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
 
-  const sheetDragging = useRef<{ startX: number; startWidth: number; latestWidth: number } | null>(null);
-
   useEffect(() => {
     setSheetDragWidth(null);
-    sheetDragging.current = null;
-    return () => {
-      setSheetDragWidth(null);
-      sheetDragging.current = null;
-    };
+    return () => setSheetDragWidth(null);
   }, [setSheetDragWidth, tab]);
 
   const resolvedWidth = resolveSheetWidthPx(preset, availableWidth);
@@ -123,46 +109,6 @@ function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
   const layout = sheetPaneLayoutFor(preset, resolvedWidth);
   const mode: SheetDisplayMode = isPush ? "push" : "overlay";
   const maxWidth = resolveSheetWidthPx("wide", availableWidth);
-
-  const onSheetResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    sheetDragging.current = { startX: event.clientX, startWidth: resolvedWidth, latestWidth: resolvedWidth };
-    setSheetDragWidth(resolvedWidth);
-  };
-
-  const onSheetResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (sheetDragging.current === null) return;
-    const delta = sheetDragging.current.startX - event.clientX;
-    const next = clampSheetDragWidth(sheetDragging.current.startWidth + delta, availableWidth);
-    sheetDragging.current.latestWidth = next;
-    setSheetDragWidth(next);
-  };
-
-  const onSheetResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (sheetDragging.current === null) return;
-    const finalWidth = sheetDragging.current.latestWidth;
-    sheetDragging.current = null;
-    setSheetDragWidth(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setSheetWidth(tab, nearestSheetPreset(finalWidth, availableWidth));
-  };
-
-  const onSheetResizeDoubleClick = () => {
-    setSheetWidth(tab, preset === "narrow" ? "half" : "narrow");
-  };
-
-  const onSheetResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      setSheetWidth(tab, stepSheetPreset(preset, "wider"));
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      setSheetWidth(tab, stepSheetPreset(preset, "narrower"));
-    }
-  };
 
   const handleMarkAllNewsRead = async () => {
     if (!signedIn || !newsHasUnread || markingAllRead) return;
@@ -199,22 +145,16 @@ function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
       data-sheet-layout={layout}
       data-sheet-mode={mode}
     >
-      <div
-        className="comm-panel-resize"
-        data-testid="comm-panel-resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="판 폭 조절"
-        aria-valuenow={displayedWidth}
-        aria-valuemin={SHEET_MIN_DRAG_WIDTH}
-        aria-valuemax={maxWidth}
-        tabIndex={0}
-        onPointerDown={onSheetResizeDown}
-        onPointerMove={onSheetResizeMove}
-        onPointerUp={onSheetResizeUp}
-        onPointerCancel={onSheetResizeUp}
-        onDoubleClick={onSheetResizeDoubleClick}
-        onKeyDown={onSheetResizeKeyDown}
+      <SheetResizeHandle
+        key={tab}
+        width={resolvedWidth}
+        shownWidth={displayedWidth}
+        maxWidth={maxWidth}
+        availableWidth={availableWidth}
+        onDrag={setSheetDragWidth}
+        onRelease={(width) => setSheetWidth(tab, nearestSheetPreset(width, availableWidth))}
+        onStep={(direction) => setSheetWidth(tab, stepSheetPreset(preset, direction))}
+        onReset={() => setSheetWidth(tab, preset === "narrow" ? "half" : "narrow")}
       />
 
       <div className="comm-panel-inner">
