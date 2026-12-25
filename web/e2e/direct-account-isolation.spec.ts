@@ -1,8 +1,9 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import { APP_ORIGIN, CODE, marketLayout, PUBLIC_SESSION, seedVaultKeys, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { ScreenAccountGuard } from "./fixtures/screen-account";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ENGINE_VERSION, KEY_ONE, mountVault, post, typed } from "./fixtures/vault-engine";
-import { cell, expect, fixedWait } from "./harness";
+import { cell, expect, expectSaved, fixedWait, openShellAlert, shellAlert } from "./harness";
 import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
 
 const ACCOUNT_A = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -171,4 +172,33 @@ test("금고의 /v1/session 조회가 실패하면 키를 노출·사용·마이
   await expect.poll(() => owners.of("claim").length).toBe(1);
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await expect.poll(() => kiwoom.liveSockets().length).toBe(1);
+});
+
+test("다른 탭에서 계정이 바뀐 뒤 키를 쓰지 않기로 바꾸면 새 계정의 키 소유 기록은 그대로이고 탭이 다시 열려 알린다", async ({ page, context, scenario, kiwoom, owners }) => {
+  await showDirectMeta(context);
+  let activeAccount = ACCOUNT_A;
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: activeAccount });
+  await routeSessionAccount(context, () => ({ status: 200, account: activeAccount }));
+  const guard = await ScreenAccountGuard.install(context, scenario);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await seedVaultKeys(page, [KEY_ONE]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => kiwoom.liveSockets().length).toBe(1);
+  await openSystemSettings(page);
+  const keySwitch = page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` });
+  await expect(keySwitch).toBeVisible();
+  await expectSaved(page);
+  const before = owners.calls.length;
+
+  activeAccount = ACCOUNT_B;
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: activeAccount });
+  await keySwitch.click();
+  await expect.poll(() => guard.refusedPaths()).toContain("/v1/key-owners/release");
+
+  await expect(shellAlert(page).filter({ hasText: "계정 바뀜" })).toBeVisible();
+  await expect(await openShellAlert(page)).toContainText("다른 계정으로 로그인했습니다");
+  expect(owners.calls).toHaveLength(before);
+  expect(guard.acceptedFromOtherScreens()).toEqual([]);
 });

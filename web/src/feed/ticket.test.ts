@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { useAccountStore } from "../stores/account";
 import { type DeviceSigner, TicketError, base64url, fetchRtTicket } from "./ticket";
 
 interface Call {
@@ -67,5 +68,36 @@ describe("rt 입장권", () => {
     const signature = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode("x")));
     expect([raw.length, raw[0], signature.length]).toEqual([65, 4, 64]);
     expect(base64url(raw)).toMatch(/^[A-Za-z0-9_-]{87}$/);
+  });
+});
+
+describe("화면의 계정", () => {
+  const screens: [string, string | null][] = [];
+  const answerWith = (replies: { status: number; body: unknown }[]) => {
+    screens.length = 0;
+    useAccountStore.setState({ status: { state: "signed_out" }, screenAccount: "screen-account" });
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/v1/session") return Response.json({}, { status: 401 });
+      screens.push([path, new Headers(init?.headers).get("x-vally-account")]);
+      const reply = replies.shift()!;
+      return Response.json(reply.body, { status: reply.status });
+    });
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useAccountStore.setState({ status: null, screenAccount: null });
+  });
+
+  test("입장권 발급과 기기 키 묶기에 화면의 계정을 싣는다", async () => {
+    answerWith([{ status: 409, body: { code: "device_key_required", message: "" } }, { status: 200, body: { deviceKeyBound: true } }, grant]);
+    await expect(fetchRtTicket(signer)).resolves.toBe("T");
+    expect(screens).toEqual([["/v1/tickets", "screen-account"], ["/v1/device-key", "screen-account"], ["/v1/tickets", "screen-account"]]);
+  });
+
+  test("계정이 바뀌었다는 거절에는 기기 키를 묶지 않고 실패를 알린다", async () => {
+    answerWith([{ status: 409, body: { code: "account_changed", message: "" } }]);
+    await expect(fetchRtTicket(signer)).rejects.toEqual(new TicketError(409, "account_changed"));
+    expect(screens).toEqual([["/v1/tickets", "screen-account"]]);
   });
 });
