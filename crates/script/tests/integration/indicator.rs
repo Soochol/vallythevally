@@ -367,7 +367,7 @@ fn mistakes_point_at_their_line_in_words_about_indicator_code() {
 #[test]
 fn an_indicator_longer_than_it_can_be_saved_is_an_error_with_the_reason_while_a_strategy_of_that_size_is_not() {
     let long = format!("plot(close, \"종가\")  # {}\n", "a".repeat(32 * 1024));
-    let errors = script::compile_indicator(&long).err().expect("지표 코드 한도를 넘겼습니다");
+    let Err(errors) = script::compile_indicator(&long) else { panic!("지표 코드 한도를 넘겼습니다") };
     assert_eq!(errors.len(), 1, "{}", render(&errors));
     assert_eq!(errors[0].category, Category::Limit);
     assert!(errors[0].message.starts_with("한도를 넘었습니다: 코드 크기"), "{}", errors[0].message);
