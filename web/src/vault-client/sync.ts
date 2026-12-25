@@ -5,6 +5,7 @@ import { ApiRequestError } from "../api/http";
 import { withReadRetry } from "../api/retry";
 import { useServerClock } from "../api/serverClock";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../feed/ticket";
+import { accountFetch } from "../session/accountFetch";
 import { kdfText } from "../vault/sync";
 
 const CONTEXT = "tikk-vault-blob-v1";
@@ -19,6 +20,7 @@ export function vaultSyncProblemText(error: unknown): string {
   if (error instanceof VaultSyncError && error.code === "vault_reads_exhausted") return "금고 묶음 내려받기가 한 시간 한도를 넘었습니다.";
   if (error instanceof VaultSyncError && error.status === 429) return "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.";
   if (error instanceof VaultSyncError && error.status === 401) return "로그인 상태를 확인하지 못했습니다.";
+  if (error instanceof VaultSyncError && error.code === "account_changed") return "다른 계정으로 로그인되어 있습니다.";
   return "키 암호화 서버 저장 요청이 실패했습니다.";
 }
 
@@ -92,7 +94,7 @@ async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Pr
 
 const json = { "Content-Type": "application/json" };
 
-export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<VaultBlobView | null> {
+export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<VaultBlobView | null> {
   const pending: { wrapped: { readonly sentinel: ApiRequestError; readonly original: unknown } | null } = { wrapped: null };
   try {
     return await withReadRetry(async () => {
@@ -134,19 +136,19 @@ export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fe
   }
 }
 
-export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
+export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<BlobWrite> {
   const result = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ readVersion, blob, signedAtMs, signature: base64url(await signer.sign(await putSigningInput(readVersion, blob, signedAtMs))) }) }), fetcher, now);
   if (!result.ok) {
-    if (result.status === 409) return { ok: false, latestVersion: conflictVersion(result.body) };
+    if (result.status === 409 && result.code === "version_conflict") return { ok: false, latestVersion: conflictVersion(result.body) };
     throw new VaultSyncError(result.status, result.code);
   }
   return { ok: true, view: (await result.response.json()) as VaultBlobView };
 }
 
-export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
+export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<BlobWrite> {
   const result = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "DELETE", credentials: "include", headers: json, body: JSON.stringify({ readVersion, signedAtMs, signature: base64url(await signer.sign(deleteSigningInput(readVersion, signedAtMs))) }) }), fetcher, now);
   if (!result.ok) {
-    if (result.status === 409) return { ok: false, latestVersion: conflictVersion(result.body) };
+    if (result.status === 409 && result.code === "version_conflict") return { ok: false, latestVersion: conflictVersion(result.body) };
     throw new VaultSyncError(result.status, result.code);
   }
   return { ok: true, view: null };
@@ -155,7 +157,7 @@ export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetc
 export async function resetSyncBlob(
   signer: DeviceSigner,
   knownVersion: number | null,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = accountFetch,
   now: () => number = Date.now,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly latestVersion: number | null }> {
   let written = await deleteBlob(signer, knownVersion ?? 0, fetcher, now);

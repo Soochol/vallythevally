@@ -135,6 +135,25 @@ test("다른 탭에서 계정이 바뀐 뒤 레이아웃을 저장하면 새 계
   expect(layoutOf(scenario, BOB)).toEqual(before);
 });
 
+test("다른 탭에서 계정이 바뀐 뒤 계정 삭제를 누르면 새 계정은 남고 탭이 다시 열려 알린다", async ({ page, context, scenario }) => {
+  await openAs(page, scenario, ALICE);
+  await signInElsewhere(context, scenario, BOB);
+
+  await page.getByTestId("account-menu-button").click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("button", { name: "계정 삭제…" }).click();
+  const confirm = settings.getByRole("alertdialog", { name: "계정을 삭제할까요?" });
+  await confirm.getByRole("textbox").fill("계정 삭제");
+  const answered = writeAnswer(page, "/v1/account");
+  await confirm.getByRole("button", { name: "계정 삭제", exact: true }).click();
+  await answered;
+  expect(scenario.publicMode.deletedAccounts).toEqual([]);
+  expect(scenario.publicMode.session).toEqual(BOB);
+
+  await expectReopenedWithNotice(page);
+});
+
 test("저장에 실패해 남은 설정 편집은 다른 계정에 들어가지 않고 돌아오면 이어서 저장된다", async ({ page, scenario }) => {
   await openAs(page, scenario, ALICE);
   const heal = failWrites(scenario, "PUT", "/v1/documents/settings/");

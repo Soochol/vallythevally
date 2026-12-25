@@ -1,6 +1,6 @@
 use crate::common;
 
-use common::{Browser, Harness};
+use common::{Browser, Harness, answer, switched_from_alice_to_bob};
 use contract::documents::{MAX_ACCOUNT_DOCUMENTS, MAX_SIMILAR_PATTERNS, DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
 use contract::session::ApiErrorBody;
 use reqwest::Method;
@@ -74,26 +74,6 @@ async fn one_account_cannot_reach_another_accounts_documents() {
     assert_eq!(changes(&mut bob, "").await.changes.len(), 1);
 }
 
-async fn answer(response: reqwest::Response) -> (u16, String) {
-    let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap();
-    (status, body.get("code").and_then(Value::as_str).map_or_else(|| body.to_string(), str::to_owned))
-}
-
-async fn account_of(browser: &mut Browser) -> String {
-    let session: Value = get(browser, "/v1/session").await.json().await.unwrap();
-    session["account"].as_str().unwrap().to_owned()
-}
-
-async fn switched_from_alice_to_bob(harness: &Harness) -> (Browser, String, String) {
-    let mut browser = harness.login("google", "alice").await;
-    let alice = account_of(&mut browser).await;
-    harness.login_into(&mut browser, "naver", "bob").await;
-    let bob = account_of(&mut browser).await;
-    assert_ne!(alice, bob);
-    (browser, alice, bob)
-}
-
 #[tokio::test]
 async fn a_screen_opened_by_another_account_cannot_reach_the_signed_in_documents() {
     let harness = Harness::start().await;
@@ -124,6 +104,59 @@ async fn a_write_without_a_screen_account_goes_to_the_session_account() {
     let (mut browser, _, _) = switched_from_alice_to_bob(&harness).await;
     let saved = written(put(&mut browser, "/v1/documents/settings/main", 0, json!({"owner": "old web"})).await).await;
     assert_eq!(saved.version, 1);
+}
+
+async fn session_of(browser: &mut Browser) -> Value {
+    get(browser, "/v1/session").await.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn a_screen_opened_by_another_account_cannot_delete_the_signed_in_account() {
+    let harness = Harness::start().await;
+    let (mut browser, alice, bob) = switched_from_alice_to_bob(&harness).await;
+
+    assert_eq!(answer(browser.send_for_screen(Method::DELETE, "/v1/account", "{}", &alice).await).await, (409, "account_changed".to_owned()));
+
+    assert_eq!(session_of(&mut browser).await["account"], bob.as_str());
+}
+
+#[tokio::test]
+async fn a_screen_opened_by_another_account_cannot_rename_the_signed_in_account() {
+    let harness = Harness::start().await;
+    let (mut browser, alice, _) = switched_from_alice_to_bob(&harness).await;
+    let before = session_of(&mut browser).await["nickname"].clone();
+
+    let rename = json!({"nickname": "앨리스의이름"}).to_string();
+    assert_eq!(answer(browser.send_for_screen(Method::PUT, "/v1/profile/nickname", &rename, &alice).await).await, (409, "account_changed".to_owned()));
+
+    assert_eq!(session_of(&mut browser).await["nickname"], before);
+}
+
+#[tokio::test]
+async fn a_screen_opened_by_another_account_cannot_sign_out_the_signed_in_accounts_other_devices() {
+    let harness = Harness::start().await;
+    let (mut browser, alice, bob) = switched_from_alice_to_bob(&harness).await;
+    let mut other_device = harness.login("naver", "bob").await;
+
+    assert_eq!(answer(browser.send_for_screen(Method::POST, "/v1/session/logout-others", "{}", &alice).await).await, (409, "account_changed".to_owned()));
+
+    assert_eq!(session_of(&mut other_device).await["account"], bob.as_str());
+}
+
+#[tokio::test]
+async fn account_requests_without_a_screen_account_go_to_the_session_account() {
+    let harness = Harness::start().await;
+    let (mut browser, _, _) = switched_from_alice_to_bob(&harness).await;
+    let mut other_device = harness.login("naver", "bob").await;
+
+    let renamed = browser.send(Method::PUT, "/v1/profile/nickname", &json!({"nickname": "밥의이름"}).to_string()).await;
+    assert_eq!(renamed.status(), 200);
+    assert_eq!(session_of(&mut browser).await["nickname"], "밥의이름");
+    assert_eq!(browser.post("/v1/session/logout-others", "{}").await.status(), 204);
+    let session = format!("{}/v1/session", harness.base);
+    assert_eq!(other_device.get(&session).await.status(), 401);
+    assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    assert_eq!(browser.get(&session).await.status(), 401);
 }
 
 #[tokio::test]

@@ -118,7 +118,7 @@ test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서�
   await expect(tip(page)).toHaveCount(0);
 
   const day = chartPeriods(page).getByRole("button", { name: "일", exact: true });
-  const trendline = page.getByRole("button", { name: "추세선", exact: true });
+  const trendline = page.getByRole("button", { name: "추세선 고정 도구", exact: true });
   const closeChart = page.getByRole("button", { name: "차트 닫기", exact: true });
 
   await hoverPastDelay(page, day);

@@ -4,7 +4,7 @@ pub use decide::{Decision, DocumentMeta, DocumentRow, Mutation, decide, needs_cu
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
-use crate::store::{ChangeSubscription, DocumentOutcome, SessionRecord};
+use crate::store::{ChangeSubscription, DocumentOutcome};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -12,7 +12,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentDelete, DocumentKind, DocumentWrite, DrawingPatch, MAX_CHANGES_PAGE, SCREEN_ACCOUNT_HEADER, StoredDocument};
+use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentDelete, DocumentKind, DocumentWrite, DrawingPatch, MAX_CHANGES_PAGE, StoredDocument};
 use contract::ticket::AccountId;
 use futures_util::Stream;
 use serde::Deserialize;
@@ -45,33 +45,22 @@ fn key_of(raw_kind: &str, id: &str) -> Result<DocumentKind, ApiError> {
     Ok(kind)
 }
 
-async fn document_session(state: &AppState, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
-    let (token, session) = state.session(headers).await?;
-    if let Some(value) = headers.get(SCREEN_ACCOUNT_HEADER) {
-        let screen = value.to_str().ok().and_then(|text| AccountId::from_base64url(text).ok()).ok_or_else(|| ApiError::invalid_request("계정 형식이 맞지 않습니다"))?;
-        if screen != session.account {
-            return Err(ApiError::account_changed());
-        }
-    }
-    Ok((token, session))
-}
-
 async fn list(State(state): Shared, Path(kind): Path<String>, headers: HeaderMap) -> Result<Json<Vec<StoredDocument>>, ApiError> {
     let kind = kind_of(&kind)?;
-    let (_, session) = document_session(&state, &headers).await?;
+    let (_, session) = state.session(&headers).await?;
     Ok(Json(state.store.documents(session.account, kind).await?))
 }
 
 async fn read(State(state): Shared, Path((kind, id)): Path<(String, String)>, headers: HeaderMap) -> Result<Json<StoredDocument>, ApiError> {
     let kind = key_of(&kind, &id)?;
-    let (_, session) = document_session(&state, &headers).await?;
+    let (_, session) = state.session(&headers).await?;
     state.store.document(session.account, kind, &id).await?.map(Json).ok_or_else(ApiError::document_not_found)
 }
 
 async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mutation: impl FnOnce() -> Result<Mutation, ApiError>) -> Result<Response, ApiError> {
     state.require_same_origin_json(headers)?;
     let kind = key_of(kind, id)?;
-    let (_, session) = document_session(state, headers).await?;
+    let (_, session) = state.session(headers).await?;
     state.admit_write(session.account, crate::admission::AccountWrite::Document)?;
     let mutation = mutation()?;
     if let Mutation::Put { body, .. } = &mutation {
@@ -131,7 +120,7 @@ struct ChangesQuery {
 }
 
 async fn changes(State(state): Shared, Query(query): Query<ChangesQuery>, headers: HeaderMap) -> Result<Json<DocumentChanges>, ApiError> {
-    let (_, session) = document_session(&state, &headers).await?;
+    let (_, session) = state.session(&headers).await?;
     let limit = query.limit.unwrap_or(MAX_CHANGES_PAGE).clamp(1, MAX_CHANGES_PAGE);
     Ok(Json(state.store.changes(session.account, query.after, limit).await?))
 }

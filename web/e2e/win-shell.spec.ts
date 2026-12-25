@@ -134,8 +134,8 @@ test("둘째 차트를 누르면 봉 주기·관심종목·드로잉 수가 둘�
   await page.keyboard.press("Escape");
   await expect(chartMenu).toHaveCount(0);
   expect(await boxOf(toolbar)).toEqual(railBox);
-  await toolbar.getByRole("button", { name: "추세선", exact: true }).click();
-  await expect(toolbar.getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await toolbar.getByRole("button", { name: "추세선 고정 도구", exact: true }).click();
+  await expect(toolbar.getByRole("button", { name: "추세선 고정 도구", exact: true })).toHaveAttribute("aria-pressed", "true");
   const spot = await boxOf(second);
   const from = { x: spot.x + spot.width * 0.3, y: spot.y + spot.height * 0.6 };
   const to = { x: spot.x + spot.width * 0.6, y: spot.y + spot.height * 0.4 };

@@ -20,9 +20,10 @@ use axum::{Json, Router};
 use browser_contract::VisitorAccess;
 use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDIT_WINDOW_MS};
 use contract::device::{DeviceKeyBinding, check_signed_at};
+use contract::documents::SCREEN_ACCOUNT_HEADER;
 use contract::secret::SecretText;
 use contract::session::{LoginProvider, SessionView};
-use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketHolder, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
+use contract::ticket::{AccountId, Audience, TicketClaims, TicketGrant, TicketHolder, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -399,7 +400,14 @@ impl AppState {
     }
 
     pub(crate) async fn session(&self, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
-        self.optional_session(headers).await?.ok_or_else(ApiError::unauthorized)
+        let (token, session) = self.optional_session(headers).await?.ok_or_else(ApiError::unauthorized)?;
+        if let Some(value) = headers.get(SCREEN_ACCOUNT_HEADER) {
+            let screen = value.to_str().ok().and_then(|text| AccountId::from_base64url(text).ok()).ok_or_else(|| ApiError::invalid_request("계정 형식이 맞지 않습니다"))?;
+            if screen != session.account {
+                return Err(ApiError::account_changed());
+            }
+        }
+        Ok((token, session))
     }
 
     pub(crate) fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
