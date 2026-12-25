@@ -126,7 +126,7 @@ pub fn coarse_first(columns: usize, rows: usize) -> Vec<(usize, usize)> {
 
 pub fn cells(program: &Program, x: u16, y: Option<u16>) -> Result<(SweepAxis, Option<SweepAxis>, Vec<Cell>), String> {
     let axis = |id: u16| -> Result<(SweepAxis, ParamId), String> {
-        let param = program.params.get(usize::from(id)).ok_or_else(|| format!("param #{id}이 코드에 없습니다"))?;
+        let param = program.params.get(usize::from(id)).ok_or_else(|| format!("param #{id}{} 코드에 없습니다", josa::particle(&id.to_string(), "이", "가")))?;
         let label = param.label.clone().or_else(|| param.name.clone()).unwrap_or_else(|| format!("param #{id}"));
         Ok((SweepAxis { id, label, values: axis_values(param) }, param.id))
     };
@@ -384,6 +384,13 @@ mod tests {
     fn param(low: f64, high: f64, default: f64, step: Option<f64>) -> Param {
         let program = script::compile(&format!("n = param({default}, {low}, {high}{})\nbuy(when=close > n)\n", step.map_or_else(String::new, |s| format!(", step={s}")))).unwrap();
         program.params[0].clone()
+    }
+
+    #[test]
+    fn a_missing_param_is_named_with_the_particle_its_number_takes() {
+        let program = script::compile(SOURCE).unwrap();
+        assert_eq!(cells(&program, 6, None).unwrap_err(), "param #6이 코드에 없습니다");
+        assert_eq!(cells(&program, 9, None).unwrap_err(), "param #9가 코드에 없습니다");
     }
 
     #[test]

@@ -32,6 +32,7 @@ import { quoteBook } from "../../stores/realtime";
 import { runLatestToastUndo, type ToastUndo, useSelectionStore } from "../../stores/selection";
 import type { HeatmapSettings, HeatmapView, ViewSortPrefs } from "./settings";
 import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
+import { toward } from "../../lib/josa";
 
 export type SaveIndicatorState = "idle" | "saving" | "saved" | "error";
 
@@ -457,7 +458,7 @@ export function useHeatmapInlineEdit(
           return { ...theme, symbols: [...theme.symbols.slice(0, insertAt), code, ...theme.symbols.slice(insertAt)] };
         });
       },
-      message: copy ? `${stockName} → ‘${target.name}’에 복제했습니다` : `${stockName} → ‘${target.name}’으로 옮겼습니다`,
+      message: copy ? `${stockName} → ‘${target.name}’에 복제했습니다` : `${stockName} → ${toward(`‘${target.name}’`)} 옮겼습니다`,
     });
   }, [commit, currentThemes, extraNames, names, settings.sort]);
 

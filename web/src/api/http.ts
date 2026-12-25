@@ -8,6 +8,7 @@ import { serverNow, useServerClock } from "./serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
 import type { UnixSeconds } from "./generated/UnixSeconds";
+import { toward } from "../lib/josa";
 
 const API_ERROR_CODES = [
   "bad_request",
@@ -147,7 +148,7 @@ async function parseError(res: Response): Promise<ApiRequestError> {
     }
     if ((isPublicMode() || res.status === 429) && typeof body === "object" && body !== null && "code" in body && typeof (body as { code: unknown }).code === "string") {
       const { code, message, retryAt } = body as { code: string; message?: unknown; retryAt?: unknown };
-      return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${res.status}로 끝났습니다`, retryAt);
+      return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${toward(String(res.status))} 끝났습니다`, retryAt);
     }
   } catch {
     // 본문이 JSON이 아니다. 아래 문장으로 대신한다.

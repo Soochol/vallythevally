@@ -29,8 +29,8 @@ pub enum Unsupported {
 impl Unsupported {
     pub fn into_failure(self) -> SourceFailure {
         let message = match self {
-            Unsupported::Kind(kind) => format!("지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", kind.label()),
-            Unsupported::Choice(kind, choice) => format!("지금 쓰는 시세 공급원은 {}의 {choice}을(를) 받을 수 없습니다", kind.label()),
+            Unsupported::Kind(kind) => format!("지금 쓰는 시세 공급원은 {}{} 받을 수 없습니다", kind.label(), josa::particle(kind.label(), "을", "를")),
+            Unsupported::Choice(kind, choice) => format!("지금 쓰는 시세 공급원은 {}의 {choice}{} 받을 수 없습니다", kind.label(), josa::particle(choice, "을", "를")),
         };
         SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, message)
     }

@@ -10,6 +10,7 @@ import { useLayoutStore, type WindowState } from "../../stores/layout";
 import { undoUntilLayoutChanges } from "../../stores/layoutUndo";
 import { useSelectionStore } from "../../stores/selection";
 import type { SymbolDragPayload } from "../../stores/symbolDrag";
+import { object } from "../../lib/josa";
 
 function tapeGridOf(windows: readonly WindowState[], id: WindowId | null): TapeGrid {
   const win = windows.find((w) => w.id === id);
@@ -41,7 +42,7 @@ const venueChoiceLabel = (venue: Venue | undefined): string => (venue === undefi
 
 function putMessage(queryClient: QueryClient, index: number, before: TapeCell, after: TapeCell, name: string): string {
   const number = index + 1;
-  if (before === null) return `${name}을(를) ${number}번 칸에 넣었습니다`;
+  if (before === null) return `${object(name)} ${number}번 칸에 넣었습니다`;
   if (after !== null && before.symbol === after.symbol) return `${number}번 칸: ${name} 거래소 ${venueChoiceLabel(before.venue)} → ${venueChoiceLabel(after.venue)}`;
   return `${number}번 칸: ${tapeSymbolName(queryClient, before.symbol)} → ${name}`;
 }
@@ -63,7 +64,7 @@ export function clearTapeCell(queryClient: QueryClient, id: WindowId, index: num
   const previous = readTapeGrid(id);
   const before = previous.cells[index] ?? null;
   if (before === null) return;
-  commitWithUndo(id, previous, clearCell(previous, index), `${index + 1}번 칸에서 ${tapeSymbolName(queryClient, before.symbol)}을(를) 뺐습니다`);
+  commitWithUndo(id, previous, clearCell(previous, index), `${index + 1}번 칸에서 ${object(tapeSymbolName(queryClient, before.symbol))} 뺐습니다`);
 }
 
 export function clearAllTapeCells(id: WindowId): void {

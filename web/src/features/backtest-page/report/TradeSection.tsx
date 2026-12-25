@@ -10,7 +10,7 @@ import { findTradeIndex, tradeAt } from "../diagnostics";
 import { TradeDiagnostics } from "../TradeDiagnostics";
 import { DEFAULT_VIEW, reasonCounts, reasonText, REASON_LABEL, tradeKey, viewTrades, type TradeView } from "../trades";
 import { TradeWall, percentOfTrade } from "./TradeWall";
-import { koreanDate } from "./josa";
+import { koreanDate } from "./wording";
 import { useSeen } from "./useSeen";
 import { candlesOf, dayText, GROUPINGS, wallOf, wallTitle, type Grouping, type LabelOf } from "./tradeWall";
 

@@ -52,7 +52,7 @@ fn a_rank_condition_needs_a_place_of_at_least_one_and_counts_as_a_calendar_line(
     let rank = |by: &str, within: u32| json!({"kind": "rank", "by": by, "within": within});
     for by in ["traded_value", "volume", "gain", "loss"] {
         assert_eq!(judged(rank(by, 1)), Ok(()), "{by}");
-        assert_eq!(judged(rank(by, 0)), refused("within는 1 이상이어야 합니다"), "{by}");
+        assert_eq!(judged(rank(by, 0)), refused("within은 1 이상이어야 합니다"), "{by}");
     }
     let alone = parse_screen(&screen_of(vec![rank("volume", 50), rank("gain", 10)])).unwrap();
     assert_eq!((alone.ranks.len(), alone.lines.len(), alone.has_calendar_lines(), alone.has_minute_lines()), (2, 0, true, false));
@@ -66,22 +66,22 @@ fn bar_conditions_need_a_positive_count() {
     let cases = [
         (example("new_high"), Ok(())),
         (with("new_high", "n", json!(1)), Ok(())),
-        (with("new_high", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+        (with("new_high", "n", json!(0)), refused("n은 1 이상이어야 합니다")),
         (example("new_low"), Ok(())),
-        (with("new_low", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+        (with("new_low", "n", json!(0)), refused("n은 1 이상이어야 합니다")),
         (example("change"), Ok(())),
         (with("change", "back", json!(0)), refused("back는 1 이상이어야 합니다")),
         (example("near_extreme"), Ok(())),
-        (with("near_extreme", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+        (with("near_extreme", "n", json!(0)), refused("n은 1 이상이어야 합니다")),
         (example("surge"), Ok(())),
-        (with("surge", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+        (with("surge", "n", json!(0)), refused("n은 1 이상이어야 합니다")),
         (example("volume_pivot_breakout"), Ok(())),
         (with("volume_pivot_breakout", "n", json!(1)), Ok(())),
-        (with("volume_pivot_breakout", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+        (with("volume_pivot_breakout", "n", json!(0)), refused("n은 1 이상이어야 합니다")),
         (with("volume_pivot_breakout", "streak", json!(2)), Ok(())),
         (with("volume_pivot_breakout", "streak", json!(0)), refused("streak는 1 이상이어야 합니다")),
         (with("volume_pivot_breakout", "within", json!(5)), Ok(())),
-        (with("volume_pivot_breakout", "within", json!(0)), refused("within는 1 이상이어야 합니다")),
+        (with("volume_pivot_breakout", "within", json!(0)), refused("within은 1 이상이어야 합니다")),
         (
             json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 20, "streak": 2, "within": 10, "closeVsPivotMinPct": -3.0, "closeVsPivotMaxPct": 15.0}),
             Ok(()),
@@ -111,7 +111,7 @@ fn value_range_and_market_cap_take_non_negative_bounds_with_one_end_at_least() {
             (bounded(json!(0.0), json!(0.0)), Ok(())),
             (bounded(json!(5.0), json!(5.0)), Ok(())),
             (bounded(Value::Null, Value::Null), refused("min과 max 가운데 하나는 있어야 합니다")),
-            (bounded(json!(-1.0), Value::Null), refused("min는 0 이상의 유한한 수여야 합니다: -1")),
+            (bounded(json!(-1.0), Value::Null), refused("min은 0 이상의 유한한 수여야 합니다: -1")),
             (bounded(Value::Null, json!(-0.5)), refused("max는 0 이상의 유한한 수여야 합니다: -0.5")),
             (bounded(json!(10.0), json!(9.5)), refused("min은 max 이하여야 합니다: min=10, max=9.5")),
         ];
@@ -182,7 +182,7 @@ fn rsi_and_stochastic_tests_stay_within_zero_to_one_hundred() {
         (rsi(json!({"kind": "range", "min": null, "max": null})), refused("min과 max 가운데 하나는 있어야 합니다")),
         (rsi(json!({"kind": "range", "min": 70.0, "max": 30.0})), refused("min은 max 이하여야 합니다: min=70, max=30")),
         (rsi(json!({"kind": "range", "min": 70.0, "max": 100.5})), refused("max는 0~100인 수여야 합니다: 100.5")),
-        (rsi(json!({"kind": "range", "min": -1.0, "max": null})), refused("min는 0~100인 수여야 합니다: -1")),
+        (rsi(json!({"kind": "range", "min": -1.0, "max": null})), refused("min은 0~100인 수여야 합니다: -1")),
         (rsi(json!({"kind": "breakout", "value": 100.0, "direction": "down"})), Ok(())),
         (rsi(json!({"kind": "breakout", "value": 101.0, "direction": "up"})), refused("value는 0~100인 수여야 합니다: 101")),
         (rsi(json!({"kind": "breakout", "value": -0.5, "direction": "up"})), refused("value는 0~100인 수여야 합니다: -0.5")),
@@ -208,7 +208,7 @@ fn macd_bollinger_and_ichimoku_need_fitting_settings() {
         (with("macd", "test", json!({"kind": "vs_signal", "side": "below"})), Ok(())),
         (with("macd", "fast", json!(0)), refused("fast는 1~65,535여야 합니다")),
         (with("macd", "slow", json!(0)), refused("slow는 1~65,535여야 합니다")),
-        (with("macd", "signal", json!(0)), refused("signal는 1~65,535여야 합니다")),
+        (with("macd", "signal", json!(0)), refused("signal은 1~65,535여야 합니다")),
         (with("macd", "fast", json!(26)), refused("fast는 slow보다 작아야 합니다: fast=26, slow=26")),
         (with("macd", "slow", json!(10)), refused("fast는 slow보다 작아야 합니다: fast=12, slow=10")),
         (example("bollinger"), Ok(())),
@@ -218,7 +218,7 @@ fn macd_bollinger_and_ichimoku_need_fitting_settings() {
         (with("bollinger", "k", json!(-2.0)), refused("k는 0보다 큰 유한한 수여야 합니다: -2")),
         (example("ichimoku"), Ok(())),
         (with("ichimoku", "test", json!({"kind": "cross", "direction": "up"})), Ok(())),
-        (with("ichimoku", "conversion", json!(0)), refused("conversion는 1~65,535여야 합니다")),
+        (with("ichimoku", "conversion", json!(0)), refused("conversion은 1~65,535여야 합니다")),
         (with("ichimoku", "base", json!(0)), refused("base는 1~65,535여야 합니다")),
         (with("ichimoku", "spanB", json!(0)), refused("spanB는 1~65,535여야 합니다")),
         (with("ichimoku", "displacement", json!(0)), refused("displacement는 1~65,535여야 합니다")),
@@ -244,7 +244,7 @@ fn a_number_that_is_not_finite_is_refused_where_json_cannot_carry_it() {
         (volume_percent(f64::INFINITY), "minPct는 0보다 큰 유한한 수여야 합니다: inf"),
         (bollinger(f64::INFINITY), "k는 0보다 큰 유한한 수여야 합니다: inf"),
         (near_extreme(f64::NAN), "withinPct는 0~100인 수여야 합니다: NaN"),
-        (range(f64::INFINITY), "min는 0 이상의 유한한 수여야 합니다: inf"),
+        (range(f64::INFINITY), "min은 0 이상의 유한한 수여야 합니다: inf"),
     ];
     for (condition, why) in cases {
         let refusal = parse_screen(&screen_with(condition)).map(drop).map_err(|invalid| invalid.to_string());
@@ -255,7 +255,7 @@ fn a_number_that_is_not_finite_is_refused_where_json_cannot_carry_it() {
 #[test]
 fn the_message_names_the_screen_and_the_failing_line_and_keeps_markets_and_exclusions() {
     let screen = screen_of(vec![example("new_high"), with("new_high", "n", json!(0)), with("rsi", "length", json!(0))]);
-    assert_eq!(parse_screen(&screen).map(drop).unwrap_err().to_string(), "조건식 기본의 2번째 조건: n는 1 이상이어야 합니다");
+    assert_eq!(parse_screen(&screen).map(drop).unwrap_err().to_string(), "조건식 기본의 2번째 조건: n은 1 이상이어야 합니다");
     let runnable = parse_screen(&screen_of(vec![example("new_high"), example("market_cap"), example("rsi"), example("program_net_buy")])).unwrap();
     assert_eq!((runnable.lines.len(), runnable.market_caps.len(), runnable.micros.len(), runnable.markets.len(), runnable.exclude.len()), (2, 1, 1, 1, 1));
 }
@@ -484,11 +484,11 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         ),
         (
             json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 0.0, "max": null}}),
-            "min는 0보다 큰 유한한 수여야 합니다: 0",
+            "min은 0보다 큰 유한한 수여야 합니다: 0",
         ),
         (
             json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": -1.0, "max": null}}),
-            "min는 0보다 큰 유한한 수여야 합니다: -1",
+            "min은 0보다 큰 유한한 수여야 합니다: -1",
         ),
         (
             json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": null, "max": 0.0}}),
@@ -512,7 +512,7 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         ),
         (
             json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 1.0, "max": null}, "minTotalWon": 0}),
-            "minTotalWon는 1 이상이어야 합니다",
+            "minTotalWon은 1 이상이어야 합니다",
         ),
     ];
     for (cond, why) in invalid_cases {
@@ -545,8 +545,8 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         conditions: vec![condition],
     };
     for (test, expected) in [
-        (QuoteRatioTest::Range { min: Bound(Some(f64::NAN)), max: Bound(None) }, "min는 0보다 큰 유한한 수여야 합니다: NaN"),
-        (QuoteRatioTest::Range { min: Bound(Some(f64::INFINITY)), max: Bound(None) }, "min는 0보다 큰 유한한 수여야 합니다: inf"),
+        (QuoteRatioTest::Range { min: Bound(Some(f64::NAN)), max: Bound(None) }, "min은 0보다 큰 유한한 수여야 합니다: NaN"),
+        (QuoteRatioTest::Range { min: Bound(Some(f64::INFINITY)), max: Bound(None) }, "min은 0보다 큰 유한한 수여야 합니다: inf"),
         (QuoteRatioTest::Range { min: Bound(None), max: Bound(Some(f64::NAN)) }, "max는 0보다 큰 유한한 수여야 합니다: NaN"),
         (QuoteRatioTest::Range { min: Bound(None), max: Bound(Some(f64::INFINITY)) }, "max는 0보다 큰 유한한 수여야 합니다: inf"),
         (QuoteRatioTest::Breakout { value: f64::NAN, direction: crate::api::Direction::Up }, "value는 0보다 큰 유한한 수여야 합니다: NaN"),

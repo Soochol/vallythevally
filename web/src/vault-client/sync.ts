@@ -7,6 +7,7 @@ import { useServerClock } from "../api/serverClock";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { accountFetch } from "../session/accountFetch";
 import { kdfText } from "../vault/sync";
+import { toward } from "../lib/josa";
 
 const CONTEXT = "tikk-vault-blob-v1";
 const PATH = "/v1/vault-blob";
@@ -31,7 +32,7 @@ export class VaultSyncError extends Error {
     readonly status: number,
     readonly code: string | null,
   ) {
-    super(`키 암호화 서버 저장 요청이 ${status}${code ? ` ${code}` : ""}로 끝났습니다`);
+    super(`키 암호화 서버 저장 요청이 ${toward(`${status}${code ? ` ${code}` : ""}`)} 끝났습니다`);
   }
 }
 

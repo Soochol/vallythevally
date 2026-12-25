@@ -1,8 +1,6 @@
-import { endsWithFinalConsonant } from "../../lib/josa";
+import { object, subject } from "../../lib/josa";
 import type { EtfAlertKind, EtfAlertRing } from "../../stores/etfAlerts";
 
-const asSubject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "이" : "가"}`;
-const asObject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "을" : "를"}`;
 
 const DID: Readonly<Record<EtfAlertKind, string>> = {
   added: "새로 담았습니다",
@@ -20,7 +18,7 @@ export const RING_SUMMARY: Readonly<Record<EtfAlertKind, string>> = {
 
 export const fundsText = ({ fundName, fundCount }: EtfAlertRing): string => fundName ?? `ETF ${fundCount}개`;
 
-export const ringSentence = (ring: EtfAlertRing): string => `${asSubject(fundsText(ring))} ${asObject(ring.name)} ${DID[ring.kind]}`;
+export const ringSentence = (ring: EtfAlertRing): string => `${subject(fundsText(ring))} ${object(ring.name)} ${DID[ring.kind]}`;
 
 export function ringDay(isoDate: string): string {
   const [, month, day] = isoDate.split("-");

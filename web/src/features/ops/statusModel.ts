@@ -6,6 +6,7 @@ import type { OpsSourcePhase } from "../../api/generated/contract/OpsSourcePhase
 import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import { formatBarTime, formatKstClockSeconds } from "../../lib/time";
 import { ownEntry, receivedAtIso, receivedAtText, type Tone } from "../collector-board/labels";
+import { object } from "../../lib/josa";
 
 export const UNKNOWN_LABEL = "알 수 없음";
 
@@ -158,7 +159,7 @@ export interface AttentionItem {
 }
 
 function lateDetail(target: number, now: number, thresholdSecs: number, onlyWhileTrading = false): string {
-  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${onlyWhileTrading ? "장중 " : ""}${durationText(thresholdSecs)}을 넘으면 표시`;
+  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${onlyWhileTrading ? "장중 " : ""}${object(durationText(thresholdSecs))} 넘으면 표시`;
 }
 
 export function attentionItems(status: OpsStatus): readonly AttentionItem[] {

@@ -59,6 +59,7 @@ import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
 import { PriceTableTimeContext } from "./useLiveQuote";
 import "./heatmapPage.css";
+import { toward } from "../../lib/josa";
 
 export interface HeatmapSection {
   key: string;
@@ -387,7 +388,7 @@ export function HeatmapPage() {
   const handleCatalogPublished = useCallback((saved: HeatmapCatalog, note: string) => {
     markCatalogSeen(saved.version);
     const suffix = note ? ` · ${note}` : "";
-    useSelectionStore.getState().showToast(`추천 테마를 v${saved.version}로 게시했습니다${suffix}.`, { tone: "success" });
+    useSelectionStore.getState().showToast(`추천 테마를 ${toward(`v${saved.version}`)} 게시했습니다${suffix}.`, { tone: "success" });
   }, [markCatalogSeen]);
 
   const body = !settled ? (

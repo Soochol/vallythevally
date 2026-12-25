@@ -12,8 +12,7 @@ import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
 import { MARKETS, type RrgMode } from "./marketUrlState";
 import { RRG_QUADRANT_LABEL } from "./proFormat";
-import { subject } from "../../lib/josa";
-import { joined } from "./river/riverStory";
+import { partner, subject } from "../../lib/josa";
 import { riverSectorsOf } from "./river/riverModel";
 import { RotationMap, type RotationFilter } from "./RotationMap";
 import { SectorFlowMap, type TileMeasure } from "./SectorFlowMap";
@@ -46,7 +45,7 @@ function leadersHeadline(rrg: MarketOverviewRrg | null, mode: RrgMode): string |
     .toSorted((a, b) => b.reach - a.reach);
   const [first, second] = leading;
   if (first === undefined) return null;
-  const names = second === undefined ? first.name : `${joined(first.name)} ${second.name}`;
+  const names = second === undefined ? first.name : `${partner(first.name)} ${second.name}`;
   return `${subject(names)} ${mode === "themes" ? "테마를" : "업종을"} 이끌고 있습니다`;
 }
 

@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { etfFundQuery } from "../../api/etf";
 import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
-import { toward } from "../../lib/josa";
+import { partner, toward } from "../../lib/josa";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
@@ -329,7 +329,7 @@ export function OverlapTab({
                             data-column={columnFund.fund.code}
                             data-bps={bps}
                             aria-pressed={selected}
-                            aria-label={`${rowFund.fund.name}와 ${columnFund.fund.name} 겹침 ${formatPercent(bps)}`}
+                            aria-label={`${partner(rowFund.fund.name)} ${columnFund.fund.name} 겹침 ${formatPercent(bps)}`}
                             style={
                               {
                                 "--heat": `${Math.min(MAX_HEAT_PERCENT, (bps / 100) * (MAX_HEAT_PERCENT / 100))}%`,

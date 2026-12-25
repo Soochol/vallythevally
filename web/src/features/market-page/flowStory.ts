@@ -2,8 +2,7 @@ import { formatEok } from "./marketFormat";
 import { receivedPeriodLabel, type FlowPeriod } from "./flowPeriod";
 import type { FlowFigures } from "./flowFigures";
 import type { FlowChart } from "./cumulativeLines";
-import { subject } from "../../lib/josa";
-import { joined } from "./river/riverStory";
+import { partner, subject } from "../../lib/josa";
 
 const NEAR_PEAK = 0.97;
 const RECENT_SECONDS = 30 * 60;
@@ -42,7 +41,7 @@ export function periodHeadline(figures: FlowFigures | null, period: FlowPeriod, 
 export function pairHeadline(ranked: readonly { readonly label: string; readonly value: number }[]): string | null {
   const buyers = ranked.filter((entry) => entry.value > 0).toSorted((a, b) => b.value - a.value).slice(0, 2);
   const sellers = ranked.filter((entry) => entry.value < 0).toSorted((a, b) => a.value - b.value).slice(0, 2);
-  const names = (entries: readonly { readonly label: string }[]) => (entries.length === 2 ? subject(`${joined(entries[0]!.label)} ${entries[1]!.label}`) : subject(entries[0]!.label));
+  const names = (entries: readonly { readonly label: string }[]) => (entries.length === 2 ? subject(`${partner(entries[0]!.label)} ${entries[1]!.label}`) : subject(entries[0]!.label));
   if (buyers.length === 0 && sellers.length === 0) return null;
   if (sellers.length === 0) return `코스피 기관 안에서는 ${names(buyers)} 많이 샀습니다`;
   if (buyers.length === 0) return `코스피 기관 안에서는 ${names(sellers)} 많이 팔았습니다`;

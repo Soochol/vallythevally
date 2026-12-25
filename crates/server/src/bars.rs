@@ -48,7 +48,7 @@ impl fmt::Display for BarError {
             BarError::UnknownSymbol => f.write_str("없는 종목입니다"),
             BarError::ListNotReady => f.write_str("종목 목록을 아직 받지 못했습니다"),
             BarError::IncompleteHistory => f.write_str("월봉 연속조회가 과거로 진행하지 않습니다. 다시 시도하세요"),
-            BarError::Unsupported(feature) => write!(f, "지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", feature.label()),
+            BarError::Unsupported(feature) => write!(f, "지금 쓰는 시세 공급원은 {}{} 받을 수 없습니다", feature.label(), josa::particle(feature.label(), "을", "를")),
             BarError::Source(failure) => f.write_str(&failure.message),
         }
     }

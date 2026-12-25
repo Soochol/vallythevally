@@ -417,7 +417,7 @@ test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전�
   await page.getByRole("button", { name: "코드 고치기" }).click();
   await page.getByRole("textbox", { name: "전략 코드" }).click();
   await page.keyboard.press("Control+s");
-  await expect(page.getByRole("status").filter({ hasText: "을 저장했습니다" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /[을를] 저장했습니다/ })).toBeVisible();
   await pollSaved(() => scenario.publicMode.documents.body("strategies", firstStrategyId(scenario))).toMatchObject({ revision: expect.any(Number), lastRun: expect.anything() });
   expect(documentWrites(scenario).filter((write) => write.includes("/api/strategies"))).toEqual([]);
   expect(documentWrites(scenario).some((write) => /^PUT \/v1\/documents\/strategies\/[\w-]+$/.test(write))).toBe(true);

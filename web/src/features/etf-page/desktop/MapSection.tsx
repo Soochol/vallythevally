@@ -5,13 +5,14 @@ import type { EtfMapFund } from "../../../api/generated/EtfMapFund";
 import { needsStrongInk, rateFill } from "../../../lib/heat/colors";
 import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Field } from "../../ui/Field";
-import { asObject, asPartner, plainWon, signedText, toneOf, weightText } from "./etfText";
+import { plainWon, signedText, toneOf, weightText } from "./etfText";
 import { labelSize, planMap, SHOWN_OVERLAP_BPS, shortFundName } from "./fundMap";
 import { searchFunds } from "./fundSearch";
 import { PageBlock } from "./PageBlock";
 import { type DayRates, useDayRates } from "./useDayRates";
 import { usePointerTip } from "./usePointerTip";
 import { useStockHolders } from "./useStockHolders";
+import { object, partner } from "../../../lib/josa";
 
 const COLOR_RANGE = 3;
 const MAP_SKELETON_HEIGHT = 560;
@@ -25,7 +26,7 @@ interface MapFocus {
 function overlapFocus(fund: EtfMapFund): MapFocus {
   const near = fund.neighbors.filter((neighbor) => neighbor.overlapBps >= SHOWN_OVERLAP_BPS);
   return {
-    title: near.length === 0 ? `${asPartner(fund.name)} 25% 넘게 겹치는 ETF가 없습니다` : `${asPartner(fund.name)} 가장 많이 겹치는 ETF`,
+    title: near.length === 0 ? `${partner(fund.name)} 25% 넘게 겹치는 ETF가 없습니다` : `${partner(fund.name)} 가장 많이 겹치는 ETF`,
     valueOf: new Map([[fund.code, ""], ...near.map((neighbor) => [neighbor.code, `${weightText(neighbor.overlapBps)}%`] as const)]),
   };
 }
@@ -37,7 +38,7 @@ function MapTip({ fund, names, rates }: { fund: EtfMapFund; names: ReadonlyMap<s
       <b>{fund.name}</b>
       {rate !== undefined && <span data-tone={toneOf(rate)}>{rates.dayName} {signedText(rate)}%</span>}
       {fund.marketCapWon !== null && <span>시가총액 {plainWon(fund.marketCapWon)}</span>}
-      {fund.neighbors.slice(0, NAMED_NEIGHBORS).map(({ code, overlapBps }) => <span key={code}>{asPartner(names.get(code) ?? code)} {weightText(overlapBps)}% 겹침</span>)}
+      {fund.neighbors.slice(0, NAMED_NEIGHBORS).map(({ code, overlapBps }) => <span key={code}>{partner(names.get(code) ?? code)} {weightText(overlapBps)}% 겹침</span>)}
     </>
   );
 }
@@ -64,7 +65,7 @@ export function MapSection({ pageWidth, funds, onOpenFund }: { pageWidth: number
     if (holders.failed) return { title: "종목으로 ETF를 찾지 못했습니다", valueOf: new Map() };
     if (holders.stock === null || holders.heldBps === null) return { title: "맞는 ETF나 종목이 없습니다", valueOf: new Map() };
     const held = [...holders.heldBps];
-    return { title: held.length === 0 ? `${asObject(holders.stock.name)} 담고 있는 ETF가 없습니다` : `${asObject(holders.stock.name)} 담고 있는 ETF ${held.length}개`, valueOf: new Map(held.map(([code, bps]) => [code, `${weightText(bps)}%`])) };
+    return { title: held.length === 0 ? `${object(holders.stock.name)} 담고 있는 ETF가 없습니다` : `${object(holders.stock.name)} 담고 있는 ETF ${held.length}개`, valueOf: new Map(held.map(([code, bps]) => [code, `${weightText(bps)}%`])) };
   })();
 
   return (

@@ -1,3 +1,5 @@
+import { object, subject } from "../../lib/josa";
+
 export type SpeechMode = "new" | "edit";
 
 export interface Interpretation {
@@ -132,7 +134,7 @@ const RULES: Rule[] = [
       const field = m[1] === "거래대금" ? "value" : "volume";
       const n = m[2] ? num(m[2]) : 20;
       d.entries.push({ expr: `${field} > sma(${field}, ${n}) * ${m[3]}`, label: `${m[1]} ${n}일 평균의 ${m[3]}배` });
-      return `${m[1]}이 ${n}일 평균의 ${m[3]}배 넘음`;
+      return `${subject(m[1]!)} ${n}일 평균의 ${m[3]}배 넘음`;
     },
   },
   {
@@ -276,7 +278,7 @@ function edit(source: string, draft: Draft): { source: string; failures: string[
   if (draft.period) lines = setPeriod(lines, draft.period);
   for (const entry of draft.entries) {
     const result = editBuy(lines, (line) => addEntry(line, entry.expr));
-    if (result.failed) failures.push(`매수 조건에 "${entry.label}"을 넣을 한 줄짜리 buy(when=…)를 찾지 못했습니다`);
+    if (result.failed) failures.push(`매수 조건에 ${object(`"${entry.label}"`)} 넣을 한 줄짜리 buy(when=…)를 찾지 못했습니다`);
     lines = result.lines;
   }
   if (draft.maxPositions !== null) {

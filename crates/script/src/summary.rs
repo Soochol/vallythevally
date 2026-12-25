@@ -2,7 +2,7 @@ use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
 use crate::indicator::Indicator;
-use crate::josa::{particle, toward};
+use josa::{particle, toward};
 use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

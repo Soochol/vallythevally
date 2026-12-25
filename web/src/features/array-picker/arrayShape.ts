@@ -1,3 +1,5 @@
+import { subject } from "../../lib/josa";
+
 export interface ArrayShape {
   readonly cols: number;
   readonly rows: number;
@@ -11,7 +13,7 @@ export interface ArrayScrollAxes {
 export type HorizontalOverflow = "scroll" | "widen";
 
 export function arrayNote(hidden: string | null, axes: ArrayScrollAxes, horizontal: HorizontalOverflow = "scroll"): string {
-  if (hidden !== null) return `${hidden}이 가려집니다. 다시 늘리면 돌아옵니다.`;
+  if (hidden !== null) return `${subject(hidden)} 가려집니다. 다시 늘리면 돌아옵니다.`;
   if (horizontal === "widen") {
     if (axes.horizontal && axes.vertical) return "창이 필요한 폭으로 넓어지고 세로로 스크롤합니다.";
     if (axes.horizontal) return "창이 필요한 폭으로 넓어집니다.";

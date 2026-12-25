@@ -375,7 +375,7 @@ describe("칸", () => {
     fireEvent.click(screen.getByTestId("tape-clear-0"));
     expect(cellsOf()).toEqual([null, { symbol: "000660" }]);
     expect(cellEl(0).dataset.state).toBe("empty");
-    expect(screen.getByText("1번 칸에서 삼성전자을(를) 뺐습니다")).toBeTruthy();
+    expect(screen.getByText("1번 칸에서 삼성전자를 뺐습니다")).toBeTruthy();
     pressUndo();
     expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
   });

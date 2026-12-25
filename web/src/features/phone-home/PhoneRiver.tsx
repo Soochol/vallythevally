@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Market } from "../../api/generated/Market";
 import { needsStrongInk } from "../../lib/heat/colors";
-import { subject } from "../../lib/josa";
+import { partner, subject } from "../../lib/josa";
 import { reducesMotion } from "../../lib/motion";
 import { useMarketIndex, useMarketSectors } from "../../session/marketOverview";
 import { useElementSize } from "../heatmap-page/useElementSize";
@@ -19,7 +19,7 @@ import {
   seedDrops,
   withOther,
 } from "../market-page/river/riverModel";
-import { headlineOf, joined } from "../market-page/river/riverStory";
+import { headlineOf } from "../market-page/river/riverStory";
 import { useThemeName } from "../market-page/river/useThemeName";
 import { SECTOR_RATE_RANGE } from "../market-page/sectorMap";
 import { useInView } from "../market-page/useInView";
@@ -137,7 +137,7 @@ function RiverLead({ marketName, total }: { readonly marketName: string; readonl
       {subject(RIVER_INVESTOR_LABEL[headline.seller])} 판 {headline.soldText}를
       <br />
       {headline.buyers.map((buyer, index) => (
-        <Fragment key={buyer}>{(index === last ? subject : joined)(RIVER_INVESTOR_LABEL[buyer])} </Fragment>
+        <Fragment key={buyer}>{(index === last ? subject : partner)(RIVER_INVESTOR_LABEL[buyer])} </Fragment>
       ))}
       {headline.boughtNearlyAll ? "받았습니다" : "가장 많이 받았습니다"}
     </h2>

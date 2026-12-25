@@ -1,5 +1,5 @@
 import type { LineKey, Span } from "../curves";
-import { signedPercentText } from "./josa";
+import { signedPercentText } from "./wording";
 
 const GAP = 0.13;
 

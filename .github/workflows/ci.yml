@@ -42,7 +42,7 @@ jobs:
           path: |
             target/web/wasm.json
             web/src/wasm
-          key: wasm-${{ runner.os }}-1.96.0-${{ hashFiles('.cargo/config.toml', 'rust-toolchain*', 'Cargo.toml', 'Cargo.lock', 'scripts/web.py', 'scripts/dev.py', 'web/scripts/build-wasm.sh', 'crates/accumulate-core/**', 'crates/accumulate-wasm/**', 'crates/backtest/**', 'crates/broker-core/**', 'crates/browser-contract/**', 'crates/contract/**', 'crates/direct-engine/**', 'crates/domain/**', 'crates/engine-wasm/**', 'crates/indicators/**', 'crates/indicators-wasm/**', 'crates/journal-core/**', 'crates/journal-wasm/**', 'crates/kis-core/**', 'crates/kiwoom-core/**', 'crates/script/**', 'crates/script-wasm/**') }}
+          key: wasm-${{ runner.os }}-1.96.0-${{ hashFiles('.cargo/config.toml', 'rust-toolchain*', 'Cargo.toml', 'Cargo.lock', 'scripts/web.py', 'scripts/dev.py', 'web/scripts/build-wasm.sh', 'crates/accumulate-core/**', 'crates/accumulate-wasm/**', 'crates/backtest/**', 'crates/broker-core/**', 'crates/browser-contract/**', 'crates/contract/**', 'crates/direct-engine/**', 'crates/domain/**', 'crates/engine-wasm/**', 'crates/indicators/**', 'crates/indicators-wasm/**', 'crates/josa/**', 'crates/journal-core/**', 'crates/journal-wasm/**', 'crates/kis-core/**', 'crates/kiwoom-core/**', 'crates/script/**', 'crates/script-wasm/**') }}
       - uses: pnpm/action-setup@v6
         with:
           version: 11.6.0

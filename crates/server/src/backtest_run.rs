@@ -202,7 +202,7 @@ fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builti
             badges.push(BacktestBadge { kind: BacktestBadgeKind::Approximate, series, message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다. 과거 증자·감자·분할은 반영하지 않습니다.".into() });
         } else if field.is_collected() {
             let message = match edition.micro_since() {
-                Some(since) => format!("`{}`는 자료가 시작된 {since}부터 있어 실행 범위를 그날부터로 줄였습니다.", field.name()),
+                Some(since) => format!("`{}`{} 자료가 시작된 {since}부터 있어 실행 범위를 그날부터로 줄였습니다.", field.name(), josa::particle(field.name(), "은", "는")),
                 None => format!("`{}` 자료가 아직 없어 비어 있습니다.", field.name()),
             };
             let kind = if edition.micro_since().is_some() { BacktestBadgeKind::Range } else { BacktestBadgeKind::Missing };

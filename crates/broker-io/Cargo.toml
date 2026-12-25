@@ -11,6 +11,7 @@ doctest = false
 testing = []
 
 [dependencies]
+josa = { path = "../josa" }
 broker-core = { path = "../broker-core" }
 browser-contract = { path = "../browser-contract" }
 contract = { path = "../contract" }

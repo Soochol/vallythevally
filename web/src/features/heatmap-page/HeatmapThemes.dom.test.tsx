@@ -544,7 +544,7 @@ test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화
   expect(within(opPop).getByText("운영자")).toBeTruthy();
   fireEvent.click(within(opPop).getByRole("button", { name: /서버 공용 테마로 게시/ }));
   const pubDlg = await screen.findByRole("dialog", { name: "서버 공용 테마로 게시" });
-  expect(within(pubDlg).getByRole("button", { name: "v13로 게시" })).toBeTruthy();
+  expect(within(pubDlg).getByRole("button", { name: "v13으로 게시" })).toBeTruthy();
   view2.client.clear();
 });
 

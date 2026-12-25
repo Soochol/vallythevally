@@ -38,7 +38,7 @@ pub(super) async fn answer<'a, H: OverviewHost + ?Sized, T: Clone>(
     if let Some(item) = &mut found {
         context_of(item).phase = current_phase;
     }
-    shared_or_broker(host, found.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("{label}이(가) 아직 준비되지 않았습니다"))))
+    shared_or_broker(host, found.ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("{label}{} 아직 준비되지 않았습니다", josa::particle(label, "이", "가")))))
 }
 
 pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {

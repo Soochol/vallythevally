@@ -23,6 +23,7 @@ path = "src/bin/dart-smoke.rs"
 test = false
 
 [dependencies]
+josa = { path = "../josa" }
 backtest = { path = "../backtest" }
 browser-contract = { path = "../browser-contract" }
 shared-data = { path = "../shared-data" }

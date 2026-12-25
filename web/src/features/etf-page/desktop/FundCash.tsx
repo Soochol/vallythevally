@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import type { EtfSharesSeries } from "../../../api/generated/EtfSharesSeries";
 import { EmptyState } from "../../overlay/State";
-import { asSubject, dayText, plainWon, signedWon, toneOf } from "./etfText";
+import { dayText, plainWon, signedWon, toneOf } from "./etfText";
 import { PageBlock } from "./PageBlock";
+import { subject } from "../../../lib/josa";
 
 const SHOWN_DAYS = 10;
 const HEADLINE_DAYS = 5;
@@ -11,7 +12,7 @@ const MIN_COLLECTED_DAYS = 2;
 export function cashHeadline(netFlow5dWon: number | null, days = HEADLINE_DAYS): string {
   if (netFlow5dWon === null) return "들고 난 돈";
   if (netFlow5dWon === 0) return `${days}일 동안 들고 난 돈이 없습니다`;
-  return `${days}일 동안 ${asSubject(plainWon(netFlow5dWon))} ${netFlow5dWon > 0 ? "들어왔습니다" : "나갔습니다"}`;
+  return `${days}일 동안 ${subject(plainWon(netFlow5dWon))} ${netFlow5dWon > 0 ? "들어왔습니다" : "나갔습니다"}`;
 }
 
 export function FundCash({ series, startHere }: { series: EtfSharesSeries; startHere: boolean }) {

@@ -8,6 +8,7 @@ import { isVenue } from "../lib/venue";
 import { type SymbolTarget, useLayoutStore } from "../stores/layout";
 import { useSelectionStore } from "../stores/selection";
 import { useUiStore } from "../stores/ui";
+import { object } from "../lib/josa";
 
 /**
  * `/chart?symbol=005930&venue=krx&period=5m`로 활성 칸을 연다. 없는 종목이면 칸은 그대로 두고
@@ -42,7 +43,7 @@ export function useOpenFromAddress(enabled: boolean) {
         open,
         (e: unknown) => {
           if (e instanceof ApiRequestError && e.code === "unknown_symbol") {
-            useSelectionStore.getState().showToast(`주소의 종목 ${symbol}를 찾을 수 없습니다`);
+            useSelectionStore.getState().showToast(`주소의 종목 ${object(symbol)} 찾을 수 없습니다`);
           } else {
             // 서버가 아직 종목 목록을 못 받았을 수 있다. 칸이 열면서 오류를 보인다.
             open({ code: symbol });

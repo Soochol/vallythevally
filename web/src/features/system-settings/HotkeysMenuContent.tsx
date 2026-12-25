@@ -12,14 +12,15 @@ import { useHotkeyRecording } from "./hotkeyRecording";
 import { SettingsGroup } from "./SettingsGroup";
 import { changedActions, groupViews, LOCKED_KEY_ROWS, lockedKeyPieces, lockedReason } from "./hotkeysView";
 import "./hotkeys-tab.css";
+import { topic } from "../../lib/josa";
 
 const GROUP_OPTIONS = (Object.keys(HOTKEY_GROUP_LABEL) as HotkeyGroup[]).map((value) => ({ value, label: HOTKEY_GROUP_LABEL[value] }));
 
 const MODIFIER_ONLY = /^(Control|Alt|Shift|Meta)(Left|Right)$/;
 
 const noticeText = (n: HotkeyNotice): string => {
-  if (n.kind === "taken") return `${keyLabel(n.key)}는 "${n.by.name}"에 쓰고 있습니다. 이 동작으로 옮길까요?`;
-  if (n.kind === "locked") return `${keyLabel(n.key)}는 바꿀 수 없는 키입니다. ${lockedReason(n.key)}`.trim();
+  if (n.kind === "taken") return `${topic(keyLabel(n.key))} "${n.by.name}"에 쓰고 있습니다. 이 동작으로 옮길까요?`;
+  if (n.kind === "locked") return `${topic(keyLabel(n.key))} 바꿀 수 없는 키입니다. ${lockedReason(n.key)}`.trim();
   return "이미 이 동작의 키입니다";
 };
 

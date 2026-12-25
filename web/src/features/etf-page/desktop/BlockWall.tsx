@@ -1,10 +1,11 @@
 import { type CSSProperties, type PointerEvent, type ReactNode, useMemo } from "react";
 import { SymbolMark } from "../../list/SymbolMark";
-import { aboutWon, asObject, weightText } from "./etfText";
+import { aboutWon, weightText } from "./etfText";
 import { type MarketCaps, moveWon, sideWon } from "./moveAmounts";
 import { type FundMove, MOVE_LABEL, type MoveSide, type StockMoves } from "./stockMoves";
 import { usePointerTip } from "./usePointerTip";
 import { layoutWall, type PlacedBlock, type WallColumn, type WallLayout } from "./wallLayout";
+import { object } from "../../../lib/josa";
 
 const MIN_NOTES_HEIGHT = 150;
 const MIN_NOTES_WIDTH = 360;
@@ -112,7 +113,7 @@ function TipBody({ stock, move, won }: WallTarget & { won: number | null }) {
   return (
     <>
       <b>{move.fundName}</b>
-      <span>{asObject(stock.name)} {MOVE_LABEL[move.kind]}</span>
+      <span>{object(stock.name)} {MOVE_LABEL[move.kind]}</span>
       <span>비중 {weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</span>
       {won !== null && <span>약 {aboutWon(won)}</span>}
     </>

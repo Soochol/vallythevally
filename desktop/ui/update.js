@@ -67,7 +67,7 @@ function render(status) {
   showButton(secondary, null);
   if (status.state === "available") {
     stopPolling();
-    headline.textContent = `새 판 ${status.version}이 나왔습니다`;
+    headline.textContent = `새 판 ${status.version}${/[013678]$/.test(status.version) ? "이" : "가"} 나왔습니다`;
     detail.textContent = "지금 설치하면 앱이 잠시 닫혔다가 다시 열립니다. 주문 중이면 나중에 설치하세요.";
     notes.hidden = !status.notes;
     notes.textContent = status.notes || "";

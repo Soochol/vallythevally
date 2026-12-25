@@ -17,6 +17,7 @@ import {
   type SupportedDocumentKind,
 } from "./types";
 import "../system-settings/data-tab.css";
+import { object } from "../../lib/josa";
 
 const POLICY_OPTIONS: readonly SegmentedOption<OverlapPolicy>[] = [
   { value: "skip", label: "건너뛰기" },
@@ -106,7 +107,7 @@ export function BundleImportDetail({ file }: { file: File }) {
   return (
     <div className="data-import" data-testid="setup-bundle-import">
       <div className="data-import-main">
-        {phase.kind === "inspecting" && <p role="status" className="data-import-meta">{fileName}을 확인하는 중…</p>}
+        {phase.kind === "inspecting" && <p role="status" className="data-import-meta">{object(fileName)} 확인하는 중…</p>}
         {phase.kind === "failed" && <Notice tone="danger">{phase.message}</Notice>}
         {error !== null && <Notice tone="danger">{error}</Notice>}
         {(phase.kind === "preview" || phase.kind === "importing") && (

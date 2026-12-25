@@ -10,6 +10,7 @@ import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { useSettingsDetailTitle } from "./detailTitle";
 import { SettingsNavWho } from "./SettingsNavWho";
 import { cancelHotkeyRecording } from "./hotkeyRecording";
+import { toward } from "../../lib/josa";
 
 export interface ShellMenu {
   readonly id: SystemMenuId;
@@ -113,7 +114,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
     close();
   };
 
-  const backLabel = detail !== null ? `${current.label}로 돌아가기` : PHONE_LIST_BACK;
+  const backLabel = detail !== null ? `${toward(current.label)} 돌아가기` : PHONE_LIST_BACK;
   const showBack = above !== null && (detail !== null || !desktop);
   const headActions = detail === null ? menuHeadActions?.(current.id) : null;
 

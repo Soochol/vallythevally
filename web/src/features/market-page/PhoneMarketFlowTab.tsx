@@ -65,6 +65,7 @@ import { formatCount, formatEok, formatLevel, pointChangeOf, signedEok, signedPo
 import { PhoneLeadersBlock, PhoneTurnoverCreditBlock } from "./PhoneMarketLeadersTurnover";
 import { shownToggleLines, type TopSelectionControls } from "./topSelection";
 import { useFlowFigures } from "./useFlowFigures";
+import { object } from "../../lib/josa";
 
 const MISSING = "—";
 const SPARK_W = 68;
@@ -117,7 +118,7 @@ function MiniSparkline({
 
 function queryErrorView(error: unknown, label: string, retry: () => void) {
   const code = error instanceof ApiRequestError ? error.code : undefined;
-  const message = error instanceof Error ? error.message : `${label}을 받지 못했습니다`;
+  const message = error instanceof Error ? error.message : `${object(label)} 받지 못했습니다`;
   return <CardError message={message} code={code} retry={retry} />;
 }
 

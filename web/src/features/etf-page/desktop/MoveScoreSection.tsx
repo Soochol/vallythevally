@@ -3,10 +3,11 @@ import { type EtfMoveHorizon, useEtfMoveScores } from "../../../api/etf";
 import type { EtfMoveOutcome } from "../../../api/generated/EtfMoveOutcome";
 import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
-import { asSubject, dayText, signedText } from "./etfText";
+import { dayText, signedText } from "./etfText";
 import { type ComparedScore, comparedScores, scoreAxis } from "./moveScores";
 import { PageBlock } from "./PageBlock";
 import { usePointerTip } from "./usePointerTip";
+import { subject } from "../../../lib/josa";
 
 const FIRST_ROWS = 10;
 const ENOUGH_DAYS = 20;
@@ -24,7 +25,7 @@ const laterText = (days: number): string => (days === 1 ? "다음 날" : `${days
 
 function headlineOf(best: ComparedScore | undefined, days: number): string | null {
   if (best === undefined) return null;
-  return `${asSubject(best.fundName)} 담은 종목은 ${laterText(days)} 평균 ${signedText(best.bought.averagePct, 1)}%, 덜어낸 종목은 ${signedText(best.sold.averagePct, 1)}%였습니다`;
+  return `${subject(best.fundName)} 담은 종목은 ${laterText(days)} 평균 ${signedText(best.bought.averagePct, 1)}%, 덜어낸 종목은 ${signedText(best.sold.averagePct, 1)}%였습니다`;
 }
 
 function OutcomeTip({ word, outcome, days }: { word: string; outcome: EtfMoveOutcome; days: number }) {

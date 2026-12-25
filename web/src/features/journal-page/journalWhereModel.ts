@@ -9,6 +9,7 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import type { JournalTrade } from "./journalTypes";
+import { particle } from "../../lib/josa";
 
 export type WhereTimeTab = "ribbon" | "matrix";
 export type WhereStyleTab = "quad" | "strip";
@@ -415,7 +416,7 @@ export function buildStyleConclusion(
   if (trap !== undefined) {
     const out: WhereConclusionSegment[] = [
       { text: trap.style.name, emphasis: "strong" },
-      { text: "는 승률이 " },
+      { text: `${particle(trap.style.name, "은", "는")} 승률이 ` },
       { text: formatWinRate(trap.agg.wr), emphasis: "strong" },
       { text: "인데 총손익은 " },
       { text: formatWhereWon(trap.agg.net), emphasis: "dn" },

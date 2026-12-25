@@ -365,15 +365,17 @@ impl SharedSupervisor {
         tracing::error!(%key, %reason, "공용 자료 키를 멈춥니다");
         self.keys[index].slot.stop();
         self.record(JournalEvent::KeyStopped { key: key.clone(), reason: reason.clone() });
-        self.alert(AlertKind::KeyStopped, format!("{key}를 멈췄습니다: {reason}"));
+        self.alert(AlertKind::KeyStopped, format!("{key}{} 멈췄습니다: {reason}", josa::particle(key.as_str(), "을", "를")));
         let owned: Vec<_> = self.assignment.jobs_of(&self.down).remove(&key).unwrap_or_default();
         self.down.insert(key.clone());
         for assigned in owned {
             let to = self.assignment.next_key_of(assigned.job, &key, &self.down);
             self.record(JournalEvent::SharedJobMoved { job: assigned.job, from: key.clone(), to: to.clone() });
+            let job = format!("{:?}", assigned.job);
+            let object = josa::particle(&job, "을", "를");
             match to {
-                Some(to) => self.alert(AlertKind::SharedJobMoved, format!("{key}의 일 {:?}을 {to}로 옮깁니다", assigned.job)),
-                None => self.alert(AlertKind::SharedJobMoved, format!("{key}의 일 {:?}을 이어받을 키가 없어 멈춥니다", assigned.job)),
+                Some(to) => self.alert(AlertKind::SharedJobMoved, format!("{key}의 일 {job}{object} {to}{} 옮깁니다", josa::toward(to.as_str()))),
+                None => self.alert(AlertKind::SharedJobMoved, format!("{key}의 일 {job}{object} 이어받을 키가 없어 멈춥니다")),
             }
         }
         for index in 0..self.keys.len() {

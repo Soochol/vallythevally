@@ -5,6 +5,7 @@ import type { OverviewFeature } from "../../api/generated/OverviewFeature";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingChoicesView } from "../../api/generated/RankingChoicesView";
 import { useMarketSource } from "../../stores/kiwoomLink";
+import { object, toward } from "../../lib/josa";
 
 export const FEED_CHOICE_TOOLTIP = "지금 시세에서는 고를 수 없습니다";
 export const FEED_UNAVAILABLE_TEXT = "지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다";
@@ -58,33 +59,6 @@ export const choiceOn = (source: MarketSourceStatus | null, ranking: Ranking, fi
 
 export const managedExcludable = (source: MarketSourceStatus | null, kind: Ranking["kind"]): boolean => rankingChoicesFor(source, kind)?.excludesManaged ?? true;
 
-const HANGUL_START = 0xac00;
-const HANGUL_END = 0xd7a3;
-const RIEUL_FINAL = 8;
-const LATIN_LETTERS_WITH_FINAL = new Set("LMNR");
-
-interface FinalSound {
-  present: boolean;
-  rieul: boolean;
-}
-
-function finalSoundOf(text: string): FinalSound {
-  const last = text.charAt(text.length - 1);
-  const code = last.charCodeAt(0);
-  if (code >= HANGUL_START && code <= HANGUL_END) {
-    const final = (code - HANGUL_START) % 28;
-    return { present: final !== 0, rieul: final === RIEUL_FINAL };
-  }
-  const upper = last.toUpperCase();
-  return { present: LATIN_LETTERS_WITH_FINAL.has(upper), rieul: upper === "L" || upper === "R" };
-}
-
-const objectParticle = (text: string): string => (finalSoundOf(text).present ? "을" : "를");
-const directionParticle = (text: string): string => {
-  const sound = finalSoundOf(text);
-  return !sound.present || sound.rieul ? "로" : "으로";
-};
-
 export interface Adapted {
   ranking: Ranking;
   changes: readonly string[];
@@ -103,7 +77,7 @@ export function adaptRanking(source: MarketSourceStatus | null, ranking: Ranking
     next = { ...next, [field]: first };
     const label = FIELD_LABEL[field] ?? field;
     const shown = labelOf(field, first);
-    changes.push(`${label}${objectParticle(label)} ‘${shown}’${directionParticle(shown)} 바꿨습니다`);
+    changes.push(`${object(label)} ${toward(`‘${shown}’`)} 바꿨습니다`);
   }
   if ("excludeManaged" in ranking && ranking.excludeManaged && !managedExcludable(source, ranking.kind)) {
     next = { ...next, excludeManaged: false };

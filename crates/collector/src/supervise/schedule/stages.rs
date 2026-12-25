@@ -584,7 +584,7 @@ impl Daemon {
             let outcome = stoppable(shutdown, async move { finalizer.run_quotes_backfill(arguments).await }).await.map_err(|_| DayEnd::Stopped)?;
             match outcome {
                 Ok(0) => {}
-                Ok(code) => self.reporter.alert(AlertKind::StageFailed, format!("분 호가 채우기: {date}일이 종료 코드 {code}로 실패했습니다")),
+                Ok(code) => self.reporter.alert(AlertKind::StageFailed, format!("분 호가 채우기: {date}일이 종료 코드 {code}{} 실패했습니다", josa::toward(&code.to_string()))),
                 Err(error) => self.reporter.alert(AlertKind::StageFailed, format!("분 호가 채우기: {date}일을 돌리지 못했습니다: {error}")),
             }
         }
@@ -621,7 +621,7 @@ impl Daemon {
         match outcome {
             Ok(0) => self.reporter.resolve_finalize(date),
             Ok(3) => self.reporter.alert(AlertKind::StageFailed, format!("정리: 분 호가를 만들지 못했습니다({date}). 다음 정리 때 다시 만듭니다")),
-            Ok(code) => self.reporter.alert(AlertKind::StageFailed, format!("정리: finalize가 종료 코드 {code}로 끝났습니다. {FINALIZE_RETRY_NOTE}")),
+            Ok(code) => self.reporter.alert(AlertKind::StageFailed, format!("정리: finalize가 종료 코드 {code}{} 끝났습니다. {FINALIZE_RETRY_NOTE}", josa::toward(&code.to_string()))),
             Err(error) => self.reporter.alert(AlertKind::StageFailed, format!("정리: finalize를 돌리지 못했습니다: {error}. {FINALIZE_RETRY_NOTE}")),
         }
         self.reporter.phase(previous_phase);

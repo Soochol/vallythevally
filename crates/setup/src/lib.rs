@@ -171,7 +171,7 @@ impl fmt::Display for ShapeError {
             write!(f, "문서 {} {id:?}: ", kind.wire_name())?;
         }
         match self {
-            ShapeError::Version(version) => write!(f, "셋업 형식 버전 {version}은 받지 않습니다(지원: {FORMAT_VERSION})"),
+            ShapeError::Version(version) => write!(f, "셋업 형식 버전 {version}{} 받지 않습니다(지원: {FORMAT_VERSION})", josa::particle(&version.to_string(), "은", "는")),
             ShapeError::Duplicate { .. } => f.write_str("같은 종류와 id의 문서가 두 개 있습니다"),
             ShapeError::Id { kind, .. } if kind.is_singleton() => write!(f, "{} 문서의 id는 {SINGLETON_ID:?}여야 합니다", kind.wire_name()),
             ShapeError::Id { .. } => write!(f, "id는 영문자·숫자·`-`·`_`로 {}~{}바이트여야 합니다", DOCUMENT_ID_BYTES.start(), DOCUMENT_ID_BYTES.end()),

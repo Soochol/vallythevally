@@ -16,6 +16,7 @@ import {
   type UnimportedEntry,
   type VerificationDocumentHash,
 } from "./types";
+import { subject } from "../../lib/josa";
 
 const SPEC_BY_DOCUMENT_KIND = new Map<SupportedDocumentKind, KindSpec>(
   SUPPORTED_KIND_SPECS.map((spec) => [spec.documentKind, spec]),
@@ -221,7 +222,7 @@ export function parseBundleText(rawText: string): ParsedBundle {
     }
     const dedupKey = `${spec.documentKind}\u001f${entry.id}`;
     if (seenItemKeys.has(dedupKey)) {
-      throw new BundleError("format", `형식 오류: 문서 ${entry.kind}/${entry.id}가 중복되었습니다`);
+      throw new BundleError("format", `형식 오류: 문서 ${subject(`${entry.kind}/${entry.id}`)} 중복되었습니다`);
     }
     seenItemKeys.add(dedupKey);
     if (spec.documentKind === "drawings" && (typeof entry.body.symbol !== "string" || entry.body.symbol.trim() === "")) {

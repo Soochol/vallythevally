@@ -30,6 +30,7 @@ import { LIGHT_LABEL, SIGNAL_TONE_LABEL, type VerdictReport, type VerdictSignal 
 import { NeighborGrid } from "./VerdictPanel";
 import { CheckList, MetricSheet, WindowReturns } from "./Workbench";
 import type { WindowReturn } from "./workbench";
+import { object } from "../../lib/josa";
 
 const EMPTY_PARAMS: BacktestParamValue[] = [];
 
@@ -211,7 +212,7 @@ export function PhoneBacktestMoreSheet({
         revision: nextRevision(opened?.revision ?? 0),
       });
       writeOpened({ id: saved.id, revision: saved.revision, source });
-      setSaveMessage(`「${saved.name}」을 저장했습니다`);
+      setSaveMessage(`${object(`「${saved.name}」`)} 저장했습니다`);
     } catch (error: unknown) {
       setSaveMessage(error instanceof ApiRequestError ? error.message : "저장하지 못했습니다");
     } finally {

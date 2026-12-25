@@ -48,7 +48,7 @@ fn parse_date_param(q: &HashMap<String, String>) -> Result<KstDate, ApiFailure> 
 }
 
 fn required_news_part(q: &HashMap<String, String>, name: &str) -> Result<String, ApiFailure> {
-    let raw = q.get(name).ok_or_else(|| ApiFailure::bad_request(format!("{name}가 없습니다")))?;
+    let raw = q.get(name).ok_or_else(|| ApiFailure::bad_request(format!("{name}{} 없습니다", josa::particle(name, "이", "가"))))?;
     if raw.trim() != raw || !is_valid_news_part(raw) {
         return Err(ApiFailure::bad_request(format!("{name} 형식이 올바르지 않습니다")));
     }

@@ -488,7 +488,7 @@ test("Ctrl+S로 지금 코드와 마지막 실행 요약을 저장하고, 고치
   await openCode(page);
   await code(page).click();
   await page.keyboard.press("Control+s");
-  await expect(page.getByRole("status").filter({ hasText: "「60일 신고가 돌파」을 저장했습니다" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "「60일 신고가 돌파」를 저장했습니다" })).toBeVisible();
   await expect(saveState(page)).toHaveText("저장됨");
   await expect(strategyBar(page).getByRole("button", { name: "저장", exact: true })).toBeDisabled();
   expect(puts).toHaveLength(1);
@@ -617,7 +617,7 @@ test("저장한 전략을 내 전략에서 겹쳐 보면 그 코드를 따로 �
   await openMine(page);
   await expect(savedList(page).getByRole("button", { name: "작성 중 겹쳐 보기" })).toBeDisabled();
   await savedList(page).getByRole("button", { name: "골든크로스 겹쳐 보기" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "「골든크로스」을 겹쳤습니다" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "「골든크로스」를 겹쳤습니다" })).toBeVisible();
   const pinRun = runs.find((r) => r.source === saved)!;
   expect(pinRun.session).not.toBe(mine);
   await expect(page.getByRole("region", { name: "Run Diff" }).getByRole("columnheader").nth(1)).toHaveText("A 골든크로스");

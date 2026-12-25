@@ -133,13 +133,17 @@ impl Allowed {
             Allowed::Positive => (value > 0.0 && value <= f64::MAX, "0보다 큰 유한한 수"),
             Allowed::Percent => ((0.0..=100.0).contains(&value), "0~100인 수"),
         };
-        let invalid = || format!("{what}는 {rule}여야 합니다: {value}");
+        let invalid = || format!("{} {rule}여야 합니다: {value}", topic(what));
         if fits { Decimal::of(value).ok_or_else(invalid) } else { Err(invalid()) }
     }
 }
 
+fn topic(what: &str) -> String {
+    format!("{what}{}", josa::particle(what, "은", "는"))
+}
+
 fn at_least_one(what: &str, value: u32) -> Result<(), String> {
-    if value >= 1 { Ok(()) } else { Err(format!("{what}는 1 이상이어야 합니다")) }
+    if value >= 1 { Ok(()) } else { Err(format!("{} 1 이상이어야 합니다", topic(what))) }
 }
 
 fn require_minute(period: ScreenPeriod, label: &str) -> Result<MinutePeriod, String> {
@@ -147,7 +151,7 @@ fn require_minute(period: ScreenPeriod, label: &str) -> Result<MinutePeriod, Str
 }
 
 fn positive_opt_u64(what: &str, value: Option<u64>) -> Result<(), String> {
-    if value == Some(0) { Err(format!("{what}는 1 이상이어야 합니다")) } else { Ok(()) }
+    if value == Some(0) { Err(format!("{} 1 이상이어야 합니다", topic(what))) } else { Ok(()) }
 }
 
 fn micro_days(value: u32) -> Result<(), String> {
@@ -155,7 +159,7 @@ fn micro_days(value: u32) -> Result<(), String> {
 }
 
 fn indicator_length(what: &str, value: u16) -> Result<(), String> {
-    if value >= 1 { Ok(()) } else { Err(format!("{what}는 1~65,535여야 합니다")) }
+    if value >= 1 { Ok(()) } else { Err(format!("{} 1~65,535여야 합니다", topic(what))) }
 }
 
 fn fast_below_slow(fast: u16, slow: u16) -> Result<(), String> {

@@ -36,7 +36,11 @@ impl From<Refusal> for ApiFailure {
 }
 
 pub(crate) fn too_large_text(what: &str, limit: usize) -> String {
-    format!("{what}는 {}KB를 넘을 수 없습니다", limit / 1024)
+    format!("{what}{} {}KB를 넘을 수 없습니다", josa::particle(what, "은", "는"), limit / 1024)
+}
+
+pub(crate) fn subject(word: &str) -> String {
+    format!("{word}{}", josa::particle(word, "이", "가"))
 }
 
 pub(crate) fn invalid(why: impl Into<String>) -> Refusal {
@@ -192,11 +196,11 @@ pub(crate) fn parse_stored_screen(screen: &Screen) -> Result<RunnableScreen, Ref
     let runnable = parse_screen(screen).map_err(|e| Refusal::Invalid(e.to_string()))?;
     let mut markets = HashSet::new();
     if let Some(market) = screen.markets.iter().find(|m| !markets.insert(**m)) {
-        return Err(invalid(format!("조건식 {name}의 시장 목록에 {}가 두 번 있습니다", wire_name(market))));
+        return Err(invalid(format!("조건식 {name}의 시장 목록에 {} 두 번 있습니다", subject(&wire_name(market)))));
     }
     let mut kinds = HashSet::new();
     if let Some(kind) = screen.exclude.iter().find(|k| !kinds.insert(**k)) {
-        return Err(invalid(format!("조건식 {name}의 제외 목록에 {}가 두 번 있습니다", wire_name(kind))));
+        return Err(invalid(format!("조건식 {name}의 제외 목록에 {} 두 번 있습니다", subject(&wire_name(kind)))));
     }
     Ok(runnable)
 }

@@ -1,5 +1,5 @@
-import { josa } from "./josa";
 import type { Expr, Span, Statement } from "./strategyParse";
+import { particle } from "../../../lib/josa";
 
 export type BarUnit = "일" | "주" | "달" | "봉";
 
@@ -86,9 +86,7 @@ const FLOWS = new Set(["program_net", "whale_net"]);
 
 export const text = (value: string): Part => ({ kind: "text", text: value });
 
-const lastText = (parts: Part[]) => parts.at(-1)?.text ?? "";
-
-const after = (parts: Part[], withFinal: string, withoutFinal: string): Part[] => [...parts, text(josa(lastText(parts), withFinal, withoutFinal))];
+export const after = (parts: Part[], withFinal: string, withoutFinal: string): Part[] => [...parts, text(particle(parts.map((part) => part.text).join(""), withFinal, withoutFinal))];
 
 const seriesOf = (expr: Expr | undefined): string | null => (expr?.kind === "name" && Object.hasOwn(SERIES, expr.name) ? expr.name : null);
 
@@ -238,7 +236,7 @@ export function phraser({ bar, paramAt }: Speaker) {
       if (op === ">=") return clause([...stem, text(" 이상이")], "면");
       if (op === "<=") return clause([...stem, text(" 이하이")], "면");
       if (op === ">") return clause([...stem, text("보다 오래 지났")], "으면");
-      return clause([...since, text(" 지 "), periods(right), text("이 안 됐")], "으면");
+      return clause([...since, text(" 지 "), ...after([periods(right)], "이", "가"), text(" 안 됐")], "으면");
     }
     if (left.kind === "call" && left.name === "count") {
       const [inner, window] = left.args;
@@ -250,7 +248,7 @@ export function phraser({ bar, paramAt }: Speaker) {
     const reach = extreme(right);
     if (source === "close" && reach && op === ">" && reach.pick === "highest") {
       const head = [text("최근 "), periods(reach.count), text(" 가운데 가장 높은 "), text(reach.source === "high" ? "값" : SERIES[reach.source]!)];
-      return moved([...head, text(reach.source === "high" ? "을 " : "를 ")], "넘", "넘은");
+      return moved([...after(head, "을", "를"), text(" ")], "넘", "넘은");
     }
     if (source === "close" && reach && op === "<" && reach.pick === "lowest") {
       const head = [text("최근 "), periods(reach.count), text(" 가운데 가장 낮은 "), text(reach.source === "low" ? "값" : SERIES[reach.source]!), text(" 아래로 ")];
@@ -262,7 +260,7 @@ export function phraser({ bar, paramAt }: Speaker) {
       if (average.kind === "call" && average.name === "sma" && seriesOf(average.args[0]) === source) {
         const mean = [periods(average.args[1]), text(" 평균")];
         const bound = scaled ? [...mean, text("의 "), number(scaled.right, "배")] : mean;
-        return moved([text(`${SERIES[source]}이 `), ...after(bound, "을", "를"), text(" ")], "넘", "넘은", "으면");
+        return moved([...after([text(SERIES[source]!)], "이", "가"), text(" "), ...after(bound, "을", "를"), text(" ")], "넘", "넘은", "으면");
       }
     }
     const subject = after(noun(left), "이", "가");

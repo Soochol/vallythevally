@@ -1,7 +1,6 @@
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
 import type { Located, PeriodCode } from "../codeText";
-import { josa } from "./josa";
-import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
+import { after, expand, figure, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
 import { parseStrategy, type Expr, type Statement } from "./strategyParse";
 
 export type { Part, Slot } from "./phrase";
@@ -124,7 +123,7 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
         : text(`${/최대 (\d+)종목/.exec(line.text)?.[1] ?? "10"}종목`);
       const rank = call.named.rank ? say.noun(read(call.named.rank)) : null;
       const holding: Part[] = [text("한 번에 "), seats, text("까지 담")];
-      if (rank) holding.push(text("고, 자리가 모자라면 "), ...rank, text(`${josa(rank.at(-1)!.text, "이", "가")} 높은 것부터 삽니다.`));
+      if (rank) holding.push(text("고, 자리가 모자라면 "), ...after(rank, "이", "가"), text(" 높은 것부터 삽니다."));
       else holding.push(text("습니다."));
       const size = call.named.size;
       if (size) {
