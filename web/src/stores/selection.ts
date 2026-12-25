@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { MaMethod } from "../api/generated/MaMethod";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowId } from "../layout/kinds";
@@ -42,10 +43,15 @@ export type Dialog =
   | { kind: "hotkey-sheet" }
   | { kind: "system-settings"; place: SettingsPlace };
 export type SearchDialogState = Extract<Dialog, { kind: "search" }>;
+export type LegendTarget =
+  | { readonly kind: "value"; readonly indicatorId: string; readonly field: string }
+  | { readonly kind: "name"; readonly indicatorId: string }
+  | { readonly kind: "group"; readonly method: MaMethod };
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
-  | { kind: "settings"; cellId: WindowId; anchor: HTMLElement };
+  | { kind: "settings"; cellId: WindowId; anchor: HTMLElement }
+  | { kind: "legend"; cellId: WindowId; target: LegendTarget };
 
 interface SelectionState {
   activeCell: WindowId;

@@ -3,6 +3,8 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart, type Scenario } from "./harness";
+import { detailRegion, rightPanel } from "./indicator-ui";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 800 } });
 
@@ -187,4 +189,159 @@ test("범례 줄 순서는 Alt+아래 화살표와 줄 끌기로 그대로 바�
   await page.mouse.move(to.x + 20, to.y + 2, { steps: 8 });
   await page.mouse.up();
   await expect.poll(order).toEqual(["m20", "bb"]);
+});
+
+const pop = (page: Page, name: string | RegExp) => page.getByRole("dialog", { name });
+const rowsOf = (page: Page) => page.locator("[data-indicator-row], [data-indicator-group]");
+
+async function whiteTheme(page: Page) {
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await dialog.getByRole("tab", { name: /^화면/ }).click();
+  await dialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+}
+
+test("숫자를 누르면 바로 아래 작은 팝오버에서 값·굵기를 바꾸고 톱니 팝오버는 열리지 않는다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  const number = token(page, "m20", "period");
+
+  await number.click();
+
+  const popover = pop(page, /^이동평균 \d+ 기간$/);
+  const input = popover.getByRole("textbox", { name: "기간" });
+  await expect(input).toBeFocused();
+  await expect(rightPanel(page)).toBeHidden();
+  const below = (await popover.boundingBox())!.y - (await number.boundingBox())!.y;
+  expect(below).toBeGreaterThan(0);
+  expect(below).toBeLessThan(40);
+  await evidence(page, "pop-value-dark");
+  await input.fill("60");
+  await expect(number).toHaveText("60");
+  await popover.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
+  await expect.poll(async () => (await page.evaluate(() => window.frameProbe.snapshot())).filter((series) => series.type === "Custom").map((series) => series.style.width)).toContain(3);
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
+});
+
+test("작은 팝오버는 화이트 테마에서도 같은 자리에 열린다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  await whiteTheme(page);
+
+  await token(page, "m20", "period").click();
+
+  await expect(pop(page, "이동평균 20 기간")).toBeVisible();
+  await evidence(page, "pop-value-white");
+});
+
+test("작은 팝오버는 같은 숫자 다시 누르기, 바깥 누르기, Esc로 각각 닫힌다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  const number = token(page, "m20", "period");
+  const popover = pop(page, "이동평균 20 기간");
+
+  await number.click();
+  await expect(popover).toBeVisible();
+  await number.click();
+  await expect(popover).toBeHidden();
+
+  await number.click();
+  await expect(popover).toBeVisible();
+  await page.mouse.click(700, 500);
+  await expect(popover).toBeHidden();
+
+  await number.click();
+  await expect(popover).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
+  await expect(number).toBeFocused();
+});
+
+test("톱니 팝오버가 열려 있을 때 범례 숫자를 누르면 톱니는 닫히고 작은 팝오버가 열린다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  await page.locator('[data-chart-panel-toggle]').first().click();
+  await expect(rightPanel(page)).toBeVisible();
+
+  await token(page, "m20", "period").click();
+
+  await expect(rightPanel(page)).toBeHidden();
+  await expect(pop(page, "이동평균 20 기간")).toBeVisible();
+});
+
+test("단순을 지수로 바꿔 선이 묶음을 옮겨도 팝오버는 닫히지 않고 새 숫자 아래에 붙는다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, MA60]);
+  await open(page);
+  await groupNumber(page, "m20").click();
+  const popover = pop(page, "이동평균 20 기간");
+
+  await popover.getByRole("group", { name: "계산 방식" }).getByRole("button", { name: "지수" }).click();
+
+  await expect(row(page, "m20")).toContainText("이동평균 지수");
+  const renamed = pop(page, /^지수이동평균 20 기간$|^이동평균 20 기간$|^이동평균 지수 20 기간$/);
+  await expect(renamed).toBeVisible();
+  await expect.poll(async () => (await renamed.boundingBox())!.y - (await token(page, "m20", "period").boundingBox())!.y).toBeLessThan(40);
+});
+
+test("작은 팝오버에서 이동평균 선을 지운다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, MA60]);
+  await open(page);
+  await groupNumber(page, "m60").click();
+
+  await pop(page, "이동평균 60 기간").getByRole("button", { name: "이 선 지우기" }).click();
+
+  await expect(rowsOf(page)).toHaveCount(1);
+  await expect(token(page, "m20", "period")).toHaveText("20");
+  await saveLayout(page);
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
+});
+
+test("지표 이름을 누르면 작은 팝오버에서 끈다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, BOLLINGER]);
+  await open(page);
+
+  await row(page, "bb").locator("[data-indicator-edit]").click();
+  await pop(page, "볼린저 밴드 20 2").getByRole("button", { name: "끄기", exact: true }).click();
+
+  await expect(row(page, "bb")).toHaveCount(0);
+  await expect(page.getByText("지표를 지웠습니다")).toBeVisible();
+});
+
+test("이동평균 묶음의 이름을 누르면 그 묶음을 모두 끄고, 설정 모두 보기는 톱니 팝오버를 연다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, MA60, BOLLINGER]);
+  await open(page);
+  const groupName = page.getByRole("button", { name: "이동평균 설정 열기", exact: true });
+
+  await groupName.click();
+  await pop(page, "이동평균").getByRole("button", { name: "설정 모두 보기" }).click();
+  await expect(rightPanel(page)).toBeVisible();
+  await expect(detailRegion(page, /이동평균/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
+
+  await groupName.click();
+  await pop(page, "이동평균").getByRole("button", { name: "끄기", exact: true }).click();
+  await expect(rowsOf(page)).toHaveCount(1);
+  await expect(row(page, "bb")).toBeVisible();
+});
+
+test("이동평균 줄의 ＋를 누르면 안 쓴 기간의 선이 늘고 그 선의 팝오버가 열린다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  await row(page, "m20").hover();
+
+  await page.getByRole("button", { name: "이동평균 선 추가" }).click();
+
+  const popover = pop(page, "이동평균 5 기간");
+  await expect(popover.getByRole("textbox", { name: "기간" })).toBeFocused();
+  await expect(page.locator("[data-indicator-group-item]")).toHaveText(["20", "5"]);
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "ma", method: "sma", period: 5 }]);
 });

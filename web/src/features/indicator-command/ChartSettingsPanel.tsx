@@ -44,7 +44,7 @@ function shouldKeepChartSettingsPanelOpen(cellId: WindowId, target: Node): boole
   if (element.closest(".desktop-topbar") !== null) return true;
   if (element.closest("[data-layer-passthrough]") !== null) return true;
   return element.closest(`[data-cell="${CSS.escape(cellId)}"]`) !== null
-    && element.closest("[data-indicator-edit], [data-indicator-token], [data-indicator-command]") !== null;
+    && element.closest("[data-indicator-command]") !== null;
 }
 
 export function ChartSettingsPanel({ cellId }: { cellId: WindowId }) {

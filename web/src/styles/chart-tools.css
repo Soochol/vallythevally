@@ -55,6 +55,7 @@
 .ip-chips { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1); min-height:30px; }
 .ia-panel { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:var(--surface); }
 .ia-panel[hidden] { display:none; }
+.chart-pop.legend-pop { width:min(300px, calc(100vw - var(--ctl-s))); }
 .chart-pop .ia-panel, .crp-panel .ia-panel { background:transparent; }
 .ia-search-row { display:flex; flex:none; align-items:center; gap:var(--s2); }
 .ia-panel > .ia-search-row { margin:var(--s2) var(--s3) 0; }

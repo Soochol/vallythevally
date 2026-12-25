@@ -177,6 +177,8 @@ export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }
 export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
+export const QUICK_MA_PERIODS = [5, 10, 20, 60, 120, 240] as const;
+
 export const INDICATOR_TIER_SIZE = 8;
 export const INDICATOR_BASE_COUNT = INDICATOR_TIER_SIZE * 2;
 export const INDICATOR_COLORS = [

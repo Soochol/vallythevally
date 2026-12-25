@@ -27,7 +27,8 @@ import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { showDayOnMinuteCharts } from "../jump/jumpToBar";
-import { openIndicatorBubble } from "../indicator-command/open";
+import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
+import { addMaLine } from "../indicator-command/maActions";
 import { indicatorScrub } from "../indicator-command/scrub";
 import { useShownSettings } from "../indicator-command/preview";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
@@ -57,6 +58,15 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
   const config = cell?.chartSettings.indicators.find((i) => i.id === id);
   if (!cell || !config) return;
   switch (command) {
+    case "editGroup":
+      if (config.spec.kind === "ma") openLegendPop(cellId, { kind: "group", method: config.spec.method });
+      return;
+    case "addLine": {
+      if (config.spec.kind !== "ma") return;
+      const added = addMaLine(cellId, config.spec.method);
+      if (added !== null) openLegendPop(cellId, { kind: "value", indicatorId: added, field: "period" });
+      return;
+    }
     case "collapse":
       return store.togglePanel(cellId, config.panel);
     case "toggle":
@@ -99,6 +109,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     const panel = s.chartSettingsPanels[cellId];
     if (panel?.tab === "indicators" && panel.detail !== null) return panel.detail.indicatorId;
     if (s.chartPop?.kind === "indicator" && s.chartPop.cellId === cellId) return s.chartPop.indicatorId;
+    if (s.chartPop?.kind === "legend" && s.chartPop.cellId === cellId && s.chartPop.target.kind !== "group") return s.chartPop.target.indicatorId;
     return null;
   });
   const windowVisible = useWindowVisible();
