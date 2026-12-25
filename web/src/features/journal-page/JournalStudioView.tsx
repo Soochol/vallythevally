@@ -1,6 +1,7 @@
 import { scrollBehavior } from "../../lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
+import { FillsNeeded, type FillRequest } from "./AllFillsRequest";
 import { FilteredResults } from "./FilteredResults";
 import { hitHostOf } from "./hitHost";
 import { FillsTable } from "./FillsTable";
@@ -57,7 +58,9 @@ interface Props {
   readonly filteredTrades: readonly JournalTrade[];
   readonly visibleList: readonly JournalTrade[];
   readonly sales: readonly OpenSale[];
-  readonly saleStatus: SaleStatus;
+  readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
+  readonly counting: boolean;
+  readonly fillRequest: FillRequest | null;
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -87,7 +90,9 @@ export function JournalStudioView({
   filteredTrades,
   visibleList,
   sales,
-  saleStatus,
+  saleStatusOf,
+  counting,
+  fillRequest,
   summary,
   range,
   today,
@@ -174,7 +179,6 @@ export function JournalStudioView({
     const first = rows[0];
     return first?.kind === "sale" ? first.sale : null;
   }, [selection, groups, shownSales, rows]);
-  const counting = saleStatus === "receiving" && salesMatchingFilters(sales, filters, "all").length > 0;
 
   const resolved = useMemo<ResolvedSelection | null>(() => {
     if (groups.length === 0 || activeSale !== null) return null;
@@ -377,6 +381,7 @@ export function JournalStudioView({
         tradeCount={filteredTrades.length}
         isSyncingHistory={isSyncingHistory}
         pendingDays={pendingDays}
+        fillRequest={fillRequest}
         historyError={historyError}
         onRetryHistory={onRetryHistory}
       />
@@ -401,7 +406,7 @@ export function JournalStudioView({
           <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
             <TradeList
               rows={rows}
-              saleStatus={saleStatus}
+              saleStatusOf={saleStatusOf}
               counting={counting}
               count={visibleList.length}
               sort={sort}
@@ -426,7 +431,7 @@ export function JournalStudioView({
 
             <section className="jrn-detail-col" aria-label="개별 거래 타점 복기">
               {activeSale !== null ? (
-                <SaleDetail sale={activeSale} status={saleStatus} afterCost={afterCost} />
+                <SaleDetail sale={activeSale} status={saleStatusOf(activeSale)} afterCost={afterCost} onAsk={selectGroup} />
               ) : resolved === null || activeGroup === null ? (
                 <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
               ) : (
@@ -566,31 +571,37 @@ export function JournalStudioView({
             />
           )}
 
-          <JournalWhereSection
-            periodTrades={periodTrades}
-            patternIndex={pattern.index}
-            filteredListCount={visibleList.length}
-            onScrollTop={scrollTop}
-            hitHost={hitHost}
-            hits={filteredResults}
-            receiving={pendingDays > 0}
-          />
-          <JournalRulesSection
-            trades={filteredTrades}
-            periodTradeCount={periodTrades.length}
-            notes={notes}
-            patterns={pattern.index}
-            afterCost={afterCost}
-            demo={demoMode}
-            today={today}
-            onClearFilters={() => clearFilter("*")}
-          />
-          <JournalPatternSection
-            periodTrades={periodTrades}
-            pattern={pattern}
-            filteredListCount={visibleList.length}
-            onScrollTop={scrollTop}
-          />
+          {fillRequest !== null ? (
+            <FillsNeeded />
+          ) : (
+            <>
+              <JournalWhereSection
+                periodTrades={periodTrades}
+                patternIndex={pattern.index}
+                filteredListCount={visibleList.length}
+                onScrollTop={scrollTop}
+                hitHost={hitHost}
+                hits={filteredResults}
+                receiving={pendingDays > 0}
+              />
+              <JournalRulesSection
+                trades={filteredTrades}
+                periodTradeCount={periodTrades.length}
+                notes={notes}
+                patterns={pattern.index}
+                afterCost={afterCost}
+                demo={demoMode}
+                today={today}
+                onClearFilters={() => clearFilter("*")}
+              />
+              <JournalPatternSection
+                periodTrades={periodTrades}
+                pattern={pattern}
+                filteredListCount={visibleList.length}
+                onScrollTop={scrollTop}
+              />
+            </>
+          )}
           {hitHost === "outside" && filteredResults}
           {shortcutsOpen && (
             <ShortcutsDialog

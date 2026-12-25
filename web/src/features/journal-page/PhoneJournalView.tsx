@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import {
   aggregateSummary,
@@ -63,6 +64,7 @@ export type PhoneJournalSheet =
   | null;
 
 const NO_SALES: readonly OpenSale[] = [];
+const unmatchedSale = (): SaleStatus => "unmatched";
 
 interface DayBarEntry {
   readonly day: string;
@@ -85,7 +87,9 @@ export interface PhoneJournalViewProps {
   readonly filteredTrades: readonly JournalTrade[];
   readonly visibleList: readonly JournalTrade[];
   readonly sales?: readonly OpenSale[];
-  readonly saleStatus?: SaleStatus;
+  readonly saleStatusOf?: (sale: OpenSale) => SaleStatus;
+  readonly counting?: boolean;
+  readonly fillRequest?: FillRequest | null;
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -135,7 +139,9 @@ export function PhoneJournalView({
   filteredTrades,
   visibleList,
   sales = NO_SALES,
-  saleStatus = "unmatched",
+  saleStatusOf = unmatchedSale,
+  counting = false,
+  fillRequest = null,
   summary,
   range,
   today,
@@ -210,7 +216,6 @@ export function PhoneJournalView({
     [quick, summary, visibleList, afterCost],
   );
 
-  const tradeSummary = useMemo(() => aggregateSummary(filteredTrades, afterCost), [filteredTrades, afterCost]);
 
   const hasActiveFilter = useMemo(
     () =>
@@ -245,8 +250,8 @@ export function PhoneJournalView({
     return [...set];
   }, [periodTrades, notes, filters.tag]);
 
+  const allFilteredSales = useMemo(() => salesMatchingFilters(sales, filters, "all"), [sales, filters]);
   const shownSales = useMemo(() => salesMatchingFilters(sales, filters, quick), [sales, filters, quick]);
-  const counting = saleStatus === "receiving" && shownSales.length > 0;
 
   const dayBars = useMemo<readonly DayBarEntry[]>(() => {
     const byDay = new Map<string, { pnl: number; count: number }>();
@@ -460,6 +465,13 @@ export function PhoneJournalView({
           </div>
         )}
 
+        {fillRequest !== null && historyGap === null && (
+          <div className="phone-jrn-banner">
+            <span>누른 거래의 체결만 받습니다</span>
+            <AllFillsButton request={fillRequest} className="phone-jrn-clear-btn" />
+          </div>
+        )}
+
         {todayOnly ? (
           <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
         ) : isInitialLoading ? (
@@ -592,7 +604,8 @@ export function PhoneJournalView({
                       const toneCls = toneCssClass(pnl);
                       if (row.kind === "sale") {
                         const { sale } = row;
-                        const asked = saleStatus === "receiving" && selection?.kind === "group" && selection.key === sale.key;
+                        const status = saleStatusOf(sale);
+                        const asked = status === "receiving" && selection?.kind === "group" && selection.key === sale.key;
                         return (
                           <button
                             key={`sale:${sale.key}`}
@@ -604,7 +617,7 @@ export function PhoneJournalView({
                             <span className="phone-jrn-trade-left">
                               <span className="phone-jrn-trade-name">{sale.name}</span>
                               <span className="phone-jrn-trade-sub">
-                                {`${dayShortLabel(sale.day)} ${sale.qty.toLocaleString("ko-KR")}주 매도 · ${asked ? "이 날부터 받는 중" : SALE_STATUS_TEXT[saleStatus]}`}
+                                {`${dayShortLabel(sale.day)} ${sale.qty.toLocaleString("ko-KR")}주 매도 · ${asked ? "이 날부터 받는 중" : SALE_STATUS_TEXT[status]}`}
                               </span>
                             </span>
                             <span className={`phone-jrn-trade-right ${toneCls}`}>
@@ -647,144 +660,152 @@ export function PhoneJournalView({
                   </div>
                 )}
               </>
-            ) : counting && filteredTrades.length === 0 ? (
+            ) : counting && fillRequest === null && filteredTrades.length === 0 ? (
               <div className="phone-jrn-empty">
                 <HistoryGapState gap="receiving" errorText={null} onRetry={onRetryHistory} />
               </div>
             ) : (
               <div className="phone-jrn-analytics" data-testid="phone-journal-analytics">
-                <section className="phone-jrn-kpi-grid" data-testid="phone-journal-kpis">
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">승률</span>
-                    <span className="phone-jrn-kpi-val">
-                      {summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}
-                    </span>
-                  </div>
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">손익비</span>
-                    <span className="phone-jrn-kpi-val">
-                      {summary.rr > 0
-                        ? Number.isFinite(summary.rr)
-                          ? summary.rr.toFixed(2)
-                          : "∞"
-                        : "—"}
-                    </span>
-                  </div>
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">평균 수익</span>
-                    <span className="phone-jrn-kpi-val phone-jrn-tone-up">
-                      {summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}
-                    </span>
-                  </div>
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">평균 손실</span>
-                    <span className="phone-jrn-kpi-val phone-jrn-tone-dn">
-                      {summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}
-                    </span>
-                  </div>
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">평균 보유</span>
-                    <span className="phone-jrn-kpi-val">{formatHoldMinutes(avgHoldMin)}</span>
-                  </div>
-                  <div className="phone-jrn-kpi-card">
-                    <span className="phone-jrn-kpi-label">비용</span>
-                    <span className="phone-jrn-kpi-val">
-                      {formatCompactWon(summary.cost, false)}
-                    </span>
-                  </div>
-                </section>
+                {fillRequest === null && (
+                  <>
+                    <section className="phone-jrn-kpi-grid" data-testid="phone-journal-kpis">
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">승률</span>
+                        <span className="phone-jrn-kpi-val">
+                          {summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}
+                        </span>
+                      </div>
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">손익비</span>
+                        <span className="phone-jrn-kpi-val">
+                          {summary.rr > 0
+                            ? Number.isFinite(summary.rr)
+                              ? summary.rr.toFixed(2)
+                              : "∞"
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">평균 수익</span>
+                        <span className="phone-jrn-kpi-val phone-jrn-tone-up">
+                          {summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}
+                        </span>
+                      </div>
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">평균 손실</span>
+                        <span className="phone-jrn-kpi-val phone-jrn-tone-dn">
+                          {summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}
+                        </span>
+                      </div>
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">평균 보유</span>
+                        <span className="phone-jrn-kpi-val">{formatHoldMinutes(avgHoldMin)}</span>
+                      </div>
+                      <div className="phone-jrn-kpi-card">
+                        <span className="phone-jrn-kpi-label">비용</span>
+                        <span className="phone-jrn-kpi-val">
+                          {formatCompactWon(summary.cost, false)}
+                        </span>
+                      </div>
+                    </section>
 
-                <section className="phone-jrn-bar-card" data-testid="phone-journal-when-bars">
-                  <h2 className="phone-jrn-card-title">언제 벌었나</h2>
-                  {whenRows.length === 0 ? (
-                    <p className="phone-jrn-hero-sub">거래가 없습니다</p>
-                  ) : (
-                    <div className="phone-jrn-hbar-list">
-                      {whenRows.map((row) => {
-                        const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxWhenAbs) * 100));
-                        const tone = toneClass(row.pnl);
-                        return (
-                          <button
-                            key={row.id}
-                            type="button"
-                            className="phone-jrn-hbar-row"
-                            aria-pressed={filters.slot === row.id}
-                            onClick={() => toggleFilter("slot", row.id)}
-                          >
-                            <span className="phone-jrn-hbar-name">
-                              <span>{row.label}</span>
-                              <span className="phone-jrn-hbar-sub">{row.sub}</span>
-                            </span>
-                            <span className="phone-jrn-hbar-track" aria-hidden="true">
-                              <span
-                                className="phone-jrn-hbar-fill"
-                                data-tone={tone || "flat"}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </span>
-                            <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
-                              {formatWhereWon(row.pnl)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+                    <section className="phone-jrn-bar-card" data-testid="phone-journal-when-bars">
+                      <h2 className="phone-jrn-card-title">언제 벌었나</h2>
+                      {whenRows.length === 0 ? (
+                        <p className="phone-jrn-hero-sub">거래가 없습니다</p>
+                      ) : (
+                        <div className="phone-jrn-hbar-list">
+                          {whenRows.map((row) => {
+                            const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxWhenAbs) * 100));
+                            const tone = toneClass(row.pnl);
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                className="phone-jrn-hbar-row"
+                                aria-pressed={filters.slot === row.id}
+                                onClick={() => toggleFilter("slot", row.id)}
+                              >
+                                <span className="phone-jrn-hbar-name">
+                                  <span>{row.label}</span>
+                                  <span className="phone-jrn-hbar-sub">{row.sub}</span>
+                                </span>
+                                <span className="phone-jrn-hbar-track" aria-hidden="true">
+                                  <span
+                                    className="phone-jrn-hbar-fill"
+                                    data-tone={tone || "flat"}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </span>
+                                <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
+                                  {formatWhereWon(row.pnl)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
 
-                <section className="phone-jrn-bar-card" data-testid="phone-journal-style-bars">
-                  <h2 className="phone-jrn-card-title">어떻게 들어갔나</h2>
-                  {styleRows.length === 0 ? (
-                    <p className="phone-jrn-hero-sub">거래가 없습니다</p>
-                  ) : (
-                    <div className="phone-jrn-hbar-list">
-                      {styleRows.map((row) => {
-                        const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxStyleAbs) * 100));
-                        const tone = toneClass(row.pnl);
-                        return (
-                          <button
-                            key={row.id}
-                            type="button"
-                            className="phone-jrn-hbar-row"
-                            aria-pressed={filters.style === row.id}
-                            onClick={() => toggleFilter("style", row.id)}
-                          >
-                            <span className="phone-jrn-hbar-name">
-                              <span>{row.label}</span>
-                              <span className="phone-jrn-hbar-sub">{row.sub}</span>
-                            </span>
-                            <span className="phone-jrn-hbar-track" aria-hidden="true">
-                              <span
-                                className="phone-jrn-hbar-fill"
-                                data-tone={tone || "flat"}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </span>
-                            <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
-                              {formatWhereWon(row.pnl)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+                    <section className="phone-jrn-bar-card" data-testid="phone-journal-style-bars">
+                      <h2 className="phone-jrn-card-title">어떻게 들어갔나</h2>
+                      {styleRows.length === 0 ? (
+                        <p className="phone-jrn-hero-sub">거래가 없습니다</p>
+                      ) : (
+                        <div className="phone-jrn-hbar-list">
+                          {styleRows.map((row) => {
+                            const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxStyleAbs) * 100));
+                            const tone = toneClass(row.pnl);
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                className="phone-jrn-hbar-row"
+                                aria-pressed={filters.style === row.id}
+                                onClick={() => toggleFilter("style", row.id)}
+                              >
+                                <span className="phone-jrn-hbar-name">
+                                  <span>{row.label}</span>
+                                  <span className="phone-jrn-hbar-sub">{row.sub}</span>
+                                </span>
+                                <span className="phone-jrn-hbar-track" aria-hidden="true">
+                                  <span
+                                    className="phone-jrn-hbar-fill"
+                                    data-tone={tone || "flat"}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </span>
+                                <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
+                                  {formatWhereWon(row.pnl)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
 
                 <div className="phone-jrn-embedded">
                   <PeriodPnlSection
                     allTrades={allTrades}
                     filteredTrades={filteredTrades}
-                    summary={tradeSummary}
+                    sales={allFilteredSales}
+                    counting={counting}
+                    summary={summary}
                     range={range}
                     today={today}
                     onJumpToPeriod={handleJumpToPeriod}
                   />
-                  <PhoneJournalPatternSection
-                    periodTrades={periodTrades}
-                    pattern={pattern}
-                    filteredListCount={visibleList.length}
-                    onScrollTop={scrollTop}
-                  />
+                  {fillRequest === null && (
+                    <PhoneJournalPatternSection
+                      periodTrades={periodTrades}
+                      pattern={pattern}
+                      filteredListCount={visibleList.length}
+                      onScrollTop={scrollTop}
+                    />
+                  )}
                 </div>
               </div>
             )}

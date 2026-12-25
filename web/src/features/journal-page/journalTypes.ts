@@ -1,3 +1,4 @@
+import type { FillCost } from "../../api/generated/contract/FillCost";
 import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
 
@@ -73,6 +74,7 @@ export interface JournalFill {
   readonly qty: number;
   readonly orderNo: string;
   readonly fillAt: number | null;
+  readonly cost?: FillCost;
 }
 
 export interface JournalTrade {
@@ -98,6 +100,7 @@ export interface JournalTrade {
   readonly fee: number;
   readonly tax: number;
   readonly cost: number;
+  readonly costEstimated: boolean;
   readonly gross: number;
   readonly net: number;
   readonly avgBuy: number;
@@ -144,6 +147,7 @@ export type JournalSelection =
   | { readonly kind: "trade"; readonly id: string };
 
 export interface JournalSummary {
+  readonly costEstimated: boolean;
   readonly count: number;
   readonly buyAmt: number;
   readonly sellAmt: number;
@@ -190,6 +194,7 @@ export interface StoredExecutionRecord {
   readonly mfePct: number | null;
   readonly maePct: number | null;
   readonly fillAt: number | null;
+  readonly cost?: FillCost;
 }
 
 export interface SessionDef {

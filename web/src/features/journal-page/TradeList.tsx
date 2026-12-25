@@ -17,7 +17,7 @@ import { STYLE_SHORT, type JournalQuickFilter, type JournalSort, type JournalSym
 
 interface Props {
   readonly rows: readonly JournalListRow[];
-  readonly saleStatus: SaleStatus;
+  readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
   readonly counting: boolean;
   readonly count: number;
   readonly sort: JournalSort;
@@ -115,7 +115,7 @@ function SaleRow({ sale, status, prefixDay, active, afterCost, onSelect }: {
 
 export function TradeList({
   rows,
-  saleStatus,
+  saleStatusOf,
   counting,
   count,
   sort,
@@ -204,7 +204,7 @@ export function TradeList({
                   {dayHeader}
                   <SaleRow
                     sale={row.sale}
-                    status={saleStatus}
+                    status={saleStatusOf(row.sale)}
                     prefixDay={showDayHeaders || singleDay ? "" : `${dayShortLabel(row.day)} `}
                     active={activeKey === `sale:${row.key}`}
                     afterCost={afterCost}

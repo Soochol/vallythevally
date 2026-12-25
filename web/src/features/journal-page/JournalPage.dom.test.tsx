@@ -170,6 +170,7 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
         pendingDays: 0,
       },
       past: { kind: "full" },
+      missingDays: [],
     };
   });
   const forSpy = vi.spyOn(publicForensics, "computePublicExecutionForensics").mockImplementation(async (account, date) => {
@@ -247,6 +248,7 @@ async function stubJournalTradeFetch() {
       pendingDays: 0,
     },
     past: { kind: "full" },
+    missingDays: [],
   }));
   const forSpy = vi.spyOn(publicForensics, "computePublicExecutionForensics").mockResolvedValue({
     date: "20261127",

@@ -69,6 +69,7 @@ const TRADE: JournalTrade = {
   fee: 0,
   tax: 0,
   cost: 0,
+  costEstimated: true,
   gross: 10_000,
   net: 10_000,
   avgBuy: 70_000,

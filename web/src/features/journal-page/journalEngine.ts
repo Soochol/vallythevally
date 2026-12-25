@@ -1,3 +1,4 @@
+import type { FillCost } from "../../api/generated/contract/FillCost";
 import type { Venue } from "../../api/generated/Venue";
 import { parseTimeToSeconds } from "../../journal/timeOfDay";
 import { matchesPattern, parsePatternFilter, patternFilterLabel, type PatternIndex } from "./journalPatternConditions";
@@ -27,11 +28,21 @@ import {
   type SymbolTableRow,
 } from "./journalTypes";
 
+import { salePnl, summaryWithSales, type OpenSale } from "./realizedTrades";
+
 export const MINUS = "−";
 export const DOW_KO = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const FEE_RATE = 0.00015;
-const TAX_RATE = 0.0018;
+const SELL_TAX_RATES: readonly (readonly [from: string, rate: number])[] = [
+  ["2026-01-01", 0.002],
+  ["2025-01-01", 0.0015],
+  ["2024-01-01", 0.0018],
+  ["2023-01-01", 0.002],
+];
+const SELL_TAX_RATE_BEFORE_2023 = 0.0023;
 const SWING_LOOKBACK_DAYS = 14;
+
+export const sellTaxRateOn = (day: string): number => SELL_TAX_RATES.find(([from]) => day >= from)?.[1] ?? SELL_TAX_RATE_BEFORE_2023;
 
 export const pad2 = (n: number): string => String(n).padStart(2, "0");
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -290,6 +301,26 @@ export function resolveNote(trade: JournalTrade, notes: Record<string, JournalNo
   };
 }
 
+const shareOf = (cost: FillCost | undefined, quantity: number, whole: number): Pick<JournalFill, "cost"> =>
+  cost === undefined ? {} : { cost: { fee: (cost.fee * quantity) / whole, tax: (cost.tax * quantity) / whole } };
+
+const withMore = (fill: JournalFill, part: JournalFill): JournalFill => ({
+  ...fill,
+  qty: fill.qty + part.qty,
+  ...(fill.cost === undefined || part.cost === undefined ? {} : { cost: { fee: fill.cost.fee + part.cost.fee, tax: fill.cost.tax + part.cost.tax } }),
+});
+
+function brokerCost(fills: readonly JournalFill[]): FillCost | null {
+  let fee = 0;
+  let tax = 0;
+  for (const { cost } of fills) {
+    if (cost === undefined) return null;
+    fee += cost.fee;
+    tax += cost.tax;
+  }
+  return { fee: Math.round(fee), tax: Math.round(tax) };
+}
+
 export function buildRoundTrips(history: readonly StoredDayExecutions[]): readonly JournalTrade[] {
   interface RawFill {
     day: string;
@@ -305,6 +336,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
     mfePct: number | null;
     maePct: number | null;
     fillAt: number | null;
+    cost: FillCost | undefined;
   }
 
   const allFills: RawFill[] = [];
@@ -328,6 +360,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
         mfePct: ex.mfePct,
         maePct: ex.maePct,
         fillAt: ex.fillAt,
+        cost: ex.cost,
       });
     }
   }
@@ -372,8 +405,9 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
     const qty = rt.buys.reduce((s, f) => s + f.qty, 0);
     const buyAmt = rt.buys.reduce((s, f) => s + f.price * f.qty, 0);
     const sellAmt = rt.sells.reduce((s, f) => s + f.price * f.qty, 0);
-    const fee = Math.floor((buyAmt + sellAmt) * FEE_RATE);
-    const tax = Math.floor(sellAmt * TAX_RATE);
+    const charged = brokerCost([...rt.buys, ...rt.sells]);
+    const fee = charged?.fee ?? Math.floor((buyAmt + sellAmt) * FEE_RATE);
+    const tax = charged?.tax ?? Math.floor(rt.sells.reduce((s, f) => s + f.price * f.qty * sellTaxRateOn(f.day), 0));
     const cost = fee + tax;
     const gross = sellAmt - buyAmt;
     const net = gross - cost;
@@ -426,6 +460,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       fee,
       tax,
       cost,
+      costEstimated: charged === null,
       gross,
       net,
       avgBuy,
@@ -456,6 +491,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
         qty: f.qty,
         orderNo: f.orderNo,
         fillAt: f.fillAt,
+        ...(f.cost === undefined ? {} : { cost: f.cost }),
       };
       q.push({ fill, rem: f.qty, mfePct: f.mfePct, maePct: f.maePct });
       continue;
@@ -471,29 +507,32 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
         active.set(f.code, rt);
       }
 
+      const bought: JournalFill = { ...head.fill, qty: matched, ...shareOf(head.fill.cost, matched, head.fill.qty) };
       const lastBuy = rt.buys[rt.buys.length - 1];
       if (lastBuy !== undefined && lastBuy.orderNo === head.fill.orderNo && lastBuy.day === head.fill.day) {
-        rt.buys[rt.buys.length - 1] = { ...lastBuy, qty: lastBuy.qty + matched };
+        rt.buys[rt.buys.length - 1] = withMore(lastBuy, bought);
       } else {
-        rt.buys.push({ ...head.fill, qty: matched });
+        rt.buys.push(bought);
       }
       if (head.mfePct !== null) rt.buyHighs.push(head.mfePct);
       if (head.maePct !== null) rt.buyLows.push(head.maePct);
 
+      const sold: JournalFill = {
+        side: "sell",
+        day: f.day,
+        minutes: f.minutes,
+        timeLabel: formatMinutes(f.minutes),
+        price: f.price,
+        qty: matched,
+        orderNo: f.orderNo,
+        fillAt: f.fillAt,
+        ...shareOf(f.cost, matched, f.qty),
+      };
       const lastSell = rt.sells[rt.sells.length - 1];
       if (lastSell !== undefined && lastSell.orderNo === f.orderNo && lastSell.day === f.day) {
-        rt.sells[rt.sells.length - 1] = { ...lastSell, qty: lastSell.qty + matched };
+        rt.sells[rt.sells.length - 1] = withMore(lastSell, sold);
       } else {
-        rt.sells.push({
-          side: "sell",
-          day: f.day,
-          minutes: f.minutes,
-          timeLabel: formatMinutes(f.minutes),
-          price: f.price,
-          qty: matched,
-          orderNo: f.orderNo,
-          fillAt: f.fillAt,
-        });
+        rt.sells.push(sold);
       }
 
       head.rem -= matched;
@@ -742,6 +781,7 @@ export function aggregateSummary(trades: readonly JournalTrade[], afterCost: boo
   const rr = avgLoss < 0 ? avgWin / Math.abs(avgLoss) : avgWin > 0 ? 9.99 : 0;
 
   return {
+    costEstimated: trades.some((trade) => trade.costEstimated),
     count: trades.length,
     buyAmt,
     sellAmt,
@@ -907,17 +947,19 @@ export function buildPeriodSparkline(
   trades: readonly JournalTrade[],
   periodType: JournalPeriodType,
   afterCost: boolean,
+  sales: readonly OpenSale[] = [],
 ): readonly number[] {
-  if (trades.length === 0) return [];
+  if (trades.length === 0 && sales.length === 0) return [];
   if (periodType === "day") {
     const ordered = trades.slice().sort((a, b) => a.exitOrd - b.exitOrd);
     let cum = 0;
-    return [0, ...ordered.map((t) => (cum += tradePnl(t, afterCost)))];
+    return [0, ...ordered.map((t) => (cum += tradePnl(t, afterCost))), ...sales.map((sale) => (cum += salePnl(sale, afterCost)))];
   }
   const byDay = new Map<string, number>();
   for (const t of trades) {
     byDay.set(t.exitDay, (byDay.get(t.exitDay) ?? 0) + tradePnl(t, afterCost));
   }
+  for (const sale of sales) byDay.set(sale.day, (byDay.get(sale.day) ?? 0) + salePnl(sale, afterCost));
   const days = [...byDay.keys()].sort();
   let cum = 0;
   return [0, ...days.map((d) => (cum += byDay.get(d)!))];
@@ -940,6 +982,7 @@ const PERIOD_SORT_ACCESSOR: Record<PeriodSortKey, (row: PeriodTableRow) => numbe
 
 export interface BuildPeriodPnlRowsInput {
   readonly trades: readonly JournalTrade[];
+  readonly sales?: readonly OpenSale[];
   readonly periodType: JournalPeriodType;
   readonly grain: JournalPeriodGrain;
   readonly range: readonly [string, string];
@@ -952,6 +995,7 @@ export interface BuildPeriodPnlRowsInput {
 
 export function buildPeriodPnlRows({
   trades,
+  sales = [],
   periodType,
   grain,
   range,
@@ -967,6 +1011,12 @@ export function buildPeriodPnlRows({
     const list = byStart.get(startDay);
     if (list !== undefined) list.push(t);
     else byStart.set(startDay, [t]);
+  }
+  const salesByStart = new Map<string, OpenSale[]>();
+  for (const sale of sales) {
+    const startDay = bucketStartOf(grain, sale.day);
+    salesByStart.set(startDay, [...(salesByStart.get(startDay) ?? []), sale]);
+    if (!byStart.has(startDay)) byStart.set(startDay, []);
   }
 
   const effectiveEnd = range[1] > today ? today : range[1];
@@ -987,13 +1037,14 @@ export function buildPeriodPnlRows({
 
   const rows: PeriodTableRow[] = startDays.map((startDay) => {
     const list = byStart.get(startDay)!;
-    const summary = aggregateSummary(list, afterCost);
+    const bucketSales = salesByStart.get(startDay) ?? [];
+    const summary = summaryWithSales(aggregateSummary(list, afterCost), bucketSales, afterCost);
     cumPnl += summary.net;
     const endDay = bucketEndOf(grain, startDay);
     const isLive = grain !== "day" && startDay <= today && endDay >= today;
     const isPartial = grain === "week" && periodType !== "all" && (startDay < range[0] || endDay > range[1]);
     const flag: PeriodRowFlag | null = isLive ? "live" : isPartial ? "partial" : null;
-    const spark = buildPeriodSparkline(list, grain, afterCost);
+    const spark = buildPeriodSparkline(list, grain, afterCost, bucketSales);
     return {
       key: bucketKeyOf(grain, startDay),
       startDay,
@@ -1021,8 +1072,10 @@ export function buildPeriodPnlRows({
 export function buildSymbolTableRows(
   trades: readonly JournalTrade[],
   afterCost: boolean,
+  sales: readonly OpenSale[] = [],
 ): readonly SymbolTableRow[] {
   const byCode = new Map<string, { name: string; list: JournalTrade[] }>();
+  for (const sale of sales) byCode.set(sale.code, { name: sale.name, list: [] });
   for (const t of trades) {
     const existing = byCode.get(t.code);
     if (existing !== undefined) existing.list.push(t);
@@ -1031,7 +1084,7 @@ export function buildSymbolTableRows(
   const rows: SymbolTableRow[] = [...byCode.entries()].map(([code, g]) => ({
     code,
     name: g.name,
-    summary: aggregateSummary(g.list, afterCost),
+    summary: summaryWithSales(aggregateSummary(g.list, afterCost), sales.filter((sale) => sale.code === code), afterCost),
   }));
   rows.sort((a, b) => b.summary.net - a.summary.net || a.code.localeCompare(b.code));
   return rows;
@@ -1042,6 +1095,7 @@ export interface CalendarCell {
   readonly dayNum: number;
   readonly pnl: number;
   readonly count: number;
+  readonly sold: boolean;
   readonly inRange: boolean;
 }
 
@@ -1049,6 +1103,7 @@ export interface CalendarWeekRow {
   readonly cells: readonly (CalendarCell | null)[];
   readonly weekPnl: number;
   readonly weekCount: number;
+  readonly weekSold: boolean;
 }
 
 export function buildCalendarWeeks(
@@ -1056,6 +1111,7 @@ export function buildCalendarWeeks(
   range: readonly [string, string],
   trades: readonly JournalTrade[],
   afterCost: boolean,
+  sales: readonly OpenSale[] = [],
 ): { readonly year: number; readonly month: number; readonly weeks: readonly CalendarWeekRow[]; readonly maxAbs: number; readonly winDays: number; readonly lossDays: number } {
   const [yStr, mStr] = anchorDay.split("-");
   const year = Number(yStr) || 2026;
@@ -1069,6 +1125,11 @@ export function buildCalendarWeeks(
     cur.pnl += tradePnl(t, afterCost);
     cur.count += 1;
     byDay.set(t.exitDay, cur);
+  }
+  for (const sale of sales) {
+    if (!sale.day.startsWith(prefix)) continue;
+    const cur = byDay.get(sale.day) ?? { pnl: 0, count: 0 };
+    byDay.set(sale.day, { pnl: cur.pnl + salePnl(sale, afterCost), count: cur.count });
   }
 
   const vals = [...byDay.values()];
@@ -1089,6 +1150,7 @@ export function buildCalendarWeeks(
       dayNum: d,
       pnl: info?.pnl ?? 0,
       count: info?.count ?? 0,
+      sold: info !== undefined,
       inRange: iso >= range[0] && iso <= range[1],
     };
   }
@@ -1097,12 +1159,12 @@ export function buildCalendarWeeks(
     let weekPnl = 0;
     let weekCount = 0;
     for (const c of cells) {
-      if (c !== null && c.count > 0) {
+      if (c !== null && c.sold) {
         weekPnl += c.pnl;
         weekCount += c.count;
       }
     }
-    return { cells, weekPnl, weekCount };
+    return { cells, weekPnl, weekCount, weekSold: cells.some((cell) => cell !== null && cell.sold) };
   });
 
   return { year, month, weeks, maxAbs, winDays, lossDays };
@@ -1237,7 +1299,7 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
       const buyAmt = buys.reduce((s, f) => s + f.price * f.qty, 0);
       const sellAmt = sells.reduce((s, f) => s + f.price * f.qty, 0);
       const fee = Math.floor((buyAmt + sellAmt) * FEE_RATE);
-      const tax = Math.floor(sellAmt * TAX_RATE);
+      const tax = Math.floor(sellAmt * sellTaxRateOn(exitDay));
       const cost = fee + tax;
       const gross = sellAmt - buyAmt;
       const net = gross - cost;
@@ -1281,6 +1343,7 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
         fee,
         tax,
         cost,
+        costEstimated: false,
         gross,
         net,
         avgBuy,

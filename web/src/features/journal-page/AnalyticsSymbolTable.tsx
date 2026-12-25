@@ -6,11 +6,12 @@ import { SignedBar } from "./SignedBar";
 interface Props {
   readonly rows: readonly SymbolTableRow[];
   readonly summary: JournalSummary;
+  readonly counting: boolean;
   readonly afterCost: boolean;
   readonly onPick: (code: string) => void;
 }
 
-export function AnalyticsSymbolTable({ rows, summary, afterCost, onPick }: Props) {
+export function AnalyticsSymbolTable({ rows, summary, counting, afterCost, onPick }: Props) {
   const widest = Math.max(1, ...rows.map((row) => Math.abs(row.summary.net)));
   const netTone = toneClass(summary.net);
   const retTone = toneClass(summary.retPct);
@@ -46,8 +47,8 @@ export function AnalyticsSymbolTable({ rows, summary, afterCost, onPick }: Props
                               }}
                             >
                               <td>{row.name}</td>
-                              <td>{`${row.summary.count}건`}</td>
-                              <td className="jrn-sub">{row.summary.count > 0 ? `${row.summary.winRate.toFixed(0)}%` : "—"}</td>
+                              <td>{counting ? "—" : `${row.summary.count}건`}</td>
+                              <td className="jrn-sub">{!counting && row.summary.count > 0 ? `${row.summary.winRate.toFixed(0)}%` : "—"}</td>
                               <td className="jrn-tbl-bar"><SignedBar value={row.summary.net} widest={widest} /></td>
                               <td className="jrn-sub">{formatWon(row.summary.buyAmt, false)}</td>
                               <td className="jrn-sub">{formatWon(row.summary.sellAmt, false)}</td>
@@ -64,8 +65,8 @@ export function AnalyticsSymbolTable({ rows, summary, afterCost, onPick }: Props
                       <tfoot>
                         <tr>
                           <td>합계</td>
-                          <td>{`${summary.count}건`}</td>
-                          <td className="jrn-sub">{summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</td>
+                          <td>{counting ? "—" : `${summary.count}건`}</td>
+                          <td className="jrn-sub">{!counting && summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</td>
                           <td className="jrn-tbl-bar" />
                           <td className="jrn-sub">{formatWon(summary.buyAmt, false)}</td>
                           <td className="jrn-sub">{formatWon(summary.sellAmt, false)}</td>

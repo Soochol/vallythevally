@@ -56,3 +56,72 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
     await expect(total).toContainText(shownNet);
   });
 }
+
+for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as const) {
+  test(`${layout} 매매 복기의 전체 기간은 손익을 먼저 보이고 체결은 누른 거래와 모두 받기를 눌렀을 때만 받는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.clock.setSystemTime(TRADING_DAY_MORNING);
+    gateway.engineClockRate = HISTORY_CLOCK_RATE;
+    await showDirectMeta(context, gateway);
+    const sample = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
+    setupOperatorJournalRoutes(scenario, sample);
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1600, height: 900 });
+    const soldDays = ["20260205", "20260604"].map((day) => ({ ...sample.fillDays[0]!, day }));
+    const amount = (side: "buy" | "sell") => soldDays.flatMap(({ items }) => items).filter((fill) => fill.side === side).reduce((sum, fill) => sum + fill.price * fill.quantity, 0);
+    const net = amount("sell") - amount("buy") - (COST.fee + COST.tax) * soldDays.length;
+    const fills = kiwoomFillsOf(soldDays);
+    const realized = kiwoomRealizedOf(soldDays, COST);
+    kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
+    await openDirectJournal(page, kiwoom);
+
+    if (phone) {
+      await page.getByTestId("phone-journal-period-trigger").click();
+      await page.getByRole("dialog").getByRole("button", { name: "전체", exact: true }).click();
+      await page.keyboard.press("Escape");
+    } else {
+      await page.getByRole("radio", { name: "전체", exact: true }).or(page.getByRole("button", { name: "전체", exact: true })).first().click();
+    }
+    const total = page.getByTestId(phone ? "phone-journal-hero" : "journal-summary-net");
+    const shownNet = `+${net.toLocaleString("ko-KR")}원`;
+    await expect(total).toContainText(shownNet);
+    const sales = page.getByTestId(phone ? "phone-journal-sale-row" : "journal-sale-row-005930");
+    await expect(sales).toHaveCount(2);
+    const askAll = page.getByTestId("journal-all-fills");
+    await expect(askAll).toBeVisible();
+    const askedBefore = (day: string) => fillDaysAsked(kiwoom).filter((asked) => asked < day);
+    expect(askedBefore("20261001")).toEqual([]);
+
+    await sales.first().click();
+    await expect(page.getByTestId(phone ? "phone-journal-trade-row" : "journal-trade-row-005930")).toBeVisible();
+    await expect(sales).toHaveCount(1);
+    await expect(total).toContainText(shownNet);
+    await expect.poll(() => askedBefore("20261001").length).toBe(11);
+    expect(askedBefore("20260521")).toEqual([]);
+
+    await askAll.click();
+    await expect.poll(() => askedBefore("20261001").length).toBeGreaterThan(11);
+    await expect(askAll).toHaveCount(0);
+    await expect(total).toContainText(shownNet);
+  });
+}
+
+test("수익 분석은 체결을 받기 전에 실현손익으로 손익과 월별 달력을 그리고 건수는 비운다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
+  await showDirectMeta(context, gateway);
+  const sample = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
+  setupOperatorJournalRoutes(scenario, sample);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const soldDays = [{ ...sample.fillDays[0]!, day: "20260604" }];
+  const fills = kiwoomFillsOf(soldDays);
+  const realized = kiwoomRealizedOf(soldDays, COST);
+  kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
+  await openDirectJournal(page, kiwoom);
+  await page.goto("/journal/analytics");
+  await page.getByRole("radio", { name: "년", exact: true }).or(page.getByRole("button", { name: "년", exact: true })).first().click();
+  const net = 20 * 2_000 - COST.fee - COST.tax;
+  await expect(page.getByTestId("analytics-net-pnl")).toContainText(`+${net.toLocaleString("ko-KR")}`);
+  await expect(page.getByTestId("period-pnl-total")).toContainText(net.toLocaleString("ko-KR"));
+  await expect(page.getByTestId("period-pnl-total")).toContainText("—");
+  await expect(page.getByTestId("journal-all-fills")).toBeVisible();
+  expect(fillDaysAsked(kiwoom).filter((day) => day < "20261001")).toEqual([]);
+});

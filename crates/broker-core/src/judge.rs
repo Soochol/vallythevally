@@ -93,7 +93,7 @@ mod tests {
     }
 
     fn fill(order_no: &str, quantity: u64, price: u32, venue: OrderVenue, filled_at_ms: i64) -> Fill {
-        Fill { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, quantity, price, filled_at_ms, venue }
+        Fill { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, quantity, price, filled_at_ms, venue, cost: None }
     }
 
     const SENT: i64 = 100_000;

@@ -67,6 +67,8 @@
   flex: 1;
   display: grid;
   place-items: center;
+  place-content: center;
+  gap: var(--s3);
   color: var(--text-3);
   font-size: var(--fs-b);
 }

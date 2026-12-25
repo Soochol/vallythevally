@@ -344,6 +344,7 @@ pub fn kis_fills(pages: &[KisFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unrea
             price: won(&row.avg_prvs)?,
             filled_at_ms: clock_ms_any(&row.ord_tmd, now_ms)?,
             venue: fill_venue(&[&row.excg_id_dvsn_cd]).unwrap_or(OrderVenue::Sor),
+            cost: None,
         });
     }
     Ok(fills)

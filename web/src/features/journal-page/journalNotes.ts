@@ -93,6 +93,7 @@ export function combineDayExecutionsWithForensics(
         mfePct: f?.mfePct ?? null,
         maePct: f?.maePct ?? null,
         fillAt: f?.fillAt ?? null,
+        ...(ex.cost === undefined ? {} : { cost: ex.cost }),
       };
     });
     if (records.length > 0) byDay.set(day, { day, executions: records });

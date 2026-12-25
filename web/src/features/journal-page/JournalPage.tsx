@@ -4,8 +4,11 @@ import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
-import { realizedRange } from "../../journal/realizedSales";
-import { useEntryContexts, useExecutionForensics, useRealizedSales, useTradingExecutionHistory } from "../../journal/tradingApi";
+import { useQueryClient } from "@tanstack/react-query";
+import { addDays, enumerateDays, isWeekday } from "../../journal/historyPlan";
+import { missesSoldDay, realizedWindows, type DayRange } from "../../journal/realizedSales";
+import { useEntryContexts, useTradingExecutionHistory } from "../../journal/journalQueries";
+import { useExecutionForensics } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
@@ -15,6 +18,9 @@ import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import type { FillRequest } from "./AllFillsRequest";
+import { fillRuns } from "./fillRuns";
+import { REALIZED_SALES_QUERY_KEY, useRealizedSales } from "./useRealizedSales";
 import type { HistoryGap } from "./HistoryGapState";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
@@ -49,10 +55,19 @@ import "./journalPage.css";
 import "./journalReview.css";
 
 const NO_SALES: readonly OpenSale[] = [];
+const BUY_LOOKBACK_DAYS = 14;
+
+function daysAround(picked: string | null): DayRange | null {
+  if (picked === null) return null;
+  if (picked.length === 10) return [addDays(picked, -BUY_LOOKBACK_DAYS), picked];
+  const [from, to] = computePeriodRange({ type: "month", anchor: `${picked}-01` }, [], picked);
+  return [addDays(from, -BUY_LOOKBACK_DAYS), to];
+}
 
 interface AccumulatedHistory {
   readonly accountKey: string;
   readonly days: ReadonlyMap<string, readonly TradingExecution[]>;
+  readonly received: ReadonlySet<string>;
 }
 
 interface ContentProps {
@@ -147,7 +162,27 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     pickedDayRef.current = pickedDay;
   }, [pickedDay]);
   const wantedDay = useCallback(() => pickedDayRef.current, []);
-  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled, wantedDay);
+  const queryClient = useQueryClient();
+  const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
+  const fillScopeKey = `${accountKey}|${rangeKey}`;
+  const [accumulated, setAccumulated] = useState<AccumulatedHistory>(() => ({
+    accountKey,
+    days: new Map(),
+    received: new Set(),
+  }));
+  const [allFillsScope, setAllFillsScope] = useState<string | null>(null);
+  const windows = useMemo(() => realizedWindows(accountRef, historyRange, fallbackToday), [accountRef, historyRange, fallbackToday]);
+  const { data: realizedSales, failed: realizedFailed } = useRealizedSales(accountRef, windows, historyEnabled, fallbackToday);
+  const realizedIncomplete = useMemo(
+    () => realizedSales !== undefined && accumulated.accountKey === accountKey && missesSoldDay(realizedSales, accumulated.days, windows, fallbackToday),
+    [realizedSales, accumulated, accountKey, windows, fallbackToday],
+  );
+  const fillsOnDemand =
+    !demoMode && (period.type === "year" || period.type === "all") && windows.length > 0 && !realizedFailed && !realizedIncomplete && allFillsScope !== fillScopeKey;
+  const viewed = pickedDay ?? filters.day;
+  const viewedDays = useMemo(() => daysAround(viewed), [viewed]);
+  const askedDays = fillsOnDemand ? viewedDays : "all";
+  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled, wantedDay, askedDays);
   const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
   const historyData = historyResult?.history;
 
@@ -158,20 +193,19 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   const today = serverToday || fallbackToday;
 
-  const [accumulated, setAccumulated] = useState<AccumulatedHistory>(() => ({
-    accountKey,
-    days: new Map(),
-  }));
 
   useEffect(() => {
     setAccumulated((prev) =>
-      prev.accountKey === accountKey ? prev : { accountKey, days: new Map() },
+      prev.accountKey === accountKey ? prev : { accountKey, days: new Map(), received: new Set() },
     );
   }, [accountKey]);
 
   useEffect(() => {
-    if (historyData === undefined) return;
+    if (historyResult === undefined) return;
+    const { history: historyData, missingDays } = historyResult;
     setAccumulated((prev) => {
+      const missing = new Set(missingDays);
+      const received = new Set(prev.accountKey === accountKey ? prev.received : []);
       const next = prev.accountKey === accountKey ? new Map(prev.days) : new Map<string, readonly TradingExecution[]>();
       const returnedDays = new Set<string>();
       for (const entry of historyData.days) {
@@ -183,16 +217,21 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
         const from = normalizeDayString(historyData.from);
         const to = normalizeDayString(historyData.to);
         for (const existingDay of [...next.keys()]) {
-          if (existingDay >= from && existingDay <= to && !returnedDays.has(existingDay)) {
+          if (existingDay >= from && existingDay <= to && !returnedDays.has(existingDay) && !missing.has(existingDay)) {
             next.delete(existingDay);
           }
         }
       }
-      return { accountKey, days: next };
+      const lastDay = historyData.to < historyData.today ? historyData.to : historyData.today;
+      for (const day of enumerateDays(normalizeDayString(historyData.from), normalizeDayString(lastDay))) {
+        if (isWeekday(day) && !missing.has(day)) received.add(day);
+      }
+      return { accountKey, days: next, received };
     });
-  }, [accountKey, historyData]);
+  }, [accountKey, historyResult]);
 
   const daysForAccount = accumulated.accountKey === accountKey ? accumulated.days : new Map<string, readonly TradingExecution[]>();
+  const { received } = accumulated;
 
   const dayForensicsDate = useMemo(() => {
     if (period.type !== "day") return undefined;
@@ -227,8 +266,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   const forensicsQuery = useExecutionForensics(accountRef, forensicsEnabled, forensicsDate, publicForensicsExecutions);
 
-  const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
-  const backfillScopeKey = `${accountKey}|${rangeKey}`;
+  const backfillScopeKey = `${fillScopeKey}|${askedDays === "all" ? "all" : (askedDays?.join("~") ?? "saved")}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
   const historyStalled = usePendingDaysBackfill({
@@ -254,20 +292,23 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     [daysForAccount, forensicsQuery.data?.date, forensicsQuery.data?.items],
   );
 
-  const realizedSpan = useMemo(() => realizedRange(accountRef, today), [accountRef, today]);
-  const realizedQuery = useRealizedSales(accountRef, realizedSpan, historyEnabled);
-  const realizedSales = realizedQuery.data;
-  const realTrades = useMemo(() => withRealizedCosts(buildRoundTrips(mergedHistory), realizedSales ?? []), [mergedHistory, realizedSales]);
+  const realTrades = useMemo(() => {
+    const trades = fillRuns(mergedHistory, received).flatMap((run) => buildRoundTrips(run)).sort((left, right) => left.exitOrd - right.exitOrd);
+    return withRealizedCosts(trades, realizedSales ?? []);
+  }, [mergedHistory, received, realizedSales]);
   const demoTrades = useMemo(() => (demoMode ? generateDemoTrades(today) : []), [demoMode, today]);
   const allTrades = demoMode ? demoTrades : realTrades;
 
-  const range = useMemo(() => computePeriodRange(period, allTrades, today), [period, allTrades, today]);
+  const allSales = useMemo(() => (demoMode || realizedSales === undefined ? NO_SALES : openSales(realTrades, realizedSales)), [demoMode, realizedSales, realTrades]);
+  const range = useMemo(() => {
+    const [from, to] = computePeriodRange(period, allTrades, today);
+    if (period.type !== "all") return [from, to] as const;
+    const days = allSales.map((sale) => sale.day);
+    return [days.reduce((first, day) => (day < first ? day : first), from), days.reduce((last, day) => (day > last ? day : last), to)] as const;
+  }, [period, allTrades, allSales, today]);
 
-  const periodSales = useMemo(() => {
-    if (demoMode || (desktop && isAnalytics) || realizedSpan === null || realizedSales === undefined) return NO_SALES;
-    if (period.type === "all" || range[0] < realizedSpan[0]) return NO_SALES;
-    return openSales(realTrades, realizedSales.filter((sale) => sale.day >= range[0] && sale.day <= range[1]));
-  }, [demoMode, desktop, isAnalytics, realizedSpan, realizedSales, period.type, range, realTrades]);
+  const periodSales = useMemo(() => allSales.filter((sale) => sale.day >= range[0] && sale.day <= range[1]), [allSales, range]);
+  const filteredAllSales = useMemo(() => salesMatchingFilters(allSales, filters, "all"), [allSales, filters]);
   const filteredSales = useMemo(() => salesMatchingFilters(periodSales, filters, "all"), [periodSales, filters]);
 
   const publicNotes = usePublicJournalNotes(publicMode && !demoMode, accountRef, range, realTrades);
@@ -282,7 +323,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     accountRef,
     historyRange,
     historyUpdatedAt,
-    historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0,
+    historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0 && !fillsOnDemand,
   );
   const patternReadings = useMemo(
     () => demoMode ? new Map(allTrades.map((t, i) => [t.id, { context: { daily: { state: "measured", prevClose: 100 }, size: { state: "measured", marketCapWon: 5e12, avgValueWon20d: 2e10 }, volume: { state: "measured", intradayState: "measured", volumeToEntry: 2, prevVolumeToSameTime: 1, prevVolume: 1, avgVolume20d: 1, valueRankToEntry: 1 + (i % 300) }, market: { state: "measured", intradayState: "measured", indexChangePctAtEntry: (i % 5) - 2 }, intraday: { state: "measured", highToEntry: t.avgBuy * 1.02, lowToEntry: t.avgBuy * 0.98 }, flow: { state: "measured", programNetWonToEntry: ((i % 9) - 4) * 1e8, valueWonToEntry: 1e10 }, book: { state: "symbol_not_collected", asks: [], bids: [] }, price: t.avgBuy }, bins: new Map(PATTERN_CONDITIONS.map((c, k) => [c.id, c.bins[(i * (k + 3) + k) % c.bins.length]!])) } as never])) : buildPatternReadings(allTrades, contextsQuery.data?.items ?? []),
@@ -334,6 +375,10 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   );
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
+  const unreceivedDays = fillsOnDemand ? (historyResult?.missingDays ?? []).filter((day) => !received.has(day)).length : 0;
+  const fillRequest: FillRequest | null = unreceivedDays > 0 ? { days: unreceivedDays, ask: () => setAllFillsScope(fillScopeKey) } : null;
+  const counting = !demoMode && filteredSales.length > 0 && (historyPending || pendingDays > 0 || fillRequest !== null);
+  const realizedPending = fillsOnDemand && historyEnabled && realizedSales === undefined;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
   const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
   const pastCut = !demoMode && !todayOnly && historyResult?.past.kind === "cut" ? historyResult.past : null;
@@ -343,17 +388,23 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";
   const historyBroken = historyHasError || historyStalled;
   const historyError = !demoMode && historyBroken && !todayOnly ? historyErrorText : null;
-  const historyGap: HistoryGap | null =
-    demoMode || !historyEnabled || (!historyPending && !historyBroken && pendingDays === 0)
+  const historyGap: HistoryGap | null = realizedPending
+    ? "receiving"
+    : demoMode || !historyEnabled || (!historyPending && !historyBroken && pendingDays === 0)
       ? null
       : historyBroken
         ? periodTrades.length === 0 && filteredSales.length === 0 && (historyResult === undefined || pendingDays > 0) ? "failed" : null
         : filteredTrades.length === 0 && filteredSales.length === 0 ? "receiving" : null;
-  const saleStatus: SaleStatus = historyBroken ? "failed" : historyPending || pendingDays > 0 ? "receiving" : "unmatched";
+  const saleStatusOf = (sale: OpenSale): SaleStatus => {
+    const asked = askedDays === "all" || (askedDays !== null && sale.day >= askedDays[0] && sale.day <= askedDays[1]);
+    if (!received.has(sale.day) && !asked) return "unasked";
+    if (historyBroken) return "failed";
+    return asked && (historyPending || pendingDays > 0) ? "receiving" : "unmatched";
+  };
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
-    if (realizedSpan !== null) void realizedQuery.refetch();
+    void queryClient.invalidateQueries({ queryKey: [...REALIZED_SALES_QUERY_KEY, accountRef ?? ""] });
     void forensicsQuery.refetch();
   };
 
@@ -366,7 +417,9 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
         filteredTrades={filteredTrades}
         visibleList={visibleList}
         sales={periodSales}
-        saleStatus={saleStatus}
+        saleStatusOf={saleStatusOf}
+        counting={counting}
+        fillRequest={fillRequest}
         summary={summary}
         range={range}
         today={today}
@@ -418,6 +471,10 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             filteredAllTrades={filteredAllTrades}
             periodTrades={periodTrades}
             filteredTrades={filteredTrades}
+            allSales={filteredAllSales}
+            sales={filteredSales}
+            counting={counting}
+            fillRequest={fillRequest}
             summary={summary}
             range={range}
             today={today}
@@ -434,7 +491,9 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             filteredTrades={filteredTrades}
             visibleList={visibleList}
             sales={periodSales}
-            saleStatus={saleStatus}
+            saleStatusOf={saleStatusOf}
+        counting={counting}
+        fillRequest={fillRequest}
             summary={summary}
             range={range}
             today={today}

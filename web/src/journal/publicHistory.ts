@@ -14,6 +14,11 @@ const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
 const WEEKDAYS_PER_VISIT = 20;
 
+export type AskedDays = "all" | readonly [from: string, to: string] | null;
+
+const touches = ([from, to]: readonly [string, string], asked: AskedDays): boolean =>
+  asked === "all" || (asked !== null && from <= asked[1] && to >= asked[0]);
+
 export interface KnownCut {
   readonly today: string;
   readonly before: string;
@@ -79,6 +84,7 @@ export async function fetchPublicExecutionHistoryWith(
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
   wantedDay?: () => string | null,
+  asked: AskedDays = "all",
 ): Promise<ExecutionHistory> {
   const clearCountAtStart = deps.cache.clearCount();
   const accountRef = requestedAccountRef !== null && requestedAccountRef !== "" ? requestedAccountRef : await deps.defaultAccountRef();
@@ -100,7 +106,7 @@ export async function fetchPublicExecutionHistoryWith(
     return ledger.record(covered, ask === null ? null : await deps.fetchFromRuntime(accountRef, ask));
   };
 
-  const pieces: HistoryPiece[] = contiguousUncachedRanges(allDays, new Set(cached.keys())).flatMap((uncached) => piecesNewestFirst(uncached, accountRef));
+  const pieces: HistoryPiece[] = contiguousUncachedRanges(allDays, new Set(cached.keys())).flatMap((uncached) => piecesNewestFirst(uncached, accountRef)).filter(({ covered }) => touches(covered, asked));
   const knownCut = deps.knownCuts?.get(opaqueRef);
   let cutBefore = knownCut?.today === deviceToday ? knownCut.before : undefined;
   let servedFloor: string | undefined;
@@ -122,6 +128,7 @@ export async function fetchPublicExecutionHistoryWith(
     return {
       history: { accountRef, today: ledger.today(), from, to, days, pendingDays: waitingDays },
       past: missingBefore ? { kind: "cut", before: cutBefore! } : { kind: "full" },
+      missingDays: allDays.filter((day) => isWeekday(day) && !ledger.days.has(day) && (cutBefore === undefined || day >= cutBefore)),
     };
   };
 
@@ -180,6 +187,7 @@ export function fetchPublicExecutionHistory(
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
   wantedDay?: () => string | null,
+  asked?: AskedDays,
 ): Promise<ExecutionHistory> {
-  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal, onPartial, wantedDay);
+  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal, onPartial, wantedDay, asked);
 }

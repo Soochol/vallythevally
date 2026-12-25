@@ -23,18 +23,26 @@ import {
   toneClass,
   tradePnl,
 } from "./journalEngine";
+import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
 import { useJournalStore } from "./journalStore";
 import type { JournalPeriod, JournalSummary, JournalTrade } from "./journalTypes";
 import { PeriodPnlSection } from "./PeriodPnlSection";
 import { AnalyticsDayGrid, AnalyticsMonthGrid } from "./AnalyticsCalendar";
 import { AnalyticsSymbolTable } from "./AnalyticsSymbolTable";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
+import { salePnl, type OpenSale } from "./realizedTrades";
+
+const SALE_MINUTE = 1020;
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
   readonly filteredAllTrades: readonly JournalTrade[];
   readonly periodTrades: readonly JournalTrade[];
   readonly filteredTrades: readonly JournalTrade[];
+  readonly allSales: readonly OpenSale[];
+  readonly sales: readonly OpenSale[];
+  readonly counting: boolean;
+  readonly fillRequest: FillRequest | null;
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -58,6 +66,10 @@ export function JournalAnalyticsView({
   filteredAllTrades,
   periodTrades,
   filteredTrades,
+  allSales,
+  sales,
+  counting,
+  fillRequest,
   summary,
   range,
   today,
@@ -116,9 +128,10 @@ export function JournalAnalyticsView({
 
   const symbolNames = useMemo(() => {
     const map = new Map<string, string>();
+    for (const sale of allSales) map.set(sale.code, sale.name);
     for (const t of allTrades) map.set(t.code, t.name);
     return map;
-  }, [allTrades]);
+  }, [allTrades, allSales]);
 
   const tokens = useMemo(() => activeFilterTokens(filters, symbolNames), [filters, symbolNames]);
   const isAtToday = isPeriodAtToday(period, range, today);
@@ -148,29 +161,31 @@ export function JournalAnalyticsView({
     const n = single ? 540 : tradingDaysInRange.length;
     const sw = W / Math.max(1, n);
 
-    const xOfTrade = (t: JournalTrade) => {
-      if (single) return clamp(t.exitMin - 480 + 0.5, 0, 540) * sw;
-      const idx = dayIndex.get(t.exitDay) ?? 0;
-      return (idx + clamp(t.exitMin - 480 + 0.5, 0, 540) / 540) * sw;
+    const xAt = (day: string, minute: number) => {
+      const within = clamp(minute - 480 + 0.5, 0, 540);
+      return single ? within * sw : ((dayIndex.get(day) ?? 0) + within / 540) * sw;
     };
+    const results = [
+      ...filteredTrades.map((t) => ({ day: t.exitDay, minute: t.exitMin, name: t.name, pnl: tradePnl(t, afterCost), trade: t as JournalTrade | null })),
+      ...sales.map((sale) => ({ day: sale.day, minute: SALE_MINUTE, name: sale.name, pnl: salePnl(sale, afterCost), trade: null })),
+    ].sort((left, right) => left.day.localeCompare(right.day) || left.minute - right.minute);
 
     let cum = 0;
     let cmin = 0;
     let cmax = 0;
-    const pts: { x: number; cum: number; trade: JournalTrade }[] = [];
+    const pts: { x: number; cum: number; pnl: number; name: string; trade: JournalTrade | null }[] = [];
     const sums = new Map<string, number>();
     const cnt = new Map<string, number>();
     const cumEnd = new Map<string, number>();
 
-    for (const t of filteredTrades) {
-      const p = tradePnl(t, afterCost);
-      cum += p;
-      pts.push({ x: xOfTrade(t), cum, trade: t });
+    for (const { day, minute, name, pnl, trade } of results) {
+      cum += pnl;
+      pts.push({ x: xAt(day, minute), cum, pnl, name, trade });
       if (cum < cmin) cmin = cum;
       if (cum > cmax) cmax = cum;
-      sums.set(t.exitDay, (sums.get(t.exitDay) ?? 0) + p);
-      cnt.set(t.exitDay, (cnt.get(t.exitDay) ?? 0) + 1);
-      cumEnd.set(t.exitDay, cum);
+      sums.set(day, (sums.get(day) ?? 0) + pnl);
+      if (trade !== null) cnt.set(day, (cnt.get(day) ?? 0) + 1);
+      cumEnd.set(day, cum);
     }
 
     const cr = cmax - cmin || 1;
@@ -183,7 +198,7 @@ export function JournalAnalyticsView({
     const dArea = `${dLine}V${y0.toFixed(1)}H0Z`;
 
     const bars = single
-      ? pts.map((p) => ({ x: p.x, v: tradePnl(p.trade, afterCost) }))
+      ? pts.map((p) => ({ x: p.x, v: p.pnl }))
       : [...sums.entries()].map(([day, v]) => ({ x: ((dayIndex.get(day) ?? 0) + 0.5) * sw, v }));
 
     const bp = Math.max(0, ...bars.map((b) => b.v));
@@ -247,16 +262,16 @@ export function JournalAnalyticsView({
       endY: cy(endCum),
       areaColor: cum > 0 ? "var(--up)" : cum < 0 ? "var(--down)" : "var(--text-3)",
     };
-  }, [filteredTrades, tradingDaysInRange, range, afterCost, tlSize]);
+  }, [filteredTrades, sales, tradingDaysInRange, range, afterCost, tlSize]);
 
   const calendarMonth = useMemo(
-    () => buildCalendarWeeks(period.anchor, range, filteredAllTrades, afterCost),
-    [period.anchor, range, filteredAllTrades, afterCost],
+    () => buildCalendarWeeks(period.anchor, range, filteredAllTrades, afterCost, allSales),
+    [period.anchor, range, filteredAllTrades, afterCost, allSales],
   );
 
   const yearMonths = useMemo(() => {
     if (period.type !== "year" && period.type !== "all") return [];
-    const map = new Map<string, { ym: string; firstDay: string; pnl: number; count: number }>();
+    const map = new Map<string, { ym: string; firstDay: string; pnl: number; count: number; sold: boolean }>();
     const startYear = Number(range[0].slice(0, 4));
     const startMonth = Number(range[0].slice(5, 7));
     const endYear = Number(range[1].slice(0, 4));
@@ -265,7 +280,7 @@ export function JournalAnalyticsView({
     let m = startMonth;
     while (y < endYear || (y === endYear && m <= endMonth)) {
       const ym = `${y}-${pad2(m)}`;
-      map.set(ym, { ym, firstDay: `${ym}-15`, pnl: 0, count: 0 });
+      map.set(ym, { ym, firstDay: `${ym}-15`, pnl: 0, count: 0, sold: false });
       m += 1;
       if (m > 12) {
         m = 1;
@@ -278,14 +293,22 @@ export function JournalAnalyticsView({
       if (entry !== undefined) {
         entry.pnl += tradePnl(t, afterCost);
         entry.count += 1;
+        entry.sold = true;
+      }
+    }
+    for (const sale of sales) {
+      const entry = map.get(sale.day.slice(0, 7));
+      if (entry !== undefined) {
+        entry.pnl += salePnl(sale, afterCost);
+        entry.sold = true;
       }
     }
     return [...map.values()];
-  }, [period.type, range, filteredTrades, afterCost]);
+  }, [period.type, range, filteredTrades, sales, afterCost]);
 
   const symbolRows = useMemo(
-    () => buildSymbolTableRows(filteredTrades, afterCost),
-    [filteredTrades, afterCost],
+    () => buildSymbolTableRows(filteredTrades, afterCost, sales),
+    [filteredTrades, afterCost, sales],
   );
 
   const jumpToPeriod = (nextPeriod: JournalPeriod) => {
@@ -312,7 +335,7 @@ export function JournalAnalyticsView({
   const tlMetaText =
     view === "cal"
         ? period.type === "year" || period.type === "all"
-          ? `${yearMonths.filter((m) => m.count > 0 && m.pnl > 0).length}승월 · ${yearMonths.filter((m) => m.count > 0 && m.pnl < 0).length}패월`
+          ? `${yearMonths.filter((m) => m.sold && m.pnl > 0).length}승월 · ${yearMonths.filter((m) => m.sold && m.pnl < 0).length}패월`
           : `${calendarMonth.year}년 ${calendarMonth.month}월 · ${calendarMonth.winDays}승일 · ${calendarMonth.lossDays}패일`
         : `${symbolRows.length}개 종목`;
 
@@ -381,6 +404,7 @@ export function JournalAnalyticsView({
               {pendingDays > 0 ? `과거 체결 불러오는 중 (${pendingDays}일 남음)` : "체결 불러오는 중…"}
             </span>
           )}
+          {fillRequest !== null && <AllFillsButton request={fillRequest} />}
           {historyError !== null && (
             <button type="button" className="jrn-txt-btn" data-testid="analytics-retry-history" onClick={onRetryHistory}>
               {`${historyError} · 다시 시도`}
@@ -401,7 +425,7 @@ export function JournalAnalyticsView({
           />
           {tokens.length > 0 && (
             <button type="button" className="jrn-route-btn jrn-route-primary" onClick={() => void navigate("/journal")}>
-              {`조건 거래 ${summary.count}건 복기 ↗`}
+              {counting ? "조건 거래 복기 ↗" : `조건 거래 ${summary.count}건 복기 ↗`}
             </button>
           )}
         </div>
@@ -424,7 +448,7 @@ export function JournalAnalyticsView({
                 )}
               </div>
               <div className="jrn-h-scope">
-                {summary.count !== periodTrades.length ? `조건 적용 ${summary.count}건 · 기간 전체 ${periodTrades.length}건` : ""}
+                {!counting && summary.count !== periodTrades.length ? `조건 적용 ${summary.count}건 · 기간 전체 ${periodTrades.length}건` : ""}
               </div>
               <div className="jrn-h-net-row">
                 <div className="jrn-h-net" data-testid="analytics-net-pnl">
@@ -445,32 +469,32 @@ export function JournalAnalyticsView({
                 </div>
                 <div className="jrn-ledger-row">
                   <span>수수료와 세금</span>
-                  <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${formatWon(summary.cost, false)}원`}</b>
+                  <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${summary.costEstimated ? "약 " : ""}${formatWon(summary.cost, false)}원`}</b>
                 </div>
                 <dl className="jrn-ledger-facts">
                   <div className="jrn-ledger-row">
                     <dt>거래</dt>
-                    <dd>{`${summary.count}건 (스윙 ${summary.swingCount})`}</dd>
+                    <dd>{counting ? "—" : `${summary.count}건 (스윙 ${summary.swingCount})`}</dd>
                   </div>
                   <div className="jrn-ledger-row">
                     <dt>승률</dt>
-                    <dd>{summary.count > 0 ? `${summary.winRate.toFixed(1)}% (${summary.wins}승 ${summary.losses}패)` : "—"}</dd>
+                    <dd>{!counting && summary.count > 0 ? `${summary.winRate.toFixed(1)}% (${summary.wins}승 ${summary.losses}패)` : "—"}</dd>
                   </div>
                   <div className="jrn-ledger-row">
                     <dt>평균 수익, 평균 손실</dt>
                     <dd>
-                      <span className="jrn-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
+                      <span className="jrn-up">{!counting && summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
                       {", "}
-                      <span className="jrn-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
+                      <span className="jrn-dn">{!counting && summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
                     </dd>
                   </div>
                   <div className="jrn-ledger-row">
                     <dt>손익비</dt>
-                    <dd>{summary.wins > 0 && summary.losses > 0 ? summary.rr.toFixed(2) : "—"}</dd>
+                    <dd>{!counting && summary.wins > 0 && summary.losses > 0 ? summary.rr.toFixed(2) : "—"}</dd>
                   </div>
                   <div className="jrn-ledger-row">
                     <dt>최대 낙폭</dt>
-                    <dd>{summary.mdd < 0 ? formatCompactWon(summary.mdd) : "—"}</dd>
+                    <dd>{!counting && summary.mdd < 0 ? formatCompactWon(summary.mdd) : "—"}</dd>
                   </div>
                 </dl>
               </div>
@@ -497,7 +521,7 @@ export function JournalAnalyticsView({
 
               <div ref={tlRef} className="jrn-tl-body" data-testid="analytics-explorer-body">
                 {view === "flow" && (
-                  filteredTrades.length === 0 ? (
+                  flowModel.pts.length === 0 ? (
                     <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
                   ) : (
                     <div
@@ -510,17 +534,16 @@ export function JournalAnalyticsView({
                           for (const p of flowModel.pts) {
                             if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
                           }
-                          const tp = tradePnl(best.trade, afterCost);
                           setFlowHover({
                             x: best.x,
-                            title: best.trade.name,
+                            title: best.name,
                             rows: [
-                              { label: "청산", value: formatMinutes(best.trade.exitMin) },
-                              { label: "손익", value: `${formatWon(tp)}원`, tone: toneClass(tp) },
+                              ...(best.trade === null ? [] : [{ label: "청산", value: formatMinutes(best.trade.exitMin) }]),
+                              { label: "손익", value: `${formatWon(best.pnl)}원`, tone: toneClass(best.pnl) },
                               { label: "누적", value: `${formatWon(best.cum)}원` },
                             ],
                             targetDay: null,
-                            targetTradeId: best.trade.id,
+                            targetTradeId: best.trade?.id ?? null,
                           });
                         } else {
                           const idx = clamp(Math.floor(x / flowModel.sw), 0, tradingDaysInRange.length - 1);
@@ -541,7 +564,7 @@ export function JournalAnalyticsView({
                             rows: [
                               { label: "당일", value: `${formatWon(v)}원`, tone: toneClass(v) },
                               { label: "누적", value: `${formatWon(ce)}원` },
-                              { label: "거래", value: `${flowModel.cnt.get(day) ?? 0}건` },
+                              { label: "거래", value: counting ? "—" : `${flowModel.cnt.get(day) ?? 0}건` },
                             ],
                             targetDay: day,
                             targetTradeId: null,
@@ -625,9 +648,9 @@ export function JournalAnalyticsView({
 
                 {view === "cal" && (
                   period.type === "year" || period.type === "all" ? (
-                    <AnalyticsMonthGrid months={yearMonths} showYear={period.type === "all"} onPick={jumpToMonth} />
+                    <AnalyticsMonthGrid counting={counting} months={yearMonths} showYear={period.type === "all"} onPick={jumpToMonth} />
                   ) : (
-                    <AnalyticsDayGrid weeks={calendarMonth.weeks} widest={calendarMonth.maxAbs} period={period} firstDay={range[0]} onPick={jumpToDay} />
+                    <AnalyticsDayGrid counting={counting} weeks={calendarMonth.weeks} widest={calendarMonth.maxAbs} period={period} firstDay={range[0]} onPick={jumpToDay} />
                   )
                 )}
 
@@ -635,7 +658,7 @@ export function JournalAnalyticsView({
                   symbolRows.length === 0 ? (
                     <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
                   ) : (
-                    <AnalyticsSymbolTable rows={symbolRows} summary={summary} afterCost={afterCost} onPick={jumpToSymbol} />
+                    <AnalyticsSymbolTable rows={symbolRows} summary={summary} counting={counting} afterCost={afterCost} onPick={jumpToSymbol} />
                   )
                 )}
               </div>
@@ -648,6 +671,8 @@ export function JournalAnalyticsView({
           <PeriodPnlSection
             allTrades={allTrades}
             filteredTrades={filteredTrades}
+            sales={sales}
+            counting={counting}
             summary={summary}
             range={range}
             today={today}

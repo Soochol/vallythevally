@@ -1,3 +1,4 @@
+import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
 import { Segmented } from "../ui/Segmented";
 import { Select } from "../menu/Select";
 import { formatWon, toneClass } from "./journalEngine";
@@ -6,6 +7,7 @@ import { useJournalStore } from "./journalStore";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalSummary } from "./journalTypes";
 
 interface Props {
+  readonly fillRequest: FillRequest | null;
   readonly periodLabel: string;
   readonly atToday: boolean;
   readonly today: string;
@@ -21,6 +23,7 @@ interface Props {
 }
 
 export function JournalTopBar({
+  fillRequest,
   periodLabel,
   atToday,
   today,
@@ -108,6 +111,7 @@ export function JournalTopBar({
             {pendingDays > 0 ? `동기화 중 (${pendingDays}일)` : "불러오는 중…"}
           </span>
         )}
+        {fillRequest !== null && <AllFillsButton request={fillRequest} />}
         {historyError !== null && (
           <button type="button" className="jrn-txt-btn" data-testid="journal-retry-history" onClick={onRetryHistory}>
             {`${historyError} · 다시 시도`}

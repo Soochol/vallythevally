@@ -22,6 +22,7 @@ import {
   resolveTradesVenue,
   tfStepMinutes,
   weekNameOf,
+  sellTaxRateOn,
 } from "./journalEngine";
 import { loadJournalNotes } from "./journalNotes";
 import { combineDayExecutionsWithForensics } from "./journalNotes";
@@ -740,4 +741,30 @@ describe("줄인 금액에 붙이는 단위", () => {
   it("만과 억에는 원을 붙이고 원으로 끝난 값에는 다시 붙이지 않는다", () => {
     expect([compactWonAmount(3_017), compactWonAmount(1_400_000), compactWonAmount(250_000_000)]).toEqual(["3,017원", "140만원", "2.50억원"]);
   });
+});
+
+it.each([
+  ["2022-12-29", 0.0023],
+  ["2023-01-02", 0.002],
+  ["2024-01-02", 0.0018],
+  ["2025-01-02", 0.0015],
+  ["2026-01-02", 0.002],
+])("%s에 판 주식의 거래세율은 %f이다", (day, rate) => {
+  expect(sellTaxRateOn(day)).toBe(rate);
+});
+
+it("증권사가 체결마다 준 수수료와 세금을 나눠 판 수량만큼 쓰고 하나라도 없으면 어림한다", () => {
+  const execution = (orderNo: string, side: "buy" | "sell", quantity: number, time: string, cost?: { fee: number; tax: number }) => ({
+    orderNo, code: "005930", name: "삼성전자", side, quantity, price: 70_000, time, venue: "krx" as const, mfePct: null, maePct: null, fillAt: null,
+    ...(cost === undefined ? {} : { cost }),
+  });
+  const costsOf = (tax: { fee: number; tax: number } | undefined) =>
+    buildRoundTrips([{ day: "2026-12-10", executions: [
+      execution("B1", "buy", 4, "09:01:00", { fee: 40, tax: 0 }),
+      execution("S1", "sell", 4, "09:02:00", { fee: 40, tax: 560 }),
+      execution("B2", "buy", 6, "09:03:00", { fee: 60, tax: 0 }),
+      execution("S2", "sell", 6, "09:04:00", tax),
+    ] }]).map(({ fee, tax, costEstimated }) => [fee, tax, costEstimated]);
+  expect(costsOf({ fee: 61, tax: 841 })).toEqual([[80, 560, false], [121, 841, false]]);
+  expect(costsOf(undefined).map(([, , estimated]) => estimated)).toEqual([false, true]);
 });
