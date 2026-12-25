@@ -225,6 +225,11 @@ test("숫자를 누르면 바로 아래 작은 팝오버에서 값·굵기를 �
   await expect(number).toHaveText("60");
   await popover.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
   await expect.poll(async () => (await page.evaluate(() => window.frameProbe.snapshot())).filter((series) => series.type === "Custom").map((series) => series.style.width)).toContain(3);
+  const before = (await colorsOf(page))[0];
+  await expect(popover.getByRole("group", { name: "색상표", exact: true })).toHaveCount(0);
+  await popover.getByRole("button", { name: /^선 색/ }).click();
+  await popover.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: /^빨강 / }).first().click();
+  await expect.poll(async () => (await colorsOf(page))[0]).not.toBe(before);
   await page.keyboard.press("Escape");
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);

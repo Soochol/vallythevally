@@ -1,6 +1,7 @@
 import { indicatorCssColor, QUICK_MA_PERIODS, shownColor } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import { TextButton } from "../ui/WindowRows";
+
 export function MaPeriodButtons({ lines, chartBg, onToggle }: {
   lines: readonly IndicatorConfig[];
   chartBg: string;

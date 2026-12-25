@@ -148,7 +148,8 @@ function ValueForm({ cellId, editor, field, onClose }: { cellId: WindowId; edito
             <Segmented label="계산 방식" mode="pressed" size="xs" variant="plain" options={MA_METHODS} value={draft.form.text.method === "ema" ? "ema" : "sma"} onChange={(method) => setText("method", method)} />
           </Row>
         )}
-        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} only="line" lineSample={false} foldColors />      </PopoverFrame>
+        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} only="line" lineSample={false} foldColors startColorsFolded />
+      </PopoverFrame>
   );
 }
 
