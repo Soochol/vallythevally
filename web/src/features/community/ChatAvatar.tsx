@@ -1,7 +1,12 @@
 import { useMemo } from "react";
+import { BrandStrands } from "../brand";
 import { buildChatAvatarSpec } from "./chatAvatar";
 import { buildVolumeRingBars, clampLevel, levelTier } from "./levelModel";
 import "./levelBadge.css";
+
+const ACCOUNT_DISC_RADIUS = 19;
+const OPERATOR_DISC_RADIUS = 27;
+const OPERATOR_SYMBOL_PLACE = "translate(32 32) scale(0.32) translate(-60 -60)";
 
 export type ChatAvatarSize = "sm" | "md" | "post" | "menu";
 export type ChatAvatarEdge = "overlay" | "surface" | "bg";
@@ -45,17 +50,9 @@ export function ChatAvatar({
       aria-hidden="true"
     >
       <svg viewBox="0 0 64 64">
-        <circle className="ch-av-bg" cx="32" cy="32" r="19" />
+        <circle className="ch-av-bg" cx="32" cy="32" r={spec.kind === "operator" ? OPERATOR_DISC_RADIUS : ACCOUNT_DISC_RADIUS} />
         {spec.kind === "operator" ? (
-          <text
-            className="ch-av-fg ch-av-op-text"
-            stroke="none"
-            x="32"
-            y="36.5"
-            textAnchor="middle"
-          >
-            tk
-          </text>
+          <BrandStrands transform={OPERATOR_SYMBOL_PLACE} />
         ) : (
           spec.candles.map((candle, index) => (
             <g key={index}>
