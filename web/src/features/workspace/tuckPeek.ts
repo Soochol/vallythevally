@@ -11,7 +11,7 @@ export const useTuckPeek = create<{ window: WindowId | null; anchor: number }>((
 
 let pendingClose: number | undefined;
 
-export function holdPeek(): void {
+function holdPeek(): void {
   clearTimeout(pendingClose);
 }
 
