@@ -1,5 +1,5 @@
 use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, DefParam, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, Trivia, UnaryOp};
-use crate::check::subject;
+use crate::check::{object, subject, topic};
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::lexer::{Token, TokenKind, TriviaItem, TriviaKind};
 use crate::limits;
@@ -47,7 +47,7 @@ fn outside(keyword: &str) -> String {
         "None" => " 값이 없는 칸은 결측으로 처리됩니다.",
         _ => "",
     };
-    format!("`{keyword}`는 전략 코드에서 쓰지 않습니다.{advice}")
+    format!("{} 전략 코드에서 쓰지 않습니다.{advice}", topic(keyword))
 }
 
 impl Parser<'_> {
@@ -386,7 +386,7 @@ impl Parser<'_> {
             ExprKind::Name(name) => Ident { name, span: expr.span },
             ExprKind::Attribute { name, .. } => {
                 self.sync();
-                return self.error(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 `.{}`은 쓸 수 없습니다. `.shift(n)`만 받습니다.", name.name));
+                return self.error(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 {} 쓸 수 없습니다. `.shift(n)`만 받습니다.", topic(&format!(".{}", name.name))));
             }
             _ => {
                 self.sync();
@@ -489,7 +489,7 @@ impl Parser<'_> {
                     return p.error(param.span, Category::Syntax, "기본값이 있는 매개변수 뒤에 기본값 없는 매개변수를 쓸 수 없습니다.");
                 }
                 if params.iter().any(|q| q.name.name == param.name) {
-                    return p.error(param.span, Category::Syntax, format!("매개변수 `{}`를 두 번 썼습니다.", param.name));
+                    return p.error(param.span, Category::Syntax, format!("매개변수 {} 두 번 썼습니다.", object(&param.name)));
                 }
                 params.push(DefParam { name: param, default });
                 if !p.eat_op(",") {
@@ -839,7 +839,7 @@ impl Parser<'_> {
                     self.make(ExprKind::Bool(name == "True"), span)
                 }
                 "None" | "lambda" | "yield" | "await" => self.error(span, Category::OutsideSubset, outside(&name)),
-                _ if is_keyword(&name) => self.error(span, Category::Syntax, format!("여기에 `{name}`가 올 수 없습니다.")),
+                _ if is_keyword(&name) => self.error(span, Category::Syntax, format!("여기에 {} 올 수 없습니다.", subject(&name))),
                 _ => {
                     self.advance();
                     self.make(ExprKind::Name(name), span)

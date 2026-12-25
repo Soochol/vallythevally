@@ -159,7 +159,9 @@ fn has_batchim(word: &str) -> bool {
     match lower.chars().last() {
         Some('0' | '1' | '3' | '6' | '7' | '8') => true,
         Some('l' | 'm' | 'n') => true,
-        Some('e') => lower.ends_with("le") || lower.ends_with("ile"),
+        Some(syllable @ '가'..='힣') => !(syllable as u32 - '가' as u32).is_multiple_of(28),
+        Some('e') => ["le", "me", "ne"].iter().any(|ending| lower.ends_with(ending)),
+        Some('g') => lower.ends_with("ng"),
         _ => false,
     }
 }
@@ -168,7 +170,7 @@ pub(crate) fn particle<'p>(word: &str, after_batchim: &'p str, after_vowel: &'p 
     if has_batchim(word) { after_batchim } else { after_vowel }
 }
 
-fn topic(word: &str) -> String {
+pub(crate) fn topic(word: &str) -> String {
     format!("`{word}`{}", particle(word, "은", "는"))
 }
 
@@ -176,7 +178,7 @@ fn topic_phrase(phrase: &str) -> String {
     let quoted = phrase.strip_suffix('`').and_then(|rest| rest.rsplit_once('`'));
     match quoted {
         Some((before, word)) => format!("{before}{}", topic(word)),
-        None => format!("{phrase}은"),
+        None => format!("{phrase}{}", particle(phrase, "은", "는")),
     }
 }
 
@@ -186,6 +188,14 @@ pub(crate) fn object(word: &str) -> String {
 
 pub(crate) fn subject(word: &str) -> String {
     format!("`{word}`{}", particle(word, "이", "가"))
+}
+
+fn naming(word: &str) -> String {
+    format!("`{word}`{}", particle(word, "이라는", "라는"))
+}
+
+fn before_parentheses(text: &str) -> &str {
+    text.strip_suffix(')').and_then(|rest| rest.rsplit_once('(')).map_or(text, |(before, _)| before.trim_end())
 }
 
 fn grouped(value: u64) -> String {
@@ -421,7 +431,7 @@ impl<'m> Checker<'m> {
                             format!("재귀 호출은 쓸 수 없습니다. {} 자기 자신을 부릅니다({path}).", subject(head))
                         } else {
                             let via = cycle[1..].iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
-                            format!("재귀 호출은 쓸 수 없습니다. {} {via}를 거쳐 자기 자신을 부릅니다({path}).", subject(head))
+                            format!("재귀 호출은 쓸 수 없습니다. {} {via}{} 거쳐 자기 자신을 부릅니다({path}).", subject(head), particle(&cycle[cycle.len() - 1], "을", "를"))
                         };
                         self.report(span, Category::Blocked(Blocked::Recursion), message);
                     }
@@ -671,7 +681,7 @@ impl<'m> Checker<'m> {
         } else if tt.is_boolean() && ot.is_boolean() {
             Ty::boolean_of(series)
         } else {
-            return self.fail(span, Category::Invalid, format!("조건식의 두 값은 형이 같아야 하는데 {}와 {}입니다.", tt.korean(), ot.korean()));
+            return self.fail(span, Category::Invalid, format!("조건식의 두 값은 형이 같아야 하는데 {}{} {}입니다.", tt.korean(), particle(tt.korean(), "과", "와"), ot.korean()));
         };
         self.add(Node::Select { test, then, otherwise }, ty, span)
     }
@@ -848,8 +858,8 @@ impl<'m> Checker<'m> {
             .filter(|(d, c)| *d <= 2 && *d < c.chars().count() && *d < name.chars().count())
             .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
         let message = match best {
-            Some((_, guess)) => format!("`{name}`라는 이름이 없습니다. `{guess}`를 뜻했나요?"),
-            None => format!("`{name}`라는 이름이 없습니다."),
+            Some((_, guess)) => format!("{} 이름이 없습니다. {} 뜻했나요?", naming(name), object(guess)),
+            None => format!("{} 이름이 없습니다.", naming(name)),
         };
         self.fail(span, Category::Invalid, message)
     }
@@ -969,7 +979,7 @@ impl<'m> Checker<'m> {
                 if name.name == "shift" {
                     self.fail(span, Category::Invalid, "`.shift`는 `x.shift(1)`처럼 불러야 합니다.")
                 } else {
-                    self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 `.{}`은 쓸 수 없습니다. `.shift(n)`만 받습니다.", name.name))
+                    self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 {} 쓸 수 없습니다. `.shift(n)`만 받습니다.", topic(&format!(".{}", name.name))))
                 }
             }
             ExprKind::Call { callee, args } => self.call(callee, args, span, locals),
@@ -1059,7 +1069,7 @@ impl<'m> Checker<'m> {
                         failed = true;
                         let accepted = names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
                         let accepted = if accepted.is_empty() { "없음".to_string() } else { accepted };
-                        self.report(name.span, Category::Invalid, format!("`{function}`에는 `{}`라는 인수가 없습니다. 받는 인수: {accepted}", name.name));
+                        self.report(name.span, Category::Invalid, format!("`{function}`에는 {} 인수가 없습니다. 받는 인수: {accepted}", naming(&name.name)));
                         continue;
                     }
                 },
@@ -1079,7 +1089,7 @@ impl<'m> Checker<'m> {
         match &callee.kind {
             ExprKind::Attribute { value, name } => {
                 if name.name != "shift" {
-                    return self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 `.{}`은 쓸 수 없습니다. `.shift(n)`만 받습니다.", name.name));
+                    return self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 {} 쓸 수 없습니다. `.shift(n)`만 받습니다.", topic(&format!(".{}", name.name))));
                 }
                 let receiver = self.eval(value, locals);
                 let evaluated = self.evaluate_args(args, locals);
@@ -1188,7 +1198,7 @@ impl<'m> Checker<'m> {
                 }
                 Some(name) => match names.iter().position(|n| *n == name.name) {
                     Some(at) => at,
-                    None => return self.fail(name.span, Category::Invalid, format!("`tf`에는 `{}`라는 인수가 없습니다. 받는 인수: `period`, `x`", name.name)),
+                    None => return self.fail(name.span, Category::Invalid, format!("`tf`에는 {} 인수가 없습니다. 받는 인수: `period`, `x`", naming(&name.name))),
                 },
             };
             if at >= 2 {
@@ -1266,7 +1276,7 @@ impl<'m> Checker<'m> {
         let rank = |p: Period| Period::ALL.iter().position(|q| *q == p).unwrap_or(0);
         for (period, span) in std::mem::take(&mut self.tf_calls) {
             if rank(period) <= rank(base) {
-                self.report(span, Category::Invalid, format!("`tf`의 봉 주기 \"{}\"는 전략 봉 주기 \"{}\"보다 길어야 합니다.", period.code(), base.code()));
+                self.report(span, Category::Invalid, format!("`tf`의 봉 주기 \"{}\"{} 전략 봉 주기 \"{}\"보다 길어야 합니다.", period.code(), particle(period.code(), "은", "는"), base.code()));
             }
         }
     }
@@ -1497,7 +1507,7 @@ impl<'m> Checker<'m> {
                     Some(at) => at,
                     None => {
                         failed = true;
-                        self.report(arg.span, Category::Invalid, format!("`{name}`에는 `{}`라는 인수가 없습니다.", arg.name));
+                        self.report(arg.span, Category::Invalid, format!("`{name}`에는 {} 인수가 없습니다.", naming(&arg.name)));
                         continue;
                     }
                 },
@@ -1609,7 +1619,7 @@ impl<'m> Checker<'m> {
             return self.fail(span, Category::Invalid, "`plot`의 이름이 비었습니다. 선을 알아볼 이름을 적으세요.");
         }
         if self.plots.iter().any(|p| p.label == label) {
-            return self.fail(span, Category::Invalid, format!("`plot` 이름 \"{label}\"이 이미 있습니다. 선마다 다른 이름을 쓰세요."));
+            return self.fail(span, Category::Invalid, format!("`plot` 이름 \"{label}\"{} 이미 있습니다. 선마다 다른 이름을 쓰세요.", particle(before_parentheses(&label), "이", "가")));
         }
         self.plot_room(self.plots.len(), span)?;
         self.expand(&[value], span)?;
@@ -1664,7 +1674,7 @@ impl<'m> Checker<'m> {
             None => Ok(None),
             Some((Value::Text(text), _)) => Ok(Some(text)),
             Some((Value::Poison, _)) => Err(Fail),
-            Some((_, arg_span)) => self.fail(arg_span, Category::Invalid, format!("`{}`의 `{param}`은 문자열이어야 합니다.", function.name())),
+            Some((_, arg_span)) => self.fail(arg_span, Category::Invalid, format!("`{}`의 {} 문자열이어야 합니다.", function.name(), topic(param))),
         }
     }
 
@@ -1730,7 +1740,7 @@ impl<'m> Checker<'m> {
                         let ty = self.graph.ty(id);
                         if ty != Ty::Number {
                             let text = self.snippet(arg_span);
-                            return self.fail(arg_span, Category::Invalid, format!("`buy`의 `max_positions`은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
+                            return self.fail(arg_span, Category::Invalid, format!("`buy`의 `max_positions`는 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
                         }
                         self.integer_in(id, arg_span, "`buy`의 `max_positions`", 1.0, limits::MAX_POSITIONS).map(|_| id)
                     }),
@@ -1801,7 +1811,7 @@ impl<'m> Checker<'m> {
                 let mut exclude = Vec::new();
                 for part in exclude_text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
                     if builtins::STATUS_KINDS.contains(&part) {
-                        return self.fail(exclude_span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `{part}`는 오늘 지정된 상태라 과거 날짜의 종목을 거르는 데 쓸 수 없습니다. 종목 종류(etf, etn, spac, reit, preferred, infrastructure, mutual_fund)만 거릅니다."));
+                        return self.fail(exclude_span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. {} 오늘 지정된 상태라 과거 날짜의 종목을 거르는 데 쓸 수 없습니다. 종목 종류(etf, etn, spac, reit, preferred, infrastructure, mutual_fund)만 거릅니다.", topic(part)));
                     }
                     if !builtins::UNIVERSE_KINDS.contains(&part) {
                         return self.fail(exclude_span, Category::Invalid, format!("`universe`의 `exclude`는 etf, etn, spac, reit, preferred, infrastructure, mutual_fund를 쉼표로 잇습니다: \"{part}\""));
@@ -1831,7 +1841,7 @@ impl<'m> Checker<'m> {
                         Some((value, arg_span)) => {
                             let id = self.as_expr(value, arg_span)?;
                             if self.graph.ty(id) != Ty::Bool || self.graph.depends_on_param(id) {
-                                return self.fail(arg_span, Category::Invalid, format!("`fills`의 `{what}`는 `True`나 `False`입니다."));
+                                return self.fail(arg_span, Category::Invalid, format!("`fills`의 {} `True`나 `False`입니다.", topic(what)));
                             }
                             Ok(id)
                         }
@@ -1881,7 +1891,7 @@ impl<'m> Checker<'m> {
                         }
                         self.number_in(id, arg_span, "`holdout`의 `pct`", Range::open_low(0.0, 100.0))?;
                         if self.graph.constant(id).is_some_and(|v| v >= 100.0) {
-                            return self.fail(arg_span, Category::Invalid, "`holdout`의 `pct`은 0 초과 100 미만이어야 합니다: 100");
+                            return self.fail(arg_span, Category::Invalid, "`holdout`의 `pct`는 0 초과 100 미만이어야 합니다: 100");
                         }
                         Ok(Action::Holdout(Holdout::Percent(id)))
                     }

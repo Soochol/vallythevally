@@ -1,4 +1,4 @@
-use crate::check::{object, subject};
+use crate::check::{object, subject, topic};
 use crate::diagnostic::{Category, Diagnostics, Pos, Span};
 use crate::limits;
 
@@ -301,7 +301,7 @@ impl Lexer<'_> {
             }
         }
         if matches!(self.peek(0), Some('"' | '\'')) && STRING_PREFIXES.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
-            self.error(Span::new(start, self.pos()), Category::OutsideSubset, format!("문자열 접두사 `{name}`는 전략 코드에서 쓰지 않습니다. 문자열은 `\"…\"`로 씁니다."));
+            self.error(Span::new(start, self.pos()), Category::OutsideSubset, format!("문자열 접두사 {} 전략 코드에서 쓰지 않습니다. 문자열은 `\"…\"`로 씁니다.", topic(&name)));
             let quote_start = self.pos();
             self.read_string(quote_start);
             self.tokens.pop();

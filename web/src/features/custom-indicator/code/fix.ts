@@ -8,7 +8,7 @@ export interface CodeFix {
   readonly source: string;
 }
 
-const GUESS = /^`(\w+)`라는 이름이 없습니다\. `(\w+)`[을를] 뜻했나요\?$/;
+const GUESS = /^`(\w+)`(?:이)?라는 이름이 없습니다\. `(\w+)`[을를] 뜻했나요\?$/;
 const OPEN_PAREN = /^괄호 `\(`가 닫히지 않았습니다\.$/;
 
 export function fixFor(source: string, diagnostic: ScriptDiagnostic): CodeFix | null {
