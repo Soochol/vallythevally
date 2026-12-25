@@ -5,15 +5,14 @@ import { leverageHeadline, leverageOrder, orderText, timesText } from "./leverag
 const ROW: EtfLeverageRow = {
   target: "kospi200",
   rateCode: "069500",
-  funds: [],
-  exposures: [{ date: "2026-12-23", fullMoveWon: 10e12 }, { date: "2026-12-22", fullMoveWon: 5e12 }],
+  exposures: [{ date: "2026-12-23", fullMoveWon: 10e12, funds: [] }, { date: "2026-12-22", fullMoveWon: 5e12, funds: [] }],
   usualWon: 1e11,
   usualDays: 20,
 };
 
 test("등락률이 나온 날보다 앞선 ETF 크기로 셈한다", () => {
-  expect(leverageOrder(ROW, 2, "2026-12-23")).toEqual({ target: "kospi200", sizedOn: "2026-12-22", won: 1e11, timesUsual: 1 });
-  expect(leverageOrder(ROW, -2, "2026-12-24")).toEqual({ target: "kospi200", sizedOn: "2026-12-23", won: -2e11, timesUsual: 2 });
+  expect(leverageOrder(ROW, 2, "2026-12-23")).toEqual({ target: "kospi200", sizedOn: "2026-12-22", funds: [], won: 1e11, timesUsual: 1 });
+  expect(leverageOrder(ROW, -2, "2026-12-24")).toEqual({ target: "kospi200", sizedOn: "2026-12-23", funds: [], won: -2e11, timesUsual: 2 });
   expect(leverageOrder({ ...ROW, exposures: [] }, 2, null)).toBeNull();
 });
 

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use ts_rs::TS;
 
-use super::accumulation::{discover_days, hash_day_dir, read_stored_snapshot};
+use super::accumulation::{FundSnapshot, discover_days, hash_day_dir, read_stored_snapshot};
 use super::collect::pdf_dir;
 use super::history::compare;
 use super::{EtfChangeKind, EtfHost, EtfStyle, stock_name};
@@ -18,6 +18,7 @@ use crate::http::ApiFailure;
 
 const MAX_COMPARED_DAYS: usize = 60;
 const NEWS_DAYS: usize = 20;
+const MAX_MISSED_DAYS: usize = 5;
 const MAX_NEWS_CODES: usize = 100;
 const SHOWN_EXAMPLES: usize = 5;
 
@@ -154,15 +155,16 @@ fn load_moves(dir: &Path, days: &[KstDate], funds: Vec<TrackedFund>) -> DailyMov
     let mut by_day: Vec<DayMoves> = days.iter().skip(1).map(|day| DayMoves { day: *day, moves: Vec::new() }).collect();
     for (index, fund) in funds.iter().enumerate() {
         let file_name = format!("{}.json", fund.code.as_str());
-        let mut before = None;
+        let mut before: Option<(usize, FundSnapshot)> = None;
         for (at, &day) in days.iter().enumerate() {
-            let after = read_stored_snapshot(&pdf_dir(dir, day).join(&file_name), fund.code, day);
-            if let (Some(was), Some(now)) = (&before, &after) {
-                let was: &super::accumulation::FundSnapshot = was;
+            let Some(now) = read_stored_snapshot(&pdf_dir(dir, day).join(&file_name), fund.code, day) else { continue };
+            if let Some((was_at, was)) = &before
+                && at - was_at <= MAX_MISSED_DAYS + 1
+            {
                 let changed = compare(&was.holdings, &now.holdings).rows.into_iter().filter(|row| row.kind != EtfChangeKind::Unchanged);
                 by_day[at - 1].moves.extend(changed.filter_map(|row| Some(FundMove { fund: index, stock: StockCode::parse(&row.code).ok()?, stock_name: row.name, kind: row.kind })));
             }
-            before = after;
+            before = Some((at, now));
         }
     }
     DailyMoves { funds, days: by_day }

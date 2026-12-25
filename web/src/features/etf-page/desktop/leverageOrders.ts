@@ -1,3 +1,4 @@
+import type { EtfLeverageFund } from "../../../api/generated/EtfLeverageFund";
 import type { EtfLeverageRow } from "../../../api/generated/EtfLeverageRow";
 import type { EtfLeverageTarget } from "../../../api/generated/EtfLeverageTarget";
 import { aboutWon, asSubject } from "./etfText";
@@ -7,6 +8,7 @@ export const TARGET_NAME: Readonly<Record<EtfLeverageTarget, string>> = { kospi2
 export interface LeverageOrder {
   readonly target: EtfLeverageTarget;
   readonly sizedOn: string;
+  readonly funds: readonly EtfLeverageFund[];
   readonly won: number;
   readonly timesUsual: number | null;
 }
@@ -15,7 +17,7 @@ export function leverageOrder({ target, exposures, usualWon }: EtfLeverageRow, r
   const exposure = exposures.find(({ date }) => rateDay === null || date < rateDay) ?? exposures.at(-1);
   if (exposure === undefined) return null;
   const won = (exposure.fullMoveWon * ratePct) / 100;
-  return { target, sizedOn: exposure.date, won, timesUsual: usualWon === null || usualWon === 0 ? null : Math.abs(won) / usualWon };
+  return { target, sizedOn: exposure.date, funds: exposure.funds, won, timesUsual: usualWon === null || usualWon === 0 ? null : Math.abs(won) / usualWon };
 }
 
 const NEARLY_NOTHING_WON = 1e8;

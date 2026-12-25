@@ -7,6 +7,7 @@ export const ETF_ALERTS_STORAGE_KEY = "vally.etfAlerts";
 export const MAX_ETF_ALERT_STOCKS = 50;
 export const MANY_FUNDS = 3;
 const MAX_ETF_RINGS = 30;
+const KEPT_KEY_DAYS = 90;
 const CLAIM_LOCK = "vally.etfAlerts.claim";
 
 export const ETF_ALERT_KINDS = ["added", "removed", "many-buying", "many-selling"] as const;
@@ -17,7 +18,7 @@ export interface EtfAlertRule {
   readonly code: string;
   readonly name: string;
   readonly kinds: readonly EtfAlertKind[];
-  readonly seenThrough: string | null;
+  readonly followedSince: string | null;
 }
 
 export interface EtfAlertRing {
@@ -34,9 +35,10 @@ export interface EtfAlertRing {
 export interface EtfAlerts {
   readonly rules: readonly EtfAlertRule[];
   readonly rings: readonly EtfAlertRing[];
+  readonly rungKeys: readonly string[];
 }
 
-const NO_ALERTS: EtfAlerts = { rules: [], rings: [] };
+const NO_ALERTS: EtfAlerts = { rules: [], rings: [], rungKeys: [] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -45,7 +47,7 @@ const isKind = (value: unknown): value is EtfAlertKind => ETF_ALERT_KINDS.some((
 function parseRule(raw: unknown): EtfAlertRule | null {
   if (!isRecord(raw) || typeof raw.code !== "string" || typeof raw.name !== "string" || !Array.isArray(raw.kinds)) return null;
   const kinds = raw.kinds.filter(isKind);
-  return kinds.length === 0 ? null : { code: raw.code, name: raw.name, kinds, seenThrough: isDay(raw.seenThrough) ? raw.seenThrough : null };
+  return kinds.length === 0 ? null : { code: raw.code, name: raw.name, kinds, followedSince: isDay(raw.followedSince) ? raw.followedSince : null };
 }
 
 function parseRing(raw: unknown): EtfAlertRing | null {
@@ -61,7 +63,7 @@ export function parseEtfAlerts(text: string | null): EtfAlerts {
     const raw: unknown = JSON.parse(text);
     if (!isRecord(raw)) return NO_ALERTS;
     const listOf = <T>(value: unknown, parse: (entry: unknown) => T | null): T[] => (Array.isArray(value) ? value.map(parse).filter((entry) => entry !== null) : []);
-    return { rules: listOf(raw.rules, parseRule), rings: listOf(raw.rings, parseRing) };
+    return { rules: listOf(raw.rules, parseRule), rings: listOf(raw.rings, parseRing), rungKeys: listOf(raw.rungKeys, (key) => (typeof key === "string" ? key : null)) };
   } catch {
     return NO_ALERTS;
   }
@@ -95,58 +97,75 @@ export function followEtfAlertsInOtherTabs(): () => void {
 export type EtfAlertAnswer = "saved" | "full" | "not-saved";
 
 export function setEtfAlertKinds({ code, name }: { readonly code: string; readonly name: string }, kinds: readonly EtfAlertKind[]): EtfAlertAnswer {
-  const { rules, rings } = readStored();
+  const stored = readStored();
+  const { rules } = stored;
   const known = rules.find((rule) => rule.code === code);
-  if (kinds.length === 0) return save({ rules: rules.filter((rule) => rule.code !== code), rings }) ? "saved" : "not-saved";
+  if (kinds.length === 0) return save({ ...stored, rules: rules.filter((rule) => rule.code !== code) }) ? "saved" : "not-saved";
   if (known === undefined && rules.length >= MAX_ETF_ALERT_STOCKS) return "full";
-  const next: EtfAlertRule = { code, name, kinds, seenThrough: known?.seenThrough ?? null };
-  return save({ rules: known === undefined ? [...rules, next] : rules.map((rule) => (rule.code === code ? next : rule)), rings }) ? "saved" : "not-saved";
+  const onlyFewer = kinds.every((kind) => known?.kinds.includes(kind));
+  const next: EtfAlertRule = { code, name, kinds, followedSince: onlyFewer ? (known?.followedSince ?? null) : null };
+  return save({ ...stored, rules: known === undefined ? [...rules, next] : rules.map((rule) => (rule.code === code ? next : rule)) }) ? "saved" : "not-saved";
 }
 
 export const isUnseenRing = (ring: EtfAlertRing): boolean => !ring.seen;
 
 export function markEtfRingsSeen(): void {
   if (!useEtfAlertsStore.getState().rings.some(isUnseenRing)) return;
-  const { rules, rings } = readStored();
-  save({ rules, rings: rings.map((ring) => ({ ...ring, seen: true })) });
+  const stored = readStored();
+  save({ ...stored, rings: stored.rings.map((ring) => ({ ...ring, seen: true })) });
 }
 
 export function removeEtfRing(id: string): void {
-  const { rules, rings } = readStored();
-  save({ rules, rings: rings.filter((ring) => ring.id !== id) });
+  const stored = readStored();
+  save({ ...stored, rings: stored.rings.filter((ring) => ring.id !== id) });
 }
 
-function fundsBehind(item: EtfStockNewsItem, kind: EtfAlertKind): { readonly count: number; readonly name: string | null } | null {
-  const named = kind === "added" ? item.addedFunds : kind === "removed" ? item.removedFunds : null;
-  if (named !== null) return named.length === 0 ? null : { count: named.length, name: named.length === 1 ? named[0]! : null };
-  const count = kind === "many-buying" ? item.buyingEtfCount : item.sellingEtfCount;
-  return count < MANY_FUNDS ? null : { count, name: null };
+interface FreshRing {
+  readonly ring: EtfAlertRing;
+  readonly keys: readonly string[];
 }
 
-export function ringsFrom(rules: readonly EtfAlertRule[], news: EtfStockNews): EtfAlertRing[] {
+function freshRing(rule: EtfAlertRule, item: EtfStockNewsItem, kind: EtfAlertKind, rungKeys: ReadonlySet<string>): FreshRing | null {
+  const about = `${item.day}/${item.code}/${kind}`;
+  const ringOf = (id: string, fundCount: number, fundName: string | null): EtfAlertRing => ({ id, day: item.day, code: item.code, name: rule.name, kind, fundCount, fundName, seen: false });
+  if (kind === "many-buying" || kind === "many-selling") {
+    const count = kind === "many-buying" ? item.buyingEtfCount : item.sellingEtfCount;
+    return count < MANY_FUNDS || rungKeys.has(about) ? null : { ring: ringOf(about, count, null), keys: [about] };
+  }
+  const funds = (kind === "added" ? item.addedFunds : item.removedFunds).filter((fund) => !rungKeys.has(`${about}/${fund}`));
+  const [first] = funds;
+  if (first === undefined) return null;
+  return { ring: ringOf(`${about}/${first}`, funds.length, funds.length === 1 ? first : null), keys: funds.map((fund) => `${about}/${fund}`) };
+}
+
+function freshRings(rules: readonly EtfAlertRule[], news: EtfStockNews, rungKeys: ReadonlySet<string>): FreshRing[] {
   return rules.flatMap((rule) => {
-    const { seenThrough } = rule;
-    if (seenThrough === null) return [];
-    return news.items
-      .filter((item) => item.code === rule.code && item.day > seenThrough)
-      .flatMap((item) =>
-        rule.kinds.flatMap((kind): EtfAlertRing[] => {
-          const funds = fundsBehind(item, kind);
-          return funds === null ? [] : [{ id: `${item.day}/${item.code}/${kind}`, day: item.day, code: item.code, name: rule.name, kind, fundCount: funds.count, fundName: funds.name, seen: false }];
-        }),
-      );
+    const { followedSince } = rule;
+    if (followedSince === null) return [];
+    const items = news.items.filter((item) => item.code === rule.code && item.day > followedSince);
+    return items.flatMap((item) => rule.kinds.map((kind) => freshRing(rule, item, kind, rungKeys)).filter((ring) => ring !== null));
   });
+}
+
+function dayBefore(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
 }
 
 function claimStored(askedCodes: ReadonlySet<string>, news: EtfStockNews): readonly EtfAlertRing[] {
   const { latestDay } = news;
   if (latestDay === null) return [];
-  const { rules, rings } = readStored();
-  const asked = rules.filter((rule) => askedCodes.has(rule.code));
-  const fresh = ringsFrom(asked, news);
-  const caughtUp = rules.map((rule) => (askedCodes.has(rule.code) && (rule.seenThrough === null || rule.seenThrough < latestDay) ? { ...rule, seenThrough: latestDay } : rule));
-  const kept = [...fresh, ...rings].toSorted((a, b) => b.day.localeCompare(a.day)).slice(0, MAX_ETF_RINGS);
-  return save({ rules: caughtUp, rings: kept }) ? fresh : [];
+  const { rules, rings, rungKeys } = readStored();
+  const fresh = freshRings(rules.filter((rule) => askedCodes.has(rule.code)), news, new Set(rungKeys));
+  const started = rules.map((rule) => (askedCodes.has(rule.code) && rule.followedSince === null ? { ...rule, followedSince: latestDay } : rule));
+  const keptFrom = dayBefore(latestDay, KEPT_KEY_DAYS);
+  const kept = {
+    rules: started,
+    rings: [...fresh.map(({ ring }) => ring), ...rings].toSorted((a, b) => b.day.localeCompare(a.day)).slice(0, MAX_ETF_RINGS),
+    rungKeys: [...fresh.flatMap(({ keys }) => keys), ...rungKeys].filter((key) => key >= keptFrom),
+  };
+  return save(kept) ? fresh.map(({ ring }) => ring) : [];
 }
 
 export async function claimEtfNews(askedCodes: ReadonlySet<string>, news: EtfStockNews): Promise<readonly EtfAlertRing[]> {
@@ -154,7 +173,7 @@ export async function claimEtfNews(askedCodes: ReadonlySet<string>, news: EtfSto
   return navigator.locks.request(CLAIM_LOCK, () => claimStored(askedCodes, news));
 }
 
-export function earliestSeen(rules: readonly EtfAlertRule[]): string | null {
-  const days = rules.map((rule) => rule.seenThrough).filter((day) => day !== null);
+export function earliestFollowed(rules: readonly EtfAlertRule[]): string | null {
+  const days = rules.map((rule) => rule.followedSince).filter((day) => day !== null);
   return days.length === 0 ? null : days.reduce((first, day) => (day < first ? day : first));
 }

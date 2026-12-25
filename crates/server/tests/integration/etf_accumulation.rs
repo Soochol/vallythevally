@@ -595,6 +595,18 @@ async fn stock_news_lists_only_asked_stocks_after_the_seen_day() {
 }
 
 #[tokio::test]
+async fn a_change_across_a_missed_day_is_reported_on_the_next_received_day() {
+    let rig = Rig::start().await;
+    rig.store(ACTIVE_B, "2026-11-17", &[("005930", 100.0, 10000)]);
+    rig.store(ACTIVE_A, "2026-11-16", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
+    rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 4000), ("000660", 100.0, 4000), ("035420", 50.0, 2000)]);
+
+    let news = rig.ok("/api/etf/stock-news?codes=035420&since=2026-11-16").await;
+    assert_eq!((news["items"].as_array().unwrap().len(), news["items"][0]["day"].as_str()), (1, Some("2026-11-18")));
+    rig.stop().await;
+}
+
+#[tokio::test]
 async fn new_reads_answer_empty_instead_of_failing_before_any_data_arrives() {
     let rig = Rig::start().await;
     let scores = rig.ok("/api/etf/move-scores?horizon=5").await;

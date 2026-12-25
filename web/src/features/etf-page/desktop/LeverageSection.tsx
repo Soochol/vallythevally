@@ -34,7 +34,7 @@ function LeverageLine({ row, order, rate, scaleWon, onRate }: { row: EtfLeverage
   const name = TARGET_NAME[row.target];
   return (
     <div className="eb-leverage" role="group" aria-label={`${name}, ${order === null ? "등락률 자료 없음" : orderText(order)}`}>
-      <span className="eb-leverage-name"><b>{name}</b><small>ETF {row.funds.length}개</small></span>
+      <span className="eb-leverage-name"><b>{name}</b><small>ETF {row.exposures[0]?.funds.length ?? 0}개</small></span>
       <RateSlider name={name} rate={Math.max(-MAX_RATE, Math.min(MAX_RATE, rate ?? 0))} onRate={onRate} />
       <b className="eb-row-value" data-tone={rate === null ? undefined : toneOf(rate)}>{rate === null ? "자료 없음" : `${signedText(rate)}%`}</b>
       {order !== null && rate !== null && <div
@@ -44,7 +44,7 @@ function LeverageLine({ row, order, rate, scaleWon, onRate }: { row: EtfLeverage
         onPointerMove={(event) => showTip(event, `${row.target}/${rate}`, () => (
           <>
             <b>{name} {orderText(order)}</b>
-            {row.funds.slice(0, SHOWN_FUNDS).map((fund) => <span key={fund.code}>{fund.name} 약 {aboutWon((fund.fullMoveWon * rate) / 100)}</span>)}
+            {order.funds.slice(0, SHOWN_FUNDS).map((fund) => <span key={fund.code}>{fund.name} 약 {aboutWon((fund.fullMoveWon * rate) / 100)}</span>)}
           </>
         ))}
         onPointerLeave={hideTip}

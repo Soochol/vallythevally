@@ -57,6 +57,7 @@ pub struct EtfLeverageExposure {
     pub date: ApiKstDate,
     #[ts(type = "number")]
     pub full_move_won: i64,
+    pub funds: Vec<EtfLeverageFund>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -65,7 +66,6 @@ pub struct EtfLeverageExposure {
 pub struct EtfLeverageRow {
     pub target: EtfLeverageTarget,
     pub rate_code: String,
-    pub funds: Vec<EtfLeverageFund>,
     pub exposures: Vec<EtfLeverageExposure>,
     #[ts(type = "number | null")]
     pub usual_won: Option<u64>,
@@ -140,6 +140,11 @@ fn usual_order_won(exposures: &BTreeMap<KstDate, i64>, closes: &DatedCloses, tra
     (usual, orders.len() as u32)
 }
 
+fn dated_net_flow(steps: &[DailyFlowStep], from: KstDate, to: KstDate) -> Option<i64> {
+    let is_current = steps.len() >= 2 && steps.last()?.date == to;
+    is_current.then(|| steps.iter().skip(1).filter(|step| step.date > from).fold(0i64, |sum, step| sum.saturating_add(step.net_flow_won)))
+}
+
 pub(in crate::etf) struct FundFlows {
     pub(in crate::etf) from_date: Option<KstDate>,
     pub(in crate::etf) to_date: Option<KstDate>,
@@ -160,8 +165,9 @@ impl EtfSharesBook {
         let store = self.inner.read().expect("ETF 좌수 잠금");
         let dates: Vec<KstDate> = store.days.keys().copied().collect();
         let from_date = dates.get(dates.len().saturating_sub(1 + window as usize)).copied();
-        let won_by_fund = codes.filter_map(|code| window_net_flow(&compute_steps(&store.days, code), window as usize).map(|won| (code, won))).collect();
-        FundFlows { from_date, to_date: dates.last().copied(), won_by_fund }
+        let to_date = dates.last().copied();
+        let won_by_fund = codes.filter_map(|code| dated_net_flow(&compute_steps(&store.days, code), from_date?, to_date?).map(|won| (code, won))).collect();
+        FundFlows { from_date, to_date, won_by_fund }
     }
 
     pub(in crate::etf) fn premiums(&self) -> EtfPremiums {
@@ -196,18 +202,20 @@ impl EtfSharesBook {
                     })
                     .filter(|(_, won)| *won > 0)
                     .collect();
-                let mut funds: Vec<EtfLeverageFund> = store
-                    .days
-                    .values()
-                    .next_back()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|(code, row)| {
-                        let (_, multiple) = leverage_of(&row.name).filter(|(of, _)| *of == target)?;
-                        Some(EtfLeverageFund { code: code.as_str().into(), name: row.name.clone(), full_move_won: full_move_won(row.market_cap_won, multiple) })
-                    })
-                    .collect();
-                funds.sort_by(|a, b| b.full_move_won.cmp(&a.full_move_won).then_with(|| a.code.cmp(&b.code)));
+                let funds_on = |day: &KstDate| {
+                    let mut funds: Vec<EtfLeverageFund> = store
+                        .days
+                        .get(day)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(code, row)| {
+                            let (_, multiple) = leverage_of(&row.name).filter(|(of, _)| *of == target)?;
+                            Some(EtfLeverageFund { code: code.as_str().into(), name: row.name.clone(), full_move_won: full_move_won(row.market_cap_won, multiple) })
+                        })
+                        .collect();
+                    funds.sort_by(|a, b| b.full_move_won.cmp(&a.full_move_won).then_with(|| a.code.cmp(&b.code)));
+                    funds
+                };
                 let rate_code = StockCode::parse(target.rate_code()).ok();
                 let from_shares = || store.days.iter().filter_map(|(day, records)| records.get(&rate_code?).filter(|row| row.close_price > 0).map(|row| (*day, row.close_price as f64))).collect::<DatedCloses>();
                 let closes = rate_code.and_then(|code| stock_closes.get(&code).cloned()).unwrap_or_else(from_shares);
@@ -215,8 +223,7 @@ impl EtfSharesBook {
                 EtfLeverageRow {
                     target,
                     rate_code: target.rate_code().into(),
-                    funds,
-                    exposures: exposures.iter().rev().take(SHOWN_EXPOSURES).map(|(day, won)| EtfLeverageExposure { date: ApiKstDate(*day), full_move_won: *won }).collect(),
+                    exposures: exposures.iter().rev().take(SHOWN_EXPOSURES).map(|(day, won)| EtfLeverageExposure { date: ApiKstDate(*day), full_move_won: *won, funds: funds_on(day) }).collect(),
                     usual_won,
                     usual_days,
                 }
@@ -259,6 +266,15 @@ mod tests {
         assert_eq!(full_move_won(100, 2), 200);
         assert_eq!(full_move_won(100, -1), 200);
         assert_eq!(full_move_won(100, -2), 600);
+    }
+
+    #[test]
+    fn flow_counts_only_the_dated_window_of_a_fund_that_still_trades() {
+        let step = |number: u8, won: i64| DailyFlowStep { date: day(number), net_flow_won: won, listed_shares: 1, share_delta: 0, aum_won: 0, market_cap_won: 0, nav: 1.0, close_price: 1, premium_bps: None, trading_value_won: 0, split_adjusted: false };
+        let steps = [step(2, 0), step(3, 100), step(6, 10), step(9, 1)];
+        assert_eq!(dated_net_flow(&steps, day(5), day(9)), Some(11));
+        assert_eq!(dated_net_flow(&steps, day(5), day(10)), None);
+        assert_eq!(dated_net_flow(&steps[..1], day(1), day(2)), None);
     }
 
     #[test]

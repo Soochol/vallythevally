@@ -55,8 +55,8 @@ const MOVE_SCORES: EtfMoveScores = {
 
 const LEVERAGE: EtfLeverage = {
   rows: [
-    { target: "kospi200", rateCode: "069500", funds: [{ code: "122630", name: "KODEX 레버리지", fullMoveWon: 5e12 }], exposures: [{ date: "2026-11-19", fullMoveWon: 5e12 }], usualWon: 5e10, usualDays: 20 },
-    { target: "samsung_electronics", rateCode: "005930", funds: [{ code: "0193T0", name: "합성 삼성전자레버리지", fullMoveWon: 2e12 }], exposures: [{ date: "2026-11-19", fullMoveWon: 2e12 }], usualWon: 4e10, usualDays: 20 },
+    { target: "kospi200", rateCode: "069500", exposures: [{ date: "2026-11-19", fullMoveWon: 5e12, funds: [{ code: "122630", name: "KODEX 레버리지", fullMoveWon: 5e12 }] }], usualWon: 5e10, usualDays: 20 },
+    { target: "samsung_electronics", rateCode: "005930", exposures: [{ date: "2026-11-19", fullMoveWon: 2e12, funds: [{ code: "0193T0", name: "합성 삼성전자레버리지", fullMoveWon: 2e12 }] }], usualWon: 4e10, usualDays: 20 },
   ],
 };
 

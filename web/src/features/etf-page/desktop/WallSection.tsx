@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import { allWatchlistSymbols } from "../../../lib/watchlist";
 import { useWatchlists } from "../../../stores/watchlist";
@@ -79,18 +79,29 @@ function DayStepper({ days, on, wholeSpan, prepare, onDay }: { days: readonly st
   const { playing, setPlaying } = useDayReplay(days, prepare, onDay);
   const steps: readonly (string | null)[] = [...days, null];
   const at = steps.indexOf(on);
+  const latestAsk = useRef(0);
+  useEffect(() => () => {
+    latestAsk.current += 1;
+  }, []);
   const move = (by: number) => {
     const next = steps[at + by];
     if (next === undefined) return;
+    latestAsk.current += 1;
+    const ask = latestAsk.current;
     setPlaying(false);
-    void prepare(next).then(() => onDay(next));
+    void prepare(next).then(() => {
+      if (latestAsk.current === ask) onDay(next);
+    });
   };
   return (
     <div className="eb-days" role="group" aria-label="비교할 날짜">
       <button type="button" className="icon-btn" aria-label="하루 앞" disabled={at <= 0} onClick={() => move(-1)}><ChevronLeftIcon /></button>
       <span className="eb-days-name" aria-live="polite">{on === null ? `${wholeSpan}일 합계` : dayText(on)}</span>
       <button type="button" className="icon-btn" aria-label="하루 뒤" disabled={at === steps.length - 1} onClick={() => move(1)}><ChevronRightIcon /></button>
-      <button type="button" className="btn" aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? "멈춤" : "재생"}</button>
+      <button type="button" className="btn" aria-pressed={playing} onClick={() => {
+        latestAsk.current += 1;
+        setPlaying(!playing);
+      }}>{playing ? "멈춤" : "재생"}</button>
     </div>
   );
 }

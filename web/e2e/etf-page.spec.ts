@@ -416,7 +416,7 @@ test.describe("1440×900", () => {
   });
 
   test("새 자료가 나오면 ETF 알림이 울린다", async ({ page, scenario }) => {
-    await page.addInitScript(() => localStorage.setItem("vally.etfAlerts", JSON.stringify({ rules: [{ code: "000660", name: "SK하이닉스", kinds: ["added"], seenThrough: "2026-11-17" }], rings: [] })));
+    await page.addInitScript(() => localStorage.setItem("vally.etfAlerts", JSON.stringify({ rules: [{ code: "000660", name: "SK하이닉스", kinds: ["added"], followedSince: "2026-11-17" }], rings: [], rungKeys: [] })));
     scenario.reply("/api/etf/stock-news", { body: { latestDay: "2026-11-18", items: [{ day: "2026-11-18", code: "000660", name: "SK하이닉스", addedFunds: ["KODEX 반도체"], removedFunds: [], buyingEtfCount: 1, sellingEtfCount: 0 }] } });
     await page.goto("/etf");
     await expect(page.getByText("KODEX 반도체가 SK하이닉스를 새로 담았습니다")).toBeVisible();
@@ -437,8 +437,8 @@ test.describe("1440×900", () => {
   test("자금은 날마다 보는 막대로 시작하고 돈이 닿은 종목을 누르면 종목 판으로 간다", async ({ page }) => {
     await page.goto("/etf");
     const flows = region(page, "ETF 자금 흐름");
-    await expect(flows.getByRole("group", { name: "국내 지수, 5일 합계 −320억원" })).toBeVisible();
-    await expect(flows.getByRole("img", { name: "11월 20일 나간 돈 80억원" })).toBeVisible();
+    await expect(flows.getByRole("group", { name: "국내 지수, 5일 합계 −320억" })).toBeVisible();
+    await expect(flows.getByRole("img", { name: "11월 20일 나간 돈 80.0억원" })).toBeVisible();
     await region(page, "ETF 돈이 닿은 종목").getByRole("button", { name: /^삼성전자/ }).click();
     await expect(stockPanel(page, "삼성전자")).toBeInViewport();
     await expect(stockPanel(page, "삼성전자")).toContainText("5일 동안 이 종목에 약");
