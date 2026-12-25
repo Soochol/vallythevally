@@ -753,6 +753,8 @@ export class ChartController {
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
     this.indicators.setFocus(next.focusedIndicator ?? null);
+    const midScrub = !targetChanged && next.focusedIndicator != null && prev?.focusedIndicator === next.focusedIndicator;
+    this.legend.holdMeasure(midScrub);
     this.syncCompare();
     this.timeTravel.renderBadge();
     this.dayLevels.sync(next, this.tokens);
@@ -760,7 +762,8 @@ export class ChartController {
     this.daySeparators.sync();
     this.paneLeftAxes.sync();
     this.legend.setDisplay(next.settings);
-    this.legendScheduler.requestLegendSources("base", "indicators", "compare");
+    if (midScrub) this.legendScheduler.requestLegendSources("indicators", "compare");
+    else this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.legendScheduler.renderLegend();
   }
 

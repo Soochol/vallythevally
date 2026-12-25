@@ -310,6 +310,7 @@ export class Legend {
   private readonly phoneMedia: MediaQueryList;
   private phone: boolean;
   private presentation: PresentationState = { kind: "invalidated" };
+  private measureHeld = false;
   private presentationFrame: number | null = null;
   private tier: LegendTier = "compact";
   private measuringTier: LegendTier | null = null;
@@ -721,6 +722,12 @@ export class Legend {
     }
   }
 
+  holdMeasure(held: boolean): void {
+    if (held === this.measureHeld) return;
+    this.measureHeld = held;
+    if (!held && this.presentation.kind === "invalidated") this.fit("content");
+  }
+
   fit(change: LayoutChange): void {
     if (change === "content") this.presentation = { kind: "invalidated" };
     if (this.disposed) return;
@@ -852,6 +859,7 @@ export class Legend {
   }
 
   private refreshPresentation(): void {
+    if (this.measureHeld && this.presentation.kind === "invalidated" && this.avoidBox) return;
     const inputs = this.readGeometryInputs();
     if (this.presentation.kind === "settled" && sameGeometryInputs(this.presentation.inputs, inputs)) return;
     this.presentation = { kind: "invalidated" };
