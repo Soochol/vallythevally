@@ -966,7 +966,7 @@ test("같은 그룹 차트 봉 클릭은 뉴스 날짜를 옮기고 드래그와
   await fixedWait(page, 150, "차트 드래그 뒤 뉴스 날짜가 바뀌지 않음을 확인");
   await expect(win.getByTestId("news-date-btn")).toHaveText(movedLabel);
 
-  const trendBtn = page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true });
+  const trendBtn = page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선 고정 도구", exact: true });
   await trendBtn.click();
   await expect(trendBtn).toHaveAttribute("aria-pressed", "true");
   await page.mouse.click(box!.x + box!.width - 320, clickY);
