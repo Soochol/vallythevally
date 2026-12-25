@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useRef } from "react";
 import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, foldService } from "@codemirror/language";
@@ -10,6 +10,7 @@ import type { ScriptEntry } from "../../wasm/script/script";
 import { highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
+import "./codeEditor.css";
 
 export interface EditorDiagnostic {
   line: number;
@@ -125,17 +126,21 @@ function completionType(kind: ScriptEntry["kind"]): string {
   return "variable";
 }
 
+export interface EditorLanguage extends Pick<LanguageService, "complete" | "describe"> {
+  wordStart?(source: string, caret: number): number | null;
+}
+
+const NAME_WORD = /[A-Za-z_]\w*/;
+
 function toCompletion(entry: ScriptEntry): Completion {
   return {
     label: entry.name,
     detail: entry.signature,
     type: completionType(entry.kind),
     info: () => createTooltipDom(entry),
-    apply(view, _completion, _from, to) {
+    apply(view, _completion, start, to) {
       const doc = view.state.doc.toString();
-      const done = accept(doc, to, entry);
-      const prefix = prefixAt(doc, to);
-      const start = to - prefix.length;
+      const done = accept(doc, to, entry, start);
       const inserted = done.source.slice(start, done.caret);
       view.dispatch({
         changes: { from: start, to, insert: inserted },
@@ -296,14 +301,17 @@ export interface CodeEditorProps {
   source: string;
   onChange: (next: string) => void;
   diagnostics: ReadonlyArray<EditorDiagnostic>;
-  service: LanguageService | null;
-  formatTick: number;
+  service: EditorLanguage | null;
+  formatTick?: number;
+  ariaLabel?: string;
+  extensions?: readonly Extension[];
+  editorRef?: MutableRefObject<EditorView | null>;
 }
 
-export function CodeEditor({ source, onChange, diagnostics, service, formatTick }: CodeEditorProps) {
+export function CodeEditor({ source, onChange, diagnostics, service, formatTick = 0, ariaLabel = "전략 코드", extensions: added = [], editorRef }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const serviceRef = useRef<LanguageService | null>(service);
+  const serviceRef = useRef<EditorLanguage | null>(service);
   const onChangeRef = useRef(onChange);
   const sourceRef = useRef(source);
   const diagnosticsRef = useRef(diagnostics);
@@ -331,9 +339,11 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
     const completeSource = (context: CompletionContext): CompletionResult | null => {
       const current = serviceRef.current;
       if (!current) return null;
-      const word = context.matchBefore(/[A-Za-z_]\w*/);
+      const doc = context.state.doc.toString();
+      const from = current.wordStart?.(doc, context.pos);
+      const word = from === undefined ? context.matchBefore(NAME_WORD) : from === null ? null : { from, to: context.pos, text: doc.slice(from, context.pos) };
       if (!word || (word.from === word.to && !context.explicit)) return null;
-      const entries = current.complete(context.state.doc.toString(), word.text);
+      const entries = current.complete(doc, word.text);
       if (entries.length === 0) return null;
       return {
         from: word.from,
@@ -392,7 +402,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
         { key: "Tab", run: insertSpaces },
       ]),
       EditorView.contentAttributes.of({
-        "aria-label": "전략 코드",
+        "aria-label": ariaLabel,
         spellcheck: "false",
         autocapitalize: "off",
         autocorrect: "off",
@@ -406,11 +416,13 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
           onChangeRef.current(next);
         }
       }),
+      ...added,
     ];
 
     const state = EditorState.create({ doc: sourceRef.current, extensions });
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
+    if (editorRef) editorRef.current = view;
 
     const initialDiags = diagnosticsRef.current;
     if (initialDiags.length > 0) {
@@ -424,6 +436,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
     return () => {
       view.destroy();
       viewRef.current = null;
+      if (editorRef) editorRef.current = null;
     };
   }, []);
 

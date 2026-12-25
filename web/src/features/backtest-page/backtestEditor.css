@@ -1,3 +1,5 @@
+@import "./codeEditor.css";
+
 .bt-editor-status {
   display: flex;
   flex-direction: column;
@@ -50,64 +52,6 @@
   min-height: var(--ctl-s);
   padding: 0 var(--s2);
   font-size: var(--fs-xs);
-}
-
-.bt-editor {
-  position: relative;
-  min-width: 0;
-  height: 480px;
-  border: 0;
-  border-radius: var(--r-m);
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.bt-editor:focus-within {
-  box-shadow: var(--ring-focus);
-}
-
-.bt-cm-tip {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  padding: var(--s1) var(--s2);
-  max-width: 320px;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-
-.bt-cm-tip code {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.bt-cm-tip p {
-  margin: 0;
-  line-height: 1.5;
-}
-
-.bt-tok-keyword {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.bt-tok-strategy {
-  color: var(--text);
-}
-
-.bt-tok-builtin {
-  color: var(--text-2);
-  font-weight: 400;
-}
-
-.bt-tok-number,
-.bt-tok-string {
-  color: var(--warning);
-}
-
-.bt-tok-comment {
-  color: var(--text-3);
-  font-style: italic;
 }
 
 .bt-diagnostics {

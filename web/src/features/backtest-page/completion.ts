@@ -13,12 +13,10 @@ export function nameAt(source: string, caret: number): string {
   return before + after;
 }
 
-export function accept(source: string, caret: number, entry: ScriptEntry): { source: string; caret: number } {
-  const prefix = prefixAt(source, caret);
+export function accept(source: string, caret: number, entry: ScriptEntry, start = caret - prefixAt(source, caret).length): { source: string; caret: number } {
   const call = entry.kind === "function" || entry.kind === "strategy" || entry.kind === "user_function";
   const opens = call && source[caret] !== "(";
   const inserted = entry.name + (opens ? "(" : "");
-  const start = caret - prefix.length;
   return { source: source.slice(0, start) + inserted + source.slice(caret), caret: start + inserted.length };
 }
 
