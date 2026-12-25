@@ -33,8 +33,9 @@ import {
   periodProfileOf,
   type PriceScale,
 } from "../chart/settings";
-import { bringToFront, fitCanvas } from "../layout/canvas/arrange";
+import { bringToFront, fitCanvas, rectsForArea } from "../layout/canvas/arrange";
 import type { Area } from "../layout/canvas/geometry";
+import { canvasWithVacancyFilled } from "../layout/canvas/vacancy";
 import { attachFloat, closeDockWindow, floatOfWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
 import { fitDock } from "../layout/dock/fit";
 import type { Size } from "../layout/dock/geometry";
@@ -542,7 +543,11 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const windows = layout.windows.filter((w) => w !== closing);
       const canvasArea = get().canvasArea;
       if (canvasActive() && canvasArea) {
-        const canvas = fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea);
+        const before = windowRefs(layout.windows);
+        const boxes = rectsForArea(fitCanvas(layout.placement.canvas, before, canvasArea), before, canvasArea);
+        const others = new Map(windows.map((window) => [window.id, boxes[window.id]!]));
+        const fitted = fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea);
+        const canvas = canvasWithVacancyFilled(fitted, boxes[closing.id]!, others, canvasArea);
         arrangeCanvas(windows, replacement ? bringToFront(canvas, replacement) : canvas);
       } else {
         const dock = closeDockWindow(fittedDock(layout), id, windowRefs(windows));

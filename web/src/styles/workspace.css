@@ -266,6 +266,11 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 @media (prefers-reduced-motion: reduce) {
   .window-frame[data-pulse] { animation:none; outline:var(--size-2) solid var(--accent); }
 }
+.canvas-landing { position:absolute; display:grid; place-items:center; box-sizing:border-box; border:var(--s0) solid var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 18%,transparent); pointer-events:none; }
+.canvas-landing .dock-drop-caption { position:static; max-width:calc(100% - var(--s2)); }
+.window-frame[data-carried] { background:transparent; box-shadow:none; }
+.window-frame[data-carried]::before { content:""; position:absolute; top:0; left:0; width:var(--carried-w); height:var(--carried-h); border-radius:var(--r-l); box-shadow:var(--shadow-drag); }
+.window-frame[data-carried] .window-surface { clip-path:inset(0 calc(100% - var(--carried-w)) calc(100% - var(--carried-h)) 0 round var(--r-l)); background:var(--strip-bg); }
 .ui-popover.window-palette[role=menu] { width:min(var(--size-360), calc(100vw - var(--size-16))); max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--island-h) - var(--island-gap) * 2 - var(--size-16)); overflow:hidden; }
 .ui-popover.ui-menu.window-palette > .pop-frame > .pop-frame-body { padding-block:var(--s2); gap:0; }
 .window-palette-target { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap-s); padding:0 0 var(--s1); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }

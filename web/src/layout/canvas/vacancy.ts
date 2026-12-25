@@ -1,6 +1,6 @@
 import type { WindowId } from "../kinds";
-import type { Rect } from "../placement";
-import { acrossOf, overlaps, spanOf, widestTouchingGap, WINDOW_GAP, withSpan, type Area, type Axis, type Size, type Span } from "./geometry";
+import type { CanvasPlacement, Rect } from "../placement";
+import { acrossOf, overlaps, spanOf, toRatio, widestTouchingGap, WINDOW_GAP, withSpan, type Area, type Axis, type Size, type Span } from "./geometry";
 import type { Offset } from "./snap";
 
 const EDGE_TOLERANCE = 0.5;
@@ -81,4 +81,10 @@ export function fillVacancy(vacated: Rect, rects: ReadonlyMap<WindowId, Rect>): 
     );
   }
   return null;
+}
+
+export function canvasWithVacancyFilled(canvas: CanvasPlacement, vacated: Rect, others: ReadonlyMap<WindowId, Rect>, area: Area): CanvasPlacement {
+  const grown = fillVacancy(vacated, others);
+  if (!grown) return canvas;
+  return { ...canvas, rects: { ...canvas.rects, ...Object.fromEntries([...grown].map(([id, rect]) => [id, toRatio(rect, area)])) } };
 }

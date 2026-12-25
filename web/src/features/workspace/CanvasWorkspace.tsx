@@ -19,21 +19,27 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
   const placed: ReadonlyMap<WindowId, Rect> = new Map(windows.map((window) => [window.id, boxes[window.id]!]));
   const focus = windows.find((window) => window.id === interaction.maximized);
   const drawn = focus ? enlargedRects(placed, focus.id, area, enlargeShare(focus.kind)) : placed;
-  const edged = framesWithoutGap(drawn, layers);
+  const { preview, movingWindow } = interaction;
+  const carried = preview && movingWindow ? { id: movingWindow, rect: preview.carried } : null;
+  const edged = framesWithoutGap(new Map([...drawn].filter(([id]) => id !== carried?.id)), layers);
   return (
     <div className="canvas-workspace">
       <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined}>
         {windows.map((window) => {
           const alwaysOnTop = isAlwaysOnTop(interaction.shown, window.id);
+          const box = drawn.get(window.id)!;
+          const chip = carried?.id === window.id ? carried.rect : null;
+          const rect = chip ? { ...box, x: chip.x, y: chip.y } : box;
           return (
             <WindowFrame
               key={window.id}
               id={window.id}
               name={windowName(windows, window)}
-              rect={drawn.get(window.id)!}
-              insetBottom={listInsetBelowArea(window.kind, drawn.get(window.id)!, area)}
-              layer={layers.get(window.id) ?? 1}
-              resizable={!focus}
+              rect={rect}
+              insetBottom={listInsetBelowArea(window.kind, box, area)}
+              layer={chip ? windows.length + 1 : layers.get(window.id) ?? 1}
+              carried={chip ?? undefined}
+              resizable={!focus && !chip}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
               bindings={interaction.bindings(window)}
@@ -56,6 +62,14 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
             />
           );
         })}
+        {preview && (
+          <div className="canvas-landing" data-canvas-landing={preview.kind} style={{ left: preview.rect.x, top: preview.rect.y, width: preview.rect.w, height: preview.rect.h, zIndex: windows.length + 2 }}>
+            <div className="dock-drop-caption">
+              <span>{preview.label}</span>
+              <span className="dock-drop-sub">{preview.sub}</span>
+            </div>
+          </div>
+        )}
         {interaction.dragging && <div className="canvas-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
         {interaction.guides.x !== null && <div data-canvas-guide="x" className="canvas-guide canvas-guide-x" style={{ left: interaction.guides.x }} />}
         {interaction.guides.y !== null && <div data-canvas-guide="y" className="canvas-guide canvas-guide-y" style={{ top: interaction.guides.y }} />}

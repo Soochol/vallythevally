@@ -43,14 +43,14 @@ async function drag(page: Page, target: Locator, dx: number, dy: number, drop = 
   if (drop) await page.mouse.up();
 }
 
-function seedCanvas(scenario: Scenario) {
+function seedCanvas(scenario: Scenario, coverRect = { x: .22, y: .18, w: .45, h: .54 }) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
     { id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS },
     { id: "watchlist", link: null, kind: "watchlist" },
   ];
-  const canvas = { rects: { "cell-0": { x: .04, y: .04, w: .45, h: .54 }, "cell-1": { x: .22, y: .18, w: .45, h: .54 }, watchlist: { x: .72, y: .02, w: .25, h: .5 } }, order: ["cell-0", "watchlist", "cell-1"] };
+  const canvas = { rects: { "cell-0": { x: .04, y: .04, w: .45, h: .54 }, "cell-1": coverRect, watchlist: { x: .72, y: .02, w: .25, h: .5 } }, order: ["cell-0", "watchlist", "cell-1"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   const ui = { ...scenario.documents.uiState(), placementMode: "canvas" };
   scenario.documents.saveUiState(ui);
@@ -302,6 +302,7 @@ test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창�
   const raised = await shadowOf("cell-1");
   expect(raised).not.toBe("none");
   expect(await shadowOf("watchlist")).toBe("none");
+  await page.keyboard.down("Alt");
   await drag(page, header(page, "watchlist"), 0, 60, false);
   await expect(frame(page, "watchlist")).toHaveAttribute("data-dragging", "");
   const dragged = await shadowOf("watchlist");
@@ -309,6 +310,7 @@ test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창�
   expect(dragged).not.toBe(raised);
   expect(await shadowOf("cell-1")).toBe(raised);
   await page.mouse.up();
+  await page.keyboard.up("Alt");
   await expect(frame(page, "watchlist")).not.toHaveAttribute("data-dragging");
   await expect(frame(page, "watchlist")).toHaveCSS("box-shadow", "none");
   await expect(frame(page, "cell-1")).toHaveCSS("box-shadow", raised);
@@ -479,13 +481,11 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
 });
 
 test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시간 봉을 받으며 단축키 판은 창 위에 뜬다", async ({ page, scenario }) => {
-  seedCanvas(scenario);
+  seedCanvas(scenario, { x: .04, y: .04, w: .45, h: .54 });
   await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().map((entry) => entry.symbol).sort()).toEqual(["000660", "005930"]);
   const first = chartOf(cell(page)), second = chartOf(cell(page, 2));
-  const coveredBox = await boxOf(frame(page, "cell-0")), coverBox = await boxOf(frame(page, "cell-1"));
-  await drag(page, header(page, "cell-1"), coveredBox.x - coverBox.x, coveredBox.y - coverBox.y);
   expect(await boxOf(frame(page, "cell-1"))).toEqual(await boxOf(frame(page, "cell-0")));
   const r = await boxOf(second);
   await cell(page, 2).focus();
@@ -620,6 +620,7 @@ test("다른 창 근처로 끌면 8px 간격으로 달라붙고 0px로는 달라
   const left = await boxOf(frame(page, "cell-0"));
   const right = await boxOf(frame(page, "cell-1"));
   const gapDx = (left.x + left.width + 8) - right.x + 3;
+  await page.keyboard.down("Alt");
   await drag(page, header(page, "cell-1"), gapDx, 0, false);
   await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
   await page.mouse.up();
@@ -629,6 +630,7 @@ test("다른 창 근처로 끌면 8px 간격으로 달라붙고 0px로는 달라
   await drag(page, header(page, "cell-1"), zeroTouchPastDx, 0, false);
   await expect(page.locator('[data-canvas-guide="x"]')).toHaveCount(0);
   await page.mouse.up();
+  await page.keyboard.up("Alt");
   const dropped = await boxOf(frame(page, "cell-1"));
   expect(Math.abs(dropped.x - (left.x + left.width - 3))).toBeLessThanOrEqual(1);
 });
@@ -733,8 +735,10 @@ test("8px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   await page.mouse.up();
   const leftAfter = await boxOf(frame(page, "cell-0"));
   const rightAfter = await boxOf(frame(page, "cell-1"));
-  expect(Math.abs(leftAfter.width - leftBox.width)).toBeLessThanOrEqual(1);
   expect(rightAfter.width).toBeLessThan(rightBox.width - 20);
+  expect(rightAfter.y).toBeGreaterThan(rightBox.y + 20);
+  expect([leftAfter.y, leftAfter.height]).toEqual([leftBox.y, leftBox.height]);
+  expect(Math.round(rightAfter.x - (leftAfter.x + leftAfter.width))).toBe(8);
 
   const probeBox = await boxOf(frame(page, "cell-0"));
   const edgeProbe = await page.evaluate(({ tx, ty, rx, ry }) => {
