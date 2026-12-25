@@ -20,6 +20,7 @@ interface FakeEvent {
   clientX?: number;
   clientY?: number;
   shiftKey?: boolean;
+  altKey?: boolean;
   key?: string;
   detail?: number;
   defaultPrevented: boolean;
@@ -133,7 +134,6 @@ describe("createPointerGesture", () => {
         classOnPress: false,
         shieldWhilePressed: false,
         suppressOnCancel: false,
-        trackShift: true,
         exceedsThreshold: (dx, dy) => Math.hypot(dx, dy) > 5,
         valid: () => true,
         onDrag,
@@ -148,21 +148,21 @@ describe("createPointerGesture", () => {
     expect(capture.captured.has(7)).toBe(true);
     expect(classes.has("dock-dragging")).toBe(false);
 
-    dispatchDoc(makeEvent({ type: "pointermove", pointerId: 7, clientX: 103, clientY: 102, shiftKey: false }));
+    dispatchDoc(makeEvent({ type: "pointermove", pointerId: 7, clientX: 103, clientY: 102, shiftKey: false, altKey: false }));
     expect(onDrag).not.toHaveBeenCalled();
 
-    dispatchDoc(makeEvent({ type: "pointermove", pointerId: 7, clientX: 120, clientY: 100, shiftKey: false }));
+    dispatchDoc(makeEvent({ type: "pointermove", pointerId: 7, clientX: 120, clientY: 100, shiftKey: false, altKey: false }));
     expect(classes.has("dock-dragging")).toBe(true);
     expect(onDrag).toHaveBeenCalledTimes(1);
 
     dispatchDoc(makeEvent({ type: "keydown", key: "Shift" }));
-    expect(onDrag).toHaveBeenLastCalledWith(expect.anything(), { x: 120, y: 100 }, true);
+    expect(onDrag).toHaveBeenLastCalledWith(expect.anything(), { x: 120, y: 100 }, { shift: true, alt: false });
 
-    dispatchDoc(makeEvent({ type: "pointerup", pointerId: 7, clientX: 130, clientY: 100, shiftKey: true }));
+    dispatchDoc(makeEvent({ type: "pointerup", pointerId: 7, clientX: 130, clientY: 100, shiftKey: true, altKey: false }));
     expect(classes.has("dock-dragging")).toBe(false);
     expect(capture.captured.has(7)).toBe(false);
     expect(onFinish).toHaveBeenCalledWith(expect.anything(), "complete");
-    expect(onComplete).toHaveBeenCalledWith(expect.anything(), { x: 130, y: 100 }, true, true, true);
+    expect(onComplete).toHaveBeenCalledWith(expect.anything(), { x: 130, y: 100 }, { shift: true, alt: false }, true, true);
 
     const trailingClick = dispatchDoc(makeEvent({ type: "click", pointerId: 7, detail: 1 }));
     expect(trailingClick.defaultPrevented).toBe(true);
@@ -171,6 +171,40 @@ describe("createPointerGesture", () => {
     const nextClick = dispatchDoc(makeEvent({ type: "click", pointerId: 7, detail: 1 }));
     expect(nextClick.defaultPrevented).toBe(false);
 
+    detach();
+  });
+
+  it("창을 끄는 중 Alt를 누르고 떼면 다시 계산하고 브라우저 메뉴를 막는다", () => {
+    const { host, dispatchDoc } = createFakeHost();
+    const onDrag = vi.fn();
+    const gesture = createPointerGesture<PointerGestureStart>(
+      () => ({
+        className: "canvas-gesturing",
+        classOnPress: true,
+        shieldWhilePressed: true,
+        suppressOnCancel: true,
+        exceedsThreshold: (dx, dy) => Math.hypot(dx, dy) >= 4,
+        valid: () => true,
+        onDrag,
+        onComplete: vi.fn(),
+        onFinish: vi.fn(),
+      }),
+      host,
+    );
+    const detach = gesture.attach();
+    gesture.begin({ pointer: 5, point: { x: 10, y: 10 }, capture: makeCapture() });
+    dispatchDoc(makeEvent({ type: "pointermove", pointerId: 5, clientX: 40, clientY: 10, shiftKey: false, altKey: false }));
+
+    const down = dispatchDoc(makeEvent({ type: "keydown", key: "Alt" }));
+    expect(onDrag).toHaveBeenLastCalledWith(expect.anything(), { x: 40, y: 10 }, { shift: false, alt: true });
+    expect(down.defaultPrevented).toBe(true);
+    dispatchDoc(makeEvent({ type: "keyup", key: "Alt" }));
+    expect(onDrag).toHaveBeenLastCalledWith(expect.anything(), { x: 40, y: 10 }, { shift: false, alt: false });
+
+    dispatchDoc(makeEvent({ type: "keydown", key: "Alt" }));
+    dispatchDoc(makeEvent({ type: "pointerup", pointerId: 5, clientX: 40, clientY: 10, shiftKey: false, altKey: true }));
+    const released = dispatchDoc(makeEvent({ type: "keyup", key: "Alt" }));
+    expect(released.defaultPrevented).toBe(true);
     detach();
   });
 

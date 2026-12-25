@@ -22,6 +22,7 @@ import {
   applyArrowGeometry,
   ARROWS,
   type GestureCursor,
+  type GestureModifiers,
   type GesturePress,
   isInteractiveTarget,
   minimumWindowNotice,
@@ -169,7 +170,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     return latest.enabled && useUiStore.getState().prefs.placementMode === "dock" && state.session === start.session && state.layout.placement.dock === start.expected && latest.space !== null && root.current !== null && root.current.clientWidth > 0 && root.current.clientHeight > 0 && topologyOf(state.layout.windows) === start.topology && (!needsFixedArea(start.operation) || (latest.space?.area.w === start.area.w && latest.space.area.h === start.area.h && root.current?.clientWidth === start.area.w && root.current.clientHeight === start.area.h));
   };
 
-  const evaluate = (start: Start, point: Point, shift: boolean): Outcome => {
+  const evaluate = (start: Start, point: Point, { shift }: GestureModifiers): Outcome => {
     const room = current.current.space!;
     const area = needsFixedArea(start.operation) ? start.area : workArea(root.current!.clientWidth, root.current!.clientHeight)!;
     const currentRoom = needsFixedArea(start.operation) ? room : { ...room, area };
@@ -260,12 +261,11 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     classOnPress: false,
     shieldWhilePressed: false,
     suppressOnCancel: false,
-    trackShift: true,
     exceedsThreshold: (dx, dy) => Math.hypot(dx, dy) > 5,
     preventUp: (start, wasDragging) => wasDragging || !isTabOperation(start.operation),
     valid,
-    onDrag(start, point, shift) {
-      setOutcome(evaluate(start, point, shift));
+    onDrag(start, point, modifiers) {
+      setOutcome(evaluate(start, point, modifiers));
       setActiveDrag((now) => (now?.window === start.window.id && now.operation === start.operation ? now : { window: start.window.id, operation: start.operation }));
       setMenu(null);
     },
@@ -276,9 +276,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       setActiveDrag(null);
       if (reason === "cancel") focusTab(start.window.id);
     },
-    onComplete(start, point, shift, wasDragging, accepted) {
+    onComplete(start, point, modifiers, wasDragging, accepted) {
       if (!accepted) return;
-      const result = wasDragging ? evaluate(start, point, shift) : null;
+      const result = wasDragging ? evaluate(start, point, modifiers) : null;
       if (result) {
         if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(result.landing.plan), { tone: "warning" });
         if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
@@ -320,7 +320,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       if (active.kind !== "dragging") return;
       scroller.scrollLeft += scrollDirection * STRIP_SCROLL_SPEED * ((now - (last ?? now)) / 1000);
       last = now;
-      setOutcome(evaluate(active.start, active.point, active.shift));
+      setOutcome(evaluate(active.start, active.point, active.modifiers));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -330,7 +330,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   useEffect(() => {
     const active = gesture.current();
     if (active.kind !== "idle" && !valid(active.start)) gesture.cancel();
-    else if (active.kind === "dragging" && !needsFixedArea(active.start.operation)) setOutcome(evaluate(active.start, active.point, active.shift));
+    else if (active.kind === "dragging" && !needsFixedArea(active.start.operation)) setOutcome(evaluate(active.start, active.point, active.modifiers));
     if (!enabled) setMenu(null);
   }, [dock, session, topology, space?.area.w, space?.area.h, enabled]);
 
