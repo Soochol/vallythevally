@@ -38,6 +38,7 @@ fn random_source(rng: &mut Rng) -> String {
 
 fn exercise(source: &str) {
     let _ = script::compile(source);
+    let _ = script::compile_indicator(source);
     if let Ok(formatted) = script::format(source) {
         let again = script::format(&formatted);
         assert!(again.is_ok(), "서식 맞춘 글자를 다시 읽지 못했습니다:\n{formatted}");

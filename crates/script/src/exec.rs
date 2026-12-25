@@ -460,11 +460,11 @@ impl<'p, 'b> Evaluation<'p, 'b> {
     }
 }
 
-fn arith_checked(op: BinaryOp, a: f64, b: f64) -> f64 {
+pub(crate) fn arith_checked(op: BinaryOp, a: f64, b: f64) -> f64 {
     k::arith_value(arith(op, a, b))
 }
 
-fn compare(op: CompareOp, a: f64, b: f64) -> bool {
+pub(crate) fn compare(op: CompareOp, a: f64, b: f64) -> bool {
     if a.is_nan() || b.is_nan() {
         return false;
     }

@@ -8,6 +8,7 @@ mod exec;
 mod exec_budget;
 mod format;
 mod grammar;
+mod indicator;
 mod kernels;
 mod no_panic;
 mod statements;

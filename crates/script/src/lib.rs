@@ -13,6 +13,7 @@ pub mod limits;
 mod parser;
 pub mod plan;
 pub mod program;
+pub mod stream;
 pub mod summary;
 
 use diagnostic::{Diagnostic, Diagnostics};
