@@ -101,6 +101,8 @@ const painted = (page: Page) => page.evaluate(() => {
   return { firstTime: timeAt(first), beforeFirstTime: timeAt(first - 1), shown: count - Math.max(first, 0), spacing: scale.options().barSpacing, plotWidth: scale.width(), count };
 });
 
+const barsFittingChart = async (page: Page) => Math.min(FIRST_PAGE_MAX, Math.floor(await chartOf(cell(page)).evaluate((chart) => chart.clientWidth) / MIN_BAR_PX));
+
 async function settled(page: Page) {
   await page.evaluate(async () => {
     let previous = "";
@@ -149,7 +151,7 @@ for (const session of ["krx", "combined"] as const) {
   for (const period of ["1m", "3m", "5m", "10m", "60m"] as const) {
     test(`automatic ${period} (${session}) fits once from the first page and never moves when older bars arrive`, async ({ page, scenario }) => {
       const { all, limits, releaseOlder } = await open(page, scenario, period, null, session, { width: 1280, height: 800 });
-      expect(limits.first).toBe(Math.min(FIRST_PAGE_MAX, Math.floor(1280 / MIN_BAR_PX)));
+      expect(limits.first).toBe(await barsFittingChart(page));
       const before = await painted(page);
       expect(before.count).toBe(limits.first);
       expect(before.count).toBeGreaterThanOrEqual(Math.floor(before.plotWidth / MIN_BAR_PX));
@@ -202,7 +204,7 @@ for (const session of ["krx", "combined"] as const) {
     const history = minuteHistory("1m", session, 3, FRESH_OPEN_BARS);
     const { limits } = await open(page, scenario, "1m", null, session, { width: 900, height: 700 }, history);
     const view = await painted(page);
-    expect(limits.first).toBe(Math.floor(900 / MIN_BAR_PX));
+    expect(limits.first).toBe(await barsFittingChart(page));
     expect(view.shown).toBeGreaterThanOrEqual(Math.floor(view.plotWidth / MIN_BAR_PX) - RIGHT_OFFSET);
     expect(view.firstTime).toBe(expectedFirstTime(history, view.plotWidth));
     expect(view.firstTime).toBeLessThan(history.at(-FRESH_OPEN_BARS)!.t);
@@ -213,7 +215,7 @@ for (const session of ["krx", "combined"] as const) {
 
 test("a narrow window asks for fewer bars so each stays three pixels wide", async ({ page, scenario }) => {
   const { limits } = await open(page, scenario, "5m", null, "combined", { width: 900, height: 700 });
-  expect(limits.first).toBe(Math.floor(900 / MIN_BAR_PX));
+  expect(limits.first).toBe(await barsFittingChart(page));
   expect(limits.first).toBeLessThan(Math.floor(1280 / MIN_BAR_PX));
   expect((await painted(page)).spacing).toBeGreaterThanOrEqual(MIN_BAR_PX - 0.001);
   expect((await recorded(page)).fits).toBe(1);

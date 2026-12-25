@@ -12,7 +12,7 @@ export function Toast() {
       if (event.defaultPrevented || event.isComposing || !isUndoKey(event) || isTypingTarget(event.target)) return;
       if (!runLatestToastUndo()) return;
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
