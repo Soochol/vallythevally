@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { windowId, type WindowId } from "../kinds";
 import type { Rect } from "../placement";
-import { countOverlaps, WINDOW_GAP, type Size } from "./geometry";
+import { countOverlaps, toPx, toRatio, WINDOW_GAP, type Size } from "./geometry";
 import { resizeShared, sharedEdge } from "./sharedEdge";
 import type { Offset, ResizeHandle } from "./snap";
 import { area, expectInside, expectRectClose } from "./testing";
@@ -88,6 +88,25 @@ test("넓은 화면에서 저장 비율만큼 벌어진 틈의 창도 벌어진 
 test("간격 없이 붙인 창은 간격 없이 함께 움직인다", () => {
   const { after } = drag(layout({ a: rect(0, 0, 500, 608), b: rect(500, 0, 508, 608) }), "a", "e", { x: 30, y: 0 });
   expectRectClose(after.get(id("b")), rect(530, 0, 478, 608));
+});
+
+test.each([[600, 1300], [640, 1000], [500, 1400]])("높이 %i에서 8px 틈으로 맞춘 창은 높이 %i 화면에서도 벌어진 틈 그대로 함께 움직인다", (low, high) => {
+  const half = (low - 8) / 2;
+  const top = toRatio(rect(0, 0, 1600, half), area(1600, low));
+  const bottom = toRatio(rect(0, half + 8, 1600, half), area(1600, low));
+  const rects = layout({ top: toPx(top, area(1600, high)), bottom: toPx(bottom, area(1600, high)) });
+  const gapOf = (shown: ReadonlyMap<WindowId, Rect>) => shown.get(id("bottom"))!.y - shown.get(id("top"))!.h;
+  const { rects: moved } = resizeShared({ rects, grabbed: id("top"), handle: "s", offset: { x: 0, y: 60 }, minSizeOf: () => MIN, area: area(1600, high) });
+  expect([...moved.keys()].sort()).toEqual([id("bottom"), id("top")]);
+  expect(gapOf(new Map([...rects, ...moved]))).toBeCloseTo(gapOf(rects), 6);
+});
+
+test.each([[1280, 640], [1920, 1000], [3440, 1300]])("%i×%i 화면에서 긴 변의 3%%만큼 띄워 놓은 창은 함께 움직이지 않는다", (width, height) => {
+  const wide = Math.round(width * 0.03);
+  const tall = Math.round(height * 0.03);
+  const rects = layout({ a: rect(0, 0, width / 2, height / 2), right: rect(width / 2 + wide, 0, width / 2 - wide, height / 2), under: rect(0, height / 2 + tall, width / 2, height / 2 - tall) });
+  expect(sharedEdge(rects, id("a"), "e")).toEqual({ x: null, y: null });
+  expect(sharedEdge(rects, id("a"), "s")).toEqual({ x: null, y: null });
 });
 
 test("떨어진 창과 모서리만 스치는 창은 묶이지 않는다", () => {
