@@ -3,7 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart, type Scenario } from "./harness";
-import { detailRegion, rightPanel } from "./indicator-ui";
+import { detailRegion, kindRow, openGear, openPanelPlace, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 800 } });
@@ -14,6 +14,8 @@ const MA60 = line("m60", { kind: "ma", method: "sma", period: 60 }, "ind-4");
 const BOLLINGER = line("bb", { kind: "bollinger", period: 20, k: 2 }, "ind-6");
 const MACD = { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }, panel: "p2", visible: true, style: { colors: ["ind-1", "ind-3", "ind-5"], width: 1 } };
 const MACD_PANEL = { id: "p2", stretch: 1 };
+const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p3", visible: true, style: { colors: ["ind-7"], width: 1 } };
+const RSI_PANEL = { id: "p3", stretch: 1 };
 
 function seed(scenario: Scenario, indicators: object[], panels: object[] = []) {
   const current: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -344,4 +346,119 @@ test("이동평균 줄의 ＋를 누르면 안 쓴 기간의 선이 늘고 그 �
   await page.keyboard.press("Escape");
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "ma", method: "sma", period: 5 }]);
+});
+
+const listNumber = (page: Page, name: string) => rightPanel(page).getByRole("button", { name, exact: true });
+const search = (page: Page) => rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
+const panelsOf = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.map((item) => item.panel);
+
+test("지표 목록의 켜진 줄에 있는 숫자를 끌면 선과 범례가 바로 바뀌고 팝오버는 열린 채 남는다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, BOLLINGER]);
+  await open(page);
+  await openGear(page);
+  const number = listNumber(page, "이동평균 20 기간");
+  await expect(number).toHaveText("20");
+
+  const from = await grab(page, number);
+  await slide(page, from, 36);
+
+  await expect(listNumber(page, "이동평균 26 기간")).toHaveText("26");
+  await expect(token(page, "m20", "period")).toHaveText("26");
+  await evidence(page, "list-drag-during");
+  await page.mouse.up();
+  await expect(rightPanel(page)).toBeVisible();
+  await expect(detailRegion(page, /설정$/)).toHaveCount(0);
+
+  await page.keyboard.press("Control+z");
+  await expect(listNumber(page, "이동평균 20 기간")).toHaveText("20");
+});
+
+test("목록에서 숫자를 누르면 그 줄 아래가 펼쳐져 입력 칸을 고르고, Esc는 접고 한 번 더 누르면 닫는다", async ({ page, scenario }) => {
+  seed(scenario, [BOLLINGER, MACD], [MACD_PANEL]);
+  await open(page);
+  await openGear(page);
+
+  await listNumber(page, "볼린저 밴드 20 2 표준편차 배수").click();
+
+  const detail = detailRegion(page, /볼린저 밴드/);
+  const input = detail.locator('input[data-field="k"]');
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((node: HTMLInputElement) => node.value.slice(node.selectionStart ?? 0, node.selectionEnd ?? 0))).toBe("2");
+  await expect(kindRow(page, "볼린저 밴드")).toBeVisible();
+  await expect(rightPanel(page).getByRole("button", { name: /^볼린저 밴드 20 2 / })).toHaveCount(0);
+  await expect(rightPanel(page).getByRole("button", { name: "지표 목록으로" })).toHaveCount(0);
+  await evidence(page, "list-expanded");
+
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
+});
+
+test("이름을 누르면 펼치고 다른 줄을 누르면 하나만 펼쳐지며, 접으면 펼치기 전 스크롤로 돌아온다", async ({ page, scenario }) => {
+  seed(scenario, [BOLLINGER, MACD], [MACD_PANEL]);
+  await open(page);
+  await openGear(page);
+  const scroller = rightPanel(page).locator(".ia-scroll");
+
+  await kindRow(page, "MACD").scrollIntoViewIfNeeded();
+  const before = await scroller.evaluate((node) => node.scrollTop);
+  await kindRow(page, "MACD").click();
+  await expect(detailRegion(page, /MACD/)).toBeVisible();
+  await expect.poll(async () => Math.abs((await kindRow(page, "MACD").boundingBox())!.y - (await scroller.boundingBox())!.y)).toBeLessThan(40);
+  await kindRow(page, "MACD").click();
+  await expect(detailRegion(page, /설정$/)).toHaveCount(0);
+  await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBe(before);
+
+  await kindRow(page, "볼린저 밴드").click();
+  await kindRow(page, "MACD").click();
+  await expect(rightPanel(page).locator("[data-indicator-detail]")).toHaveCount(1);
+  await expect(detailRegion(page, /MACD/)).toBeVisible();
+});
+
+test("검색 칸에서 오른쪽 방향키로 펼친다", async ({ page, scenario }) => {
+  seed(scenario, [BOLLINGER]);
+  await open(page);
+  await openGear(page);
+  await search(page).fill("볼밴");
+  await search(page).press("ArrowRight");
+  await expect(detailRegion(page, /볼린저 밴드/)).toBeVisible();
+});
+
+test("펼친 설정에서 하나 더, 숨기기, 처음 값으로, 지우기를 한다", async ({ page, scenario }) => {
+  seed(scenario, [BOLLINGER]);
+  await open(page);
+  await openGear(page);
+  await kindRow(page, "볼린저 밴드").click();
+  const detail = detailRegion(page, /볼린저 밴드/);
+
+  await detail.locator('input[data-field="period"]').fill("30");
+  await expect(token(page, "bb", "period")).toHaveText("30");
+  await detail.getByRole("button", { name: "처음 값으로" }).click();
+  await expect(token(page, "bb", "period")).toHaveText("20");
+
+  await detail.getByRole("button", { name: "지표 숨기기" }).click();
+  await expect.poll(async () => (await lines(page)).length).toBe(0);
+  await detail.getByRole("button", { name: "지표 보이기" }).click();
+
+  await detail.getByRole("button", { name: "＋ 하나 더" }).click();
+  await expect(rowsOf(page)).toHaveCount(2);
+  await detailRegion(page, /볼린저 밴드/).getByRole("button", { name: "지표 지우기" }).click();
+  await expect(rowsOf(page)).toHaveCount(1);
+});
+
+test("펼친 설정의 패널 묶음에서 위 패널과 합치고 새 패널로 나눈다", async ({ page, scenario }) => {
+  seed(scenario, [MACD, RSI], [MACD_PANEL, RSI_PANEL]);
+  await open(page);
+  const detail = await openPanelPlace(page, "RSI");
+
+  await detail.getByRole("button", { name: "위 패널과 합치기" }).click();
+  await saveLayout(page);
+  await pollSaved(() => panelsOf(scenario)).toEqual(["p2", "p2"]);
+
+  await openPanelPlace(page, "RSI");
+  await detailRegion(page, /RSI/).getByRole("button", { name: "새 패널로 나누기" }).click();
+  await saveLayout(page);
+  await pollSaved(() => new Set(panelsOf(scenario)).size).toBe(2);
 });

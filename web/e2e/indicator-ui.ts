@@ -53,8 +53,24 @@ export const rightPanel = (page: Page): Locator => page.getByRole("dialog", { na
 export const configButton = (page: Page, label: string): Locator => rightPanel(page).getByRole("button", { name: `${label} 설정`, exact: true });
 export const detailRegion = (page: Page, name: string | RegExp): Locator => rightPanel(page).getByRole("region", { name });
 
-export async function openPanelPlace(page: Page, rowId: string): Promise<Locator> {
-  await page.locator(`[data-indicator-row="${rowId}"] [data-indicator-edit]`).click();
+export const kindRow = (page: Page, label: string): Locator => rightPanel(page).getByRole("option", { name: label, exact: true });
+
+export async function openGear(page: Page): Promise<Locator> {
+  if (!(await rightPanel(page).isVisible())) await page.locator("[data-chart-panel-toggle]").first().click();
+  await expect(rightPanel(page)).toBeVisible();
+  return rightPanel(page);
+}
+
+export async function openGearDetail(page: Page, label: string): Promise<Locator> {
+  await openGear(page);
+  const detail = detailRegion(page, /설정$/);
+  if (!(await detail.isVisible())) await kindRow(page, label).click();
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+export async function openPanelPlace(page: Page, label: string): Promise<Locator> {
+  await openGearDetail(page, label);
   const detail = detailRegion(page, /설정$/);
   await expect(detail).toBeVisible();
   const toggle = detail.getByRole("button", { name: /자세히/ });

@@ -1,5 +1,4 @@
 import { type KeyboardEvent, useId, useRef } from "react";
-import type { IndicatorKind } from "../../chart/indicators/kinds";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useCell } from "../../stores/layout";
@@ -62,22 +61,13 @@ function OpenPanel({ cellId, panel }: { cellId: WindowId; panel: ChartSettingsPa
 
   const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
   const tabDomId = (tab: ChartSettingsPanelTab) => `${id}-${tab}`;
-  const dismissDetail = () => {
-    if (panel.entry !== "legend") return closeChartSettingsPanelDetail(cellId, true);
-    closeChartSettingsPanel(cellId);
-    restoreFocus(panel.returnFocus);
-  };
   const close = (reason: "escape" | "outside") => {
     if (reason === "outside") return closeChartSettingsPanel(cellId);
-    if (showingDetail) return dismissDetail();
+    if (showingDetail) return closeChartSettingsPanelDetail(cellId, true);
     closeChartSettingsPanel(cellId);
     restoreFocus(chartPanelOpener(cellId));
   };
   const selectTab = (tab: ChartSettingsPanelTab) => openChartSettingsPanel(cellId, tab);
-  const openDetail = (kind: IndicatorKind) => {
-    const first = cell.chartSettings.indicators.find((item) => item.spec.kind === kind);
-    if (first) openChartSettingsPanelDetail(cellId, { kind, indicatorId: first.id, field: null });
-  };
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -134,18 +124,17 @@ function OpenPanel({ cellId, panel }: { cellId: WindowId; panel: ChartSettingsPa
       </header>
       <div className="crp-body">
         {panel.tab === "indicators" ? (
-          <>
-            <IndicatorAddPanel
-              cellId={cellId}
-              section={panel.addSection}
-              focusNonce={panel.focusNonce}
-              embedded
-              hidden={panel.detail !== null}
-              onSection={(section) => setChartSettingsPanelAddSection(cellId, section)}
-              onConfigure={openDetail}
-            />
-            {panel.detail !== null && <IndicatorDetailPanel cellId={cellId} detail={panel.detail} onDismiss={dismissDetail} />}
-          </>
+          <IndicatorAddPanel
+            cellId={cellId}
+            section={panel.addSection}
+            focusNonce={panel.focusNonce}
+            onSection={(section) => setChartSettingsPanelAddSection(cellId, section)}
+            inline={{
+              detail: panel.detail,
+              onDetail: (detail) => (detail ? openChartSettingsPanelDetail(cellId, detail) : closeChartSettingsPanelDetail(cellId)),
+              renderDetail: (detail) => <IndicatorDetailPanel cellId={cellId} detail={detail} />,
+            }}
+          />
         ) : (
           <ChartSettingsSections cellId={cellId} embedded />
         )}

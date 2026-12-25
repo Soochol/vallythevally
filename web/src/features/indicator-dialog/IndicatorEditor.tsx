@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useState } from "react";
-import { KINDS } from "../../chart/indicators/kinds";
+import { KINDS, placementsOf } from "../../chart/indicators/kinds";
 import { resolvePanelScales, type ResolvedAxisSlot } from "../../chart/indicators/scales";
-import { type IndicatorConfig, placementOfConfig, sameIndicatorStyle, sameJsonValue } from "../../chart/settings";
+import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, placementOfConfig, sameIndicatorStyle, sameJsonValue } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
@@ -61,10 +61,11 @@ export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
 
 export type IndicatorEditorState = ReturnType<typeof useIndicatorEditor>;
 
-export function IndicatorEditorBody({ cellId, editor, onClose }: {
+export function IndicatorEditorBody({ cellId, editor, onClose, rearrange = false }: {
   cellId: WindowId;
   editor: IndicatorEditorState;
   onClose(): void;
+  rearrange?: boolean;
 }) {
   const { draft, change, check, validator, live } = editor;
   return (
@@ -74,7 +75,7 @@ export function IndicatorEditorBody({ cellId, editor, onClose }: {
         {check.errors.filter((error) => !KINDS[draft.form.kind].fields.some((f) => f.key === error.field)).map((error, i) => <p key={i} className="text-s text-danger">{error.message}</p>)}
         {validator === "failed" && <p role="alert" className="text-s text-danger">지표 설정 검사기를 불러오지 못했습니다. 새로고침해 보세요.</p>}
       </div>
-      {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} />}
+      {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} rearrange={rearrange} />}
     </>
   );
 }
@@ -111,13 +112,17 @@ export function IndicatorEditorActions({ cellId, live, onRemoved, iconSize = 15 
   );
 }
 
-function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: IndicatorConfig; onClose(): void }) {
+function PanelPlace({ cellId, config, onClose, rearrange }: { cellId: WindowId; config: IndicatorConfig; onClose(): void; rearrange: boolean }) {
   const [open, setOpen] = useState(false);
   const settings = useCell(cellId).chartSettings;
   const panelIndex = settings.panels.findIndex((panel) => panel.id === config.panel);
   const members = settings.indicators.filter((item) => item.panel === config.panel);
   const slot = members.length > 1 ? resolvePanelScales(settings.indicators, config.panel).get(config.id)?.slot ?? "right" : null;
   const store = useLayoutStore.getState();
+  const above = settings.panels[panelIndex - 1]?.id ?? "price";
+  const mergeable = panelIndex >= 0 && (above === "price"
+    ? placementsOf(config.spec.kind).includes("price")
+    : settings.indicators.filter((item) => item.panel === above).length < MAX_INDICATORS_PER_PANEL);
 
   return <section className="ip-place @container">
     <button type="button" className="ip-place-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -135,7 +140,13 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
           <button type="button" className="ui-chip ip-chip" onClick={() => { store.togglePanel(cellId, config.panel); onClose(); }}>접기</button>
         </span>
       </Row>
-      <p className="text-xs text-text-3">범례 줄을 끌어다 놓으면 패널을 합치고 나눌 수 있습니다.</p>
+      {rearrange && <Row label="패널 구성">
+        <span role="group" aria-label="패널 합치기와 나누기" className="ip-chips">
+          <button type="button" className="ui-chip ip-chip" disabled={!mergeable} onClick={() => store.mergeIndicatorIntoPanel(cellId, config.id, above)}>위 패널과 합치기</button>
+          <button type="button" className="ui-chip ip-chip" disabled={members.length <= 1} onClick={() => store.splitIndicatorToNewPanel(cellId, config.id, panelIndex + 1)}>새 패널로 나누기</button>
+        </span>
+      </Row>}
+      <p className="text-xs text-text-3">{rearrange ? "범례 줄을 끌어다 놓아도 패널을 합치고 나눌 수 있습니다." : "범례 줄을 끌어다 놓으면 패널을 합치고 나눌 수 있습니다."}</p>
     </div>}
   </section>;
 }

@@ -25,16 +25,12 @@ export interface TapeCellTarget { windowId: WindowId; index: number }
 export interface PutTarget { listId: string; groupId: string; before?: SymbolCode; above?: string }
 export type AddSection = "indicators" | "compare";
 export type ChartSettingsPanelTab = "indicators" | "settings";
-export type ChartSettingsPanelEntry = "panel" | "legend";
 export type ChartSettingsPanelDetail = { kind: IndicatorKind; indicatorId: string; field: string | null };
-export type ChartSettingsPanelDetailOptions = { fromLegend?: boolean; returnFocus?: HTMLElement | null };
 export type ChartSettingsPanelState = {
   tab: ChartSettingsPanelTab;
   addSection: AddSection;
   focusNonce: number;
   detail: ChartSettingsPanelDetail | null;
-  entry: ChartSettingsPanelEntry;
-  returnFocus: HTMLElement | null;
 };
 export type Dialog =
   | { kind: "search"; purpose: SearchPurpose }
@@ -74,7 +70,7 @@ interface SelectionState {
   closeChartPop(): void;
   toggleChartSettingsPanel(cellId: WindowId, tab?: ChartSettingsPanelTab): void;
   openChartSettingsPanel(cellId: WindowId, tab: ChartSettingsPanelTab, addSection?: AddSection): void;
-  openChartSettingsPanelDetail(cellId: WindowId, detail: ChartSettingsPanelDetail, options?: ChartSettingsPanelDetailOptions): void;
+  openChartSettingsPanelDetail(cellId: WindowId, detail: ChartSettingsPanelDetail): void;
   closeChartSettingsPanelDetail(cellId: WindowId, refocus?: boolean): void;
   setChartSettingsPanelAddSection(cellId: WindowId, section: AddSection): void;
   closeChartSettingsPanel(cellId: WindowId): void;
@@ -124,7 +120,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
     return {
       chartSettingsPanels: {
         ...s.chartSettingsPanels,
-        [cellId]: { tab: tab ?? s.chartSettingsPanelTab, addSection: "indicators", focusNonce: 1, detail: null, entry: "panel", returnFocus: null },
+        [cellId]: { tab: tab ?? s.chartSettingsPanelTab, addSection: "indicators", focusNonce: 1, detail: null },
       },
       activeCell: cellId,
       hoveredCell: null,
@@ -144,8 +140,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
           addSection: nextSection,
           focusNonce: (prev?.focusNonce ?? 0) + 1,
           detail: null,
-          entry: "panel",
-          returnFocus: null,
         },
       },
       activeCell: cellId,
@@ -153,10 +147,8 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
-  openChartSettingsPanelDetail: (cellId, detail, options) => set((s) => {
+  openChartSettingsPanelDetail: (cellId, detail) => set((s) => {
     const prev = s.chartSettingsPanels[cellId];
-    const entry: ChartSettingsPanelEntry = prev ? prev.entry : options?.fromLegend ? "legend" : "panel";
-    const returnFocus = entry === "legend" ? (options?.returnFocus ?? prev?.returnFocus ?? null) : null;
     const clearPop = s.chartPop !== null && s.chartPop.cellId === cellId
       && (s.chartPop.kind !== "indicator" || s.chartPop.indicatorId === detail.indicatorId);
     return {
@@ -167,8 +159,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
           addSection: "indicators",
           focusNonce: prev?.focusNonce ?? 0,
           detail,
-          entry,
-          returnFocus,
         },
       },
       activeCell: cellId,
@@ -185,8 +175,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
         [cellId]: {
           ...prev,
           detail: null,
-          entry: "panel",
-          returnFocus: null,
           focusNonce: refocus ? prev.focusNonce + 1 : prev.focusNonce,
         },
       },
@@ -198,7 +186,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
     return {
       chartSettingsPanels: {
         ...s.chartSettingsPanels,
-        [cellId]: { ...prev, addSection, detail: null, entry: "panel", returnFocus: null },
+        [cellId]: { ...prev, addSection, detail: null },
       },
     };
   }),

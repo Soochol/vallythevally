@@ -51,11 +51,7 @@ export function openIndicatorBubble(cellId: WindowId, indicatorId: string, ancho
       .find((cell) => cell.id === cellId)
       ?.chartSettings.indicators.find((item) => item.id === indicatorId);
     if (indicator) {
-      selection.openChartSettingsPanelDetail(
-        cellId,
-        { kind: indicator.spec.kind, indicatorId, field },
-        { fromLegend: true, returnFocus: anchor },
-      );
+      selection.openChartSettingsPanelDetail(cellId, { kind: indicator.spec.kind, indicatorId, field });
       return;
     }
   }

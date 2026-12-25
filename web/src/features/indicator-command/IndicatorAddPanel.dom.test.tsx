@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import type { ChartSettingsPanelDetail } from "../../stores/selection";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 
@@ -32,29 +34,74 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-function renderPanel(onConfigure?: (kind: string) => void) {
+function Harness({ inline }: { inline: boolean }) {
+  const [detail, setDetail] = useState<ChartSettingsPanelDetail | null>(null);
+  return (
+    <IndicatorAddPanel
+      cellId={firstCellId()}
+      section="indicators"
+      onSection={() => {}}
+      inline={inline ? { detail, onDetail: setDetail, renderDetail: (open) => <section aria-label="펼친 설정">{`${open.indicatorId}:${open.field}`}</section> } : undefined}
+    />
+  );
+}
+
+function renderPanel(inline = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <IndicatorAddPanel cellId={firstCellId()} section="indicators" onSection={() => {}} onConfigure={onConfigure} />
+      <Harness inline={inline} />
     </QueryClientProvider>,
   );
 }
 
-test("onConfigure가 없으면 설정 단추가 없고 하나 더 단추가 보인다", () => {
+const expanded = () => screen.queryByRole("region", { name: "펼친 설정" });
+
+test("펼침이 없는 더하기 창은 켜진 줄에 숫자가 없고 하나 더 단추가 보인다", () => {
   renderPanel();
-  expect(screen.queryByRole("button", { name: "RSI 설정" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "RSI 14 기간" })).toBeNull();
   expect(screen.getByRole("button", { name: "RSI 하나 더" })).toBeTruthy();
 });
 
-test("onConfigure가 있으면 설정 단추가 보이고 하나 더는 없으며 눌러도 지표가 꺼지지 않는다", () => {
-  const onConfigure = vi.fn();
-  renderPanel(onConfigure);
-
+test("켜진 줄의 이름을 누르면 지표를 끄지 않고 그 줄 아래를 펼치며 숫자를 숨기고, 다시 누르면 접는다", () => {
+  renderPanel(true);
   expect(screen.queryByRole("button", { name: "RSI 하나 더" })).toBeNull();
-  const config = screen.getByRole("button", { name: "RSI 설정" });
-  fireEvent.click(config);
+  expect(expanded()).toBeNull();
 
-  expect(onConfigure).toHaveBeenCalledWith("rsi");
+  fireEvent.click(screen.getByRole("option", { name: "RSI" }));
+  expect(expanded()?.textContent).toBe("rsi-1:null");
+  expect(screen.getByRole("listbox", { name: "지표 종류" }).contains(expanded())).toBe(false);
+  expect(screen.queryByRole("button", { name: "RSI 14 기간" })).toBeNull();
+  expect(screen.getByRole("combobox").getAttribute("aria-controls")!.split(" ")).toHaveLength(2);
   expect(rsiCount()).toBe(1);
+
+  fireEvent.click(screen.getByRole("option", { name: "RSI" }));
+  expect(expanded()).toBeNull();
+});
+
+test("숫자 단추는 선택 항목 밖에 있고 누르면 그 값의 펼침을 연다", () => {
+  renderPanel(true);
+  const number = screen.getByRole("button", { name: "RSI 14 기간" });
+  expect(number.closest('[role="option"]')).toBeNull();
+  fireEvent.click(number);
+  expect(expanded()?.textContent).toBe("rsi-1:period");
+  expect(rsiCount()).toBe(1);
+});
+
+test("켜진 줄은 스위치로만 끄고, 꺼진 줄은 이름을 눌러 켠다", () => {
+  const { container } = renderPanel(true);
+  fireEvent.click(container.querySelector('[data-indicator-kind-row="rsi"] .ia-switch')!);
+  expect(rsiCount()).toBe(0);
+  expect(expanded()).toBeNull();
+
+  fireEvent.click(screen.getByRole("option", { name: "RSI" }));
+  expect(rsiCount()).toBe(1);
+});
+
+test("검색 칸에서 오른쪽 방향키는 가리키는 켜진 줄을 펼치고 Enter는 여전히 켜고 끈다", () => {
+  renderPanel(true);
+  const search = screen.getByRole("combobox") as HTMLInputElement;
+  fireEvent.change(search, { target: { value: "rsi" } });
+  fireEvent.keyDown(search, { key: "ArrowRight" });
+  expect(expanded()).toBeTruthy();
 });
