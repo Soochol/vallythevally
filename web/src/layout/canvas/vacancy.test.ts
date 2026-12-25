@@ -76,3 +76,10 @@ describe("떠난 자리 메우기", () => {
     expect(filled(hole, {})).toBeNull();
   });
 });
+
+test("넓은 화면에서 저장 비율만큼 벌어진 옆 창들도 떠난 자리를 함께 메운다", () => {
+  expect(filled(rect(0, 0, 1296, 1000), { watch: rect(1310.4, 0, 489.6, 495), screen: rect(1310.4, 505, 489.6, 495) })).toEqual({
+    watch: rect(0, 0, 1800, 495),
+    screen: rect(0, 505, 1800, 495),
+  });
+});

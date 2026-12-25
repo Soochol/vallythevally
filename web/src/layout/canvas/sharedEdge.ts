@@ -1,11 +1,10 @@
 import type { WindowId } from "../kinds";
 import type { Rect } from "../placement";
-import { acrossOf, clamp, sharedLength, spanOf, WINDOW_GAP, withSpan, type Area, type Axis, type Size } from "./geometry";
+import { acrossOf, clamp, sharedLength, spanOf, widestTouchingGap, withSpan, type Area, type Axis, type Size } from "./geometry";
 import { HANDLE_SIDES, resizeRect, type Guides, type Offset, type ResizeHandle, type Side } from "./snap";
 
 const ADJACENT_TOLERANCE = 2;
 const MIN_SHARED_LENGTH = 8;
-const ACROSS_A_CROSSING = -(WINDOW_GAP + ADJACENT_TOLERANCE);
 
 export type EdgeSides = { before: WindowId[]; after: WindowId[] };
 export type SharedEdges = { x: EdgeSides | null; y: EdgeSides | null };
@@ -27,14 +26,16 @@ const edgeOf = (rect: Rect, axis: Axis, side: Side): number => {
   return side === "start" ? start : start + size;
 };
 
-const touches = (gap: number): boolean => gap >= -ADJACENT_TOLERANCE && gap <= WINDOW_GAP + ADJACENT_TOLERANCE;
+const reachAlong = (rects: ReadonlyMap<WindowId, Rect>, axis: Axis): number => widestTouchingGap([...rects.values()], axis) + ADJACENT_TOLERANCE;
+
+const touches = (gap: number, reach: number): boolean => gap >= -ADJACENT_TOLERANCE && gap <= reach;
 
 function sitsDiagonally(rects: ReadonlyMap<WindowId, Rect>, grabbed: Rect, handle: ResizeHandle): boolean {
   const sides = HANDLE_SIDES[handle];
   const gapFrom = (other: Rect, axis: Axis, side: Side) =>
     side === "end" ? edgeOf(other, axis, "start") - edgeOf(grabbed, axis, "end") : edgeOf(grabbed, axis, "start") - edgeOf(other, axis, "end");
   const { x, y } = sides;
-  return x !== null && y !== null && [...rects.values()].some((other) => touches(gapFrom(other, "x", x)) && touches(gapFrom(other, "y", y)));
+  return x !== null && y !== null && [...rects.values()].some((other) => touches(gapFrom(other, "x", x), reachAlong(rects, "x")) && touches(gapFrom(other, "y", y), reachAlong(rects, "y")));
 }
 
 function linkedSides(rects: ReadonlyMap<WindowId, Rect>, grabbed: WindowId, axis: Axis, side: Side, leastShared: number): EdgeSides {
@@ -42,8 +43,9 @@ function linkedSides(rects: ReadonlyMap<WindowId, Rect>, grabbed: WindowId, axis
   const after = new Map<WindowId, Rect>();
   const origin = rects.get(grabbed);
   if (origin) (side === "end" ? before : after).set(grabbed, origin);
+  const reach = reachAlong(rects, axis);
   const faces = (leading: Rect, trailing: Rect) =>
-    touches(edgeOf(trailing, axis, "start") - edgeOf(leading, axis, "end")) && sharedLength(leading, trailing, acrossOf(axis)) > leastShared;
+    touches(edgeOf(trailing, axis, "start") - edgeOf(leading, axis, "end"), reach) && sharedLength(leading, trailing, acrossOf(axis)) > leastShared;
   let grew = true;
   while (grew) {
     grew = false;
@@ -62,7 +64,7 @@ function sidesAlong(rects: ReadonlyMap<WindowId, Rect>, grabbed: WindowId, handl
   const side = HANDLE_SIDES[handle][axis];
   const origin = rects.get(grabbed);
   if (!side || !origin) return null;
-  const leastShared = sitsDiagonally(rects, origin, handle) ? ACROSS_A_CROSSING : MIN_SHARED_LENGTH;
+  const leastShared = sitsDiagonally(rects, origin, handle) ? -reachAlong(rects, acrossOf(axis)) : MIN_SHARED_LENGTH;
   return { side, sides: linkedSides(rects, grabbed, axis, side, leastShared) };
 }
 

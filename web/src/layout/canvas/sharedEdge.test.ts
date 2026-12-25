@@ -77,6 +77,14 @@ describe("십자로 만나는 넷", () => {
   });
 });
 
+test("넓은 화면에서 저장 비율만큼 벌어진 틈의 창도 벌어진 틈 그대로 함께 움직인다", () => {
+  const wide = layout({ chart: rect(0, 0, 1296, 1000), watch: rect(1310.4, 0, 489.6, 495), screen: rect(1310.4, 505, 489.6, 495) });
+  const { after } = drag(wide, "chart", "e", { x: -100, y: 0 });
+  expectRectClose(after.get(id("chart")), rect(0, 0, 1196, 1000));
+  expectRectClose(after.get(id("watch")), rect(1210.4, 0, 589.6, 495));
+  expectRectClose(after.get(id("screen")), rect(1210.4, 505, 589.6, 495));
+});
+
 test("간격 없이 붙인 창은 간격 없이 함께 움직인다", () => {
   const { after } = drag(layout({ a: rect(0, 0, 500, 608), b: rect(500, 0, 508, 608) }), "a", "e", { x: 30, y: 0 });
   expectRectClose(after.get(id("b")), rect(530, 0, 478, 608));

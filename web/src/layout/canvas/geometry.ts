@@ -30,6 +30,11 @@ export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: De
 
 export const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));
 
+const STORED_GAP_RATIO = 0.01;
+
+export const widestTouchingGap = (rects: readonly Rect[], axis: Axis): number =>
+  Math.max(WINDOW_GAP, STORED_GAP_RATIO * Math.max(0, ...rects.map((rect) => spanOf(rect, axis).start + spanOf(rect, axis).size)));
+
 const headGrip = (rect: Rect, area: Area): number => Math.min(HEAD_GRIP, rect.w, area.w);
 
 export type Range = { lo: number; hi: number };
