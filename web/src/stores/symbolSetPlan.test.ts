@@ -12,7 +12,7 @@ const AREA = workArea(1600, 900)!;
 const state = () => useLayoutStore.getState();
 const chartSettings = DEFAULT_LAYOUT.windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []))[0]!;
 const chart = (id: string, link: LinkColor | null): WindowState => ({ id: windowId(id), link, kind: "chart", symbol: "005930", period: "D", chartSettings });
-const panel = (id: string, link: LinkColor | null, kind: "trades" | "news" | "watchlist" | "themes"): WindowState => ({ id: windowId(id), link, kind });
+const panel = (id: string, link: LinkColor | null, kind: "trades" | "news" | "investors" | "normal_order" | "watchlist" | "themes"): WindowState => ({ id: windowId(id), link, kind });
 const book = (id: string, link: LinkColor): WindowState => ({ id: windowId(id), link, kind: "book" });
 const target = { code: "000660", name: "SK하이닉스" };
 
@@ -67,6 +67,27 @@ test.each([
   state().load(structuredClone(state().layout));
   expect(linkedWindowSymbol(state().layout, added[0]!, windowId("cell-a"), state().groupSymbols)).toBe("000660");
   expect(linkedWindowSymbol(state().layout, windowId("book-b"), windowId("cell-a"), state().groupSymbols)).toBe("005930");
+});
+
+const UNSAVABLE_KINDS = ["normal_order", "investors", "news"] as const;
+const withUnsavable = (kind: (typeof UNSAVABLE_KINDS)[number]) => [chart("cell-a", "a"), chart("cell-b", "b"), book("book-b", "b"), panel("unsavable-b", "b", kind), panel("watchlist", "b", "watchlist")];
+
+test.each(UNSAVABLE_KINDS)("차트가 없는 한 벌에 놓은 종목을 저장할 수 없는 %s 창이 있으면 아무 창도 더하지 않는다", (kind) => {
+  open(withUnsavable(kind), { tucked: [{ window: windowId("cell-b"), filled: [] }] });
+  const { layout, groupSymbols } = state();
+  expect(add("watchlist", "cell-a")).toEqual({ kind: "refused", reason: { kind: "symbol-not-saved", windowKind: kind } });
+  expect(state().layout).toBe(layout);
+  expect(state().groupSymbols).toBe(groupSymbols);
+  expect(state().steps).toHaveLength(0);
+});
+
+test.each(UNSAVABLE_KINDS)("같은 색 차트가 보이면 %s 창까지 한 벌 더하고 저장한 배치만으로 놓은 종목을 본다", (kind) => {
+  open(withUnsavable(kind));
+  const result = add("watchlist", "cell-a");
+  const added = result.kind === "added" ? result.added : [];
+  expect(kindsOf(added)).toEqual(["book", "chart", kind].sort());
+  state().load(structuredClone(state().layout));
+  expect(added.map((id) => linkedWindowSymbol(state().layout, id, windowId("cell-a"), state().groupSymbols))).toEqual(["000660", "000660", "000660"]);
 });
 
 test("창·배치·연동 종목이 한 단계로 늘고 되돌리기와 다시 하기 한 번으로 오간다", () => {

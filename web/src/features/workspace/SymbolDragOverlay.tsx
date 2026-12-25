@@ -8,7 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { canStartSymbolSet, symbolDropBadgeText, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 import { setSurfaceOf } from "../../stores/symbolSetPlan";
 import { useUiStore } from "../../stores/ui";
-import { addSymbolSet } from "./manage";
+import { addSymbolSet, symbolSetReason } from "./manage";
 import { arrivalRect, setDropZones } from "./symbolSetZones";
 
 const CHIP_OFFSET = 14;
@@ -31,6 +31,7 @@ function SymbolSetDropZones({ payload, source }: { payload: SymbolDragPayload; s
   const target = { code: payload.code, name: payload.name };
   const plan = hovered && useLayoutStore.getState().planSymbolSet({ side: hovered, target, source, activeCell: useSelectionStore.getState().activeCell });
   const arrival = plan?.kind === "planned" ? arrivalRect(plan.windows, plan.placement, surface, plan.added) : null;
+  const refusal = hovered && plan?.kind === "refused" ? { zone: zones[hovered], reason: symbolSetReason(plan.reason) } : null;
   const zoneHandlers = (side: SetSide) => {
     const accept = (event: ReactDragEvent) => {
       event.preventDefault();
@@ -59,6 +60,11 @@ function SymbolSetDropZones({ payload, source }: { payload: SymbolDragPayload; s
             <span>{payload.name} 한 벌 더 놓기</span>
             <span className="symbol-set-preview-note">지금 창은 나머지 자리로 모입니다</span>
           </div>
+        </div>
+      )}
+      {refusal && (
+        <div className="symbol-drop-badge symbol-set-refusal" data-symbol-set-refusal="" aria-hidden="true" style={{ left: refusal.zone.x, top: refusal.zone.y }}>
+          {refusal.reason}
         </div>
       )}
       {SET_SIDES.map((side) => (

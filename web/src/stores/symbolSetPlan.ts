@@ -5,7 +5,7 @@ import { workArea, type Area } from "../layout/canvas/geometry";
 import { closeDockWindow } from "../layout/dock/floats";
 import { fitDock } from "../layout/dock/fit";
 import type { Size } from "../layout/dock/geometry";
-import type { WindowId } from "../layout/kinds";
+import type { WindowId, WindowKind } from "../layout/kinds";
 import type { Placement } from "../layout/placement";
 import { closeSetOnCanvas, copySetInDock, copySetOnCanvas, planSetCopy, symbolSetOf, type LinkedWindow, type SetCopies, type SetRefusal, type SetSide } from "../layout/symbolSet";
 import { fitTucked, visibleWindows } from "../layout/tucked";
@@ -15,7 +15,7 @@ import { windowRefs } from "./windowRefs";
 
 export type SetSurface = { mode: "canvas" | "dock"; area: Area };
 export type SymbolSetRequest = { side: SetSide; target: SymbolTarget; source: WindowId; activeCell: WindowId };
-export type SymbolSetRefusal = SetRefusal | { kind: "too-deep" } | { kind: "nothing-shown" };
+export type SymbolSetRefusal = SetRefusal | { kind: "too-deep" } | { kind: "nothing-shown" } | { kind: "symbol-not-saved"; windowKind: WindowKind };
 export type SymbolSetPlan =
   | { kind: "planned"; windows: WindowState[]; placement: Placement; link: LinkColor; added: WindowId[] }
   | { kind: "refused"; reason: SymbolSetRefusal };
@@ -61,6 +61,8 @@ export function planSymbolSet(layout: EditableLayout, lastUsedLink: LinkColor | 
   const copies = new Map<WindowId, WindowId>();
   const sources = layout.windows.filter((window) => members.includes(window.id));
   const pin = sources.some(isChartWindow) ? null : request.target.code;
+  const unsaved = pin === null ? undefined : sources.find((source) => !isPinnableWindow(source));
+  if (unsaved) return { kind: "refused", reason: { kind: "symbol-not-saved", windowKind: unsaved.kind } };
   for (const source of sources) {
     const id = isChartWindow(source) ? freeChartId(windows) : freeWindowId(windows, source.kind);
     copies.set(source.id, id);

@@ -251,6 +251,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .symbol-set-preview { position:absolute; z-index:var(--z-dock-drag); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:var(--s2); padding:var(--s5) var(--s2) 0; border:1px dashed var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
 .symbol-set-preview-badge { display:flex; flex-direction:column; align-items:center; border-radius:var(--r-m); }
 .symbol-set-preview-note { color:var(--text-2); font-size:var(--fs-xs); font-weight:500; }
+.symbol-set-refusal { position:absolute; z-index:var(--z-dock-drag); width:max-content; max-width:24em; margin-top:calc(-1 * var(--s2)); translate:0 -100%; border-radius:var(--r-m); white-space:normal; word-break:keep-all; pointer-events:none; }
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-window); }
 .tucked-peek { z-index:var(--z-dock-overlay); background:var(--surface); box-shadow:var(--shadow-window); }

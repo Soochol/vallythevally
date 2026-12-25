@@ -26,6 +26,7 @@ export function symbolSetReason(refusal: SymbolSetRefusal): string {
   if (refusal.kind === "no-free-link") return `연동 색 ${LINK_COLORS.length}가지를 모두 쓰고 있습니다`;
   if (refusal.kind === "too-deep") return "창을 더 나눌 수 없어 한 벌을 놓지 못했습니다";
   if (refusal.kind === "nothing-shown") return "한 벌 더 놓을 종목 창이 보이지 않습니다";
+  if (refusal.kind === "symbol-not-saved") return `${WINDOW_KINDS[refusal.windowKind].name} 창은 놓은 종목을 저장할 수 없습니다. 같은 색 차트를 꺼내거나 더한 뒤 다시 놓으세요`;
   return duplicateReason(refusal);
 }
 

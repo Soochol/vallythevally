@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { BASE, CODE, openOrderWindow, ordersOn, SETTINGS, test, tradingApi, writesTo } from "./order-window";
-import { cell, expect, pollSaved, reloadChart, windowHeaderById } from "./harness";
+import { cell, expect, pollSaved, reloadChart, type Scenario, windowHeaderById } from "./harness";
 import { grabPoint } from "./window-grab";
+import { toasts } from "./fixtures/toasts";
 
 const OTHER = "000660";
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
@@ -101,3 +102,55 @@ for (const { title, tucked } of CHARTLESS_SETS) {
     expect(writesTo(api, "place").map(({ body }) => body.code)).toEqual([OTHER, CODE]);
   });
 }
+
+const NORMAL_ORDER = { id: "normal_order", link: "b", kind: "normal_order" } satisfies LayoutWindow;
+
+async function openSetWithNormalOrder(page: Page, scenario: Scenario, extra: LayoutWindow[]): Promise<void> {
+  const watchlists = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({ revision: watchlists.revision + 1, lists: [{ id: "main", name: "기본", symbols: [OTHER] }] });
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (windows) => [
+    ...windows.map((window): LayoutWindow => ({ ...window, link: window.id === "cell-0" ? "a" : "b" })),
+    ...extra,
+    { id: "watchlist", link: "b", kind: "watchlist" },
+    NORMAL_ORDER,
+  ]);
+}
+
+test("차트가 없는 한 벌에 일반주문 창이 있으면 미리 보기 없이 놓기를 거절하고 배치를 바꾸지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openSetWithNormalOrder(page, scenario, []);
+  const frames = page.locator("[data-canvas-window]");
+  await expect(frame(page, "normal_order")).toBeVisible();
+  const before = await frames.count();
+  await page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${OTHER}"]`).hover();
+  await page.mouse.down();
+  await moveOnto(page, cell(page));
+  const zone = page.locator('[data-symbol-set-zone="left"]');
+  await moveOnto(page, zone);
+  const reason = "일반주문 창은 놓은 종목을 저장할 수 없습니다. 같은 색 차트를 꺼내거나 더한 뒤 다시 놓으세요";
+  await expect(page.locator("[data-symbol-set-refusal]")).toHaveText(reason);
+  await expect(page.locator("[data-symbol-set-refusal]")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("[data-symbol-set-preview]")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(toasts(page).filter({ hasText: reason })).toHaveCount(1);
+  await expect(page.locator("[data-symbol-set-refusal]")).toHaveCount(0);
+  await expect(frames).toHaveCount(before);
+  await expect(frame(page, "order").getByTestId("order-window")).toHaveAttribute("data-symbol", CODE);
+});
+
+test("같은 색 차트가 보이면 일반주문 창까지 한 벌 더해지고 다른 브라우저에서 열어도 놓은 종목으로 주문한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  await openSetWithNormalOrder(page, scenario, [{ id: "cell-1", link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS }]);
+  const added = frame(page, "normal_order-2");
+  await addOtherSet(page);
+  await expect(added).toBeVisible();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByText(/저장함$/).first()).toBeVisible();
+  await page.evaluate(() => localStorage.clear());
+  await reloadChart(page);
+  await added.getByTestId("normal-order-submit").click();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place").map(({ body }) => body.code)).toEqual([OTHER]);
+});
