@@ -11,6 +11,7 @@ import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/LadderFooter";
 import { PriceLadder } from "../market-window/PriceLadder";
+import { PriceLinkScope } from "../market-window/PriceLinkScope";
 import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, type LadderMarket, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
@@ -156,5 +157,5 @@ function BookColumnHead({
 
 export function BookWindow({ id }: { id: WindowId }) {
   const pager = useInfoPager();
-  return <MarketWindowGate id={id}>{(code) => <BookBody key={code} id={id} code={code} pager={pager} />}</MarketWindowGate>;
+  return <MarketWindowGate id={id}>{(code) => <PriceLinkScope windowId={id} code={code}><BookBody key={code} id={id} code={code} pager={pager} /></PriceLinkScope>}</MarketWindowGate>;
 }

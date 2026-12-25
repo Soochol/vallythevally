@@ -6,6 +6,7 @@ import type { LadderBounds } from "./ladderMarket";
 import { type BookLevel, type LadderRow, repeatedPrices, ROWS_ABOVE_BASE } from "./ladder";
 import { markRapidSlide, replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
+import { usePriceLinked, usePriceLinkSource } from "./PriceLinkScope";
 import { FillMark } from "../replay-fills/FillMark";
 import { boxFillStyle, fillAt, type FillCell, type FillMarkWidths, fillMarkWidths, type LadderFills, NO_FILL_SELLS, sameFillCell } from "../replay-fills/rowFills";
 
@@ -226,6 +227,7 @@ function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unrece
 
 const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTag, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
   const price = row.price;
+  const linked = usePriceLinked(price);
   const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
   return (
     <div
@@ -234,6 +236,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       data-price={price ?? undefined}
       data-current={row.current ? "" : undefined}
       data-expected={expected ? "" : undefined}
+      data-linked={linked ? "" : undefined}
       data-empty={price === null ? "" : undefined}
       data-fill-sell={fillSell !== null ? "" : undefined}
       data-fill-buy={fillBuy !== null ? "" : undefined}
@@ -260,6 +263,7 @@ export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
 
 export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave, onPriceClick }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
+  const priceLinkSource = usePriceLinkSource();
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
   const cardRows = infoCardRows(rows);
@@ -282,7 +286,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
     previousIndex.current = currentIndex;
   }, [currentIndex]);
   return (
-    <div className="mw-ladder" data-testid="price-ladder" style={gutterStyle}>
+    <div className="mw-ladder" data-testid="price-ladder" style={gutterStyle} {...priceLinkSource}>
       {rows.map((row, index) => (
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}

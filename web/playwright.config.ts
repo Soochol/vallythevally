@@ -10,6 +10,7 @@ const BROKER_SPECS = [
   "**/call-auction-closing-tail.spec.ts",
   "**/call-auction-head.spec.ts",
   "**/chart-mode-spin.spec.ts",
+  "**/chart-price-link.spec.ts",
   "**/crossed-book.spec.ts",
   "**/crossed-chips.spec.ts",
   "**/design-gallery-screens.spec.ts",

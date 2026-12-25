@@ -1208,6 +1208,12 @@ export class DrawingSurface implements ChartExtension {
     if (point && t !== undefined) this.placeOn(chosen.target, tool, [{ t, price: point.price }]);
   }
 
+  placeHorizontalLineAtPrice(price: number) {
+    const tool = toolOf("hline");
+    const t = this.host.bars().at(-1)?.t;
+    if (tool && t !== undefined) this.placeOn(this.priceBinding().target, tool, [{ t, price }]);
+  }
+
   private keepsDrawing() { return useUiStore.getState().prefs.drawing.keepDrawing || useDrawingSession.getState().pinnedTool !== null; }
 
   private endDrawingRun() {
