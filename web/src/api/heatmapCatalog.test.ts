@@ -1,7 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { appApiSession } from "../session/apiSession";
 import { useAccountStore } from "../stores/account";
 import { HEATMAP_CATALOG_KEY, HEATMAP_CATALOG_PATH, publishCatalog } from "./heatmapCatalog";
+import { installApiSession, resetApiSession } from "./http";
 import { useServerModeStore } from "./serverMode";
 
 const SHOWN = { version: 5, updatedAtMs: 1, themes: [] };
@@ -22,12 +24,14 @@ beforeEach(() => {
   screens.length = 0;
   client = new QueryClient();
   client.setQueryData(HEATMAP_CATALOG_KEY, SHOWN);
+  installApiSession(appApiSession(async () => true));
   useServerModeStore.setState({ kind: "public" });
   useAccountStore.setState({ status: { state: "signed_out" }, screenAccount: "screen-account" });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetApiSession();
   useServerModeStore.setState({ kind: "local" });
   useAccountStore.setState({ status: null, screenAccount: null });
 });

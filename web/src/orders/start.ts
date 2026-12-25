@@ -57,7 +57,7 @@ function startDirectOrders(): OrdersRuntime {
         now: () => Date.now(),
       }),
       audit: browserLedgerAudit(),
-      bind: () => bindDeviceKey(signer, fetch, () => Date.now()),
+      bind: () => bindDeviceKey(signer),
     }),
   };
 }

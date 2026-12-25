@@ -3,6 +3,7 @@ import type { Audience } from "../api/generated/contract/Audience";
 import type { DeviceKeyBinding } from "../api/generated/contract/DeviceKeyBinding";
 import type { TicketGrant } from "../api/generated/contract/TicketGrant";
 import type { TicketRequest } from "../api/generated/contract/TicketRequest";
+import { accountFetch } from "../session/accountFetch";
 
 export interface DeviceSigner {
   publicKey(): Promise<Uint8Array>;
@@ -37,7 +38,7 @@ async function postJson(fetcher: typeof fetch, path: string, body: unknown): Pro
   return fetcher(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
 }
 
-export async function bindDeviceKey(signer: DeviceSigner, fetcher: typeof fetch, now: () => number): Promise<void> {
+export async function bindDeviceKey(signer: DeviceSigner, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<void> {
   const publicKey = base64url(await signer.publicKey());
   const signedAtMs = now();
   const binding: DeviceKeyBinding = { publicKey, signedAtMs, signature: base64url(await signer.sign(`tikk-device-key-v1\n${publicKey}\n${signedAtMs}`)) };
@@ -45,7 +46,7 @@ export async function bindDeviceKey(signer: DeviceSigner, fetcher: typeof fetch,
   if (!response.ok) throw new TicketError(response.status, await errorCode(response));
 }
 
-export async function fetchTicket(signer: DeviceSigner, audience: Audience, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<TicketGrant> {
+export async function fetchTicket(signer: DeviceSigner, audience: Audience, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<TicketGrant> {
   let lastSignedAt = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     const signedAtMs = Math.max(now(), lastSignedAt + 1);
@@ -60,7 +61,7 @@ export async function fetchTicket(signer: DeviceSigner, audience: Audience, fetc
   throw new TicketError(409, "ticket_retries_exhausted");
 }
 
-export async function fetchRtTicket(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<string> {
+export async function fetchRtTicket(signer: DeviceSigner, fetcher: typeof fetch = accountFetch, now: () => number = Date.now): Promise<string> {
   return (await fetchTicket(signer, "rt", fetcher, now)).ticket;
 }
 
