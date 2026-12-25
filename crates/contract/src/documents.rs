@@ -4,6 +4,7 @@ use ts_rs::TS;
 use crate::SymbolCode;
 
 pub const SINGLETON_DOCUMENT_ID: &str = "main";
+pub const SCREEN_ACCOUNT_HEADER: &str = "x-vally-account";
 pub const DOCUMENT_ID_BYTES: std::ops::RangeInclusive<usize> = 1..=64;
 pub const ACCOUNT_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 pub const DRAWING_ITEM_BYTES: usize = 64 * 1024;

@@ -4,6 +4,7 @@ import type { StoredDocument } from "../../api/generated/contract/StoredDocument
 import { ApiRequestError } from "../../api/http";
 import { withReadRetry } from "../../api/retry";
 import { useServerClock } from "../../api/serverClock";
+import { documentFetch } from "../../session/documentFetch";
 import { documentPath, DOCUMENTS_PATH, isRecord, itemsOf, SINGLETON_ID } from "../../session/documents";
 import { bodyWithRevision, documentsToBundle, hashDocuments, specForDocumentKind, type HashableDocument } from "./codec";
 import {
@@ -139,7 +140,7 @@ async function readKindDocuments(kind: SupportedDocumentKind, fetcher: typeof fe
 }
 
 export async function readAllAccountDocuments(deps: BundleTransferDeps = {}): Promise<ExistingDocumentSnapshot> {
-  const fetcher = deps.fetcher ?? fetch;
+  const fetcher = deps.fetcher ?? documentFetch;
   const byKind = new Map<SupportedDocumentKind, Map<string, StoredDocument>>();
   for (const spec of SUPPORTED_KIND_SPECS) {
     const docs = await readKindDocuments(spec.documentKind, fetcher, deps.signal);
@@ -430,7 +431,7 @@ export async function executeImport(
   policies: OverlapPolicies,
   deps: BundleTransferDeps = {},
 ): Promise<ImportResult> {
-  const fetcher = deps.fetcher ?? fetch;
+  const fetcher = deps.fetcher ?? documentFetch;
   const sleep = deps.sleep ?? defaultSleep;
   const nowMs = deps.nowMs ?? Date.now;
   const writeIntervalMs = deps.writeIntervalMs ?? WRITE_INTERVAL_MS;

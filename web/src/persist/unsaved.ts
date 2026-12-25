@@ -1,5 +1,6 @@
 import { layoutPath } from "../api/userData";
 import type { SaveTarget } from "../stores/persist";
+import { accountDrafts } from "./draftStorage";
 import type { Unsaved } from "./saver";
 
 export interface LayoutDraft {
@@ -36,7 +37,7 @@ function isLayoutDraft(x: unknown): x is LayoutDraft {
 
 export function readUnsaved(target: SaveTarget): Unsaved | null {
   try {
-    const raw = localStorage.getItem(key(target));
+    const raw = accountDrafts.getItem(key(target));
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
     return isUnsaved(parsed) ? parsed : null;
@@ -47,7 +48,7 @@ export function readUnsaved(target: SaveTarget): Unsaved | null {
 
 export function writeUnsaved(target: SaveTarget, u: Unsaved) {
   try {
-    localStorage.setItem(key(target), JSON.stringify(u));
+    accountDrafts.setItem(key(target), JSON.stringify(u));
   } catch {
   }
 }
@@ -56,7 +57,7 @@ export function clearUnsaved(target: SaveTarget, upTo: number, path?: string) {
   const u = readUnsaved(target);
   if (u === null || u.revision > upTo || (path !== undefined && u.path !== path)) return;
   try {
-    localStorage.removeItem(key(target));
+    accountDrafts.removeItem(key(target));
   } catch {
   }
 }
@@ -78,7 +79,7 @@ export function unsavedValue(u: Unsaved): Record<string, unknown> | null {
 
 export function readLayoutDraft(layoutId: string): LayoutDraft | null {
   try {
-    const raw = localStorage.getItem(layoutDraftKey(layoutId));
+    const raw = accountDrafts.getItem(layoutDraftKey(layoutId));
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
     return isLayoutDraft(parsed) && parsed.layoutId === layoutId ? parsed : null;
@@ -89,14 +90,14 @@ export function readLayoutDraft(layoutId: string): LayoutDraft | null {
 
 export function writeLayoutDraft(draft: LayoutDraft): void {
   try {
-    localStorage.setItem(layoutDraftKey(draft.layoutId), JSON.stringify(draft));
+    accountDrafts.setItem(layoutDraftKey(draft.layoutId), JSON.stringify(draft));
   } catch {
   }
 }
 
 export function clearLayoutDraft(layoutId: string): void {
   try {
-    localStorage.removeItem(layoutDraftKey(layoutId));
+    accountDrafts.removeItem(layoutDraftKey(layoutId));
   } catch {
   }
   clearUnsaved("layout", Number.MAX_SAFE_INTEGER, layoutPath(layoutId));

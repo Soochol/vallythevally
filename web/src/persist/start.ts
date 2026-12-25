@@ -1,5 +1,6 @@
 import { loadAccount } from "../session/accountApi";
 import { useAccountStore } from "../stores/account";
+import { noteAccountSwitch } from "../stores/accountSwitch";
 import type { AccountStatus } from "../api/accountTypes";
 import { isVisitor } from "../stores/persist";
 import { boot, suspendSetup } from "./boot";
@@ -8,6 +9,8 @@ import { opensSetup, type SetupLifecycle, stepFor } from "./startFlow";
 export interface StartDeps {
   loadAccount(): Promise<void>;
   knownStatus(): AccountStatus | null;
+  screenAccount(): string | null;
+  noteAccountSwitch(): void;
   boot(): Promise<void>;
   suspendSetup(): void;
   reload(): void;
@@ -18,6 +21,8 @@ export interface StartDeps {
 export const browserStartDeps: StartDeps = {
   loadAccount: () => loadAccount(),
   knownStatus: () => useAccountStore.getState().status,
+  screenAccount: () => useAccountStore.getState().screenAccount,
+  noteAccountSwitch,
   boot,
   suspendSetup,
   reload: () => location.reload(),
@@ -28,13 +33,18 @@ export const browserStartDeps: StartDeps = {
 export async function start(deps: StartDeps = browserStartDeps): Promise<void> {
   let lifecycle: SetupLifecycle = "waiting";
   deps.subscribe((status) => {
-    const step = deps.visiting() && opensSetup(status) ? "reload" : stepFor(lifecycle, status);
+    const step = deps.visiting() && opensSetup(status) ? "reload" : stepFor(lifecycle, status, deps.screenAccount());
     if (step === "boot") {
       lifecycle = "running";
       void deps.boot();
     } else if (step === "suspend") {
       lifecycle = "suspended";
       deps.suspendSetup();
+    } else if (step === "switch") {
+      lifecycle = "suspended";
+      deps.suspendSetup();
+      deps.noteAccountSwitch();
+      deps.reload();
     } else if (step === "reload") deps.reload();
   });
   try {
