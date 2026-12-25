@@ -8,7 +8,7 @@ import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRow
 import { formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { fillSummaryTitle, holdingCells, type HoldingView, type ProfitUnit, sellableFill, sideFillSummaryText, THEN_UNKNOWN_TEXT } from "./holdingSummary";
+import { fillSummaryTitle, holdingCells, type HoldingView, type ProfitUnit, sellableFill, shortBuyableText, sideFillSummaryText, THEN_UNKNOWN_TEXT } from "./holdingSummary";
 
 interface HoldingProps {
   readonly holding: TradingHolding | null;
@@ -124,7 +124,7 @@ export const BuyableChip = memo(function BuyableChip({ account, accountText, bal
           ? <span className="od-funding-tag" data-testid="order-funding" data-funding={shownFunding}>{FUNDING_LABEL[shownFunding]}</span>
           : <span className="od-kv-label">매수 가능</span>}
         {orderable !== null && orderable.unpaid > 0 && <i className="od-unpaid-dot" aria-label="미수금 있음" />}
-        <b title={activeAmount === null ? undefined : formatWon(activeAmount)}>{activeAmount === null ? "-" : formatWon(activeAmount)}</b>
+        <b title={activeAmount === null ? undefined : formatWon(activeAmount)} data-short={activeAmount === null ? undefined : shortBuyableText(activeAmount)}><span>{activeAmount === null ? "-" : formatWon(activeAmount)}</span></b>
         <ChevronIcon size={12} />
       </TextButton>
       {funds && orderable !== null && <FundsPopover account={account} accountText={accountText} balance={balance} orderable={orderable} funding={funding} credit={credit} opener={opener} onClose={() => setFunds(false)} />}

@@ -75,6 +75,7 @@ function sampleEtf(): EtfStockHolders {
     name: "삼성전자",
     ma: { ma20: "above", ma60: "above", ma120: "above" },
     maAsOf: "2026-11-09",
+    flow5dWon: null,
     holders: [
       {
         weightBps: 2450,
@@ -217,7 +218,7 @@ test("수급 구획은 5주체 방향과 일별 투자자를 그리고 누락 �
     body: { symbol: CODE, period: "1m", state: "disabled", points: [] },
   });
   scenario.reply((url) => url.pathname === `/api/etf/stocks/${CODE}`, {
-    body: { code: CODE, name: "삼성전자", ma: { ma20: "above", ma60: "above", ma120: "above" }, maAsOf: null, holders: [] },
+    body: { code: CODE, name: "삼성전자", ma: { ma20: "above", ma60: "above", ma120: "above" }, maAsOf: null, flow5dWon: null, holders: [] },
   });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/tape-velocity`, { body: sampleVelocity() });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, { body: sampleInvestors() });

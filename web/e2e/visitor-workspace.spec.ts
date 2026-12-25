@@ -143,7 +143,7 @@ test("열린 등급의 /chart는 일봉·15분봉·10호가·체결·프로그�
   const share = (from: number, to: number) => Math.round(((to - from) / width) * 1000) / 10;
   const columns = [share(left, book.x), share(book.x, ranking.x), share(ranking.x, left + width)];
   const rows = [daily.height, minute.height].map((height) => Math.round((height / (daily.height + minute.height)) * 1000) / 10);
-  expect([Math.round(width), Math.round(ranking.height)]).toEqual([1920 - 116, 1080 - 92]);
+  expect([Math.round(width), Math.round(ranking.height)]).toEqual([1920 - 116, 1080 - 76]);
   expect(columns[0]).toBeGreaterThan(52);
   expect(columns[1]).toBeGreaterThan(19);
   expect(columns[1]).toBeLessThan(26);

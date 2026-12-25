@@ -380,7 +380,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         <Segmented<WhaleTab>
           label="보기"
           variant="plain"
-          size="xs"
+          size="sm"
           arrowKeys="horizontal"
           options={TAB_OPTIONS}
           value={tab}
@@ -456,7 +456,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                         {tab === "buy" ? "순매수" : "순매도"}
                       </SortHead>
                       <SortHead className="wh-num" align="end" direction={sort === "count" ? "descending" : null} onSort={() => setSort("count")}>
-                        매수/매도
+                        체결 건수
                       </SortHead>
                     </tr>
                   </TableHead>

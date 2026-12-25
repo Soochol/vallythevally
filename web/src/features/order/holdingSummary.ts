@@ -90,6 +90,15 @@ export function profitText(holding: TradingHolding | null, unit: ProfitUnit): st
   return profitFiguresText({ won: holding.evaluationProfit, rateCenti: holding.profitRateCenti }, unit);
 }
 
+const WON_PER_MAN = 10_000;
+const WON_PER_EOK = 100_000_000;
+
+export function shortBuyableText(won: number): string {
+  if (won < WON_PER_MAN) return formatWon(won);
+  if (won < WON_PER_EOK) return `${Math.floor(won / WON_PER_MAN).toLocaleString("ko-KR")}만원`;
+  return `${(Math.floor(won / (WON_PER_EOK / 100)) / 100).toLocaleString("ko-KR")}억원`;
+}
+
 export const toggledUnit = (unit: ProfitUnit): ProfitUnit => (unit === "won" ? "percent" : "won");
 
 export const profitDisplay = (holding: TradingHolding | null, unit: ProfitUnit): ProfitDisplay => ({

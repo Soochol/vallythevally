@@ -327,7 +327,7 @@ function renderPastBody(
       );
     }
     return (
-      <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+      <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
         <PastResultTable
           windowId={props.windowId}
           screen={props.screen}

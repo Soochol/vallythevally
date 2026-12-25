@@ -11,6 +11,7 @@ const REFRESH_MS = 60_000;
 
 export interface DayRates {
   readonly rates: ReadonlyMap<string, number>;
+  readonly day: string | null;
   readonly dayName: string;
   readonly failed: boolean;
 }
@@ -32,6 +33,7 @@ export function useDayRates(codes: readonly string[]): DayRates {
     const day = latest === 0 ? null : kstIsoDate(latest);
     return {
       rates: new Map(found.map((quote) => [quote.symbol, quote.changeRate])),
+      day,
       dayName: day === null || day === kstIsoDate(serverNow(serverTimeOrigin) / 1000) ? "오늘" : dayText(day),
       failed: quotes.isError && quotes.data === undefined,
     };

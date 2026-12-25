@@ -71,7 +71,7 @@ button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(-
 .mw-px[data-clickable] { cursor:pointer; }
 .mw-px[data-clickable]:hover { box-shadow:var(--ring-strong); }
 .mw-px-tag { grid-column:1; margin-right:var(--s0); box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; width:12px; height:max(12px, calc(var(--win-chip-h) - 2px)); border-radius:0; font-size:var(--mw-card-fs, var(--fs-row-sub)); font-style:normal; font-weight:400; line-height:1; white-space:nowrap; }
-.mw-px-tag[data-kind=open] { background:transparent; color:var(--warning); }
+.mw-px-tag[data-kind=open] { background:transparent; color:var(--text-2); }
 .mw-px-tag[data-kind=high] { background:transparent; color:var(--up); }
 .mw-px-tag[data-kind=low] { background:transparent; color:var(--down); }
 .mw-px-tag[data-kind=close] { background:var(--raised); color:var(--text); font-weight:600; border-radius:var(--r-s); }
@@ -190,7 +190,7 @@ button.mw-card-row:hover { background:var(--hover); }
 :is(.bk-ladder, .od-ladder)[data-divider] .mw-box { background:linear-gradient(var(--strip-cover), var(--strip-cover)) 0 1px / 100% calc(100% - 1px) no-repeat; }
 .bk[data-rate-hidden], .od[data-rate-hidden] { --mw-price-col:84px; }
 [data-rate-hidden] .mw-px { grid-template-columns:auto minmax(0, 1fr); }
-[data-rate-hidden] .mw-px-num { justify-self:center; padding-right:0; }
+[data-rate-hidden] .mw-px-num { padding-right:var(--s1); }
 @media (prefers-reduced-motion:no-preference) {
   .mw-lr, .mw-px, .mw-card, .mw-card > *, .mw-info-layer, .mw-tbox > .mw-slot { transition:height var(--dur) var(--ease); }
   .mw-box-layer { transition:top var(--dur) var(--ease), height var(--dur) var(--ease); }
@@ -206,7 +206,7 @@ button.mw-card-row:hover { background:var(--hover); }
   .bk > * { --mw-price-col:72px; }
   .bk .mw-px { grid-template-columns:auto minmax(0, 1fr); padding:0 var(--s0); }
   .bk .mw-px small { display:none; }
-  .bk .mw-px-num { justify-self:center; padding-right:0; }
+  .bk .mw-px-num { padding-right:var(--s1); }
   .mw-lhead.od-xhead .od-xbar-mkt { display:none; }
 }
 @container book (width < 300px) {

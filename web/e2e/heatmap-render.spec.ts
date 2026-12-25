@@ -323,7 +323,7 @@ async function expectToolbarPinned(page: Page) {
   await expect(main(page).locator(".hm-overview")).toBeVisible();
   await expect(main(page).locator(".hm-toolbar")).toBeVisible();
   const pinned = await scrollToolbarScroller(page);
-  expect(pinned.scrolledPastBar).toBeGreaterThan(40);
+  expect(pinned.scrolledPastBar).toBeGreaterThan(28);
   expect(pinned.gap).toBeLessThanOrEqual(1);
   if (pinned.restingOffset <= 1) {
     expect(pinned.overviewShift).toBeLessThanOrEqual(1);

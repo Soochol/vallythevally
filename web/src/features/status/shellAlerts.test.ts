@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { NO_STOPS } from "../../stores/realtimeStops";
-import { byUrgency, ipAlert, ordersAlert, overflowAlert, realtimeAlert, slowAlert, updateAlert } from "./shellAlerts";
+import { accountSwitchedAlert, byUrgency, ipAlert, ordersAlert, overflowAlert, realtimeAlert, slowAlert, updateAlert } from "./shellAlerts";
 
 const online = { browserOffline: false, canOrder: true };
 
@@ -65,4 +65,12 @@ test("overflowAlert는 못 보는 종목 수·사용 중 요약·종목 목록�
   });
   expect(alert.reconnecting).toBe(false);
   expect(alert.action?.label).toBe("계좌 연결");
+});
+
+test("계정 바뀜 알림은 새 기기 확인 다음, 주문 막힘 뒤에 놓이고 확인하면 닫힌다", () => {
+  const dismiss = vi.fn();
+  const alert = accountSwitchedAlert(dismiss);
+  expect(byUrgency([ipAlert([]), alert, ordersAlert([])]).map(({ id }) => id)).toEqual(["orders", "account", "ip"]);
+  alert.action?.run();
+  expect(dismiss).toHaveBeenCalledOnce();
 });

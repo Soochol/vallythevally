@@ -358,7 +358,7 @@ function InvestorsStockBody({
       <Segmented<InvestorViewUnit>
         label="단위"
         variant="plain"
-        size="xs"
+        size="sm"
         options={UNITS.map((option) => {
           const disabled = data.amountUnsupported && option.value !== "shares";
           return { value: option.value, label: option.label, disabled, title: disabled ? "현재 시세 공급원은 수량(주) 단위만 지원합니다" : undefined };
@@ -369,7 +369,7 @@ function InvestorsStockBody({
       <Segmented<InvestorPreset>
         label="열 구성"
         variant="plain"
-        size="xs"
+        size="sm"
         options={PRESETS}
         value={view.preset}
         onChange={(preset) => onUpdateView({ preset })}
@@ -378,7 +378,7 @@ function InvestorsStockBody({
         <Segmented<InvestorPeriod>
           label="누적 기간"
           variant="plain"
-          size="xs"
+          size="sm"
           options={PERIODS}
           value={view.period}
           onChange={(period) => onUpdateView({ period })}

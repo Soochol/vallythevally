@@ -1,4 +1,4 @@
-import { at, DRAW, EXTEND_OPTIONS, EXTENDS, labelBox, readBool, readNumber, readOneOf, readRecord, readString, readStroke, select } from "../styleKit";
+import { at, DRAW, EXTEND_OPTIONS, EXTENDS, LABEL_BOX, labelText, readBool, readNumber, readOneOf, readRecord, readString, readStroke, select } from "../styleKit";
 import { type AxisLabel, defineTool, type HandleSpec, type Lens, type Level, type PointRole, type Shape, type Tool, type ToolContext } from "../toolSpec";
 import type { Color, Dash, DrawingPoint, Extend, Fill, ScreenPoint, Stroke, Width } from "../types";
 
@@ -84,7 +84,7 @@ export function parseFibStyle(raw: unknown, d: FibStyle): FibStyle {
 }
 
 const TREND_STROKE: Stroke = { color: "$text-3", width: 1, dash: "dashed" };
-const LABEL_GAP = 4;
+const LABEL_GAP = 12;
 
 export interface Leveled {
   levels: readonly Level[];
@@ -109,8 +109,7 @@ function trendSegments(screens: readonly (ScreenPoint | null)[]): Shape[] {
 function levelLabel(level: Level, price: number, style: FibStyle, ctx: ToolContext): string | null {
   const ratio = style.labels.ratio ? String(level.value) : null;
   const value = style.labels.price ? ctx.formatPrice(price) : null;
-  if (ratio !== null && value !== null) return `${ratio} (${value})`;
-  return ratio ?? value;
+  return ratio === null && value === null ? null : labelText([ratio, value]);
 }
 
 interface LabelPlace {
@@ -150,7 +149,7 @@ function levelShapes(style: FibStyle, anchor: FibAnchor, xs: readonly number[], 
   const labels: Shape[] = drawn.flatMap(({ level, price, y }): Shape[] => {
     const text = levelLabel(level, price, style, ctx);
     if (text === null) return [];
-    return [{ kind: "text", at: { x: place.x, y: y + place.dy }, text, align: place.align, baseline: place.baseline, style: { color: level.color, size: 12, bold: false, italic: false }, box: labelBox(level.color) }];
+    return [{ kind: "text", at: { x: place.x, y: y + place.dy }, text, align: place.align, baseline: place.baseline, style: { color: level.color, size: 12, bold: false, italic: false }, box: LABEL_BOX }];
   });
   return [...bands, ...lines, ...labels];
 }
@@ -218,6 +217,10 @@ export function defineFibTool(spec: FibToolSpec): Tool {
       const xs = screens.flatMap((s) => (s === null ? [] : [s.x]));
       if (xs.length < screens.length && style.extend !== "both") return trend;
       return [...levelShapes(style, anchor, xs, ctx), ...trend];
+    },
+    levelPrices({ points, style }) {
+      const anchor = anchorOf(spec, points);
+      return anchor === null ? null : style.levels.map((level) => levelPrice(anchor, level.value, style.reverse));
     },
     handles({ points }, ctx) {
       return pointHandles(points, ctx);

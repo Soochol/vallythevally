@@ -1,7 +1,7 @@
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, ISeriesPrimitiveAxisView, IPanePrimitive, PrimitiveHoveredItem, SeriesAttachedParameter } from "lightweight-charts";
-import { contrastRatio, parseColor } from "../../styles/colorMath";
-import { frameHit, type RenderFrame, type SnapIndicator } from "./frame";
-import { extendedSegment, HANDLE_DIAMETER_PX, normalize, type Box } from "./geometry";
+import { contrastRatio, over, parseColor } from "../../styles/colorMath";
+import { drawingInk, frameHit, type RenderFrame, type SnapIndicator } from "./frame";
+import { extendedSegment, HANDLE_DIAMETER_PX, type Box } from "./geometry";
 import { WEAK_RADIUS_PX } from "./magnet";
 import { prepareText, textFont, textLayout, type TextMeasure } from "./textLayout";
 import type { Shape } from "./toolSpec";
@@ -28,8 +28,11 @@ export function drawingColor(color: string): string {
   colorCache.set(color, resolved);
   return resolved;
 }
-const READABLE_CONTRAST = 4.5;
-const BAND_WIDTH_PX = 2;
+const TEXT_HALO_PX = 6;
+const HANDLE_RIM_PX = 1.5;
+const HANDLE_GLOW_PX = 6;
+const HANDLE_GLOW_OPACITY = 0.16;
+const AXIS_TINT = 0.16;
 
 function contrastOf(foreground: string, background: string): number | null {
   try { return contrastRatio(parseColor(foreground), parseColor(background)); } catch { return null; }
@@ -39,9 +42,31 @@ export function inkOn(background: string): string {
   const onDark = contrastOf(dark, background); const onLight = contrastOf(light, background);
   return onLight !== null && (onDark === null || onLight > onDark) ? light : dark;
 }
-function readableOnChart(color: string): string {
-  const ratio = contrastOf(color, drawingColor("$chart-bg"));
-  return ratio === null || ratio >= READABLE_CONTRAST ? color : drawingColor("$text");
+function tintOnChart(color: string): string {
+  const base = drawingColor("$chart-bg");
+  try {
+    const { r, g, b } = over({ ...parseColor(color), a: AXIS_TINT }, parseColor(base));
+    return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+  } catch {
+    return base;
+  }
+}
+function haloLines(c: CanvasRenderingContext2D, lines: readonly { text: string; x: number; y: number }[]) {
+  c.lineWidth = TEXT_HALO_PX; c.lineJoin = "round"; c.setLineDash([]);
+  c.strokeStyle = drawingColor("$chart-bg");
+  for (const line of lines) c.strokeText(line.text, line.x, line.y);
+}
+function paintNode(c: CanvasRenderingContext2D, at: ScreenPoint, ink: string) {
+  const radius = HANDLE_DIAMETER_PX / 2;
+  const disc = (r: number, color: string, opacity: number) => {
+    c.beginPath(); c.arc(at.x, at.y, r, 0, Math.PI * 2);
+    c.globalAlpha = opacity; c.fillStyle = color; c.fill();
+  };
+  c.save();
+  disc(radius + HANDLE_GLOW_PX, ink, HANDLE_GLOW_OPACITY);
+  disc(radius + HANDLE_RIM_PX, drawingColor("$chart-bg"), 1);
+  disc(radius, ink, 1);
+  c.restore();
 }
 function stroke(c: CanvasRenderingContext2D, s: Stroke | undefined) {
   if (!s) return;
@@ -99,8 +124,8 @@ export function paintShape(c: CanvasRenderingContext2D, s: Shape, pane: { width:
       const b = layout.box;
       c.beginPath(); c.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); fill(c, s.box?.background); stroke(c, s.box?.border);
       const ink = drawingColor(s.style.color);
-      if (s.box?.band) { c.fillStyle = drawingColor(s.box.band); c.fillRect(b.x1, b.y1, BAND_WIDTH_PX, b.y2 - b.y1); }
-      c.fillStyle = s.box?.band ? readableOnChart(ink) : ink; c.textAlign = "left"; c.textBaseline = "top";
+      c.textAlign = "left"; c.textBaseline = "top"; c.fillStyle = ink;
+      if (!s.box?.background?.on) haloLines(c, layout.lines);
       for (const line of layout.lines) c.fillText(line.text, line.x, line.y);
       break;
     }
@@ -157,13 +182,16 @@ function paintGroupBox(c: CanvasRenderingContext2D, box: Box, pane: { width: num
   c.fillStyle = accent;
   c.globalAlpha = 0.06;
   c.fillRect(x1, y1, x2 - x1, y2 - y1);
-  c.globalAlpha = 0.78;
+  c.globalAlpha = 0.4;
   c.strokeStyle = accent;
-  c.lineWidth = 1.2;
-  c.setLineDash([5, 4]);
+  c.lineWidth = 1;
   c.strokeRect(x1, y1, x2 - x1, y2 - y1);
   c.restore();
 }
+
+const SNAP_LABEL_GAP_PX = 10;
+const SNAP_LABEL_ROOM_PX = 120;
+const SNAP_LABEL_HEIGHT_PX = 36;
 
 function paintSnapIndicator(c: CanvasRenderingContext2D, snap: SnapIndicator, pane: { width: number; height: number }) {
   const accent = drawingColor(snap.strength === "strong" ? "$warning" : "$accent");
@@ -215,15 +243,17 @@ function paintSnapIndicator(c: CanvasRenderingContext2D, snap: SnapIndicator, pa
   c.strokeStyle = accent;
   c.lineWidth = 2;
   c.stroke();
-  const modeTag = snap.strength === "strong" ? "강" : "약";
-  const label = `${snap.tag} ${snap.priceText} · ${modeTag}`;
-  c.font = canvasMonoBadgeFont();
-  const w = c.measureText(label).width + 12;
-  const h = 20;
-  const bx = x + 12 + w <= pane.width - 4 ? x + 12 : x - 12 - w;
-  const by = y - h - 8 >= 4 ? y - h - 8 : y + 10;
   c.restore();
-  paintPillBadge(c, label, bx, by, accent, pane);
+  const towardLeft = x + SNAP_LABEL_ROOM_PX > pane.width;
+  const below = y < SNAP_LABEL_HEIGHT_PX;
+  paintShape(c, {
+    kind: "text",
+    at: { x: x + (towardLeft ? -SNAP_LABEL_GAP_PX : SNAP_LABEL_GAP_PX), y: y + (below ? SNAP_LABEL_GAP_PX : -SNAP_LABEL_GAP_PX) },
+    text: `${snap.tag} ${snap.priceText}`,
+    style: { color: "$text", size: 12, bold: false, italic: false },
+    align: towardLeft ? "right" : "left",
+    baseline: below ? "top" : "bottom",
+  }, pane);
 }
 
 export class DrawingLayer implements ISeriesPrimitive {
@@ -271,7 +301,7 @@ export class DrawingLayer implements ISeriesPrimitive {
         const coordinate = label.axis === "price" ? ctx.yOf(label.value) : ctx.xOf(label.value);
         if (coordinate === null) continue;
         const max = label.axis === "price" ? this.frame.pane.height : this.frame.pane.width;
-        const back = drawingColor(label.color); const ink = inkOn(back);
+        const ink = drawingColor(label.color); const back = item.selected ? tintOnChart(ink) : drawingColor("$chart-bg");
         const view: ISeriesPrimitiveAxisView = { coordinate: () => coordinate, text: () => label.text, textColor: () => ink, backColor: () => back, visible: () => coordinate >= 0 && coordinate <= max };
         (label.axis === "price" ? this.prices : this.times).push(view);
       }
@@ -286,42 +316,27 @@ export class DrawingLayer implements ISeriesPrimitive {
     target.useMediaCoordinateSpace(({ context: c }) => {
       const f = this.frame;
       for (const item of f.items) {
-        if (item.ghost) {
-          c.save();
-          c.globalAlpha = 0.58;
-          for (const s of item.shapes) paintShape(c, s, f.pane);
-          c.restore();
-        } else {
-          for (const s of item.shapes) paintShape(c, s, f.pane);
-        }
-        if (item.hovered || item.boxHit) {
-          const accent = drawingColor("$accent");
-          for (const p of item.anchors ?? []) {
-            c.save();
-            if (item.boxHit) {
-              c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2 + 3, 0, Math.PI * 2);
-              c.fillStyle = accent; c.globalAlpha = 0.24; c.fill(); c.globalAlpha = 1;
-            }
-            c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2 + 1, 0, Math.PI * 2);
-            c.strokeStyle = accent; c.lineWidth = 2; c.stroke(); c.restore();
-          }
-        }
-        for (const p of item.handles) {
-          c.save(); c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2, 0, Math.PI * 2);
-          c.fillStyle = drawingColor("$chart-bg"); c.fill();
-          c.strokeStyle = drawingColor("$draw"); c.lineWidth = 1.5; c.stroke(); c.restore();
-        }
+        c.save();
+        if (item.ghost) c.globalAlpha = 0.58;
+        for (const s of item.shapes) if (!item.textEditing || s.kind !== "text") paintShape(c, s, f.pane);
+        c.restore();
+        if (item.textEditing) continue;
+        const ink = drawingColor(drawingInk(item.drawing));
+        if ((item.hovered || item.boxHit) && item.handles.length === 0) for (const p of item.anchors ?? []) paintNode(c, p, ink);
+        item.handles.forEach((p, i) => {
+          const color = item.handleSpecs[i]?.color;
+          paintNode(c, p, color === undefined ? ink : drawingColor(color));
+        });
       }
       if (f.selectionGroupBox) paintGroupBox(c, f.selectionGroupBox, f.pane);
       for (const s of f.preview) paintShape(c, s, f.pane);
       if (f.transient) { c.save(); c.globalAlpha = f.transient.opacity; for (const s of f.transient.shapes) paintShape(c, s, f.pane); c.restore(); }
       if (f.box) {
         const { start: a, end: b } = f.box;
-        paintShape(c, { kind: "rect", a, b, stroke: { color: "$accent", width: 1, dash: "dashed" }, fill: { on: true, color: "$accent", opacity: 0.1 } }, f.pane);
-        const box = normalize(a, b);
+        paintShape(c, { kind: "rect", a, b, stroke: { color: "$accent", width: 1, dash: "solid", opacity: 0.6 }, fill: { on: true, color: "$accent", opacity: 0.07 } }, f.pane);
         const hitCount = f.boxHits?.length ?? 0;
-        if (hitCount > 0 || box.x2 - box.x1 >= 14 || box.y2 - box.y1 >= 14) {
-          paintPillBadge(c, `${hitCount}개 선택 예정`, box.x1, box.y1 - 24, drawingColor("$accent"), f.pane);
+        if (hitCount > 0) {
+          paintShape(c, { kind: "text", at: { x: b.x + (b.x >= a.x ? 8 : -8), y: b.y }, text: `${hitCount}개`, style: { color: "$text", size: 12, bold: false, italic: false }, align: b.x >= a.x ? "left" : "right", baseline: "middle" }, f.pane);
         }
       }
       if (f.clonePreview && f.clonePreview.count > 0) {

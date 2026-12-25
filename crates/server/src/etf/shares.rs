@@ -20,18 +20,22 @@ use crate::http::{ApiFailure, AppState};
 
 mod collect;
 mod flow;
+mod market;
 mod query;
 
 use collect::*;
 use flow::*;
 pub use collect::{FetchError, KrxClient, SharesCollectHost, SharesSchedule, SharesSource, StandaloneSharesHost, run_loop, start};
 pub(super) use collect::start_with_spacing;
+pub use market::{EtfLeverage, EtfLeverageExposure, EtfLeverageFund, EtfLeverageRow, EtfLeverageTarget, EtfPremiumRow, EtfPremiums};
 pub(super) use query::{parse_days, parse_direction, parse_limit, parse_scope, parse_sort, parse_window};
 
 pub const DEFAULT_KRX_BASE_URL: &str = "https://data-dbg.krx.co.kr";
 pub const DEFAULT_BACKFILL_DAYS: u32 = 60;
 pub const MAX_BACKFILL_DAYS: u32 = 250;
 const STORED_SCHEMA_VERSION: u32 = 1;
+const STATE_SCHEMA_VERSION: u32 = 2;
+const UNPUBLISHED_WAIT_DAYS: i64 = 14;
 const DAYS_DIR: &str = "days";
 const STATE_FILE: &str = "state.json";
 pub const CALL_SPACING: Duration = Duration::from_millis(500);
@@ -193,6 +197,7 @@ pub struct EtfFlowRanking {
     pub sort: EtfFlowSort,
     pub from_date: Option<ApiKstDate>,
     pub to_date: Option<ApiKstDate>,
+    pub daily_dates: Vec<ApiKstDate>,
     pub summary: EtfFlowSummary,
     pub rows: Vec<EtfFlowRankRow>,
 }
@@ -306,6 +311,15 @@ struct StoredSharesState {
     last_error: Option<StoredSharesError>,
 }
 
+impl StoredSharesState {
+    fn with_trusted_empty_days(mut self) -> Self {
+        if self.schema_version < STATE_SCHEMA_VERSION {
+            self.empty_days.clear();
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone)]
 struct DayRecord {
     name: String,
@@ -396,6 +410,7 @@ impl EtfSharesBook {
                 sort,
                 from_date: None,
                 to_date: None,
+                daily_dates: Vec::new(),
                 summary: EtfFlowSummary::default(),
                 rows: Vec::new(),
             };
@@ -404,6 +419,9 @@ impl EtfSharesBook {
         let all_dates: Vec<KstDate> = store.days.keys().copied().collect();
         let from_idx = all_dates.len().saturating_sub(1 + window as usize);
         let from_date = all_dates.get(from_idx).copied();
+        let dates_with_flow = &all_dates[1..];
+        let sparkline_dates = &dates_with_flow[dates_with_flow.len().saturating_sub(SPARKLINE_LEN)..];
+        let daily_dates = sparkline_dates.iter().copied().map(ApiKstDate).collect();
 
         let mut scoped_rows = Vec::with_capacity(latest_map.len());
         for (&code, latest) in latest_map {
@@ -425,15 +443,7 @@ impl EtfSharesBook {
             let net_flow_5d_won = window_net_flow(&steps, 5);
             let net_flow_20d_won = window_net_flow(&steps, 20);
             let streak_days = compute_streak(&steps);
-            let sparkline_flow = steps
-                .iter()
-                .rev()
-                .take(SPARKLINE_LEN)
-                .map(|step| step.net_flow_won)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            let sparkline_flow = daily_flows(&steps, sparkline_dates);
 
             scoped_rows.push(EtfFlowRankRow {
                 code: code.as_str().into(),
@@ -481,6 +491,7 @@ impl EtfSharesBook {
             sort,
             from_date: from_date.map(ApiKstDate),
             to_date: Some(ApiKstDate(to_date)),
+            daily_dates,
             summary,
             rows,
         }
@@ -597,6 +608,11 @@ impl EtfSharesBook {
         self.inner.read().expect("ETF 좌수 잠금").days.contains_key(&day)
     }
 
+    fn is_settled(&self, day: KstDate, today: KstDate) -> bool {
+        let later_day_stored = self.inner.read().expect("ETF 좌수 잠금").days.keys().next_back().is_some_and(|latest| *latest > day);
+        later_day_stored || today.days_since_epoch() - day.days_since_epoch() > UNPUBLISHED_WAIT_DAYS
+    }
+
     fn is_empty_day(&self, day: KstDate) -> bool {
         self.inner.read().expect("ETF 좌수 잠금").empty_days.contains(&day)
     }
@@ -631,7 +647,7 @@ impl EtfSharesBook {
 
 fn export_state(store: &SharesStore) -> StoredSharesState {
     StoredSharesState {
-        schema_version: STORED_SCHEMA_VERSION,
+        schema_version: STATE_SCHEMA_VERSION,
         last_attempt_at: store.last_attempt_at.map(|v| v.0),
         empty_days: store.empty_days.iter().map(|d| d.yyyymmdd()).collect(),
         last_error: store.last_error.clone(),

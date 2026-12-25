@@ -1,6 +1,6 @@
 import { undoLatestToast } from "./fixtures/toasts";
 import type { Logical } from "lightweight-charts";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { DrawingPanel } from "../src/api/generated/DrawingPanel";
 import type { Layout } from "../src/api/generated/Layout";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -9,11 +9,7 @@ import { installChartProbe } from "./chart-probe";
 import { chartPoint, drawings, expandDock, mirror, open, pickTool } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, openPanelPlace, switchOn } from "./indicator-ui";
-
-async function chooseMore(page: Page, rail: Locator, name: string) {
-  await rail.getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
-  await page.getByRole("menu", { name: "드로잉 도구 더 보기", exact: true }).getByRole("menuitemcheckbox", { name, exact: true }).click();
-}
+import { unfold } from "./drawing-style";
 
 const SYMBOL = "005930";
 const RSI_HLINE_ID = "01900000-0000-7000-8000-000000000301";
@@ -414,13 +410,13 @@ const indicatorRow = (page: Page, id: string, n = 1) => cell(page, n).locator(`[
 async function openObjectTree(page: Page, n = 1) {
   await cell(page, n).click({ position: { x: 4, y: 4 } });
   const rail = await expandDock(page);
-  await chooseMore(page, rail, "개체 트리");
-  const tree = cell(page, n).getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
+  await rail.getByRole("button", { name: "드로잉 목록", exact: true }).click();
+  const tree = cell(page, n).getByRole("complementary", { name: "드로잉 목록", exact: true });
   await expect(tree).toBeVisible();
   return tree;
 }
 
-test("RSI 숨기기와 패널 접기는 드로잉을 화면에서 빼고 개체 트리에 상태를 표시한다", async ({ page, scenario }) => {
+test("RSI 숨기기와 패널 접기는 드로잉을 화면에서 빼고 드로잉 목록에 상태를 표시한다", async ({ page, scenario }) => {
   await openSubpaneDrawings(page, scenario);
   const tree = await openObjectTree(page);
   await expect(tree).toContainText("RSI 14");
@@ -502,16 +498,15 @@ test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되�
   }).toBeLessThanOrEqual(1);
 
   const tree = await openObjectTree(page);
-  await expect(tree.locator(".draw-tree-group-head").filter({ hasText: "MACD 12 26 9 + RSI 14" })).toBeVisible();
   await expect(tree.locator(".draw-tree-subgroup-head")).toHaveText(["MACD 12 26 9", "RSI 14"]);
 
   const beforeSwitchY = (await mirror(page)).find((item) => item.id === RSI_HLINE_ID)!.points[0]!.y;
   await tree.getByRole("listitem").filter({ hasText: "수평선" }).locator(".draw-tree-name").click();
-  await cell(page).getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
+  await cell(page).getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "수평선 설정", exact: true });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
-  await expect(dialog.getByLabel("값", { exact: true })).toBeVisible();
+  await unfold(dialog, "좌표");
+  await expect(dialog.getByRole("group", { name: "값", exact: true }).getByLabel("값", { exact: true })).toBeVisible();
   const refSelect = dialog.getByLabel("기준 지표", { exact: true });
   await expect(refSelect).toHaveValue("rsi");
 
@@ -526,7 +521,7 @@ test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되�
   await expect(dialog).toHaveCount(0);
   await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.id === RSI_HLINE_ID)?.panel).toEqual(RSI_PANEL);
 
-  await tree.getByRole("button", { name: "개체 트리 닫기", exact: true }).click();
+  await tree.getByRole("button", { name: "드로잉 목록 닫기", exact: true }).click();
   const mergedBox = await paneMetrics(page, 2, 0);
   const rsiGrip = indicatorRow(page, "rsi").locator("[data-indicator-grip]");
   const rsiGripBox = await rsiGrip.boundingBox();

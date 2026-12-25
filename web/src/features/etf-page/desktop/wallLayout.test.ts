@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
+import { moveWon } from "./moveAmounts";
 import type { FundMove, MoveSide, StockMoves } from "./stockMoves";
 import { layoutWall, wallColumnCount, wallGroups } from "./wallLayout";
 
 const moves = (side: MoveSide, count: number): FundMove[] =>
-  Array.from({ length: count }, (_, index) => ({ fundCode: `F${index}`, fundName: `ETF ${index}`, kind: side === "bought" ? "increased" : "decreased", strength: 1, beforeBps: 100, afterBps: 120 }));
+  Array.from({ length: count }, (_, index) => ({ fundCode: `F${index}`, fundName: `ETF ${index}`, kind: side === "bought" ? "increased" : "decreased", strength: 1, realChange: side === "bought" ? 0.2 : -0.2, beforeBps: 100, afterBps: 120 }));
 
 const stock = (code: string, bought: number, sold: number): StockMoves => ({ code, name: code, bought: moves("bought", bought), sold: moves("sold", sold) });
 
@@ -40,6 +41,17 @@ test("담은 수와 덜어낸 수가 같은 종목은 자리가 남을 때만 �
   const evenlySplit = stock("E", 1, 1);
   expect(wallGroups([evenlySplit], wallColumnCount(1400)).mixed).toEqual([evenlySplit]);
   expect(wallGroups([...MARKET, evenlySplit], wallColumnCount(1400)).mixed).not.toContain(evenlySplit);
+});
+
+test("금액으로 보면 블록 높이는 금액을 따르고 순금액이 큰 종목부터 선다", () => {
+  const caps = new Map([["F0", 1_000_000]]);
+  const wonOf = (move: FundMove) => moveWon(move, caps) ?? 0;
+  const layout = layoutWall([stock("S", 0, 1), stock("B", 1, 0)], 1200, wonOf)!;
+  expect(layout.columns.map((column) => column.stock.code)).toEqual(["B", "S"]);
+  const [bought, sold] = [layout.columns[0]!.bought[0]!, layout.columns[1]!.sold[0]!];
+  expect(wonOf(layout.columns[0]!.stock.bought[0]!)).toBeCloseTo(2000);
+  expect(wonOf(layout.columns[1]!.stock.sold[0]!)).toBeCloseTo(2000);
+  expect(bought.height).toBeCloseTo(sold.height);
 });
 
 test("그릴 종목이 없거나 폭을 모르면 배치하지 않는다", () => {

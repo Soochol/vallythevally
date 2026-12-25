@@ -27,13 +27,13 @@ describe("가격 범위", () => {
   test("오르면 $up 띠에 가격 차와 첫 점 기준 변화율을 적는다", () => {
     const shapes = draw([{ t: 1000, price: 200 }, { t: 3000, price: 250 }]);
     expect(shapes[0]).toEqual({ kind: "rect", a: { x: 100, y: 300 }, b: { x: 300, y: 250 }, fill: { on: true, color: "$up", opacity: 0.2 } });
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+50 (+25.00%)", baseline: "bottom", at: { x: 200 } });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+50  +25.00%", baseline: "bottom", at: { x: 100 } });
   });
 
   test("내리면 $down 띠에 음수 가격 차와 변화율을 적는다", () => {
     const shapes = draw([{ t: 1000, price: 200 }, { t: 3000, price: 150 }]);
     expect(shapes[0]).toMatchObject({ kind: "rect", fill: { color: "$down" } });
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "−50 (−25.00%)", baseline: "top" });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "−50  −25.00%", baseline: "bottom" });
   });
 
   test("고르지 않아도 글자가 보이고, 고르면 가격 축 라벨이 붙는다", () => {
@@ -49,7 +49,7 @@ describe("가격 범위", () => {
   });
 
   test("첫 점 가격이 음수여도 변화율 부호는 가격 차를 따른다", () => {
-    expect(draw([{ t: 1000, price: -10 }, { t: 2000, price: -5 }]).find((s) => s.kind === "text")).toMatchObject({ text: "+5 (+50.00%)" });
+    expect(draw([{ t: 1000, price: -10 }, { t: 2000, price: -5 }]).find((s) => s.kind === "text")).toMatchObject({ text: "+5  +50.00%" });
   });
 
   test("첫 점 가격이 0이면 변화율 없이 가격 차만 적는다", () => {

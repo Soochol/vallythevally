@@ -9,12 +9,13 @@ import { Figure, WindowSummary } from "../ui/WindowRows";
 import { isForeignBroker } from "./board";
 import { snapshotAtOrBefore } from "./model";
 
+const NO_VALUE = "—";
 const TOP_SLOTS = [0, 1, 2, 3, 4] as const;
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
 
 function formatDelta(value: number): string {
-  if (value === 0) return "-";
+  if (value === 0) return NO_VALUE;
   return signed(value);
 }
 
@@ -98,16 +99,14 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
                     <span className="br-tbl-label">{sell.name}</span>
                     {isForeignBroker(sell.name) && <span className="win-tag">외국계</span>}
                   </>
-                ) : (
-                  <span className="br-tbl-empty">-</span>
-                )}
+                ) : null}
               </span>
               <span className="br-tbl-chg" data-tone={sell && sell.qtyChange !== 0 ? "down" : "none"}>
-                {sell ? formatDelta(sell.qtyChange) : "-"}
+                {sell && formatDelta(sell.qtyChange)}
               </span>
               <span className="br-tbl-qty" data-side="sell" data-testid={`${testIdPrefix}-sell-qty`}>
                 {sellRatio > 0 && <i className="br-tbl-bar" style={{ width: `${sellRatio}%` }} aria-hidden />}
-                <span>{sell ? formatQuantity(sell.qty) : "-"}</span>
+                <span>{sell && formatQuantity(sell.qty)}</span>
               </span>
 
               <span className="br-tbl-name" data-testid={`${testIdPrefix}-buy-name`}>
@@ -116,16 +115,14 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
                     <span className="br-tbl-label">{buy.name}</span>
                     {isForeignBroker(buy.name) && <span className="win-tag">외국계</span>}
                   </>
-                ) : (
-                  <span className="br-tbl-empty">-</span>
-                )}
+                ) : null}
               </span>
               <span className="br-tbl-chg" data-tone={buy && buy.qtyChange !== 0 ? "up" : "none"}>
-                {buy ? formatDelta(buy.qtyChange) : "-"}
+                {buy && formatDelta(buy.qtyChange)}
               </span>
               <span className="br-tbl-qty" data-side="buy" data-testid={`${testIdPrefix}-buy-qty`}>
                 {buyRatio > 0 && <i className="br-tbl-bar" style={{ width: `${buyRatio}%` }} aria-hidden />}
-                <span>{buy ? formatQuantity(buy.qty) : "-"}</span>
+                <span>{buy && formatQuantity(buy.qty)}</span>
               </span>
             </div>
           );
@@ -134,21 +131,21 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
         <div className="br-tbl-totals" data-testid={`${testIdPrefix}-table-totals`}>
           <span className="br-tbl-tot-label">합계</span>
           <span className="br-tbl-tot-val" data-tone="down">
-            {active ? formatQuantity(sellTotal) : "-"}
+            {active ? formatQuantity(sellTotal) : NO_VALUE}
           </span>
           <span className="br-tbl-tot-label">합계</span>
           <span className="br-tbl-tot-val" data-tone="up">
-            {active ? formatQuantity(buyTotal) : "-"}
+            {active ? formatQuantity(buyTotal) : NO_VALUE}
           </span>
         </div>
       </div>
 
       <WindowSummary className="br-foot">
         <Figure label="상위 5 순매수" tone={netTone === "none" ? undefined : netTone}>
-          {active ? signed(netTotal) : "-"}
+          {active ? signed(netTotal) : NO_VALUE}
         </Figure>
         <Figure className="br-foot-foreign" label="외국계 합계" tone={foreignTone === "none" ? undefined : foreignTone} data-testid={`${testIdPrefix}-table-foreign`}>
-          {foreignNet === null ? "-" : signed(foreignNet)}
+          {foreignNet === null ? NO_VALUE : signed(foreignNet)}
         </Figure>
       </WindowSummary>
     </div>

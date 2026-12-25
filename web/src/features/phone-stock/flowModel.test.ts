@@ -34,6 +34,7 @@ describe("buildStockFlowModel", () => {
         name: "삼성전자",
         ma: { ma20: "above", ma60: "above", ma120: "above" },
         maAsOf: "2026-11-09",
+        flow5dWon: null,
         holders: [
           {
             weightBps: 2500,
@@ -488,6 +489,7 @@ describe("buildStockFlowModel", () => {
         name: "삼성전자",
         ma: { ma20: "above", ma60: "above", ma120: "above" },
         maAsOf: "2026-11-10",
+        flow5dWon: null,
         holders: [
           {
             weightBps: Number.NaN,

@@ -51,7 +51,7 @@
 .site-nav { display: flex; align-items: center; gap: var(--s1); }
 .site-nav-item {
   display: inline-flex; flex: none; align-items: center; gap: var(--s1);
-  height: var(--ctl-l); padding: 0 var(--s3); border-radius: var(--r-m);
+  height: var(--ctl-m); padding: 0 var(--s3); border-radius: var(--r-m);
   color: var(--text-3); font-size: var(--fs-m); font-weight: 500; letter-spacing: -0.01em; white-space: nowrap;
   transition: color var(--dur) var(--ease);
 }

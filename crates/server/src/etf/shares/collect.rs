@@ -235,7 +235,7 @@ pub(super) async fn save_state(dir: &Path, state: &StoredSharesState) -> std::io
 
 pub(super) async fn load_from_disk(dir: &Path) -> (BTreeMap<KstDate, HashMap<StockCode, DayRecord>>, StoredSharesState) {
     let state = match tokio::fs::read(dir.join(STATE_FILE)).await {
-        Ok(bytes) => serde_json::from_slice::<StoredSharesState>(&bytes).unwrap_or_default(),
+        Ok(bytes) => serde_json::from_slice::<StoredSharesState>(&bytes).unwrap_or_default().with_trusted_empty_days(),
         Err(_) => StoredSharesState::default(),
     };
     let mut days = BTreeMap::new();
@@ -419,7 +419,7 @@ pub(super) async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host:
             _ = wait_stop(stop) => break,
             result = source.fetch_day(cursor) => result,
         };
-        let outcome = persist_day_outcome(host, dir, cursor, cursor < today, fetched).await;
+        let outcome = persist_day_outcome(host, dir, cursor, host.shares().is_settled(cursor, today), fetched).await;
         last_finished = Some(tokio::time::Instant::now());
         match outcome {
             StepOutcome::Stored => covered += 1,

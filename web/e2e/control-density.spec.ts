@@ -8,6 +8,7 @@ import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, w
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { openSettingsFromLegend } from "./indicator-ui";
+import { styleBarOf, lineButton, lineDialog, unfold } from "./drawing-style";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -171,8 +172,8 @@ async function drawSelectedFib(page: Page) {
 
 async function openFibDetails(page: Page): Promise<Locator> {
   await drawSelectedFib(page);
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const details = page.getByRole("dialog", { name: "피보나치 되돌림 세부 설정", exact: true });
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "피보나치 되돌림 설정", exact: true });
   await expect(details).toBeVisible();
   return details;
 }
@@ -443,7 +444,7 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
   }
 });
 
-test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(스타일·보이기 탭)의 클릭 대상이 24px 이상이다", async ({ scenario, page }) => {
+test("최대 밀집에서 피보나치 빠른 수준과 드로잉 설정의 클릭 대상이 24px 이상이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
   await applyDensityAttr(page, "nano");
@@ -455,13 +456,13 @@ test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(
   await checkDenseFloors(quickFib);
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const details = page.getByRole("dialog", { name: "피보나치 되돌림 세부 설정", exact: true });
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "피보나치 되돌림 설정", exact: true });
   await expect(details).toBeVisible();
   await checkDenseFloors(details);
 
-  await details.getByRole("tab", { name: "보이기", exact: true }).click();
-  await expect(details.locator(".draw-visibility-all")).toBeVisible();
+  await unfold(details, "보이는 봉 주기");
+  await expect(details.getByRole("group", { name: "분봉", exact: true })).toBeVisible();
   await checkDenseFloors(details);
 });
 
@@ -469,16 +470,16 @@ test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정�
   seedWorkspace(scenario);
   await openDesktop(page);
 
-  const details = await openFibDetails(page);
-  await details.getByRole("button", { name: "템플릿", exact: true }).click();
-  const tplPop = page.getByRole("dialog", { name: "스타일 템플릿", exact: true });
-  await expect(tplPop).toBeVisible();
+  await drawSelectedFib(page);
+  await lineButton(styleBarOf(page)).click();
+  const linePop = lineDialog(page);
+  await expect(linePop).toBeVisible();
   const tplHeights: Record<string, number> = {};
   for (const density of ["nano", "compact", "normal"] as const) {
     await applyDensityAttr(page, density);
-    tplHeights[density] = (await boxMetrics(tplPop.locator(".draw-tpl-actions .draw-tpl-apply").first())).height;
+    tplHeights[density] = (await boxMetrics(linePop.locator(".draw-tpl-apply").first())).height;
   }
-  expect(tplHeights).toEqual({ nano: 28, compact: 28, normal: 28 });
+  expect(tplHeights).toEqual({ nano: 32, compact: 32, normal: 32 });
 });
 
 for (const density of ["normal", "spacious"] as const) {
@@ -548,7 +549,7 @@ test("1280×340에서 클램프된 minTop 색상 피커 내부를 휠 스크롤�
   await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
 });
 
-test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
+test("창 안 plain Segmented 모양이 깨지지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -580,55 +581,6 @@ test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 �
   });
   expect(segShape).toEqual({ itemRadius: "4px", trackPadding: "2px", trackIsHover: true, selectedIsRaised: true, selectedShadow: "none", selectedWeight: "600" });
 
-  const details = await openFibDetails(page);
-  const drawTabs = details.locator(".draw-tabs");
-  await expect(drawTabs.locator("button").first()).toBeVisible();
-
-  const readDrawTabs = () =>
-    drawTabs.evaluate((tabs) => {
-      const tabBtn = tabs.querySelector<HTMLElement>("button")!;
-      const tabsStyle = getComputedStyle(tabs);
-      const btnStyle = getComputedStyle(tabBtn);
-      return {
-        tabsBorderBottom: tabsStyle.borderBottomWidth,
-        tabsPadTop: parseFloat(tabsStyle.paddingTop),
-        tabsPadBottom: parseFloat(tabsStyle.paddingBottom),
-        tabHeight: Math.round(tabBtn.getBoundingClientRect().height),
-        tabRadius: btnStyle.borderTopLeftRadius,
-        tabPadTop: parseFloat(btnStyle.paddingTop),
-        tabPadBottom: parseFloat(btnStyle.paddingBottom),
-        tabPadLeft: parseFloat(btnStyle.paddingLeft),
-        tabPadRight: parseFloat(btnStyle.paddingRight),
-      };
-    });
-
-  await applyDensityAttr(page, "compact");
-  const tabsCompact = await readDrawTabs();
-  expect(tabsCompact).toEqual({
-    tabsBorderBottom: "1px",
-    tabsPadTop: 0,
-    tabsPadBottom: 0,
-    tabHeight: 36,
-    tabRadius: "4px",
-    tabPadTop: 0,
-    tabPadBottom: 4,
-    tabPadLeft: 6,
-    tabPadRight: 6,
-  });
-
-  await applyDensityAttr(page, "normal");
-  const tabsNormal = await readDrawTabs();
-  expect(tabsNormal).toEqual({
-    tabsBorderBottom: "1px",
-    tabsPadTop: 0,
-    tabsPadBottom: 0,
-    tabHeight: 36,
-    tabRadius: "4px",
-    tabPadTop: 0,
-    tabPadBottom: 6,
-    tabPadLeft: 6,
-    tabPadRight: 6,
-  });
 });
 
 test("데스크톱에서 362px 호가주문창의 주문 막힘 안내와 호가가 가로로 넘치지 않는다", async ({ scenario, page }) => {

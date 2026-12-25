@@ -458,7 +458,7 @@ function ResultList({
           className={
             renderTable
               ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-              : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+              : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]"
           }
         >
           {renderTable ? renderTable(tableProps) : <ResultTable {...tableProps} />}

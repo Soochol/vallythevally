@@ -1,6 +1,7 @@
 import type { EtfFlowRankRow } from "../../../api/generated/EtfFlowRankRow";
 import { asSubject, plainWon } from "./etfText";
 
+export const SUMMED_DAYS = 5;
 const DEFAULT_GROUP = "국내 업종과 테마";
 const GROUP_PATTERNS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ["인버스", /인버스/],
@@ -44,7 +45,28 @@ export function flowGroupsOf(rows: readonly EtfFlowRankRow[]): FlowGroup[] {
     .toSorted((a, b) => b.netWon - a.netWon);
 }
 
-export function flowHeadline(groups: readonly FlowGroup[], days: number): string | null {
+export interface DailyFlowGroup {
+  readonly name: string;
+  readonly days: readonly number[];
+  readonly netWon: number;
+}
+
+export function dailyFlowGroupsOf(rows: readonly EtfFlowRankRow[], dayCount: number): DailyFlowGroup[] {
+  const daysByGroup = new Map<string, number[]>();
+  for (const row of rows) {
+    const name = flowGroupNameOf(row.name);
+    const days = daysByGroup.get(name) ?? Array.from({ length: dayCount }, () => 0);
+    const recent = row.sparklineFlow.slice(-dayCount);
+    recent.forEach((won, index) => {
+      days[dayCount - recent.length + index]! += won;
+    });
+    daysByGroup.set(name, days);
+  }
+  const summed = [...daysByGroup].map(([name, days]) => ({ name, days, netWon: days.slice(-SUMMED_DAYS).reduce((sum, won) => sum + won, 0) }));
+  return summed.filter((group) => group.days.some((won) => won !== 0)).toSorted((a, b) => b.netWon - a.netWon);
+}
+
+export function flowHeadline(groups: readonly Pick<FlowGroup, "name" | "netWon">[], days: number): string | null {
   const gained = groups[0];
   const lost = groups.at(-1);
   if (gained === undefined || lost === undefined) return null;

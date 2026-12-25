@@ -1,5 +1,5 @@
 import { formatPercent } from "../../../lib/format";
-import { at, defaultStroke, defaultText, labelBox, readBool, readOneOf, readRecord, readStroke, readTextStyle, select, strokeFields, strokeOpacity } from "../styleKit";
+import { at, defaultStroke, defaultText, LABEL_BOX, readBool, readOneOf, readRecord, readStroke, readTextStyle, select, strokeFields, strokeOpacity } from "../styleKit";
 import { defineTool, type SettingsTabs, type Shape } from "../toolSpec";
 import type { Stroke, TextStyle } from "../types";
 
@@ -102,7 +102,7 @@ export function hlineGapShapes(price: number, y: number, style: HLineStyle, text
     style: { ...style.label, size: 11, color: style.line.color },
     align: "right",
     baseline,
-    box: labelBox(),
+    box: LABEL_BOX,
   }];
 }
 

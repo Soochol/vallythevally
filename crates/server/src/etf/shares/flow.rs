@@ -103,6 +103,12 @@ pub(super) fn window_net_flow(steps: &[DailyFlowStep], window: usize) -> Option<
     Some(steps[start..].iter().fold(0i64, |acc, step| acc.saturating_add(step.net_flow_won)))
 }
 
+pub(super) fn daily_flows(steps: &[DailyFlowStep], dates: &[KstDate]) -> Vec<i64> {
+    let Some(first) = steps.first() else { return Vec::new() };
+    let by_date: HashMap<KstDate, i64> = steps.iter().map(|step| (step.date, step.net_flow_won)).collect();
+    dates.iter().filter(|day| **day >= first.date).map(|day| by_date.get(day).copied().unwrap_or(0)).collect()
+}
+
 pub(super) fn compute_streak(steps: &[DailyFlowStep]) -> i32 {
     let mut streak = 0i32;
     for step in steps.iter().skip(1).rev() {

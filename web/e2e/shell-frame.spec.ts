@@ -19,9 +19,9 @@ async function openWorkspace(page: Page): Promise<Locator> {
   return page.getByRole("toolbar", { name: "차트 도구 막대" });
 }
 
-test("상단 바는 44px, 상태 줄은 24px이고 둘 다 선 없이 바탕 위에 놓인다", async ({ page }) => {
+test("상단 바는 28px, 상태 줄은 24px이고 둘 다 선 없이 바탕 위에 놓인다", async ({ page }) => {
   const bar = await openWorkspace(page);
-  expect(await paint(bar)).toMatchObject({ height: 44, bottom: "0px" });
+  expect(await paint(bar)).toMatchObject({ height: 28, bottom: "0px" });
   expect(await paint(page.locator("footer.status-bar"))).toMatchObject({ height: 24, top: "0px" });
 });
 

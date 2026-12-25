@@ -1,4 +1,3 @@
-import { selectOption } from "./select-option";
 import { test as browserTest, type Page } from "@playwright/test";
 import path from "node:path";
 import { createServer } from "vite";
@@ -7,9 +6,10 @@ import { parseJournalRecord, stageKey, STAGING_PREFIX, COMPLETION_PREFIX, comple
 import { expectSaved, test, expect, cell, chartOf, openShellAlert, shellAlert, type Scenario, pollSaved } from "./harness";
 import type {} from "./journal-probe";
 import { settledMirror } from "./drawing-probe";
+import { styleBarOf, lineButton, pickLineWidth } from "./drawing-style";
 
 const mirror = (page: Page) => chartOf(cell(page)).locator(".drawing-mirror");
-const width = (page: Page) => page.getByRole("toolbar", { name: "드로잉 스타일" }).getByLabel("선 굵기");
+const width = (page: Page) => lineButton(styleBarOf(page));
 
 async function open(page: Page) {
   const loaded = page.waitForResponse((response) => response.url().includes("/api/drawings?") && response.request().method() === "GET");
@@ -69,8 +69,8 @@ test("frontend journal + saved documents: delayed older admission cannot replace
   }), original.id);
   try {
     await selectLine(page);
-    await selectOption(width(page), "3");
-    await expect(width(page)).toHaveAttribute("data-value", "3");
+    await pickLineWidth(width(page), "3");
+    await expect(width(page)).toHaveAttribute("data-width", "3");
     await page.getByRole("button", { name: "드로잉 지우기", exact: true }).click();
     await expect(mirror(page)).toHaveAttribute("data-drawings", "[]");
     expect(await pendingRecords(page)).toHaveLength(2);
@@ -147,7 +147,7 @@ test("frontend journal + saved documents: reload transmits the staged PUT's fixe
     };
   });
   await selectLine(page);
-  await selectOption(width(page), "3");
+  await pickLineWidth(width(page), "3");
   await expect(page.locator("html")).toHaveAttribute("data-held-drawing-put", "true");
   const raw = await page.evaluate((id) => localStorage.getItem(`vv.unsaved.drawing.${id}`), original.id);
   const staged = raw === null ? null : parseJournalRecord(JSON.parse(raw));

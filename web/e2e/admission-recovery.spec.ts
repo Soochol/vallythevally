@@ -1,12 +1,12 @@
-import { selectOption } from "./select-option";
 import type { Page } from "@playwright/test";
 import { parseJournalRecord, STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { parseDrawingBody } from "../src/chart/drawings/outbox";
 import { expectSaved, test, expect, cell, chartOf, type Scenario, pollSaved, openChart, reloadChart } from "./harness";
 import { settledMirror } from "./drawing-probe";
+import { styleBarOf, lineButton, pickLineWidth } from "./drawing-style";
 
 const mirror = (page: Page) => chartOf(cell(page)).locator(".drawing-mirror");
-const width = (page: Page) => page.getByRole("toolbar", { name: "드로잉 스타일" }).getByLabel("선 굵기");
+const width = (page: Page) => lineButton(styleBarOf(page));
 
 async function drawings(scenario: Scenario) {
   const response = scenario.documents.drawings("IDX:001");
@@ -77,12 +77,12 @@ for (const edits of ["put", "delete", "put-put", "put-delete"] as const) {
     await holdAdmission(page, original.id);
     try {
       if (edits !== "delete") {
-        await selectOption(width(editing), "3");
-        await expect(width(editing)).toHaveAttribute("data-value", "3");
+        await pickLineWidth(width(editing), "3");
+        await expect(width(editing)).toHaveAttribute("data-width", "3");
       }
       if (edits === "put-put") {
-        await selectOption(width(editing), "4");
-        await expect(width(editing)).toHaveAttribute("data-value", "4");
+        await pickLineWidth(width(editing), "4");
+        await expect(width(editing)).toHaveAttribute("data-width", "4");
       }
       const deleted = edits === "delete" || edits === "put-delete";
       if (deleted) {
@@ -112,7 +112,7 @@ for (const edits of ["put", "delete", "put-put", "put-delete"] as const) {
         const expectedWidth = edits === "put-put" ? 4 : 3;
         await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: expectedWidth } });
         await selectLine(recovered);
-        await expect(width(recovered)).toHaveAttribute("data-value", String(expectedWidth));
+        await expect(width(recovered)).toHaveAttribute("data-width", String(expectedWidth));
       }
       const saved = await drawings(scenario);
 

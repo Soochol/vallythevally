@@ -5,7 +5,12 @@ import type { EtfAccumulation } from "../../api/generated/EtfAccumulation";
 import type { EtfFlowRanking } from "../../api/generated/EtfFlowRanking";
 import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
+import type { EtfLeverage } from "../../api/generated/EtfLeverage";
+import type { EtfMap } from "../../api/generated/EtfMap";
+import type { EtfMoveScores } from "../../api/generated/EtfMoveScores";
+import type { EtfPremiums } from "../../api/generated/EtfPremiums";
 import type { EtfSharesSeries } from "../../api/generated/EtfSharesSeries";
+import type { EtfStockFlows } from "../../api/generated/EtfStockFlows";
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
 import { errorResponse, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -55,6 +60,7 @@ const accumulationOf = (window: 5 | 20, direction: "buy" | "sell", collectedDays
   fromDate: "2026-11-14",
   toDate: "2026-11-18",
   collectedDays,
+  comparedDays: [],
   maAsOf: null,
   rows: [
     {
@@ -87,6 +93,7 @@ const flowsOf = (direction: EtfFlowRanking["direction"]): EtfFlowRanking => ({
   sort: "amount",
   fromDate: "2026-11-09",
   toDate: "2026-11-13",
+  dailyDates: [],
   summary: { totalEtfCount: 2, totalAumWon: 0, totalNetFlowWon: 0, inflowEtfCount: 0, outflowEtfCount: 0, inflowTotalWon: 0, outflowTotalWon: 0, topInflowCode: null, topInflowName: null, topInflowWon: null, topOutflowCode: null, topOutflowName: null, topOutflowWon: null },
   rows: [],
 });
@@ -100,7 +107,16 @@ const SHARES_ONLY: EtfSharesSeries = {
   points: [{ date: "2026-11-13", listedShares: 1, shareDelta: 0, netFlowWon: -32_000_000_000, cumNetFlowWon: 0, aumWon: 0, marketCapWon: 0, nav: 0, closePrice: 0, premiumBps: 0, tradingValueWon: 0, splitAdjusted: false }],
 };
 
-const HOLDERS: EtfStockHolders = { code: "000660", name: "SK하이닉스", ma: NO_MA, maAsOf: null, holders: [{ fund: FUND_444200, weightBps: 6000 }] };
+const HOLDERS: EtfStockHolders = { code: "000660", name: "SK하이닉스", ma: NO_MA, maAsOf: null, flow5dWon: null, holders: [{ fund: FUND_444200, weightBps: 6000 }] };
+
+const NO_MARKET: Readonly<Record<string, unknown>> = {
+  "/api/etf/move-scores": { horizonDays: 1, firstDay: null, lastDay: null, measuredDays: 0, comparedDays: 0, rows: [] } satisfies EtfMoveScores,
+  "/api/etf/stock-flows": { window: 5, fromDate: null, toDate: null, fundCount: 0, inflows: [], outflows: [] } satisfies EtfStockFlows,
+  "/api/etf/leverage": { rows: [] } satisfies EtfLeverage,
+  "/api/etf/premiums": { date: null, minMarketCapWon: 0, rows: [] } satisfies EtfPremiums,
+  "/api/etf/map": { width: 0, height: 0, funds: [] } satisfies EtfMap,
+  "/api/bars": { bars: [], current: null },
+};
 
 resetDomAfterEach();
 
@@ -123,6 +139,8 @@ function renderEtf(route: string, { collectedDays = 6, server = { sellFails: fal
       if (direction === "sell" && server.sellFails) return errorResponse("실패", { code: "internal", status: 503 });
       return { body: accumulationOf(url.searchParams.get("window") === "20" ? 20 : 5, direction === "sell" ? "sell" : "buy", collectedDays) };
     }
+    const nothing = NO_MARKET[pathname];
+    if (nothing !== undefined) return { body: nothing };
     if (pathname === "/api/quotes") return { body: [] };
     if (pathname === "/api/symbol-logos") return { body: [] };
     if (pathname === "/api/etf/funds/069500/shares") return { body: shares };

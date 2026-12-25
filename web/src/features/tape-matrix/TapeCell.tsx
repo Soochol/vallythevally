@@ -59,6 +59,7 @@ interface TapeCellProps {
   readonly rowHeight: number;
   readonly show: TapeMatrixShow;
   readonly selected: boolean;
+  readonly venueMenuOpen: boolean;
   readonly onVenueMenu: (index: number, anchor: HTMLElement) => void;
 }
 
@@ -132,6 +133,7 @@ export const TapeCell = memo(function TapeCell({
   rowHeight,
   show,
   selected,
+  venueMenuOpen,
   onVenueMenu,
 }: TapeCellProps) {
   const queryClient = useQueryClient();
@@ -258,6 +260,7 @@ export const TapeCell = memo(function TapeCell({
           data-testid={`tape-venue-${index}`}
           data-chosen={venueChosen || venueFallback ? "" : undefined}
           aria-haspopup="menu"
+          aria-expanded={venueMenuOpen}
           aria-label={`${number}번 칸 거래소 ${VENUE_LABEL[shown]}`}
           title={venueTitle}
           onClick={(event) => onVenueMenu(index, event.currentTarget)}

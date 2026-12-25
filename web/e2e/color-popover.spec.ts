@@ -7,6 +7,7 @@ import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstCha
 import { chartPoint, drawings, open } from "./drawing-probe";
 import { kindRow, detailRegion, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
+import { lineButton, lineDialog } from "./drawing-style";
 
 function seedRsi(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -52,8 +53,8 @@ test("드로잉 플로팅 툴바 색상 팝오버는 즉시 적용되고 바깥 
   const initialFill = (await drawings(scenario))[0]!.style as { fill: { on: boolean; color: string; opacity: number } };
   const bar = page.getByRole("toolbar", { name: "드로잉 스타일", exact: true });
 
-  await bar.getByRole("button", { name: "선 색 선택", exact: true }).click();
-  const linePicker = page.getByRole("dialog", { name: "선 색", exact: true });
+  await lineButton(bar).click();
+  const linePicker = lineDialog(page);
   await expect(linePicker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(linePicker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
   await linePicker.getByRole("button", { name: "빨강 #EE6D76", exact: true }).click();
@@ -89,7 +90,7 @@ test("드로잉 플로팅 툴바 색상 팝오버는 즉시 적용되고 바깥 
   });
 });
 
-test("드로잉 세부 설정 색상 선택기는 취소·선택 없이 즉시 적용되고 Enter로 확정, Esc로 복구된다", async ({ page, scenario }) => {
+test("드로잉 설정 색상 선택기는 취소·선택 없이 즉시 적용되고 Enter로 확정, Esc로 복구된다", async ({ page, scenario }) => {
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("H");
@@ -97,13 +98,15 @@ test("드로잉 세부 설정 색상 선택기는 취소·선택 없이 즉시 �
   await page.mouse.click(spot.x, spot.y);
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
 
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const details = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
-  await details.getByRole("button", { name: "선 색 선택", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "수평선 설정", exact: true });
+  await lineButton(details).click();
+  await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "선 색", exact: true });
 
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
+  await picker.getByRole("tab", { name: "기본 색상", exact: true }).click();
   await picker.getByRole("button", { name: "빨강 #EE6D76", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(picker).toBeVisible();
@@ -118,8 +121,7 @@ test("드로잉 세부 설정 색상 선택기는 취소·선택 없이 즉시 �
   await expect(details).toBeVisible();
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "$pal-red-base" } });
 
-  await details.getByRole("button", { name: "선 색 선택", exact: true }).click();
-  await picker.getByRole("tab", { name: "사용자 지정", exact: true }).click();
+  await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#336699");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#336699" } });
 
@@ -231,10 +233,9 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
 
   const bar = page.getByRole("toolbar", { name: "드로잉 스타일", exact: true });
-  await bar.getByRole("button", { name: "선 색 선택", exact: true }).click();
-  const picker = page.getByRole("dialog", { name: "선 색", exact: true });
-  await picker.getByRole("button", { name: "청록 #00A993", exact: true }).click();
-  await picker.getByRole("button", { name: "색상 선택 닫기", exact: true }).click();
+  await lineButton(bar).click();
+  await lineDialog(page).getByRole("button", { name: "청록 #00A993", exact: true }).click();
+  await lineButton(bar).click();
   await pollSaved(() => scenario.documents.drawings("005930")[0]?.style).toMatchObject({ line: { color: "$pal-teal-base" } });
 
   const indicatorLineColor = () =>
@@ -243,10 +244,7 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
       return custom[0]?.style.color?.toUpperCase() ?? null;
     });
   const drawingSwatchBg = () =>
-    bar.getByRole("button", { name: "선 색 선택", exact: true }).locator("i").evaluate((el) => {
-      const inner = el.querySelector("span") ?? el;
-      return getComputedStyle(inner).backgroundColor;
-    });
+    lineButton(bar).locator("line").evaluate((el) => getComputedStyle(el).stroke);
 
   await expect.poll(indicatorLineColor).toBe(PALETTE_HEX.dark["pal-red-base"]);
   await expect.poll(drawingSwatchBg).toBe("rgb(0, 169, 147)");

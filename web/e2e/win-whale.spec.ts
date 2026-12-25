@@ -94,18 +94,18 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   await expect(rows(win)).toHaveCount(14);
 });
 
-test("순위 탭의 열은 종목·당일 등락률·순매수·매수/매도이고 등락률은 실시간 시세를 따른다", async ({ page, scenario }) => {
+test("순위 탭의 열은 종목·당일 등락률·순매수·체결 건수이고 등락률은 실시간 시세를 따른다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
-  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매수", "매수/매도"]);
+  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매수", "체결 건수"]);
   const rate = win.locator('tr[data-symbol="000660"]').getByTestId("whale-rate");
   await expect(rate).toHaveText(/%$/);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ symbol: "000660", price: 103_210, change: 3_210, changeRate: 3.21, volume: 1_000, t: Math.floor(scenario.now / 1000), source: "realtime", venue: "combined" }] });
   await expect(rate).toHaveText("+3.21%");
   await expect(rate).toHaveClass(/wh-up/);
   await tab(win, "순매도").click();
-  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매도", "매수/매도"]);
+  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매도", "체결 건수"]);
   await expect(win.locator('tr[data-symbol="035420"]').getByTestId("whale-rate")).toHaveText(/%$/);
 });
 
@@ -167,19 +167,19 @@ test("종목명과 순매수 금액은 관심종목과 같은 보통 굵기이�
   await expect(net(1)).toHaveCSS("font-weight", "400");
 });
 
-test("매수/매도 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
+test("체결 건수 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
 
-  await win.getByRole("button", { name: "매수/매도" }).click();
-  await expect(win.getByRole("columnheader", { name: "매수/매도" })).toHaveAttribute("aria-sort", "descending");
+  await win.getByRole("button", { name: "체결 건수" }).click();
+  await expect(win.getByRole("columnheader", { name: "체결 건수" })).toHaveAttribute("aria-sort", "descending");
   await expect.poll(async () => (await texts(win)).map((row) => row.slice(0, 2))).toEqual([["1", "삼성전자"], ["2", "SK하이닉스"]]);
   await win.getByRole("button", { name: "순매수" }).click();
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
 
-  await win.getByRole("button", { name: "매수/매도" }).click();
+  await win.getByRole("button", { name: "체결 건수" }).click();
   await tab(win, "순매도").click();
   await tab(win, "순매수").click();
   await expect(win.getByRole("columnheader", { name: "순매수" })).toHaveAttribute("aria-sort", "descending");

@@ -3,9 +3,10 @@ import { useEtfFlows } from "../../../api/etf";
 import type { EtfFlowRankRow } from "../../../api/generated/EtfFlowRankRow";
 import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
+import { DailyFlow } from "./DailyFlow";
 import type { FlowWindow } from "./desktopUrl";
 import { asSubject, dayText, plainWon, signedWon, toneOf } from "./etfText";
-import { type FlowGroup, flowGroupsOf, flowHeadline, flowSegments } from "./flowGroups";
+import { dailyFlowGroupsOf, type FlowGroup, flowGroupsOf, flowHeadline, flowSegments, SUMMED_DAYS } from "./flowGroups";
 import { PageBlock } from "./PageBlock";
 import { usePointerTip } from "./usePointerTip";
 
@@ -15,8 +16,10 @@ const GROUP_NAME_WIDTH = 172;
 const MIN_TEXT_WIDTH = 74;
 const MIN_REST_TEXT_WIDTH = 90;
 const FLOW_SKELETON_HEIGHT = 500;
+const NO_DATES: readonly string[] = [];
 
 const WINDOW_OPTIONS: readonly SegmentedOption<FlowWindow>[] = [
+  { value: "daily", label: "날마다" },
   { value: "1", label: "1일" },
   { value: "5", label: "5일" },
   { value: "20", label: "20일" },
@@ -80,18 +83,20 @@ function FlowRows({ groups, width, onOpenFund }: { groups: readonly FlowGroup[];
 }
 
 export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWindow, onOpenFund }: { pageWidth: number; window: FlowWindow; holdingsDate: string | null; startHere: boolean; onWindow: (next: FlowWindow) => void; onOpenFund: (code: string) => void }) {
-  const days = window === "1" ? 1 : window === "5" ? 5 : 20;
-  const inflows = useEtfFlows(days, "inflow", "all", "amount", EVERY_FUND);
-  const outflows = useEtfFlows(days, "outflow", "all", "amount", EVERY_FUND);
-  const groups = useMemo(() => flowGroupsOf([...(inflows.data?.rows ?? []), ...(outflows.data?.rows ?? [])]), [inflows.data, outflows.data]);
-  const ready = inflows.data !== undefined && outflows.data !== undefined;
-  const status = inflows.data?.status;
+  const daily = window === "daily";
+  const days = window === "1" ? 1 : window === "20" ? 20 : SUMMED_DAYS;
+  const flows = useEtfFlows(days, "all", "all", "amount", EVERY_FUND);
+  const dates = flows.data?.dailyDates ?? NO_DATES;
+  const groups = useMemo(() => flowGroupsOf(flows.data?.rows ?? []), [flows.data]);
+  const dailyGroups = useMemo(() => dailyFlowGroupsOf(flows.data?.rows ?? [], dates.length), [flows.data, dates]);
+  const ready = flows.data !== undefined;
+  const status = flows.data?.status;
   const tooFewDays = status !== undefined && status.collectedDays < MIN_COLLECTED_DAYS;
   const comparedDays = status === undefined ? days : Math.min(days, Math.max(1, status.collectedDays - 1));
-  const failed = !ready && (inflows.isError || outflows.isError);
+  const failed = !ready && flows.isError;
 
   const lead = (() => {
-    const ranking = inflows.data;
+    const ranking = flows.data;
     if (!ready || ranking === undefined || ranking.toDate === null || tooFewDays) return undefined;
     const { totalEtfCount, inflowTotalWon, outflowTotalWon } = ranking.summary;
     const span = ranking.fromDate === null || ranking.fromDate === ranking.toDate ? dayText(ranking.toDate) : `${dayText(ranking.fromDate)}부터 ${dayText(ranking.toDate)}까지`;
@@ -102,7 +107,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
   return (
     <PageBlock
       name="ETF 자금 흐름"
-      headline={ready ? flowHeadline(groups, comparedDays) : null}
+      headline={ready ? flowHeadline(daily ? dailyGroups : groups, comparedDays) : null}
       lead={lead}
       startHere={startHere}
       actions={<Segmented label="자금 기간" mode="pressed" options={WINDOW_OPTIONS} value={window} onChange={onWindow} />}
@@ -110,10 +115,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
       {failed ? (
         <ErrorState
           message="ETF 자금 자료를 받지 못했습니다"
-          retry={() => {
-            void inflows.refetch();
-            void outflows.refetch();
-          }}
+          retry={() => void flows.refetch()}
         />
       ) : !ready ? (
         <Skeleton label="ETF 자금 흐름을 불러오는 중" shape="chart" minHeight={FLOW_SKELETON_HEIGHT} />
@@ -121,8 +123,10 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
         status.state === "not_configured"
           ? <EmptyState title="자금 자료를 아직 모으지 않습니다" />
           : <EmptyState kind="waiting" title="자금을 셈할 이틀치 자료를 기다리는 중입니다" />
-      ) : groups.length === 0 ? (
+      ) : (daily ? dailyGroups : groups).length === 0 ? (
         <EmptyState title="이 기간에 들고 난 돈이 없습니다" />
+      ) : daily ? (
+        <DailyFlow groups={dailyGroups} dates={dates} />
       ) : (
         <FlowRows groups={groups} width={pageWidth} onOpenFund={onOpenFund} />
       )}

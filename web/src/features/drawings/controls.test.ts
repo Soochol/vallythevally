@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
+import { DrawingDetails } from "./DrawingDetails";
+import { DrawingTextEditor } from "./DrawingTextEditor";
 import { DrawingToolbar } from "./DrawingToolbar";
 import { createDrawingEditor } from "../../chart/drawings/liveEditor";
 import { toolOf, toolsByGroup } from "../../chart/drawings/tools";
@@ -25,35 +26,34 @@ test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두
   }
   const selectPos = html.indexOf('aria-label="선택 도구"');
   const brushPos = html.indexOf('aria-label="붓"');
-  const trendPos = html.indexOf('aria-label="추세선"');
+  const trendPos = html.indexOf('aria-label="추세선 고정 도구"');
   expect(selectPos).toBeGreaterThan(-1);
   expect(brushPos).toBeGreaterThan(selectPos);
   expect(trendPos).toBeGreaterThan(brushPos);
   expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
   expect(html).toContain("빠른 측정");
-  expect(html).toContain("드로잉 도구 더 보기");
+  expect(html).toContain("드로잉 목록");
   expect(html).toContain('aria-label="단축키"');
   expect(html).not.toContain("드로잉 도구 막대 숨기기");
   expect(html).not.toContain("draw-separator");
 });
 
-test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스타일·템플릿·중앙 복귀를 제공하고 취소·확인 버튼을 두지 않는다", () => {
+test("설정 창은 글자·좌표·주기와 스타일·템플릿 저장을 한 장에 두고 취소·확인 버튼을 두지 않는다", () => {
   const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", drawing), anchor: { current: null } }));
   expect(html).toContain("data-chart-control");
   expect(html).not.toContain('aria-modal="true"');
-  for (const label of ["수평선 세부 설정", "선 색 선택", "선 굵기", "선 모양", "가격 라벨", "글자 모양", "가로 정렬", "세로 정렬", "모든 봉 주기", "템플릿", "중앙으로 이동", "분봉만", "변경 즉시 저장 · Esc 되돌리기"]) expect(html).toContain(label);
+  for (const label of ["수평선 설정", "선 색·굵기·모양", "가격 라벨", "글자 모양", "가로 정렬", "세로 정렬", "보이는 봉 주기", "분봉만", "기본 스타일로", "지금 모양 저장"]) expect(html).toContain(label);
   expect(html).not.toContain(">취소<");
   expect(html).not.toContain(">확인<");
   expect(html).not.toContain('type="datetime-local"');
 
   const inline = renderToStaticMarkup(createElement(DrawingTextEditor, { cellId: windowId("cell-0"), editor: createDrawingEditor("text", drawing) }));
-  expect(inline).toContain("Enter 닫기 · Shift+Enter 줄바꿈 · Esc 되돌리기");
-  expect(inline).toContain(">세부 설정<");
+  expect(inline).toContain('aria-label="드로잉 글자"');
   expect(inline).not.toContain(">취소<");
   expect(inline).not.toContain(">확인<");
 });
 
-test("세부 설정 보이기 탭은 단일 봉 주기 드로잉에서 해당 주기만 체크한다", () => {
+test("설정의 보이는 봉 주기는 단일 봉 주기 드로잉에서 해당 주기만 체크한다", () => {
   const fiveMinute: DrawingBody = { ...drawing, periods: ["5m"] };
   const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", fiveMinute), anchor: { current: null } }));
   expect(html).toContain('data-checked="true"><input type="checkbox" checked=""/>5분');
@@ -94,14 +94,13 @@ test("좌표 입력 이름은 도구가 정한 점 이름을 쓴다", () => {
   expect(rsiTrendHtml).not.toContain("%)");
 });
 
-test("세부 설정은 탭으로 묶고 참·거짓은 스위치이며 피보나치 수준은 한 줄 다섯 칸이다", () => {
+test("설정은 탭 없이 한 장이고 참·거짓은 스위치이며 피보나치 수준은 한 줄에 켜기·값·색·지우기를 둔다", () => {
   const fib = toolOf("fib")!;
   const body: DrawingBody = { ...drawing, id: "fib", tool: "fib", style: JSON.parse(JSON.stringify(fib.defaultStyle()).replace(/"\$[a-z-]+"/g, '"#123456"')), points: [{ t: 1, price: 100 }, { t: 2, price: 200 }] };
   const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", body), anchor: { current: null } }));
-  for (const tab of ["스타일", "좌표", "보이기"]) expect(html).toMatch(new RegExp(`role="tab"[^>]*>${tab}<`));
-  expect(html).not.toMatch(/role="tab"[^>]*>글자</);
+  expect(html).not.toContain('role="tab"');
   expect(html).not.toContain("<details");
   expect(html).toContain('role="switch"');
   expect(html).not.toContain('type="checkbox" aria-label="수준');
-  for (const cell of ["수준 1 켜기", "수준 1 값", "수준 1 색 선택", "수준 1 선 견본"]) expect(html).toContain(cell);
+  for (const cell of ["수준 1 켜기", "수준 1 값", "수준 1 색", "수준 1 지우기"]) expect(html).toContain(cell);
 });
