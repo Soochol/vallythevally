@@ -125,6 +125,7 @@ export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor, 
   if (isPaletteColorToken(color)) return tokens.pal[color];
   if (color === "up") return tokens.up;
   if (color === "down") return tokens.down;
+  if (color === "line") return tokens.line;
   return tokens.ind[color];
 };
 

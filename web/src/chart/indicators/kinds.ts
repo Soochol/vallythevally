@@ -192,14 +192,15 @@ export const INDICATOR_COLORS = [
 export const SEMANTIC_COLORS = ["up", "down"] as const;
 export type IndicatorToken = (typeof INDICATOR_COLORS)[number];
 export type SemanticColorToken = (typeof SEMANTIC_COLORS)[number];
-export type ThemeColorToken = IndicatorToken | PaletteColorToken | SemanticColorToken;
+export const GUIDE_COLOR_TOKEN = "line";
+export type ThemeColorToken = IndicatorToken | PaletteColorToken | SemanticColorToken | typeof GUIDE_COLOR_TOKEN;
 export type IndicatorColor = ThemeColorToken | HexColor;
 export const isIndicatorToken = (value: unknown): value is IndicatorToken => INDICATOR_COLORS.some((c) => c === value);
 export const isDashedIndicatorColor = (color: IndicatorColor): boolean =>
   isIndicatorToken(color) && INDICATOR_COLORS.indexOf(color) >= INDICATOR_BASE_COUNT;
 export const isSemanticColor = (value: unknown): value is SemanticColorToken => SEMANTIC_COLORS.some((c) => c === value);
 export const isThemeColorToken = (value: unknown): value is ThemeColorToken =>
-  isIndicatorToken(value) || isPaletteColorToken(value) || isSemanticColor(value);
+  isIndicatorToken(value) || isPaletteColorToken(value) || isSemanticColor(value) || value === GUIDE_COLOR_TOKEN;
 export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || isThemeColorToken(value);
 export const indicatorCssColor = (color: IndicatorColor, backgroundHex = ""): string =>
   isHexColor(color) ? (backgroundHex ? adaptHexForBackground(color, backgroundHex) : color) : `var(--${color})`;
@@ -692,6 +693,7 @@ function derivedSlotColor(base: IndicatorColor, slot: number, primarySlot: numbe
   if (isPaletteColorToken(base)) {
     return shiftPaletteToken(base, slot - primarySlot);
   }
+  if (base === GUIDE_COLOR_TOKEN) return base;
   const baseIndex = INDICATOR_COLORS.indexOf(base);
   const groupOffset = Math.floor(baseIndex / INDICATOR_TIER_SIZE) * INDICATOR_TIER_SIZE;
   return wrap(baseIndex - groupOffset + slot - primarySlot, groupOffset);

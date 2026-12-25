@@ -1,10 +1,9 @@
 import { useRef } from "react";
+import { customParamKey as keyOf, paramStep, paramValue } from "../../chart/indicators/custom";
 import type { ScriptParamSpec } from "../../wasm/script/script";
 import { freshName } from "./code/names";
 import type { CodeNumber } from "./code/plots";
 import { NumberStepper } from "./NumberStepper";
-
-const FINE_STEPS = 100;
 
 export interface KnobsProps {
   readonly params: readonly ScriptParamSpec[];
@@ -13,13 +12,6 @@ export interface KnobsProps {
   readonly frozen: boolean;
   onParam(key: string, value: number, phase: "preview" | "commit"): void;
   onNumber(number: CodeNumber, value: number): void;
-}
-
-const keyOf = (param: ScriptParamSpec) => param.name ?? `#${param.id}`;
-
-function stepOf(param: ScriptParamSpec): number {
-  if (param.step !== null) return param.step;
-  return [param.value, param.low, param.high].every(Number.isInteger) ? 1 : (param.high - param.low) / FINE_STEPS;
 }
 
 function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number; onParam: KnobsProps["onParam"] }) {
@@ -38,7 +30,7 @@ function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number
         aria-label={name}
         min={param.low}
         max={param.high}
-        step={stepOf(param)}
+        step={paramStep(param)}
         value={value}
         onChange={(event) => {
           pending.current = Number(event.target.value);
@@ -72,7 +64,7 @@ export function Knobs({ params, values, loose, frozen, onParam, onNumber }: Knob
   return (
     <section className="ci-group" aria-label="조절값">
       <h3>조절값</h3>
-      {params.map((param) => <Knob key={keyOf(param)} param={param} value={values[keyOf(param)] ?? param.value} onParam={onParam} />)}
+      {params.map((param) => <Knob key={keyOf(param)} param={param} value={paramValue(param, values)} onParam={onParam} />)}
       {loose.map((number, index) => (
         <div key={names[index]} className="ci-loose">
           <span>{names[index]}</span>

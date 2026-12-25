@@ -1,4 +1,4 @@
-import { customParams, isCustom } from "../../chart/indicators/custom";
+import { customParams, isCustom, plotStyleOf } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { indicatorCssColor } from "../../chart/indicators/kinds";
 import type { WindowId } from "../../layout/kinds";
@@ -40,7 +40,7 @@ export function CustomAddRow({ cellId, entry, rowKey, optionId, inline, current,
   const params = config && isCustom(config.spec) && entry.definition ? customParams({ ...config.spec, definition: entry.definition }) : [];
   const colors = config && entry.definition
     ? entry.definition.plots.flatMap((plot, slot) => {
-      const style = config.style.plots?.[plot.label];
+      const style = plotStyleOf(config.style.plots, plot.label);
       return style?.view === "hidden" ? [] : [{ label: plot.label, color: style?.color ?? defaultPlotColor(slot) }];
     })
     : [];

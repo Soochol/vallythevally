@@ -51,6 +51,9 @@ pub struct CustomIndicatorPlotLook {
     pub color: Option<String>,
     pub width: Option<f64>,
     pub view: Option<CustomIndicatorPlotView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dashed: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -263,7 +266,7 @@ mod tests {
     use super::*;
 
     fn input(id: &str, source: &str, revision: i64) -> CustomIndicatorInput {
-        let plot = CustomIndicatorPlotLook { label: "이평".into(), color: Some("#fa0".into()), width: Some(1.5), view: Some(CustomIndicatorPlotView::Line) };
+        let plot = CustomIndicatorPlotLook { label: "이평".into(), color: Some("#fa0".into()), width: Some(1.5), view: Some(CustomIndicatorPlotView::Line), dashed: None };
         let look = CustomIndicatorLook { place: Some(CustomIndicatorPlace::Price), plots: vec![plot] };
         CustomIndicatorInput { id: id.into(), name: "내 이평".into(), source: source.into(), look, revision: Revision(revision) }
     }
@@ -307,6 +310,16 @@ mod tests {
         assert_eq!(get_custom_indicator(&db, "A").await.unwrap(), None);
         upsert_custom_indicator(&db, input("A", "", 11), UnixSeconds(500)).await.unwrap();
         assert_eq!(get_custom_indicator(&db, "A").await.unwrap().map(|i| i.revision), Some(Revision(11)));
+    }
+
+    #[tokio::test]
+    async fn a_saved_look_keeps_which_lines_are_dashed() {
+        let (_dir, db) = db().await;
+        let look = serde_json::json!({ "place": null, "plots": [{ "label": "후행", "color": null, "width": 1.2, "view": null, "dashed": true }] });
+        let dashed = CustomIndicatorInput { look: serde_json::from_value(look.clone()).unwrap(), ..input("A", "", 1) };
+        upsert_custom_indicator(&db, dashed, UnixSeconds(1)).await.unwrap();
+        let saved = get_custom_indicator(&db, "A").await.unwrap().unwrap();
+        assert_eq!(serde_json::to_value(saved.look).unwrap(), look);
     }
 
     #[tokio::test]

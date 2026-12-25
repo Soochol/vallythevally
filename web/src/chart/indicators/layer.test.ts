@@ -2682,3 +2682,40 @@ test("프로그램 자료가 늦게 와도 내 지표가 봉마다 원 단위 �
   expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", program: 500 * 1e6 });
   f.layer.dispose();
 });
+
+const optionsOf = (series: FakeSeries) => Object.assign({}, ...series.options) as Record<string, unknown>;
+
+const cloudable = (cloud: [number, number] | null): IndicatorConfig => {
+  const config = customConfig([{ label: "위" }, { label: "아래" }]);
+  const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+  return { ...config, panel: "price", spec: { ...spec, definition: { ...spec.definition!, place: "price", cloud } } };
+};
+
+test("내 지표의 선 이름은 그대로 두고 식만 구름 두 개로 바꾸면 구름이 바로 그려진다", () => {
+  const f = fixture("1m", [cloudable(null)]);
+  expect(f.active).toHaveLength(2);
+
+  f.layer.setConfigs([cloudable([0, 1])], []);
+
+  expect(f.active).toHaveLength(3);
+});
+
+test("내 지표는 1과 5 사이의 소수 굵기와 점선을 그대로 그린다", () => {
+  const f = fixture("1m", [customConfig([{ label: "힘" }], { styles: { 힘: { width: 1.6, dashed: true } } })], CUSTOM_PANELS);
+  expect(optionsOf(f.active[0]!)).toMatchObject({ lineWidth: 1.6, lineStyle: "dashed" });
+});
+
+test("내 지표의 안내선 색은 기본 지표의 안내선과 같은 옅은 색이다", () => {
+  const config = customConfig([{ label: "70" }]);
+  const f = fixture("1m", [{ ...config, style: { ...config.style, colors: ["line"] } }], CUSTOM_PANELS);
+  expect(optionsOf(f.active[0]!)).toMatchObject({ color: TOKENS.line });
+});
+
+test("내 지표의 막대는 그 선에 정한 진하기로 그린다", () => {
+  const config = customConfig([{ label: "차이", view: "bar" }]);
+  const f = fixture("1m", [{ ...config, style: { ...config.style, barOpacity: 0.32 } }], CUSTOM_PANELS);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(customCreated(1, [{ label: "차이", draw: { op: "set", points: [{ t: at(18), v: 2 }, { t: at(19), v: -2 }] } }]));
+  f.layer.flush();
+  expect(f.active[0]!.data.map((point) => point.color)).toEqual([withAlpha(TOKENS.up, 0.32), withAlpha(TOKENS.down, 0.32)]);
+});

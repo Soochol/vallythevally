@@ -5,7 +5,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
-import { CUSTOM_VIEWS, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
+import { CUSTOM_VIEWS, isKeptOutOfStorage, isPlotWidth, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
@@ -563,12 +563,18 @@ export function parseChartSettingsBundle(raw: unknown, period: Period): { chartS
   return hasAny ? { chartSettings, settingsByPeriod } : { chartSettings };
 }
 
+function storable<T extends Pick<ChartSettings, "indicators" | "panels">>(settings: T): T {
+  const indicators = settings.indicators.filter((config) => !isKeptOutOfStorage(config.spec));
+  return indicators.length === settings.indicators.length ? settings : { ...settings, indicators, panels: prunePanels(settings.panels, indicators) };
+}
+
 export function serializeChartSettingsBundle(
   chartSettings: ChartSettings,
   period: Period,
   settingsByPeriod?: PeriodSettingsMap,
 ): ChartSettings | (ChartSettings & { byPeriod: PeriodSettingsMap }) {
-  if (!settingsByPeriod) return chartSettings;
+  const current = storable(chartSettings);
+  if (!settingsByPeriod) return current;
   const activeProfile = periodProfileOf(period);
   const byPeriod: PeriodSettingsMap = {};
   let hasAny = false;
@@ -576,12 +582,12 @@ export function serializeChartSettingsBundle(
     if (profile === activeProfile) continue;
     const slot = settingsByPeriod[profile];
     if (slot) {
-      byPeriod[profile] = slot;
+      byPeriod[profile] = storable(slot);
       hasAny = true;
     }
   }
-  if (!hasAny) return chartSettings;
-  return { ...chartSettings, byPeriod };
+  if (!hasAny) return current;
+  return { ...current, byPeriod };
 }
 
 function readChartSettings(raw: unknown): ChartSettings | null {
@@ -616,13 +622,15 @@ function readPlotStyles(raw: unknown): CustomPlotStyles | null {
   const styles: [string, CustomPlotStyle][] = [];
   for (const [label, entry] of Object.entries(raw)) {
     if (!isRecord(entry)) return null;
-    const { color, width, view } = entry;
-    if (width !== undefined && !isOneOf(WIDTHS, width)) return null;
+    const { color, width, view, dashed } = entry;
+    if (width !== undefined && !isPlotWidth(width)) return null;
+    if (dashed !== undefined && typeof dashed !== "boolean") return null;
     if (view !== undefined && !isOneOf(CUSTOM_VIEWS, view)) return null;
     styles.push([label, {
       ...(isIndicatorColor(color) ? { color } : {}),
       ...(width === undefined ? {} : { width }),
       ...(view === undefined ? {} : { view }),
+      ...(dashed === undefined ? {} : { dashed }),
     }]);
   }
   return Object.fromEntries(styles);

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { customParams, isCustom, type CustomParam } from "../../chart/indicators/custom";
+import { customParams, isCustom, paramProblem, type CustomParam } from "../../chart/indicators/custom";
 import { type IndicatorKind, KINDS, QUICK_MA_PERIODS } from "../../chart/indicators/kinds";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
@@ -35,8 +35,7 @@ export interface PhoneIndicatorSheetProps {
 
 function PhoneParam({ configId, param }: { configId: string; param: CustomParam }) {
   const [text, setText] = useState(String(param.value));
-  const { low, high } = param.spec;
-  const within = (value: string) => value.trim() !== "" && Number(value) >= low && Number(value) <= high;
+  const fits = (value: string) => paramProblem(param.spec, value) === null;
 
   useEffect(() => {
     setText((current) => (Number(current) === param.value ? current : String(param.value)));
@@ -51,10 +50,10 @@ function PhoneParam({ configId, param }: { configId: string; param: CustomParam 
         autoComplete="off"
         className="ui-field w-24"
         value={text}
-        aria-invalid={!within(text)}
+        aria-invalid={!fits(text)}
         onChange={(event) => {
           setText(event.target.value);
-          if (within(event.target.value)) usePhoneStockStore.getState().setCustomParam(configId, param.key, Number(event.target.value));
+          if (fits(event.target.value)) usePhoneStockStore.getState().setCustomParam(configId, param.key, Number(event.target.value));
         }}
         onBlur={() => setText(String(param.value))}
       />

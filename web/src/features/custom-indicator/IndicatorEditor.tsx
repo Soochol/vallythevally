@@ -85,8 +85,8 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   const carryLook = (from: string, to: string, patch: Partial<PlotLook> = {}) => {
     const look = plots.find((one) => one.label === from);
-    const { color = null, width = null, view = null } = look ?? {};
-    props.onPlotLook(to, { color, width, view, ...patch });
+    const { color = null, width = null, view = null, dashed } = look ?? {};
+    props.onPlotLook(to, { color, width, view, ...(dashed ? { dashed } : {}), ...patch });
   };
 
   const carryRename = (edit: NumberEdit) => {

@@ -1,4 +1,4 @@
-import { clampParam, customParams, isCustom, type CustomSpec } from "../../chart/indicators/custom";
+import { customParams, fitParam, isCustom, paramValue, type CustomSpec } from "../../chart/indicators/custom";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type StepDirection } from "../../chart/indicators/scrubValue";
@@ -49,7 +49,7 @@ function customStart(config: IndicatorConfig, spec: CustomSpec, key: string): Sc
   const { low, high, step } = param.spec;
   const size = step ?? ([param.spec.value, low, high].every(Number.isInteger) ? 1 : 0.1);
   const pace = Math.max(1, (high - low) / size / SWEEP_STEPS);
-  const moved = (steps: number) => (steps === 0 ? param.value : clampParam(param.spec, Number((param.value + steps * size).toFixed(6))));
+  const moved = (steps: number) => (steps === 0 ? param.value : fitParam(param.spec, Number((param.value + steps * size).toFixed(6))));
   const specAt = (at: number): IndicatorSpec => ({ ...spec, params: { ...spec.params, [key]: at } });
   return {
     config,
@@ -57,7 +57,7 @@ function customStart(config: IndicatorConfig, spec: CustomSpec, key: string): Sc
     scrubbed: (dx) => moved(Math.round((dx / PX_PER_STEP) * pace)),
     stepped: moved,
     specAt,
-    numberIn: (candidate) => (candidate as CustomSpec).params[key] ?? param.value,
+    numberIn: (candidate) => paramValue(param.spec, (candidate as CustomSpec).params),
     allowed: () => true,
     reached: (_validate, _from, wanted) => wanted,
   };

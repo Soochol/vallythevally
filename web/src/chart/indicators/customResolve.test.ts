@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHART_BASE_SETTINGS } from "../settings";
-import type { CustomDefinition } from "./custom";
-import { type CustomLibraryItem, resolveCustomIndicators } from "./customResolve";
+import { customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
+import { type CustomLibraryItem, customStyle, resolveCustomIndicators } from "./customResolve";
 import { chartIndicators, chartPanels } from "./shown";
 
 const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };
@@ -48,4 +48,31 @@ test("보관함에 없는 지표를 쓰는 저장된 차트는 열리고, 그리
   expect(chartIndicators(opened, "D", true, [{ id: "gone", definition: null }])).toEqual([]);
   expect(chartIndicators(opened, "D", true, [{ id: "gone", definition: definition(["힘"]) }]).map((c) => c.id)).toEqual(["a"]);
   expect(chartPanels(opened, "D", true, [{ id: "gone", definition: definition(["힘"]) }]).map((p) => p.id)).toEqual(["p"]);
+});
+
+const spec = (name: string, params: Record<string, number>): CustomSpec => ({
+  kind: "custom",
+  indicatorId: "doc",
+  params,
+  definition: { ...definition(["힘"]), params: [{ id: 0, name, label: null, value: 20, low: 5, high: 120, step: null, at: SPAN }] },
+});
+
+test.each(["constructor", "toString", "__proto__"])("조절값 이름이 %s여도 고르지 않았으면 처음 값이다", (name) => {
+  expect(customTitle(spec(name, {}))).toBe("내 힘 20");
+});
+
+test("저장된 숫자가 새 범위나 간격에 맞지 않으면 맞춘 값을 쓴다", () => {
+  expect([7.5, 500, 1].map((n) => customParams(spec("n", { n }))[0]!.value)).toEqual([8, 120, 5]);
+});
+
+test("선 이름이 __proto__여도 고른 색과 굵기가 남는다", () => {
+  const style = customStyle(definition(["__proto__"]), { place: null, plots: [{ label: "__proto__", color: "ind-3", width: 2, view: null }] }, []);
+  expect(JSON.stringify(style.plots)).toBe('{"__proto__":{"color":"ind-3","width":2}}');
+});
+
+test("1에서 5 사이의 소수 굵기는 그대로 저장하고 다시 읽는다", () => {
+  const style = customStyle(definition(["힘"]), { place: null, plots: [{ label: "힘", color: "ind-3", width: 1.6, view: null }] }, []);
+  expect(style.plots).toEqual({ 힘: { color: "ind-3", width: 1.6 } });
+  const saved: ChartSettings = { ...SAVED_CHART_BASE_SETTINGS, indicators: [{ ...config("a", {}, "ind-2"), style }], panels: [{ id: "p", stretch: 0.25 }] };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(saved))).indicators[0]?.style.plots).toEqual(style.plots);
 });

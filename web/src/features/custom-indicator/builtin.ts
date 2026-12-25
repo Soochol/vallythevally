@@ -1,20 +1,23 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomIndicatorPlotView } from "../../api/generated/CustomIndicatorPlotView";
 import { ichimokuLineWidth } from "../../chart/indicators/ichimokuCloud";
-import { KINDS, LINE_LABEL, partColor, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
-import { ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
+import { GUIDE_COLOR_TOKEN, isDashedIndicatorColor, KINDS, LINE_LABEL, partColor, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
+import { barOpacityOf, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { freshName } from "./code/names";
-import { quoted } from "./code/plots";
+import { MAX_PLOTS, quoted } from "./code/plots";
 import type { PlotLook } from "./types";
 
 const SHIFT_LIMIT = 200;
-const GUIDE_COLOR: IndicatorColor = "pal-gray-5";
+const MAX_WIDTH = 5;
+const HISTOGRAM_OPACITY = 0.32;
 
 export interface BuiltinSource {
   readonly name: string;
   readonly base: string;
   readonly source: string;
   readonly look: CustomIndicatorLook;
+  readonly ids: readonly string[];
+  readonly style: Partial<Pick<IndicatorConfig["style"], "barOpacity" | "ichimoku">>;
 }
 
 export const builtinNotice = (base: string) => `고치면 내 지표로 따로 저장됩니다. 기본 ${base} 지표는 그대로 있습니다.`;
@@ -26,7 +29,12 @@ interface Line {
   readonly look: Omit<PlotLook, "label">;
 }
 
-const look = (color: IndicatorColor | null, width: number, view: CustomIndicatorPlotView = "line"): Line["look"] => ({ color, width, view });
+const look = (color: IndicatorColor | null, width: number, view: CustomIndicatorPlotView = "line", dashed = color !== null && isDashedIndicatorColor(color)): Line["look"] => ({
+  color,
+  width,
+  view,
+  ...(dashed ? { dashed } : {}),
+});
 
 const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, label: string = LINE_LABEL[part]!): Line => ({
   expression,
@@ -34,17 +42,16 @@ const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, 
   look: look(partColor(config.spec, config.style.colors, part), config.style.width),
 });
 
-const guide = (level: number): Line => ({ expression: String(level), label: String(level), look: look(GUIDE_COLOR, 1) });
+const guide = (level: number): Line => ({ expression: String(level), label: String(level), look: look(GUIDE_COLOR_TOKEN, 1, "line", true) });
 
 function ichimokuLines(config: IndicatorConfig, spec: SpecOf<"ichimoku">): Line[] {
   const style = ichimokuStyleOf(config.style);
   const ahead = Math.min(SHIFT_LIMIT, spec.displacement - 1);
-  const line = (part: "conversion" | "base" | "spanA" | "spanB" | "lagging", shown: boolean, expression: string, shift: number): Line => ({
-    expression,
-    label: LINE_LABEL[part],
-    shift,
-    look: look(partColor(spec, config.style.colors, part), ichimokuLineWidth(config.style.width, part), shown ? "line" : "hidden"),
-  });
+  const line = (part: "conversion" | "base" | "spanA" | "spanB" | "lagging", shown: boolean, expression: string, shift: number): Line => {
+    const color = partColor(spec, config.style.colors, part);
+    const width = Math.min(MAX_WIDTH, ichimokuLineWidth(config.style.width, part));
+    return { expression, label: LINE_LABEL[part], shift, look: look(color, width, shown ? "line" : "hidden", part === "lagging" || isDashedIndicatorColor(color)) };
+  };
   return [
     line("conversion", style.showConversion, `ichimoku_conversion(${spec.conversion})`, 0),
     line("base", style.showBase, `ichimoku_base(${spec.base})`, 0),
@@ -86,11 +93,21 @@ function linesOf(config: IndicatorConfig): Line[] | null {
   }
 }
 
+function pickedAverages(configs: readonly IndicatorConfig[], clickedId: string | undefined): IndicatorConfig[] {
+  const averages = configs.filter((config) => config.spec.kind === "ma");
+  const visible = averages.filter((config) => config.visible);
+  const pool = visible.length > 0 ? visible : averages;
+  const picked = pool.slice(0, MAX_PLOTS);
+  const clicked = pool.find((config) => config.id === clickedId);
+  if (clicked && !picked.includes(clicked)) picked[picked.length - 1] = clicked;
+  return picked;
+}
+
 function movingAverages(configs: readonly IndicatorConfig[]): Line[] {
   const taken = new Set<string>();
   return configs.flatMap((config) => {
     const { spec } = config;
-    if (spec.kind !== "ma" || !config.visible) return [];
+    if (spec.kind !== "ma") return [];
     const period = String(spec.period);
     const label = freshName(taken.has(period) ? `${spec.method === "ema" ? "지수" : "단순"} ${period}` : period, taken);
     taken.add(label);
@@ -100,10 +117,24 @@ function movingAverages(configs: readonly IndicatorConfig[]): Line[] {
 
 const plotStatement = ({ expression, label, shift = 0 }: Line) => `plot(${expression}, ${quoted(label)}${shift === 0 ? "" : `, shift=${shift}`})`;
 
-export function builtinSource(configs: readonly IndicatorConfig[]): BuiltinSource | null {
-  const [first] = configs;
+function carriedStyle(config: IndicatorConfig): BuiltinSource["style"] {
+  switch (config.spec.kind) {
+    case "ichimoku":
+      return config.style.ichimoku ? { ichimoku: config.style.ichimoku } : {};
+    case "volume":
+      return { barOpacity: barOpacityOf(config.style, config.spec.kind) };
+    case "macd":
+      return { barOpacity: HISTOGRAM_OPACITY };
+    default:
+      return {};
+  }
+}
+
+export function builtinSource(configs: readonly IndicatorConfig[], clickedId?: string): BuiltinSource | null {
+  const sources = configs[0]?.spec.kind === "ma" ? pickedAverages(configs, clickedId) : configs.slice(0, 1);
+  const [first] = sources;
   if (!first) return null;
-  const lines = first.spec.kind === "ma" ? movingAverages(configs) : linesOf(first);
+  const lines = first.spec.kind === "ma" ? movingAverages(sources) : linesOf(first);
   if (!lines || lines.length === 0) return null;
   const base = KINDS[first.spec.kind].label;
   return {
@@ -114,5 +145,7 @@ export function builtinSource(configs: readonly IndicatorConfig[]): BuiltinSourc
       place: first.panel === "price" ? "price" : "own",
       plots: lines.map((line) => ({ label: line.label, ...line.look })),
     },
+    ids: sources.map((config) => config.id),
+    style: carriedStyle(first),
   };
 }

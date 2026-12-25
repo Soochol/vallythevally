@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { customParams, isCustom, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
+import { customParams, isCustom, paramProblem, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
-import type { IndicatorConfig, LineWidth } from "../../chart/settings";
+import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { useCell, useLayoutStore } from "../../stores/layout";
@@ -30,7 +30,7 @@ const PLACES = [
   { value: "panel", label: "아래 패널" },
 ] as const satisfies readonly SegmentedOption<"price" | "panel">[];
 
-const widthChoice = (width: LineWidth | undefined): "1" | "2" | "3" => (width === undefined || width === 1 ? "1" : width === 2 ? "2" : "3");
+const widthChoice = (width: number | undefined): "1" | "2" | "3" => (width === undefined || width < 1.5 ? "1" : width < 2.5 ? "2" : "3");
 
 export const useCustomEntry = (indicatorId: string | null): LibraryEntry | undefined =>
   useCustomIndicators((s) => s.entries.find((entry) => entry.id === indicatorId));
@@ -39,8 +39,7 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(String(param.value));
-  const { low, high } = param.spec;
-  const within = (value: string) => value.trim() !== "" && Number(value) >= low && Number(value) <= high;
+  const problem = paramProblem(param.spec, text);
 
   useEffect(() => {
     setText((current) => (Number(current) === param.value ? current : String(param.value)));
@@ -53,7 +52,7 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
 
   const change = (value: string) => {
     setText(value);
-    if (!within(value) || !isCustom(config.spec)) return;
+    if (paramProblem(param.spec, value) !== null || !isCustom(config.spec)) return;
     useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: { ...config.spec, params: { ...config.spec.params, [param.key]: Number(value) } } });
   };
 
@@ -68,12 +67,12 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
         autoComplete="off"
         className="ui-field w-24"
         value={text}
-        aria-invalid={!within(text)}
-        aria-describedby={within(text) ? undefined : `${id}-error`}
+        aria-invalid={problem !== null}
+        aria-describedby={problem === null ? undefined : `${id}-error`}
         onChange={(event) => change(event.target.value)}
         onBlur={() => setText(String(param.value))}
       />
-      <Errors id={`${id}-error`} messages={within(text) ? [] : [`${low}~${high} 사이여야 합니다.`]} />
+      <Errors id={`${id}-error`} messages={problem === null ? [] : [problem]} />
     </Row>
   );
 }
@@ -81,7 +80,7 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
 function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: IndicatorConfig; plot: ScriptPlotSpec; slot: number }) {
   const ids = useId();
   const more = useColorMore();
-  const chosen: CustomPlotStyle = config.style.plots?.[plot.label] ?? {};
+  const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, plot.label) ?? {};
   const view = chosen.view ?? plot.view;
   const toned = view === "bar" && plot.tone !== "none";
   const patch = (next: CustomPlotStyle) =>
@@ -96,7 +95,7 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
       </Row>
       {(view === "line" || view === "area") && (
         <Row label="굵기">
-          <Segmented label={`${plot.label} 굵기`} mode="pressed" variant="plain" size="xs" options={WIDTHS} value={widthChoice(chosen.width)} onChange={(next) => patch({ ...chosen, width: Number(next) as LineWidth })} />
+          <Segmented label={`${plot.label} 굵기`} mode="pressed" variant="plain" size="xs" options={WIDTHS} value={widthChoice(chosen.width)} onChange={(next) => patch({ ...chosen, width: Number(next) })} />
         </Row>
       )}
       {toned && (

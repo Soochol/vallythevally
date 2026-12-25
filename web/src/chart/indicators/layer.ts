@@ -42,7 +42,7 @@ import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichi
 import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type FlowView, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { isCustom, usesProgramNet, type CustomView } from "./custom";
-import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customLineWidth, customPaint, customScaleId, formatCustom, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
+import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customLineStyle, customLineWidth, customPaint, customScaleId, formatCustom, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
 import { lineShape } from "./customResolve";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -1969,7 +1969,7 @@ export class IndicatorLayer {
       ...base,
       ...this.toned(config, color),
       lineWidth: customLineWidth(config, id),
-      lineStyle: "solid" as const,
+      lineStyle: customLineStyle(config, id),
       opacity: 1,
       ...(shape === "area" && overlay ? { fillColor: withAlpha(color, CUSTOM_AREA_ALPHA) } : {}),
     };

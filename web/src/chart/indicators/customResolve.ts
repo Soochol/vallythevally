@@ -1,6 +1,6 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { IndicatorConfig } from "../settings";
-import { CUSTOM_VIEWS, customPlot, isCustom, type CustomDefinition, type CustomPlotStyle, type CustomPlotStyles, type CustomSpec, type CustomView } from "./custom";
+import { CUSTOM_VIEWS, customPlot, isCustom, isPlotWidth, plotStyleOf, type CustomDefinition, type CustomPlotStyle, type CustomPlotStyles, type CustomSpec, type CustomView } from "./custom";
 import { firstUnusedColor, INDICATOR_COLORS, INDICATOR_TIER_SIZE, isBarLine, isIndicatorColor, type IndicatorColor, type Placement, type PlotLineId } from "./kinds";
 
 export interface CustomLibraryItem {
@@ -11,7 +11,7 @@ export interface CustomLibraryItem {
 export const defaultPlotColor = (slot: number): IndicatorColor => INDICATOR_COLORS[slot % INDICATOR_TIER_SIZE]!;
 
 export const plotColors = (definition: CustomDefinition, styles: CustomPlotStyles | undefined): IndicatorColor[] =>
-  definition.plots.map((plot, slot) => styles?.[plot.label]?.color ?? defaultPlotColor(slot));
+  definition.plots.map((plot, slot) => plotStyleOf(styles, plot.label)?.color ?? defaultPlotColor(slot));
 
 const resolvedSpecs = new WeakMap<CustomSpec, WeakMap<CustomDefinition, CustomSpec>>();
 const resolvedConfigs = new WeakMap<IndicatorConfig, WeakMap<CustomDefinition, IndicatorConfig>>();
@@ -45,29 +45,29 @@ export function lineShape(config: IndicatorConfig, id: PlotLineId): CustomView {
   if (!isCustom(config.spec)) return isBarLine(id) ? "bar" : "line";
   const plot = customPlot(config.spec, id);
   if (!plot) return "line";
-  return config.style.plots?.[plot.label]?.view ?? plot.view;
+  return plotStyleOf(config.style.plots, plot.label)?.view ?? plot.view;
 }
 
 export const customPlacement = (definition: CustomDefinition, look: CustomIndicatorLook): Placement =>
   (look.place ?? definition.place) === "price" ? "price" : "panel";
 
-const isWidth = (value: number | null): value is 1 | 2 | 3 | 4 | 5 => value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
 const isView = (value: string | null): value is CustomView => CUSTOM_VIEWS.some((view) => view === value);
 
 export function customStyle(definition: CustomDefinition, look: CustomIndicatorLook, used: readonly IndicatorColor[]): IndicatorConfig["style"] {
   const taken = [...used];
-  const plots: Record<string, CustomPlotStyle> = {};
+  const plots: [string, CustomPlotStyle][] = [];
   for (const plot of definition.plots) {
     const saved = look.plots.find((entry) => entry.label === plot.label);
     const view = isView(saved?.view ?? null) ? (saved!.view as CustomView) : undefined;
     const chosen = isIndicatorColor(saved?.color) ? saved.color : undefined;
     const color = chosen ?? ((view ?? plot.view) === "bar" ? undefined : firstUnusedColor(taken));
     if (color !== undefined) taken.push(color);
-    plots[plot.label] = {
+    plots.push([plot.label, {
       ...(color === undefined ? {} : { color }),
-      ...(isWidth(saved?.width ?? null) ? { width: saved!.width as 1 | 2 | 3 | 4 | 5 } : {}),
+      ...(isPlotWidth(saved?.width) ? { width: saved.width } : {}),
       ...(view === undefined ? {} : { view }),
-    };
+      ...(saved?.dashed ? { dashed: true } : {}),
+    }]);
   }
-  return { colors: [], width: 1, plots };
+  return { colors: [], width: 1, plots: Object.fromEntries(plots) };
 }

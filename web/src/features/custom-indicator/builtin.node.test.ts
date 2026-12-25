@@ -121,8 +121,20 @@ describe("기본 지표의 코드", () => {
     expect(built.source).toContain('plot(ichimoku_span_a(9, 26), "선행스팬 A", shift=25)');
   });
 
+  it("이동평균은 선이 많아도 지표가 그릴 수 있는 만큼만 담는다", () => {
+    const built = builtinSource(Array.from({ length: 17 }, (_, i) => config({ kind: "ma", method: "sma", period: i + 2 })))!;
+    expect(script.analyzeIndicator(built.source)).toMatchObject({ ok: true });
+  });
+
+  it("원본이 점선인 선은 점선으로, 굵기는 원본 그대로 담는다", () => {
+    const built = builtinSource([config({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 })])!;
+    expect(built.look.plots.map((plot) => [plot.width, plot.dashed === true])).toEqual([[1.6, false], [2, false], [1, false], [1, false], [1.2, true]]);
+    const guides = builtinSource([config({ kind: "rsi", period: 14, signal: null }, "rsi")])!.look.plots.slice(1);
+    expect(guides.map((plot) => plot.dashed)).toEqual([true, true]);
+  });
+
   it("코드로 옮길 수 없는 지표는 없다고 답한다", () => {
     expect(builtinSource([])).toBeNull();
-    expect(builtinSource([config({ kind: "ma", method: "sma", period: 5 }, "price", { visible: false })])).toBeNull();
+    expect(builtinSource([config({ kind: "quoteRatio", view: "area" } as unknown as IndicatorSpec)])).toBeNull();
   });
 });
