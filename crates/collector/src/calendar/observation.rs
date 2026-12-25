@@ -66,6 +66,10 @@ impl Calendar {
         Judgment { day, verdict, evidence }
     }
 
+    pub fn holiday_name(&self, day: Day) -> Option<&str> {
+        self.years.get(&day.year())?.as_ref().ok()?.holiday_on(day).map(|holiday| holiday.name.as_str())
+    }
+
     pub fn next_observation_day(&self, day: Day) -> Result<Day, Judgment> {
         self.observation_days_after(day, 1)
     }

@@ -83,6 +83,9 @@ async fn run(st: Arc<AppState>, dir: PathBuf) {
         if st.shared_data.market_samples_ready_for(observation_day(now)) {
             continue;
         }
+        if !crate::calendar::is_trading_day_async(st.collector_paths.snapshot(), observation_day(now)).await {
+            continue;
+        }
         let mark = minute_floor(now);
         let spot_active = is_sampling_minute(mark) && overview_source(&st).source.is_open();
         let futures_source = futures_flow_source(&st).filter(|source| source.is_open());

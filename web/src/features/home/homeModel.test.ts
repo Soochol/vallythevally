@@ -47,13 +47,17 @@ describe("홈 순위와 테마", () => {
     expect(buildThemeTitle([], "up")).toBeNull();
   });
 
-  test("대표 종목 이름은 다른 점이 없는 쪽에 놓고 자리가 좁으면 뺀다", () => {
-    const lead = stock("L", 5, 900, "대표종목");
-    expect(layoutThemeStrip([lead], 900).label?.anchor).toBe("start");
-    expect(layoutThemeStrip([lead, stock("R", 7, 10)], 900).label?.anchor).toBe("end");
-    expect(layoutThemeStrip([lead], 300).label).toBeNull();
-    expect(layoutThemeStrip([], 900)).toEqual({ dots: [], label: null });
+  test("거래대금이 가장 큰 종목과 가장 많이 움직인 종목의 이름을 그 점 아래에 놓고, 겹치면 큰 종목만 남긴다", () => {
+    const lead = stock("L", 1, 900, "대표종목");
+    const mover = stock("R", 25, 10, "급등종목");
+    const strip = layoutThemeStrip([lead, mover], 900, "up");
+    expect(strip.labels.map((label) => label.text)).toEqual(["대표종목", "급등종목"]);
+    expect(strip.labels.map((label) => label.x)).toEqual(strip.dots.map((dot) => dot.x));
+    expect(layoutThemeStrip([lead, stock("N", 1.2, 10, "이웃")], 900, "up").labels.map((label) => label.text)).toEqual(["대표종목"]);
+    expect(layoutThemeStrip([stock("L", 3, 900, "큰종목"), stock("D", -20, 10, "급락종목")], 900, "down").labels.map((label) => label.text)).toEqual(["큰종목", "급락종목"]);
+    expect(layoutThemeStrip([], 900, "up")).toEqual({ dots: [], labels: [] });
   });
+
 });
 
 describe("홈 ETF와 커뮤니티", () => {

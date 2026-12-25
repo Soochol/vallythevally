@@ -135,9 +135,6 @@ impl FuturesSampler {
             return;
         }
         let obs_day = observation_day(now);
-        if !server::calendar::is_trading_day_async(CollectorPaths::shared_only(call.shared_dir.to_path_buf()), obs_day).await {
-            return;
-        }
         let Some(contract) = self.resolve_contract(obs_day).await else {
             return;
         };
@@ -290,6 +287,10 @@ impl FuturesSamplesJob {
     }
 }
 
+async fn is_open_day(shared_dir: &std::path::Path, day: KstDate) -> bool {
+    server::calendar::is_trading_day_async(CollectorPaths::shared_only(shared_dir.to_path_buf()), day).await
+}
+
 async fn spot_value_of(source: &dyn OverviewSource, market: ApiMarket, kind: SpotKind, now: KstTime) -> Option<SampleValue> {
     match kind {
         SpotKind::Investors => investor_sample(source, market, now).await,
@@ -319,6 +320,9 @@ impl SharedJob for IntradaySamplesJob {
                 Market::Kis(Some(rest)) => Some((*rest).clone()),
                 _ => None,
             };
+            if !is_open_day(call.shared_dir, observation_day(now)).await {
+                return Ok(());
+            }
             let spot_open = is_sampling_minute(mark) && source.is_open();
             let owns_futures = owns_futures_unit(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
             let mine: Vec<(ApiMarket, SpotKind)> = SPOT_UNITS
@@ -378,6 +382,9 @@ impl SharedJob for FuturesSamplesJob {
             }
             let now = call.clock.now();
             let (samples, mark) = self.0.prepare(call.shared_dir, now).await;
+            if !is_open_day(call.shared_dir, observation_day(now)).await {
+                return Ok(());
+            }
             self.0.futures.collect(samples, &rest, &call, now, mark).await;
             Ok(())
         })

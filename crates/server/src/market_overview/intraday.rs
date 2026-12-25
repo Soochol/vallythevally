@@ -224,7 +224,8 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
     let window = intraday_flow_window(now, is_trading_day);
     let (obs_samples, source) = shared::samples_with_broker(host, now, params.market);
     let obs_night = (params.market == Market::Kospi).then(|| build_futures_night(&obs_samples, obs_day)).flatten();
-    let today_samples = if window.day == obs_day { obs_samples.as_slice() } else { &[] };
+    let window_is_open = host_is_trading_day(host, window.day).await;
+    let today_samples = if window.day == obs_day && window_is_open { obs_samples.as_slice() } else { &[] };
     let points = build_intraday_points(today_samples);
     let scope_key = SnapshotScope::from_market(params.market);
 
@@ -261,6 +262,10 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
         .then(|| shared::previous_samples_with_broker(host, now, params.market))
         .flatten();
     let futures_night = night_with(previous_raw.as_ref());
+    let previous_is_open = match &previous_raw {
+        Some((day, _, _)) => host_is_trading_day(host, *day).await,
+        None => false,
+    };
     let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
         .await
         .filter(|saved| !saved.value.is_empty() && (window.allow_fallback || saved.trading_day == window.day))
@@ -271,7 +276,11 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             source,
             futures_quote: None,
         });
-    let previous = window.allow_fallback.then_some(previous_raw).flatten().and_then(|(day, prev_samples, prev_source)| {
+    let stored = match stored {
+        Some(saved) if host_is_trading_day(host, saved.day).await => Some(saved),
+        _ => None,
+    };
+    let previous = (window.allow_fallback && previous_is_open).then_some(previous_raw).flatten().and_then(|(day, prev_samples, prev_source)| {
         let prev_points = build_intraday_points(&prev_samples);
         (!prev_points.is_empty()).then(|| IntradayFallback {
             day,

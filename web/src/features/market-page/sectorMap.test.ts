@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutSectorMap, sectorTileLabel } from "./sectorMap";
+import { layoutFoldedSectorMap, layoutSectorMap, REST_TILE_CODE, sectorTileLabel } from "./sectorMap";
 
 const SECTORS = [
   { code: "a", tradeValueEok: 600 },
@@ -47,6 +47,19 @@ describe("layoutSectorMap", () => {
     );
     expect(result.map((tile) => tile.code).toSorted()).toEqual(["013", "021"]);
     expect(result.reduce((sum, tile) => sum + tile.w * tile.h, 0)).toBeCloseTo(6000, 5);
+  });
+});
+
+describe("layoutFoldedSectorMap", () => {
+  it("글자를 못 넣는 작은 업종이 둘 이상이면 한 칸으로 묶고 넓이를 지킨다", () => {
+    const small = ["s1", "s2", "s3", "s4"].map((code) => ({ code, tradeValueEok: 10 }));
+    const { tiles, restCodes } = layoutFoldedSectorMap([{ code: "a", tradeValueEok: 3000 }, { code: "b", tradeValueEok: 1500 }, ...small], 400, 260);
+    expect(restCodes).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(tiles.map((tile) => tile.code).toSorted()).toEqual(["a", "b", REST_TILE_CODE]);
+    expect(tiles.reduce((sum, tile) => sum + tile.w * tile.h, 0)).toBeCloseTo(400 * 260, 3);
+  });
+  it("작은 업종이 하나뿐이면 묶지 않는다", () => {
+    expect(layoutFoldedSectorMap([{ code: "a", tradeValueEok: 3000 }, { code: "s", tradeValueEok: 10 }], 400, 260).restCodes).toEqual([]);
   });
 });
 

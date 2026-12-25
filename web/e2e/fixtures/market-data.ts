@@ -517,6 +517,7 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   if (route === undefined || method !== "GET") return null;
   if (route === "global-indices") return { body: { updatedAt: null, items: [] } };
   if (route === "us-index-futures") return { body: { updatedAt: null, items: [] } };
+  if (route === "calendar") return { body: { updatedAt: null, events: [] } };
   if (route === "themes") return { body: themes() };
   if (route === "featured") return { body: featured() };
   if (route === "net-leaders") {

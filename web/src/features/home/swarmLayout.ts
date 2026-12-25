@@ -2,7 +2,13 @@ import { MINUS } from "../../lib/format";
 import type { HomeStock } from "./homeStocks";
 
 const LIMIT_RATE = 30;
+const LIMIT_SLACK_RATE = 0.5;
 const AXIS_POWER = 0.6;
+const SIDE_ROOM_PX = 62;
+const NARROW_SIDE_ROOM_PX = 26;
+const BEYOND_ROOM_PX = 130;
+const NARROW_BEYOND_ROOM_PX = 62;
+export const NARROW_WIDTH_PX = 700;
 const CELL_PX = 24;
 const DOT_GAP_PX = 1.2;
 const MIN_RADIUS_PX = 1.5;
@@ -16,6 +22,36 @@ const OVERLAP_SLACK_PX = 0.01;
 export function rateOffset(rate: number): number {
   const share = Math.min(Math.abs(rate), LIMIT_RATE) / LIMIT_RATE;
   return Math.sign(rate) * share ** AXIS_POWER;
+}
+
+export const isBeyondLimit = (rate: number): boolean => Math.abs(rate) > LIMIT_RATE + LIMIT_SLACK_RATE;
+
+export interface SwarmAxis {
+  readonly centerX: number;
+  readonly halfWidth: number;
+  readonly beyondUpX: number | null;
+  readonly beyondDownX: number | null;
+}
+
+export function swarmAxis(rates: readonly number[], width: number): SwarmAxis {
+  const narrow = width < NARROW_WIDTH_PX;
+  const side = narrow ? NARROW_SIDE_ROOM_PX : SIDE_ROOM_PX;
+  const beyondRoom = narrow ? NARROW_BEYOND_ROOM_PX : BEYOND_ROOM_PX;
+  const up = rates.some((rate) => rate > 0 && isBeyondLimit(rate));
+  const down = rates.some((rate) => rate < 0 && isBeyondLimit(rate));
+  const left = side + (down ? beyondRoom : 0);
+  const right = width - side - (up ? beyondRoom : 0);
+  return {
+    centerX: (left + right) / 2,
+    halfWidth: (right - left) / 2,
+    beyondUpX: up ? width - side : null,
+    beyondDownX: down ? side : null,
+  };
+}
+
+export function rateX(axis: SwarmAxis, rate: number): number {
+  const beyondX = rate > 0 ? axis.beyondUpX : axis.beyondDownX;
+  return isBeyondLimit(rate) && beyondX !== null ? beyondX : axis.centerX + rateOffset(rate) * axis.halfWidth;
 }
 
 export function rateTickLabel(rate: number): string {
@@ -36,8 +72,7 @@ export interface SwarmNode {
 }
 
 export interface SwarmFrame {
-  readonly centerX: number;
-  readonly halfWidth: number;
+  readonly axis: SwarmAxis;
   readonly width: number;
   readonly room: number;
 }
@@ -68,7 +103,7 @@ function packSwarm(stocks: readonly HomeStock[], frame: SwarmFrame, largestRadiu
   let widest = 0;
   for (const stock of stocks) {
     const r = Math.max(largestRadius * MIN_RADIUS_SHARE, MIN_RADIUS_PX, largestRadius * Math.sqrt(stock.amountWon / largestAmount));
-    const x = frame.centerX + rateOffset(stock.rate) * frame.halfWidth;
+    const x = rateX(frame.axis, stock.rate);
     const reach = r + widest + DOT_GAP_PX;
     const neighbors: Neighbor[] = [];
     for (let cell = Math.floor((x - reach) / CELL_PX); cell <= Math.floor((x + reach) / CELL_PX); cell += 1) {
@@ -91,7 +126,7 @@ function packSwarm(stocks: readonly HomeStock[], frame: SwarmFrame, largestRadiu
 }
 
 export function layoutSwarm(stocks: readonly HomeStock[], frame: SwarmFrame): readonly SwarmNode[] {
-  if (stocks.length === 0 || frame.room <= 0 || frame.halfWidth <= 0) return [];
+  if (stocks.length === 0 || frame.room <= 0 || frame.axis.halfWidth <= 0) return [];
   let largestRadius = Math.min(frame.width * MAX_RADIUS_WIDTH_SHARE, frame.room * MAX_RADIUS_ROOM_SHARE);
   let packed = packSwarm(stocks, frame, largestRadius);
   for (let shrink = 0; shrink < MAX_SHRINKS && packed.extent > frame.room; shrink += 1) {

@@ -14,10 +14,16 @@ use crate::api::SymbolCode;
 use crate::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
 
 const MAX_DISCLOSURES: usize = 30;
+const MAX_CORRECTIONS: usize = 15;
+const CORRECTION_MARKS: [&str; 2] = ["[기재정정]", "[첨부정정]"];
 const CONTRACT_KEYWORDS: [&str; 5] = ["단일판매", "공급계약", "수주", "기술이전", "라이선스"];
 const SHAREHOLDER_KEYWORDS: [&str; 7] = ["자기주식", "자사주", "소각", "배당", "현금배당", "주식배당", "무상증자"];
 const EARNINGS_KEYWORDS: [&str; 4] = ["잠정실적", "영업(잠정)실적", "매출액또는손익구조", "실적"];
 const CAPITAL_KEYWORDS: [&str; 10] = ["유무상증자", "유상증자", "전환사채", "신주인수권부사채", "합병", "분할", "공개매수", "제3자배정", "증권발행실적", "소액공모실적"];
+
+fn is_correction(report_name: &str) -> bool {
+    CORRECTION_MARKS.iter().any(|mark| report_name.trim_start().starts_with(mark))
+}
 
 pub fn classify_report(report_name: &str) -> Option<MarketOverviewDisclosureCategory> {
     let trimmed = report_name.trim();
@@ -104,7 +110,15 @@ pub fn build_disclosure_radar(
             .then_with(|| b.receipt_no.cmp(&a.receipt_no))
             .then_with(|| a.code.0.cmp(&b.code.0))
     });
-    items.truncate(MAX_DISCLOSURES);
+    let corrections = items.iter().filter(|item| is_correction(&item.report_name)).count().min(MAX_CORRECTIONS);
+    let mut corrections_left = corrections;
+    let mut originals_left = MAX_DISCLOSURES - corrections;
+    items.retain(|item| {
+        let left = if is_correction(&item.report_name) { &mut corrections_left } else { &mut originals_left };
+        let kept = *left > 0;
+        *left = left.saturating_sub(1);
+        kept
+    });
     Some(MarketOverviewDisclosureRadar { total_matched, counts, items })
 }
 

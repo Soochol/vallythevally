@@ -1,0 +1,197 @@
+2026-12-24	06:00	korea	indicator	low	12월 소비자동향	한국은행
+2026-12-25	03:00	us	closure	low	조기 폐장	뉴욕증권거래소
+2026-12-25	all-day	us	closure	normal	휴장 (성탄절)	뉴욕증권거래소
+2026-12-29	06:00	korea	indicator	low	12월 기업경기	한국은행
+2026-12-30	08:00	korea	indicator	normal	11월 산업활동	국가데이터처
+2026-12-31	08:00	korea	indicator	high	12월 소비자물가	국가데이터처
+2027-01-01	all-day	us	closure	normal	휴장 (신정)	뉴욕증권거래소
+2027-01-07	12:00	korea	indicator	low	3분기 자금순환	한국은행
+2027-01-08	08:00	korea	indicator	low	11월 국제수지	한국은행
+2027-01-08	22:30	us	indicator	high	12월 고용	미국 노동통계국
+2027-01-13	06:00	korea	indicator	low	12월 수출입물가	한국은행
+2027-01-13	08:00	korea	indicator	normal	12월 고용	국가데이터처
+2027-01-13	12:00	korea	indicator	low	11월 통화량	한국은행
+2027-01-13	22:30	us	indicator	high	12월 소비자물가	미국 노동통계국
+2027-01-14	22:30	us	indicator	normal	12월 생산자물가	미국 노동통계국
+2027-01-14	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-01-18	all-day	us	closure	normal	휴장 (마틴 루서 킹의 날)	뉴욕증권거래소
+2027-01-20	06:00	korea	indicator	low	12월 생산자물가	한국은행
+2027-01-21	08:00	korea	indicator	high	4분기 GDP 속보	한국은행
+2027-01-22	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-01-26	06:00	korea	indicator	low	1월 소비자동향	한국은행
+2027-01-28	06:00	korea	indicator	low	1월 기업경기	한국은행
+2027-01-29	08:00	korea	indicator	normal	12월 산업활동	국가데이터처
+2027-01-29	22:30	us	indicator	low	4분기 고용비용	미국 노동통계국
+2027-02-02	08:00	korea	indicator	high	1월 소비자물가	국가데이터처
+2027-02-04	08:00	korea	indicator	low	12월 국제수지	한국은행
+2027-02-05	22:30	us	indicator	high	1월 고용	미국 노동통계국
+2027-02-11	22:30	us	indicator	high	1월 소비자물가	미국 노동통계국
+2027-02-12	22:30	us	indicator	normal	1월 생산자물가	미국 노동통계국
+2027-02-15	all-day	us	closure	normal	휴장 (대통령의 날)	뉴욕증권거래소
+2027-02-16	12:00	korea	indicator	low	12월 통화량	한국은행
+2027-02-17	06:00	korea	indicator	low	1월 수출입물가	한국은행
+2027-02-17	08:00	korea	indicator	normal	1월 고용	국가데이터처
+2027-02-19	12:00	korea	indicator	low	4분기 가계신용	한국은행
+2027-02-23	06:00	korea	indicator	low	1월 생산자물가	한국은행
+2027-02-23	06:00	korea	indicator	low	2월 소비자동향	한국은행
+2027-02-24	06:00	korea	indicator	low	2월 기업경기	한국은행
+2027-02-25	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-03-03	08:00	korea	indicator	normal	1월 산업활동	국가데이터처
+2027-03-05	08:00	korea	indicator	high	2월 소비자물가	국가데이터처
+2027-03-05	08:00	korea	indicator	low	1월 국제수지	한국은행
+2027-03-05	22:30	us	indicator	high	2월 고용	미국 노동통계국
+2027-03-10	08:00	korea	indicator	normal	4분기 국민소득	한국은행
+2027-03-10	22:30	us	indicator	high	2월 소비자물가	미국 노동통계국
+2027-03-12	22:30	us	indicator	normal	2월 생산자물가	미국 노동통계국
+2027-03-16	06:00	korea	indicator	low	2월 수출입물가	한국은행
+2027-03-16	12:00	korea	indicator	low	1월 통화량	한국은행
+2027-03-17	08:00	korea	indicator	normal	2월 고용	국가데이터처
+2027-03-18	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-03-23	06:00	korea	indicator	low	2월 생산자물가	한국은행
+2027-03-26	06:00	korea	indicator	low	3월 소비자동향	한국은행
+2027-03-26	all-day	us	closure	normal	휴장 (성금요일)	뉴욕증권거래소
+2027-03-30	06:00	korea	indicator	low	3월 기업경기	한국은행
+2027-03-31	08:00	korea	indicator	normal	2월 산업활동	국가데이터처
+2027-04-02	08:00	korea	indicator	high	3월 소비자물가	국가데이터처
+2027-04-02	21:30	us	indicator	high	3월 고용	미국 노동통계국
+2027-04-07	08:00	korea	indicator	low	2월 국제수지	한국은행
+2027-04-08	12:00	korea	indicator	low	4분기 자금순환	한국은행
+2027-04-09	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-04-13	21:30	us	indicator	high	3월 소비자물가	미국 노동통계국
+2027-04-14	08:00	korea	indicator	normal	3월 고용	국가데이터처
+2027-04-14	21:30	us	indicator	normal	3월 생산자물가	미국 노동통계국
+2027-04-15	06:00	korea	indicator	low	3월 수출입물가	한국은행
+2027-04-15	12:00	korea	indicator	low	2월 통화량	한국은행
+2027-04-21	06:00	korea	indicator	low	3월 생산자물가	한국은행
+2027-04-22	08:00	korea	indicator	high	1분기 GDP 속보	한국은행
+2027-04-27	06:00	korea	indicator	low	4월 소비자동향	한국은행
+2027-04-28	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-04-29	06:00	korea	indicator	low	4월 기업경기	한국은행
+2027-04-30	08:00	korea	indicator	normal	3월 산업활동	국가데이터처
+2027-04-30	21:30	us	indicator	low	1분기 고용비용	미국 노동통계국
+2027-05-04	08:00	korea	indicator	high	4월 소비자물가	국가데이터처
+2027-05-07	21:30	us	indicator	high	4월 고용	미국 노동통계국
+2027-05-11	08:00	korea	indicator	low	3월 국제수지	한국은행
+2027-05-12	08:00	korea	indicator	normal	4월 고용	국가데이터처
+2027-05-12	21:30	us	indicator	high	4월 소비자물가	미국 노동통계국
+2027-05-13	21:30	us	indicator	normal	4월 생산자물가	미국 노동통계국
+2027-05-14	12:00	korea	indicator	low	3월 통화량	한국은행
+2027-05-18	06:00	korea	indicator	low	4월 수출입물가	한국은행
+2027-05-19	12:00	korea	indicator	low	1분기 가계신용	한국은행
+2027-05-21	06:00	korea	indicator	low	4월 생산자물가	한국은행
+2027-05-25	06:00	korea	indicator	low	5월 소비자동향	한국은행
+2027-05-26	06:00	korea	indicator	low	5월 기업경기	한국은행
+2027-05-27	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-05-31	08:00	korea	indicator	normal	4월 산업활동	국가데이터처
+2027-05-31	all-day	us	closure	normal	휴장 (메모리얼 데이)	뉴욕증권거래소
+2027-06-02	08:00	korea	indicator	high	5월 소비자물가	국가데이터처
+2027-06-04	08:00	korea	indicator	low	4월 국제수지	한국은행
+2027-06-04	21:30	us	indicator	high	5월 고용	미국 노동통계국
+2027-06-09	08:00	korea	indicator	normal	1분기 국민소득	한국은행
+2027-06-09	08:00	korea	indicator	normal	5월 고용	국가데이터처
+2027-06-10	21:30	us	indicator	high	5월 소비자물가	미국 노동통계국
+2027-06-11	21:30	us	indicator	normal	5월 생산자물가	미국 노동통계국
+2027-06-11	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-06-15	06:00	korea	indicator	low	5월 수출입물가	한국은행
+2027-06-15	12:00	korea	indicator	low	4월 통화량	한국은행
+2027-06-18	06:00	korea	indicator	low	5월 생산자물가	한국은행
+2027-06-18	all-day	us	closure	normal	휴장 (준틴스)	뉴욕증권거래소
+2027-06-25	06:00	korea	indicator	low	6월 소비자동향	한국은행
+2027-06-29	06:00	korea	indicator	low	6월 기업경기	한국은행
+2027-06-30	08:00	korea	indicator	normal	5월 산업활동	국가데이터처
+2027-07-02	08:00	korea	indicator	high	6월 소비자물가	국가데이터처
+2027-07-02	21:30	us	indicator	high	6월 고용	미국 노동통계국
+2027-07-05	all-day	us	closure	normal	휴장 (독립기념일)	뉴욕증권거래소
+2027-07-07	12:00	korea	indicator	low	1분기 자금순환	한국은행
+2027-07-08	08:00	korea	indicator	low	5월 국제수지	한국은행
+2027-07-14	06:00	korea	indicator	low	6월 수출입물가	한국은행
+2027-07-14	08:00	korea	indicator	normal	6월 고용	국가데이터처
+2027-07-14	12:00	korea	indicator	low	5월 통화량	한국은행
+2027-07-14	21:30	us	indicator	high	6월 소비자물가	미국 노동통계국
+2027-07-15	21:30	us	indicator	normal	6월 생산자물가	미국 노동통계국
+2027-07-15	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-07-21	06:00	korea	indicator	low	6월 생산자물가	한국은행
+2027-07-22	08:00	korea	indicator	high	2분기 GDP 속보	한국은행
+2027-07-22	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-07-27	06:00	korea	indicator	low	7월 소비자동향	한국은행
+2027-07-29	06:00	korea	indicator	low	7월 기업경기	한국은행
+2027-07-30	08:00	korea	indicator	normal	6월 산업활동	국가데이터처
+2027-07-30	21:30	us	indicator	low	2분기 고용비용	미국 노동통계국
+2027-08-03	08:00	korea	indicator	high	7월 소비자물가	국가데이터처
+2027-08-05	08:00	korea	indicator	low	6월 국제수지	한국은행
+2027-08-06	21:30	us	indicator	high	7월 고용	미국 노동통계국
+2027-08-10	21:30	us	indicator	normal	7월 생산자물가	미국 노동통계국
+2027-08-11	08:00	korea	indicator	normal	7월 고용	국가데이터처
+2027-08-11	21:30	us	indicator	high	7월 소비자물가	미국 노동통계국
+2027-08-13	06:00	korea	indicator	low	7월 수출입물가	한국은행
+2027-08-13	12:00	korea	indicator	low	6월 통화량	한국은행
+2027-08-18	12:00	korea	indicator	low	2분기 가계신용	한국은행
+2027-08-19	06:00	korea	indicator	low	7월 생산자물가	한국은행
+2027-08-24	06:00	korea	indicator	low	8월 소비자동향	한국은행
+2027-08-25	06:00	korea	indicator	low	8월 기업경기	한국은행
+2027-08-26	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-08-31	08:00	korea	indicator	normal	7월 산업활동	국가데이터처
+2027-09-02	08:00	korea	indicator	high	8월 소비자물가	국가데이터처
+2027-09-03	08:00	korea	indicator	low	7월 국제수지	한국은행
+2027-09-03	21:30	us	indicator	high	8월 고용	미국 노동통계국
+2027-09-06	all-day	us	closure	normal	휴장 (노동절)	뉴욕증권거래소
+2027-09-08	08:00	korea	indicator	normal	2분기 국민소득	한국은행
+2027-09-10	21:30	us	indicator	normal	8월 생산자물가	미국 노동통계국
+2027-09-13	12:00	korea	indicator	low	7월 통화량	한국은행
+2027-09-14	21:30	us	indicator	high	8월 소비자물가	미국 노동통계국
+2027-09-21	06:00	korea	indicator	low	8월 수출입물가	한국은행
+2027-09-22	08:00	korea	indicator	normal	8월 고용	국가데이터처
+2027-09-22	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-09-24	06:00	korea	indicator	low	8월 생산자물가	한국은행
+2027-09-28	06:00	korea	indicator	low	9월 소비자동향	한국은행
+2027-09-30	06:00	korea	indicator	low	9월 기업경기	한국은행
+2027-09-30	08:00	korea	indicator	normal	8월 산업활동	국가데이터처
+2027-10-05	08:00	korea	indicator	high	9월 소비자물가	국가데이터처
+2027-10-07	12:00	korea	indicator	low	2분기 자금순환	한국은행
+2027-10-08	08:00	korea	indicator	low	8월 국제수지	한국은행
+2027-10-08	21:30	us	indicator	high	9월 고용	미국 노동통계국
+2027-10-13	08:00	korea	indicator	normal	9월 고용	국가데이터처
+2027-10-14	12:00	korea	indicator	low	8월 통화량	한국은행
+2027-10-14	21:30	us	indicator	high	9월 소비자물가	미국 노동통계국
+2027-10-15	21:30	us	indicator	normal	9월 생산자물가	미국 노동통계국
+2027-10-15	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-10-19	06:00	korea	indicator	low	9월 수출입물가	한국은행
+2027-10-22	06:00	korea	indicator	low	9월 생산자물가	한국은행
+2027-10-26	08:00	korea	indicator	high	3분기 GDP 속보	한국은행
+2027-10-27	06:00	korea	indicator	low	10월 소비자동향	한국은행
+2027-10-28	06:00	korea	indicator	low	10월 기업경기	한국은행
+2027-10-29	08:00	korea	indicator	normal	9월 산업활동	국가데이터처
+2027-10-29	21:30	us	indicator	low	3분기 고용비용	미국 노동통계국
+2027-10-29	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-11-02	08:00	korea	indicator	high	10월 소비자물가	국가데이터처
+2027-11-04	08:00	korea	indicator	low	9월 국제수지	한국은행
+2027-11-05	21:30	us	indicator	high	10월 고용	미국 노동통계국
+2027-11-10	08:00	korea	indicator	normal	10월 고용	국가데이터처
+2027-11-10	22:30	us	indicator	high	10월 소비자물가	미국 노동통계국
+2027-11-12	06:00	korea	indicator	low	10월 수출입물가	한국은행
+2027-11-12	22:30	us	indicator	normal	10월 생산자물가	미국 노동통계국
+2027-11-16	12:00	korea	indicator	low	9월 통화량	한국은행
+2027-11-18	12:00	korea	indicator	low	3분기 가계신용	한국은행
+2027-11-19	06:00	korea	indicator	low	10월 생산자물가	한국은행
+2027-11-23	06:00	korea	indicator	low	11월 소비자동향	한국은행
+2027-11-24	06:00	korea	indicator	low	11월 기업경기	한국은행
+2027-11-25	all-day	us	closure	normal	휴장 (추수감사절)	뉴욕증권거래소
+2027-11-25	undecided	korea	rate	high	금통위 기준금리	한국은행
+2027-11-27	03:00	us	closure	low	조기 폐장	뉴욕증권거래소
+2027-11-30	08:00	korea	indicator	normal	10월 산업활동	국가데이터처
+2027-12-02	08:00	korea	indicator	high	11월 소비자물가	국가데이터처
+2027-12-03	22:30	us	indicator	high	11월 고용	미국 노동통계국
+2027-12-07	08:00	korea	indicator	low	10월 국제수지	한국은행
+2027-12-08	08:00	korea	indicator	normal	3분기 국민소득	한국은행
+2027-12-10	22:30	us	indicator	high	11월 소비자물가	미국 노동통계국
+2027-12-15	06:00	korea	indicator	low	11월 수출입물가	한국은행
+2027-12-15	08:00	korea	indicator	normal	11월 고용	국가데이터처
+2027-12-15	12:00	korea	indicator	low	10월 통화량	한국은행
+2027-12-15	22:30	us	indicator	normal	11월 생산자물가	미국 노동통계국
+2027-12-17	undecided	japan	rate	normal	기준금리 결정	일본은행
+2027-12-21	06:00	korea	indicator	low	11월 생산자물가	한국은행
+2027-12-24	all-day	us	closure	normal	휴장 (성탄절)	뉴욕증권거래소
+2027-12-29	06:00	korea	indicator	low	12월 소비자동향	한국은행
+2027-12-30	06:00	korea	indicator	low	12월 기업경기	한국은행
+2027-12-30	08:00	korea	indicator	normal	11월 산업활동	국가데이터처
+2027-12-31	08:00	korea	indicator	high	12월 소비자물가	국가데이터처

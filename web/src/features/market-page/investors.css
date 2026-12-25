@@ -4,11 +4,15 @@
 .iv-wholes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
 .iv-whole { padding: var(--s3) var(--s4); border-radius: var(--r-l); color: var(--text); text-align: left; }
 .iv-whole:hover, .iv-detail:hover { background: var(--hover); }
-.iv-whole[aria-pressed="true"], .iv-detail[aria-pressed="true"] { background: var(--page-well); box-shadow: inset 0 0 0 1px var(--accent); }
+.iv-whole[aria-pressed="true"], .iv-detail[aria-pressed="true"] { background: var(--page-well); }
 .iv-whole-name { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-m); font-weight: 500; }
 .iv-whole-name::before { content: ""; width: var(--s3); height: var(--s3); border-radius: var(--r-s); background: var(--mk-line-color); }
 .iv-whole-values { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-top: var(--s1); color: var(--text-3); font-size: var(--fs-s); }
 .iv-whole-values b { font-size: var(--fs-l); font-weight: 500; }
+.iv-legend { display: flex; justify-content: flex-end; gap: var(--s3); margin: var(--s4) 0 0; color: var(--text-2); font-size: var(--fs-xs); }
+.iv-legend span { display: inline-flex; align-items: center; gap: var(--s1); }
+.iv-legend span::before { content: ""; width: var(--s2); height: var(--s2); border-radius: var(--r-s); background: var(--text-2); }
+.iv-legend span[data-market="kosdaq"]::before { background: color-mix(in srgb, var(--text-2) 45%, var(--page-bg)); }
 .iv-details { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: var(--s0); margin-top: var(--s3); }
 .iv-detail { display: flex; flex-direction: column; align-items: stretch; padding: var(--s2) 0; border-radius: var(--r-l); color: var(--text); text-align: center; }
 .iv-detail:disabled { background: transparent; color: var(--text-off); cursor: default; }
@@ -34,10 +38,10 @@
 .iv-sides span:first-child { text-align: right; }
 .iv-leader { position: relative; display: flex; align-items: center; gap: var(--s2); height: 52px; min-width: 0; padding-inline: var(--s2); color: var(--text); text-align: left; }
 .iv-leader[data-side="sell"] { flex-direction: row-reverse; text-align: right; }
-.iv-leader > i { position: absolute; inset-block: var(--s0); }
-.iv-leader[data-side="sell"] > i { right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: color-mix(in srgb, var(--down) 18%, var(--page-bg)); }
-.iv-leader[data-side="buy"] > i { left: 0; border-radius: 0 var(--r-m) var(--r-m) 0; background: color-mix(in srgb, var(--up) 17%, var(--page-bg)); }
-button.iv-leader:hover > i { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.iv-leader > i { position: absolute; bottom: 0; height: var(--s0); border-radius: var(--r-s); }
+.iv-leader[data-side="sell"] > i { right: 0; background: color-mix(in srgb, var(--down) 60%, var(--page-bg)); }
+.iv-leader[data-side="buy"] > i { left: 0; background: color-mix(in srgb, var(--up) 60%, var(--page-bg)); }
+button.iv-leader:hover { background: var(--hover); }
 .iv-leader .symbol-mark, .iv-leader-name, .iv-leader-amount { position: relative; }
 .iv-leader-name { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .iv-leader-name b { overflow: hidden; font-size: var(--fs-s); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

@@ -23,7 +23,7 @@
 | 그림자·고리 | `--shadow-s` `--shadow` `--shadow-window` `--shadow-drag` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 다른 창 위에 올라간 창과 끌어낸 탭 · 끄는 창 · 안쪽 선. `--ring-focus`는 글자 입력 칸에만 쓴다. 단추·링크·창은 초점 테두리를 그리지 않고, 메뉴와 목록에서 초점이 있는 항목은 `--hover` 배경으로 보인다. 나란히 놓인 창에는 그림자를 두지 않는다. |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-float` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
-| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고, 지수를 고르면 숫자와 빛이 `--rv-pick-dur`(420ms) 동안 옮겨 가며, 둘 다 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). 작업 화면 펼쳐 보기는 화면이 물러나고 돌아오는 데 `--dur-overview`(300ms)를 쓴다. 같은 설정에서 움직이지 않는다([ADR 0134](../adr/0134-windows-and-layouts-are-managed-in-a-workspace-overview.md)). 가격 알림이 울릴 때의 선과 상단 한 줄은 `--dur-alert-*`를 쓰고 같은 설정에서 움직이지 않는다([ADR 0140](../adr/0140-price-alerts-live-in-the-browser-and-ring-on-trades.md)). 소리 설정의 파형은 미리듣기 길이만큼 채워진다. |
+| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고, 지수를 고르면 숫자와 빛이 `--rv-pick-dur`(420ms) 동안 옮겨 가며, 둘 다 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). 작업 화면 펼쳐 보기는 화면이 물러나고 돌아오는 데 `--dur-overview`(300ms)를 쓴다. 같은 설정에서 움직이지 않는다([ADR 0134](../adr/0134-windows-and-layouts-are-managed-in-a-workspace-overview.md)). 가격 알림이 울릴 때의 선과 상단 한 줄은 `--dur-alert-*`를 쓰고 같은 설정에서 움직이지 않는다([ADR 0140](../adr/0140-price-alerts-live-in-the-browser-and-ring-on-trades.md)). 소리 설정의 파형은 미리듣기 길이만큼 채워진다. 시장 화면 왼쪽 목차([`outline.css`](../../web/src/features/market-page/outline/outline.css))의 세 줄기는 스크롤하거나 마우스를 올릴 때만 투자자 색이 켜지고 멈추면 `--mo-cool`(1200ms) 동안 회색으로 돌아간다. 같은 설정에서는 전환 없이 바뀐다. |
 
 ## 하지 말 것
 
@@ -35,7 +35,7 @@
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`, `--text-name`, `--text-price`, `--flat`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`, 보합은 `--text-2`다.
 - 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 된다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
 - 스타일 갈래(`data-style`)를 만들지 않는다. 히트맵 칸의 점무늬(`data-heat-look="led"`)만 예외다([ADR 0129](../adr/0129-heatmap-splits-themes-at-a-zero-line-and-offers-a-dot-board-look.md)).
-- 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 시장 화면의 상단 메뉴(`.site-nav-item`)는 면 없이 `--text` 색과 600 굵기로만 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
+- 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 시장 화면의 상단 메뉴(`.site-nav-item`)와 왼쪽 목차(`.mo-item`)는 면 없이 `--text` 색과 600 굵기로만 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
 - `--accent`를 글자색(`color: var(--accent)`, `text-accent`)으로 쓰지 않는다.
 
 ## 창 안 줄 순서와 높이

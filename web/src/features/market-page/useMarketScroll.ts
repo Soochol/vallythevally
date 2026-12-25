@@ -4,7 +4,7 @@ import { findScrollRoot } from "./useInView";
 
 const SETTLE_MS = 3_000;
 const EVERYTHING_BELOW = "0px 0px 100000px 0px";
-const USER_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+export const USER_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 const FIRST_VIEW: MarketView = MARKET_SECTIONS[0].group;
 

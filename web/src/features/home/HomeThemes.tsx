@@ -2,7 +2,7 @@ import { type PointerEvent, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useElementSize } from "../heatmap-page/useElementSize";
-import { signedRate } from "../market-page/marketFormat";
+import { readableThemeName, signedRate } from "../market-page/marketFormat";
 import { MarketSection } from "../market-page/MarketSection";
 import { sectionOf } from "../market-page/marketSections";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -13,6 +13,7 @@ import {
   HOME_THEME_LIMIT,
   type HomeThemeRow,
   layoutThemeStrip,
+  THEME_MIDDLE_Y,
   THEME_ROW_HEIGHT,
   type ThemeDirection,
   themeRateX,
@@ -35,17 +36,15 @@ const EMPTY_TITLE: Readonly<Record<ThemeDirection, string>> = {
   down: "내린 테마가 없습니다",
 };
 
-const MIDDLE_Y = THEME_ROW_HEIGHT / 2;
-
-function ThemeStripFigure({ row, width }: { readonly row: HomeThemeRow; readonly width: number }) {
-  const { dots, label } = layoutThemeStrip(row.stocks, width);
+function ThemeStripFigure({ row, width, direction }: { readonly row: HomeThemeRow; readonly width: number; readonly direction: ThemeDirection }) {
+  const { dots, labels } = layoutThemeStrip(row.stocks, width, direction);
   const xs = dots.map((dot) => dot.x);
   return (
     <svg className="home-theme-strip" aria-hidden="true">
       {themeTicks(width).map((tick) => (
         <line key={tick} className="home-theme-grid" data-zero={tick === 0} x1={themeRateX(tick, width)} x2={themeRateX(tick, width)} y1={0} y2={THEME_ROW_HEIGHT} />
       ))}
-      {dots.length > 1 && <line className="home-theme-span" x1={Math.min(...xs)} x2={Math.max(...xs)} y1={MIDDLE_Y} y2={MIDDLE_Y} />}
+      {dots.length > 1 && <line className="home-theme-span" x1={Math.min(...xs)} x2={Math.max(...xs)} y1={THEME_MIDDLE_Y} y2={THEME_MIDDLE_Y} />}
       {dots.map((dot) => (
         <circle
           key={dot.stock.code}
@@ -53,20 +52,20 @@ function ThemeStripFigure({ row, width }: { readonly row: HomeThemeRow; readonly
           data-tone={dot.stock.rate > 0 ? "up" : dot.stock.rate < 0 ? "down" : "flat"}
           data-theme-dot={dot.stock.code}
           cx={dot.x}
-          cy={MIDDLE_Y}
+          cy={THEME_MIDDLE_Y}
           r={dot.r}
         />
       ))}
-      {label !== null && (
-        <text className="home-theme-label" x={label.x} y={MIDDLE_Y + 5} textAnchor={label.anchor}>
+      {labels.map((label) => (
+        <text key={label.text} className="home-theme-label" x={label.x} y={label.y} textAnchor="middle">
           {label.text}
         </text>
-      )}
+      ))}
     </svg>
   );
 }
 
-function ThemeRows({ rows, stocks }: { readonly rows: readonly HomeThemeRow[]; readonly stocks: ReadonlyMap<SymbolCode, HomeStock> }) {
+function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeThemeRow[]; readonly stocks: ReadonlyMap<SymbolCode, HomeStock>; readonly direction: ThemeDirection }) {
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const axis = useRef<SVGSVGElement>(null);
@@ -102,11 +101,11 @@ function ThemeRows({ rows, stocks }: { readonly rows: readonly HomeThemeRow[]; r
         {rows.map((row) => (
           <li key={row.id}>
             <button type="button" className="home-theme" data-home-theme={row.id} onClick={() => navigate("/heatmap")}>
-              <span className="home-theme-name">{row.name}</span>
+              <span className="home-theme-name">{readableThemeName(row.name)}</span>
               <span className="home-theme-rate num" data-tone={row.rate > 0 ? "up" : "down"}>
                 {signedRate(row.rate)}
               </span>
-              {width > 0 && <ThemeStripFigure row={row} width={width} />}
+              {width > 0 && <ThemeStripFigure row={row} width={width} direction={direction} />}
             </button>
           </li>
         ))}
@@ -134,7 +133,7 @@ export function HomeThemes({
     if (themes === undefined) return <Skeleton label="테마를 불러오는 중" shape="row" rows={HOME_THEME_LIMIT} />;
     if (themes.length === 0) return <EmptyState kind="none" title="표시할 테마가 없습니다" />;
     if (rows.length === 0) return <EmptyState kind="none" title={EMPTY_TITLE[direction]} />;
-    return <ThemeRows rows={rows} stocks={stocks} />;
+    return <ThemeRows rows={rows} stocks={stocks} direction={direction} />;
   })();
 
   return (

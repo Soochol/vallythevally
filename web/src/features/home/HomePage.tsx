@@ -10,8 +10,10 @@ import { useFeedLink } from "../../stores/kiwoomLink";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useSelectionStore } from "../../stores/selection";
 import { BreadthSection } from "../market-page/BreadthSection";
+import { CalendarSection } from "../market-page/calendar/CalendarSection";
 import { DisclosuresSection } from "../market-page/DisclosuresSection";
 import { InvestorsSection } from "../market-page/InvestorsSection";
+import { MarketOutline } from "../market-page/outline/MarketOutline";
 import { buildMarketFreshness, closedBasisDayOf, resolveFreshness } from "../market-page/marketFreshness";
 import { applyMarketUrlPatch, type MarketUrlPatch, parseMarketUrlState } from "../market-page/marketUrlState";
 import { PageBasisDayProvider } from "../market-page/pageBasisDay";
@@ -50,6 +52,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const leadRef = useRef<HTMLElement>(null);
   const marketsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const sectionsRef = useRef<HTMLDivElement>(null);
   const rankingRef = useRef<HTMLElement>(null);
   const breadthRef = useRef<HTMLElement>(null);
   const rankingInView = useInView(rankingRef);
@@ -95,7 +98,8 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
     <div className="mk-page home-page" ref={contentRef} data-testid="logged-in-home">
       {signedOut && <HomeLead leadRef={leadRef} onLeave={() => scrollToView("flow", scrollBehavior())} />}
       <TopbarIndex shown={indexPassed} />
-      <div className="page-sections">
+      <div className="page-sections" ref={sectionsRef}>
+        <MarketOutline sectionsRef={sectionsRef} />
         <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={marketsRef} freshness={freshness} leadRef={signedOut ? leadRef : undefined} onPickSector={pickSector} enabled />
         {!signedOut && (
           <>
@@ -122,9 +126,10 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
             <TurnoverCreditSection picker={picker} enabled />
           </>
         )}
-        <HomeFunds whalesShown={!signedOut} onPickSymbol={sendSymbol} />
+        <HomeFunds signedIn={!signedOut} onPickSymbol={sendSymbol} />
         <HomeCommunity />
         {signedOut && <HomeWorkspacePreview rows={stocks.tradeAmount.rows} onPickRow={onPickRow} />}
+        <CalendarSection />
       </div>
       {signedOut && <HomeLegal />}
     </div>

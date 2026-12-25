@@ -6,6 +6,10 @@
 .wl-buckets li { display: flex; flex-direction: column; min-width: 0; }
 .wl-buckets b { font-size: var(--fs-h); font-weight: 500; letter-spacing: -0.02em; }
 .wl-buckets span, .wl-buckets small { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.wl-buckets[data-axis] { position: relative; display: block; height: 66px; }
+.wl-buckets[data-axis] li { position: absolute; align-items: center; transform: translateX(-50%); }
+.wl-total { margin: 0; color: var(--text-3); font-size: var(--fs-s); }
+.wl-total b { color: var(--text); font-weight: 500; }
 .wl-averages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); margin: var(--s6) 0 0; padding: 0; list-style: none; }
 .wl-averages li { display: grid; gap: var(--s0); }
 .wl-averages span { color: var(--text-2); font-size: var(--fs-s); }

@@ -787,6 +787,68 @@ pub struct UsIndexFuturesSnapshot {
     pub items: Vec<UsIndexFuturesQuote>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MarketCalendarRegion {
+    Korea,
+    Us,
+    Europe,
+    Japan,
+    China,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MarketCalendarKind {
+    Rate,
+    Indicator,
+    Offering,
+    Closure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MarketCalendarImportance {
+    Low,
+    Normal,
+    High,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum MarketCalendarTiming {
+    At { at: UnixSeconds },
+    AllDay,
+    Through { last_day: KstDate },
+    Undecided,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketCalendarEvent {
+    pub day: KstDate,
+    pub timing: MarketCalendarTiming,
+    pub region: MarketCalendarRegion,
+    pub kind: MarketCalendarKind,
+    pub importance: MarketCalendarImportance,
+    pub name: String,
+    pub expected: bool,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketCalendarSnapshot {
+    pub updated_at: Option<UnixSeconds>,
+    pub events: Vec<MarketCalendarEvent>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

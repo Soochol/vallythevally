@@ -1,7 +1,7 @@
 .home-page {
   --home-swarm-h: 480px;
   --home-theme-size: 19px;
-  --home-row-h: 58px;
+  --home-theme-h: 72px;
   --home-orb-up: var(--tile-up);
   --home-orb-down: var(--tile-down);
   --home-glow: 0.62;
@@ -182,6 +182,10 @@
   cursor: pointer;
 }
 
+.home-row:not(:has(.home-row-rate)) {
+  grid-template-columns: var(--list-mark) minmax(0, 1fr) auto;
+}
+
 .home-row:hover {
   background: var(--hover);
 }
@@ -257,7 +261,7 @@
 }
 
 .home-theme {
-  height: var(--home-row-h);
+  height: var(--home-theme-h);
   padding: 0;
   border: 0;
   background: transparent;
@@ -287,7 +291,7 @@
 .home-theme-strip {
   display: block;
   width: 100%;
-  height: var(--home-row-h);
+  height: var(--home-theme-h);
   overflow: visible;
 }
 

@@ -94,10 +94,9 @@ impl Stranger {
     }
 }
 
-const CHART_READS: [&str; 19] = [
+const CHART_READS: [&str; 18] = [
     "/api/symbols?q=%EC%82%BC%EC%84%B1",
     "/api/symbols/005930",
-    "/api/symbol-logos?symbols=005930",
     "/api/bars?symbol=005930&period=D",
     "/api/bars/jump?symbol=005930&period=1m&at=1794186000",
     "/api/quotes?symbols=005930",

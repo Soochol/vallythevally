@@ -1,0 +1,36 @@
+.cal-days { display: grid; grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr)); gap: var(--s5); min-width: 0; margin-top: var(--s2); }
+.cal-day { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.cal-day-date { display: flex; align-items: baseline; gap: var(--s2); min-height: var(--ctl-l); margin: 0 0 var(--s2); color: var(--text-2); font-size: var(--fs-b); font-weight: 500; }
+.cal-day-date strong { color: var(--text); font-size: var(--fs-h); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cal-day[data-today] .cal-day-date strong { font-size: var(--fs-xl); line-height: 1.2; }
+.cal-none { margin: 0; color: var(--text-3); font-size: var(--fs-b); }
+.cal-dot { flex: none; width: calc(var(--s1) + var(--s0)); height: calc(var(--s1) + var(--s0)); border-radius: var(--r-round); background: var(--text-3); }
+.cal-dot[data-kind="rate"] { background: var(--warning); }
+.cal-dot[data-kind="indicator"] { background: var(--ind-7); }
+.cal-dot[data-kind="offering"] { background: var(--ind-5); }
+.cal-event { display: grid; gap: var(--s0); margin-inline: calc(var(--s2) * -1); padding: var(--s1) var(--s2); border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
+.cal-event:hover, .cal-event[aria-pressed="true"] { background: var(--hover); }
+.cal-event-when { display: flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--text-3); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.cal-event-name { font-size: var(--fs-m); line-height: 1.4; word-break: keep-all; }
+.cal-event[data-importance="normal"] .cal-event-name { color: var(--text); font-weight: 500; }
+.cal-event[data-importance="high"] .cal-event-name { color: var(--text); font-size: var(--fs-l); font-weight: 600; }
+.cal-event[data-past], .cal-cell-event[data-past] { opacity: 0.42; }
+.cal-event[data-next], .cal-event[data-next]:hover { margin-inline: calc(var(--s3) * -1); padding: var(--s3); border-radius: var(--r-l); background: linear-gradient(100deg, color-mix(in srgb, var(--ind-7) 15%, transparent), color-mix(in srgb, var(--ind-7) 3%, transparent)); }
+.cal-event[data-next] .cal-event-name { color: var(--text); font-size: var(--fs-h); font-weight: 600; }
+.cal-until { margin-left: auto; color: var(--text); white-space: nowrap; }
+.cal-expected { margin-left: var(--s1); color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; }
+.cal-month { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: var(--s5); min-width: 0; margin-top: var(--s2); }
+.cal-weekday { padding-bottom: var(--s1); color: var(--text-3); font-size: var(--fs-xs); }
+.cal-cell { min-width: 0; min-height: calc(var(--s6) * 3); padding: var(--s2) 0 var(--s3); border-top: 1px solid var(--line); }
+.cal-cell-date { margin: 0 0 var(--s1); font-size: var(--fs-m); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cal-cell[data-today] .cal-cell-date span { margin-left: calc(var(--s1) * -1); padding: 0 var(--s1); border-radius: var(--r-s); background: var(--accent); color: var(--accent-ink); }
+.cal-cell-event { display: flex; align-items: center; gap: var(--s1); width: 100%; padding: var(--s0) 0; border: 0; border-radius: var(--r-s); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-s); text-align: left; cursor: pointer; }
+.cal-cell-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-cell-event:hover, .cal-cell-event[aria-pressed="true"] { background: var(--hover); }
+.cal-cell-event[data-importance="high"] { color: var(--text); font-weight: 600; }
+.cal-detail { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; padding-top: var(--s4); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.cal-detail b { color: var(--text); font-weight: 600; }
+@container mk-page (max-width: 860px) {
+  .cal-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cal-day[data-today] { grid-column: 1 / -1; }
+}

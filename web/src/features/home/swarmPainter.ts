@@ -1,6 +1,6 @@
 import { signedRate } from "../market-page/marketFormat";
 import type { HomeStock } from "./homeStocks";
-import { layoutSwarm, NARROW_TICKS, nearestNode, rateOffset, rateTickLabel, type SwarmNode, WIDE_TICKS } from "./swarmLayout";
+import { layoutSwarm, NARROW_TICKS, NARROW_WIDTH_PX, nearestNode, rateOffset, rateTickLabel, rateX, type SwarmAxis, swarmAxis, type SwarmNode, WIDE_TICKS } from "./swarmLayout";
 
 const INTRO_MS = 2100;
 const SETTLE_MS = 700;
@@ -12,10 +12,10 @@ const ORB_RADIUS_PX = 13;
 const LABEL_RADIUS_PX = 22.5;
 const MIN_LABEL_PX = 9.5;
 const HOVER_SLACK_PX = 9;
-const NARROW_WIDTH_PX = 700;
 const AXIS_ROOM_PX = 62;
-const SIDE_ROOM_PX = 62;
-const NARROW_SIDE_ROOM_PX = 26;
+const GLOW_FADE_PX = 44;
+const BEYOND_LABEL = "제한폭 밖";
+const AXIS_BREAK_HALF_PX = 5;
 const AXIS_GAP_PX = 14;
 const FULL_CIRCLE = Math.PI * 2;
 
@@ -78,7 +78,7 @@ export function createSwarmPainter(canvas: HTMLCanvasElement, onSettled: (settle
   let ratio = 1;
   let axisY = 0;
   let centerY = 0;
-  let halfWidth = 0;
+  let axis: SwarmAxis = swarmAxis([], 0);
   let startedAt = 0;
   let duration = 0;
   let running: SwarmMotion = "still";
@@ -115,22 +115,57 @@ export function createSwarmPainter(canvas: HTMLCanvasElement, onSettled: (settle
     if ("filter" in context) context.filter = `blur(${GLOW_BLUR_PX * ratio}px)`;
     context.drawImage(glow, 0, 0, scene.width, scene.height);
     context.restore();
+    fadeGlowEdges();
+  }
+
+  function fadeGlowEdges(): void {
+    const { width, height } = scene;
+    const edges = [
+      { from: [0, 0], to: [GLOW_FADE_PX, 0], box: [0, 0, GLOW_FADE_PX, height] },
+      { from: [width, 0], to: [width - GLOW_FADE_PX, 0], box: [width - GLOW_FADE_PX, 0, GLOW_FADE_PX, height] },
+      { from: [0, 0], to: [0, GLOW_FADE_PX], box: [0, 0, width, GLOW_FADE_PX] },
+    ] as const;
+    context.save();
+    context.globalCompositeOperation = "destination-out";
+    for (const { from, to, box } of edges) {
+      const fade = context.createLinearGradient(from[0], from[1], to[0], to[1]);
+      fade.addColorStop(0, palette.text);
+      fade.addColorStop(1, "transparent");
+      context.fillStyle = fade;
+      context.fillRect(box[0], box[1], box[2], box[3]);
+    }
+    context.restore();
   }
 
   function paintAxis(): void {
-    const centerX = scene.width / 2;
     context.font = `500 12px ${font}`;
     context.textAlign = "center";
     context.textBaseline = "top";
     for (const tick of scene.width < NARROW_WIDTH_PX ? NARROW_TICKS : WIDE_TICKS) {
-      const x = centerX + rateOffset(tick) * halfWidth;
+      const x = rateX(axis, tick);
       context.fillStyle = palette.grid;
       context.fillRect(Math.round(x), tick === 0 ? axisY : axisY - 6, 1, 6);
       context.fillStyle = palette.axis;
       context.fillText(rateTickLabel(tick), x, axisY + 9);
     }
     context.fillStyle = palette.grid;
-    context.fillRect(centerX - halfWidth, axisY, halfWidth * 2, 1);
+    context.fillRect(axis.centerX - axis.halfWidth, axisY, axis.halfWidth * 2, 1);
+    if (axis.beyondUpX !== null) paintBeyond(axis.beyondUpX, axis.centerX + axis.halfWidth);
+    if (axis.beyondDownX !== null) paintBeyond(axis.beyondDownX, axis.centerX - axis.halfWidth);
+  }
+
+  function paintBeyond(beyondX: number, limitX: number): void {
+    const middle = (beyondX + limitX) / 2;
+    context.strokeStyle = palette.axis;
+    context.lineWidth = 1;
+    context.beginPath();
+    for (const x of [middle - AXIS_BREAK_HALF_PX, middle + AXIS_BREAK_HALF_PX]) {
+      context.moveTo(x - AXIS_BREAK_HALF_PX / 2, axisY + AXIS_BREAK_HALF_PX);
+      context.lineTo(x + AXIS_BREAK_HALF_PX / 2, axisY - AXIS_BREAK_HALF_PX);
+    }
+    context.stroke();
+    context.fillStyle = palette.axis;
+    context.fillText(BEYOND_LABEL, beyondX, axisY + 9);
   }
 
   function fittedName(name: string, maxWidth: number): string {
@@ -238,7 +273,7 @@ export function createSwarmPainter(canvas: HTMLCanvasElement, onSettled: (settle
   function startingPoint(node: SwarmNode, motion: SwarmMotion, previous: ReadonlyMap<string, SwarmNode>): Pick<Dot, "fromX" | "fromY" | "fromR"> {
     if (motion === "still") return { fromX: node.x, fromY: node.y, fromR: node.r };
     if (motion === "intro") {
-      return { fromX: scene.width / 2, fromY: centerY + (node.y - centerY) * INTRO_FLATTEN, fromR: node.r };
+      return { fromX: axis.centerX, fromY: centerY + (node.y - centerY) * INTRO_FLATTEN, fromR: node.r };
     }
     const before = previous.get(node.stock.code);
     return before === undefined
@@ -254,12 +289,11 @@ export function createSwarmPainter(canvas: HTMLCanvasElement, onSettled: (settle
       scene = next;
       resize();
       axisY = scene.height - AXIS_ROOM_PX;
-      halfWidth = scene.width / 2 - (scene.width < NARROW_WIDTH_PX ? NARROW_SIDE_ROOM_PX : SIDE_ROOM_PX);
+      axis = swarmAxis(scene.stocks.map((stock) => stock.rate), scene.width);
       const floor = axisY - AXIS_GAP_PX;
       centerY = (scene.top + floor) / 2;
       const nodes = layoutSwarm(scene.stocks, {
-        centerX: scene.width / 2,
-        halfWidth,
+        axis,
         width: scene.width,
         room: (floor - scene.top) / 2,
       });

@@ -1,12 +1,15 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
-import type { MarketNetLeaders } from "../../api/generated/MarketNetLeaders";
+import type { MarketOverviewStreakBoard } from "../../api/generated/MarketOverviewStreakBoard";
 import type { RankingInvestor } from "../../api/generated/RankingInvestor";
 import { SymbolMark } from "../list/SymbolMark";
 import { EmptyState } from "../overlay/State";
+import { useMarketStreaks } from "../../session/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
+import { useOverviewOn } from "../status/marketFeed";
+import { Segmented } from "../ui/Segmented";
+import { EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { INSTITUTION_DETAIL_LINES, LINE_LABEL, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
 import type { DetailCoverage, FlowFigures } from "./flowFigures";
@@ -29,6 +32,18 @@ const LEADERS_SKELETON = { shape: "card", minHeight: "var(--iv-table-h)" } as co
 const BAR_REACH_PERCENT = 48;
 const SHOWN_ROWS = 5;
 const MISSING = "—";
+
+const STREAK_MIN_DAYS = 3;
+
+const LEADER_SPANS = [
+  { value: "today", label: "오늘" },
+  { value: "streak", label: "며칠째" },
+] as const;
+type LeaderSpan = (typeof LEADER_SPANS)[number]["value"];
+
+type StreakInvestor = keyof MarketOverviewStreakBoard;
+
+const isStreakInvestor = (investor: RankingInvestor): investor is StreakInvestor => investor === "foreign" || investor === "institution";
 
 type FiguresByMarket = Record<Market, FlowFigures | null>;
 
@@ -95,7 +110,30 @@ function DetailBar({ market, value, reach }: { market: Market; value: number | n
   );
 }
 
-function LeaderCell({ row, side, reach }: { row: MarketNetLeaderRow | undefined; side: "sell" | "buy"; reach: number }) {
+interface LeaderRow {
+  readonly code: string;
+  readonly name: string;
+  readonly netEok: number;
+  readonly detail: string;
+  readonly tone: "up" | "down" | "flat" | undefined;
+}
+
+const todayRow = (row: MarketNetLeaderRow): LeaderRow => ({
+  code: row.code,
+  name: row.name,
+  netEok: row.netEok,
+  detail: row.changeRate === null ? MISSING : signedRate(row.changeRate),
+  tone: row.changeRate === null ? undefined : toneOf(row.changeRate),
+});
+
+const streakRows = (board: MarketOverviewStreakBoard, investor: StreakInvestor): LeaderRow[] =>
+  board[investor]
+    .filter((row) => Math.abs(Number(row.days)) >= STREAK_MIN_DAYS)
+    .toSorted((a, b) => Math.abs(b.netEok) - Math.abs(a.netEok))
+    .slice(0, SHOWN_ROWS)
+    .map((row) => ({ code: row.code, name: row.name, netEok: row.netEok, detail: `${Math.abs(Number(row.days))}일째`, tone: undefined }));
+
+function LeaderCell({ row, side, reach }: { row: LeaderRow | undefined; side: "sell" | "buy"; reach: number }) {
   const send = useSendSymbol();
   if (row === undefined) return <span className="iv-leader" data-side={side} aria-hidden="true" />;
   return (
@@ -104,19 +142,18 @@ function LeaderCell({ row, side, reach }: { row: MarketNetLeaderRow | undefined;
       <SymbolMark code={row.code} name={row.name} />
       <span className="iv-leader-name">
         <b>{row.name}</b>
-        <small className="mk-num" data-tone={row.changeRate === null ? undefined : toneOf(row.changeRate)}>{row.changeRate === null ? MISSING : signedRate(row.changeRate)}</small>
+        <small className="mk-num" data-tone={row.tone}>{row.detail}</small>
       </span>
       <span className="iv-leader-amount mk-num">{formatEok(Math.abs(row.netEok))}</span>
     </button>
   );
 }
 
-function MarketLeaders({ market, card }: { market: Market; card: MarketNetLeaders }) {
-  const { netBuy, netSell } = card[market];
-  const rows = Math.min(SHOWN_ROWS, Math.max(netBuy.length, netSell.length));
-  const reach = Math.max(0, ...[...netBuy, ...netSell].map((row) => Math.abs(row.netEok)));
+function MarketLeaders({ market, bought, sold, label }: { market: Market; bought: readonly LeaderRow[]; sold: readonly LeaderRow[]; label: string }) {
+  const rows = Math.min(SHOWN_ROWS, Math.max(bought.length, sold.length));
+  const reach = Math.max(0, ...[...bought, ...sold].map((row) => Math.abs(row.netEok)));
   return (
-    <section className="iv-market" data-market={market} aria-label={`${MARKET_LABEL[market]} 순매수 상위`}>
+    <section className="iv-market" data-market={market} aria-label={`${MARKET_LABEL[market]} ${label}`}>
       <h3 className="page-part-title">{MARKET_LABEL[market]}</h3>
       {rows === 0 ? (
         <EmptyNote>종목이 없습니다</EmptyNote>
@@ -125,13 +162,30 @@ function MarketLeaders({ market, card }: { market: Market; card: MarketNetLeader
           <div className="iv-pair iv-sides" aria-hidden="true"><span>판 종목</span><span>산 종목</span></div>
           {Array.from({ length: rows }, (_, index) => (
             <div key={index} className="iv-pair">
-              <LeaderCell row={netSell[index]} side="sell" reach={reach} />
-              <LeaderCell row={netBuy[index]} side="buy" reach={reach} />
+              <LeaderCell row={sold[index]} side="sell" reach={reach} />
+              <LeaderCell row={bought[index]} side="buy" reach={reach} />
             </div>
           ))}
         </>
       )}
     </section>
+  );
+}
+
+function MarketStreaks({ market, investor, enabled }: { market: Market; investor: StreakInvestor; enabled: boolean }) {
+  const query = useMarketStreaks(market, { enabled });
+  return (
+    <Loaded query={query} label="연속 매매 종목" skeleton={LEADERS_SKELETON}>
+      {(card) => (
+        <PartView part={card.buying} onRetry={() => void query.refetch()}>
+          {(buying) => (
+            <PartView part={card.selling} onRetry={() => void query.refetch()}>
+              {(selling) => <MarketLeaders market={market} bought={streakRows(buying, investor)} sold={streakRows(selling, investor)} label="연속 매매 종목" />}
+            </PartView>
+          )}
+        </PartView>
+      )}
+    </Loaded>
   );
 }
 
@@ -142,6 +196,9 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
   const { figures: kospi, detailCoverage: kospiCoverage, receivedDays } = useFlowFigures("kospi", period, enabled);
   const { figures: kosdaq, detailCoverage: kosdaqCoverage } = useFlowFigures("kosdaq", period, enabled);
   const figures: FiguresByMarket = { kospi, kosdaq };
+  const [span, setSpan] = useState<LeaderSpan>("today");
+  const streaksOn = useOverviewOn("streaks") && supported;
+  const streakInvestor = streaksOn && span === "streak" && isStreakInvestor(investor) ? investor : null;
   const reach = Math.max(0, ...TOGGLE_LINES.flatMap((line) => MARKETS.map((market) => Math.abs(figures[market]?.[line] ?? 0))));
   const headline = pairHeadline(INSTITUTION_DETAIL_LINES.flatMap((line) => {
     const value = kospi?.[line] ?? null;
@@ -159,7 +216,13 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
     showOnlyLine(null);
     setInvestor(value);
   };
+  const changeSpan = (next: LeaderSpan) => {
+    setSpan(next);
+    if (next === "streak" && !isStreakInvestor(investor)) pickWhole("foreign");
+  };
+
   const pickLine = (line: ToggleLine) => {
+    setSpan("today");
     showOnlyLine(line);
     if (hasLeaders(line)) setInvestor(line);
   };
@@ -169,6 +232,7 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
       section={SECTION}
       sectionRef={sectionRef}
       headline={headline}
+      actions={streaksOn ? <Segmented<LeaderSpan> label="매매 기간" mode="pressed" size="sm" value={streakInvestor === null ? "today" : "streak"} options={LEADER_SPANS} onChange={changeSpan} /> : undefined}
       meta={period === "today" ? undefined : <PeriodNote period={period} receivedDays={receivedDays} coverage={coverageTextOf(kospiCoverage, kosdaqCoverage)} />}
     >
       <div className="iv-body">
@@ -178,6 +242,7 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
               <WholeButton key={value} value={value} label={label} figures={figures} selected={investor === value} onPick={() => pickWhole(value)} />
             ))}
           </div>
+          <p className="iv-legend" aria-hidden="true"><span data-market="kospi">코스피</span><span data-market="kosdaq">코스닥</span></p>
           <div className="iv-details" role="group" aria-label="세부 주체 고르기" data-testid="institution-detail">
             {TOGGLE_LINES.map((line) => (
               <button key={line} type="button" className="iv-detail" data-line={line} aria-pressed={selection.lines.has(line)} disabled={!usable(line)} onClick={() => pickLine(line)}>
@@ -193,6 +258,11 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
         <div className="iv-leaders" data-testid="net-leaders">
           {!supported ? (
             <FeedUnavailable />
+          ) : streakInvestor !== null ? (
+            <>
+              <p className="iv-leaders-who" aria-live="polite"><b>{topic(investorLabel)}</b> {STREAK_MIN_DAYS}일 이상 이어서 이 종목을 사고팔았습니다</p>
+              <div className="iv-markets">{MARKETS.map((market) => <MarketStreaks key={market} market={market} investor={streakInvestor} enabled={enabled && inView} />)}</div>
+            </>
           ) : (
             <Loaded query={query} label="순매수 상위 종목" skeleton={LEADERS_SKELETON}>
               {(card) =>
@@ -203,7 +273,7 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
                     {MARKETS.some((market) => card[market].netBuy.length + card[market].netSell.length > 0) && (
                       <p className="iv-leaders-who" aria-live="polite">오늘 <b>{topic(investorLabel)}</b> 이 종목을 사고팔았습니다</p>
                     )}
-                    <div className="iv-markets">{MARKETS.map((market) => <MarketLeaders key={market} market={market} card={card} />)}</div>
+                    <div className="iv-markets">{MARKETS.map((market) => <MarketLeaders key={market} market={market} bought={card[market].netBuy.map(todayRow)} sold={card[market].netSell.map(todayRow)} label="순매수 상위" />)}</div>
                   </>
                 )
               }

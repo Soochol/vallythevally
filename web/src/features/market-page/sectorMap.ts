@@ -12,6 +12,8 @@ export interface SectorTileRect {
   h: number;
 }
 
+export const REST_TILE_CODE = "rest";
+
 interface Placed {
   code: string;
   area: number;
@@ -28,7 +30,7 @@ const worstRatio = (row: readonly Placed[], side: number): number => {
 export function layoutSectorMap(sectors: readonly SectorTileInput[], width: number, height: number): SectorTileRect[] {
   const sized = sectors
     .filter((sector) => (sector.partOf ?? null) === null && sector.tradeValueEok > 0)
-    .toSorted((a, b) => b.tradeValueEok - a.tradeValueEok);
+    .toSorted((a, b) => Number(a.code === REST_TILE_CODE) - Number(b.code === REST_TILE_CODE) || b.tradeValueEok - a.tradeValueEok);
   if (sized.length === 0 || width <= 0 || height <= 0) return [];
   const total = sized.reduce((sum, sector) => sum + sector.tradeValueEok, 0);
   const placed: Placed[] = sized.map((sector) => ({ code: sector.code, area: (sector.tradeValueEok / total) * width * height }));
@@ -81,6 +83,34 @@ export function sectorTileLabel(widthPx: number, heightPx: number): SectorTileLa
   if (widthPx >= FULL_MIN_WIDTH_PX && heightPx >= FULL_MIN_HEIGHT_PX) return "full";
   if (widthPx >= RATE_MIN_WIDTH_PX && heightPx >= RATE_MIN_HEIGHT_PX) return "rate";
   return "none";
+}
+
+const AMOUNT_MIN_WIDTH_PX = 58;
+const NAMED_MIN_HEIGHT_PX = 44;
+
+export function mapTileLabel(widthPx: number, heightPx: number): SectorTileLabel {
+  const roomy = sectorTileLabel(widthPx, heightPx);
+  if (roomy === "full" && heightPx >= NAMED_MIN_HEIGHT_PX) return "full";
+  return roomy !== "none" && widthPx >= AMOUNT_MIN_WIDTH_PX ? "rate" : "none";
+}
+
+export interface FoldedSectorMap {
+  readonly tiles: readonly SectorTileRect[];
+  readonly restCodes: readonly string[];
+}
+
+export function layoutFoldedSectorMap(sectors: readonly SectorTileInput[], width: number, height: number): FoldedSectorMap {
+  let kept = sectors;
+  let rest: readonly SectorTileInput[] = [];
+  let tiles = layoutSectorMap(sectors, width, height);
+  for (;;) {
+    const unreadable = new Set(tiles.filter((tile) => tile.code !== REST_TILE_CODE && mapTileLabel(tile.w, tile.h) === "none").map((tile) => tile.code));
+    if (unreadable.size === 0 || rest.length + unreadable.size < 2) return { tiles, restCodes: rest.map((sector) => sector.code) };
+    rest = [...rest, ...kept.filter((sector) => unreadable.has(sector.code))];
+    kept = kept.filter((sector) => !unreadable.has(sector.code));
+    const tradeValueEok = rest.reduce((sum, sector) => sum + sector.tradeValueEok, 0);
+    tiles = layoutSectorMap([...kept, { code: REST_TILE_CODE, tradeValueEok }], width, height);
+  }
 }
 
 export function sectorTileTier(widthPx: number, heightPx: number): SectorTileTier {
