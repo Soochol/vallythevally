@@ -20,6 +20,7 @@ import { RequestsSheetTab } from "../requests/RequestsSheetTab";
 import { Segmented } from "../ui/Segmented";
 import { shouldHandleCommunityEscape, usePageLayerEscape } from "./communityEscape";
 import { NewsTab } from "./NewsTab";
+import { PriceAlertsTab } from "../price-alerts/PriceAlertsTab";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import {
   clampSheetDragWidth,
@@ -37,6 +38,7 @@ import { useAvailableSheetWidth } from "./useAvailableSheetWidth";
 import "./community.css";
 
 const SHEET_TITLES: Readonly<Record<SideSheetTab, string>> = {
+  alerts: "가격 알림",
   news: "소식",
   board: "게시판",
   requests: "요청사항",
@@ -262,7 +264,7 @@ function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
               </button>
             )}
 
-            {tab !== "news" && (
+            {tab !== "news" && tab !== "alerts" && (
               <button
                 type="button"
                 className="icon-btn"
@@ -325,6 +327,7 @@ function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
               onOpenEditor={handleOpenBoardEditor}
             />
           )}
+          {tab === "alerts" && <PriceAlertsTab />}
           {tab === "requests" && <RequestsSheetTab layout={layout} />}
         </div>
       </div>

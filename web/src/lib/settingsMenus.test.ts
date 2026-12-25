@@ -5,7 +5,8 @@ describe("세로 탭 키보드", () => {
   test("↑↓는 준비 중인 메뉴를 건너뛰고 끝에서 멈춘다", () => {
     expect(menuAfterKey("kiwoom", "ArrowDown")).toBe("general");
     expect(menuAfterKey("general", "ArrowDown")).toBe("hotkeys");
-    expect(menuAfterKey("hotkeys", "ArrowDown")).toBe("data");
+    expect(menuAfterKey("hotkeys", "ArrowDown")).toBe("sounds");
+    expect(menuAfterKey("sounds", "ArrowDown")).toBe("data");
     expect(menuAfterKey("data", "ArrowDown")).toBe("about");
     expect(menuAfterKey("about", "ArrowDown")).toBe("about");
     expect(menuAfterKey("about", "ArrowUp")).toBe("data");
@@ -36,7 +37,7 @@ describe("메뉴 묶음", () => {
   test("내 계정, 쓰기 편하게, 자료 순으로 묶이고 준비 중인 메뉴는 쓰기 편하게에 든다", () => {
     expect(groupedMenus(visibleMenus(true)).map((entry) => [entry.group, entry.menus.map((m) => m.id)])).toEqual([
       ["내 계정", ["kiwoom"]],
-      ["쓰기 편하게", ["general", "hotkeys", "telegram"]],
+      ["쓰기 편하게", ["general", "hotkeys", "sounds", "telegram"]],
       ["자료", ["data", "collector", "about"]],
     ]);
   });

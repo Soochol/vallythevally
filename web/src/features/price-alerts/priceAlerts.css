@@ -1,0 +1,55 @@
+.pa-lines { position: absolute; inset: 0 0 auto; z-index: var(--z-chart-hud); overflow: hidden; pointer-events: none; }
+.pa-line { --pa-c: var(--warning); position: absolute; left: 0; right: 0; height: var(--s3); margin-top: calc(-1 * var(--s3) / 2); cursor: ns-resize; pointer-events: auto; touch-action: none; }
+.pa-lines[data-inert] .pa-line { pointer-events: none; }
+.pa-line[data-state="lit"] { --pa-c: var(--up); cursor: default; }
+.pa-line[data-state="lit"][data-side="down"] { --pa-c: var(--down); }
+.pa-line[data-state="rung"] { --pa-c: var(--text-3); cursor: default; }
+.pa-line-rule { position: absolute; left: 0; top: 50%; height: 1px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--pa-c) calc(var(--pa-near) * 100%), transparent) 0 var(--s2), transparent var(--s2) var(--s3)); }
+.pa-line[data-state="lit"] .pa-line-rule { height: var(--s0); margin-top: calc(var(--s0) / -2); background: var(--pa-c); }
+.pa-line-tag { position: absolute; right: 0; top: 50%; display: flex; align-items: center; gap: var(--s1); height: var(--ctl-s); padding: 0 var(--s1); transform: translateY(-50%); border-radius: var(--r-s); background: color-mix(in srgb, var(--pa-c) 22%, var(--surface)); color: var(--pa-c); font-size: var(--fs-xs); font-weight: 600; }
+.pa-line[data-state="lit"] .pa-line-tag { background: var(--pa-c); color: var(--on-data); }
+.pa-line[data-state="lit"] .pa-line-tag svg { transform-origin: 50% 10%; animation: pa-swing var(--dur-alert-swing) cubic-bezier(0.3, 0, 0.3, 1); }
+.pa-line-note { position: absolute; top: 50%; display: none; align-items: center; gap: var(--s0); height: var(--ctl-s); margin-right: var(--s2); padding: 0 var(--s0) 0 var(--s2); transform: translateY(-50%); border-radius: var(--r-m); background: var(--overlay); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
+.pa-line:is(:hover, [data-dragging]) .pa-line-note { display: flex; }
+.pa-line-note button { display: grid; place-items: center; width: calc(var(--ctl-s) - var(--s1)); height: calc(var(--ctl-s) - var(--s1)); border-radius: var(--r-s); }
+.pa-line-note button:hover { background: var(--hover); color: var(--text); }
+.pa-line-bloom { position: absolute; top: 50%; width: 46%; height: calc(var(--s6) * 3); margin-top: calc(var(--s6) * -1.5); background: radial-gradient(closest-side at 100% 50%, color-mix(in srgb, var(--pa-c) 42%, transparent), transparent); transform-origin: 100% 50%; animation: pa-bloom var(--dur-alert-bloom) cubic-bezier(0.15, 0.7, 0.3, 1) both; pointer-events: none; }
+@keyframes pa-bloom { 0% { opacity: 0; transform: scale(0.15, 0.5); } 22% { opacity: 1; } 100% { opacity: 0; transform: scale(1.9, 1.1); } }
+@keyframes pa-swing { 0%, 100% { transform: none; } 15% { transform: rotate(22deg); } 35% { transform: rotate(-17deg); } 55% { transform: rotate(11deg); } 78% { transform: rotate(-5deg); } }
+
+.pa-isle { --pa-c: var(--up); position: fixed; top: var(--s1); left: 50%; z-index: var(--z-notice); width: min(680px, calc(100vw - var(--s6))); height: 48px; overflow: hidden; transform: translateX(-50%); border-radius: var(--r-l); background: var(--overlay); box-shadow: var(--shadow); animation: pa-isle-open var(--dur-alert-open) cubic-bezier(0.2, 0.9, 0.25, 1); }
+.pa-isle[data-side="down"] { --pa-c: var(--down); }
+.pa-isle-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px auto auto; align-items: center; gap: var(--s3); height: 100%; padding: 0 var(--s2) 0 var(--s3); }
+.pa-isle-text { display: flex; align-items: baseline; gap: var(--s3); min-width: 0; overflow: hidden; white-space: nowrap; }
+.pa-isle-text strong { overflow: hidden; font-size: var(--fs-l); font-weight: 600; text-overflow: ellipsis; }
+.pa-isle-text > span { color: var(--text-2); font-size: var(--fs-s); }
+.pa-isle-price { color: var(--pa-c); }
+.pa-spark { width: 96px; height: 30px; overflow: visible; fill: none; }
+.pa-spark-level { stroke: var(--text-3); stroke-dasharray: 3 4; }
+.pa-spark-line { stroke: var(--pa-c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: pa-draw var(--dur-alert-draw) cubic-bezier(0.4, 0, 0.2, 1) both; }
+.pa-spark-dot { fill: var(--pa-c); }
+@keyframes pa-isle-open { from { width: 320px; background: transparent; } }
+@keyframes pa-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pa-isle, .pa-spark-line, .pa-line[data-state="lit"] .pa-line-tag svg { animation: none; }
+  .pa-line-bloom { display: none; }
+}
+
+.pa-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.pa-list { flex: 1; min-height: 0; padding: 0 var(--s2); overflow-y: auto; }
+.pa-list h4 { margin: 0; padding: var(--s3) var(--s2) var(--s1); color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; }
+.pa-list ul { margin: 0; padding: 0; list-style: none; }
+.pa-empty { margin: 0; padding: var(--s2); color: var(--text-2); font-size: var(--fs-s); }
+.pa-row { display: flex; align-items: center; gap: var(--s1); min-height: 48px; padding-inline-end: var(--s1); border-radius: var(--r-l); }
+.pa-row:hover { background: var(--hover); }
+.pa-row-open { display: flex; flex: 1; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s2); text-align: left; }
+.pa-row-text { display: flex; flex-direction: column; min-width: 0; }
+.pa-row-text :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-row-text b { font-size: var(--fs-b); font-weight: 500; }
+.pa-row-text small { color: var(--text-2); font-size: var(--fs-xs); }
+.pa-row-text b[data-new]::after { content: ""; display: inline-block; width: var(--s1); height: var(--s1); margin-inline-start: var(--s1); border-radius: var(--r-round); background: var(--warning); vertical-align: middle; }
+.pa-row-gap { flex: none; color: var(--text-2); font-size: var(--fs-xs); }
+.pa-row-remove { visibility: hidden; }
+.pa-row:is(:hover, :focus-within) .pa-row-remove { visibility: visible; }
+.pa-switches { display: flex; flex: none; flex-direction: column; gap: var(--s1); padding: var(--s3) var(--s4); background: var(--hover); }
+.pa-sound-link { align-self: flex-start; margin-inline-start: calc(-1 * var(--s2)); }

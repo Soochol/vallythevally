@@ -16,7 +16,7 @@ export interface ChatWindowRect {
   readonly height: number;
 }
 
-export type SideSheetTab = "news" | "board" | "requests";
+export type SideSheetTab = "alerts" | "news" | "board" | "requests";
 export type SheetWidthPreset = "narrow" | "half" | "wide";
 export type CommPanelTab = SideSheetTab;
 export type CommunityUnreadKey = SideSheetTab | "chat";
@@ -25,13 +25,14 @@ export type SheetWidthsMap = Readonly<Record<SideSheetTab, SheetWidthPreset>>;
 export type UnreadByTabMap = Readonly<Record<CommunityUnreadKey, number>>;
 
 export const DEFAULT_SHEET_WIDTHS: SheetWidthsMap = {
+  alerts: "narrow",
   news: "narrow",
   board: "half",
   requests: "half",
 };
 
 export function isSideSheetTab(value: unknown): value is SideSheetTab {
-  return value === "news" || value === "board" || value === "requests";
+  return value === "alerts" || value === "news" || value === "board" || value === "requests";
 }
 
 export function isSheetWidthPreset(value: unknown): value is SheetWidthPreset {
@@ -119,6 +120,7 @@ function sanitizeChatWindowRect(raw: unknown): ChatWindowRect | null {
 
 function emptyUnreadByTab(): UnreadByTabMap {
   return {
+    alerts: 0,
     news: 0,
     board: 0,
     requests: 0,
@@ -132,6 +134,7 @@ function parseSheetWidths(raw: unknown): SheetWidthsMap {
   }
   const record = raw as Record<string, unknown>;
   return {
+    alerts: isSheetWidthPreset(record.alerts) ? record.alerts : DEFAULT_SHEET_WIDTHS.alerts,
     news: isSheetWidthPreset(record.news) ? record.news : DEFAULT_SHEET_WIDTHS.news,
     board: isSheetWidthPreset(record.board) ? record.board : DEFAULT_SHEET_WIDTHS.board,
     requests: isSheetWidthPreset(record.requests) ? record.requests : DEFAULT_SHEET_WIDTHS.requests,

@@ -761,7 +761,7 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
     const beforeResume = resumeCalls;
     fireEvent.click(within(pop).getByRole("button", { name: "미리 듣기" }));
     expect(resumeCalls).toBeGreaterThan(beforeResume);
-    expect(oscillatorCount).toBe(2);
+    await waitFor(() => expect(oscillatorCount).toBe(2));
     await waitFor(() => expect(within(pop).queryByTestId("hl-sound-blocked")).toBeNull());
 
     fireEvent.click(soundSwitch);

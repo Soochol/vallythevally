@@ -71,7 +71,7 @@ async function hoverAfterLastBar(page: Page): Promise<void> {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     if (!probe) throw new Error("차트 프로브가 없습니다");
     const box = probe.chart.chartElement().getBoundingClientRect();
-    return { x: box.x + probe.chart.timeScale().width() - 10, y: box.y + box.height * 0.5 };
+    return { x: box.x + probe.chart.timeScale().width() - 24, y: box.y + box.height * 0.5 };
   });
   await page.mouse.move(pos.x, pos.y);
 }

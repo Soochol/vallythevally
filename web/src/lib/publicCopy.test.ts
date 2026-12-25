@@ -10,6 +10,7 @@ import * as orderAccount from "../features/order/orderAccount";
 import * as orderCapabilities from "../orders/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
 import * as unresolvedText from "../features/order/unresolvedText";
+import * as alertText from "../features/price-alerts/alertText";
 import * as relayLimitsCopy from "../features/relay-limits/copy";
 import * as linkText from "../features/status/linkText";
 import * as sunsetCopy from "../features/sunset/copy";
@@ -58,6 +59,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/journal-page/rules/ruleText.ts": ruleText,
   "/src/features/order/orderAccount.ts": orderAccount,
+  "/src/features/price-alerts/alertText.ts": alertText,
   "/src/orders/order/orderCapabilities.ts": orderCapabilities,
   "/src/features/sunset/copy.ts": sunsetCopy,
   "/src/features/relay-limits/copy.ts": relayLimitsCopy,

@@ -14,7 +14,9 @@ import {
   railNavPagesFor,
   type RailNavPageId,
 } from "./railModel";
+import { useUnseenAlertCount } from "../price-alerts/AlertBell";
 import {
+  AlertsGlyph,
   BacktestGlyph,
   BoardGlyph,
   ChatGlyph,
@@ -60,7 +62,7 @@ function RailSheetItem({ tab, page, label, unread = 0, children }: RailSheetItem
     </>
   );
 
-  if (tab !== "news" && page === tab) {
+  if (tab !== "news" && tab !== "alerts" && page === tab) {
     return (
       <Link to={pathOfPage(tab)} className="page-rail-item" title={label} data-hover-tooltip="icon" aria-current="page">
         {content}
@@ -92,6 +94,7 @@ export function PageRail({ page }: { page: PageId }) {
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const toggleChat = useCommPanelStore((s) => s.toggleChat);
 
+  const unseenAlerts = useUnseenAlertCount();
   const showChatBadge = !chatBadgeMuted && unreadByTab.chat > 0;
 
   return (
@@ -125,6 +128,9 @@ export function PageRail({ page }: { page: PageId }) {
       </div>
 
       <div className="page-rail-group page-rail-common" data-group="common">
+        <RailSheetItem tab="alerts" page={page} label="가격 알림" unread={unseenAlerts}>
+          <AlertsGlyph />
+        </RailSheetItem>
         <button
           type="button"
           className="page-rail-item"

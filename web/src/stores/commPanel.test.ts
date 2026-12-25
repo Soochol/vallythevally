@@ -224,6 +224,7 @@ describe("commPanel store", () => {
       open: true,
       tab: "board",
       sheetWidths: {
+        alerts: "narrow",
         news: "narrow",
         board: "wide",
         requests: "half",

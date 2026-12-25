@@ -10,6 +10,7 @@ import { type PeriodChartSettings, type PeriodProfile, samePeriodSettings } from
 import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { type BrokerPrefs, mergeBrokerPrefs } from "../layout/windows/brokerPrefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../layout/windows/orderEntries";
+import type { SoundPrefs } from "../persist/soundPrefs";
 import { resolveLadderDensity, type OrderSettings } from "../layout/windows/orderSettings";
 import { activeThresholdWon, isValidThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
@@ -35,6 +36,7 @@ interface UiStore {
   setPlacementMode(mode: LayoutMode): void;
   setVenue(venue: Venue): void;
   setOrderSettings(settings: OrderSettings): void;
+  setSounds(change: (sounds: SoundPrefs) => SoundPrefs): void;
   rememberOrderEntry(key: string, entry: OrderEntry): void;
   takeOrderWindow(layoutId: string, window: string): OrderEntries;
   restoreOrderWindow(layoutId: string, window: string, entries: OrderEntries): void;
@@ -88,6 +90,10 @@ export const useUiStore = create<UiStore>()((set, get) => {
     clearRecent: () => edit((p) => (p.recentSymbols.length === 0 ? p : { ...p, recentSymbols: [] })),
     setLastLayoutId: (id) => edit((p) => (p.lastLayoutId === id ? p : { ...p, lastLayoutId: id })),
     setPlacementMode: (placementMode) => edit((p) => (p.placementMode === placementMode ? p : { ...p, placementMode })),
+    setSounds: (change) => edit((p) => {
+      const sounds = change(p.sounds);
+      return p.sounds === sounds ? p : { ...p, sounds };
+    }),
     setOrderSettings: (orderSettings) => edit((p) => (p.orderSettings === orderSettings ? p : { ...p, orderSettings })),
     rememberOrderEntry: (key, entry) => edit((p) => ({ ...p, orderEntries: withOrderEntry(p.orderEntries, key, entry) })),
     takeOrderWindow: (layoutId, window) => {

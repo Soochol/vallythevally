@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { isIndexCode } from "../../lib/symbol";
+import { useStoreValue } from "../../lib/valueStore";
+import { unseenAlertTitle } from "../../stores/alertTitle";
 import { useCell } from "../../stores/layout";
 import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { liveQuoteOf } from "../../stores/quoteBook";
@@ -32,6 +34,7 @@ export function TabTitle() {
   const client = useQueryClient();
   const mock = useMockEnvironment();
   const unseenFill = useUnseenFill();
+  const unseenAlert = useStoreValue(unseenAlertTitle, (title) => title);
   const tone = useConnectionView().tone;
   const cellId = useSelectionStore((s) => s.activeCell);
   const code = useCell(cellId).symbol;
@@ -48,7 +51,7 @@ export function TabTitle() {
       return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code), expected: isExpectedQuote(quote) } };
     };
     const apply = () => {
-      const next = composeTitle({ base, mock, unseenFill, symbol: symbolOf() });
+      const next = composeTitle({ base, mock, unseenFill, unseenAlert, symbol: symbolOf() });
       if (document.title !== next) document.title = next;
     };
     apply();
@@ -57,7 +60,7 @@ export function TabTitle() {
       clearInterval(timer);
       document.title = base;
     };
-  }, [client, code, mock, showsSymbol, unseenFill]);
+  }, [client, code, mock, showsSymbol, unseenAlert, unseenFill]);
 
   return null;
 }

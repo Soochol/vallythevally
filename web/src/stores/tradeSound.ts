@@ -3,8 +3,10 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
 import { lastOrderSoundAt, subscribeOrderSounds } from "./orderSound";
 import { activeThresholdWon, isTradeHighlightSoundEnabled, type TradeHighlight } from "../layout/windows/tradeHighlight";
-import { audibleTradeSides, TRADE_SOUND_MAX_BACKLOG_SEC, TRADE_SOUND_TONES, tradeSoundPreviewSteps } from "./tradeSoundGate";
-import { createTonePlayer, type TonePlayer } from "../lib/sound/tonePlayer";
+import type { SoundEvent } from "../persist/soundPrefs";
+import { playEventSound } from "./eventSound";
+import { audibleTradeSides, TRADE_SOUND_MAX_BACKLOG_SEC, TRADE_SOUND_TONES, type TradeSoundSide } from "./tradeSoundGate";
+import { createTonePlayer, type TonePlayer, type TonePlayOptions } from "../lib/sound/tonePlayer";
 import { marketSocket } from "./realtime";
 import { useUiStore } from "./ui";
 
@@ -15,7 +17,7 @@ export interface TradeSoundSocket {
 
 export interface TradeSoundHubDeps {
   readonly socket: TradeSoundSocket;
-  readonly player: Pick<TonePlayer, "play" | "prime" | "dropBacklog">;
+  readonly player: Pick<TonePlayer, "dropBacklog"> & { playSide(side: TradeSoundSide): boolean };
   readonly getHighlight: () => TradeHighlight;
   readonly subscribeHighlight: (listener: () => void) => () => void;
   readonly lastOrderSoundAt: () => number;
@@ -54,8 +56,7 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
     if (currentPin !== sub) return;
 
     for (const side of audibleTradeSides(event.trades, nowMs(), activeThresholdWon(highlight), deps.lastOrderSoundAt())) {
-      const played = deps.player.play(TRADE_SOUND_TONES[side], { requireRunning: true, maxBacklogSec: TRADE_SOUND_MAX_BACKLOG_SEC });
-      if (!played) return;
+      if (!deps.player.playSide(side)) return;
     }
   };
 
@@ -110,10 +111,16 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
 }
 
 const tradeSoundPlayer = createTonePlayer();
+const EVENT_OF_SIDE = { buy: "big-buy", sell: "big-sell" } as const satisfies Record<TradeSoundSide, SoundEvent>;
+
+const playTradeSide = (side: TradeSoundSide, options?: TonePlayOptions): boolean => playEventSound(tradeSoundPlayer, EVENT_OF_SIDE[side], TRADE_SOUND_TONES[side], options);
 
 export const tradeSoundHub = createTradeSoundHub({
   socket: marketSocket,
-  player: tradeSoundPlayer,
+  player: {
+    dropBacklog: () => tradeSoundPlayer.dropBacklog(),
+    playSide: (side) => playTradeSide(side, { requireRunning: true, maxBacklogSec: TRADE_SOUND_MAX_BACKLOG_SEC }),
+  },
   getHighlight: () => useUiStore.getState().prefs.tradeHighlight,
   subscribeHighlight: (listener) =>
     useUiStore.subscribe((state, prev) => {
@@ -134,6 +141,9 @@ export function primeTradeSound(): void {
   tradeSoundPlayer.prime();
 }
 
-export function previewTradeSound(): boolean {
-  return tradeSoundPlayer.play(tradeSoundPreviewSteps());
+const PREVIEW_SELL_AFTER_MS = 295;
+
+export function previewTradeSound(): void {
+  playTradeSide("buy");
+  setTimeout(() => playTradeSide("sell"), PREVIEW_SELL_AFTER_MS);
 }

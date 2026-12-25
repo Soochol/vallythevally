@@ -427,7 +427,7 @@ export function useOrderWrites(
       },
       onResult: (command) => {
         const sweep = sweepOf();
-        if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted");
+        if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted", symbolName);
         if (command.state === "rejected" && !(sweep !== null && neverLeft(command))) signalOrderRejected();
         if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
         if (sweep === null) return;

@@ -1,6 +1,7 @@
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { ShellAlertButton } from "../status/ShellAlertButton";
+import { AlertBell } from "../price-alerts/AlertBell";
 import { FindButton } from "../topbar/FindButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
@@ -37,6 +38,7 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
       <div className="page-topbar-end">
         {!navOnTop && find}
         <TopbarClock />
+        <AlertBell />
         <ShellAlertButton variant="desktop" />
         <AccountMenuButton siteControls={navOnTop} />
       </div>

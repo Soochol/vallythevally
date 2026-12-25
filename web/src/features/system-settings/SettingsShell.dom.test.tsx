@@ -144,7 +144,7 @@ test("상세 머리에는 이 메뉴 이름이 붙은 뒤로 단추가 있고 �
 test("화면 메뉴의 이름은 화면이고 메뉴는 내 계정, 쓰기 편하게, 자료 순으로 묶인다", () => {
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
-  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["계정", "증권사 · 계좌", "화면", "단축키", "데이터"]);
+  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["계정", "증권사 · 계좌", "화면", "단축키", "소리", "데이터"]);
 });
 
 test("휴대폰은 목록에서 내용으로 들어가고 상세에서 한 단계씩 돌아온다", () => {

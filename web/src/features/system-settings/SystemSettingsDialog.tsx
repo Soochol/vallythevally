@@ -6,7 +6,7 @@ import { useKiwoomKeys } from "../../session/system";
 import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
-import { BellIcon, ChartIcon, DatabaseIcon, InfoIcon, KeyboardIcon, MonitorIcon, UserIcon, WalletIcon } from "../../ui/icons";
+import { BellIcon, ChartIcon, DatabaseIcon, InfoIcon, KeyboardIcon, MonitorIcon, SoundIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { AccountCountMark } from "./AccountCountMark";
 import { GeneralMenuContent } from "./GeneralMenuContent";
 import { HotkeysMenuContent } from "./HotkeysMenuContent";
@@ -20,11 +20,13 @@ import { ScreenerStorageSection } from "./ScreenerStorageSection";
 import { SettingsDetailBody } from "./SettingsDetailBody";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsShell } from "./SettingsShell";
+import { SoundMenuContent, SoundResetButton } from "../sound-settings/SoundMenuContent";
 
 const MENU_ICON: Record<SystemMenuId, ReactNode> = {
   kiwoom: <WalletIcon />,
   general: <MonitorIcon />,
   hotkeys: <KeyboardIcon />,
+  sounds: <SoundIcon />,
   data: <DatabaseIcon />,
   collector: <ChartIcon size={16} />,
   account: <UserIcon />,
@@ -47,6 +49,8 @@ function renderMenu(id: SystemMenuId, desktop: boolean): ReactNode {
       return <CollectorBoard />;
     case "hotkeys":
       return desktop ? <HotkeysMenuContent /> : null;
+    case "sounds":
+      return desktop ? <SoundMenuContent /> : null;
     case "general":
       return <GeneralMenuContent />;
     case "data":
@@ -84,6 +88,7 @@ function SystemSettingsBody({ place }: { place: SettingsPlace }) {
       menus={menus}
       menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={keys?.length ?? 0} tone={tone} /> : null)}
       headExtra={mock ? <span className="ui-badge flex-none font-medium" data-tone="warning">모의투자</span> : null}
+      menuHeadActions={(id) => (id === "sounds" ? <SoundResetButton /> : null)}
       renderMenu={(id) => renderMenu(id, desktop)}
       renderDetail={(detail) => <SettingsDetailBody detail={detail} vault={null} />}
     />
