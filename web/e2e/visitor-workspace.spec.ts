@@ -370,7 +370,7 @@ const MEMBER_ACTIONS: readonly (readonly [string, (page: Page) => Promise<void>]
   ["일반주문 창", addWindow("일반주문")],
   ["레이아웃 펼쳐 보기", (page) => page.getByRole("button", { name: /^레이아웃:/ }).click()],
   ["레이아웃 저장 단축키", (page) => page.keyboard.press("Control+s")],
-  ["그리기 도구", (page) => page.getByRole("button", { name: "추세선", exact: true }).click()],
+  ["그리기 도구", (page) => page.getByRole("button", { name: "추세선 고정 도구", exact: true }).click()],
   ["호가 복기", async (page) => {
     await chartFrame(page, 2).hover();
     await chartFrame(page, 2).getByRole("button", { name: "호가 복기" }).click();

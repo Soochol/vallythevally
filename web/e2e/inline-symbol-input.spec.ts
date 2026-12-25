@@ -299,7 +299,7 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
   await expect(canvasWindow(page, "book").getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(canvasWindow(page, "book")).toContainText("이 창은 주식만 보입니다");
 
-  await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true }).click();
+  await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선 고정 도구", exact: true }).click();
   const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await chartTrigger.click();
   const chartInput = page.getByTestId("inline-symbol-input");
