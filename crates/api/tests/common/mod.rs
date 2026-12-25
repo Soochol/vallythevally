@@ -278,6 +278,16 @@ impl Browser {
         response
     }
 
+    pub async fn send_for_screen(&mut self, method: reqwest::Method, path: &str, body: &str, screen_account: &str) -> reqwest::Response {
+        let mut request = self.http.request(method, format!("{}{path}", self.base)).header("origin", self.base.clone()).header("content-type", "application/json").header("x-vally-account", screen_account).body(body.to_owned());
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        let response = request.send().await.unwrap();
+        self.remember(&response);
+        response
+    }
+
     pub async fn post(&mut self, path: &str, body: &str) -> reqwest::Response {
         self.send(reqwest::Method::POST, path, body).await
     }

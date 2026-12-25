@@ -14,6 +14,7 @@ export interface PublicSession {
   createdAt: number;
   nickname?: string | null;
   email?: string | null;
+  account?: string;
 }
 
 const UNAVAILABLE_API = /^\/api\/(ws|account|system|trading)(\/|$)/;
@@ -158,10 +159,30 @@ export class PublicMode {
   kind: ServerModeKind = "local";
   session: PublicSession | null = null;
   visitorAccess: VisitorAccess = "closed";
-  readonly documents: PublicDocuments;
+  private readonly unowned: PublicDocuments;
+  private readonly owned = new Map<string, PublicDocuments>();
 
-  constructor(seed: UserDocuments, now: () => number) {
-    this.documents = new PublicDocuments(seed, now);
+  constructor(private readonly seed: UserDocuments, private readonly now: () => number) {
+    this.unowned = new PublicDocuments(seed, now);
+  }
+
+  get documents(): PublicDocuments {
+    const account = this.session?.account;
+    return account === undefined ? this.unowned : this.documentsOf(account);
+  }
+
+  documentsOf(account: string): PublicDocuments {
+    const existing = this.owned.get(account);
+    if (existing) return existing;
+    const created = new PublicDocuments(this.seed, this.now);
+    this.owned.set(account, created);
+    return created;
+  }
+
+  private screenOfAnotherAccount(request: Request, pathname: string): boolean {
+    const account = this.session?.account;
+    const screen = request.headers()["x-vally-account"];
+    return pathname.startsWith("/v1/document") && account !== undefined && screen !== undefined && screen !== account;
   }
 
   enable(session: PublicSession | null): void {
@@ -193,6 +214,7 @@ export class PublicMode {
       }
     }
     if (pathname === "/v1/heatmap/catalog" && method === "GET") return this.session ? { body: { version: 0, updatedAtMs: 0, themes: [] } } : failure(401, "unauthorized", "로그인이 필요합니다");
+    if (this.screenOfAnotherAccount(request, pathname)) return failure(409, "account_changed", "다른 계정으로 로그인되어 있습니다");
     const communityReply = defaultCommunityBaselineReply(pathname, method);
     if (communityReply) return communityReply;
     const documentReply = this.documents.handle(request);
