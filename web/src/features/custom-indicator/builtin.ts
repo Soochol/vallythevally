@@ -28,7 +28,7 @@ interface Line {
 
 const look = (color: IndicatorColor | null, width: number, view: CustomIndicatorPlotView = "line"): Line["look"] => ({ color, width, view });
 
-const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, label: string = LINE_LABEL[part]): Line => ({
+const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, label: string = LINE_LABEL[part]!): Line => ({
   expression,
   label,
   look: look(partColor(config.spec, config.style.colors, part), config.style.width),

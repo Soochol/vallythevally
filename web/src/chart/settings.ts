@@ -881,7 +881,7 @@ export function setIndicatorPlacement(s: ChartSettings, id: string, placement: P
   return { ...s, indicators, panels };
 }
 
-export function removeIndicator(s: ChartSettings, id: string): ChartSettings {
+export function removeIndicator<S extends PeriodChartSettings>(s: S, id: string): S {
   const gone = s.indicators.find((i) => i.id === id);
   if (!gone) return s;
   const indicators = s.indicators.filter((i) => i !== gone);
