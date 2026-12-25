@@ -4,6 +4,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type ChartPop } from "../../stores/selection";
 import { Popover } from "../../ui/Popover";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
+import { loadIndicatorDetail } from "./IndicatorDetail";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
@@ -27,6 +28,7 @@ export function preloadChartPops(): void {
   void loadChartSettings().catch(() => {});
   void loadIndicatorPopover().catch(() => {});
   void loadLegendPopover().catch(() => {});
+  void loadIndicatorDetail().catch(() => {});
 }
 
 export function ChartPopHost() {

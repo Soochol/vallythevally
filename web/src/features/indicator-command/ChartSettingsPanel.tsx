@@ -7,7 +7,7 @@ import { ChartSettingsSections, useChartSettingsModified } from "../chart-settin
 import { Popover } from "../../ui/Popover";
 import { OVERLAY_GAP } from "../../ui/position";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
-import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
+import { IndicatorDetail } from "./IndicatorDetail";
 import { cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
@@ -132,7 +132,7 @@ function OpenPanel({ cellId, panel }: { cellId: WindowId; panel: ChartSettingsPa
             inline={{
               detail: panel.detail,
               onDetail: (detail) => (detail ? openChartSettingsPanelDetail(cellId, detail) : closeChartSettingsPanelDetail(cellId)),
-              renderDetail: (detail) => <IndicatorDetailPanel cellId={cellId} detail={detail} />,
+              renderDetail: (detail) => <IndicatorDetail cellId={cellId} detail={detail} />,
             }}
           />
         ) : (
