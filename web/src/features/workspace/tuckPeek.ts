@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { hasOpenLayerFrom, isInLayerOpenedFrom } from "../../ui/topLayer";
 
 export const TUCK_PEEK_PANEL_ID = "tucked-peek-panel";
 
@@ -24,15 +25,23 @@ export function openPeek(window: WindowId, anchor: number): void {
   useTuckPeek.setState({ window, anchor });
 }
 
+const peekFrame = () => document.querySelector("[data-tucked-peek]");
+
 function peekInUse(): boolean {
-  const frame = document.querySelector("[data-tucked-peek]");
+  const frame = peekFrame();
   if (!frame) return false;
-  return frame.querySelector("[aria-haspopup][aria-expanded=true]") !== null || (frame.contains(document.activeElement) && isTypingTarget(document.activeElement));
+  return hasOpenLayerFrom(frame) || (frame.contains(document.activeElement) && isTypingTarget(document.activeElement));
+}
+
+function staysWithPeek(target: Element): boolean {
+  if (target.closest("[data-tucked-peek], [data-tucked-tag]")) return true;
+  const frame = peekFrame();
+  return frame !== null && isInLayerOpenedFrom(frame, target);
 }
 
 export function reachPeek(target: EventTarget | null): void {
   holdPeek();
-  if (target instanceof Element && target.closest("[data-tucked-peek], [data-tucked-tag]")) return;
+  if (target instanceof Element && staysWithPeek(target)) return;
   pendingClose = window.setTimeout(() => {
     if (!peekInUse()) closePeek();
   }, PEEK_LINGER_MS);

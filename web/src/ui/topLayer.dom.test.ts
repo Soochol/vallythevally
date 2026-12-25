@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OVERLAY_GAP } from "./position";
-import { mountLayer } from "./topLayer";
+import { hasOpenLayerFrom, mountLayer } from "./topLayer";
 
 interface LayerTestEnv {
   readonly rafQueue: FrameRequestCallback[];
@@ -570,5 +570,36 @@ describe("mountLayer 후속 dblclick 억제", () => {
 
     expect(onDblClick).not.toHaveBeenCalled();
     expect(second.defaultPrevented).toBe(true);
+  });
+});
+
+describe("떠 있는 부품을 연 곳", () => {
+  it("메뉴 항목을 눌러 메뉴가 닫히고 연 대화상자도 메뉴를 연 곳의 것이고, 다른 곳을 눌러 연 것은 아니다", () => {
+    const source = document.body.appendChild(document.createElement("div"));
+    const opener = source.appendChild(document.createElement("button"));
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    const layer = () => {
+      const panel = document.body.appendChild(document.createElement("div"));
+      panel.showPopover = () => {};
+      panel.hidePopover = () => {};
+      return panel;
+    };
+
+    const menu = layer();
+    const item = menu.appendChild(document.createElement("button"));
+    const closeMenu = mountLayer(menu, { trigger: opener, onClose: () => {} });
+    item.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    closeMenu();
+    menu.remove();
+    const dialog = layer();
+    const closeDialog = mountLayer(dialog, { onClose: () => {} });
+    expect(hasOpenLayerFrom(source)).toBe(true);
+    closeDialog();
+
+    elsewhere.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const other = mountLayer(layer(), { onClose: () => {} });
+    expect(hasOpenLayerFrom(source)).toBe(false);
+    other();
+    document.body.replaceChildren();
   });
 });

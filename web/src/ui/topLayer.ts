@@ -1,6 +1,24 @@
 import { OVERLAY_GAP, placeOverlay, type Placement, type Rect } from "./position";
-interface Layer { panel: HTMLElement; options: LayerOptions }
+interface Layer { panel: HTMLElement; options: LayerOptions; openedFrom: ReadonlySet<Node> }
 const layers: Layer[] = [];
+const floating = new Set<Layer>();
+let pressedLineage: ReadonlySet<Node> | null = null;
+const rememberPressed = (event: Event) => { pressedLineage = event.target instanceof Node ? lineageOf(event.target) : null; };
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", rememberPressed, true);
+  window.addEventListener("keydown", rememberPressed, true);
+}
+function lineageOf(opener: Node | null): ReadonlySet<Node> {
+  const lineage = new Set<Node>();
+  for (let node = opener; node; node = node.parentNode) {
+    lineage.add(node);
+    for (const layer of floating) if (layer.panel === node) layer.openedFrom.forEach((source) => lineage.add(source));
+  }
+  return lineage;
+}
+export const isInLayerOpenedFrom = (source: Node, target: Node): boolean =>
+  [...floating].some((layer) => layer.openedFrom.has(source) && layer.panel.contains(target));
+export const hasOpenLayerFrom = (source: Node): boolean => layers.some((layer) => layer.openedFrom.has(source));
 const PASSTHROUGH = "[data-layer-passthrough]";
 let pressedLayer: Layer | null = null;
 const clearPressedLayer = () => { pressedLayer = null; };
@@ -152,7 +170,8 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
   panel.showPopover();
-  const layer: Layer = { panel, options };
+  const layer: Layer = { panel, options, openedFrom: options.trigger ? lineageOf(options.trigger) : pressedLineage ?? lineageOf(focusTarget) };
+  floating.add(layer);
   if (options.dismiss !== false) {
     if (!layers.length) {
       window.addEventListener("keydown", onKey, true);
@@ -267,6 +286,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     }
     const index = layers.indexOf(layer);
     if (index >= 0) layers.splice(index, 1);
+    floating.delete(layer);
     releaseKeys();
     if (!layers.length) {
       document.removeEventListener("pointerdown", onDown, true);

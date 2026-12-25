@@ -319,3 +319,63 @@ test("이름표가 많아도 지수 글자와 겹치지 않고 키보드로 눌�
   await expect(tags(page)).toHaveCount(5);
   expect(rounded(await boxOf(frameOf(page, "trades-a5"))).width).toBeGreaterThan(200);
 });
+
+const HYNIX: LayoutWindow = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS };
+const TWO_CHARTS: LayoutWindow[] = [WINDOWS[0]!, HYNIX, WINDOWS[2]!];
+const TWO_CHART_RECTS = { "cell-0": RECTS["cell-0"], "cell-1": RECTS.trades, watchlist: RECTS.watchlist };
+const TWO_CHART_SEED: Seed = {
+  windows: TWO_CHARTS,
+  canvas: { rects: TWO_CHART_RECTS, order: Object.keys(TWO_CHART_RECTS) },
+  dock: { root: { ...DOCK_ROOT, second: { ...DOCK_ROOT.second, first: group("g2", "cell-1") } }, floats: [] },
+};
+
+async function raise(page: Page, id: string): Promise<void> {
+  await page.mouse.move(2, 2);
+  await tag(page, id).hover();
+  await expect(peek(page)).toBeVisible();
+}
+
+const OVERLAYS = [
+  { name: "우클릭 메뉴", id: "cell-1", button: "right", trigger: (page: Page) => peek(page).locator("[data-bar-count]"), overlay: (page: Page) => page.getByRole("menu") },
+  { name: "종목 입력", id: "cell-1", button: "left", trigger: (page: Page) => peek(page).locator("[data-inline-symbol-trigger]"), overlay: (page: Page) => page.getByTestId("inline-symbol-popover") },
+  { name: "이동평균 설정", id: "cell-1", button: "left", trigger: (page: Page) => peek(page).getByRole("button", { name: "이동평균 설정 열기" }).first(), overlay: (page: Page) => page.locator("[data-legend-pop]") },
+  { name: "관심종목에 넣기", id: "watchlist", button: "left", trigger: (page: Page) => peek(page).getByRole("button", { name: "관심종목에 넣기" }), overlay: (page: Page) => page.getByRole("dialog", { name: "종목 검색" }) },
+];
+
+for (const { name, id, button, trigger, overlay } of OVERLAYS) {
+  test(`올라온 창에서 연 ${name} 창으로 포인터를 옮겨도 올라온 창은 남고, 닫고 벗어나면 내려간다`, async ({ page, scenario }) => {
+    await page.clock.install({ time: new Date("2026-11-09T10:00:00+09:00") });
+    seed(scenario, "canvas", TWO_CHART_SEED);
+    await open(page);
+    await tuck(page, "canvas", id);
+    await raise(page, id);
+    await trigger(page).click({ button: button as "left" | "right" });
+    await expect(overlay(page)).toBeVisible();
+    const box = await boxOf(overlay(page));
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 60), { steps: 8 });
+    await page.clock.runFor(1_000);
+    await expect(peek(page)).toBeVisible();
+    await page.mouse.move(2, 2, { steps: 4 });
+    await page.clock.runFor(1_000);
+    await expect(peek(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+    await page.locator('button[title^="종목 검색"]').hover();
+    await expect(peek(page)).toHaveCount(0);
+  });
+}
+
+test("다른 창에서 연 팝오버가 남아 있어도 올라온 창은 벗어나면 내려간다", async ({ page, scenario }) => {
+  await page.clock.install({ time: new Date("2026-11-09T10:00:00+09:00") });
+  seed(scenario, "canvas", TWO_CHART_SEED);
+  await open(page);
+  await tuck(page, "canvas", "cell-1");
+  await page.locator('[data-inline-symbol-trigger="cell-0"]').click();
+  await expect(page.getByTestId("inline-symbol-popover")).toBeVisible();
+  await tag(page, "cell-1").hover();
+  await expect(peek(page)).toBeVisible();
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(1_000);
+  await expect(peek(page)).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-popover")).toBeVisible();
+});
