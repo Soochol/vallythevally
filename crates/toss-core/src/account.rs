@@ -1,6 +1,6 @@
 use broker_core::account::{Unreadable, stock_code};
 use broker_core::toss_seats::is_kr_stock;
-use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, FillCost, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde::Deserialize;
 
 use crate::parse::{parse_decimal_i64, parse_decimal_u32, parse_decimal_u64, parse_iso8601_ms, parse_ratio_percent_centi};
@@ -210,6 +210,22 @@ struct OrderExecutionItem {
     average_filled_price: Option<String>,
     #[serde(default, rename = "filledAt")]
     filled_at: Option<String>,
+    #[serde(default)]
+    commission: Option<String>,
+    #[serde(default)]
+    tax: Option<String>,
+}
+
+impl OrderExecutionItem {
+    fn cost(&self, side: OrderSide) -> Option<FillCost> {
+        let fee = parse_decimal_u64(self.commission.as_deref()?)?;
+        let tax = match (self.tax.as_deref(), side) {
+            (Some(tax), _) => parse_decimal_u64(tax)?,
+            (None, OrderSide::Buy) => 0,
+            (None, OrderSide::Sell) => return None,
+        };
+        Some(FillCost { fee, tax })
+    }
 }
 
 #[derive(Deserialize)]
@@ -318,14 +334,16 @@ pub fn parse_closed_orders(body: &str) -> Result<(Vec<Fill>, Option<String>), Un
             .or_else(|| parse_iso8601_ms(&item.ordered_at))
             .ok_or(Unreadable("체결 시각"))?;
         let order_no = OrderNo::parse(item.order_id.trim()).map_err(|_| Unreadable("주문번호"))?;
+        let side = parse_side(&item.side)?;
         fills.push(Fill {
             order_no,
             symbol,
-            side: parse_side(&item.side)?,
+            side,
             quantity,
             price,
             filled_at_ms,
             venue: OrderVenue::Sor,
+            cost: item.execution.cost(side),
         });
     }
     let next_cursor = if envelope.result.has_next { envelope.result.next_cursor.filter(|cursor| !cursor.is_empty()) } else { None };
@@ -449,6 +467,20 @@ mod tests {
         assert_eq!((fills[0].order_no.as_str(), fills[0].symbol.as_str(), fills[0].side, fills[0].quantity, fills[0].price, fills[0].venue), ("ord_filled_1", "005930", OrderSide::Sell, 5, 71_100, OrderVenue::Sor));
         assert_eq!(fills[0].filled_at_ms, parse_iso8601_ms("2026-03-29T09:31:15.250+09:00").unwrap());
         assert_eq!(cursor.as_deref(), Some("cursor-page-2"));
+    }
+
+    #[test]
+    fn a_closed_order_carries_its_own_fee_and_tax_and_a_sale_without_tax_stays_unknown() {
+        let cost = |side: &str, commission: &str, tax: &str| {
+            let body = format!(
+                r#"{{"result":{{"orders":[{{"orderId":"o1","symbol":"005930","side":"{side}","orderType":"LIMIT","price":"71000","quantity":"5","currency":"KRW","orderedAt":"2026-03-29T09:30:00.000+09:00","execution":{{"filledQuantity":"5","averageFilledPrice":"71100","commission":{commission},"tax":{tax},"filledAt":"2026-03-29T09:31:15.250+09:00"}}}}],"nextCursor":null,"hasNext":false}}}}"#
+            );
+            parse_closed_orders(&body).unwrap().0[0].cost
+        };
+        assert_eq!(cost("SELL", "\"53\"", "\"711\""), Some(FillCost { fee: 53, tax: 711 }));
+        assert_eq!(cost("BUY", "\"53\"", "null"), Some(FillCost { fee: 53, tax: 0 }));
+        assert_eq!(cost("SELL", "\"53\"", "null"), None);
+        assert_eq!(cost("BUY", "null", "null"), None);
     }
 
     #[test]

@@ -38,6 +38,7 @@ function serve(world: World) {
     return {
       history: { accountRef: "kiwoom:1", today: "2026-12-17", from, to, days, pendingDays },
       past: missing ? { kind: "cut", before: world.cutBefore! } : { kind: "full" },
+      missingDays: [],
     };
   });
   return { asked, fetchDays };

@@ -5,6 +5,7 @@ export type PastCoverage = { readonly kind: "full" } | { readonly kind: "cut"; r
 export interface ExecutionHistory {
   readonly history: TradingExecutionHistory;
   readonly past: PastCoverage;
+  readonly missingDays: readonly string[];
 }
 
 export type BrokerPast = { readonly kind: "full" } | { readonly kind: "served_from" | "refused_day"; readonly day: string };

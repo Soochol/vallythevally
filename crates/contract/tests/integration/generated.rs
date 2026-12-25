@@ -160,6 +160,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AuditRecord>(),
         generated::<AuditPage>(),
         generated::<FillDay>(),
+        generated::<FillCost>(),
         generated::<VaultKdf>(),
         generated::<VaultBlob>(),
         generated::<VaultBlobView>(),

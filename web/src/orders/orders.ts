@@ -503,7 +503,7 @@ export class DirectOrders {
       fills.map(async (day) => ({
         day: isoOfCompactDay(day.day),
         executions: await Promise.all(
-          day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
+          day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue, ...(fill.cost === undefined ? {} : { cost: fill.cost }) })),
         ),
       })),
     );
@@ -556,6 +556,7 @@ export class DirectOrders {
         price: fill.price,
         time: kstClock(fill.filledAtMs),
         venue: fill.venue === "sor" ? ("combined" as const) : fill.venue,
+        ...(fill.cost === undefined ? {} : { cost: fill.cost }),
       })),
     );
     return { accountRef: accountRefOf(target), day: kstDay(this.deps.now()), executions };

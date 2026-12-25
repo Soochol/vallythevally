@@ -23,7 +23,7 @@ function trade(id: string, buys: JournalFill[], sells: JournalFill[], extra: Par
   return {
     id, code: "005930", name: "삼성전자", venue: "krx", entryDay: first.day, exitDay: last.day,
     entryMin: first.minutes, exitMin: last.minutes, entryOrd: ord(first), exitOrd: ord(last), swing: first.day !== last.day,
-    holdDays: 0, holdMin: 0, holdBucket: 0, buys, sells, qty, buyAmt, sellAmt, fee: cost, tax: 0, cost,
+    holdDays: 0, holdMin: 0, holdBucket: 0, buys, sells, qty, buyAmt, sellAmt, fee: cost, tax: 0, cost, costEstimated: true,
     gross: sellAmt - buyAmt, net: sellAmt - buyAmt - cost, avgBuy: buyAmt / qty, avgSell: sellAmt / qty,
     afterBuy: null, exitRet: 0, styleIdx: 0, entrySlot: 1, exitSlot: 1, pairIdx: 0,
     defaultTags: [], defaultMemo: "", demoSeed: 1,

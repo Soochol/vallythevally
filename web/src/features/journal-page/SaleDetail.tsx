@@ -4,13 +4,21 @@ import { salePnl, saleRetPct, type OpenSale, type SaleStatus } from "./realizedT
 
 const STATUS_SENTENCE: Record<SaleStatus, string> = {
   receiving: "체결 내역을 불러오는 중입니다",
+  unasked: "체결 내역을 받으면 차트에 산 자리와 판 자리가 보입니다",
   failed: "체결 내역을 불러오지 못했습니다",
-  unmatched: "아직 다 팔지 않았거나 산 기록이 조회 기간보다 앞서 거래로 묶지 않았습니다",
+  unmatched: "받은 체결에 산 기록이 없어 거래로 묶지 않았습니다. 손익은 증권사가 준 값입니다",
 };
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 
-export function SaleDetail({ sale, status, afterCost }: { readonly sale: OpenSale; readonly status: SaleStatus; readonly afterCost: boolean }) {
+interface Props {
+  readonly sale: OpenSale;
+  readonly status: SaleStatus;
+  readonly afterCost: boolean;
+  readonly onAsk: (key: string) => void;
+}
+
+export function SaleDetail({ sale, status, afterCost, onAsk }: Props) {
   const [, month, date] = sale.day.split("-").map(Number);
   const pnl = salePnl(sale, afterCost);
   const ret = saleRetPct(sale, afterCost);
@@ -46,7 +54,14 @@ export function SaleDetail({ sale, status, afterCost }: { readonly sale: OpenSal
           <dd>{`${formatWon(sale.fee + sale.tax, false)}원`}</dd>
         </div>
       </dl>
-      <div className="jrn-detail-empty" role="status">{STATUS_SENTENCE[status]}</div>
+      <div className="jrn-detail-empty" role="status">
+        <span>{STATUS_SENTENCE[status]}</span>
+        {status === "unasked" && (
+          <button type="button" className="jrn-route-btn" data-testid="journal-sale-ask" onClick={() => onAsk(sale.key)}>
+            이 거래의 체결 받기
+          </button>
+        )}
+      </div>
     </>
   );
 }

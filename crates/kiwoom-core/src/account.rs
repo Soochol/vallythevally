@@ -415,6 +415,7 @@ pub fn kiwoom_fills(pages: &[KiwoomFillsPage], now_ms: i64) -> Result<Vec<Fill>,
             price: won(&row.cntr_uv)?,
             filled_at_ms,
             venue: fill_venue(&[&row.dmst_stex_tp])?,
+            cost: None,
         });
     }
     Ok(fills)

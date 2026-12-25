@@ -5,12 +5,13 @@ export interface OpenSale extends RealizedDaySale {
   readonly key: string;
 }
 
-export type SaleStatus = "receiving" | "failed" | "unmatched";
+export type SaleStatus = "receiving" | "unasked" | "failed" | "unmatched";
 
 export const SALE_STATUS_TEXT: Record<SaleStatus, string> = {
   receiving: "체결 내역 받는 중",
   failed: "체결 내역 받지 못함",
-  unmatched: "거래로 묶지 않음",
+  unasked: "체결 내역 받기 전",
+  unmatched: "산 기록 없음",
 };
 
 export type JournalListRow =
@@ -43,7 +44,7 @@ export function withRealizedCosts(trades: readonly JournalTrade[], sales: readon
     fee = Math.round(fee);
     tax = Math.round(tax);
     const cost = fee + tax;
-    return { ...trade, fee, tax, cost, net: trade.gross - cost };
+    return { ...trade, fee, tax, cost, costEstimated: false, net: trade.gross - cost };
   });
 }
 

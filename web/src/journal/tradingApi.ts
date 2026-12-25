@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, type QueryClient, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
@@ -10,6 +10,8 @@ import { ApiRequestError } from "../api/http";
 import { NETWORK_READ_RETRY, retryDelay, shouldRetry } from "../api/retry";
 import type { ExecutionHistory } from "../api/executionHistory";
 import type { RealizedDaySale } from "../api/realizedSales";
+import type { AskedDays } from "./publicHistory";
+import type { DayRange } from "./realizedSales";
 
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
@@ -52,20 +54,22 @@ export async function fetchTradingExecutionHistory(
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
   wantedDay?: () => string | null,
+  asked?: AskedDays,
 ): Promise<ExecutionHistory> {
   if (!isPublicMode() && ordersRuntime() === null) throw notConnected();
   const { fetchPublicExecutionHistory } = await import("./publicHistory");
-  return fetchPublicExecutionHistory(accountRef, range, signal, onPartial, wantedDay);
+  return fetchPublicExecutionHistory(accountRef, range, signal, onPartial, wantedDay, asked);
 }
 
 export function tradingExecutionHistoryQuery(
   accountRef: string | null,
   range: readonly [string, string] | null,
   enabled: boolean,
+  asked: AskedDays = "all",
 ) {
   return queryOptions({
-    queryKey: [...TRADING_EXECUTION_HISTORY_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all"],
-    queryFn: ({ signal }) => fetchTradingExecutionHistory(accountRef, range, signal),
+    queryKey: [...TRADING_EXECUTION_HISTORY_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all", asked === "all" ? "all" : (asked?.join("~") ?? "saved")],
+    queryFn: ({ signal }) => fetchTradingExecutionHistory(accountRef, range, signal, undefined, undefined, asked),
     ...HISTORY_READ_RETRY,
     enabled,
     staleTime: STALE_MS,
@@ -78,15 +82,16 @@ export function useTradingExecutionHistory(
   range: readonly [string, string] | null,
   enabled: boolean,
   wantedDay?: () => string | null,
+  asked: AskedDays = "all",
 ) {
-  const query = tradingExecutionHistoryQuery(accountRef, range, enabled);
+  const query = tradingExecutionHistoryQuery(accountRef, range, enabled, asked);
   return useQuery({
     ...query,
     queryFn: ({ client, signal }) =>
       fetchTradingExecutionHistory(accountRef, range, signal, (partial) => {
         const shown = client.getQueryData(query.queryKey);
         if (shown === undefined || shown.history.pendingDays > 0) client.setQueryData(query.queryKey, partial);
-      }, wantedDay),
+      }, wantedDay, asked),
   });
 }
 
@@ -96,17 +101,28 @@ async function fetchRealizedSales(accountRef: string | null, range: readonly [st
   return runtime.orders.realizedSales(accountRef, range);
 }
 
-export function useRealizedSales(accountRef: string | null, range: readonly [string, string] | null, enabled: boolean) {
-  return useQuery(
-    queryOptions({
-      queryKey: [...REALIZED_SALES_QUERY_KEY, accountRef ?? "", range?.[0] ?? "", range?.[1] ?? ""],
-      queryFn: () => fetchRealizedSales(accountRef, range!),
-      ...HISTORY_READ_RETRY,
-      enabled: enabled && range !== null,
-      staleTime: STALE_MS,
-      gcTime: GC_TIME_MS,
-    }),
-  );
+function combineRealizedSales(windows: readonly UseQueryResult<readonly RealizedDaySale[]>[]) {
+  const received = windows.length > 0 && windows.every((window) => window.data !== undefined);
+  return {
+    data: received ? windows.flatMap((window) => window.data!) : undefined,
+    failed: !received && windows.some((window) => window.isError),
+  };
+}
+
+export function useRealizedSales(accountRef: string | null, windows: readonly DayRange[], enabled: boolean, today: string) {
+  return useQueries({
+    queries: windows.map((window) =>
+      queryOptions({
+        queryKey: [...REALIZED_SALES_QUERY_KEY, accountRef ?? "", window[0], window[1]],
+        queryFn: () => fetchRealizedSales(accountRef, window),
+        ...HISTORY_READ_RETRY,
+        enabled,
+        staleTime: window[1] < today ? GC_TIME_MS : STALE_MS,
+        gcTime: GC_TIME_MS,
+      }),
+    ),
+    combine: combineRealizedSales,
+  });
 }
 
 function executionsSignature(executions: readonly TradingExecution[] | undefined): string {

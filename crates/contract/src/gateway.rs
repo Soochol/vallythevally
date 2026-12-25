@@ -449,6 +449,19 @@ pub struct Fill {
     #[ts(type = "number")]
     pub filled_at_ms: i64,
     pub venue: OrderVenue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cost: Option<FillCost>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct FillCost {
+    #[ts(type = "number")]
+    pub fee: u64,
+    #[ts(type = "number")]
+    pub tax: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

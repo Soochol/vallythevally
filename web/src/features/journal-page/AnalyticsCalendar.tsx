@@ -9,8 +9,8 @@ function heatStyle(pnl: number, widest: number): CSSProperties {
   return { "--jrn-heat": `${Math.round(HEAT_FLOOR + Math.sqrt(Math.abs(pnl) / Math.max(1, widest)) * HEAT_SPAN)}%` } as CSSProperties;
 }
 
-function heatClass(count: number, pnl: number): string {
-  return count > 0 && pnl !== 0 ? ` jrn-cal-${toneClass(pnl)}` : "";
+function heatClass(sold: boolean, pnl: number): string {
+  return sold && pnl !== 0 ? ` jrn-cal-${toneClass(pnl)}` : "";
 }
 
 export interface CalendarMonthTotal {
@@ -18,9 +18,10 @@ export interface CalendarMonthTotal {
   readonly firstDay: string;
   readonly pnl: number;
   readonly count: number;
+  readonly sold: boolean;
 }
 
-export function AnalyticsMonthGrid({ months, showYear, onPick }: { readonly months: readonly CalendarMonthTotal[]; readonly showYear: boolean; readonly onPick: (firstDay: string) => void }) {
+export function AnalyticsMonthGrid({ months, showYear, counting, onPick }: { readonly counting: boolean; readonly months: readonly CalendarMonthTotal[]; readonly showYear: boolean; readonly onPick: (firstDay: string) => void }) {
   const widest = Math.max(1, ...months.map((month) => Math.abs(month.pnl)));
   return (
     <div className="jrn-cal jrn-cal-m">
@@ -31,15 +32,15 @@ export function AnalyticsMonthGrid({ months, showYear, onPick }: { readonly mont
             <button
               key={month.ym}
               type="button"
-              className={`jrn-cal-c${heatClass(month.count, month.pnl)}`}
+              className={`jrn-cal-c${heatClass(month.sold, month.pnl)}`}
               style={heatStyle(month.pnl, widest)}
               onClick={() => onPick(month.firstDay)}
             >
               <div className="jrn-cal-top">
                 <b>{showYear || monthNumber === 1 ? month.ym.replace("-", ".") : `${monthNumber}월`}</b>
-                <span>{month.count > 0 ? `${month.count}건` : ""}</span>
+                <span>{!counting && month.count > 0 ? `${month.count}건` : ""}</span>
               </div>
-              <div className="jrn-cal-val">{month.count > 0 ? formatCompactWon(month.pnl) : "—"}</div>
+              <div className="jrn-cal-val">{month.sold ? formatCompactWon(month.pnl) : "—"}</div>
             </button>
           );
         })}
@@ -49,6 +50,7 @@ export function AnalyticsMonthGrid({ months, showYear, onPick }: { readonly mont
 }
 
 interface DayGridProps {
+  readonly counting: boolean;
   readonly weeks: readonly CalendarWeekRow[];
   readonly widest: number;
   readonly period: JournalPeriod;
@@ -56,7 +58,7 @@ interface DayGridProps {
   readonly onPick: (day: string) => void;
 }
 
-export function AnalyticsDayGrid({ weeks, widest, period, firstDay, onPick }: DayGridProps) {
+export function AnalyticsDayGrid({ counting, weeks, widest, period, firstDay, onPick }: DayGridProps) {
   return (
     <div className="jrn-cal jrn-cal-daily">
       <div className="jrn-cal-dow">
@@ -76,25 +78,25 @@ export function AnalyticsDayGrid({ weeks, widest, period, firstDay, onPick }: Da
                     key={cell.day}
                     type="button"
                     data-testid={`analytics-cal-day-${cell.day}`}
-                    className={`jrn-cal-c${cell.inRange ? "" : " jrn-cal-out"}${heatClass(cell.count, cell.pnl)}`}
+                    className={`jrn-cal-c${cell.inRange ? "" : " jrn-cal-out"}${heatClass(cell.sold, cell.pnl)}`}
                     style={heatStyle(cell.pnl, widest)}
                     aria-pressed={period.type === "day" && firstDay === cell.day}
                     onClick={() => onPick(cell.day)}
                   >
                     <div className="jrn-cal-top">
                       <b>{cell.dayNum}</b>
-                      <span>{cell.count > 0 ? `${cell.count}건` : ""}</span>
+                      <span>{!counting && cell.count > 0 ? `${cell.count}건` : ""}</span>
                     </div>
-                    <div className="jrn-cal-val">{cell.count > 0 ? formatCompactWon(cell.pnl) : ""}</div>
+                    <div className="jrn-cal-val">{cell.sold ? formatCompactWon(cell.pnl) : ""}</div>
                   </button>
                 );
               })}
               <div className="jrn-cal-c jrn-cal-wk">
                 <div className="jrn-cal-top">
-                  <span>{week.weekCount > 0 ? `${week.weekCount}건` : ""}</span>
+                  <span>{!counting && week.weekCount > 0 ? `${week.weekCount}건` : ""}</span>
                 </div>
-                <div className={`jrn-cal-val${week.weekCount > 0 && weekTone ? ` jrn-${weekTone}` : " jrn-mute"}`}>
-                  {week.weekCount > 0 ? formatCompactWon(week.weekPnl) : "—"}
+                <div className={`jrn-cal-val${week.weekSold && weekTone ? ` jrn-${weekTone}` : " jrn-mute"}`}>
+                  {week.weekSold ? formatCompactWon(week.weekPnl) : "—"}
                 </div>
               </div>
             </div>

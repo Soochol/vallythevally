@@ -1,4 +1,4 @@
-use contract::gateway::{AfterHoursSession, OrderFunding};
+use contract::gateway::{AfterHoursSession, FillCost, OrderFunding};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -221,6 +221,9 @@ pub struct TradingExecution {
     pub price: u64,
     pub time: String,
     pub venue: Venue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cost: Option<FillCost>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

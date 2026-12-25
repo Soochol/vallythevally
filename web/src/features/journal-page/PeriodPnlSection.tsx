@@ -13,6 +13,7 @@ import {
   formatWon,
   toneClass,
 } from "./journalEngine";
+import type { OpenSale } from "./realizedTrades";
 import { useJournalStore } from "./journalStore";
 import type {
   JournalPeriod,
@@ -135,6 +136,8 @@ function DivergingBar({ value, maxAbs, className }: { readonly value: number; re
 interface Props {
   readonly allTrades: readonly JournalTrade[];
   readonly filteredTrades: readonly JournalTrade[];
+  readonly sales: readonly OpenSale[];
+  readonly counting: boolean;
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -144,6 +147,8 @@ interface Props {
 export function PeriodPnlSection({
   allTrades,
   filteredTrades,
+  sales,
+  counting,
   summary,
   range,
   today,
@@ -177,6 +182,7 @@ export function PeriodPnlSection({
     () =>
       buildPeriodPnlRows({
         trades: filteredTrades,
+        sales,
         periodType: period.type,
         grain: effectiveGrain,
         range,
@@ -186,7 +192,7 @@ export function PeriodPnlSection({
         sortKey: periodSortKey,
         sortDir: periodSortDir,
       }),
-    [filteredTrades, period.type, effectiveGrain, range, today, afterCost, periodShowEmpty, periodSortKey, periodSortDir],
+    [filteredTrades, sales, period.type, effectiveGrain, range, today, afterCost, periodShowEmpty, periodSortKey, periodSortDir],
   );
 
   const visibleCols = useMemo(
@@ -195,7 +201,7 @@ export function PeriodPnlSection({
   );
 
   const maxAbs = useMemo(() => Math.max(1, ...rows.map((r) => Math.abs(r.summary.net))), [rows]);
-  const activeRowCount = useMemo(() => rows.filter((r) => r.summary.count > 0).length, [rows]);
+  const activeRowCount = useMemo(() => rows.filter((r) => r.summary.sellAmt > 0).length, [rows]);
 
   useEffect(() => {
     if (periodDrillStack.length === 0) return;
@@ -236,6 +242,9 @@ export function PeriodPnlSection({
   const directionOf = (key: PeriodSortKey): HeadSort | null =>
     periodSortKey !== key ? null : periodSortDir < 0 ? "descending" : "ascending";
 
+  const countText = (count: number): string => (counting ? "—" : `${count}건`);
+  const winText = (s: JournalSummary): string => (s.count > 0 ? `${s.winRate.toFixed(0)}%` : "—");
+
   const renderMetricCell = (
     colKey: Exclude<PeriodSortKey, "time">,
     s: JournalSummary,
@@ -245,14 +254,14 @@ export function PeriodPnlSection({
       case "n":
         return (
           <td key={colKey}>
-            {`${s.count}건`}
-            {s.swingCount > 0 && <span className="jrn-psec-cell-sub">{` · 스윙 ${s.swingCount}`}</span>}
+            {countText(s.count)}
+            {!counting && s.swingCount > 0 && <span className="jrn-psec-cell-sub">{` · 스윙 ${s.swingCount}`}</span>}
           </td>
         );
       case "win":
         return (
           <td key={colKey} className="jrn-sub">
-            {s.count > 0 ? (
+            {!counting && s.count > 0 ? (
               <>
                 {`${s.winRate.toFixed(0)}%`}
                 <span className="jrn-psec-cell-sub">{` ${s.wins}/${s.losses}`}</span>
@@ -325,21 +334,21 @@ export function PeriodPnlSection({
       case "rr":
         return (
           <td key={colKey} className="jrn-sub">
-            {s.count > 0 ? s.rr.toFixed(2) : "—"}
+            {!counting && s.count > 0 ? s.rr.toFixed(2) : "—"}
           </td>
         );
       case "avg":
         return (
           <td key={colKey} className="jrn-sub">
-            <span className="jrn-up">{s.wins > 0 ? formatCompactWon(s.avgWin) : "—"}</span>
+            <span className="jrn-up">{!counting && s.wins > 0 ? formatCompactWon(s.avgWin) : "—"}</span>
             {" / "}
-            <span className="jrn-dn">{s.losses > 0 ? formatCompactWon(s.avgLoss) : "—"}</span>
+            <span className="jrn-dn">{!counting && s.losses > 0 ? formatCompactWon(s.avgLoss) : "—"}</span>
           </td>
         );
       case "mdd":
         return (
           <td key={colKey} className="jrn-sub jrn-dn">
-            {s.mdd < 0 ? formatCompactWon(s.mdd) : "—"}
+            {!counting && s.mdd < 0 ? formatCompactWon(s.mdd) : "—"}
           </td>
         );
       default: {
@@ -485,7 +494,7 @@ export function PeriodPnlSection({
                       <tr
                         key={row.key}
                         tabIndex={0}
-                        className={row.summary.count === 0 ? "jrn-psec-empty-row" : undefined}
+                        className={row.summary.sellAmt === 0 ? "jrn-psec-empty-row" : undefined}
                         data-testid={`period-pnl-row-${row.key}`}
                         onClick={() => activateRow(row)}
                         onKeyDown={(e) => onRowKeyDown(e, row)}
@@ -536,7 +545,7 @@ export function PeriodPnlSection({
                       <td>{`행 평균 (${activeRowCount}개 기간)`}</td>
                       {visibleCols.map((col) => {
                         if (activeRowCount === 0) return <td key={col.key} />;
-                        if (col.key === "n") return <td key={col.key}>{`${(summary.count / activeRowCount).toFixed(1)}건`}</td>;
+                        if (col.key === "n") return <td key={col.key}>{counting ? "—" : `${(summary.count / activeRowCount).toFixed(1)}건`}</td>;
                         if (col.key === "buy") return <td key={col.key}>{formatWon(summary.buyAmt / activeRowCount, false)}</td>;
                         if (col.key === "sell") return <td key={col.key}>{formatWon(summary.sellAmt / activeRowCount, false)}</td>;
                         if (col.key === "pnl") {
@@ -562,7 +571,7 @@ export function PeriodPnlSection({
                     <button
                       key={row.key}
                       type="button"
-                      className={`jrn-psec-card${row.summary.count === 0 ? " jrn-psec-empty-row" : ""}`}
+                      className={`jrn-psec-card${row.summary.sellAmt === 0 ? " jrn-psec-empty-row" : ""}`}
                       data-testid={`period-pnl-card-${row.key}`}
                       onClick={() => activateRow(row)}
                     >
@@ -578,7 +587,7 @@ export function PeriodPnlSection({
                         {formatCompactWon(row.summary.net)}
                       </span>
                       <span className="jrn-psec-card-sub">
-                        {`${row.summary.count}건 · 승률 ${row.summary.count > 0 ? `${row.summary.winRate.toFixed(0)}%` : "—"} · 매수 ${formatCompactWon(row.summary.buyAmt, false)} · 매도 ${formatCompactWon(row.summary.sellAmt, false)}`}
+                        {`${counting ? "" : `${row.summary.count}건 · 승률 ${winText(row.summary)} · `}매수 ${formatCompactWon(row.summary.buyAmt, false)} · 매도 ${formatCompactWon(row.summary.sellAmt, false)}`}
                       </span>
                       <span className={`jrn-psec-card-ret${rTone ? ` jrn-${rTone}` : ""}`}>
                         {row.summary.buyAmt > 0 ? formatPct(row.summary.retPct) : "—"}
@@ -588,12 +597,12 @@ export function PeriodPnlSection({
                   );
                 })}
                 <div className="jrn-psec-card jrn-psec-card-total" data-testid="period-pnl-card-total">
-                  <span className="jrn-psec-card-label">{`합계 · ${summary.count}건`}</span>
+                  <span className="jrn-psec-card-label">{counting ? "합계" : `합계 · ${summary.count}건`}</span>
                   <span className={`jrn-psec-card-net${totalTone ? ` jrn-${totalTone}` : ""}`}>
                     {formatCompactWon(summary.net)}
                   </span>
                   <span className="jrn-psec-card-sub">
-                    {`매수 ${formatCompactWon(summary.buyAmt, false)} · 매도 ${formatCompactWon(summary.sellAmt, false)} · 승률 ${summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}`}
+                    {`매수 ${formatCompactWon(summary.buyAmt, false)} · 매도 ${formatCompactWon(summary.sellAmt, false)}${counting ? "" : ` · 승률 ${winText(summary)}`}`}
                   </span>
                   <span className={`jrn-psec-card-ret${totalRetTone ? ` jrn-${totalRetTone}` : ""}`}>
                     {summary.buyAmt > 0 ? formatPct(summary.retPct) : "—"}

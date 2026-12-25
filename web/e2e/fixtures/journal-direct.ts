@@ -32,7 +32,8 @@ export function kiwoomFillsOf(days: readonly FillDay[]): (request: ApiRequest) =
 export function kiwoomRealizedOf(days: readonly FillDay[], costOf: { readonly fee: number; readonly tax: number }): (request: ApiRequest) => ApiAnswer | undefined {
   return (request) => {
     if (request.apiId !== "ka10073") return undefined;
-    const rows = days.flatMap(({ day, items }) => {
+    const { strt_dt: from = "", end_dt: to = "" } = request.body;
+    const rows = days.filter(({ day }) => day >= from && day <= to).flatMap(({ day, items }) => {
       const buy = items.find((fill) => fill.side === "buy")!;
       return items.filter((fill) => fill.side === "sell").map((fill) => ({
         dt: day,
