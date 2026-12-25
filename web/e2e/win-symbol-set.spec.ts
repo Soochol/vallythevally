@@ -209,6 +209,19 @@ test("떠 있는 창의 닫기를 Shift로 눌러도 같은 연동 색의 한 �
   await expect(toast(page, "한 벌을 닫았습니다")).toBeVisible();
 });
 
+test("도킹 탭의 닫기를 Shift로 눌러도 한 벌이 닫히고 같은 묶음의 목록 창은 남는다", async ({ page, scenario }) => {
+  const tabbed = { kind: "group", id: "g2", tabs: ["trades", "themes"], active: "trades" };
+  const first = { ...DOCK_ROOT.first, first: { ...DOCK_ROOT.first.first, second: tabbed } };
+  seed(scenario, "dock", [...WINDOWS, { id: "themes", link: "a", kind: "themes" }], { v: 1, dock: { root: { ...DOCK_ROOT, first }, floats: [] }, canvas: null });
+  await open(page);
+  await page.locator(".dock-tab-close[aria-label='체결 닫기']").click({ modifiers: ["Shift"] });
+  await expect(toast(page, "한 벌을 닫았습니다")).toBeVisible();
+  await expect(frameOf(page, "cell-0")).toHaveCount(0);
+  await expect(frameOf(page, "trades")).toHaveCount(0);
+  await expect(frameOf(page, "themes")).toHaveCount(1);
+  await expect(frameOf(page, "cell-1")).toHaveCount(1);
+});
+
 test("원래 창 위에서는 놓는 곳이 없고, 놓는 곳 위에서 Esc를 누르면 아무것도 바뀌지 않는다", async ({ page, scenario }) => {
   seed(scenario, "canvas");
   await open(page);
