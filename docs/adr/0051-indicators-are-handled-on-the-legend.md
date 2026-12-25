@@ -1,6 +1,6 @@
 # 지표는 범례에서 다루고, 더하는 창은 하나다
 
-> 일부 결정(화면 수, 차트 우측 패널의 쓰임, Esc 한 겹, 패널 안 이동평균 묶음)은 [ADR 0053](0053-chart-right-panel-indicator-detail-drilldown.md)에서 고쳤다. 차트 우측 패널은 [ADR 0138](0138-chart-settings-and-indicators-share-one-popover-under-the-gear.md)에서 팝오버로 바꿨다.
+> 일부 결정(화면 수, 차트 우측 패널의 쓰임, Esc 한 겹, 패널 안 이동평균 묶음)은 [ADR 0053](0053-chart-right-panel-indicator-detail-drilldown.md)에서 고쳤다. 차트 우측 패널은 [ADR 0138](0138-chart-settings-and-indicators-share-one-popover-under-the-gear.md)에서 팝오버로 바꿨다. 범례의 이름과 숫자를 누를 때와 끌 때의 동작은 [ADR 0139](0139-indicator-numbers-scrub-in-place-and-settings-open-where-you-press.md)에서 고쳤다.
 
 차트 우측 지표창과 위 막대 지표창은 쓰기 어려웠다. 지표 하나를 다루는 화면이 넷(가운데 창, 차트 옆 인스펙터, 차트 우측 도킹, 범례 팝오버)이었고, 같은 버튼이 도킹이 열려 있는지·저장된 "지표 창" 설정·화면 폭 1280px에 따라 다른 화면을 열었다. Enter와 Esc도 화면마다 뜻이 달랐다.
 ## 정한 것
