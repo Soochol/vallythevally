@@ -1,3 +1,5 @@
+import type { TradingExecution } from "../api/generated/TradingExecution";
+import type { Fill } from "../api/generated/contract/Fill";
 import { useOutageStore } from "../api/outage/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
 import type { OrderFunding } from "../api/generated/contract/OrderFunding";
@@ -503,7 +505,7 @@ export class DirectOrders {
       fills.map(async (day) => ({
         day: isoOfCompactDay(day.day),
         executions: await Promise.all(
-          day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue, ...(fill.cost === undefined ? {} : { cost: fill.cost }) })),
+          day.items.map((fill) => this.executionRow(fill)),
         ),
       })),
     );
@@ -542,23 +544,15 @@ export class DirectOrders {
     return reply.items;
   }
 
+  private async executionRow({ orderNo, symbol, side, quantity, price, filledAtMs, venue, cost }: Fill): Promise<TradingExecution> {
+    return { orderNo, code: symbol, name: await this.deps.nameOf(symbol), side, quantity, price, time: kstClock(filledAtMs), venue: venue === "sor" ? "combined" : venue, ...(cost && { cost }) };
+  }
+
   async executions(account: string | null): Promise<TradingExecutions> {
     const target = await this.target(account);
     const reply = await this.askOrNetwork({ type: "fills", target });
     if (reply.type !== "fills") throw new ApiRequestError("internal", "주문 서버 답이 체결 내역이 아니다");
-    const executions = await Promise.all(
-      reply.items.map(async (fill) => ({
-        orderNo: fill.orderNo,
-        code: fill.symbol,
-        name: await this.deps.nameOf(fill.symbol),
-        side: fill.side,
-        quantity: fill.quantity,
-        price: fill.price,
-        time: kstClock(fill.filledAtMs),
-        venue: fill.venue === "sor" ? ("combined" as const) : fill.venue,
-        ...(fill.cost === undefined ? {} : { cost: fill.cost }),
-      })),
-    );
+    const executions = await Promise.all(reply.items.map((fill) => this.executionRow(fill)));
     return { accountRef: accountRefOf(target), day: kstDay(this.deps.now()), executions };
   }
 

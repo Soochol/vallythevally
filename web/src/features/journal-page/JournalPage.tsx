@@ -7,7 +7,8 @@ import { useOrdersStatus } from "../../session/system";
 import { useQueryClient } from "@tanstack/react-query";
 import { addDays, enumerateDays, isWeekday } from "../../journal/historyPlan";
 import { missesSoldDay, realizedWindows, type DayRange } from "../../journal/realizedSales";
-import { REALIZED_SALES_QUERY_KEY, useEntryContexts, useExecutionForensics, useRealizedSales, useTradingExecutionHistory } from "../../journal/tradingApi";
+import { useEntryContexts, useTradingExecutionHistory } from "../../journal/journalQueries";
+import { useExecutionForensics } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
@@ -19,6 +20,7 @@ import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { FillRequest } from "./AllFillsRequest";
 import { fillRuns } from "./fillRuns";
+import { REALIZED_SALES_QUERY_KEY, useRealizedSales } from "./useRealizedSales";
 import type { HistoryGap } from "./HistoryGapState";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
