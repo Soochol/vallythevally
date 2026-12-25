@@ -61,6 +61,22 @@ describe("계정별 초안 저장소", () => {
     });
   });
 
+  test.each([
+    ["vv.layout.draft.l1", { updatedAt: 100 }, { updatedAt: 200 }],
+    ["vv.unsaved.ui", { revision: 100 }, { revision: 200 }],
+    ["vv.unsaved.drawing.d1", { order: 1, lastRevision: 9 }, { order: 2, lastRevision: 3 }],
+  ])("%s는 옛 탭이 나중에 남긴 것이면 바꾸고 먼저 남긴 것이면 그대로 둔다", (key, earlier, later) => {
+    const owned = `vv.account.alice.${key}`;
+    openScreenOf("alice");
+    Object.assign(values, { [key]: JSON.stringify(later), [owned]: JSON.stringify(earlier) });
+    adoptUnownedDrafts();
+    expect({ ...values }).toEqual({ [owned]: JSON.stringify(later) });
+
+    values[key] = JSON.stringify(earlier);
+    adoptUnownedDrafts();
+    expect({ ...values }).toEqual({ [owned]: JSON.stringify(later) });
+  });
+
   test("화면 계정이 없으면 옮기지 않는다", () => {
     values["vv.unsaved.ui"] = "local";
     adoptUnownedDrafts();

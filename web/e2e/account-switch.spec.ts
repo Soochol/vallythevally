@@ -59,6 +59,31 @@ function failWrites(scenario: Scenario, method: "PUT" | "PATCH", prefix: string)
   return () => { failing = false; };
 }
 
+function failFirstSessionRead(scenario: Scenario) {
+  let failing = true;
+  scenario.on(
+    (url) => url.pathname === "/v1/session",
+    (request) => {
+      if (!failing) return scenario.publicMode.baseline(request)!;
+      failing = false;
+      return { status: 503, body: { code: "internal", message: "잠시 뒤 다시 시도해 주세요" } };
+    },
+  );
+}
+
+async function hideFirstIndicator(page: Page) {
+  const indicator = cell(page).locator("[data-indicator-row]").first();
+  await indicator.hover();
+  await indicator.getByRole("button", { name: /숨기기/ }).click();
+  await expect(indicator.getByRole("button", { name: /보이기/ })).toHaveCount(1);
+}
+
+async function expectFirstIndicatorShown(page: Page) {
+  const indicator = cell(page).locator("[data-indicator-row]").first();
+  await indicator.hover();
+  await expect(indicator.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
+}
+
 const storedKeys = (page: Page, part: string) => page.evaluate((needle) => Object.keys(localStorage).filter((key) => key.includes(needle)), part);
 
 async function drawLine(page: Page, height: number) {
@@ -98,10 +123,7 @@ test("다른 탭에서 계정이 바뀐 뒤 레이아웃을 저장하면 새 계
   await signInElsewhere(context, scenario, BOB);
   const before = layoutOf(scenario, BOB);
 
-  const averages = cell(page).locator("[data-indicator-row]").first();
-  await averages.hover();
-  await averages.getByRole("button", { name: /숨기기/ }).click();
-  await expect(averages.getByRole("button", { name: /보이기/ })).toHaveCount(1);
+  await hideFirstIndicator(page);
   const answered = writeAnswer(page, `/v1/documents/layouts/${DEFAULT_LAYOUT_ID}`);
   await page.keyboard.press("Control+s");
   await answered;
@@ -109,7 +131,7 @@ test("다른 탭에서 계정이 바뀐 뒤 레이아웃을 저장하면 새 계
 
   await expectReopenedWithNotice(page);
   await nothingLeftToSave(page);
-  await expect(cell(page).locator("[data-indicator-row]").first().getByRole("button", { name: /보이기/ })).toHaveCount(0);
+  await expectFirstIndicatorShown(page);
   expect(layoutOf(scenario, BOB)).toEqual(before);
 });
 
@@ -158,4 +180,30 @@ test("저장에 실패해 남은 드로잉은 다른 계정에 들어가지 않�
   await page.reload();
   await ready(page);
   await pollSaved(() => drawingIdsOf(scenario, ALICE)).toEqual([aliceLine]);
+});
+
+test("처음에 세션을 읽지 못한 탭도 다른 계정의 레이아웃을 바꾸지 않고 다시 열린다", async ({ page, scenario }) => {
+  failFirstSessionRead(scenario);
+  await openAs(page, scenario, ALICE);
+  scenario.publicMode.enable(BOB);
+  const before = layoutOf(scenario, BOB);
+
+  await hideFirstIndicator(page);
+  const answered = writeAnswer(page, `/v1/documents/layouts/${DEFAULT_LAYOUT_ID}`);
+  await page.keyboard.press("Control+s");
+  await answered;
+  expect(layoutOf(scenario, BOB)).toEqual(before);
+  await expectReopenedWithNotice(page);
+});
+
+test("처음에 세션을 읽지 못한 탭의 레이아웃 초안은 다른 계정에서 열리지 않는다", async ({ page, scenario }) => {
+  failFirstSessionRead(scenario);
+  await openAs(page, scenario, ALICE);
+  await hideFirstIndicator(page);
+  await expect.poll(() => storedKeys(page, "vv.layout.draft.")).toHaveLength(1);
+
+  scenario.publicMode.enable(BOB);
+  await page.reload();
+  await ready(page);
+  await expectFirstIndicatorShown(page);
 });
