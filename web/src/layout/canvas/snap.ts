@@ -1,17 +1,16 @@
 import { WINDOW_HEAD_HEIGHT } from "../kinds";
 import type { Rect } from "../placement";
-import { clamp, HEAD_GRIP, headRanges, keepHeadInArea, SNAP_DISTANCE, WINDOW_GAP, type Area, type Range, type Size } from "./geometry";
+import { clamp, HEAD_GRIP, headRanges, keepHeadInArea, SNAP_DISTANCE, spanOf, WINDOW_GAP, withSpan, type Area, type Axis, type Range, type Size, type Span } from "./geometry";
 
 export type Offset = { x: number; y: number };
 export type Guides = { x: number | null; y: number | null };
 export type ResizeHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
-type Axis = "x" | "y";
-type Side = "start" | "end";
+export type Side = "start" | "end";
 
 const AXES: readonly Axis[] = ["x", "y"];
 
-const HANDLE_SIDES: Record<ResizeHandle, Record<Axis, Side | null>> = {
+export const HANDLE_SIDES: Record<ResizeHandle, Record<Axis, Side | null>> = {
   n: { x: null, y: "start" },
   s: { x: null, y: "end" },
   e: { x: "end", y: null },
@@ -21,13 +20,6 @@ const HANDLE_SIDES: Record<ResizeHandle, Record<Axis, Side | null>> = {
   se: { x: "end", y: "end" },
   sw: { x: "start", y: "end" },
 };
-
-type Span = { start: number; size: number };
-
-const spanOf = (rect: Rect, axis: Axis): Span => (axis === "x" ? { start: rect.x, size: rect.w } : { start: rect.y, size: rect.h });
-
-const withSpan = (rect: Rect, axis: Axis, { start, size }: Span): Rect =>
-  axis === "x" ? { ...rect, x: start, w: size } : { ...rect, y: start, h: size };
 
 const extentOf = (area: Area, axis: Axis): number => (axis === "x" ? area.w : area.h);
 
