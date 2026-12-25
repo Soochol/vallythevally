@@ -82,7 +82,7 @@ test.each([
 
 test.each([
   ["조회 실패(http://[::1]:9100/api/rankings)했습니다", "조회 실패했습니다"],
-  ["tikk.trading/api/rankings 응답이 없습니다", "응답이 없습니다"],
+  ["retrading.io/api/rankings 응답이 없습니다", "응답이 없습니다"],
   ["10.0.0.4/api/rankings 응답이 없습니다", "응답이 없습니다"],
 ])("주소에 이어 붙은 경로도 남기지 않는다: %s", (message, shown) => {
   expect(readableFailure(message)).toBe(shown);

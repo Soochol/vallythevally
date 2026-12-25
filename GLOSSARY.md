@@ -29,7 +29,7 @@ _Avoid_: 나스닥 선물지수, 해외선물
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)만 옆 막대 대신 가운데에 종목 찾기와 가로 페이지 링크, `커뮤니티 ▾`를 둔다([ADR 0139](docs/adr/0139-market-page-uses-a-top-menu-instead-of-the-rail.md)).
+데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)만 옆 막대 대신 가운데에 종목 찾기와 가로 페이지 링크, `커뮤니티 ▾`를 둔다([ADR 0139](docs/adr/0139-market-page-uses-a-top-menu-instead-of-the-rail.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
@@ -428,7 +428,7 @@ _Avoid_: 프레시 월, 허매도 벽
 _Avoid_: 토큰, 로그인 쿠키
 
 **데스크톱 앱**:
-**껍데기**(Tauri 2)가 `https://tikk.trading`을 원격 창으로 열어 웹과 같은 화면과 금고 출처 WASM **엔진 워커**를 쓰는 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면 파일·네이티브 엔진·키는 설치본에 넣지 않으며 로그인은 필수다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+**껍데기**(Tauri 2)가 `https://retrading.io`를 원격 창으로 열어 웹과 같은 화면과 금고 출처 WASM **엔진 워커**를 쓰는 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면 파일·네이티브 엔진·키는 설치본에 넣지 않으며 로그인은 필수다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 클라이언트 앱, 설치형 웹
 
 **껍데기**:
@@ -472,7 +472,7 @@ _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내�
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 체결·호가·시세(`quote`)·예상체결가(`expected`)·분봉·지수·프로그램·거래원·시간외·VI·고래 채널의 종목마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한(600개, `VI:ALL`·`WHALE:ALL` 포함)과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**공용 시세 평면**에서 사용자 WSS(`rt.retrading.io`)를 받는 `feed-hub`. 체결·호가·시세(`quote`)·예상체결가(`expected`)·분봉·지수·프로그램·거래원·시간외·VI·고래 채널의 종목마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한(600개, `VI:ALL`·`WHALE:ALL` 포함)과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
 **직결 엔진**:
@@ -520,7 +520,7 @@ _Avoid_: 세션, 접근토큰, API 키
 _Avoid_: 기기 키, 인증서, 패스키
 
 **금고 출처**:
-증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
+증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.retrading.io`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 _Avoid_: 키 보관소, 지갑, 키체인
 
 **증권사 · 계좌**:

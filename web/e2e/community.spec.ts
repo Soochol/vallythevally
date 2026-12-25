@@ -53,7 +53,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   await expect(chartTopbar).toBeVisible();
   await expect(chartTopbar.getByRole("combobox", { name: "거래소" })).toHaveCount(0);
   await expect(chartTopbar.locator(".venue-picker")).toHaveCount(0);
-  await expect(chartTopbar.getByRole("link", { name: "tikk", exact: true })).toHaveAttribute("href", "/");
+  await expect(chartTopbar.getByRole("link", { name: "retrading", exact: true })).toHaveAttribute("href", "/");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   await expect(rail).toBeVisible();
@@ -91,7 +91,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
     await expect(rail).toHaveCount(routePath === "/" ? 0 : 1);
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
-    const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
+    const brandLink = siteToolbar.getByRole("link", { name: "retrading", exact: true });
     await expect(brandLink).toHaveAttribute("href", "/");
     await expect(brandLink).toHaveAttribute("title", "시장으로 이동");
     await expect(page.locator(".site-nav")).toHaveCount(routePath === "/" ? 1 : 0);

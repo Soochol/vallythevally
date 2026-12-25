@@ -19,7 +19,7 @@ UPDATE_PORT = 18943
 MANIFEST_PATH = "/latest.json"
 ANNOUNCED_VERSION = "9.9.9"
 THROWAWAY_PUBLIC_KEY = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0QUEzMjc0ODVGQTRFOTkKUldTWlR2cUZkREtxMURnZE5FRzlBektDNFVKODhGaVBJR0NyUzhHeTdsSER4YUFMVGx0aVdOKzQK"
-NOTICE_TITLE = "tikk 업데이트"
+NOTICE_TITLE = "retrading 업데이트"
 TITLE_POLL_SECONDS = 30
 RELEASE_LIKE_CONFIG = {
     "plugins": {"updater": {"pubkey": THROWAWAY_PUBLIC_KEY, "endpoints": [f"http://127.0.0.1:{UPDATE_PORT}{MANIFEST_PATH}"], "dangerousInsecureTransportProtocol": True, "requireSignedVersion": True}}
@@ -81,7 +81,7 @@ def scenario_newer_release(bus, server, app_site):
     trace = harness.RUNS / "newer" / "app-trace.txt"
     trace.parent.mkdir(parents=True)
     run = harness.Run("newer-run", bus, app_site.url("/"), app_trace=trace)
-    harness.check(bool(wait_for_title(f"tikk · 새 판 {ANNOUNCED_VERSION} 있음")), "새 판이 있으면 앱 창 제목에 알린다")
+    harness.check(bool(wait_for_title(f"retrading · 새 판 {ANNOUNCED_VERSION} 있음")), "새 판이 있으면 앱 창 제목에 알린다")
     harness.check(bool(wait_for_title(NOTICE_TITLE)), "새 판이 있으면 알림 창이 뜬다")
     harness.check(MANIFEST_PATH in server.requests, f"설정이 켜진 앱은 켤 때 갱신 목록을 부른다 (요청 {server.requests})")
     harness.check(run.app.poll() is None, "알림이 떠 있어도 앱 창은 정상이다")
@@ -94,7 +94,7 @@ def scenario_newer_release(bus, server, app_site):
 def scenario_broken_list(bus, server, app_site):
     server.manifest = None
     run = harness.Run("broken-run", bus, app_site.url("/"))
-    harness.check(bool(wait_for_title("tikk · 업데이트 확인 실패")), "목록을 못 받으면 앱 창 제목에 작게 표시한다")
+    harness.check(bool(wait_for_title("retrading · 업데이트 확인 실패")), "목록을 못 받으면 앱 창 제목에 작게 표시한다")
     harness.check(NOTICE_TITLE not in window_titles(), "확인 실패는 알림 창을 띄우지 않는다")
     harness.check(run.app.poll() is None, "확인 실패가 앱 사용을 막지 않는다")
     os.kill(run.app.pid, signal.SIGTERM)
@@ -110,7 +110,7 @@ def run():
     harness.RUNS.mkdir(parents=True)
     bus = harness.start_session_bus()
     server = ListServer()
-    app_site = harness.HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", "<!doctype html><html><head><title>tikk</title></head><body>ok</body></html>"))
+    app_site = harness.HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", "<!doctype html><html><head><title>retrading</title></head><body>ok</body></html>"))
     try:
         scenario_newer_release(bus, server, app_site)
         scenario_broken_list(bus, server, app_site)

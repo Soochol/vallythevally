@@ -1,8 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode, useState } from "react";
 import { suspendSetup } from "../../persist/boot";
 import { requestDefaultOpen } from "../../persist/defaultOpen";
-import { BrandWordmark } from "../brand";
-import { BrandIcon } from "../../ui/icons";
+import { BrandLogo } from "../brand";
 import "./shellStates.css";
 
 export const SHELL_ERROR_TITLE = "화면을 그리다 문제가 생겼습니다";
@@ -25,7 +24,7 @@ export function ShellErrorScreen({ error, reload = () => location.reload() }: { 
   return (
     <main role="alert" aria-labelledby="shell-error-title" className="shell-error">
       <div className="shell-error-card">
-        <span className="shell-error-brand"><BrandIcon /><BrandWordmark /></span>
+        <span className="shell-error-brand"><BrandLogo /></span>
         <h1 id="shell-error-title">{SHELL_ERROR_TITLE}</h1>
         <p>저장된 레이아웃과 관심종목은 지워지지 않았습니다. 다시 불러와도 같은 문제가 나면 기본 화면으로 열어 보세요. 기본 화면에서 바꾼 것은 저장하지 않습니다.</p>
         <div className="shell-error-actions">

@@ -261,7 +261,7 @@ fn a_failed_check_is_a_small_indicator_and_leaves_the_app_usable() {
         run(check_once(app.handle()));
         let status = status_of(&app);
         assert!(matches!(status, UpdateStatus::CheckFailed { .. }), "{case}: {status:?}");
-        assert_eq!(status.window_title(), "tikk · 업데이트 확인 실패");
+        assert_eq!(status.window_title(), "retrading · 업데이트 확인 실패");
         assert!(app.get_webview_window(NOTICE_WINDOW).is_none(), "{case}: 확인 실패는 창을 띄우지 않는다");
     }
 }
@@ -295,11 +295,11 @@ fn a_build_without_updater_config_enables_nothing() {
 }
 
 #[test]
-fn the_checked_in_config_uses_tikk_identity_and_has_updates_off() {
+fn the_checked_in_config_uses_the_product_identity_and_has_updates_off() {
     let config: serde_json::Value = serde_json::from_str(&fs::read_to_string(source("tauri.conf.json")).unwrap()).unwrap();
-    assert_eq!(config["productName"], "tikk");
+    assert_eq!(config["productName"], "retrading");
     assert_eq!(config["identifier"], "trading.tikk.desktop");
-    assert_eq!(config["app"]["windows"][0]["title"], "tikk");
+    assert_eq!(config["app"]["windows"][0]["title"], "retrading");
     assert!(config["plugins"].get(PLUGIN_CONFIG_KEY).is_none(), "tauri.conf.json에 updater 설정이 있습니다");
     assert!(config["bundle"].get("createUpdaterArtifacts").is_none(), "tauri.conf.json가 갱신 산출물을 만듭니다");
     assert!(config["bundle"].get("windows").is_none(), "tauri.conf.json에 Windows 서명 설정이 있습니다");
@@ -309,11 +309,11 @@ fn the_checked_in_config_uses_tikk_identity_and_has_updates_off() {
 #[test]
 fn the_window_title_names_what_the_user_should_know() {
     let cases = [
-        (UpdateStatus::Current, "tikk"),
-        (UpdateStatus::Available { version: "1.2.3".into(), notes: None }, "tikk · 새 판 1.2.3 있음"),
-        (UpdateStatus::Downloading { received: 1, total: None }, "tikk · 업데이트 설치 중"),
-        (UpdateStatus::Installing, "tikk · 업데이트 설치 중"),
-        (UpdateStatus::InstallFailed { reason: "x".into() }, "tikk · 업데이트 설치 실패"),
+        (UpdateStatus::Current, "retrading"),
+        (UpdateStatus::Available { version: "1.2.3".into(), notes: None }, "retrading · 새 판 1.2.3 있음"),
+        (UpdateStatus::Downloading { received: 1, total: None }, "retrading · 업데이트 설치 중"),
+        (UpdateStatus::Installing, "retrading · 업데이트 설치 중"),
+        (UpdateStatus::InstallFailed { reason: "x".into() }, "retrading · 업데이트 설치 실패"),
     ];
     for (status, title) in cases {
         assert_eq!(status.window_title(), title);

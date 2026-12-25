@@ -429,7 +429,7 @@ export class IndicatorLegend {
     if (!group) {
       const root = el("div", `${ROW} relative min-h-[var(--win-legend-row-h)]`);
       root.dataset.indicatorGroup = item.key;
-      const label = el("button", "text-text-2 hover:text-text", item.label);
+      const label = el("button", "h-[18px] leading-[18px] text-text-2 hover:text-text", item.label);
       label.type = "button";
       label.dataset.chartControl = "";
       label.dataset.indicatorGroupName = "";

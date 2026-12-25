@@ -19,7 +19,7 @@ export function SecureKeyFrame({ origin, place, visible, below, title = "키 전
           </p>
         </details>
       </div>
-      <p className="text-xs text-text-2">이 칸의 내용은 tikk 화면이 읽지 못하고 {place}에만 보관됩니다.</p>
+      <p className="text-xs text-text-2">이 칸의 내용은 리트레이딩 화면이 읽지 못하고 {place}에만 보관됩니다.</p>
       {children}
     </div>
   );

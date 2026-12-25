@@ -4,11 +4,11 @@
 
 ## 구성
 
-`deploy/multiuser/Caddyfile` 한 파일이 입구 둘을 담는다. 직접 입구는 모든 주소의 `:8444`(`TIKK_ENTRY_HTTPS_PORT`)에서 TLS를 끝내고, 터널 입구는 루프백 `:8081`에서 평문으로 받는다(TLS는 Cloudflare가 한다). 받는 이름은 `tikk.trading`·`rt.tikk.trading`·`vault.tikk.trading` 셋이다.
+`deploy/multiuser/Caddyfile` 한 파일이 입구 둘을 담는다. 직접 입구는 모든 주소의 `:8444`(`TIKK_ENTRY_HTTPS_PORT`)에서 TLS를 끝내고, 터널 입구는 루프백 `:8081`에서 평문으로 받는다(TLS는 Cloudflare가 한다). 받는 이름은 `retrading.io`·`rt.retrading.io`·`vault.retrading.io` 셋이다.
 
 - 80은 듣지 않는다. 직접 길에서 `http://`로 시작한 접속은 연결되지 않는다.
 - 터널 입구는 루프백에만 묶는다. LAN·tailnet 주소의 8081로 직접 들어오던 접속은 끊긴다.
-- `gw.tikk.trading`은 게이트웨이와 함께 퇴역해 사이트를 두지 않는다([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
+- `gw.retrading.io`는 게이트웨이와 함께 퇴역해 사이트를 두지 않는다([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 
 스크립트는 `deploy/entry/caddyctl`(검증·전환·되돌리기·재적재·시험 이름·상태), `deploy/entry/entrydns`(DDNS·방패 모드·DNS 상태), `deploy/entry/vally-entry-*` 유닛이다. 설정 파일은 서버 PC `~/.config/vally/tikk-entry.env`(권한 600)이고 모양은 `deploy/entry/entry.env.example`이다. `tikk-entry.env`는 Docker의 `--env-file`로 읽으므로 따옴표를 쓰지 않는다. DNS 토큰은 이 파일에 넣지 않는다. 서버 PC의 Caddy 자료는 `~/vally-data/tikk-caddy/` 아래에 있다.
 
@@ -17,7 +17,7 @@
 - 서버 PC의 배포 clone에 entry 트랙이 들어와 있다.
 - `deploy/multiuser-install`이 한 번 끝나 웹 폴더에 `vault-csp.caddy`가 있다.
 - `~/.config/vally/tikk-entry.env`에 `TIKK_ACME_EMAIL`을 채웠다.
-- 같은 파일의 `TIKK_ENTRY_DNS_NAMES`에 `gw.tikk.trading`이 없다. 옛 예시를 옮겨 적었으면 지운다([퇴역한 gw 이름](#퇴역한-gw-이름)). `TIKK_GW_UPSTREAM` 줄은 이제 읽는 곳이 없다.
+- 같은 파일의 `TIKK_ENTRY_DNS_NAMES`에 `gw.retrading.io`가 없다. 옛 예시를 옮겨 적었으면 지운다([퇴역한 gw 이름](#퇴역한-gw-이름)). `TIKK_GW_UPSTREAM` 줄은 이제 읽는 곳이 없다.
 - 개발 PC에서 `python3 scripts/test-entry-caddy.py`가 통과했다(`caddy:2.11.9-alpine` 이미지가 없으면 건너뛰므로 먼저 받는다).
 
 저장소 Caddyfile을 서버 파일에 손으로 복사하지 않는다. 지금 컨테이너에는 `TIKK_ACME_EMAIL`이 없어 재적재가 실패한다.
@@ -29,21 +29,23 @@ deploy/entry/caddyctl check
 deploy/entry/caddyctl apply
 ```
 
+받는 이름을 바꾸는 전환이면 `apply`와 `rollback`에 `TIKK_PREVIOUS_PUBLIC_HOST=<지금 이름>`을 준다. 전환 전 확인과 되돌린 뒤 확인을 이 이름으로 한다.
+
 `apply`는 실패하면 스스로 이전 파일과 컨테이너를 되살린다. 열려 있던 연결과 WebSocket은 한 번 끊긴다. 직접 입구의 인증서는 확인하지 않는다.
 
 터널 길의 다섯 응답은 전환 전 확인, 전환 뒤, `rollback` 뒤에 같다.
 
 | Host | 경로 | 기대 |
 | --- | --- | --- |
-| `tikk.trading` | `/` | `200` |
-| `tikk.trading` | `/api/server-mode` | `200` |
-| `vault.tikk.trading` | `/vault.html` | `200` |
-| `rt.tikk.trading` | `/v1/feed` | `400`·`401`·`426` 가운데 하나 |
-| `gw.tikk.trading` | `/internal/probe` | `200`이고 본문 0바이트(사이트 없음) |
+| `retrading.io` | `/` | `200` |
+| `retrading.io` | `/api/server-mode` | `200` |
+| `vault.retrading.io` | `/vault.html` | `200` |
+| `rt.retrading.io` | `/v1/feed` | `400`·`401`·`426` 가운데 하나 |
+| `gw.retrading.io` | `/internal/probe` | `200`이고 본문 0바이트(사이트 없음) |
 
 `gw`가 `404`·`502`이거나 본문이 있으면 지금 설정에 `gw` 사이트나 모든 이름을 받는 사이트가 남은 것이다.
 
-전환 뒤 바깥에서 `https://tikk.trading/api/server-mode`와 로그인·시세를 확인하고 `docker rm tikk-caddy-prev`로 확정한다.
+전환 뒤 바깥에서 `https://retrading.io/api/server-mode`와 로그인·시세를 확인하고 `docker rm tikk-caddy-prev`로 확정한다.
 
 되돌리기는 `deploy/entry/caddyctl rollback`이다. 확정 전에는 이전 컨테이너를 되살리고, 확정 뒤에는 `Caddyfile.before-entry`를 되돌려 컨테이너를 다시 시작한다.
 
@@ -55,7 +57,7 @@ deploy/entry/caddyctl apply
 
 ## DNS 도구 준비
 
-DNS 토큰은 서버 PC의 `~/.config/vally/cloudflare-dns.env`(권한 600)에 `CLOUDFLARE_DNS_API_TOKEN` 한 줄로 둔다. 권한은 영역 `tikk.trading` 한정 `Zone:DNS:Edit`와 `Zone:Zone:Read`다. 유닛이 이 파일을 `EnvironmentFile`로 읽으므로 값을 명령 인자나 셸에 적지 않는다.
+DNS 토큰은 서버 PC의 `~/.config/vally/cloudflare-dns.env`(권한 600)에 `CLOUDFLARE_DNS_API_TOKEN` 한 줄로 둔다. 권한은 영역 `retrading.io` 한정 `Zone:DNS:Edit`와 `Zone:Zone:Read`다. 유닛이 이 파일을 `EnvironmentFile`로 읽으므로 값을 명령 인자나 셸에 적지 않는다.
 
 ```sh
 install -m 644 deploy/entry/vally-entry-ddns.service deploy/entry/vally-entry-ddns.timer deploy/entry/vally-entry-shield@.service ~/.config/systemd/user/
@@ -72,14 +74,14 @@ journalctl --user -u vally-entry-shield@status -n 20 -o cat
 
 1. 사용자가 공유기에서 서버 PC 주소를 고정하고 WAN `443/TCP` → 서버 PC `8444`를 넘긴다. UPnP는 끈다.
 2. 사용자가 ufw에서 `8444/tcp`를 허용한다.
-3. `TIKK_ENTRY_DNS_NAMES` 끝에 `,direct.tikk.trading`을 더하고 `systemctl --user start vally-entry-shield@off:direct.tikk.trading`으로 시험 이름의 A 레코드(프록시 끔, TTL 60)를 만든다. 이어서 `deploy/entry/caddyctl test-host direct.tikk.trading`, `systemctl --user enable --now vally-entry-ddns.timer`. DDNS는 프록시가 켜진 세 이름을 건드리지 않는다.
+3. `TIKK_ENTRY_DNS_NAMES` 끝에 `,direct.retrading.io`를 더하고 `systemctl --user start vally-entry-shield@off:direct.retrading.io`로 시험 이름의 A 레코드(프록시 끔, TTL 60)를 만든다. 이어서 `deploy/entry/caddyctl test-host direct.retrading.io`, `systemctl --user enable --now vally-entry-ddns.timer`. DDNS는 프록시가 켜진 세 이름을 건드리지 않는다.
 4. 집 밖 회선에서 잰다. 시험 이름은 앱 처리에 `/v1/feed`를 더한 것이다.
 
 ```sh
-python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss://direct.tikk.trading/v1/feed --requests 1000 --label "<회선>"
+python3 scripts/entry-probe.py --base https://direct.retrading.io --ws-url wss://direct.retrading.io/v1/feed --requests 1000 --label "<회선>"
 ```
 
-5. DNS 전환(실행 전 사용자 확인)은 `rt.` → `vault.` → `tikk.trading` 순서로 한 호스트씩 한다. `systemctl --user start vally-entry-shield@off:rt.tikk.trading`처럼 바꾸고, 바꿀 때마다 `deploy/entry/caddyctl reload`를 하고 바깥에서 인증서와 응답을 본 뒤 다음으로 간다.
+5. DNS 전환(실행 전 사용자 확인)은 `rt.` → `vault.` → `retrading.io` 순서로 한 호스트씩 한다. `systemctl --user start vally-entry-shield@off:rt.retrading.io`처럼 바꾸고, 바꿀 때마다 `deploy/entry/caddyctl reload`를 하고 바깥에서 인증서와 응답을 본 뒤 다음으로 간다.
 6. `deploy/entry/caddyctl test-host off`를 하고 `TIKK_ENTRY_DNS_NAMES`에서 시험 이름을 뺀 뒤, 대시보드에서 시험 이름 레코드를 지운다.
 7. 장 밖에서 방패 모드를 한 번 켜고 끄며 바깥에서 길이 바뀌는 시간을 잰다.
 
@@ -89,9 +91,9 @@ python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss:/
 
 ## 퇴역한 gw 이름
 
-`entrydns`의 기본 목록과 `entry.env.example`에는 `gw.tikk.trading`이 없다. 서버 PC의 `tikk-entry.env`에 남아 있으면 `ddns`·`on`·`off`가 이 이름까지 다루므로 다음 순서로 걷어낸다.
+`entrydns`의 기본 목록과 `entry.env.example`에는 `gw.retrading.io`가 없다. 서버 PC의 `tikk-entry.env`에 남아 있으면 `ddns`·`on`·`off`가 이 이름까지 다루므로 다음 순서로 걷어낸다.
 
-1. `tikk-entry.env`의 `TIKK_ENTRY_DNS_NAMES`에서 `gw.tikk.trading`을 뺀다.
+1. `tikk-entry.env`의 `TIKK_ENTRY_DNS_NAMES`에서 `gw.retrading.io`를 뺀다.
 2. `systemctl --user start vally-entry-shield@status`에 세 이름만 나오는지 본다.
 3. 사용자 확인을 받고 Cloudflare 대시보드에서 `gw` DNS 레코드를 지운다. 터널의 공개 호스트 이름 목록에 `gw`가 있으면 함께 지운다.
 
@@ -116,7 +118,7 @@ python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss:/
 | --- | --- |
 | 켜는 때 | 대량 공격(회선 수신이 평소의 3배 이상 5분, 또는 연결 거절률 5% 이상 5분), 입구 장애(인증서 갱신 실패, 공유기·포워딩 고장), 입구 트래픽 급증과 함께 수집 빈틈 알림 |
 | 켜기 | `systemctl --user start vally-entry-shield@on` |
-| 확인 | `systemctl --user start vally-entry-shield@status`와 바깥에서 `https://tikk.trading/cdn-cgi/trace`의 `colo=` 줄 |
+| 확인 | `systemctl --user start vally-entry-shield@status`와 바깥에서 `https://retrading.io/cdn-cgi/trace`의 `colo=` 줄 |
 | 끄기 | `systemctl --user start vally-entry-shield@off` |
 
 세 이름은 요청 한 번(batch)으로 함께 바뀐다. 하나라도 거절되면 아무것도 바뀌지 않는다. A·AAAA·CNAME만 바꾸고 MX·TXT 같은 다른 레코드는 두며, 터널 설정과 `cloudflared`는 평시에도 붙여 둔다.

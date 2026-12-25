@@ -315,7 +315,7 @@ async fn lifecycle_images_ops_queue_inbox_sse_and_status_transitions() {
     let msgs = replied["messages"].as_array().unwrap();
     assert_eq!(msgs.len(), 2);
     assert_eq!(msgs[1]["authorRole"], "ops");
-    assert_eq!(msgs[1]["authorName"], "tikk 운영");
+    assert_eq!(msgs[1]["authorName"], "리트레이딩 운영");
 
     let (_, inbox_ev, inbox_data) = read_sse_frame(&mut alice_sse, &mut alice_buf).await;
     assert_eq!(inbox_ev.as_deref(), Some("inbox"));

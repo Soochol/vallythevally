@@ -159,7 +159,7 @@ function AuthorProfilePopoverContent({
               <ChatAvatar accountId={target.accountId} isOperator size="post" edge="overlay" />
               <div className="ap-who-text">
                 <strong className="ap-name">{displayName}</strong>
-                <p className="ap-note">tikk 운영자입니다</p>
+                <p className="ap-note">리트레이딩 운영자입니다</p>
               </div>
             </div>
           ) : (

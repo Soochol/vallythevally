@@ -130,22 +130,22 @@ describe("껍데기 정보와 앱 전용 금고 경로", () => {
 
   test("앱 안에서는 직결이 켜진 경우에만 금고 경로 앞에 /app을 붙이고 브라우저나 직결 꺼짐에서는 그대로 둔다", () => {
     const appHost = { __TAURI_INTERNALS__: {} };
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", {}, true)).toBe("https://vault.tikk.trading/vault.html");
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost, false)).toBe("https://vault.tikk.trading/vault.html");
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html");
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html?mode=manage", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html?mode=manage");
-    expect(resolveVaultUrl("https://vault.tikk.trading/app/vault.html", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html");
-    expect(vaultLocation("https://vault.tikk.trading/vault.html", {}, true)).toEqual({
-      url: "https://vault.tikk.trading/vault.html",
-      origin: "https://vault.tikk.trading",
+    expect(resolveVaultUrl("https://vault.retrading.io/vault.html", {}, true)).toBe("https://vault.retrading.io/vault.html");
+    expect(resolveVaultUrl("https://vault.retrading.io/vault.html", appHost, false)).toBe("https://vault.retrading.io/vault.html");
+    expect(resolveVaultUrl("https://vault.retrading.io/vault.html", appHost, true)).toBe("https://vault.retrading.io/app/vault.html");
+    expect(resolveVaultUrl("https://vault.retrading.io/vault.html?mode=manage", appHost, true)).toBe("https://vault.retrading.io/app/vault.html?mode=manage");
+    expect(resolveVaultUrl("https://vault.retrading.io/app/vault.html", appHost, true)).toBe("https://vault.retrading.io/app/vault.html");
+    expect(vaultLocation("https://vault.retrading.io/vault.html", {}, true)).toEqual({
+      url: "https://vault.retrading.io/vault.html",
+      origin: "https://vault.retrading.io",
     });
-    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost, false)).toEqual({
-      url: "https://vault.tikk.trading/vault.html",
-      origin: "https://vault.tikk.trading",
+    expect(vaultLocation("https://vault.retrading.io/vault.html", appHost, false)).toEqual({
+      url: "https://vault.retrading.io/vault.html",
+      origin: "https://vault.retrading.io",
     });
-    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost, true)).toEqual({
-      url: "https://vault.tikk.trading/app/vault.html",
-      origin: "https://vault.tikk.trading",
+    expect(vaultLocation("https://vault.retrading.io/vault.html", appHost, true)).toEqual({
+      url: "https://vault.retrading.io/app/vault.html",
+      origin: "https://vault.retrading.io",
     });
   });
 

@@ -4,9 +4,9 @@
 
 ### 출처와 IdP 등록값
 
-- **공용 서버 출처**: `TIKK_API_PUBLIC_ORIGIN=https://tikk.trading`
-- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움
-- **네이버 개발자센터(PC 웹)**: 서비스 URL `https://tikk.trading`, Callback URL `https://tikk.trading/v1/auth/naver/callback`, 제공 정보는 회원 고유 번호·별명·이메일 세 가지다. 성별·연령대는 받지 않는다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
+- **공용 서버 출처**: `TIKK_API_PUBLIC_ORIGIN=https://retrading.io`
+- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `retrading.io`, 승인된 리디렉션 URI `https://retrading.io/v1/auth/google/callback`, 자바스크립트 원본 비움
+- **네이버 개발자센터(PC 웹)**: 서비스 URL `https://retrading.io`, Callback URL `https://retrading.io/v1/auth/naver/callback`, 제공 정보는 회원 고유 번호·별명·이메일 세 가지다. 성별·연령대는 받지 않는다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
 
 사용자에게 보이는 개인정보 안내는 `web/public/privacy.html`, `web/public/terms.html`이다.
 
@@ -22,7 +22,7 @@
 | `TIKK_API_SMTP_PORT` | 기본 `587` |
 | `TIKK_API_SMTP_SECURITY` | `starttls`(기본)나 `tls`(보통 465). 평문 전송은 없다 |
 | `TIKK_API_SMTP_USERNAME`, `TIKK_API_SMTP_PASSWORD` | 발송 전용 자격 |
-| `TIKK_API_MAIL_FROM` | 보내는 사람. 예: `tikk <login@tikk.trading>` |
+| `TIKK_API_MAIL_FROM` | 보내는 사람. 예: `retrading <login@retrading.io>` |
 | `TIKK_API_MAIL_DAILY_LIMIT` | 서버 전체의 24시간 발송 상한. 기본 `300`. 업체의 하루 한도보다 작게 둔다 |
 
 호스트를 주면 사용자 이름·비밀번호·보내는 사람이 모두 있어야 시작한다. 비밀번호는 env 파일에만 둔다.

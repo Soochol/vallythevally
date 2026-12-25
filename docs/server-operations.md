@@ -1,6 +1,6 @@
 # 서버 PC 실서버 운영
 
-실서버는 `https://tikk.trading` 정문(`tikk-api`, `tikk-feed`)과 수집기이고, 집의 별도 PC("서버 PC")에서 돈다. 이 문서는 서버 PC의 준비, 수집기 유닛, 자료 위치, 배포를 다룬다. 나머지는 다음 문서에 있다.
+실서버는 `https://retrading.io` 정문(`tikk-api`, `tikk-feed`)과 수집기이고, 집의 별도 PC("서버 PC")에서 돈다. 이 문서는 서버 PC의 준비, 수집기 유닛, 자료 위치, 배포를 다룬다. 나머지는 다음 문서에 있다.
 
 - 정문 실행 파일·비밀값·`api` DB 백업과 복구·감시: [여러 사용자 서비스 배포](multiuser-deploy.md)
 - 공개 입구(Caddy, DDNS, 방패 모드): [공개 입구](cloud-entry.md)
@@ -24,9 +24,9 @@
 ```
  브라우저·데스크톱 앱                 서버 PC
  ┌──────────────────┐        ┌───────────────────────────────────────────────┐
- │ tikk.trading      │─https─▶│ Caddy 입구                                     │
- │ rt.tikk.trading   │        │  ├─ tikk.trading    → 웹 파일, tikk-api :8790   │
- │ vault.tikk.trading│        │  ├─ rt.tikk.trading → tikk-feed :8792           │
+ │ retrading.io      │─https─▶│ Caddy 입구                                     │
+ │ rt.retrading.io   │        │  ├─ retrading.io    → 웹 파일, tikk-api :8790   │
+ │ vault.retrading.io│        │  ├─ rt.retrading.io → tikk-feed :8792           │
  └──────────────────┘        │  └─ vault.          → 금고 파일                 │
  개발 PC                      │ vally-collector ─ 수집 탭 소켓 ─▶ tikk-feed      │
  ┌──────────────────┐        │                 └ 공용 자료·조회 풀 ─▶ tikk-api  │

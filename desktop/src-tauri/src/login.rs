@@ -427,10 +427,10 @@ mod tests {
 
     #[test]
     fn start_url_targets_app_origin_with_required_query_parameters() {
-        let base = Url::parse("https://tikk.trading/home").unwrap();
+        let base = Url::parse("https://retrading.io/home").unwrap();
         let pair = PkcePair::generate().unwrap();
         let url = build_start_url(&base, LoginProvider::Google, &pair.challenge, 41234, &pair.state).unwrap();
-        assert_eq!(url.origin().ascii_serialization(), "https://tikk.trading");
+        assert_eq!(url.origin().ascii_serialization(), "https://retrading.io");
         assert_eq!(url.path(), START_PATH);
         let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
         assert_eq!(params.get("provider").map(String::as_str), Some("google"));

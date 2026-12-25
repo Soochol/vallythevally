@@ -40,7 +40,7 @@ function sampleSeeds(now: number): readonly SeedRequest[] {
         {
           id: "m-2",
           authorRole: "ops",
-          authorName: "tikk 운영",
+          authorName: "리트레이딩 운영",
           body: "같은 증상을 확인했습니다. 고치겠습니다.",
           createdAtMs: now - 2 * HOUR,
         },

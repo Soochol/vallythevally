@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWi
 use tauri_plugin_opener::OpenerExt;
 
 pub const MAIN_WINDOW: &str = "main";
-pub const DEFAULT_APP_URL: &str = "https://tikk.trading/";
+pub const DEFAULT_APP_URL: &str = "https://retrading.io/";
 pub const APP_URL_OVERRIDE: &str = "TIKK_DESKTOP_APP_URL";
 pub const VAULT_URL_OVERRIDE: &str = "TIKK_DESKTOP_VAULT_URL";
 pub const USER_AGENT_PRODUCT: &str = "TikkDesktop";
@@ -557,7 +557,7 @@ mod tests {
         assert_eq!(resolved.as_str(), DEFAULT_APP_URL);
         let policy = NavigationPolicy::from_overrides(Some("http://127.0.0.1:4173/"), Some("http://127.0.0.1:4174/"), false);
         assert_eq!(policy.app_url().as_str(), DEFAULT_APP_URL);
-        assert_eq!(policy.vault_origin.as_deref(), Some("https://vault.tikk.trading"));
+        assert_eq!(policy.vault_origin.as_deref(), Some("https://vault.retrading.io"));
     }
 
     #[test]
@@ -572,13 +572,13 @@ mod tests {
     #[test]
     fn navigation_guard_allows_app_and_local_origins_and_routes_external_web_links_to_browser() {
         let policy = NavigationPolicy::from_overrides(None, None, false);
-        assert_eq!(policy.decide_navigation(&url("https://tikk.trading/market"), false), NavigationAction::Allow);
+        assert_eq!(policy.decide_navigation(&url("https://retrading.io/market"), false), NavigationAction::Allow);
         assert_eq!(policy.decide_navigation(&url("tauri://localhost/index.html"), false), NavigationAction::Allow);
         assert_eq!(policy.decide_navigation(&url("http://tauri.localhost/index.html"), false), NavigationAction::Allow);
         assert_eq!(policy.decide_navigation(&url("about:blank"), false), NavigationAction::Allow);
         assert_eq!(policy.decide_navigation(&url("https://example.com/docs"), false), NavigationAction::OpenExternal);
         assert_eq!(policy.decide_navigation(&url("http://127.0.0.1:9999/"), false), NavigationAction::OpenExternal);
-        assert_eq!(policy.decide_navigation(&url("https://tikk.trading.evil.test/"), false), NavigationAction::OpenExternal);
+        assert_eq!(policy.decide_navigation(&url("https://retrading.io.evil.test/"), false), NavigationAction::OpenExternal);
         assert_eq!(policy.decide_navigation(&url("file:///etc/passwd"), false), NavigationAction::Deny);
         assert_eq!(policy.decide_navigation(&url("javascript:alert(1)"), false), NavigationAction::Deny);
     }
@@ -586,7 +586,7 @@ mod tests {
     #[test]
     fn navigation_guard_permits_vault_origin_only_when_subframe_hook_needs_it() {
         let policy = NavigationPolicy::from_overrides(None, None, false);
-        let vault = url("https://vault.tikk.trading/app/vault.html");
+        let vault = url("https://vault.retrading.io/app/vault.html");
         assert_eq!(policy.decide_navigation(&vault, false), NavigationAction::OpenExternal);
         assert_eq!(policy.decide_navigation(&vault, true), NavigationAction::Allow);
         let dev_policy = NavigationPolicy::from_overrides(Some("http://127.0.0.1:4173/"), Some("http://127.0.0.1:4174/"), true);
@@ -597,8 +597,8 @@ mod tests {
     #[test]
     fn new_window_guard_only_allows_same_origin_windows() {
         let policy = NavigationPolicy::from_overrides(None, None, false);
-        assert_eq!(policy.decide_new_window(&url("https://tikk.trading/heatmap")), NavigationAction::Allow);
-        assert_eq!(policy.decide_new_window(&url("https://vault.tikk.trading/app/vault.html")), NavigationAction::OpenExternal);
+        assert_eq!(policy.decide_new_window(&url("https://retrading.io/heatmap")), NavigationAction::Allow);
+        assert_eq!(policy.decide_new_window(&url("https://vault.retrading.io/app/vault.html")), NavigationAction::OpenExternal);
         assert_eq!(policy.decide_new_window(&url("https://example.com/")), NavigationAction::OpenExternal);
         assert_eq!(policy.decide_new_window(&url("file:///tmp/a")), NavigationAction::Deny);
     }
@@ -616,8 +616,8 @@ mod tests {
     #[test]
     fn load_failure_check_ignores_cancellations_and_external_urls() {
         let policy = NavigationPolicy::from_overrides(None, None, false);
-        assert!(should_show_connection_error(Some("https://tikk.trading/"), false, &policy));
-        assert!(!should_show_connection_error(Some("https://tikk.trading/"), true, &policy));
+        assert!(should_show_connection_error(Some("https://retrading.io/"), false, &policy));
+        assert!(!should_show_connection_error(Some("https://retrading.io/"), true, &policy));
         assert!(!should_show_connection_error(Some("https://example.com/"), false, &policy));
         assert!(!should_show_connection_error(Some("tauri://localhost/index.html"), false, &policy));
         assert!(!should_show_connection_error(None, false, &policy));
@@ -627,10 +627,10 @@ mod tests {
     fn pending_navigations_resolve_failing_remote_uri_over_committed_local_source() {
         let policy = NavigationPolicy::from_overrides(None, None, false);
         let mut navs = PendingNavigations::default();
-        navs.record(101, "https://tikk.trading/".to_string());
+        navs.record(101, "https://retrading.io/".to_string());
         let committed_source = Some("http://tauri.localhost/index.html".to_string());
         let target = navs.take_or_fallback(101, committed_source.clone());
-        assert_eq!(target.as_deref(), Some("https://tikk.trading/"));
+        assert_eq!(target.as_deref(), Some("https://retrading.io/"));
         assert!(should_show_connection_error(target.as_deref(), false, &policy));
         assert_eq!(navs.take_or_fallback(101, committed_source.clone()), committed_source);
     }

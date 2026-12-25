@@ -35,9 +35,9 @@ test("changed 이벤트는 reason에 따라 key_saved와 key_removed 구독자�
 });
 
 test("금고 주소는 https이거나 loopback의 http만 받는다", () => {
-  expect(vaultLocation("https://vault.tikk.trading/vault.html")).toEqual({ url: "https://vault.tikk.trading/vault.html", origin: "https://vault.tikk.trading" });
+  expect(vaultLocation("https://vault.retrading.io/vault.html")).toEqual({ url: "https://vault.retrading.io/vault.html", origin: "https://vault.retrading.io" });
   expect(vaultLocation("http://127.0.0.1:9/vault.html")?.origin).toBe("http://127.0.0.1:9");
-  for (const bad of [null, "", "x", "http://vault.tikk.trading/vault.html", "javascript:alert(1)"]) expect(vaultLocation(bad)).toBeNull();
+  for (const bad of [null, "", "x", "http://vault.retrading.io/vault.html", "javascript:alert(1)"]) expect(vaultLocation(bad)).toBeNull();
 });
 
 test("height 이벤트는 신뢰 출처·창의 0~4000 정수만 전달한다", () => {

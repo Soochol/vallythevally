@@ -116,7 +116,7 @@ export class RequestsFixture {
     req.messages.push({
       id: `msg-op-${this.nextMessageSeq++}`,
       authorRole: "ops",
-      authorName: "tikk 운영",
+      authorName: "리트레이딩 운영",
       body,
       createdAtMs: now,
     });

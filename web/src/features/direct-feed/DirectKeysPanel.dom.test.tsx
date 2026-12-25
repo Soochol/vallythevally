@@ -97,7 +97,7 @@ const place = () => {
 };
 const detailPlace = (detail: unknown) => ({ at: "detail", detail });
 
-test("증권사별 묶음으로 계좌를 나누고 키움 제목 옆에 실시간 종목 수를 보이며 계좌 줄에 큰 숫자·점선·tikk 중계가 없다", () => {
+test("증권사별 묶음으로 계좌를 나누고 키움 제목 옆에 실시간 종목 수를 보이며 계좌 줄에 큰 숫자·점선·리트레이딩 중계가 없다", () => {
   const { container } = renderTab();
   expect(screen.getAllByTestId("direct-key-row")).toHaveLength(5);
   expect(screen.getByRole("heading", { name: "키움증권", level: 3 })).toBeTruthy();
@@ -105,7 +105,7 @@ test("증권사별 묶음으로 계좌를 나누고 키움 제목 옆에 실시�
   expect(screen.queryByTestId("broker-group-toss")).toBeNull();
   expect(container.querySelector(".bk-num")).toBeNull();
   expect(container.querySelector(".bk-line")).toBeNull();
-  expect(container.textContent).not.toContain("tikk 중계");
+  expect(container.textContent).not.toContain("리트레이딩 중계");
 
   expect(stateOf("주계좌").textContent).toBe("연결됨");
   expect(stateOf("주계좌").dataset.tone).toBe("ok");

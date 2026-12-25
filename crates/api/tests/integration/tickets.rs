@@ -237,9 +237,9 @@ async fn the_vault_origin_reads_the_session_account_with_credentials_and_other_o
 
 #[test]
 fn the_vault_origin_setting_takes_only_a_bare_https_origin() {
-    assert_eq!(api::config::parse_vault_origin("https://vault.tikk.trading").unwrap(), "https://vault.tikk.trading");
+    assert_eq!(api::config::parse_vault_origin("https://vault.retrading.io").unwrap(), "https://vault.retrading.io");
     assert_eq!(api::config::parse_vault_origin("http://127.0.0.1:9").unwrap(), "http://127.0.0.1:9");
-    for bad in ["https://vault.tikk.trading/", "https://vault.tikk.trading/x", "http://vault.tikk.trading", "vault"] {
+    for bad in ["https://vault.retrading.io/", "https://vault.retrading.io/x", "http://vault.retrading.io", "vault"] {
         assert!(api::config::parse_vault_origin(bad).is_err(), "{bad}");
     }
 }

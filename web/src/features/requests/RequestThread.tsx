@@ -130,7 +130,7 @@ export function RequestThread({
                   <span className="sr-only">나</span>
                 ) : (
                   <div className="rq-msg-top">
-                    <span className="rq-msg-name">{msg.authorRole === "ops" ? "tikk 운영" : msg.authorName}</span>
+                    <span className="rq-msg-name">{msg.authorRole === "ops" ? "리트레이딩 운영" : msg.authorName}</span>
                     {sentAt}
                   </div>
                 )}
