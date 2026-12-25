@@ -8,12 +8,15 @@ import type { VisitorAccess } from "../src/api/generated/VisitorAccess";
 import type { FeedFrame } from "../src/api/generated/contract/FeedFrame";
 import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
+import { chartReplayBar } from "./book-replay-seed";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
+import { installChartProbe } from "./chart-probe";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { isPublicHomeRead, isVisitorRead } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
-import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, reloadChart, shellAlert, test as base, windowHeaderById, type Scenario } from "./harness";
+import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, reloadChart, shellAlert, test as base, windowHeaderById, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, switchOn } from "./indicator-ui";
+import { at as replayAt, hoverCollectedBar, seedReplayScenario } from "./replay-tick-fixture";
 import { dragHeadTo, headSymbol } from "./window-grab";
 
 const SAMSUNG = "005930";
@@ -388,6 +391,30 @@ for (const [name, act] of MEMBER_ACTIONS) {
     await expect(page).toHaveURL(/\/chart/);
   });
 }
+
+test("실시간 등급 방문자는 로그인 없이 호가 복기를 켜고 지난 시각의 호가와 체결을 재생한다", async ({ page, scenario, hub }) => {
+  await page.addInitScript(installChartProbe);
+  seedReplayScenario(scenario);
+  await visit(page, scenario, "realtime", "/chart?symbol=005930");
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  await expect.poll(() => hub.messages().length).toBeGreaterThan(3);
+  await pickChartPeriod(page, "1분", 2);
+  await chartFrame(page, 2).hover();
+  await chartFrame(page, 2).getByRole("button", { name: "호가 복기" }).click();
+
+  const bar = chartReplayBar(page);
+  await expect(bar).toHaveAttribute("data-mode", "explore");
+  await hoverCollectedBar(page, replayAt(9, 2), 2);
+  await expect(bar.getByTestId("tick-replay-play")).toBeEnabled();
+  await page.keyboard.press("Space");
+
+  await expect(bar).toHaveAttribute("data-mode", "tick");
+  await expect(canvasWindow(page, "book")).toContainText("71,400");
+  await expect.poll(() => pathsOf(scenario).some((path) => path.endsWith("/book-replay/span"))).toBe(true);
+  await expect(loginDialog(page)).toHaveCount(0);
+  expect(closedReads(scenario, "realtime")).toEqual([]);
+  expect(documentRequests(scenario)).toEqual([]);
+});
 
 test("방문자가 외국계 지표를 켜도 거래원 구독과 닫힌 조회를 보내지 않는다", async ({ page, scenario, hub }) => {
   await visit(page, scenario, "realtime");

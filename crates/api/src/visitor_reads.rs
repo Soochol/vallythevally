@@ -2,7 +2,7 @@ use axum::http::Method;
 use browser_contract::VisitorAccess;
 use browser_contract::VisitorAccess::{Charts, Realtime};
 
-const VISITOR_READS: [(Method, &str, VisitorAccess); 26] = [
+const VISITOR_READS: [(Method, &str, VisitorAccess); 33] = [
     (Method::GET, "/api/symbols", Charts),
     (Method::GET, "/api/symbols/{code}", Charts),
     (Method::GET, "/api/symbol-logos", Charts),
@@ -29,6 +29,13 @@ const VISITOR_READS: [(Method, &str, VisitorAccess); 26] = [
     (Method::GET, "/api/symbols/{code}/program-trades", Realtime),
     (Method::GET, "/api/symbols/{code}/fresh-walls", Realtime),
     (Method::GET, "/api/symbols/{code}/expected-history", Realtime),
+    (Method::GET, "/api/book-replay/access", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay/days", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay/meta", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay/span", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay/trades-day", Realtime),
+    (Method::GET, "/api/symbols/{code}/book-replay/program", Realtime),
 ];
 
 pub(crate) fn is_visitor_read(access: VisitorAccess, method: &Method, path: &str) -> bool {
@@ -49,9 +56,8 @@ mod tests {
             (Method::GET, "/api/symbols/"),
             (Method::GET, "/api/symbols/005930/"),
             (Method::GET, "/api/symbols/005930/trades/x"),
-            (Method::GET, "/api/symbols/005930/book-replay"),
-            (Method::GET, "/api/symbols/005930/book-replay/days"),
-            (Method::GET, "/api/book-replay/access"),
+            (Method::GET, "/api/symbols/005930/book-replay/trades"),
+            (Method::GET, "/api/book-replay/catalog"),
             (Method::GET, "/api/symbols/005930/premarket/days"),
             (Method::GET, "/api/premarket/snapshot"),
             (Method::GET, "/api/symbols/005930/brokers"),

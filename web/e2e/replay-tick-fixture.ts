@@ -231,15 +231,15 @@ export function seedReplayScenario(
   );
 }
 
-export async function hoverCollectedBar(page: Page, unixTime: number) {
-  const pos = await page.evaluate((t) => {
-    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+export async function hoverCollectedBar(page: Page, unixTime: number, cellNumber = 1) {
+  const pos = await page.evaluate(({ t, label }) => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith(label));
     if (!probe) throw new Error("차트 프로브가 없습니다");
     const x = probe.chart.timeScale().timeToCoordinate(t);
     const box = probe.chart.chartElement().getBoundingClientRect();
     if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("봉이 차트 화면 밖입니다");
     return { x: box.x + x, y: box.y + box.height * 0.5 };
-  }, toChartTime(unixTime));
+  }, { t: toChartTime(unixTime), label: `칸 ${cellNumber}: ` });
   await page.mouse.move(pos.x, pos.y);
   return pos;
 }

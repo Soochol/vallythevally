@@ -54,7 +54,7 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
 }
 
 const VISITOR_CHART_PATH = /^\/api\/(symbols(\/[^/]+)?|symbol-logos|bars|bars\/jump|quotes|symbols\/[^/]+\/(quote-totals|program-series|day-summary|krx-close|after-hours|fundamentals|financials|tick-cvd|tape-velocity|foreign-broker-series|investor-net-shares|move-reason))$/;
-const VISITOR_REALTIME_PATH = /^\/api\/symbols\/[^/]+\/(order-book|quote-depth|trades|trades\/older|program-trades|fresh-walls|expected-history)$/;
+const VISITOR_REALTIME_PATH = /^\/api\/(book-replay\/access|symbols\/[^/]+\/(order-book|quote-depth|trades|trades\/older|program-trades|fresh-walls|expected-history|book-replay(\/(days|meta|span|trades-day|program))?))$/;
 
 export function isVisitorRead(method: string, url: URL, access: VisitorAccess): boolean {
   if (access === "closed") return false;

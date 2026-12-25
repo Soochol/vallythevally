@@ -26,7 +26,7 @@ describe("방문자 로그인 문", () => {
     expect(useLoginPromptStore.getState().open).toBe(true);
   });
 
-  test.each(["layout", "watchlist", "drawing", "replay", "community", "settings"] as const)("%s 기능은 로그인 창을 연다", (feature) => {
+  test.each(["layout", "watchlist", "drawing", "community", "settings"] as const)("%s 기능은 로그인 창을 연다", (feature) => {
     expect(passVisitorGate(feature)).toBe(false);
     expect(useLoginPromptStore.getState().open).toBe(true);
   });
@@ -38,6 +38,12 @@ describe("방문자 로그인 문", () => {
   test.each([["charts", false], ["realtime", true]] as const)("%s 등급에서 실시간 호가가 필요한 일의 통과는 %s", (visitorAccess, passes) => {
     useServerModeStore.setState({ visitorAccess });
     expect(passVisitorGate("realtime")).toBe(passes);
+    expect(useLoginPromptStore.getState().open).toBe(!passes);
+  });
+
+  test.each([["charts", false], ["realtime", true]] as const)("%s 등급에서 호가 복기의 통과는 %s", (visitorAccess, passes) => {
+    useServerModeStore.setState({ visitorAccess });
+    expect(passVisitorGate("replay")).toBe(passes);
     expect(useLoginPromptStore.getState().open).toBe(!passes);
   });
 
