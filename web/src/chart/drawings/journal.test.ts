@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { compareIntent, COMPLETION_PREFIX, completionKey, DrawingJournal, MAX_COMPLETIONS, parseJournalRecord, stageKey, STAGING_PREFIX } from "./journal";
 import { recordKey, type Intent } from "./outbox";
 import type { DrawingBody } from "./types";
+import type { DraftStorage } from "../../persist/draftStorage";
 
 const body = (id = "a", revision = 0): DrawingBody => ({ id, symbol: "005930", tool: "hline", points: [{ t: 1, price: 100 }], text: null, style: {}, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision });
 const input = (id = "a") => ({ id, symbol: "005930", want: { kind: "put", body: body(id) } as const, observedRevision: 0 });
@@ -9,7 +10,8 @@ const deletion = (id = "a") => ({ ...input(id), want: { kind: "delete" } as cons
 function fixture(initial: Record<string, string> = {}) {
   const values = { ...initial };
   const hooks = { set: (_key: string, _value: string) => {}, remove: (_key: string) => {}, get: (_key: string) => {} };
-  const storage = new Proxy(new class implements Storage {
+  const storage = new Proxy(new class implements Storage, DraftStorage {
+    keys() { return Object.keys(values); }
     get length() { return Object.keys(values).length; }
     getItem(key: string) { hooks.get(key); return values[key] ?? null; }
     setItem(key: string, value: string) { hooks.set(key, value); values[key] = value; }

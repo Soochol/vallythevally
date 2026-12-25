@@ -1,4 +1,4 @@
-import { deleteJson, getJson, responseError, sendJson, sendNoContent } from "./http";
+import { deleteJson, getJson, postBlob, sendJson, sendNoContent } from "./http";
 export {
   fetchOpsRequestsSummary,
   type OpsRequestSummaryResponse,
@@ -88,17 +88,7 @@ export async function uploadRequestImage(file: File | Blob): Promise<RequestImag
   if (!ALLOWED_IMAGE_MIMES.has(mime)) {
     throw new Error("PNG, JPEG, WEBP 이미지만 올릴 수 있습니다");
   }
-  const res = await fetch("/v1/requests/images", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": mime,
-      Accept: "application/json",
-    },
-    body: file,
-  });
-  if (!res.ok) throw await responseError(res);
-  return (await res.json()) as RequestImageItem;
+  return postBlob<RequestImageItem>("/v1/requests/images", file);
 }
 
 export function fetchMyRequests(signal?: AbortSignal): Promise<MyRequestListResponse> {

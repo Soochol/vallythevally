@@ -278,9 +278,41 @@ impl Browser {
         response
     }
 
+    pub async fn send_for_screen(&mut self, method: reqwest::Method, path: &str, body: &str, screen_account: &str) -> reqwest::Response {
+        let mut request = self.http.request(method, format!("{}{path}", self.base)).header("origin", self.base.clone()).header("content-type", "application/json").header("x-vally-account", screen_account).body(body.to_owned());
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        let response = request.send().await.unwrap();
+        self.remember(&response);
+        response
+    }
+
     pub async fn post(&mut self, path: &str, body: &str) -> reqwest::Response {
         self.send(reqwest::Method::POST, path, body).await
     }
+}
+
+pub async fn answer(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    let text = response.text().await.unwrap();
+    let code = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|body| body.get("code").and_then(serde_json::Value::as_str).map(str::to_owned));
+    (status, code.unwrap_or(text))
+}
+
+pub async fn account_of(browser: &mut Browser) -> String {
+    let url = format!("{}/v1/session", browser.base);
+    let session: serde_json::Value = browser.get(&url).await.json().await.unwrap();
+    session["account"].as_str().unwrap().to_owned()
+}
+
+pub async fn switched_from_alice_to_bob(harness: &Harness) -> (Browser, String, String) {
+    let mut browser = harness.login("google", "alice").await;
+    let alice = account_of(&mut browser).await;
+    harness.login_into(&mut browser, "naver", "bob").await;
+    let bob = account_of(&mut browser).await;
+    assert_ne!(alice, bob);
+    (browser, alice, bob)
 }
 
 pub struct Device {

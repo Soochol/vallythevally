@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useServerClock } from "../api/serverClock";
 import type { DeviceSigner } from "../feed/ticket";
-import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, VaultSyncError, vaultSyncProblemText } from "./sync";
+import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, resetSyncBlob, VaultSyncError, vaultSyncProblemText } from "./sync";
 
 const BLOB = { format: 1, version: 2, kdf: { kind: "pbkdf2_sha256" as const, iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA", iv: "AAAAAAAAAAAAAAAA", ciphertext: "eA" };
 const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
@@ -26,6 +26,15 @@ describe("키 암호화 서버 저장 요청", () => {
     expect(await fetchBlob(signer, fetcher, () => 200)).toBeNull();
     expect(sent[2]!.init.headers).toMatchObject({ "x-tikk-signed-at": "200" });
     expect(JSON.stringify(sent.map((call) => call.init.body ?? ""))).not.toMatch(/password/i);
+  });
+
+  test("계정이 바뀌었다는 409는 판 충돌이 아니고 저장·삭제·초기화가 모두 실패한다", async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ code: "account_changed" }), { status: 409 })) as unknown as typeof fetch;
+    const refused = { status: 409, code: "account_changed" };
+    await expect(putBlob(signer, 0, { ...BLOB, version: 1 }, fetcher, () => 100)).rejects.toMatchObject(refused);
+    await expect(deleteBlob(signer, 1, fetcher, () => 100)).rejects.toMatchObject(refused);
+    await expect(resetSyncBlob(signer, 1, fetcher, () => 100)).rejects.toMatchObject(refused);
+    expect(vaultSyncProblemText(new VaultSyncError(409, "account_changed"))).toBe("다른 계정으로 로그인되어 있습니다.");
   });
 
   test("429 응답은 서버 원문 대신 code로 안내 문구를 고르고 실패 JSON을 한 번만 파싱한다", async () => {

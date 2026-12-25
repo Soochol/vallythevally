@@ -14,6 +14,7 @@ export interface PublicSession {
   createdAt: number;
   nickname?: string | null;
   email?: string | null;
+  account?: string;
 }
 
 const UNAVAILABLE_API = /^\/api\/(ws|account|system|trading)(\/|$)/;
@@ -158,10 +159,31 @@ export class PublicMode {
   kind: ServerModeKind = "local";
   session: PublicSession | null = null;
   visitorAccess: VisitorAccess = "closed";
-  readonly documents: PublicDocuments;
+  readonly deletedAccounts: string[] = [];
+  private readonly unowned: PublicDocuments;
+  private readonly owned = new Map<string, PublicDocuments>();
 
-  constructor(seed: UserDocuments, now: () => number) {
-    this.documents = new PublicDocuments(seed, now);
+  constructor(private readonly seed: UserDocuments, private readonly now: () => number) {
+    this.unowned = new PublicDocuments(seed, now);
+  }
+
+  get documents(): PublicDocuments {
+    const account = this.session?.account;
+    return account === undefined ? this.unowned : this.documentsOf(account);
+  }
+
+  documentsOf(account: string): PublicDocuments {
+    const existing = this.owned.get(account);
+    if (existing) return existing;
+    const created = new PublicDocuments(this.seed, this.now);
+    this.owned.set(account, created);
+    return created;
+  }
+
+  private screenOfAnotherAccount(request: Request, pathname: string): boolean {
+    const account = this.session?.account;
+    const screen = request.headers()["x-vally-account"];
+    return pathname.startsWith("/v1/") && account !== undefined && screen !== undefined && screen !== account;
   }
 
   enable(session: PublicSession | null): void {
@@ -184,7 +206,8 @@ export class PublicMode {
     if (pathname === "/v1/login-methods" && method === "GET") return { body: { methods: ["google", "naver"] } };
     if (pathname === "/v1/session" && method === "GET") return this.session ? { body: this.session } : refusal(401, "signed_out", "로그인이 필요합니다");
     if (pathname === "/v1/session/logout" && method === "POST") return this.signOut();
-    if (pathname === "/v1/account" && method === "DELETE") return this.signOut();
+    if (this.screenOfAnotherAccount(request, pathname)) return failure(409, "account_changed", "다른 계정으로 로그인되어 있습니다");
+    if (pathname === "/v1/account" && method === "DELETE") return this.deleteAccount();
     if (/^\/v1\/session\/[a-z]+\/start$/.test(pathname)) return { body: {} };
     if (this.session === null && !this.visitorMayRead(method, url)) {
       if (pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
@@ -199,6 +222,11 @@ export class PublicMode {
     if (documentReply) return documentReply;
     if (UNAVAILABLE_API.test(pathname)) return refusal(404, "not_found", "공개 리스너에 없는 경로입니다");
     return null;
+  }
+
+  private deleteAccount(): FixtureReply {
+    if (this.session?.account !== undefined) this.deletedAccounts.push(this.session.account);
+    return this.signOut();
   }
 
   private signOut(): FixtureReply {

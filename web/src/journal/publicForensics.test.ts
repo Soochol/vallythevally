@@ -5,6 +5,7 @@ import type { TradingExecution } from "../api/generated/TradingExecution";
 import { fetchEntryContexts, fetchExecutionForensics, fetchTradingExecutionHistory } from "./tradingApi";
 import * as ordersStart from "../orders/start";
 import { useServerModeStore } from "../api/serverMode";
+import { useAccountStore } from "../stores/account";
 import { combineDayExecutionsWithForensics } from "../features/journal-page/journalNotes";
 import { createForensicsClient, type ForensicsClient, type ForensicsWorkerLike } from "./forensicsClient";
 import type { ForensicsDayInput, FromForensicsWorker, ToForensicsWorker } from "./forensicsProtocol";
@@ -13,6 +14,7 @@ import { computePublicExecutionForensicsWith, createDefaultMarketFetcher, gather
 
 afterEach(() => {
   useServerModeStore.setState({ kind: "local" });
+  useAccountStore.setState({ status: null });
   vi.restoreAllMocks();
 });
 
@@ -222,6 +224,7 @@ describe("trading.ts mode branching", () => {
 
     requestedPaths.length = 0;
     useServerModeStore.setState({ kind: "public" });
+    useAccountStore.setState({ status: { state: "signed_in", provider: "google", accountId: "", signedInAt: 1, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } } });
     vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
       orders: {
         executionHistory: async () => ({

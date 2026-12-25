@@ -147,7 +147,7 @@ export async function fetchEntryContexts(
     return { accountRef: accountRef ?? "", from: range?.[0] ?? "", to: range?.[1] ?? "", items: [], pendingDays: 0 };
   }
   const { fetchPublicEntryContexts } = await import("./journalDocuments");
-  return fetchPublicEntryContexts(accountRef, range, signal, fetch, queryClient);
+  return fetchPublicEntryContexts(accountRef, range, signal, undefined, queryClient);
 }
 
 export function useEntryContexts(

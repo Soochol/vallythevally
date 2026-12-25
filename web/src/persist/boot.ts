@@ -10,6 +10,8 @@ import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
 import { type Autosave, startAutosave } from "./autosave";
 import { DEFAULT_OPEN_MESSAGE, takeDefaultOpenRequest } from "./defaultOpen";
+import { ensureAccountRead } from "../session/accountFetch";
+import { adoptUnownedDrafts } from "./draftStorage";
 import { layoutReceipt } from "./layoutReceipt";
 import { restore } from "./restore";
 import { clearLayoutDraft, clearUnsaved, readLayoutDraft, readUnsaved } from "./unsaved";
@@ -55,6 +57,9 @@ export async function boot() {
   bootAbort = controller;
   const { setPhase } = usePersistStore.getState();
   try {
+    await ensureAccountRead();
+    if (suspended || controller.signal.aborted) return;
+    adoptUnownedDrafts();
     const visitorDraft = readVisitorDraft();
     const restored = await restore({
       uiState: () => withReadRetry((s) => fetchUiState(s), controller.signal),

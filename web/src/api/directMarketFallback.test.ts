@@ -73,6 +73,7 @@ describe("directMarketFallback", () => {
         answered += 1;
       },
       documents: null,
+      accountFetch: (input, init) => fetch(input, init),
     });
     useOutageStore.getState().reportOutage(1_794_214_700, null);
     installDirectMarketRoute(client);
