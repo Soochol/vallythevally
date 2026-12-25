@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { KINDS } from "./kinds";
-import { scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField } from "./scrubValue";
+import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField } from "./scrubValue";
 
 const field = (kind: keyof typeof KINDS, key: string): ScrubField => scrubField(KINDS[kind].defaults, key)!;
 const period = field("ma", "period");
@@ -24,6 +24,19 @@ test("표준편차 배수는 0.1씩 움직이고 0.1보다 작아지지 않는�
   expect(scrubbedNumber(deviation, 2, -600)).toBe(0.1);
   expect(steppedNumber(deviation, 2, 1)).toBe(2.1);
   expect(steppedNumber(deviation, 2.1, -1)).toBe(2);
+});
+
+test("소수 둘째 자리 값은 움직인 만큼만 바뀌고 제자리로 오면 그대로다", () => {
+  expect(scrubbedNumber(deviation, 2.25, 30)).toBe(2.75);
+  expect(scrubbedNumber(deviation, 2.25, 0)).toBe(2.25);
+  expect(steppedNumber(deviation, 2.25, 1)).toBe(2.35);
+});
+
+test("허용되지 않는 값까지 끌면 허용되는 마지막 값이 된다", () => {
+  expect(furthestAllowed(period, 12, 62, (value) => value < 26)).toBe(25);
+  expect(furthestAllowed(period, 40, 1, (value) => value > 26)).toBe(27);
+  expect(furthestAllowed(period, 25, 26, (value) => value < 26)).toBe(25);
+  expect(furthestAllowed(period, 12, 20, () => true)).toBe(20);
 });
 
 test("상한이 있는 선택 정수는 그 상한에서 멈춘다", () => {

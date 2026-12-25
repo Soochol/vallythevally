@@ -116,12 +116,14 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
 
   useEffect(() => { setActive(0); setDriven(false); }, [input, section]);
   useEffect(() => { if (detail !== null && expandedIndex < 0) setInput(""); }, [detail]);
-  const pointRow = (index: number) => { setActive(index); setDriven(true); };
+  const pointedByMouse = useRef(false);
+  const pointRow = (index: number, by: "mouse" | "keyboard") => { pointedByMouse.current = by === "mouse"; setActive(index); setDriven(true); };
   useEffect(() => {
     if (focusNonce > 0 && detail === null) inputRef.current?.focus();
   }, [focusNonce]);
   useEffect(() => {
-    if (activeIndex >= 0 && (detail === null || driven)) document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
+    const follows = detail === null || (driven && !pointedByMouse.current);
+    if (activeIndex >= 0 && follows) document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -226,7 +228,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            pointRow(stepRow(activeIndex, event.key === "ArrowDown" ? 1 : -1, rows.length));
+            pointRow(stepRow(activeIndex, event.key === "ArrowDown" ? 1 : -1, rows.length), "keyboard");
           } else if (
             event.key === "ArrowRight"
             && inline
@@ -255,7 +257,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     const name = <><span>{KINDS[kind].label}</span>{row.count > 1 && <small>{row.count}개</small>}{badge && <span className="win-tag">{badge}</span>}</>;
     if (!inline) {
       return <li id={optionId(index)} role="option" aria-label={KINDS[kind].label} aria-selected={on} aria-checked={on} data-current={current || undefined}
-        className="ui-switch ia-row" data-size="sm" onMouseEnter={() => pointRow(index)} onClick={() => run(row)}>
+        className="ui-switch ia-row" data-size="sm" onMouseEnter={() => pointRow(index, "mouse")} onClick={() => run(row)}>
         <span className="ia-row-name">{name}</span>
         {on && KINDS[kind].fields.length > 0 && <button type="button" className="ia-more" aria-label={`${KINDS[kind].label} 하나 더`} title="같은 지표를 하나 더 넣습니다. 값은 범례나 패널의 설정에서 바꿉니다" onClick={(event) => { event.stopPropagation(); addNew(row.candidate); refocus(); }}>하나 더</button>}
         <span aria-hidden="true" className="ui-switch-track"><span /></span>
@@ -268,7 +270,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
       inline.onDetail(null);
       refocus();
     };
-    return <li role="presentation" className="ia-row ia-line" data-indicator-kind-row={kind} data-current={current || undefined} data-expanded={expanded || undefined} onMouseEnter={() => pointRow(index)} onClick={press}>
+    return <li role="presentation" className="ia-row ia-line" data-indicator-kind-row={kind} data-current={current || undefined} data-expanded={expanded || undefined} onMouseEnter={() => pointRow(index, "mouse")} onClick={press}>
       <div id={optionId(index)} role="option" aria-label={KINDS[kind].label} aria-selected={on} aria-checked={on} className="ia-row-name">{name}</div>
       {on && !expanded && <span className="ia-numbers">
         {numbersOf(kind).map((number) => <ScrubNumber key={number.key} cellId={cellId} id={number.id} field={number.field} label={number.label} text={number.text} onOpen={() => expand(kind, number.id, number.field)} />)}
@@ -284,7 +286,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     if (row.kind === "symbol") {
       const blocked = !row.on && (row.reason !== null || full);
       return <li key={row.key} id={optionId(index)} role="option" aria-label={row.info.name} aria-selected={row.on} aria-checked={row.on} aria-disabled={blocked || undefined} data-current={current || undefined} title={blocked ? row.reason ?? undefined : undefined}
-        className="ui-switch ia-row" data-size="sm" onMouseEnter={() => pointRow(index)} onClick={() => run(row)}>
+        className="ui-switch ia-row" data-size="sm" onMouseEnter={() => pointRow(index, "mouse")} onClick={() => run(row)}>
         <span className="ia-row-name"><span>{row.info.name}</span><small>{symbolSub(row.info.code, row.info)}</small></span>
         <span aria-hidden="true" className="ui-switch-track"><span /></span>
       </li>;
@@ -296,7 +298,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
       return <Fragment key={row.key}>
         {showGroup && <li role="presentation" className="ia-group">{row.group}</li>}
         <li id={optionId(index)} role="option" aria-label={`${row.candidate.label} 더하기`} aria-selected={false} aria-disabled={row.candidate.errors.length > 0 || undefined} data-current={current || undefined}
-          className="ia-row ia-candidate" onMouseEnter={() => pointRow(index)} onClick={() => run(row)}>
+          className="ia-row ia-candidate" onMouseEnter={() => pointRow(index, "mouse")} onClick={() => run(row)}>
           <span className="ia-row-name"><span>{row.candidate.label} 더하기</span>{badge && <span className="win-tag">{badge}</span>}</span>
           <Kbd>Enter</Kbd>
         </li>

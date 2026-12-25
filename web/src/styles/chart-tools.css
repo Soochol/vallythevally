@@ -66,7 +66,7 @@
 .ia-note { flex:none; margin:var(--ctrl-gap) var(--ctrl-pad) 0; font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .ia-note>b { margin-right:var(--s1); font-weight:600; color:var(--text-2); }
 .ia-list { flex:1; min-height:0; margin:var(--s1) 0 0; padding:0 0 var(--s1); overflow:auto; overscroll-behavior:contain; list-style:none; }
-.ia-scroll { flex:1; min-height:0; margin:var(--s1) 0 0; padding:0; overflow:auto; overscroll-behavior:contain; }
+.ia-scroll { flex:1; min-height:0; margin:var(--s1) 0 0; padding:0; scroll-padding-bottom:calc(var(--ctrl-row) + var(--s3)); overflow:auto; overscroll-behavior:contain; }
 .ia-scroll>.ia-list { margin:0; padding:0; overflow:visible; }
 .ia-scroll>.ia-list:last-child { padding-bottom:var(--s1); }
 .ia-line>.ia-row-name { min-height:var(--ctrl-row); }

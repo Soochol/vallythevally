@@ -1,6 +1,6 @@
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
-import { scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField, type StepDirection } from "../../chart/indicators/scrubValue";
+import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField, type StepDirection } from "../../chart/indicators/scrubValue";
 import type { ValueScrubDrag, ValueScrubTarget } from "../../chart/indicators/valueScrub";
 import { asOneSettingsStep, undoChartSettings } from "../../chart/settingsHistory";
 import { placementOfConfig, sameJsonValue, type IndicatorConfig } from "../../chart/settings";
@@ -63,8 +63,10 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
 
   const publish = (validate: Validate) => {
     if (ended) return;
-    const candidate = wanted === value ? config.spec : withSpecNumber(config.spec, key, wanted);
-    if (sameJsonValue(candidate, spec) || !validate(candidate).ok) return;
+    const specAt = (at: number) => (at === value ? config.spec : withSpecNumber(config.spec, key, at));
+    const reached = furthestAllowed(field, specNumber(spec, key) ?? value, wanted, (at) => validate(specAt(at)).ok);
+    const candidate = specAt(reached);
+    if (sameJsonValue(candidate, spec)) return;
     spec = candidate;
     preview = { kind: "edit", id: config.id, panelId: config.panel, spec, style: config.style, placement: placementOfConfig(config) };
     useIndicatorPreview.getState().set(cellId, preview);

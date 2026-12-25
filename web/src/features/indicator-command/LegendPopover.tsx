@@ -101,7 +101,10 @@ function ValueForm({ cellId, editor, field, onClose }: { cellId: WindowId; edito
   const ids = useId();
   const input = useRef<HTMLInputElement>(null);
   const { draft, change, check, live } = editor;
-  const errors = check.errors.filter((error) => error.field === field.key || !KINDS[draft.form.kind].fields.some((known) => known.key === error.field)).map((error) => error.message);
+  const errors = check.errors.map((error) => {
+    const other = error.field === field.key ? undefined : KINDS[draft.form.kind].fields.find((known) => known.key === error.field);
+    return other ? `${other.label}: ${error.message}` : error.message;
+  });
   const setText = (key: string, value: string) => change({ ...draft, form: { ...draft.form, text: { ...draft.form.text, [key]: value } } });
 
   useEffect(() => {

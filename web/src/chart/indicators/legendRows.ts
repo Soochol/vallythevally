@@ -861,7 +861,7 @@ export class IndicatorLegend {
       name.addEventListener("click", () => this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name));
       tokens.addEventListener("click", (event) => {
         const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-indicator-token]") : null;
-        if (token) this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", token, token.dataset.indicatorToken);
+        if (token) this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name, token.dataset.indicatorToken);
       });
       root.addEventListener("click", (event) => {
         if (row.lastCollapsed === true && !event.composedPath().some((target) => target instanceof Element && target.matches("button,summary"))) {

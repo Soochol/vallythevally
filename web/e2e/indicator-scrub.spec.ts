@@ -146,7 +146,7 @@ test("MACD 빠른 기간은 끌어도 느린 기간 앞에서 멈춘다", async 
   await page.mouse.move(from.x + 300, from.y, { steps: 1 });
   await page.mouse.up();
 
-  await expect(fast).toHaveText("24");
+  await expect(fast).toHaveText("25");
   await expect(token(page, "macd", "slow")).toHaveText("26");
 });
 
@@ -466,4 +466,78 @@ test("펼친 설정의 패널 묶음에서 위 패널과 합치고 새 패널로
   await detailRegion(page, /RSI/).getByRole("button", { name: "새 패널로 나누기" }).click();
   await saveLayout(page);
   await pollSaved(() => new Set(panelsOf(scenario)).size).toBe(2);
+});
+
+test("빠르게 끌어 허용 범위를 넘으면 범위 끝 값에서 멈춘다", async ({ page, scenario }) => {
+  seed(scenario, [MACD], [MACD_PANEL]);
+  await open(page);
+  const fast = token(page, "macd", "fast");
+  const from = await grab(page, fast);
+  await page.mouse.move(from.x + 40, from.y);
+  await expect(fast).toHaveText("19");
+
+  await page.mouse.move(from.x + 300, from.y);
+  await page.mouse.up();
+
+  await expect(fast).toHaveText("25");
+});
+
+test("소수 둘째 자리 값은 끌었다가 제자리에 놓으면 그대로이고, 방향키로 0.1씩 바뀐다", async ({ page, scenario }) => {
+  seed(scenario, [line("bb", { kind: "bollinger", period: 20, k: 2.25 }, "ind-6")]);
+  await open(page);
+  const deviation = token(page, "bb", "k");
+  const from = await grab(page, deviation);
+  await slide(page, from, 30);
+  await expect(deviation).toHaveText("2.75");
+  await slide(page, from, 0);
+  await page.mouse.up();
+  await expect(page.locator("[data-scrubbing]")).toHaveCount(0);
+  await expect(deviation).toHaveText("2.25");
+
+  await deviation.press("ArrowRight");
+  await expect(deviation).toHaveText("2.35");
+});
+
+test("작은 팝오버에 다른 칸과 맞지 않는 값을 적으면 까닭을 알린다", async ({ page, scenario }) => {
+  seed(scenario, [MACD], [MACD_PANEL]);
+  await open(page);
+  await token(page, "macd", "fast").click();
+  const popover = page.locator("[data-legend-pop]");
+  const input = popover.getByRole("textbox", { name: "빠른 기간" });
+
+  await input.fill("30");
+
+  await expect(popover).toContainText("느린 기간: fast보다 커야 합니다.");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+});
+
+const uncovered = (input: Locator) => input.evaluate((node) => {
+  const box = node.getBoundingClientRect();
+  return [box.top + 1, box.bottom - 1].every((y) => document.elementFromPoint(box.left + box.width / 2, y) === node);
+});
+
+test("낮은 화면에서 목록의 이동평균 숫자를 누르면 그 입력 칸이 가리지 않고 보인다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  seed(scenario, [5, 10, 20, 60, 120, 200, 240, 300].map((period, i) => line(`m${period}`, { kind: "ma", method: "sma", period }, `ind-${(i % 7) + 1}`)));
+  await open(page);
+  await openGear(page);
+
+  await listNumber(page, "이동평균 300 기간").click();
+
+  const input = rightPanel(page).locator('[data-ma-line="m300"] input[data-field="period"]');
+  await expect(input).toBeFocused();
+  await expect.poll(() => uncovered(input)).toBe(true);
+});
+
+test("낮은 화면에서 목록의 일목균형표 숫자를 누르면 그 입력 칸이 바닥 줄에 가리지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  seed(scenario, [line("ichi", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1")]);
+  await open(page);
+  await openGear(page);
+
+  await kindRow(page, "일목균형표").locator("..").locator(".ia-number").nth(3).click();
+
+  const input = rightPanel(page).locator('input[data-field="displacement"]');
+  await expect(input).toBeFocused();
+  await expect.poll(() => uncovered(input)).toBe(true);
 });
