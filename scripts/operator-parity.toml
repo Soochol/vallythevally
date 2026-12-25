@@ -299,6 +299,11 @@ class = "front-door"
 where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
+prefix = "/api/setup/custom-indicators"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
+
+[[route]]
 prefix = "/api/setup/similar-patterns"
 class = "front-door"
 where = "crates/api /v1/documents + web/src/session/documents.ts"

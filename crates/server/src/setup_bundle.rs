@@ -10,9 +10,10 @@ use domain::Symbol;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, SINGLETON_ID};
+use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, MAX_CUSTOM_INDICATORS, SINGLETON_ID};
 
 use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, Watchlists, migrate_legacy_watchlists};
+use crate::custom_indicators::{self, CustomIndicator, check_custom_indicator, limit_reached_message};
 use crate::db::AppDb;
 use crate::drawing_api::{Drawing, DrawingInput};
 use crate::drawings::{self, DrawingError};
@@ -40,6 +41,7 @@ struct Setup {
     heatmap_themes: HeatmapThemes,
     strategies: Vec<Strategy>,
     similar_patterns: Vec<SimilarPattern>,
+    custom_indicators: Vec<CustomIndicator>,
 }
 
 fn live(kind: DocumentKind, id: &str, revision: Revision, mut body: Value) -> Document {
@@ -72,7 +74,8 @@ impl Setup {
         let heatmap_themes = userdata::get_heatmap_themes_in(tx).await?;
         let strategies = strategies::list_all_strategies_in(tx).await?;
         let similar_patterns = similar_patterns::list_all_similar_patterns_in(tx).await?;
-        Ok(Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns })
+        let custom_indicators = custom_indicators::list_all_custom_indicators_in(tx).await?;
+        Ok(Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns, custom_indicators })
     }
 
     fn into_bundle(self) -> Bundle {
@@ -89,6 +92,7 @@ impl Setup {
             let body = similar_patterns::serialize_without_revision(pattern).expect("유사 패턴은 언제나 직렬화된다");
             Document { kind: DocumentKind::SimilarPattern, id: pattern.id.clone(), revision: pattern.revision.0, deleted: false, body: Some(body) }
         }));
+        documents.extend(self.custom_indicators.iter().map(|indicator| live(DocumentKind::CustomIndicator, &indicator.id, indicator.revision, json_of(indicator))));
         Bundle { version: FORMAT_VERSION, documents }
     }
 }
@@ -141,6 +145,7 @@ enum Parsed {
     HeatmapThemes(HeatmapThemes),
     Strategy(Strategy),
     SimilarPattern(SimilarPattern),
+    CustomIndicator(CustomIndicator),
 }
 
 fn parse_document(document: &Document) -> Result<Parsed, ApiFailure> {
@@ -188,6 +193,11 @@ fn parse_document(document: &Document) -> Result<Parsed, ApiFailure> {
             check_similar_pattern(&document.id, &pattern.input()).map_err(|e| refused(document, e.reason()))?;
             Ok(Parsed::SimilarPattern(pattern))
         }
+        DocumentKind::CustomIndicator => {
+            let indicator: CustomIndicator = typed(document)?;
+            check_custom_indicator(&document.id, &indicator.input()).map_err(|e| refused(document, e.reason()))?;
+            Ok(Parsed::CustomIndicator(indicator))
+        }
     }
 }
 
@@ -209,6 +219,7 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
     let mut heatmap_themes = HeatmapThemes { themes: Vec::new(), revision: Revision(0) };
     let mut strategies = Vec::new();
     let mut similar_patterns = Vec::new();
+    let mut custom_indicators = Vec::new();
     for document in &bundle.documents {
         match parse_document(document)? {
             Parsed::Watchlists(parsed) => watchlists = Some(parsed),
@@ -222,6 +233,7 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
             Parsed::HeatmapThemes(parsed) => heatmap_themes = parsed,
             Parsed::Strategy(strategy) => strategies.push(strategy),
             Parsed::SimilarPattern(pattern) => similar_patterns.push(pattern),
+            Parsed::CustomIndicator(indicator) => custom_indicators.push(indicator),
         }
     }
     let watchlists = watchlists.ok_or_else(|| ApiFailure::bad_request(format!("묶음에 {} 문서가 없습니다", DocumentKind::Watchlists.wire_name())))?;
@@ -230,7 +242,10 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
     if layouts.is_empty() {
         return Err(ApiFailure::bad_request("묶음에 layout 문서가 하나도 없습니다"));
     }
-    Ok(Checked { setup: Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns }, nxt })
+    if custom_indicators.len() > MAX_CUSTOM_INDICATORS {
+        return Err(ApiFailure::bad_request(limit_reached_message()));
+    }
+    Ok(Checked { setup: Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns, custom_indicators }, nxt })
 }
 
 fn drawing_input(d: &Drawing) -> DrawingInput {
@@ -294,6 +309,7 @@ async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup
     let internal = |e: sqlx::Error| ApiFailure::from(StoreError::from(e));
     sqlx::query("DELETE FROM strategies").execute(&mut **tx).await.map_err(internal)?;
     sqlx::query("DELETE FROM similar_patterns").execute(&mut **tx).await.map_err(internal)?;
+    sqlx::query("DELETE FROM custom_indicators").execute(&mut **tx).await.map_err(internal)?;
     sqlx::query("DELETE FROM drawings").execute(&mut **tx).await.map_err(internal)?;
     sqlx::query("DELETE FROM layouts").execute(&mut **tx).await.map_err(internal)?;
     userdata::store_watchlists(tx, &setup.watchlists).await.map_err(|e| store_failure(DocumentKind::Watchlists, SINGLETON_ID, e))?;
@@ -311,6 +327,9 @@ async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup
     }
     for pattern in &setup.similar_patterns {
         similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await.map_err(|e| store_failure(DocumentKind::SimilarPattern, &pattern.id, e))?;
+    }
+    for indicator in &setup.custom_indicators {
+        custom_indicators::store_custom_indicator(tx, &indicator.input(), indicator.updated_at).await.map_err(|e| store_failure(DocumentKind::CustomIndicator, &indicator.id, e))?;
     }
     Ok(())
 }

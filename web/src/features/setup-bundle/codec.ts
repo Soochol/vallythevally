@@ -100,7 +100,7 @@ function normalizedRevision(value: unknown, fallback: number): number {
   return Math.max(0, Math.floor(fallback));
 }
 
-const KINDS_WITH_UPDATED_AT = new Set<SupportedDocumentKind>(["layouts", "drawings", "strategies", "similar_patterns"]);
+const KINDS_WITH_UPDATED_AT = new Set<SupportedDocumentKind>(["layouts", "drawings", "strategies", "similar_patterns", "custom_indicators"]);
 
 function withUpdatedAtIfNeeded(kind: SupportedDocumentKind, body: Record<string, unknown>, updatedAtMs: number): Record<string, unknown> {
   if (!KINDS_WITH_UPDATED_AT.has(kind)) return body;

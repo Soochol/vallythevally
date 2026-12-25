@@ -36,6 +36,10 @@ pub const STRATEGY_LIMIT: usize = 2 * JSON_LIMIT + 16 * 1024;
 pub const MAX_SIMILAR_PATTERNS: usize = 200;
 pub const SIMILAR_PATTERN_LIMIT: usize = JSON_LIMIT;
 
+pub const MAX_CUSTOM_INDICATORS: usize = 100;
+pub const CUSTOM_INDICATOR_SOURCE_LIMIT: usize = 32 * 1024;
+pub const CUSTOM_INDICATOR_LIMIT: usize = JSON_LIMIT + 16 * 1024;
+
 pub const MAX_HEATMAP_THEMES: usize = 100;
 pub const MAX_HEATMAP_THEME_SYMBOLS: usize = 60;
 pub const MAX_HEATMAP_THEME_NAME_CHARS: usize = 40;
@@ -56,10 +60,11 @@ pub enum DocumentKind {
     HeatmapThemes,
     Strategy,
     SimilarPattern,
+    CustomIndicator,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 8] = [
+    pub const ALL: [DocumentKind; 9] = [
         DocumentKind::Watchlists,
         DocumentKind::Screens,
         DocumentKind::UiState,
@@ -68,6 +73,7 @@ impl DocumentKind {
         DocumentKind::HeatmapThemes,
         DocumentKind::Strategy,
         DocumentKind::SimilarPattern,
+        DocumentKind::CustomIndicator,
     ];
 
     pub const fn wire_name(self) -> &'static str {
@@ -80,6 +86,7 @@ impl DocumentKind {
             DocumentKind::HeatmapThemes => "heatmap_themes",
             DocumentKind::Strategy => "strategy",
             DocumentKind::SimilarPattern => "similar_pattern",
+            DocumentKind::CustomIndicator => "custom_indicator",
         }
     }
 
@@ -106,6 +113,7 @@ impl DocumentKind {
             DocumentKind::HeatmapThemes => HEATMAP_THEMES_LIMIT,
             DocumentKind::Strategy => STRATEGY_LIMIT,
             DocumentKind::SimilarPattern => SIMILAR_PATTERN_LIMIT,
+            DocumentKind::CustomIndicator => CUSTOM_INDICATOR_LIMIT,
             DocumentKind::UiState | DocumentKind::Drawing => JSON_LIMIT,
         }
     }
@@ -253,9 +261,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kind_names_are_the_eight_closed_wire_names() {
+    fn the_kind_names_are_the_nine_closed_wire_names() {
         let names: Vec<_> = DocumentKind::ALL.iter().map(|kind| serde_json::to_value(kind).unwrap()).collect();
-        assert_eq!(names, ["watchlists", "screens", "ui_state", "layout", "drawing", "heatmap_themes", "strategy", "similar_pattern"].map(|name| json!(name)));
+        assert_eq!(names, ["watchlists", "screens", "ui_state", "layout", "drawing", "heatmap_themes", "strategy", "similar_pattern", "custom_indicator"].map(|name| json!(name)));
         assert!(DocumentKind::ALL.iter().all(|kind| serde_json::to_value(kind).unwrap() == kind.wire_name()));
         assert!(serde_json::from_value::<DocumentKind>(json!("quotes")).is_err());
     }
@@ -266,7 +274,7 @@ mod tests {
             assert_eq!(live(kind, "main", json!({})).check(), Ok(2));
             assert!(matches!(live(kind, "other", json!({})).check(), Err(ShapeError::Id { .. })));
         }
-        for kind in [DocumentKind::Layout, DocumentKind::Drawing, DocumentKind::Strategy, DocumentKind::SimilarPattern] {
+        for kind in [DocumentKind::Layout, DocumentKind::Drawing, DocumentKind::Strategy, DocumentKind::SimilarPattern, DocumentKind::CustomIndicator] {
             assert_eq!(live(kind, "01900000-0000-7000-8000-000000000001", json!({})).check(), Ok(2));
             assert_eq!(live(kind, &"a".repeat(64), json!({})).check(), Ok(2));
             for id in ["", &"a".repeat(65), "a b", "가", "a/b", "a.b"] {
@@ -321,7 +329,7 @@ mod tests {
     fn the_limits_keep_the_values_the_routes_had() {
         let limits = DocumentKind::ALL.map(DocumentKind::body_limit);
         assert_eq!((JSON_LIMIT, MAX_CHART_WINDOWS), (64 * 1024, 8));
-        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024]);
+        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024, 80 * 1024]);
         assert_eq!(WATCHLISTS_LIMIT, 7_356_676);
         assert_eq!(HEATMAP_THEMES_LIMIT, 145_236);
     }

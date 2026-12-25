@@ -22,6 +22,7 @@ export type BundleWireKind =
   | "heatmap_themes"
   | "similar_pattern"
   | "strategy"
+  | "custom_indicator"
   | "journal";
 
 export interface KindSpec {
@@ -40,6 +41,7 @@ export const SUPPORTED_KIND_SPECS: readonly KindSpec[] = [
   { documentKind: "drawings", wireKind: "drawing", label: "그리기", singleton: false },
   { documentKind: "strategies", wireKind: "strategy", label: "전략", singleton: false },
   { documentKind: "similar_patterns", wireKind: "similar_pattern", label: "유사 패턴", singleton: false },
+  { documentKind: "custom_indicators", wireKind: "custom_indicator", label: "내 지표", singleton: false },
   { documentKind: "journal", wireKind: "journal", label: "매매 복기 메모", singleton: false },
 ] as const;
 

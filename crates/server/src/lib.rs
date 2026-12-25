@@ -19,6 +19,7 @@ pub mod collected_store;
 pub mod collector;
 pub mod compute_gate;
 pub mod config;
+pub mod custom_indicators;
 pub mod db;
 pub mod drawing_api;
 pub mod drawings;
