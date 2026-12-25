@@ -21,14 +21,20 @@ const WORDMARK_LETTERS: readonly { x: number; path: string }[] = [
   { x: 566, path: "M60 40V104A28 28 0 0 1 9 119M30 40A30 30 0 1 0 30 100A30 30 0 1 0 30 40" },
 ];
 
+export function BrandStrands({ transform }: { transform?: string }) {
+  return (
+    <g fill="none" strokeWidth={12} strokeLinecap="round" transform={transform}>
+      {SYMBOL_STRANDS.map((strand) => (
+        <path key={strand.color} d={strand.path} stroke={strand.color} />
+      ))}
+    </g>
+  );
+}
+
 export function BrandSymbol({ size = 24 }: { size?: number }) {
   return (
     <svg className="brand-symbol" width={size} height={size} viewBox="10 10 100 100" aria-hidden="true">
-      <g fill="none" strokeWidth={12} strokeLinecap="round">
-        {SYMBOL_STRANDS.map((strand) => (
-          <path key={strand.color} d={strand.path} stroke={strand.color} />
-        ))}
-      </g>
+      <BrandStrands />
     </svg>
   );
 }

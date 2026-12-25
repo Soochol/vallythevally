@@ -28,6 +28,7 @@
 .acct-me-lv-text { min-width: 0; }
 .acct-me-lv-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--fs-b); font-weight: 600; }
 .acct-me-lv-text p { margin: var(--s0) 0 var(--s2); color: var(--text-2); font-size: var(--fs-s); }
+.acct-me-lv-text p:last-child { margin-bottom: 0; }
 .acct-me-bar { height: 6px; border-radius: var(--r-round); background: color-mix(in srgb, var(--lv-tone) 22%, transparent); overflow: hidden; }
 .acct-me-bar-fill { display: block; height: 100%; border-radius: var(--r-round); background: var(--lv-tone); }
 .acct-me-today { display: flex; justify-content: space-between; gap: var(--s2); margin: 0; padding: var(--s1) 0; color: var(--text-2); font-size: var(--fs-s); }

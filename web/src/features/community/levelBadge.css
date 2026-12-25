@@ -128,17 +128,11 @@
 }
 
 .ch-av[data-avatar-kind="operator"] .ch-av-bg {
-  fill: var(--raised);
+  fill: var(--bg);
 }
 
-.ch-av[data-avatar-kind="operator"] .ch-av-fg {
+[data-theme="light"] .ch-av[data-avatar-kind="operator"] .ch-av-bg {
   fill: var(--text);
-  stroke: var(--text);
-}
-
-.ch-av-op-text {
-  font-size: var(--fs-m);
-  font-weight: 600;
 }
 
 .ch-av[data-avatar-tone] .ch-av-bg {

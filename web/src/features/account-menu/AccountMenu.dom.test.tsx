@@ -441,7 +441,7 @@ test("PC 계정 메뉴는 공개 로그인 일반 사용자에게 레벨 카드�
   expect(document.activeElement).toBe(items[0]);
 });
 
-test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 운영자와 시트 메뉴는 레벨 카드를 숨긴다", async () => {
+test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 운영자는 레벨 대신 운영자 아이콘을, 시트 메뉴는 기본 머리를 보인다", async () => {
   stubFetch(({ pathname }) => {
     if (pathname === "/v1/community/me/level") {
       return {
@@ -468,6 +468,9 @@ test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 �
   useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: SIGNED_IN.accountId });
   const opView = render(<AccountMenuButton />);
   fireEvent.click(screen.getByTestId("account-menu-button"));
+  const operatorHead = await screen.findByTestId("account-menu-operator");
+  expect(operatorHead.querySelector('.ch-av[data-avatar-kind="operator"]')).toBeTruthy();
+  expect(operatorHead.textContent).toContain("운영자");
   expect(screen.queryByTestId("account-menu-level")).toBeNull();
   opView.unmount();
 
@@ -475,4 +478,5 @@ test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 �
   const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, displayName: null })!;
   render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
   expect(screen.queryByTestId("account-menu-level")).toBeNull();
+  expect(screen.queryByTestId("account-menu-operator")).toBeNull();
 });

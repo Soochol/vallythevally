@@ -53,6 +53,22 @@ describe("ChatAvatar & LevelBadge", () => {
     }
   });
 
+  it("draws the brand symbol for operators and candles for everyone else", () => {
+    installDomShims();
+    const operator = render(<ChatAvatar accountId="acct-op" isOperator />);
+    const operatorRoot = operator.container.querySelector(".ch-av")!;
+    expect(operatorRoot.getAttribute("data-avatar-kind")).toBe("operator");
+    expect(operatorRoot.querySelectorAll('path[stroke^="var(--inv-"]')).toHaveLength(3);
+    expect(operatorRoot.querySelectorAll("rect")).toHaveLength(0);
+    expect(operatorRoot.textContent).toBe("");
+    operator.unmount();
+
+    const regular = render(<ChatAvatar accountId="acct-1" />);
+    expect(regular.container.querySelectorAll('path[stroke^="var(--inv-"]')).toHaveLength(0);
+    expect(regular.container.querySelectorAll("rect")).toHaveLength(4);
+    regular.unmount();
+  });
+
   it("LevelBadge renders Lv.N for regular accounts and returns null for operators or null levels", () => {
     installDomShims();
     const regular = render(<LevelBadge level={28} />);

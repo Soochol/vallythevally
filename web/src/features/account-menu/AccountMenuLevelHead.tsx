@@ -20,7 +20,8 @@ export default function AccountMenuLevelHead({
   const account = useAccountStore((s) => s.status);
   const isOperator = useIsOperator();
   const accountId = account?.state === "signed_in" ? account.accountId : null;
-  const enabled = publicMode && accountId !== null && !isOperator;
+  const signedInPublicly = publicMode && accountId !== null;
+  const enabled = signedInPublicly && !isOperator;
 
   const levelQuery = useQuery({
     queryKey: ["community", "my-level", accountId],
@@ -28,6 +29,18 @@ export default function AccountMenuLevelHead({
     enabled,
     staleTime: 30_000,
   });
+
+  if (signedInPublicly && isOperator) {
+    return (
+      <div className="acct-me-lv" data-testid="account-menu-operator">
+        <ChatAvatar accountId={accountId} isOperator size="menu" edge="overlay" />
+        <div className="acct-me-lv-text">
+          <b title={title}>{title}</b>
+          <p>운영자</p>
+        </div>
+      </div>
+    );
+  }
 
   const data = levelQuery.data;
   if (!enabled || !data || data.isOperator || data.level === null) {
