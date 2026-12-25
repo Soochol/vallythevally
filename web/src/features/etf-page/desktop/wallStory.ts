@@ -1,4 +1,5 @@
-import { asObject, dayText } from "./etfText";
+import { aboutWon, asObject, dayText } from "./etfText";
+import { type MarketCaps, sideWon } from "./moveAmounts";
 import { type MoveSide, netFunds, type StockMoves } from "./stockMoves";
 
 export interface MovePeriod {
@@ -12,6 +13,17 @@ export function mostMoved(stocks: readonly StockMoves[], side: MoveSide): StockM
     .filter((stock) => stock[side].length > 0)
     .toSorted((a, b) => b[side].length - a[side].length || lean * (netFunds(b) - netFunds(a)));
   return first ?? null;
+}
+
+export function wonHeadline(stocks: readonly StockMoves[], caps: MarketCaps): string | null {
+  const nets = stocks.map((stock) => ({ name: stock.name, won: sideWon(stock, "bought", caps) - sideWon(stock, "sold", caps) })).toSorted((a, b) => b.won - a.won);
+  const amountText = ({ name, won }: { readonly name: string; readonly won: number }) => `${asObject(name)} 약 ${aboutWon(won)}`;
+  const [most, least] = [nets.at(0), nets.at(-1)];
+  const bought = most !== undefined && most.won > 0 ? amountText(most) : null;
+  const sold = least !== undefined && least.won < 0 ? amountText(least) : null;
+  if (bought !== null && sold !== null) return `액티브 ETF가 ${bought} 담고, ${sold} 덜어냈습니다`;
+  if (bought !== null) return `액티브 ETF가 ${bought} 담았습니다`;
+  return sold === null ? null : `액티브 ETF가 ${sold} 덜어냈습니다`;
 }
 
 export function wallHeadline(stocks: readonly StockMoves[]): string | null {

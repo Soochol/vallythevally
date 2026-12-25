@@ -9,12 +9,76 @@ import type { EtfFundList } from "../../src/api/generated/EtfFundList";
 import type { EtfFundSummary } from "../../src/api/generated/EtfFundSummary";
 import type { EtfHistory } from "../../src/api/generated/EtfHistory";
 import type { EtfHolding } from "../../src/api/generated/EtfHolding";
+import type { EtfLeverage } from "../../src/api/generated/EtfLeverage";
+import type { EtfMap } from "../../src/api/generated/EtfMap";
 import type { EtfMaStates } from "../../src/api/generated/EtfMaStates";
+import type { EtfMoveScores } from "../../src/api/generated/EtfMoveScores";
+import type { EtfPremiums } from "../../src/api/generated/EtfPremiums";
 import type { EtfSharesSeries } from "../../src/api/generated/EtfSharesSeries";
 import type { EtfSimilarFund } from "../../src/api/generated/EtfSimilarFund";
 import type { EtfSimilarFunds } from "../../src/api/generated/EtfSimilarFunds";
+import type { EtfStockFlows } from "../../src/api/generated/EtfStockFlows";
 import type { EtfStockHolders } from "../../src/api/generated/EtfStockHolders";
+import type { EtfStockNews } from "../../src/api/generated/EtfStockNews";
 import type { FixtureReply } from "./scenario";
+
+const COMPARED_DAYS = ["2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18"];
+
+const STOCK_FLOWS_5D: EtfStockFlows = {
+  window: 5,
+  fromDate: "2026-11-13",
+  toDate: "2026-11-20",
+  fundCount: 3,
+  inflows: [
+    { code: "402340", name: "SK스퀘어", flowWon: 20_280_000_000, tradedWon: null, funds: [{ code: "091160", name: "KODEX 반도체", flowWon: 20_280_000_000 }] },
+    { code: "005930", name: "삼성전자", flowWon: 16_120_000_000, tradedWon: null, funds: [{ code: "091160", name: "KODEX 반도체", flowWon: 16_120_000_000 }] },
+  ],
+  outflows: [{ code: "051910", name: "LG화학", flowWon: -3_200_000_000, tradedWon: null, funds: [{ code: "426030", name: "TIME 미국나스닥100액티브", flowWon: -3_200_000_000 }] }],
+};
+
+const MOVE_SCORES: EtfMoveScores = {
+  horizonDays: 1,
+  firstDay: "2026-11-12",
+  lastDay: "2026-11-17",
+  measuredDays: 4,
+  comparedDays: 5,
+  rows: [
+    {
+      fundCode: "444200",
+      fundName: "SOL 코리아메가테크액티브",
+      bought: { count: 3, averagePct: 2.4, examples: [{ code: "000660", name: "SK하이닉스", changePct: 4.1 }] },
+      sold: { count: 2, averagePct: -1.1, examples: [{ code: "086520", name: "에코프로", changePct: -2.6 }] },
+    },
+    { fundCode: "426030", fundName: "TIME 미국나스닥100액티브", bought: { count: 2, averagePct: 0.3, examples: [] }, sold: { count: 1, averagePct: 1.2, examples: [] } },
+  ],
+};
+
+const LEVERAGE: EtfLeverage = {
+  rows: [
+    { target: "kospi200", rateCode: "069500", exposures: [{ date: "2026-11-19", fullMoveWon: 5e12, funds: [{ code: "122630", name: "KODEX 레버리지", fullMoveWon: 5e12 }] }], usualWon: 5e10, usualDays: 20 },
+    { target: "samsung_electronics", rateCode: "005930", exposures: [{ date: "2026-11-19", fullMoveWon: 2e12, funds: [{ code: "0193T0", name: "합성 삼성전자레버리지", fullMoveWon: 2e12 }] }], usualWon: 4e10, usualDays: 20 },
+  ],
+};
+
+const PREMIUMS: EtfPremiums = {
+  date: "2026-11-20",
+  minMarketCapWon: 5_000_000_000,
+  rows: [
+    { code: "069500", name: "KODEX 200", marketCapWon: 3_488_000_000_000, closePrice: 35_960, nav: 35_980, premiumBps: -6 },
+    { code: "091160", name: "KODEX 반도체", marketCapWon: 861_000_000_000, closePrice: 44_850, nav: 44_790, premiumBps: 13 },
+    { code: "426030", name: "TIME 미국나스닥100액티브", marketCapWon: 300_000_000_000, closePrice: 25_400, nav: 25_000, premiumBps: 160 },
+  ],
+};
+
+const FUND_MAP: EtfMap = {
+  width: 1000,
+  height: 400,
+  funds: [
+    { code: "444200", name: "SOL 코리아메가테크액티브", x: 300, y: 200, radius: 90, marketCapWon: 500_500_000_000, neighbors: [{ code: "091160", overlapBps: 4300 }] },
+    { code: "091160", name: "KODEX 반도체", x: 510, y: 200, radius: 110, marketCapWon: 861_000_000_000, neighbors: [{ code: "444200", overlapBps: 4300 }] },
+    { code: "426030", name: "TIME 미국나스닥100액티브", x: 760, y: 200, radius: 70, marketCapWon: null, neighbors: [] },
+  ],
+};
 
 export const NO_MA: EtfMaStates = { ma20: null, ma60: null, ma120: null };
 
@@ -116,7 +180,7 @@ export const etfHoldersOf = (code: string): EtfStockHolders => {
     return found ? [{ fund: detail.fund, weightBps: found.weightBps }] : [];
   });
   const name = ETF_DETAILS.flatMap((detail) => detail.holdings).find((h) => h.code === code)?.name ?? null;
-  return { code, name, ma: NO_MA, maAsOf: null, holders };
+  return { code, name, ma: NO_MA, maAsOf: null, flow5dWon: STOCK_FLOWS_5D.inflows.find((row) => row.code === code)?.flowWon ?? null, holders };
 };
 
 export const etfSimilarOf = (code: string): EtfSimilarFunds | null => {
@@ -184,6 +248,7 @@ export const ACCUMULATION_5_ACTIVE: EtfAccumulation = {
   fromDate: "2026-11-11",
   toDate: "2026-11-18",
   collectedDays: 6,
+  comparedDays: COMPARED_DAYS,
   maAsOf: "2026-11-18",
   rows: [
     {
@@ -227,6 +292,7 @@ export const ACCUMULATION_5_ALL: EtfAccumulation = {
   fromDate: "2026-11-11",
   toDate: "2026-11-18",
   collectedDays: 6,
+  comparedDays: COMPARED_DAYS,
   maAsOf: "2026-11-18",
   rows: [
     {
@@ -271,6 +337,7 @@ export const ACCUMULATION_20_ACTIVE: EtfAccumulation = {
   fromDate: "2026-10-21",
   toDate: "2026-11-18",
   collectedDays: 21,
+  comparedDays: COMPARED_DAYS,
   maAsOf: "2026-11-18",
   rows: [
     {
@@ -306,6 +373,7 @@ export const ACCUMULATION_5_ACTIVE_SELL: EtfAccumulation = {
   fromDate: "2026-11-11",
   toDate: "2026-11-18",
   collectedDays: 6,
+  comparedDays: COMPARED_DAYS,
   maAsOf: "2026-11-18",
   rows: [
     {
@@ -349,6 +417,7 @@ export const ACCUMULATION_5_ALL_SELL: EtfAccumulation = {
   fromDate: "2026-11-11",
   toDate: "2026-11-18",
   collectedDays: 6,
+  comparedDays: COMPARED_DAYS,
   maAsOf: "2026-11-18",
   rows: [
     {
@@ -383,6 +452,7 @@ export const FLOWS_5D_ALL: EtfFlowRanking = {
   sort: "amount",
   fromDate: "2026-11-13",
   toDate: "2026-11-20",
+  dailyDates: ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"],
   summary: {
     totalEtfCount: 3,
     totalAumWon: 4_850_000_000_000,
@@ -565,6 +635,12 @@ export function etfBaseline(path: string, method: string, query: URLSearchParams
     if (direction === "outflow") rows = rows.filter((r) => r.netFlowWon < 0);
     return { body: { ...FLOWS_5D_ALL, window, direction, scope, sort, rows } };
   }
+  if (path === "/api/etf/stock-flows") return { body: { ...STOCK_FLOWS_5D, window: Number(query.get("window") ?? "5") } };
+  if (path === "/api/etf/move-scores") return { body: { ...MOVE_SCORES, horizonDays: Number(query.get("horizon") ?? "1") } };
+  if (path === "/api/etf/leverage") return { body: LEVERAGE };
+  if (path === "/api/etf/premiums") return { body: PREMIUMS };
+  if (path === "/api/etf/map") return { body: FUND_MAP };
+  if (path === "/api/etf/stock-news") return { body: { latestDay: "2026-11-18", items: [] } satisfies EtfStockNews };
   const shares = /^\/api\/etf\/funds\/([^/]+)\/shares$/.exec(path);
   if (shares) {
     const code = decodeURIComponent(shares[1]!);

@@ -12,6 +12,8 @@ import { FundHoldings } from "./FundHoldings";
 import { FundPicker } from "./FundPicker";
 import { type FundFigures, MISSING_TEXT } from "./fundSearch";
 import { FundSimilar } from "./FundSimilar";
+import { FundVersus } from "./FundVersus";
+import { VERSUS_CODE } from "./fundVersus";
 import { PageBlock } from "./PageBlock";
 import { type HoldingMove, type MoveSide, movesOfFund } from "./stockMoves";
 import { useStockMoves } from "./useStockMoves";
@@ -143,6 +145,7 @@ export function FundView({
       )}
       {sharesFailed && <ErrorState message="들고 난 돈을 받지 못했습니다" retry={retryShares} />}
       {shares.data !== undefined && shares.data.points.length > 0 && <FundCash series={shares.data} startHere={startsAt("cash")} />}
+      {code !== VERSUS_CODE && <FundVersus code={code} />}
       {fund !== null && detail.data !== undefined && (
         <FundSimilar key={`similar-${code}`} fund={fund} funds={funds} holdings={detail.data.holdings} compareWith={compareWith} startHere={startsAt("similar")} onCompare={onCompare} onOpenFund={onOpenFund} />
       )}

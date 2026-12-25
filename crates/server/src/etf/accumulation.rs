@@ -71,9 +71,17 @@ struct CacheEntry {
     response: Arc<EtfAccumulation>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ComparedSpan {
+    pub(super) window: u32,
+    pub(super) on: Option<KstDate>,
+}
+
+type CacheKey = (ComparedSpan, EtfAccumulationStyle, EtfAccumulationDirection);
+
 #[derive(Default)]
 pub(super) struct AccumulationCache {
-    entries: Mutex<HashMap<(u32, EtfAccumulationStyle, EtfAccumulationDirection), CacheEntry>>,
+    entries: Mutex<HashMap<CacheKey, CacheEntry>>,
 }
 
 #[derive(Debug, Clone)]
@@ -553,22 +561,32 @@ fn aggregate_pairs(pairs: &[(FundMeta, FundSnapshot, FundSnapshot)], direction: 
 
 struct ComputedDir {
     collected_days: u32,
+    compared_days: Vec<KstDate>,
     range: Option<(KstDate, KstDate)>,
     rows: Vec<AggregatedStock>,
     dir_watch: DirWatch,
 }
 
-fn compute_watched(dir: &Path, window: u32, funds: &[FundMeta], direction: EtfAccumulationDirection) -> ComputedDir {
+fn compared_slice(slice: &[KstDate], on: Option<KstDate>) -> &[KstDate] {
+    match on {
+        None => slice,
+        Some(day) => slice.iter().position(|d| *d == day).filter(|at| *at > 0).map_or(&[], |at| &slice[at - 1..=at]),
+    }
+}
+
+fn compute_watched(dir: &Path, span: ComparedSpan, funds: &[FundMeta], direction: EtfAccumulationDirection) -> ComputedDir {
     let mut discovery = discover_days_detailed(dir);
     let collected_days = discovery.days.len() as u32;
     if discovery.days.len() < 2 {
         let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
-        return ComputedDir { collected_days, range: None, rows: Vec::new(), dir_watch };
+        return ComputedDir { collected_days, compared_days: Vec::new(), range: None, rows: Vec::new(), dir_watch };
     }
-    let slice = window_slice(&discovery.days, window);
+    let window_days = window_slice(&discovery.days, span.window);
+    let compared_days = window_days[1..].to_vec();
+    let slice = compared_slice(window_days, span.on);
     if slice.len() < 2 {
         let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
-        return ComputedDir { collected_days, range: None, rows: Vec::new(), dir_watch };
+        return ComputedDir { collected_days, compared_days, range: None, rows: Vec::new(), dir_watch };
     }
     let from_date = slice[0];
     let to_date = slice[slice.len() - 1];
@@ -580,11 +598,21 @@ fn compute_watched(dir: &Path, window: u32, funds: &[FundMeta], direction: EtfAc
     }
     let rows = aggregate_pairs(&pairs, direction);
     let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
-    ComputedDir { collected_days, range: Some((from_date, to_date)), rows, dir_watch }
+    ComputedDir { collected_days, compared_days, range: Some((from_date, to_date)), rows, dir_watch }
 }
 
-fn empty_response(window: u32, style: EtfAccumulationStyle, direction: EtfAccumulationDirection, collected_days: u32) -> EtfAccumulation {
-    EtfAccumulation { window, style, direction, from_date: None, to_date: None, collected_days, ma_as_of: None, rows: Vec::new() }
+fn empty_response(span: ComparedSpan, style: EtfAccumulationStyle, direction: EtfAccumulationDirection, collected_days: u32, compared_days: &[KstDate]) -> EtfAccumulation {
+    EtfAccumulation {
+        window: span.window,
+        style,
+        direction,
+        from_date: None,
+        to_date: None,
+        collected_days,
+        compared_days: compared_days.iter().copied().map(api::KstDate).collect(),
+        ma_as_of: None,
+        rows: Vec::new(),
+    }
 }
 
 fn style_matches(fund_style: EtfStyle, filter: EtfAccumulationStyle) -> bool {
@@ -599,18 +627,18 @@ impl AccumulationCache {
         &self,
         st: &H,
         ma_cache: &MaCache,
-        window: u32,
+        span: ComparedSpan,
         style: EtfAccumulationStyle,
         direction: EtfAccumulationDirection,
     ) -> EtfAccumulation {
         let Some(dir) = st.etf().pdf_dir().map(PathBuf::from) else {
-            return empty_response(window, style, direction, 0);
+            return empty_response(span, style, direction, 0, &[]);
         };
         let catalog = st.etf().catalog();
         let catalog_revision = st.etf().revision();
         let ma_generation = st.etf_screener().store_generation().await.ok();
         let symbols_revision = st.etf_symbols().revision();
-        let key = (window, style, direction);
+        let key = (span, style, direction);
         let cached = ma_generation.and_then(|ma_gen| {
             let guard = self.entries.lock().expect("동시 매집 캐시 잠금");
             let entry = guard.get(&key)?;
@@ -638,17 +666,20 @@ impl AccumulationCache {
             .filter(|f| style_matches(f.style, style))
             .map(|f| FundMeta { code: f.code, name: f.name.clone(), style: f.style })
             .collect();
-        let computed = tokio::task::spawn_blocking(move || compute_watched(&dir, window, &funds, direction))
+        let computed = tokio::task::spawn_blocking(move || compute_watched(&dir, span, &funds, direction))
             .await
             .unwrap_or_else(|_| ComputedDir {
                 collected_days: 0,
+                compared_days: Vec::new(),
                 range: None,
                 rows: Vec::new(),
                 dir_watch: DirWatch { dir_names_fingerprint: 0, watched_files: Vec::new() },
             });
         let Some((from_date, to_date)) = computed.range else {
-            let response = empty_response(window, style, direction, computed.collected_days);
-            if let Some(ma_generation) = ma_generation {
+            let response = empty_response(span, style, direction, computed.collected_days, &computed.compared_days);
+            if let Some(ma_generation) = ma_generation
+                && span.on.is_none()
+            {
                 self.entries.lock().expect("동시 매집 캐시 잠금").insert(
                     key,
                     CacheEntry {
@@ -692,19 +723,22 @@ impl AccumulationCache {
             })
             .collect();
         let response = EtfAccumulation {
-            window,
+            window: span.window,
             style,
             direction,
             from_date: Some(api::KstDate(from_date)),
             to_date: Some(api::KstDate(to_date)),
             collected_days: computed.collected_days,
+            compared_days: computed.compared_days.iter().copied().map(api::KstDate).collect(),
             ma_as_of: ma.as_of.map(api::KstDate),
             rows,
         };
         if ma.ok
             && let Some(ma_generation) = ma_generation
         {
-            self.entries.lock().expect("동시 매집 캐시 잠금").insert(
+            let mut entries = self.entries.lock().expect("동시 매집 캐시 잠금");
+            entries.retain(|(kept, _, _), _| kept.window != span.window || kept.on.is_none_or(|day| computed.compared_days.contains(&day)));
+            entries.insert(
                 key,
                 CacheEntry {
                     dir_watch: computed.dir_watch,
@@ -884,7 +918,7 @@ mod tests {
         let d1 = KstDate::parse_yyyymmdd("20261118").unwrap();
         write_pdf(tmp.path(), d1, "444200", &[("005930", "삼성전자", 100.0, 10_000)]);
         assert_eq!(discover_days(tmp.path()), vec![d1]);
-        let computed = compute_watched(tmp.path(), 5, &[], EtfAccumulationDirection::Buy);
+        let computed = compute_watched(tmp.path(), ComparedSpan { window: 5, on: None }, &[], EtfAccumulationDirection::Buy);
         assert_eq!(computed.collected_days, 1);
         assert!(computed.range.is_none());
         assert!(computed.dir_watch.is_fresh(tmp.path()));
@@ -1003,7 +1037,7 @@ mod tests {
         let mut last_rows = 0usize;
         for _ in 0..5 {
             let t0 = Instant::now();
-            let computed = compute_watched(tmp.path(), 20, &funds, EtfAccumulationDirection::Buy);
+            let computed = compute_watched(tmp.path(), ComparedSpan { window: 20, on: None }, &funds, EtfAccumulationDirection::Buy);
             let elapsed = t0.elapsed().as_secs_f64() * 1000.0;
             assert!(!computed.rows.is_empty());
             last_rows = computed.rows.len();

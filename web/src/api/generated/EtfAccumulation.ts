@@ -4,4 +4,4 @@ import type { EtfAccumulationRow } from "./EtfAccumulationRow";
 import type { EtfAccumulationStyle } from "./EtfAccumulationStyle";
 import type { KstDate } from "./KstDate";
 
-export type EtfAccumulation = { window: number, style: EtfAccumulationStyle, direction: EtfAccumulationDirection, fromDate: KstDate | null, toDate: KstDate | null, collectedDays: number, maAsOf: KstDate | null, rows: Array<EtfAccumulationRow>, };
+export type EtfAccumulation = { window: number, style: EtfAccumulationStyle, direction: EtfAccumulationDirection, fromDate: KstDate | null, toDate: KstDate | null, collectedDays: number, comparedDays: Array<KstDate>, maAsOf: KstDate | null, rows: Array<EtfAccumulationRow>, };

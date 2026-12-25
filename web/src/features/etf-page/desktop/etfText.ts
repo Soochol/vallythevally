@@ -25,4 +25,15 @@ export const toneOf = (value: number | null): "up" | "down" | "flat" => (value =
 
 export const signedWon = (won: number): string => formatFlowWon(won, true).replace("-", MINUS);
 
+const ROUNDING_STEPS: readonly (readonly [from: number, step: number])[] = [[1e12, 1e11], [1e11, 1e10], [1e10, 1e9], [1e9, 1e8], [1e8, 1e7], [0, 1e5]];
+
+export function aboutWon(won: number): string {
+  const size = Math.abs(won);
+  const step = ROUNDING_STEPS.find(([from]) => size >= from)![1];
+  const rounded = Math.round(size / step) * step;
+  if (rounded >= 1e12) return `${(rounded / 1e12).toFixed(1).replace(/\.0$/, "")}조원`;
+  if (rounded >= 1e8) return `${Number((rounded / 1e8).toFixed(1)).toLocaleString("ko-KR")}억원`;
+  return `${Math.round(rounded / 1e4).toLocaleString("ko-KR")}만원`;
+}
+
 export const plainWon = (won: number): string => `${formatFlowWon(Math.abs(won), false)}원`;

@@ -1,8 +1,5 @@
 import { useMemo } from "react";
-import { useEtfStock } from "../../../api/etf";
 import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
-import { useSymbolSearch } from "../../../api/queries";
-import { isEtfOrEtn, isStockCode } from "../../../lib/symbol";
 import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Field } from "../../ui/Field";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
@@ -11,6 +8,7 @@ import { asObject, plainWon, signedWon, toneOf, weightText } from "./etfText";
 import { type FundFigures, MISSING_TEXT, ofKind, searchFunds, sortFoundFunds } from "./fundSearch";
 import { PageBlock } from "./PageBlock";
 import { changedHoldings } from "./stockMoves";
+import { useStockHolders } from "./useStockHolders";
 
 const FIRST_ROWS = 24;
 
@@ -83,20 +81,11 @@ export function FinderSection({
   const inKind = useMemo(() => ofKind(funds, kind), [funds, kind]);
   const named = useMemo(() => searchFunds(inKind, wanted), [inKind, wanted]);
   const byStock = wanted !== "" && searchFunds(funds, wanted).length === 0;
-  const stockSearch = useSymbolSearch(byStock ? wanted : "");
-  const searched = stockSearch.data?.q === wanted ? stockSearch.data.rows : null;
-  const stock = byStock ? (searched?.find((row) => isStockCode(row.code) && !isEtfOrEtn(row.kind)) ?? null) : null;
-  const holders = useEtfStock(stock?.code ?? null);
-  const heldBps = useMemo(
-    () => (stock === null || holders.data === undefined ? null : new Map(holders.data.holders.map((holder) => [holder.fund.code, holder.weightBps]))),
-    [stock, holders.data],
-  );
+  const { stock, heldBps, failed: stockFailed, waiting, retry } = useStockHolders(byStock ? wanted : null);
   const found = useMemo(() => {
     if (byStock) return heldBps === null ? [] : inKind.filter((fund) => heldBps.has(fund.code)).toSorted((a, b) => heldBps.get(b.code)! - heldBps.get(a.code)!);
     return sortFoundFunds(named, sort, figures);
   }, [byStock, heldBps, inKind, named, sort, figures]);
-  const stockFailed = byStock && (stockSearch.isError || holders.isError);
-  const waiting = byStock && !stockFailed && (searched === null || (stock !== null && holders.data === undefined));
   const shown = everyFundShown || wanted !== "" ? found : found.slice(0, FIRST_ROWS);
 
   return (
@@ -115,7 +104,7 @@ export function FinderSection({
       </div>
       {wanted === "" && <SortFailure sort={sort} figures={figures} />}
       {stockFailed ? (
-        <ErrorState message="종목으로 ETF를 찾지 못했습니다" retry={() => void (stockSearch.isError ? stockSearch.refetch() : holders.refetch())} />
+        <ErrorState message="종목으로 ETF를 찾지 못했습니다" retry={retry} />
       ) : waiting ? (
         <Skeleton label="종목을 담은 ETF를 찾는 중" shape="row" />
       ) : stock !== null && found.length === 0 ? (

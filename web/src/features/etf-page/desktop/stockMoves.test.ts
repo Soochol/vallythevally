@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { EtfAccumulationContributor } from "../../../api/generated/EtfAccumulationContributor";
 import type { EtfAccumulationRow } from "../../../api/generated/EtfAccumulationRow";
 import { busiestFunds, fundActivityOf, movesOfFund, moveStrength, stockMovesOf } from "./stockMoves";
-import { mostMoved, wallHeadline, wallLead } from "./wallStory";
+import { mostMoved, wallHeadline, wallLead, wonHeadline } from "./wallStory";
 
 const contributor = (fundCode: string, kind: EtfAccumulationContributor["kind"], before: number | null, after: number | null, realChange: number | null = null): EtfAccumulationContributor => ({
   fundCode,
@@ -71,4 +71,10 @@ test("머리 문장은 가장 많은 ETF가 담은 종목과 덜어낸 종목을
   expect(wallLead(STOCKS, { from: "2026-12-15", to: "2026-12-22" })).toBe(
     "12월 15일과 12월 22일의 구성을 비교했습니다. 비중을 늘린 종목이 2개(새로 담은 종목 1개), 줄인 종목이 2개(모두 덜어낸 종목 1개)입니다.",
   );
+});
+
+test("금액 문장은 담은 금액에서 덜어낸 금액을 뺀 값으로 말한다", () => {
+  const caps = new Map([["A", 1e13], ["B", 1e13], ["C", 1e13]]);
+  expect(wonHeadline(STOCKS, caps)).toBe("액티브 ETF가 SK하이닉스를 약 1,100억원 담고, 삼성전자를 약 2,700억원 덜어냈습니다");
+  expect(wonHeadline(STOCKS, new Map())).toBeNull();
 });
