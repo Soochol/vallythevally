@@ -1,6 +1,6 @@
 use crate::common;
 
-use common::{Browser, Device, Harness};
+use common::{Browser, Device, Harness, answer, switched_from_alice_to_bob};
 use contract::vault_blob::{VAULT_BLOB_READS_PER_HOUR, VAULT_BLOB_SIGNATURE_HEADER, VAULT_BLOB_SIGNED_AT_HEADER, VaultBlob, VaultBlobDelete, VaultBlobPut, VaultKdf, vault_blob_read_signing_input};
 use reqwest::Method;
 
@@ -24,15 +24,24 @@ impl Signed {
         Signed { browser, device }
     }
 
-    async fn put(&mut self, at_ms: i64, read_version: u64, blob: VaultBlob) -> reqwest::Response {
+    fn put_body(&self, at_ms: i64, read_version: u64, blob: VaultBlob) -> String {
         let signature = self.device.sign(&VaultBlobPut::signing_input(read_version, &blob, at_ms));
-        let body = VaultBlobPut { read_version, blob, signed_at_ms: at_ms, signature };
-        self.browser.send(Method::PUT, "/v1/vault-blob", &serde_json::to_string(&body).unwrap()).await
+        serde_json::to_string(&VaultBlobPut { read_version, blob, signed_at_ms: at_ms, signature }).unwrap()
+    }
+
+    fn delete_body(&self, at_ms: i64, read_version: u64) -> String {
+        let signature = self.device.sign(&VaultBlobDelete::signing_input(read_version, at_ms));
+        serde_json::to_string(&VaultBlobDelete { read_version, signed_at_ms: at_ms, signature }).unwrap()
+    }
+
+    async fn put(&mut self, at_ms: i64, read_version: u64, blob: VaultBlob) -> reqwest::Response {
+        let body = self.put_body(at_ms, read_version, blob);
+        self.browser.send(Method::PUT, "/v1/vault-blob", &body).await
     }
 
     async fn delete(&mut self, at_ms: i64, read_version: u64) -> reqwest::Response {
-        let body = VaultBlobDelete { read_version, signed_at_ms: at_ms, signature: self.device.sign(&VaultBlobDelete::signing_input(read_version, at_ms)) };
-        self.browser.send(Method::DELETE, "/v1/vault-blob", &serde_json::to_string(&body).unwrap()).await
+        let body = self.delete_body(at_ms, read_version);
+        self.browser.send(Method::DELETE, "/v1/vault-blob", &body).await
     }
 
     async fn get(&mut self, at_ms: i64) -> reqwest::Response {
@@ -194,4 +203,48 @@ async fn vault_signatures_do_not_collide_with_ticket_signatures_and_missing_blob
     let same = harness.now_ms() + 500;
     assert_eq!(bob.browser.post("/v1/tickets", &bob.device.ticket_request(contract::ticket::Audience::Rt, same)).await.status(), 200);
     assert_eq!(bob.put(same, 0, blob(1, "eA")).await.status(), 200, "같은 시각의 입장권 서명과 부딪히지 않는다");
+}
+
+async fn switched_with_one_device(harness: &Harness) -> (Signed, String, String) {
+    let (browser, alice, bob) = switched_from_alice_to_bob(harness).await;
+    let mut signed = Signed { browser, device: Device::new() };
+    assert_eq!(signed.browser.post("/v1/device-key", &signed.device.binding(harness.now_ms())).await.status(), 200);
+    (signed, alice, bob)
+}
+
+async fn stored_ciphertext(signed: &mut Signed, at_ms: i64) -> String {
+    let served: serde_json::Value = signed.get(at_ms).await.json().await.unwrap();
+    served["blob"]["ciphertext"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_screen_opened_by_another_account_cannot_overwrite_the_signed_in_blob() {
+    let harness = Harness::start().await;
+    let (mut signed, alice, bob) = switched_with_one_device(&harness).await;
+    let now = harness.now_ms();
+    assert_eq!(signed.put(now + 1, 0, blob(1, "Ym9i")).await.status(), 200);
+
+    let overwrite = signed.put_body(now + 2, 1, blob(2, "YWxpY2U"));
+    assert_eq!(answer(signed.browser.send_for_screen(Method::PUT, "/v1/vault-blob", &overwrite, &alice).await).await, (409, "account_changed".to_owned()));
+    assert_eq!(stored_ciphertext(&mut signed, now + 3).await, "Ym9i");
+
+    let own = signed.put_body(now + 4, 1, blob(2, "Ym9iMg"));
+    assert_eq!(signed.browser.send_for_screen(Method::PUT, "/v1/vault-blob", &own, &bob).await.status(), 200);
+    assert_eq!(stored_ciphertext(&mut signed, now + 5).await, "Ym9iMg");
+}
+
+#[tokio::test]
+async fn a_screen_opened_by_another_account_cannot_delete_the_signed_in_blob() {
+    let harness = Harness::start().await;
+    let (mut signed, alice, bob) = switched_with_one_device(&harness).await;
+    let now = harness.now_ms();
+    assert_eq!(signed.put(now + 1, 0, blob(1, "Ym9i")).await.status(), 200);
+
+    let removal = signed.delete_body(now + 2, 1);
+    assert_eq!(answer(signed.browser.send_for_screen(Method::DELETE, "/v1/vault-blob", &removal, &alice).await).await, (409, "account_changed".to_owned()));
+    assert_eq!(stored_ciphertext(&mut signed, now + 3).await, "Ym9i");
+
+    let own = signed.delete_body(now + 4, 1);
+    assert_eq!(signed.browser.send_for_screen(Method::DELETE, "/v1/vault-blob", &own, &bob).await.status(), 204);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 0);
 }
