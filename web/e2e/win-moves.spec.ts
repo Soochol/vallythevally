@@ -397,3 +397,18 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }]
     });
   }
 }
+
+const SHORT_SHARED = { "cell-0": rect(0, 0, 0.5, 0.364), "cell-1": rect(0, 0.374, 0.5, 0.626), watchlist: rect(0.5 + GX, 0.357, 0.5 - GX, 0.643) };
+
+test("경계를 몇 픽셀만 함께 쓰는 창도 같이 움직여 겹치지 않는다", async ({ page, scenario }) => {
+  await openCanvas(page, scenario, SHORT_SHARED);
+  const before = await boxes(page);
+  const shared = before["cell-0"].y + before["cell-0"].height - before.watchlist.y;
+  expect(shared).toBeGreaterThan(1);
+  expect(shared).toBeLessThan(8);
+  await holdEdge(page, "cell-1", -150);
+  await page.mouse.up();
+  const after = await boxes(page);
+  expect(after["cell-1"].width).toBeCloseTo(before["cell-1"].width - 150, 0);
+  expect(overlapping(after["cell-0"], after.watchlist)).toBe(false);
+});

@@ -90,6 +90,12 @@ test("간격 없이 붙인 창은 간격 없이 함께 움직인다", () => {
   expectRectClose(after.get(id("b")), rect(530, 0, 478, 608));
 });
 
+test("경계를 8px 이하만 함께 쓰는 창도 함께 움직여 겹치지 않는다", () => {
+  const rects = layout({ a: rect(0, 0, 1005, 726), b: rect(0, 734, 403, 174), c: rect(411, 734, 594, 174), d: rect(1013, 0, 595, 713), e: rect(1013, 721, 595, 187) });
+  const { rects: moved } = resizeShared({ rects, grabbed: id("a"), handle: "e", offset: { x: 241, y: 0 }, minSizeOf: () => MIN, area: area(1608, 908) });
+  expect(countOverlaps([...new Map([...rects, ...moved]).values()])).toBe(0);
+});
+
 test.each([[600, 1300], [640, 1000], [500, 1400]])("높이 %i에서 8px 틈으로 맞춘 창은 높이 %i 화면에서도 벌어진 틈 그대로 함께 움직인다", (low, high) => {
   const half = (low - 8) / 2;
   const top = toRatio(rect(0, 0, 1600, half), area(1600, low));
@@ -110,7 +116,7 @@ test.each([[1280, 640], [1920, 1000], [3440, 1300]])("%i×%i 화면에서 긴 �
 });
 
 test("떨어진 창과 모서리만 스치는 창은 묶이지 않는다", () => {
-  const apart = layout({ a: rect(0, 0, 500, 300), far: rect(540, 0, 400, 300), corner: rect(508, 295, 400, 300) });
+  const apart = layout({ a: rect(0, 0, 500, 300), far: rect(540, 0, 400, 300), corner: rect(508, 300, 400, 300) });
   expect(sharedEdge(apart, id("a"), "e")).toEqual({ x: null, y: null });
   expect([...drag(apart, "a", "e", { x: 20, y: 0 }).rects.keys()]).toEqual([id("a")]);
 });

@@ -4,7 +4,7 @@ import { acrossOf, clamp, sharedLength, spanOf, widestTouchingGap, withSpan, typ
 import { HANDLE_SIDES, resizeRect, type Guides, type Offset, type ResizeHandle, type Side } from "./snap";
 
 const ADJACENT_TOLERANCE = 2;
-const MIN_SHARED_LENGTH = 8;
+const MIN_SHARED_LENGTH = 0.5;
 
 export type EdgeSides = { before: WindowId[]; after: WindowId[] };
 export type SharedEdges = { x: EdgeSides | null; y: EdgeSides | null };
