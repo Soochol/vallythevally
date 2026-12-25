@@ -83,6 +83,7 @@ function operatorServerBundle(): SetupBundle {
       { kind: "drawing", id: "d3", revision: 8, deleted: false, body: { id: "d3", symbol: "000660", tool: "trend_line", points: [], updatedAt: NOW_MS / 1000 } },
       { kind: "strategy", id: "st1", revision: 2, deleted: false, body: { id: "st1", name: "돌파", source: "buy(when=close > open)\n", lastRun: null, updatedAt: NOW_MS / 1000 } },
       { kind: "similar_pattern", id: "sp1", revision: 9, deleted: false, body: { id: "sp1", name: "눌림", memo: "", tags: [], ref: { code: "005930" }, filters: {}, bookmarks: [], snapshot: [], savedLastDay: "2026-11-06", updatedAt: NOW_MS / 1000 } },
+      { kind: "custom_indicator", id: "ci1", revision: 3, deleted: false, body: { id: "ci1", name: "내 이평", source: "plot(sma(close, 20), \"이평\")\n", look: { place: "price", plots: [{ label: "이평", color: null, width: 2, view: "line" }] }, updatedAt: NOW_MS / 1000 } },
       { kind: "journal", id: "2026-11", revision: 4, deleted: false, body: { entries: [{ accountRef: "acc-opaque-1", day: "2026-11-09", orderNo: "ord-1", code: "005930", memo: "돌파 매수", tags: ["돌파"], chart: { period: "5m", indicators: ["vwap"] } }] } },
     ],
   };
@@ -350,9 +351,10 @@ describe("겹침 정책·스로틀·재시도·대조 해시", () => {
     );
     api.seed("strategies", "S1", { id: "S1", name: "전략", source: "pass" }, 1);
     api.seed("similar_patterns", "P1", { id: "P1", name: "패턴" }, 1);
+    api.seed("custom_indicators", "C1", { id: "C1", name: "지표", source: "", look: { place: null, plots: [] } }, 1);
 
     const exported = await exportBundle({ fetcher: api.fetch });
-    for (const kind of ["layout", "drawing", "strategy", "similar_pattern"]) {
+    for (const kind of ["layout", "drawing", "strategy", "similar_pattern", "custom_indicator"]) {
       const doc = exported.bundle.documents.find((entry) => entry.kind === kind);
       expect(typeof (doc?.body as Record<string, unknown> | undefined)?.updatedAt).toBe("number");
     }
