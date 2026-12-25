@@ -131,14 +131,13 @@ test("지표 설정에서 왼쪽 축을 고르면 그 패널에만 축 띠가 �
     { id: "p-volume", stretch: 0.34 },
     { id: "p-macd", stretch: 0.25 },
   ]);
-  const widthClosed = await plotWidth(page);
+  const widthBefore = await plotWidth(page);
   const legendBefore = (await row(page, "rsi").boundingBox())!.x;
   expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
 
   await row(page, "rsi").locator("[data-indicator-edit]").first().click();
   await page.getByRole("button", { name: "자세히 · 패널" }).click();
-  await expect.poll(() => plotWidth(page)).toBeLessThan(widthClosed);
-  const widthBefore = await plotWidth(page);
+  expect(await plotWidth(page)).toBe(widthBefore);
   await page.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
 
   await expect.poll(() => panesWithLeftAxis(page)).toEqual([false, true, false]);

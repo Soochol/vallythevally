@@ -234,7 +234,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
       <ChartPeriodPicker cellId={cellId} display={layout.period} />
       {!folded ? (
         <>
-          <span aria-hidden="true" className="head-tools-sep phone:hidden" />
+          {layout.period === "expanded" && <span aria-hidden="true" className="head-tools-sep phone:hidden" />}
           <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
           <ChartCalendarTrigger cellId={cellId} variant={variant} />
           <ChartSettingsButton cellId={cellId} variant={variant} />
