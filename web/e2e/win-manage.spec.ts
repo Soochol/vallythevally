@@ -100,7 +100,7 @@ test("관심종목·스크리너 창을 닫으면 차트만 남고, 하나뿐인
 
   const chartClose = frames(page).first().getByRole("button", { name: "차트 닫기", exact: true });
   await expect(chartClose).toBeDisabled();
-  await expect(chartClose).toHaveAttribute("title", "차트 창은 하나 이상 있어야 합니다");
+  await expect(chartClose).toHaveAccessibleDescription("차트 창은 하나 이상 있어야 합니다");
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).windows.map((w) => w.kind)).toEqual(["chart"]);
   expectServerRules(saved(scenario));
