@@ -4,6 +4,7 @@
 .eb-story { flex: 1 1 320px; min-width: 0; }
 .eb-story .page-section-title { letter-spacing: -0.025em; text-wrap: balance; word-break: keep-all; }
 .eb-lead { word-break: keep-all; max-width: 110ch; margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-m); }
+.eb-note { word-break: keep-all; max-width: 110ch; margin: var(--s0) 0 0; color: var(--text-3); font-size: var(--fs-b); }
 .eb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .eb-hint { margin: var(--s2) 0 0; color: var(--text-3); font-size: var(--fs-s); }
 .eb-quiet { margin: 0; color: var(--text-3); font-size: var(--fs-b); }

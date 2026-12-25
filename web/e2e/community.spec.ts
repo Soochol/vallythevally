@@ -88,23 +88,20 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   for (const [routePath, mainName] of pagePaths) {
     await page.goto(routePath);
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
-    await expect(rail).toBeVisible();
+    await expect(rail).toHaveCount(routePath === "/" ? 0 : 1);
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
     const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
     await expect(brandLink).toHaveAttribute("href", "/");
     await expect(brandLink).toHaveAttribute("title", "시장으로 이동");
-    const siteNav = page.getByRole("navigation", { name: "사이트 메뉴" });
-
-    await expect(siteNav).toHaveCount(0);
-    await expect(page.locator(".site-nav")).toHaveCount(0);
-    await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
+    await expect(page.locator(".site-nav")).toHaveCount(routePath === "/" ? 1 : 0);
 
     if (routePath === "/") {
-      await expect(siteToolbar.getByRole("button", { name: "커뮤니티", exact: true })).toHaveCount(0);
+      await expect(siteToolbar.getByRole("button", { name: /^커뮤니티/ })).toBeVisible();
       await expect(page.getByTestId("logged-in-home")).toBeVisible();
       await saveEvidence(page, "desktop-page-home.png");
     }
+    if (routePath !== "/") await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
     if (routePath === "/board") {
       await expect(page.locator('.bl-row[data-post-id="p-1"]')).toContainText("삼성전자 실적과 수급 점검");
       await saveEvidence(page, "desktop-page-board.png");
@@ -411,8 +408,8 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
     ],
   });
 
-  await page.goto("/");
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
   const panel = page.getByTestId("comm-panel");
@@ -623,8 +620,8 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
     ],
   });
 
-  await page.goto("/");
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const boardBtn = rail.getByRole("button", { name: /^게시판/ });
@@ -632,10 +629,10 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
 
   await boardBtn.click();
   await expect(panel).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/heatmap$/);
 
   await panel.getByRole("button", { name: /두 번째 전략 글/ }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/heatmap$/);
   await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("두 번째 전략 글의 핵심 요약 본문입니다.");
   await expect(panel.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
 
@@ -821,15 +818,15 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
   expect(chartBannerBox.x + chartBannerBox.width).toBeLessThanOrEqual(chartRailBox.x);
   expect(Math.abs(chartBannerBox.y - chartRailBox.y)).toBeLessThanOrEqual(1);
 
-  await railA.getByRole("link", { name: "시장", exact: true }).click();
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await railA.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   await expect(bannerA).toBeVisible();
-  const marketTopbarBox = (await page.getByRole("toolbar", { name: "사이트 메뉴" }).boundingBox())!;
-  const marketRailBox = (await railA.boundingBox())!;
-  const marketBannerBox = (await bannerA.boundingBox())!;
-  expect(marketBannerBox.y).toBeGreaterThanOrEqual(marketTopbarBox.y + marketTopbarBox.height);
-  expect(marketBannerBox.x + marketBannerBox.width).toBeLessThanOrEqual(marketRailBox.x);
-  expect(Math.abs(marketBannerBox.y - marketRailBox.y)).toBeLessThanOrEqual(1);
+  const pageTopbarBox = (await page.getByRole("toolbar", { name: "사이트 메뉴" }).boundingBox())!;
+  const pageRailBox = (await railA.boundingBox())!;
+  const pageBannerBox = (await bannerA.boundingBox())!;
+  expect(pageBannerBox.y).toBeGreaterThanOrEqual(pageTopbarBox.y + pageTopbarBox.height);
+  expect(pageBannerBox.x + pageBannerBox.width).toBeLessThanOrEqual(pageRailBox.x);
+  expect(Math.abs(pageBannerBox.y - pageRailBox.y)).toBeLessThanOrEqual(1);
 
   await railA.getByRole("link", { name: "차트", exact: true }).click();
   await expect(page.getByRole("main", { name: "작업 영역", exact: true })).toBeVisible();
@@ -1025,8 +1022,8 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const chatButton = rail.getByRole("button", { name: /^채팅/ });
@@ -1074,8 +1071,8 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   await expect(chatWindow).toContainText("창 열림 중 도착한 두 번째 메시지");
   await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
 
-  await rail.getByRole("link", { name: "시장", exact: true }).click();
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await rail.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   await expect(chatWindow).toBeVisible();
   await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
 
@@ -1132,8 +1129,8 @@ test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1100, height: 900 }]) {
     await page.setViewportSize(viewport);
-    await page.goto("/market");
-    await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+    await page.goto("/heatmap");
+    await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
     await expect(rail).toBeVisible();
     if (!(await sheet.isVisible())) await rail.getByRole("button", { name: /^게시판/ }).click();
     await expect(sheet).toBeVisible();

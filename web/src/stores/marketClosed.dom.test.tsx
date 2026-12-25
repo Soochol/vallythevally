@@ -181,11 +181,13 @@ describe("F3·F14: 서버 휴장 판정 단일화 및 자정 재조회", () => {
       const closedResolved = { phase: "closed" as const, receivedAt: fridayClose, failed: false };
       expect(resolveMarketFreshnessView(closedResolved, holiday1000, true)).toEqual({
         kind: "closed",
-        text: "휴장 · 11/06 마감 기준",
+        text: "휴장 · 11월 6일 마감",
+        basisDay: "2026-11-06",
       });
       expect(resolveMarketFreshnessView(closedResolved, holiday1000, undefined)).toEqual({
         kind: "closed",
-        text: "장 마감 · 11/06 마감 기준",
+        text: "장 마감 · 11월 6일 마감",
+        basisDay: "2026-11-06",
       });
     } finally {
       stop();
@@ -237,13 +239,14 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
 
     expect(resolveMarketFreshnessView({ phase: "closed", receivedAt: satClose, failed: false }, sat2005Sec, false)).toEqual({
       kind: "closed",
-      text: "장 마감 · 11/07 마감 기준",
+      text: "장 마감 · 11월 7일 마감",
+      basisDay: "2026-11-07",
     });
 
     renderWithQuery(
       <>
         <TopbarClock />
-        <Freshness source={{ clock: { receivedAt: satClose, live: false }, content: <span>장 마감 · 11/07 마감 기준</span> }} />
+        <Freshness source={{ clock: { receivedAt: satClose, live: false }, content: <span>장 마감 · 11월 7일 마감</span> }} />
       </>,
     );
     expect(screen.getByTestId("topbar-clock").textContent).toContain("장 마감");
@@ -284,7 +287,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
       });
       const freshness = screen.getByRole("status", { name: "자료 신선도" });
       expect(freshness.getAttribute("data-tone")).toBe("closed");
-      expect(freshness.textContent).toContain("장 마감 · 11/06 마감 기준");
+      expect(freshness.textContent).toContain("장 마감 · 11월 6일 마감");
       expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("closed");
 
       await act(async () => {
@@ -300,7 +303,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
         await vi.advanceTimersByTimeAsync(1_000);
       });
       expect(freshness.getAttribute("data-tone")).toBe("closed");
-      expect(freshness.textContent).toContain("장 마감 · 11/06 마감 기준");
+      expect(freshness.textContent).toContain("장 마감 · 11월 6일 마감");
       expect(freshness.textContent).not.toContain("받지 못함");
       expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("closed");
     } finally {

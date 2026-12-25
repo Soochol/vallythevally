@@ -281,7 +281,7 @@ export interface RiverDrop {
   progress: number;
 }
 
-export function eokPerDropOf(layout: RiverLayout): number {
+function eokPerDropOf(layout: RiverLayout): number {
   const total = layout.blocks.reduce((sum, block) => sum + turnoverOf(block.sector.net), 0);
   return Math.max(DROP_EOK, Math.ceil(total / MAX_DROPS));
 }

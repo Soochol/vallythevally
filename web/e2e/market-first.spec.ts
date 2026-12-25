@@ -4,18 +4,18 @@ import { PHONE } from "./phone";
 
 const market = (page: Page) => page.getByTestId("logged-in-home");
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
-const railLink = (page: Page, name: string) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name, exact: true });
+const menuLink = (page: Page, menu: "상단 메뉴" | "옆 막대", name: string) => page.getByRole("navigation", { name: menu }).getByRole("link", { name, exact: true });
 
 test("첫 주소는 시장을 열고 차트는 /chart에서 열린다", async ({ page }) => {
   await page.goto("/");
   await expect(market(page)).toBeVisible();
   await expect(workspace(page)).toBeHidden();
-  await railLink(page, "차트").click();
+  await menuLink(page, "상단 메뉴", "차트").click();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(workspace(page)).toBeVisible();
   await page.reload();
   await expect(workspace(page)).toBeVisible();
-  await railLink(page, "시장").click();
+  await menuLink(page, "옆 막대", "시장").click();
   await expect(page).toHaveURL((url) => url.pathname === "/");
   await expect(market(page)).toBeVisible();
 });

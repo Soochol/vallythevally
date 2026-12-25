@@ -169,7 +169,6 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
       section={SECTION}
       sectionRef={sectionRef}
       headline={headline}
-      lead="주체를 누르면 많이 사고 판 종목이 오른쪽에 나오고, 세부 주체는 위 시간별 그래프에 선으로도 켜집니다. 숫자는 위가, 막대는 왼쪽이 코스피입니다."
       meta={period === "today" ? undefined : <PeriodNote period={period} receivedDays={receivedDays} coverage={coverageTextOf(kospiCoverage, kosdaqCoverage)} />}
     >
       <div className="iv-body">

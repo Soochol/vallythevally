@@ -1,26 +1,27 @@
 import { useCallback, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { RankingRow } from "../../api/generated/RankingRow";
+import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useServerCalendarStore } from "../../api/serverMode";
 import { tradingHoursForTime } from "../../lib/marketSession";
 import { useMarketIndex } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useSelectionStore } from "../../stores/selection";
 import { BreadthSection } from "../market-page/BreadthSection";
 import { DisclosuresSection } from "../market-page/DisclosuresSection";
 import { InvestorsSection } from "../market-page/InvestorsSection";
-import { MarketBar } from "../market-page/MarketBar";
-import { buildMarketFreshness, resolveFreshness } from "../market-page/marketFreshness";
-import { marketNavFor, type MarketView } from "../market-page/marketSections";
+import { buildMarketFreshness, closedBasisDayOf, resolveFreshness } from "../market-page/marketFreshness";
 import { applyMarketUrlPatch, type MarketUrlPatch, parseMarketUrlState } from "../market-page/marketUrlState";
+import { PageBasisDayProvider } from "../market-page/pageBasisDay";
 import { RiverSection } from "../market-page/river/RiverSection";
 import { SectorsSection } from "../market-page/SectorsSection";
 import { TopSection } from "../market-page/TopSection";
 import { useTopSelection } from "../market-page/topSelection";
 import { TurnoverCreditSection } from "../market-page/TurnoverCreditSection";
 import { useInView } from "../market-page/useInView";
-import { scrollBehavior, scrollToView, useInitialScroll, useScrollSpy } from "../market-page/useMarketScroll";
+import { scrollBehavior, scrollToView, useInitialScroll, useScrolledPast } from "../market-page/useMarketScroll";
 import { EmptyState } from "../overlay/State";
 import type { FreshnessSource } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
@@ -37,6 +38,7 @@ import { HomeMoveReasons } from "./HomeMoveReasons";
 import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeThemes } from "./HomeThemes";
 import { HomeWorkspacePreview } from "./HomeWorkspacePreview";
+import { TopbarIndex } from "./TopbarIndex";
 import { useHomeStocks } from "./useHomeStocks";
 import "../market-page/marketPage.css";
 import "./homePage.css";
@@ -46,8 +48,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const { view, period, unit, rrg } = parseMarketUrlState(params);
   const selection = useTopSelection();
   const leadRef = useRef<HTMLElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  const cardsRef = useRef<HTMLElement>(null);
+  const marketsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const rankingRef = useRef<HTMLElement>(null);
   const breadthRef = useRef<HTMLElement>(null);
@@ -64,7 +65,6 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   );
 
   const [rotationPin, setRotationPin] = useState<string | null>(null);
-  const [chosenView, setChosenView] = useState<MarketView | null>(view);
   const picker = {
     period,
     unit,
@@ -74,21 +74,11 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const pickSector = (code: string) => {
     setRotationPin(code);
     change({ rrg: "sectors" });
-    setChosenView("rotation");
     scrollToView("rotation", scrollBehavior());
   };
 
-  const forgetChosenView = useCallback(() => setChosenView(null), []);
-  const spy = useScrollSpy(barRef, cardsRef, chosenView, forgetChosenView, true);
+  const indexPassed = useScrolledPast(marketsRef);
   useInitialScroll(view, true, contentRef);
-  const selectView = useCallback(
-    (next: MarketView) => {
-      setChosenView(next);
-      scrollToView(next, scrollBehavior());
-      change({ view: next });
-    },
-    [change],
-  );
 
   const onPickRow = useCallback(
     (row: RankingRow) => {
@@ -104,9 +94,9 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   return (
     <div className="mk-page home-page" ref={contentRef} data-testid="logged-in-home">
       {signedOut && <HomeLead leadRef={leadRef} onLeave={() => scrollToView("flow", scrollBehavior())} />}
-      <MarketBar barRef={barRef} nav={marketNavFor(signedOut)} active={spy.active} summaryShown={spy.summaryShown} onSelect={selectView} freshness={freshness} enabled />
+      <TopbarIndex shown={indexPassed} />
       <div className="page-sections">
-        <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={cardsRef} leadRef={signedOut ? leadRef : undefined} onPickSector={pickSector} enabled />
+        <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={marketsRef} freshness={freshness} leadRef={signedOut ? leadRef : undefined} onPickSector={pickSector} enabled />
         {!signedOut && (
           <>
             <TopSection selection={selection} picker={picker} enabled />
@@ -146,17 +136,23 @@ export function HomePage() {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const indexEnabled = useOverviewOn("index") && connected;
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const calendar = useServerCalendarStore();
+  const { tradingHours } = calendar;
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled });
   const resolved = resolveFreshness(kospiQuery, kosdaqQuery);
 
-  const freshness: FreshnessSource = (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours));
+  const nowSec = useMarketSessionSeconds(true, false);
+  const basisDay = closedBasisDayOf(resolved, nowSec, useServerMarketClosed(), tradingHoursForTime(nowSec, tradingHours), calendar);
+
+  const freshness: FreshnessSource = (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours), calendar);
 
   return (
     <PageFrame title="시장" titleDisplay="sr-only">
       {connected ? (
-        <HomeSections signedOut={signedOut} freshness={freshness} />
+        <PageBasisDayProvider value={basisDay}>
+          <HomeSections signedOut={signedOut} freshness={freshness} />
+        </PageBasisDayProvider>
       ) : (
         <div className="mk-before-connect" data-testid="logged-in-home">
           <EmptyState title="시세 연결 전입니다" action={signedOut ? undefined : "시스템 설정 열기"} onAction={signedOut ? undefined : () => openSystemSettings("kiwoom")}>

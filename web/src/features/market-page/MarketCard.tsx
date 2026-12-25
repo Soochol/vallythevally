@@ -463,6 +463,7 @@ export function FuturesMarketCard({
   const { intraday, intradayOn, dayStatus, nightStatus, autoSession, viewedSession, isNightView, waitingForNight, snapshotDay } =
     useViewedFuturesSession(selection, enabled, enabled && isToday);
   const isNightToday = isToday && isNightView;
+  const shownStatus = isNightView ? nightStatus : dayStatus;
   const flowOn = isToday ? intradayOn : periodOn;
 
   const intradayQuery = useMarketIntraday("kospi", { enabled: enabled && intradayOn });
@@ -599,7 +600,7 @@ export function FuturesMarketCard({
               {contractLabel !== "" && (
                 <span className="mk-futures-tag" data-testid="futures-contract">{contractLabel}</span>
               )}
-              <FuturesStatusTag status={isNightView ? nightStatus : dayStatus} />
+              {shownStatus !== "confirmed" && <FuturesStatusTag status={shownStatus} />}
               {!isNightView && waitingForNight && (
                 <span className="mk-futures-tag" data-night-waiting="true">야간 대기</span>
               )}

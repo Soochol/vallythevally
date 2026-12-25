@@ -102,7 +102,6 @@ export function FinderSection({
   return (
     <PageBlock
       name="ETF 찾기"
-      title="ETF 찾기"
       lead={
         stock !== null && found.length > 0
           ? `${asObject(stock.name)} 담고 있는 ETF ${found.length}개를 비중이 큰 순서로 보여 줍니다.`

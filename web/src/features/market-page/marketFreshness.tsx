@@ -1,12 +1,16 @@
+import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
-import { kstIsoDate } from "../../lib/kst";
-import { DEFAULT_TRADING_HOURS, describeMarketDay, type MarketSession, SESSION_LABEL, type TradingHours } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, describeMarketDay, lastSessionDayAt, type MarketSession, type NightCalendar, SESSION_LABEL, type TradingHours } from "../../lib/marketSession";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import type { FreshnessClock, FreshnessState } from "../pages/Freshness";
-import { formatSnapshotDayLabel } from "./derivedFormat";
+import { formatMonthDay } from "./derivedFormat";
 
 const WAIT_KEY = "market";
+
+export type ClosedDayCalendar = Pick<NightCalendar, "closedDays" | "openOverrides">;
+
+const WEEKENDS_ONLY: ClosedDayCalendar = { closedDays: [], openOverrides: [] };
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -41,15 +45,15 @@ export function resolveFreshness(
   };
 }
 
-export function formatClosedFreshness(receivedAt: number | null, isHolidayOrWeekend: boolean): string {
+export function formatClosedFreshness(basisDay: KstDate | null, isHolidayOrWeekend: boolean): string {
   const prefix = isHolidayOrWeekend ? "휴장" : SESSION_LABEL.closed;
-  const basis = receivedAt !== null ? formatSnapshotDayLabel(kstIsoDate(receivedAt)) : "마지막 거래일 기준";
+  const basis = basisDay !== null ? `${formatMonthDay(basisDay)} 마감` : "마지막 거래일 기준";
   return `${prefix} · ${basis}`;
 }
 
 export type MarketFreshnessView =
   | { kind: "empty"; failed: boolean }
-  | { kind: "closed"; text: string }
+  | { kind: "closed"; text: string; basisDay: KstDate | null }
   | { kind: "live"; phase: MarketOverviewPhase; receivedAt: number | null };
 
 function phaseOfSession(session: MarketSession): MarketOverviewPhase {
@@ -72,6 +76,7 @@ export function resolveMarketFreshness(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
 ): { readonly view: MarketFreshnessView; readonly clock: FreshnessClock } {
   if (resolved.phase === null) {
     return {
@@ -81,8 +86,9 @@ export function resolveMarketFreshness(
   }
   const day = describeMarketDay(nowSec, serverClosed, hours);
   if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
+    const basisDay = resolved.receivedAt === null ? null : lastSessionDayAt(resolved.receivedAt, nowSec, { ...calendar, marketClosedToday: serverClosed ?? null });
     return {
-      view: { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) },
+      view: { kind: "closed", text: formatClosedFreshness(basisDay, day.closedToday), basisDay },
       clock: { receivedAt: resolved.receivedAt, live: false, failed: day.openNow && resolved.failed },
     };
   }
@@ -96,13 +102,25 @@ export function resolveMarketFreshness(
   };
 }
 
+export function closedBasisDayOf(
+  resolved: ResolvedFreshness,
+  nowSec: number,
+  serverClosed: boolean | undefined,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
+): KstDate | undefined {
+  const { view } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar);
+  return view.kind === "closed" ? (view.basisDay ?? undefined) : undefined;
+}
+
 export function resolveMarketFreshnessView(
   resolved: ResolvedFreshness,
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
 ): MarketFreshnessView {
-  return resolveMarketFreshness(resolved, nowSec, serverClosed, hours).view;
+  return resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar).view;
 }
 
 export function buildMarketFreshness(
@@ -110,8 +128,9 @@ export function buildMarketFreshness(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
 ): FreshnessState {
-  const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours);
+  const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar);
   if (view.kind === "empty") {
     return { clock, waitKey: WAIT_KEY, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
   }

@@ -142,7 +142,7 @@ test("산 자료와 판 자료 가운데 하나라도 못 받으면 알리고 �
   expect(await within(wall).findByText("ETF 구성 변화를 받지 못했습니다")).toBeTruthy();
   server.sellFails = false;
   fireEvent.click(within(wall).getByRole("button", { name: "다시 시도" }));
-  expect(await screen.findByRole("heading", { name: "액티브 ETF 1개가 SK하이닉스를 담고, 1개가 삼성전자를 덜어냈습니다" })).toBeTruthy();
+  expect(await screen.findByText("액티브 ETF 1개가 SK하이닉스를 담고, 1개가 삼성전자를 덜어냈습니다")).toBeTruthy();
   client.clear();
 });
 
@@ -172,7 +172,7 @@ test("패시브 ETF의 바뀐 종목은 모든 ETF의 구성 변화에서 찾는
 test("구성 자료가 없는 ETF는 이름과 자금만 보인다", async () => {
   const { client } = renderEtf("/etf?code=069500");
   expect(await screen.findByRole("heading", { name: "KODEX 200" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "5일 동안 320억원이 나갔습니다" })).toBeTruthy();
+  expect(screen.getByText("5일 동안 320억원이 나갔습니다")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "구성 종목" })).toBeNull();
   client.clear();
 });

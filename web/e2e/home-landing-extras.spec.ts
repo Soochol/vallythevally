@@ -1,6 +1,5 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { Locator } from "@playwright/test";
 import { CommunityFixture } from "./fixtures/community";
 import { homeSection, openHome } from "./fixtures/home-page";
 import { serveMarketRankings } from "./fixtures/market-data";
@@ -16,8 +15,6 @@ function signOut(scenario: Scenario): void {
   serveMarketRankings(scenario);
   scenario.publicMode.enable(null);
 }
-
-const topOf = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
 
 test("로그아웃 홈 끝에는 차트 작업 화면 미리보기가 있고, 로그인 권유는 첫 화면에만 있으며 상단 단추가 로그인 창을 연다", async ({ page, scenario }) => {
   signOut(scenario);
@@ -55,7 +52,7 @@ test("로그아웃 홈의 첫 화면은 강이 가득 덮고, 내려가면 강�
 
   await home.getByRole("button", { name: "시장 화면으로 내려가기" }).click();
   await expect(home).not.toHaveAttribute("data-arriving");
-  await expect(home.getByRole("navigation", { name: "보기" })).toBeInViewport();
+  await expect(home.getByRole("region", { name: "시장 고르기" })).toBeInViewport();
   const landed = (await flow.boundingBox())!;
   const slot = (await home.locator(".rv-plot").boundingBox())!;
   expect(Math.abs(landed.y - slot.y)).toBeLessThan(1);
@@ -140,27 +137,4 @@ test("로그인 홈에는 첫 화면 권유와 작업 화면 미리보기가 없
   await expect(home.locator("[data-page-lead]")).toHaveCount(0);
   await homeSection(home, "funds").scrollIntoViewIfNeeded();
   await expect(homeSection(home, "workspace")).toHaveCount(0);
-});
-
-test("로그아웃 홈의 보기 막대는 볼 수 있는 구획 다섯 개만 둔다", async ({ page, scenario }) => {
-  signOut(scenario);
-  const home = await openHome(page);
-  const nav = home.getByRole("navigation", { name: "보기" });
-  expect(await nav.getByRole("button").allTextContents()).toEqual(["돈의 흐름", "등락", "업종과 테마", "순위", "ETF·고래"]);
-  await nav.getByRole("button", { name: "순위", exact: true }).click();
-  await expect(homeSection(home, "ranking")).toBeInViewport();
-  await expect(nav.locator("[aria-current='true']")).toHaveText("순위");
-});
-
-test("동작 줄이기 설정에서는 보기 단추가 부드러운 스크롤 없이 바로 그 구획으로 간다", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const home = await openHome(page);
-  const breadth = homeSection(home, "breadth");
-  const before = await topOf(breadth);
-  const after = await home.getByRole("button", { name: "등락", exact: true }).evaluate((button) => {
-    (button as HTMLButtonElement).click();
-    return document.querySelector("[data-section='breadth']")!.getBoundingClientRect().top;
-  });
-  expect(before).toBeGreaterThan(900);
-  expect(after).toBeLessThan(200);
 });

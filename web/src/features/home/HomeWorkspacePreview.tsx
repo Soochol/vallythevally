@@ -45,7 +45,7 @@ export function HomeWorkspacePreview({
   if (query.isError || (query.data !== undefined && candles.length === 0)) return null;
 
   return (
-    <MarketSection section={SECTION} sectionRef={ref} lead="차트, 호가, 관심종목, 스크리너를 한 화면에 놓고 씁니다.">
+    <MarketSection section={SECTION} sectionRef={ref} notice="차트, 호가, 관심종목, 스크리너를 한 화면에 놓고 씁니다.">
       <div className="home-preview">
         <div className="home-preview-chart">
           <p className="home-preview-quote">

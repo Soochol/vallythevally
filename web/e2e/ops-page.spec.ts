@@ -111,7 +111,7 @@ test("운영자 세션이라도 /v1/ops/status가 404면 토스트 없이 작업
   await page.goto("/ops");
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("navigation", { name: "옆 막대" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "상단 메뉴" })).toBeVisible();
   await expect(toasts(page)).toHaveCount(0);
 });
 

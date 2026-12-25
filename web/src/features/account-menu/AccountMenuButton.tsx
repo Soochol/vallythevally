@@ -6,7 +6,7 @@ import { AccountMenuBody } from "./AccountMenu";
 import { useAccountMenuView } from "./useAccountMenuView";
 import "./account-menu.css";
 
-export function AccountMenuButton({ disabled = false }: { disabled?: boolean } = {}) {
+export function AccountMenuButton({ disabled = false, siteControls = false }: { disabled?: boolean; siteControls?: boolean } = {}) {
   const view = useAccountMenuView();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -50,7 +50,7 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
           onClose={() => setOpen(false)}
         >
           <PopoverFrame>
-            <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} />
+            <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} siteControls={siteControls} />
           </PopoverFrame>
         </Popover>
       )}

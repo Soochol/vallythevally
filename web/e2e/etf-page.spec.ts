@@ -173,7 +173,8 @@ test.describe("1440×900", () => {
 
   test("처음 화면은 가장 많이 담은 종목과 덜어낸 종목을 말하고 그 종목 판을 연다", async ({ page }) => {
     await page.goto("/etf");
-    await expect(region(page, "담은 종목과 덜어낸 종목").getByRole("heading", { level: 2 })).toHaveText("액티브 ETF 2개가 SK하이닉스를 담고, 2개가 에코프로를 덜어냈습니다");
+    await expect(region(page, "담은 종목과 덜어낸 종목").getByRole("heading", { level: 2 })).toHaveText("담은 종목과 덜어낸 종목");
+    await expect(region(page, "담은 종목과 덜어낸 종목")).toContainText("액티브 ETF 2개가 SK하이닉스를 담고, 2개가 에코프로를 덜어냈습니다");
     await expect(wall(page).getByRole("button")).toHaveCount(4);
     await expect(wallStock(page, "SK하이닉스")).toHaveAttribute("aria-pressed", "true");
     await expect(stockPanel(page, "SK하이닉스")).toContainText("최근 5일 동안 액티브 ETF 2개가 담고 0개가 덜어냈습니다.");
@@ -262,7 +263,7 @@ test.describe("1440×900", () => {
     const passive = foundFunds(page).filter({ hasText: "KODEX 반도체" });
     await expect(passive).toContainText("담음 2, 덜어냄 1");
     await passive.click();
-    await expect(region(page, "바뀐 종목").getByRole("heading", { level: 2 })).toHaveText("최근 5일 동안 2종목을 담고 1종목을 덜어냈습니다");
+    await expect(region(page, "바뀐 종목")).toContainText("최근 5일 동안 2종목을 담고 1종목을 덜어냈습니다");
   });
 
   test("담은 ETF가 없는 종목을 찾으면 그렇게 말한다", async ({ page, scenario }) => {
@@ -292,7 +293,7 @@ test.describe("1440×900", () => {
     await page.goto("/etf?tab=flows");
     const section = region(page, "ETF 자금 흐름");
     await expect(section).toBeInViewport();
-    await expect(section.getByRole("heading", { level: 2 })).toHaveText("5일 사이 국내 지수에서 320억원이 빠지고 국내 업종과 테마에 730억원이 들어왔습니다");
+    await expect(section).toContainText("5일 사이 국내 지수에서 320억원이 빠지고 국내 업종과 테마에 730억원이 들어왔습니다");
     await expect(section.getByRole("img", { name: "KODEX 200, 나간 돈 320억원" })).toBeVisible();
     await expectReadable(page, section.locator(".eb-flow-segment:not(:empty)"));
     await section.getByRole("button", { name: "KODEX 반도체, 들어온 돈 520억원" }).click();
@@ -326,10 +327,10 @@ test.describe("1440×900", () => {
   test("ETF 화면은 구성, 바뀐 종목, 자금, 겹치는 ETF를 한 줄로 잇는다", async ({ page }) => {
     await page.goto("/etf?code=444200");
     await expect(treemap(page).getByRole("button")).toHaveCount(MEGA.holdings.length);
-    await expect(region(page, "바뀐 종목").getByRole("heading", { level: 2 })).toHaveText("최근 5일 동안 2종목을 담고 2종목을 덜어냈습니다");
-    await expect(region(page, "들고 난 돈").getByRole("heading", { level: 2 })).toHaveText("5일 동안 210억원이 들어왔습니다");
+    await expect(region(page, "바뀐 종목")).toContainText("최근 5일 동안 2종목을 담고 2종목을 덜어냈습니다");
+    await expect(region(page, "들고 난 돈")).toContainText("5일 동안 210억원이 들어왔습니다");
     await expect(region(page, "들고 난 돈").getByRole("listitem")).toHaveCount(3);
-    await expect(region(page, "겹치는 ETF").getByRole("heading", { level: 2 })).toHaveText("TIME 미국나스닥100액티브와 51% 겹칩니다");
+    await expect(region(page, "겹치는 ETF")).toContainText("TIME 미국나스닥100액티브와 51% 겹칩니다");
   });
 
   test("겹치는 ETF를 고르면 나란히 비교하고 주소에 남는다", async ({ page }) => {
@@ -337,7 +338,7 @@ test.describe("1440×900", () => {
     const section = region(page, "겹치는 ETF");
     await section.getByRole("group", { name: "겹치는 ETF 목록" }).getByRole("button", { name: /KODEX 반도체/ }).click();
     await expect(page).toHaveURL(/code=444200&with=091160$/);
-    await expect(section.getByRole("heading", { level: 2 })).toHaveText("KODEX 반도체와 43% 겹칩니다");
+    await expect(section).toContainText("KODEX 반도체와 43% 겹칩니다");
     const comparison = section.getByRole("group", { name: "SOL 코리아메가테크액티브와 KODEX 반도체 비교" });
     await expect(comparison.locator(".eb-compare", { hasText: "SK스퀘어" })).toHaveText("없음SK스퀘어39%");
     await comparison.getByRole("button", { name: "KODEX 반도체 열기" }).click();

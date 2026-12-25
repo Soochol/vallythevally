@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dropPosition, foldSmallSectors, layoutRiver, seedDrops, streamAt, turnoverOf, withOther, type RiverSector } from "./riverModel";
-import { headlineOf, leadOf } from "./riverStory";
+import { headlineOf } from "./riverStory";
 
 const sector = (code: string, changeRate: number, foreign: number, institution: number, individual: number): RiverSector => ({
   code,
@@ -73,16 +73,5 @@ describe("수급 강 문장", () => {
     expect(headlineOf(withOther(-10_000, 4_900, 5_100))).toMatchObject({ seller: "foreign", buyers: ["individual", "institution"], boughtNearlyAll: true });
     expect(headlineOf(withOther(-10_000, 3_200, 4_000))).toMatchObject({ buyers: ["individual"], boughtNearlyAll: false });
     expect(headlineOf(withOther(-10_000, 0, 3_000))).toMatchObject({ buyers: ["other", "individual"], boughtNearlyAll: true });
-  });
-
-  it("오른 업종이나 내린 업종이 없으면 그쪽은 말하지 않는다", () => {
-    const rose = [sector("a", 1, 900, -400, -500), sector("b", 2, 585, -285, -300)];
-    expect(leadOf("코스피", "foreign", rose)).toBe("코스피에서 외국인은 오른 업종을 1,485억 원어치 샀습니다.");
-    expect(leadOf("코스피", "foreign", rose.map((entry) => ({ ...entry, changeRate: -1 })))).toBe("코스피에서 외국인은 내린 업종을 1,485억 원어치 샀습니다.");
-    expect(leadOf("코스피", "foreign", [])).toBeNull();
-  });
-
-  it("산 쪽이 오른 업종과 내린 업종에서 한 일을 적는다", () => {
-    expect(leadOf("코스피", "individual", SECTORS)).toBe("코스피에서 개인은 내린 업종을 2.2조 원어치 사고, 오른 업종을 1,475억 원어치 팔았습니다.");
   });
 });

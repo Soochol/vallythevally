@@ -240,7 +240,7 @@ test("비작업 페이지에서도 상태 줄에 data-rail이 설정되고 지�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
 
-  for (const [path, mainName] of [["/", "시장"], ["/board", "게시판"]] as const) {
+  for (const [path, mainName] of [["/heatmap", "히트맵"], ["/board", "게시판"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
     await expect(tickerOf(page)).toContainText("2,650.12");

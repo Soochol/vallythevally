@@ -231,6 +231,15 @@ export function isKstIsoDateTradingDay(isoDate: string, nowSec: UnixSeconds, cal
   return dayOfWeek !== 0 && dayOfWeek !== 6;
 }
 
+const LONGEST_CLOSED_RUN_DAYS = 14;
+
+export function lastSessionDayAt(receivedAt: UnixSeconds, nowSec: UnixSeconds, calendar: NightCalendar): string {
+  const receivedDay = kstIsoDate(receivedAt);
+  let day = secondOfKstDay(receivedAt) < FIRST_SESSION_SECOND ? addKstDays(receivedDay, -1) : receivedDay;
+  for (let left = LONGEST_CLOSED_RUN_DAYS; left > 0 && !isKstIsoDateTradingDay(day, nowSec, calendar); left -= 1) day = addKstDays(day, -1);
+  return day;
+}
+
 export function isFuturesNightOpenForStartDate(startIsoDate: string, nowSec: UnixSeconds, calendar: NightCalendar): boolean {
   return (
     isKstIsoDateTradingDay(startIsoDate, nowSec, calendar) &&

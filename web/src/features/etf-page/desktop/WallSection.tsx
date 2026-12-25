@@ -107,7 +107,7 @@ export function WallSection({
   return (
     <PageBlock
       name="담은 종목과 덜어낸 종목"
-      title={(stocks === null ? null : wallHeadline(stocks)) ?? "담은 종목과 덜어낸 종목"}
+      headline={stocks === null ? null : wallHeadline(stocks)}
       lead={moves.state === "ready" && moves.stocks.length > 0 ? wallLead(moves.stocks, moves.period) : undefined}
       actions={
         <>

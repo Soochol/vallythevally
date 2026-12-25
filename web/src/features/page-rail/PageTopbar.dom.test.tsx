@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { ALL_PAGES, labelOfPage, pathOfPage, type NonWorkspacePageId } from "./pages";
+import { ALL_PAGES, labelOfPage, pathOfPage, type NonWorkspacePageId, showsPageRail } from "./pages";
 import { PageTopbar } from "./PageTopbar";
 
-const NON_WORKSPACE_PAGES: readonly NonWorkspacePageId[] = ALL_PAGES
+const RAIL_SIDE_PAGES: readonly NonWorkspacePageId[] = ALL_PAGES
   .map((page) => page.id)
-  .filter((id): id is NonWorkspacePageId => id !== "workspace");
+  .filter((id): id is NonWorkspacePageId => id !== "workspace" && showsPageRail(id));
 
 resetDomAfterEach();
 
@@ -18,7 +18,7 @@ describe("PageTopbar", () => {
     installDomShims();
   });
 
-  it.each(NON_WORKSPACE_PAGES)(
+  it.each(RAIL_SIDE_PAGES)(
     "%s 페이지 위 막대는 페이지 이름만 보이고 가로 사이트 메뉴와 커뮤니티 단추를 두지 않는다",
     (page) => {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -42,4 +42,23 @@ describe("PageTopbar", () => {
       }
     },
   );
+
+  it("시장은 옆 막대 대신 페이지 링크와 커뮤니티 단추를 위 막대에 둔다", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[pathOfPage("home")]}>
+            <PageTopbar page="home" />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const nav = within(screen.getByRole("navigation", { name: "상단 메뉴" }));
+      expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["시장", "차트", "히트맵", "ETF", "매매 복기", "백테스트"]);
+      expect(nav.getByRole("link", { name: "시장" }).getAttribute("aria-current")).toBe("page");
+      expect(nav.getByRole("button", { name: "커뮤니티" }).getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      client.clear();
+    }
+  });
 });

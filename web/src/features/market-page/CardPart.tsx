@@ -12,6 +12,7 @@ import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel } from "./derivedFormat";
+import { useDiffersFromPageBasis } from "./pageBasisDay";
 
 export function FeedMark({ received }: { received: Broker | undefined }) {
   const source = useMarketSource();
@@ -29,7 +30,8 @@ export function FeedUnavailable() {
 }
 
 export function SnapshotBadge({ day }: { day: KstDate | undefined }) {
-  if (day === undefined) return null;
+  const differs = useDiffersFromPageBasis(day);
+  if (day === undefined || !differs) return null;
   return (
     <span className="mk-basis-item" data-testid="snapshot-fallback-badge" data-snapshot-day={day}>
       <Badge tone="warning">{formatSnapshotDayLabel(day)}</Badge>

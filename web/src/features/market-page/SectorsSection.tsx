@@ -95,7 +95,7 @@ export function SectorsSection({ rotationShown, rrgMode, onRrgModeChange, pin, o
     onRrgModeChange(next);
   };
   return (
-    <MarketSection section={SECTION} headline={leadersHeadline(rrg, rrgMode)} lead={rotationShown ? "점은 지금 자리, 꼬리는 지나온 길입니다. 오른쪽일수록 시장보다 강하고 위일수록 힘이 붙고 있습니다." : undefined}>
+    <MarketSection section={SECTION} headline={leadersHeadline(rrg, rrgMode)}>
       <div className="rt-body" data-solo={rotationShown ? undefined : ""}>
         {rotationShown && (
           <div className="rt-rotation">
@@ -124,7 +124,6 @@ export function SectorsSection({ rotationShown, rrgMode, onRrgModeChange, pin, o
             <h3 className="page-part-title">업종 지도</h3>
             <Segmented<TileMeasure> label="색 기준" mode="pressed" size="sm" value={measure} options={MEASURE_OPTIONS} onChange={setMeasure} />
           </div>
-          <p className="rt-note">{measure === "rate" ? "넓이는 거래대금, 색은 등락률입니다." : "넓이는 거래대금, 색은 거래대금에 견준 순매수입니다."}</p>
           {!sectorsOn ? <FeedUnavailable /> : MARKETS.map((market) => <MarketTiles key={market} market={market} measure={measure} onPick={onPickSector} enabled={enabled} />)}
         </div>
       </div>

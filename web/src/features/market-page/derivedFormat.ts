@@ -10,6 +10,11 @@ export const MARKET_LABEL: Record<Market, string> = {
 
 export const formatPercent = (value: number): string => `${oneDecimal.format(value)}%`;
 
+export function formatMonthDay(day: string): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(day);
+  return match === null ? day : `${Number(match[1])}월 ${Number(match[2])}일`;
+}
+
 export function formatSnapshotDayLabel(day: string): string {
   const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(day);
   if (match !== null) return `${match[1]}/${match[2]} 마감 기준`;

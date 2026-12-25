@@ -623,22 +623,13 @@
   opacity: var(--home-veil);
 }
 
-.home-page[data-arriving] :is(.mk-bar, .rv-hero, .rv-bank, .rv-block):not(:focus-within) {
+.home-page[data-arriving] :is(.rv-hero, .rv-bank, .rv-block):not(:focus-within) {
   opacity: var(--home-detail);
 }
 
 .home-page[data-arriving] .rv-hero {
   position: relative;
   z-index: var(--z-chrome);
-}
-
-.home-lead ~ .mk-bar::after {
-  content: "";
-  position: absolute;
-  inset: 100% 0 auto;
-  height: var(--s4);
-  background: linear-gradient(var(--bg), transparent);
-  pointer-events: none;
 }
 
 .home-legal {

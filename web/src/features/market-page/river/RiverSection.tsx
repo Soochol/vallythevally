@@ -1,7 +1,8 @@
-import { Fragment, type Ref, useMemo, useState } from "react";
+import { type Ref, useMemo, useState } from "react";
 import type { Market } from "../../../api/generated/Market";
 import type { MarketOverviewSectorsCard } from "../../../api/generated/MarketOverviewSectorsCard";
 import { useMarketIndex, useMarketSectors } from "../../../session/marketOverview";
+import { Freshness, type FreshnessSource } from "../../pages/Freshness";
 import { useOverviewOn } from "../../status/marketFeed";
 import { CardError, EmptyNote, FeedMark, FeedUnavailable, Loaded } from "../CardPart";
 import { MARKET_LABEL } from "../derivedFormat";
@@ -10,9 +11,7 @@ import { sectionOf } from "../marketSections";
 import { SectorRankTable } from "../SectorRankTable";
 import { MarketPicker } from "./MarketPicker";
 import { RiverPlot } from "./RiverPlot";
-import { RIVER_INVESTOR_LABEL, riverSectorsOf, turnoverOf, withOther, type InvestorAmounts, type RiverInvestor, type RiverSector } from "./riverModel";
-import { subject } from "../../../lib/josa";
-import { headlineOf, joined, leadOf } from "./riverStory";
+import { riverSectorsOf, turnoverOf, withOther, type InvestorAmounts, type RiverSector } from "./riverModel";
 import type { LeadRef } from "./useRiverArrival";
 import "./river.css";
 
@@ -30,38 +29,7 @@ const sumOf = (sectors: readonly RiverSector[]): InvestorAmounts =>
 const sectorsOfCard = (card: MarketOverviewSectorsCard | undefined): readonly RiverSector[] =>
   card?.sectors.status === "ok" && card.flows.status === "ok" ? riverSectorsOf(card.sectors.value, card.flows.value) : NO_SECTORS;
 
-function InvestorWord({ investor, withParticle }: { investor: RiverInvestor; withParticle: (word: string) => string }) {
-  const label = RIVER_INVESTOR_LABEL[investor];
-  return (
-    <>
-      <mark className="rv-mark" data-investor={investor}>{label}</mark>
-      {withParticle(label).slice(label.length)}
-    </>
-  );
-}
-
-function RiverHeadline({ market, total, sectors }: { market: Market; total: InvestorAmounts; sectors: readonly RiverSector[] }) {
-  const headline = headlineOf(total);
-  if (headline === null) return <h2 className="rv-headline">{MARKET_LABEL[market]} 투자자별 돈의 흐름</h2>;
-  const lead = leadOf(MARKET_LABEL[market], headline.buyers[0], sectors);
-  return (
-    <>
-      <h2 className="rv-headline" data-testid="river-headline">
-        <InvestorWord investor={headline.seller} withParticle={subject} /> 판 {headline.soldText}를
-        <br />
-        {headline.buyers.map((buyer, index) => (
-          <Fragment key={buyer}>
-            <InvestorWord investor={buyer} withParticle={index === headline.buyers.length - 1 ? subject : joined} />{" "}
-          </Fragment>
-        ))}
-        {headline.boughtNearlyAll ? "받았습니다" : "가장 많이 받았습니다"}
-      </h2>
-      {lead !== null && <p className="rv-lead">{lead}</p>}
-    </>
-  );
-}
-
-export function RiverSection({ marketsRef, leadRef, onPickSector, enabled }: { marketsRef: Ref<HTMLElement>; leadRef?: LeadRef; onPickSector: (code: string) => void; enabled: boolean }) {
+export function RiverSection({ marketsRef, freshness, leadRef, onPickSector, enabled }: { marketsRef: Ref<HTMLElement>; freshness: FreshnessSource; leadRef?: LeadRef; onPickSector: (code: string) => void; enabled: boolean }) {
   const [market, setMarket] = useState<Market>("kospi");
   const [tableShown, setTableShown] = useState(false);
   const on = useOverviewOn("sectors");
@@ -77,10 +45,9 @@ export function RiverSection({ marketsRef, leadRef, onPickSector, enabled }: { m
   return (
     <MarketSection section={SECTION}>
       <div className="rv-hero">
-        <div className="rv-story">
-          <RiverHeadline market={market} total={total} sectors={sectors} />
-        </div>
+        <h2 className="sr-only">{MARKET_LABEL[market]} 투자자별 돈의 흐름</h2>
         <MarketPicker market={market} onSelect={setMarket} groupRef={marketsRef} enabled={enabled} />
+        <Freshness source={freshness} />
       </div>
       {!on ? (
         <FeedUnavailable />

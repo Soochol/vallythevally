@@ -7,10 +7,35 @@ import { isVisitor } from "./persist";
 import { useSelectionStore } from "./selection";
 
 const LOGIN_MARKER = "vv.login-started";
+const LOGIN_AIM = "vv.login-aim";
 
 let startedInThisDocument = false;
+let aimedPath: string | null = null;
+
+export function aimLoginAt(path: string | null): void {
+  aimedPath = path;
+}
+
+export function rememberLoginAim(): void {
+  try {
+    if (aimedPath === null) sessionStorage.removeItem(LOGIN_AIM);
+    else sessionStorage.setItem(LOGIN_AIM, aimedPath);
+  } catch {
+    return;
+  }
+}
+
+export function recallLoginAim(): string | null {
+  try {
+    const stored = sessionStorage.getItem(LOGIN_AIM);
+    return stored === null ? null : safeReturnTo(stored);
+  } catch {
+    return null;
+  }
+}
 
 export function loginReturnTarget(): string {
+  if (aimedPath !== null) return safeReturnTo(aimedPath);
   if (!isVisitor()) return safeReturnTo(window.location.pathname + window.location.search);
   const charts = chartWindows(useLayoutStore.getState().layout);
   const viewed = charts.find((chart) => chart.id === useSelectionStore.getState().activeCell) ?? charts[0]!;
@@ -19,8 +44,9 @@ export function loginReturnTarget(): string {
 
 export function markLoginStarted(): void {
   startedInThisDocument = true;
+  rememberLoginAim();
   try {
-    sessionStorage.setItem(LOGIN_MARKER, isVisitor() ? loginReturnTarget() : "/");
+    sessionStorage.setItem(LOGIN_MARKER, isVisitor() || aimedPath !== null ? loginReturnTarget() : "/");
   } catch {
     return;
   }

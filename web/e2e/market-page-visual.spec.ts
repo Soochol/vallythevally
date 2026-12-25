@@ -124,7 +124,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
-      await expect(freshness).toContainText("휴장 · 12/04 마감 기준");
+      await expect(freshness).toContainText("휴장 · 12월 4일 마감");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("애프터마켓");
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
@@ -156,7 +156,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
-      await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
+      await expect(freshness).toContainText("휴장 · 11월 6일 마감");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
@@ -186,7 +186,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
-      await expect(freshness).toContainText("장 마감 · 11/09 마감 기준");
+      await expect(freshness).toContainText("장 마감 · 11월 9일 마감");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
@@ -244,7 +244,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await page.goto("/");
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
-      await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
+      await expect(freshness).toContainText("휴장 · 11월 6일 마감");
       expect(modeCalls).toBe(1);
 
       for (let tick = 0; tick < 15 && modeCalls < 2; tick += 1) {
@@ -252,7 +252,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       }
       await expect.poll(() => modeCalls).toBe(2);
       await expect(freshness).toHaveAttribute("data-tone", "closed");
-      await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
+      await expect(freshness).toContainText("휴장 · 11월 6일 마감");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("정규장");
       const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
@@ -310,7 +310,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(freshness).toHaveAttribute("data-tone", "closed");
-      await expect(freshness).toContainText("장 마감 · 11/07 마감 기준");
+      await expect(freshness).toContainText("장 마감 · 11월 7일 마감");
       await expect(freshness).not.toContainText("휴장");
     });
   });
@@ -345,7 +345,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
-      await expect(freshness).toContainText("장 마감 · 11/06 마감 기준");
+      await expect(freshness).toContainText("장 마감 · 11월 6일 마감");
 
       failRefetch = true;
       await page.clock.runFor(10_000);

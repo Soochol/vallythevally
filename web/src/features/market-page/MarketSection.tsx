@@ -4,8 +4,9 @@ import { sectionDomId, type MarketSectionDef } from "./marketSections";
 
 export function MarketSection({
   section,
+  title = section.title,
   headline,
-  lead,
+  notice,
   actions,
   meta,
   pills,
@@ -13,8 +14,9 @@ export function MarketSection({
   children,
 }: {
   section: MarketSectionDef;
+  title?: string;
   headline?: string | null;
-  lead?: ReactNode;
+  notice?: string;
   actions?: ReactNode;
   meta?: ReactNode;
   pills?: ReactNode;
@@ -22,13 +24,14 @@ export function MarketSection({
   children: ReactNode;
 }) {
   const titled = !("heading" in section) || section.heading !== false;
+  const story = [headline, notice].filter(Boolean).join(" · ");
   return (
-    <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section page-section" data-section={section.id} data-group={section.group} aria-label={section.title}>
+    <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section page-section" data-section={section.id} data-group={section.group} aria-label={title}>
       {titled && (
         <header className="mk-section-head">
           <div className="mk-section-story">
-            <h2 className="page-section-title">{headline ?? section.title}</h2>
-            {lead !== undefined && <p className="mk-section-lead">{lead}</p>}
+            <h2 className="page-section-title">{title}</h2>
+            {story !== "" && <p className="mk-section-lead">{story}</p>}
           </div>
           {meta !== undefined && <span className="mk-section-meta">{meta}</span>}
           {actions !== undefined && <div className="mk-section-actions">{actions}</div>}

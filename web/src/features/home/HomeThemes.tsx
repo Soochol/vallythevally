@@ -141,7 +141,6 @@ export function HomeThemes({
     <MarketSection
       section={SECTION}
       headline={buildThemeTitle(rows, direction)}
-      lead="테마에 든 종목을 등락률 자리에 놓았습니다. 이름은 거래대금이 가장 큰 종목입니다."
       actions={<Segmented<ThemeDirection> label="테마 방향" mode="pressed" size="sm" options={DIRECTIONS} value={direction} onChange={setDirection} />}
     >
       {body}

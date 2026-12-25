@@ -32,6 +32,7 @@ const LARGE_BANK = 150;
 const MEDIUM_BANK = 60;
 const LARGE_AMOUNT_LENGTH = 4;
 const ENLARGED_SHARPNESS = 1.5;
+const BANK_SIDE_LABEL: Record<RiverBank["side"], string> = { sell: "매도", buy: "매수" };
 
 function BankLabel({ bank, layout, dimmed }: { bank: RiverBank; layout: RiverLayout; dimmed: boolean }) {
   const amount = formatEok(Math.round(bank.amountEok));
@@ -46,7 +47,7 @@ function BankLabel({ bank, layout, dimmed }: { bank: RiverBank; layout: RiverLay
       data-dimmed={dimmed}
       style={{ top: bank.top + bank.height / 2, width: layout.columns.labelWidth - 10 }}
     >
-      <span>{RIVER_INVESTOR_LABEL[bank.investor]}</span>
+      <span>{RIVER_INVESTOR_LABEL[bank.investor]} {BANK_SIDE_LABEL[bank.side]}</span>
       <b className="mk-num">{amount}</b>
     </button>
   );

@@ -24,8 +24,8 @@ export function FundCash({ series, startHere }: { series: EtfSharesSeries; start
   return (
     <PageBlock
       name="들고 난 돈"
-      title={cashHeadline(series.latest?.netFlow5dWon ?? null, Math.min(HEADLINE_DAYS, Math.max(1, series.status.collectedDays - 1)))}
-      lead={last === undefined || tooFewDays ? undefined : `하루마다 들어온 돈은 위로, 나간 돈은 아래로 그립니다. ${dayText(last.date)}까지의 자료입니다.`}
+      headline={cashHeadline(series.latest?.netFlow5dWon ?? null, Math.min(HEADLINE_DAYS, Math.max(1, series.status.collectedDays - 1)))}
+      lead={last === undefined || tooFewDays ? undefined : `${dayText(last.date)}까지의 자료입니다.`}
       startHere={startHere}
     >
       {tooFewDays ? (

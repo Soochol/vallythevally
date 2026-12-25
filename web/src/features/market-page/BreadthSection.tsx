@@ -172,7 +172,7 @@ export function BreadthSection({
       section={SECTION}
       sectionRef={sectionRef}
       headline={breadthHeadline(rising, falling)}
-      lead={`원 하나가 종목 하나이고 크기는 거래대금입니다. 오른쪽일수록 많이 올랐습니다.${preMarketNxt ? " 구간별 종목 수는 NXT 장전 거래 종목만 셉니다." : ""}`}
+      notice={preMarketNxt ? "구간별 종목 수는 NXT 장전 거래 종목만 셉니다" : undefined}
       meta={preMarketNxt ? <Badge>NXT 장전</Badge> : snapshotDay === undefined ? undefined : <SnapshotBadge day={snapshotDay} />}
       actions={supported && !signedOut ? <Segmented<FeaturedKind> label="특징 종목 고르기" mode="pressed" size="sm" value={kind} options={FEATURED_KINDS.map(({ value, label }) => ({ value, label: `${label}${countText(value)}` }))} onChange={setKind} /> : undefined}
     >

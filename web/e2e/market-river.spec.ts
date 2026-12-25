@@ -18,22 +18,30 @@ const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolv
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("첫 구획은 누가 팔고 누가 받았는지 한 문장으로 말하고 양쪽 투자자와 가운데 업종을 함께 보인다", async ({ page }) => {
+test("첫 구획은 큰 지수와 자료 기준을 한 줄로 보이고 강의 양쪽에 투자자, 가운데에 업종을 놓는다", async ({ page }) => {
   await page.goto("/");
-  await expect(river(page).getByTestId("river-headline")).toContainText("개인이 판 1.6조 원어치를");
-  await expect(river(page).getByTestId("river-headline")).toContainText("외국인과 기관이 받았습니다");
+  const markets = river(page).getByRole("region", { name: "시장 고르기" });
+  const kospi = markets.getByRole("button", { name: /^코스피/ });
+  await expect(kospi).toContainText("2,650.12");
+  await expect(kospi).toContainText("+0.85% (+22.34)");
+  await expect(kospi.locator(".rv-market-level")).toHaveAttribute("data-tone", "up");
+  await expect(river(page).getByRole("status", { name: "자료 신선도" })).toHaveCount(1);
+  const axis = async (target: ReturnType<typeof river>) => { const box = (await target.boundingBox())!; return box.x + box.width / 2; };
+  expect(Math.abs((await axis(markets)) - (await axis(block(page, /^전기전자/))))).toBeLessThanOrEqual(1);
   await expect(bank(page, "institution", "sell")).toContainText("1,015억");
   await expect(bank(page, "foreign", "buy")).toContainText("1,751억");
   await expect(block(page, /^전기전자/)).toContainText("+2.10%");
   const [sell, middle, buy] = [(await bank(page, "institution", "sell").boundingBox())!, (await block(page, /^전기전자/).boundingBox())!, (await bank(page, "foreign", "buy").boundingBox())!];
+  await expect(bank(page, "institution", "sell")).toContainText("기관 매도");
+  await expect(bank(page, "foreign", "buy")).toContainText("외국인 매수");
   expect(sell.x + sell.width).toBeLessThan(middle.x);
   expect(middle.x + middle.width).toBeLessThan(buy.x);
 });
 
-test("업종에 손을 올리면 그 업종의 투자자별 순매수를 읽어 주고, 누르면 손을 떼도 남으며 다시 누르면 처음 안내로 돌아온다", async ({ page }) => {
+test("업종에 손을 올리면 그 업종의 투자자별 순매수를 읽어 주고, 누르면 손을 떼도 남으며 다시 누르면 비운다", async ({ page }) => {
   await page.goto("/");
   const electronics = block(page, /^전기전자/);
-  await expect(readout(page)).toContainText("왼쪽은 판 쪽, 오른쪽은 산 쪽입니다");
+  await expect(readout(page)).toBeEmpty();
   await electronics.hover();
   await expect(readout(page)).toContainText("전기전자 +2.10%");
   await expect(readout(page)).toContainText("외국인 +1,500억");
@@ -45,7 +53,7 @@ test("업종에 손을 올리면 그 업종의 투자자별 순매수를 읽어 
   await expect(readout(page)).toContainText("전기전자 +2.10%");
   await electronics.click();
   await page.mouse.move(0, 0);
-  await expect(readout(page)).toContainText("왼쪽은 판 쪽, 오른쪽은 산 쪽입니다");
+  await expect(readout(page)).toBeEmpty();
 });
 
 test("투자자에 초점을 두면 많이 사거나 판 업종을 읽어 준다", async ({ page }) => {
@@ -55,11 +63,10 @@ test("투자자에 초점을 두면 많이 사거나 판 업종을 읽어 준다
   await expect(readout(page)).toContainText("전기전자 800억");
 });
 
-test("코스닥을 고르면 문장과 업종이 코스닥으로 바뀐다", async ({ page, scenario }) => {
+test("코스닥을 고르면 강이 코스닥으로 바뀐다", async ({ page, scenario }) => {
   await page.goto("/");
   const markets = river(page).getByRole("region", { name: "시장 고르기" });
   await expect(markets.getByRole("button", { name: /^코스피/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(markets).toContainText("코스피200 선물");
   await markets.getByRole("button", { name: /^코스닥/ }).click();
   await expect(plot(page)).toHaveAccessibleName("코스닥 투자자와 업종 사이의 순매수 흐름");
   await expect(block(page, /^반도체/)).toBeVisible();

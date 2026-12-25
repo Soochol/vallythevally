@@ -102,7 +102,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
   return (
     <PageBlock
       name="ETF 자금 흐름"
-      title={(ready ? flowHeadline(groups, comparedDays) : null) ?? "ETF 자금 흐름"}
+      headline={ready ? flowHeadline(groups, comparedDays) : null}
       lead={lead}
       startHere={startHere}
       actions={<Segmented label="자금 기간" mode="pressed" options={WINDOW_OPTIONS} value={window} onChange={onWindow} />}

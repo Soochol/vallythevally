@@ -13,7 +13,7 @@ export function HomeFunds({ whalesShown, onPickSymbol }: { readonly whalesShown:
   const ref = useRef<HTMLElement>(null);
   const { seen } = useSeen(ref);
   return (
-    <MarketSection section={SECTION} sectionRef={ref} headline={whalesShown ? undefined : "ETF에 들어온 자금"}>
+    <MarketSection section={SECTION} sectionRef={ref} title={whalesShown ? undefined : "ETF에 들어온 자금"}>
       <div className="home-columns" data-columns={whalesShown ? "two" : undefined}>
         <HomeEtfFlows enabled={seen} />
         {whalesShown && <HomeWhaleList limit={HOME_WHALE_LIMIT} onPick={({ code, name }) => onPickSymbol({ code, name })} />}
