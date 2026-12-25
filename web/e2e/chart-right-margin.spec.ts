@@ -154,9 +154,11 @@ test("일목균형표가 켜져 있으면 구름 바닥 30봉을 보장하고 40
   await expectRightMargin(page, 30);
   await expect(settingsPanel(page).getByText("일목균형표 구름이 보이게 30봉으로 늘림", { exact: true })).toBeVisible();
 
-  await cell(page).getByRole("button", { name: "일목균형표 9 26 52 26 설정 열기", exact: true }).click();
-  await settingsPanel(page).getByRole("button", { name: "지표 숨기기", exact: true }).click();
-  await settingsPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(settingsPanel(page)).toHaveCount(0);
+  await cell(page).getByRole("button", { name: "일목균형표 9 26 52 26 설정 열기", exact: true }).hover();
+  await cell(page).getByRole("button", { name: "일목균형표 9 26 52 26 숨기기", exact: true }).click();
+  await openChartSettings(page);
   await expect(settingsPanel(page).locator(".cs-note")).toHaveCount(0);
   await cell(page).focus();
   await page.keyboard.press("Alt+End");
