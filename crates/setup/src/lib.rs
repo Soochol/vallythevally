@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn the_kind_names_are_the_eight_closed_wire_names() {
+    fn the_kind_names_are_the_nine_closed_wire_names() {
         let names: Vec<_> = DocumentKind::ALL.iter().map(|kind| serde_json::to_value(kind).unwrap()).collect();
         assert_eq!(names, ["watchlists", "screens", "ui_state", "layout", "drawing", "heatmap_themes", "strategy", "similar_pattern", "custom_indicator"].map(|name| json!(name)));
         assert!(DocumentKind::ALL.iter().all(|kind| serde_json::to_value(kind).unwrap() == kind.wire_name()));
