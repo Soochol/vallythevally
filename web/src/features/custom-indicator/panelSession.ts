@@ -1,5 +1,5 @@
-import { isCustom, keepOutOfStorage, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
-import { customPlacement, customStyle } from "../../chart/indicators/customResolve";
+import { isCustom, keptOutOfStorage, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
+import { customPlacement, customStyle } from "../../chart/indicators/customStyle";
 import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsHistory";
 import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig, type PeriodProfile } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
@@ -8,7 +8,8 @@ import type { CustomCodeTarget } from "../../stores/customIndicatorPanel";
 import { MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import type { ScriptIndicator, ScriptIndicatorAnalysis } from "../../wasm/script/script";
-import { customConfigsOf, newCustomIndicator } from "../indicator-dialog/customConfig";
+import { customConfigsOf } from "../indicator-dialog/customConfig";
+import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import { usedColors } from "../indicator-dialog/indicatorForm";
 import { useIndicatorPreview, type Preview } from "../indicator-command/preview";
 import { builtinNotice, builtinSource } from "./builtin";
@@ -175,12 +176,12 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       writeDraft(id, source === null ? null : { source, over: state().compiled.source });
     },
     hold({ id, name, source, look }) {
-      keepOutOfStorage(id, true);
+      keptOutOfStorage.add(id);
       holdDocument({ id, name, source, look }).catch((error: unknown) => console.warn("새 지표를 만들지 못했습니다", error));
     },
     discard({ id }) {
       listed = false;
-      void discardDocument(id).then(() => keepOutOfStorage(id, false));
+      void discardDocument(id).then(() => keptOutOfStorage.delete(id));
     },
     copy: copyOntoChart,
     uncopy() {
@@ -191,7 +192,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => restoreOriginals(current, copyId, before, originalIds)));
     },
     keepLine() {
-      keepOutOfStorage(state().id, false);
+      keptOutOfStorage.delete(state().id);
       const settings = cellOf(cellId)?.chartSettings;
       if (!settings || lineId === null) return;
       const without = removeIndicator(settings, lineId);

@@ -5,7 +5,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
-import { CUSTOM_VIEWS, isKeptOutOfStorage, isPlotWidth, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
+import { CUSTOM_VIEWS, isCustom, isPlotWidth, keptOutOfStorage, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
@@ -564,7 +564,7 @@ export function parseChartSettingsBundle(raw: unknown, period: Period): { chartS
 }
 
 function storable<T extends Pick<ChartSettings, "indicators" | "panels">>(settings: T): T {
-  const indicators = settings.indicators.filter((config) => !isKeptOutOfStorage(config.spec));
+  const indicators = settings.indicators.filter(({ spec }) => !(isCustom(spec) && keptOutOfStorage.has(spec.indicatorId)));
   return indicators.length === settings.indicators.length ? settings : { ...settings, indicators, panels: prunePanels(settings.panels, indicators) };
 }
 
@@ -624,13 +624,12 @@ function readPlotStyles(raw: unknown): CustomPlotStyles | null {
     if (!isRecord(entry)) return null;
     const { color, width, view, dashed } = entry;
     if (width !== undefined && !isPlotWidth(width)) return null;
-    if (dashed !== undefined && typeof dashed !== "boolean") return null;
     if (view !== undefined && !isOneOf(CUSTOM_VIEWS, view)) return null;
     styles.push([label, {
       ...(isIndicatorColor(color) ? { color } : {}),
       ...(width === undefined ? {} : { width }),
       ...(view === undefined ? {} : { view }),
-      ...(dashed === undefined ? {} : { dashed }),
+      ...(dashed === true ? { dashed } : {}),
     }]);
   }
   return Object.fromEntries(styles);

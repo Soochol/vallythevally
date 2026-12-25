@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
-import { customParams, isCustom, paramProblem, type CustomParam } from "../../chart/indicators/custom";
+import { customParams, isCustom, type CustomParam } from "../../chart/indicators/custom";
+import { paramProblem } from "../indicator-command/paramProblem";
 import { type IndicatorKind, KINDS, QUICK_MA_PERIODS } from "../../chart/indicators/kinds";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";

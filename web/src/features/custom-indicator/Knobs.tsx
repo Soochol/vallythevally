@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { customParamKey as keyOf, paramStep, paramValue } from "../../chart/indicators/custom";
+import { customParamKey as keyOf, paramGrid, paramValue } from "../../chart/indicators/custom";
 import type { ScriptParamSpec } from "../../wasm/script/script";
 import { freshName } from "./code/names";
 import type { CodeNumber } from "./code/plots";
@@ -13,6 +13,10 @@ export interface KnobsProps {
   onParam(key: string, value: number, phase: "preview" | "commit"): void;
   onNumber(number: CodeNumber, value: number): void;
 }
+
+const FINE_STEPS = 100;
+
+const stepOf = (param: ScriptParamSpec) => paramGrid(param) ?? (param.high - param.low) / FINE_STEPS;
 
 function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number; onParam: KnobsProps["onParam"] }) {
   const pending = useRef<number | null>(null);
@@ -30,7 +34,7 @@ function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number
         aria-label={name}
         min={param.low}
         max={param.high}
-        step={paramStep(param)}
+        step={stepOf(param)}
         value={value}
         onChange={(event) => {
           pending.current = Number(event.target.value);

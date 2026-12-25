@@ -7,7 +7,7 @@ import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, pointAtTime } from "./drawQueue";
-import { chosenParams, isCustom, customLineId, usesProgramNet } from "./custom";
+import { customParams, isCustom, customLineId, usesProgramNet } from "./custom";
 import {
   type AnchoredVwapSpec,
   isAnchoredVwap,
@@ -71,7 +71,7 @@ export const usesWorker = (config: IndicatorConfig): boolean =>
 export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
   if (!isCustom(spec) || !spec.definition) return { id, spec: JSON.stringify(spec) };
   const lines = spec.definition.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
-  return { id, script: { source: spec.definition.source, params: chosenParams(spec), lines } };
+  return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), lines } };
 }
 
 export function columnsOf(bars: readonly Bar[]): Columns {

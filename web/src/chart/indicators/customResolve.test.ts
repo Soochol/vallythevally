@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHART_BASE_SETTINGS } from "../settings";
 import { customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
-import { type CustomLibraryItem, customStyle, resolveCustomIndicators } from "./customResolve";
+import { type CustomLibraryItem, resolveCustomIndicators } from "./customResolve";
+import { customStyle } from "./customStyle";
 import { chartIndicators, chartPanels } from "./shown";
 
 const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };

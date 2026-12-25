@@ -1,7 +1,7 @@
 import { formatDecimal, formatPrice, formatVolume, MINUS } from "../../lib/format";
 import { DEFAULT_FLOW_BAR_OPACITY, type LineWidth, type IndicatorConfig } from "../settings";
 import { indicatorColorValue, mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
-import { customPlot, isCustom, plotStyleOf, type CustomDefinition, type CustomPlotStyle } from "./custom";
+import { customPlot, isCustom, plotStyleOf, type CustomDefinition } from "./custom";
 import { lineShape } from "./customResolve";
 import { type IndicatorColor, partColor, type PlotLineId } from "./kinds";
 import type { Point } from "./protocol";
@@ -57,14 +57,11 @@ export function offPriceScale(config: IndicatorConfig, id: PlotLineId): boolean 
 
 export const customScaleId = (config: IndicatorConfig): string => `custom:${config.id}`;
 
-function customLineStyleOf(config: IndicatorConfig, id: PlotLineId): CustomPlotStyle | undefined {
+export function customStroke(config: IndicatorConfig, id: PlotLineId): { lineWidth: LineWidth; lineStyle: "dashed" | "solid" } {
   const label = isCustom(config.spec) ? customPlot(config.spec, id)?.label : undefined;
-  return label === undefined ? undefined : plotStyleOf(config.style.plots, label);
+  const style = label === undefined ? undefined : plotStyleOf(config.style.plots, label);
+  return { lineWidth: (style?.width ?? 1) as LineWidth, lineStyle: style?.dashed ? "dashed" : "solid" };
 }
-
-export const customLineWidth = (config: IndicatorConfig, id: PlotLineId): LineWidth => (customLineStyleOf(config, id)?.width ?? 1) as LineWidth;
-
-export const customLineStyle = (config: IndicatorConfig, id: PlotLineId): "dashed" | "solid" => (customLineStyleOf(config, id)?.dashed ? "dashed" : "solid");
 
 export const customAxisUnit = (definition: CustomDefinition | null): "volume" | "number" =>
   definition?.plots.some((plot) => plot.scale === "volume") || definition?.series.includes("program_net") ? "volume" : "number";

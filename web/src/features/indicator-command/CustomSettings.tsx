@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { customParams, isCustom, paramProblem, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
+import { customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
+import { paramProblem } from "./paramProblem";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";

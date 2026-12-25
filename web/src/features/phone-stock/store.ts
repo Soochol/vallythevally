@@ -5,7 +5,8 @@ import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from 
 import { addIndicator, type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { LibraryEntry } from "../../stores/customIndicators";
-import { customConfigsOf, isDrawable, newCustomIndicator } from "../indicator-dialog/customConfig";
+import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
+import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import {
   patchPhoneStateRecord,

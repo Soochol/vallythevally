@@ -1,7 +1,6 @@
-import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { IndicatorConfig } from "../settings";
-import { CUSTOM_VIEWS, customPlot, isCustom, isPlotWidth, plotStyleOf, type CustomDefinition, type CustomPlotStyle, type CustomPlotStyles, type CustomSpec, type CustomView } from "./custom";
-import { firstUnusedColor, INDICATOR_COLORS, INDICATOR_TIER_SIZE, isBarLine, isIndicatorColor, type IndicatorColor, type Placement, type PlotLineId } from "./kinds";
+import { customPlot, isCustom, plotStyleOf, type CustomDefinition, type CustomPlotStyles, type CustomSpec, type CustomView } from "./custom";
+import { INDICATOR_COLORS, INDICATOR_TIER_SIZE, isBarLine, type IndicatorColor, type PlotLineId } from "./kinds";
 
 export interface CustomLibraryItem {
   readonly id: string;
@@ -46,28 +45,4 @@ export function lineShape(config: IndicatorConfig, id: PlotLineId): CustomView {
   const plot = customPlot(config.spec, id);
   if (!plot) return "line";
   return plotStyleOf(config.style.plots, plot.label)?.view ?? plot.view;
-}
-
-export const customPlacement = (definition: CustomDefinition, look: CustomIndicatorLook): Placement =>
-  (look.place ?? definition.place) === "price" ? "price" : "panel";
-
-const isView = (value: string | null): value is CustomView => CUSTOM_VIEWS.some((view) => view === value);
-
-export function customStyle(definition: CustomDefinition, look: CustomIndicatorLook, used: readonly IndicatorColor[]): IndicatorConfig["style"] {
-  const taken = [...used];
-  const plots: [string, CustomPlotStyle][] = [];
-  for (const plot of definition.plots) {
-    const saved = look.plots.find((entry) => entry.label === plot.label);
-    const view = isView(saved?.view ?? null) ? (saved!.view as CustomView) : undefined;
-    const chosen = isIndicatorColor(saved?.color) ? saved.color : undefined;
-    const color = chosen ?? ((view ?? plot.view) === "bar" ? undefined : firstUnusedColor(taken));
-    if (color !== undefined) taken.push(color);
-    plots.push([plot.label, {
-      ...(color === undefined ? {} : { color }),
-      ...(isPlotWidth(saved?.width) ? { width: saved.width } : {}),
-      ...(view === undefined ? {} : { view }),
-      ...(saved?.dashed ? { dashed: true } : {}),
-    }]);
-  }
-  return { colors: [], width: 1, plots: Object.fromEntries(plots) };
 }

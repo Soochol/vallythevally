@@ -125,8 +125,7 @@ export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor, 
   if (isPaletteColorToken(color)) return tokens.pal[color];
   if (color === "up") return tokens.up;
   if (color === "down") return tokens.down;
-  if (color === "line") return tokens.line;
-  return tokens.ind[color];
+  return color === "line" ? tokens.line : tokens.ind[color];
 };
 
 export function withAlpha(color: string, alpha: number): string {
