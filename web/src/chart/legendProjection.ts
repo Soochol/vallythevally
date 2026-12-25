@@ -62,13 +62,11 @@ function probeShapes({ alternatives, overlay }: LegendField): string {
 }
 
 export function reserveLegendFields(fields: readonly LegendField[]): void {
-  const measured = fields.map(({ element }) => {
-    const style = getComputedStyle(element);
-    return {
-      text: { font: style.font, letterSpacing: style.letterSpacing, fontFeatureSettings: style.fontFeatureSettings, fontVariantNumeric: style.fontVariantNumeric },
-      chrome: [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce((sum, value) => sum + parseFloat(value), 0),
-    };
-  });
+  const styles = fields.map(({ element }) => getComputedStyle(element));
+  const measured = styles.map((style) => ({
+    text: { font: style.font, letterSpacing: style.letterSpacing, fontFeatureSettings: style.fontFeatureSettings, fontVariantNumeric: style.fontVariantNumeric },
+    chrome: [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce((sum, value) => sum + parseFloat(value), 0),
+  }));
   const probes = fields.map((field, i) => {
     const probe = document.createElement("span");
     probe.textContent = probeShapes(field);
