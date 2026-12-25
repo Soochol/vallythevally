@@ -1,4 +1,4 @@
-import { at, defaultText, DOWN, labelBox, readBool, readNumber, readRecord, readString, readTextStyle, UP } from "../styleKit";
+import { at, defaultText, DOWN, LABEL_BOX, readBool, readNumber, readRecord, readString, readTextStyle, UP } from "../styleKit";
 import { defineTool, type Shape } from "../toolSpec";
 import type { Color, DrawingPoint, ScreenPoint, TextStyle } from "../types";
 
@@ -101,7 +101,7 @@ function makeArrowMark(direction: "up" | "down") {
           style: style.label,
           align: "center",
           baseline: direction === "up" ? "top" : "bottom",
-          box: labelBox(style.color),
+          box: LABEL_BOX,
         });
       }
       return shapes;

@@ -5,10 +5,10 @@ test.each([
   [-48_054_251_000_000, "KRW", "−48.1조"],
   [1_648_000_000, "KRW", "16.48억"],
   [1_170.888888888889, "KRW", "1,171"],
-  [3_120_000, "volume", "3.12M"],
-  [-1_648_000_000, "volume", "−1.65B"],
-  [-409_284_097.8888889, "volume", "−409M"],
-  [128_000_000, "volume", "128M"],
+  [3_120_000, "volume", "312만"],
+  [-1_648_000_000, "volume", "−16.5억"],
+  [-409_284_097.8888889, "volume", "−4.09억"],
+  [128_000_000, "volume", "1.28억"],
   [0, "volume", "0"],
   [950, "volume", "950"],
   [1_300_000, "price", "1,300,000"],
@@ -28,17 +28,17 @@ test.each([
   [1_234, "eok", "1,234억"],
   [1_234, "millionWon", "12.34억"],
   [-75, "millionWon", "−7,500만"],
-  [32_500.12, "number", "32.5K"],
-  [-12_345.67, "number", "−12.3K"],
-  [1_234_567, "number", "1.23M"],
+  [32_500.12, "number", "3.25만"],
+  [-12_345.67, "number", "−1.23만"],
+  [1_234_567, "number", "123만"],
   [3_250.12, "number", "3,250"],
   [45.3, "number", "45.3"],
   [0.52, "number", "0.52"],
   [2_650.12, "index", "2,650"],
   [95.25, "index", "95.25"],
-  [325_000, "shares", "325K"],
-  [32_500, "shares", "32.5K"],
-  [-45_000, "shares", "−45K"],
+  [325_000, "shares", "32.5만"],
+  [32_500, "shares", "3.25만"],
+  [-45_000, "shares", "−4.5만"],
   [3_500, "shares", "3,500"],
   [0, "shares", "0"],
   [12.34, "분", "12.3분"],
@@ -84,19 +84,19 @@ test("축에 들어가는 가격과 지수 눈금은 쉼표 숫자를 유지하�
   expect(fitAxisValue(-1234.56, "index")).toBe("−1,235");
 });
 
-test("고정 폭에 들어가지 않는 가격만 영문 단위로 줄이고 눈금은 서로 다르다", () => {
+test("고정 폭에 들어가지 않는 가격만 만·억 단위로 줄이고 눈금은 서로 다르다", () => {
   const fits = (text: string) => text.length <= 9;
   expect(fitAxisValue(1_200_000, "price", fits)).toBe("1,200,000");
-  expect(fitAxisValue(12_345_000, "price", fits)).toBe("12.3M");
-  expect(distinctAxisTicks([12_340_000, 12_345_000, 12_350_000], "price", fits)).toEqual(["12.34M", "12.345M", "12.35M"]);
+  expect(fitAxisValue(12_345_000, "price", fits)).toBe("1,235만");
+  expect(distinctAxisTicks([12_340_000, 12_345_000, 12_350_000], "price", fits)).toEqual(["1,234만", "1,234.5만", "1,235만"]);
 });
 
 test("백 이상의 지수와 일반 수치는 소수점을 쓰지 않고 정수가 아닌 눈금은 비운다", () => {
   expect(distinctAxisTicks([2_650, 2_650.5, 2_651, 2_651.5], "index")).toEqual(["2,650", "", "2,651", ""]);
   expect(distinctAxisTicks([3_250, 3_250.5, 3_251], "number")).toEqual(["3,250", "", "3,251"]);
   expect(distinctAxisTicks([-0.5, 0, 0.5], "number")).toEqual(["−0.5", "0", "0.5"]);
-  expect(distinctAxisTicks([0, 5_000, 10_000, 15_000], "number")).toEqual(["0", "5K", "10K", "15K"]);
-  expect(distinctAxisTicks([32_500, 32_550, 32_600], "number")).toEqual(["32.5K", "32.55K", "32.6K"]);
+  expect(distinctAxisTicks([0, 5_000, 10_000, 15_000], "number")).toEqual(["0", "0.5만", "1만", "1.5만"]);
+  expect(distinctAxisTicks([32_500, 32_550, 32_600], "number")).toEqual(["3.25만", "3.255만", "3.26만"]);
 });
 
 test("주식 수는 거래량과 같은 단위로, 금액은 억·조로 적는다", () => {
@@ -106,24 +106,30 @@ test("주식 수는 거래량과 같은 단위로, 금액은 억·조로 적는�
   expect(distinctAxisTicks([0, 5_000, 10_000], "millionWon")).toEqual(["0", "50억", "100억"]);
 });
 
-test("거래량 눈금은 가장 큰 값의 영문 단위 하나로 맞추고 한국식 단위나 지수 표기로 바뀌지 않는다", () => {
+test("거래량 눈금은 가장 큰 값의 만·억·조 단위 하나로 맞추고 영문 단위나 지수 표기로 바뀌지 않는다", () => {
   const always = () => true;
   const never = () => false;
-  expect(distinctAxisTicks([0, 50_000_000, 100_000_000, 150_000_000, 200_000_000], "volume", always)).toEqual(["0", "50M", "100M", "150M", "200M"]);
-  expect(distinctAxisTicks([0, 20_000, 40_000, 60_000, 80_000, 100_000], "volume", always)).toEqual(["0", "20K", "40K", "60K", "80K", "100K"]);
-  expect(distinctAxisTicks([0, 500_000_000, 1_000_000_000, 1_500_000_000], "volume", always)).toEqual(["0", "0.5B", "1B", "1.5B"]);
+  expect(distinctAxisTicks([0, 50_000_000, 100_000_000, 150_000_000, 200_000_000], "volume", always)).toEqual(["0", "0.5억", "1억", "1.5억", "2억"]);
+  expect(distinctAxisTicks([0, 20_000, 40_000, 60_000, 80_000, 100_000], "volume", always)).toEqual(["0", "2만", "4만", "6만", "8만", "10만"]);
+  expect(distinctAxisTicks([0, 500_000_000, 1_000_000_000, 1_500_000_000], "volume", always)).toEqual(["0", "5억", "10억", "15억"]);
   expect(distinctAxisTicks([0, 200, 400, 600], "volume", always)).toEqual(["0", "200", "400", "600"]);
-  expect(distinctAxisTicks([3_120_000, 3_121_000, 3_122_000], "volume", never)).toEqual(["3.12M", "3.121M", "3.122M"]);
+  expect(distinctAxisTicks([3_120_000, 3_121_000, 3_122_000], "volume", never)).toEqual(["312만", "312.1만", "312.2만"]);
   for (const label of [...distinctAxisTicks([0, 30_000_000, 200_000_000], "volume", never), formatAxisValue(1_234_567_890_123, "volume")]) {
-    expect(label).not.toMatch(/[만억조e]/);
+    expect(label).not.toMatch(/[KMBTe]/);
   }
+});
+
+test("큰 단위로 정확히 적을 수 없는 좁은 눈금은 한 단계 작은 단위로 내려 빈칸 없이 적는다", () => {
+  expect(distinctAxisTicks([123_400_000, 123_420_000, 123_440_000, 123_460_000], "shares")).toEqual(["12,340만", "12,342만", "12,344만", "12,346만"]);
+  expect(distinctAxisTicks([123_400_000, 123_450_000, 123_500_000, 123_550_000], "volume")).toEqual(["12,340만", "12,345만", "12,350만", "12,355만"]);
+  expect(distinctAxisTicks([12_340, 12_345, 12_350], "volume")).toEqual(["12,340", "12,345", "12,350"]);
 });
 
 test("모든 단위는 좁은 fits 조건에서도 표기 체계를 바꾸지 않고 극단 값만 지수 표기로 남긴다", () => {
   const never = () => false;
   expect(fitAxisValue(-1_234, "eok", never)).toBe("−1,234억");
   expect(distinctAxisTicks([-1_234.5, -1_234, -1_233.5], "eok", never)).toEqual(["−1,234.5억", "−1,234억", "−1,233.5억"]);
-  expect(distinctAxisTicks([12_345_000, 12_346_000, 12_347_000], "shares", never)).toEqual(["12.345M", "12.346M", "12.347M"]);
+  expect(distinctAxisTicks([12_345_000, 12_346_000, 12_347_000], "shares", never)).toEqual(["1,234.5만", "1,234.6만", "1,234.7만"]);
   expect(distinctAxisTicks([-48_140_000_000_000, -48_130_000_000_000, -48_120_000_000_000], "KRW", never)).toEqual(["−48.14조", "−48.13조", "−48.12조"]);
   expect(distinctAxisTicks([129_600, 129_610, 129_620], "%", never)).toEqual(["129.6K%", "129.61K%", "129.62K%"]);
   expect(distinctAxisTicks([1_200, 1_210, 1_220], "원/주", never)).toEqual(["1,200원/주", "1,210원/주", "1,220원/주"]);
@@ -210,7 +216,7 @@ test("고정 축 폭에 일곱 자리 가격은 그대로 들어가고 여덟 �
       const format = axisPriceFormat("price", 1, { width: () => width, toCoordinate: () => null, lastCoordinates: () => [] });
       expect(format.tickmarksFormatter([1_080_000, 1_160_000, 1_240_000])).toEqual(["1,080,000", "1,160,000", "1,240,000"]);
       expect(format.formatter(1_080_000)).toBe("1,080,000");
-      expect(format.formatter(123_456_789)).toBe("123M");
+      expect(format.formatter(123_456_789)).toBe("1.23억");
     }
   } finally {
     canvas.mockRestore();

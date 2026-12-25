@@ -1,12 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, toggledUnit } from "./holdingSummary";
+import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, shortBuyableText, toggledUnit } from "./holdingSummary";
 import { sellableQuantity } from "./orderCheck";
 import { groupOpenOrders, groupWithPending } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 
 const HOLDING: TradingHolding = { code: "005930", name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_050, currentPrice: 70_000, evaluationProfit: -6_000, profitRateCenti: -71 };
+
+describe("좁은 창의 주문 가능 금액", () => {
+  it.each([
+    [0, "0원"],
+    [9_999, "9,999원"],
+    [8_596_000, "859만원"],
+    [99_999_999, "9,999만원"],
+    [123_999_999, "1.23억원"],
+    [500_000_000, "5억원"],
+    [123_450_000_000, "1,234.5억원"],
+  ])("%d원은 올림 없이 %s으로 줄인다", (won, text) => {
+    expect(shortBuyableText(won)).toBe(text);
+  });
+});
 
 describe("평가손익", () => {
   it("원과 % 사이를 전환한다", () => {

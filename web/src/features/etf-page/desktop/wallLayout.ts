@@ -1,4 +1,4 @@
-import { type MoveSide, netFunds, type StockMoves } from "./stockMoves";
+import { type FundMove, type MoveSide, netFunds, type StockMoves } from "./stockMoves";
 
 const COLUMN_PITCH = 44;
 const MIN_COLUMNS = 8;
@@ -54,8 +54,31 @@ export function wallGroups(stocks: readonly StockMoves[], count: number): WallGr
   return { bought, mixed, sold };
 }
 
+export type MoveAmount = (move: FundMove) => number;
+
+export function wonGroups(stocks: readonly StockMoves[], count: number, amountOf: MoveAmount): WallGroups {
+  const netOf = new Map(stocks.map((stock) => [stock.code, sumOf(stock.bought, amountOf) - sumOf(stock.sold, amountOf)]));
+  const net = (stock: StockMoves): number => netOf.get(stock.code) ?? 0;
+  const sideCount = count / 2;
+  return {
+    bought: stocks.filter((stock) => net(stock) > 0).toSorted((a, b) => net(b) - net(a)).slice(0, sideCount),
+    mixed: [],
+    sold: stocks.filter((stock) => net(stock) < 0).toSorted((a, b) => net(a) - net(b)).slice(0, sideCount).reverse(),
+  };
+}
+
+const sumOf = (moves: readonly FundMove[], amountOf: MoveAmount): number => moves.reduce((sum, move) => sum + amountOf(move), 0);
+
+export interface PlacedBlock {
+  readonly move: FundMove;
+  readonly top: number;
+  readonly height: number;
+}
+
 export interface WallColumn {
   readonly stock: StockMoves;
+  readonly bought: readonly PlacedBlock[];
+  readonly sold: readonly PlacedBlock[];
   readonly left: number;
   readonly nameSide: MoveSide;
   readonly boughtTop: number;
@@ -79,18 +102,27 @@ export function wallColumnCount(width: number): number {
   return fitting - (fitting % 2);
 }
 
-const deepest = (stocks: readonly StockMoves[], side: MoveSide): number => Math.max(0, ...stocks.map((stock) => stock[side].length));
+const ONE_BLOCK_PER_FUND: MoveAmount = () => 1;
 
-export function layoutWall(stocks: readonly StockMoves[], width: number): WallLayout | null {
+export function layoutWall(stocks: readonly StockMoves[], width: number, amountOf: MoveAmount | null = null): WallLayout | null {
   if (width <= 0) return null;
-  const groups = wallGroups(stocks, wallColumnCount(width));
+  const count = wallColumnCount(width);
+  const groups = amountOf === null ? wallGroups(stocks, count) : wonGroups(stocks, count, amountOf);
+  const sizeOf = amountOf ?? ONE_BLOCK_PER_FUND;
+  const deepest = (group: readonly StockMoves[], side: MoveSide): number => Math.max(0, ...group.map((stock) => sumOf(stock[side], sizeOf)));
   const shown = [groups.bought, groups.mixed, groups.sold].filter((group) => group.length > 0);
   const all = shown.flat();
   if (all.length === 0) return null;
   const columnWidth = Math.min(MAX_COLUMN_WIDTH, (width - GROUP_GAP * (shown.length - 1)) / all.length);
   const tallest = deepest(all, "bought");
   const lowest = deepest(all, "sold");
-  const blockHeight = Math.max(MIN_BLOCK_HEIGHT, Math.min(MAX_BLOCK_HEIGHT, Math.floor(STACK_ROOM / Math.max(1, tallest + lowest))));
+  const blockHeight = amountOf === null
+    ? Math.max(MIN_BLOCK_HEIGHT, Math.min(MAX_BLOCK_HEIGHT, Math.floor(STACK_ROOM / Math.max(1, tallest + lowest))))
+    : STACK_ROOM / (tallest + lowest);
+  const stacked = (moves: readonly FundMove[]) => {
+    const drawn = moves.filter((move) => sizeOf(move) > 0);
+    return amountOf === null ? drawn : drawn.toSorted((a, b) => sizeOf(b) - sizeOf(a));
+  };
   const logoTop = NAME_ROOM + tallest * blockHeight + LOGO_GAP;
   const soldTop = logoTop + LOGO_BAND;
   const height = soldTop + lowest * blockHeight + NAME_ROOM;
@@ -99,13 +131,21 @@ export function layoutWall(stocks: readonly StockMoves[], width: number): WallLa
   for (const group of shown) {
     for (const stock of group) {
       const net = netFunds(stock);
-      columns.push({
-        stock,
-        left,
-        nameSide: net > 0 || (net === 0 && group !== groups.sold) ? "bought" : "sold",
-        boughtTop: logoTop - LOGO_GAP - stock.bought.length * blockHeight,
-        soldBottom: soldTop + stock.sold.length * blockHeight,
+      const leansBought = amountOf === null ? net > 0 || (net === 0 && group !== groups.sold) : group === groups.bought;
+      const boughtTop = logoTop - LOGO_GAP - sumOf(stock.bought, sizeOf) * blockHeight;
+      let boughtEdge = logoTop - LOGO_GAP;
+      const bought = stacked(stock.bought).map((move): PlacedBlock => {
+        const height = sizeOf(move) * blockHeight;
+        boughtEdge -= height;
+        return { move, top: boughtEdge - boughtTop, height };
       });
+      let soldEdge = soldTop;
+      const sold = stacked(stock.sold).map((move): PlacedBlock => {
+        const height = sizeOf(move) * blockHeight;
+        soldEdge += height;
+        return { move, top: soldEdge - height - boughtTop, height };
+      });
+      columns.push({ stock, bought, sold, left, nameSide: leansBought ? "bought" : "sold", boughtTop, soldBottom: soldTop + sumOf(stock.sold, sizeOf) * blockHeight });
       left += columnWidth;
     }
     left += GROUP_GAP;

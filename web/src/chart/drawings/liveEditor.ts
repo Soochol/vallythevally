@@ -92,14 +92,6 @@ export function applyEditorPoint(cellId: WindowId, index: number, patch: Partial
   return applyEditorPatch(cellId, { points }, resolved ?? undefined);
 }
 
-export function switchEditorKind(cellId: WindowId, kind: DrawingEditor["kind"]): void {
-  useDrawingSession.getState().updateEditor(cellId, (editor) => ({
-    ...editor,
-    kind,
-    draft: { ...editor.draft, text: meaningfulText(editor.draft.text) },
-  }));
-}
-
 export function keepDrawingEditor(cellId: WindowId, restoreFocus = true, env?: LiveEditorEnv): void {
   const session = useDrawingSession.getState();
   const editor = cellDrawing(session, cellId).editor;

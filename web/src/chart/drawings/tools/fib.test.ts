@@ -88,7 +88,7 @@ describe("피보나치 되돌림", () => {
 
   test("수준 꼬리표는 비율과 가격을 각각 켜고 끈다", () => {
     const text = (labels: FibStyle["labels"]) => ofKind(draw(rising, restyle({ labels })), "text").map((t) => t.text);
-    expect(text({ ratio: true, price: true })[3]).toBe("0.5 (150.0원)");
+    expect(text({ ratio: true, price: true })[3]).toBe("0.5  150.0원");
     expect(text({ ratio: false, price: true })[3]).toBe("150.0원");
     expect(text({ ratio: true, price: false })[3]).toBe("0.5");
     expect(text({ ratio: false, price: false })).toEqual([]);

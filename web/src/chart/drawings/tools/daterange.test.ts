@@ -29,7 +29,7 @@ describe("날짜 범위", () => {
     const shapes = daterange.shapes({ points, style, text: null, selected: false }, ctx((t1, t2) => (bars.push({ t1, t2 }), { count: 26, volume: 123_456 })));
     expect(bars).toEqual([{ t1: points[0]!.t, t2: points[1]!.t }]);
     expect(shapes[0]).toEqual({ kind: "rect", a: { x: 36, y: 300 }, b: { x: 972, y: 350 }, fill: { on: true, color: "$draw", opacity: 0.2 } });
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "26봉, 1일 2시간\n거래량 12만", baseline: "top", at: { y: 356 } });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "26봉 · 1일 2시간 · 거래량 12만", baseline: "bottom", at: { y: 294 } });
   });
 
   test("barsBetween이 null이면 걸린 시간만 적는다", () => {
@@ -53,6 +53,6 @@ describe("날짜 범위", () => {
   test("units가 value이면 거래량 줄을 생략하고 봉 수와 걸린 시간만 적는다", () => {
     const valueCtx: ToolContext = { ...ctx(() => ({ count: 26, volume: 123_456 })), units: "value" };
     const shapes = daterange.shapes({ points, style, text: null, selected: false }, valueCtx);
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "26봉, 1일 2시간" });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "26봉 · 1일 2시간" });
   });
 });

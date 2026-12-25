@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, type Scenario, pollSaved } from "./harness";
-import { chartPoint, drawingDock as dock, expandDock } from "./drawing-probe";
+import { chartPoint, drawingDock as dock, expandDock, railTool } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const picked = (page: Page, name: string) => expect(dock(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+const picked = (page: Page, name: string) => expect(railTool(page, name)).toHaveAttribute("aria-pressed", "true");
 const menu = (page: Page) => page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
 const keepSaved = (scenario: Scenario) => scenario.documents.uiPrefs().drawing.keepDrawing;
 const keepButton = (page: Page) => dock(page).getByRole("button", { name: "연속 그리기", exact: true });
@@ -52,9 +52,9 @@ test("연속 그리기 버튼은 누를 때마다 켜고 끄며 저장한다", a
 
 test("도구를 두 번 눌러 그 도구만 연속으로 두면 다 그린 뒤에도 도구가 남고 Esc로 풀린다", async ({ page, scenario }) => {
   await open(page);
-  await dock(page).getByRole("button", { name: "추세선", exact: true }).dblclick();
+  await railTool(page, "추세선").dblclick();
   await picked(page, "추세선");
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAccessibleDescription(/연속/);
+  await expect(railTool(page, "추세선")).toHaveAccessibleDescription(/연속/);
   const a = await chartPoint(page, 0.3, 0.6); const b = await chartPoint(page, 0.5, 0.4);
   await page.mouse.click(a.x, a.y);
   await page.mouse.click(b.x, b.y);
@@ -95,7 +95,7 @@ test("연속 그리기가 켜진 채 그리는 도중 우클릭하면 현재 점
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("T");
-  await expect(page.getByRole("status", { name: "연속 그리기 상태", exact: true })).toContainText("연속 그리기 · 추세선");
+  await expect(page.getByRole("status", { name: "연속 그리기 상태", exact: true })).toContainText("추세선 계속 그리기");
   const start = await chartPoint(page, 0.4, 0.4);
   await page.mouse.click(start.x, start.y);
   await chartRightClick(page);
@@ -131,7 +131,7 @@ test("연속 그리기 중 배치하면 플로팅 스타일 막대가 시야를 
   await expect(keepButton(page)).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("H");
   const hud = page.getByRole("status", { name: "연속 그리기 상태", exact: true });
-  await expect(hud).toContainText("연속 그리기 · 수평선");
+  await expect(hud).toContainText("수평선 계속 그리기");
   await expect(hud.locator("kbd")).toHaveText("Esc");
   await expect.poll(() => hud.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
   await expect.poll(() => hud.getByTestId("keep-drawing-exit").evaluate((el) => {
@@ -225,7 +225,7 @@ test("연속 그리기 상태 바는 드래그 핸들로 차트 위에서 옮길
 
   await cell(page).focus();
   await page.keyboard.press("H");
-  await expect(hud).toContainText("연속 그리기 · 수평선");
+  await expect(hud).toContainText("수평선 계속 그리기");
   const afterSwitch = (await hud.boundingBox())!;
   expect(Math.abs(afterSwitch.x - moved.x)).toBeLessThanOrEqual(2);
   expect(Math.abs(afterSwitch.y - moved.y)).toBeLessThanOrEqual(2);

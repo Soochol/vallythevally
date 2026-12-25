@@ -45,6 +45,8 @@ export async function open(page: Page) {
 
 export const drawingDock = (page: Page) => page.getByRole("navigation", { name: "드로잉 도구" });
 
+export const railTool = (page: Page, label: string) => drawingDock(page).getByRole("button", { name: new RegExp(`^${label}( 고정 도구)?$`) });
+
 export async function expandDock(page: Page) {
   const bar = drawingDock(page);
   await expect(bar.getByRole("button", { name: "선택 도구", exact: true })).toBeVisible();
@@ -58,9 +60,9 @@ export async function pickTool(page: Page, group: string, label: string) {
     await toggle.click();
     await page.getByRole("menu", { name: `${group} 도구` }).getByRole("menuitem").getByText(label, { exact: true }).click();
   } else {
-    await bar.getByRole("button", { name: label, exact: true }).click();
+    await railTool(page, label).click();
   }
-  await expect(bar.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(railTool(page, label)).toHaveAttribute("aria-pressed", "true");
 }
 
 export async function chartPoint(page: Page, fx: number, fy: number, n = 1): Promise<{ x: number; y: number }> {
@@ -85,14 +87,4 @@ export async function bodyAlong(page: Page, segments: readonly (readonly [Screen
     if (run.length > 0) return run[Math.floor(run.length / 2)]!;
   }
   throw new Error("드로잉의 몸통을 찾지 못했습니다");
-}
-
-export async function foldedMenuItems(page: Page) {
-  await page.getByRole("menu", { name: "드로잉 메뉴", exact: true }).getByRole("menuitemcheckbox", { name: "순서·보이는 봉 주기", exact: true }).click();
-}
-
-export async function showOnAllPeriods(page: Page) {
-  await page.getByRole("button", { name: "드로잉 더 보기", exact: true }).click();
-  await foldedMenuItems(page);
-  await page.getByRole("menu", { name: "드로잉 메뉴", exact: true }).getByRole("menuitem", { name: "모든 봉 주기", exact: true }).click();
 }

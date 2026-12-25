@@ -13,6 +13,7 @@ import { Switch } from "../ui/Switch";
 import { RUNG_TEXT, WAITING_TEXT } from "./alertText";
 import { setBrowserNotice, useBrowserNoticeStore } from "./browserNotice";
 import { useCurrentPrice, useQuotesOf } from "./currentPrice";
+import { EtfRings } from "./EtfRings";
 import { clearRinging } from "./ringing";
 import "./priceAlerts.css";
 
@@ -102,6 +103,7 @@ export function PriceAlertsTab() {
   return (
     <div className="pa-panel">
       <div className="pa-list">
+        <EtfRings />
         {rung.length > 0 && (
           <section aria-label="울린 알림">
             <h4>울린 알림</h4>

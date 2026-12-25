@@ -6,7 +6,7 @@ import { hitTest, type Box, type HitItem, type Pane } from "./geometry";
 import type { Interaction } from "./interaction";
 import type { AxisLabel, HandleSpec, Shape, ToolContext } from "./toolSpec";
 import { toolOf } from "./tools";
-import type { DrawingBody, DrawingId, DrawingScope, ScreenPoint } from "./types";
+import type { Color, DrawingBody, DrawingId, DrawingScope, ScreenPoint } from "./types";
 
 import type { MagnetStrength } from "./magnet";
 
@@ -24,6 +24,8 @@ export interface RenderItem extends HitItem {
   drawing: DrawingBody;
   handleSpecs: readonly HandleSpec[];
   labels: readonly AxisLabel[];
+  selected?: boolean;
+  textEditing?: boolean;
   hovered?: boolean;
   ghost?: boolean;
   boxHit?: boolean;
@@ -48,13 +50,17 @@ export function inScope(scope: DrawingScope, layoutId: string, cellId: WindowId)
 export function visible(d: DrawingBody, where: { layoutId: string; cellId: WindowId; period: Period; hideAll: boolean; hiddenIds?: readonly string[] }) {
   return !where.hideAll && !(where.hiddenIds?.includes(d.id) ?? false) && inScope(d.scope, where.layoutId, where.cellId) && (d.periods === null || d.periods.includes(where.period));
 }
+export function drawingInk(drawing: Pick<DrawingBody, "tool" | "style">): Color {
+  const bar = toolOf(drawing.tool)?.bar;
+  return bar?.lineColor?.get(drawing.style) ?? bar?.fill?.get(drawing.style).color ?? bar?.textColor?.get(drawing.style) ?? "$draw";
+}
 export function renderItem(drawing: DrawingBody, selected: boolean, ctx: ToolContext): RenderItem | null {
   const tool = toolOf(drawing.tool);
   if (!tool) return null;
   const input = { ...drawing, selected };
   const handleSpecs = selected ? tool.handles(input, ctx) : [];
   const anchors = tool.anchors ? tool.anchors(input, ctx) : tool.placement.kind === "freehand" ? [] : drawing.points.flatMap((point) => ctx.toScreen(point) ?? []);
-  return { drawing, id: drawing.id, z: drawing.z, shapes: tool.shapes(input, ctx), handles: handleSpecs.map((h) => h.at), anchors, handleSpecs, labels: tool.axisLabels(input, ctx) };
+  return { drawing, selected, id: drawing.id, z: drawing.z, shapes: tool.shapes(input, ctx), handles: handleSpecs.map((h) => h.at), anchors, handleSpecs, labels: tool.axisLabels(input, ctx) };
 }
 export function fineDemand(f: Frame, drawings: readonly DrawingBody[], ctx: ToolContext): FineSpan[] {
   return drawings.flatMap((drawing) => {

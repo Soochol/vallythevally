@@ -270,3 +270,28 @@ async fn auth_failure_stops_backfill_immediately_and_preserves_saved_days() {
     assert_eq!(flows["status"]["latestDate"], "2026-11-20");
     assert!(!rig.server.as_ref().unwrap().logs().contains(SECRET_KEY));
 }
+
+#[tokio::test]
+async fn a_day_krx_has_not_published_yet_is_asked_again_and_old_guesses_are_forgotten() {
+    let mut rig = SharesRig::new().await;
+    std::fs::create_dir_all(rig.state_file().parent().unwrap()).unwrap();
+    std::fs::write(rig.state_file(), json!({"schemaVersion": 1, "lastAttemptAt": null, "emptyDays": ["20261118"], "lastError": null}).to_string()).unwrap();
+    rig.krx.set_rows("20261118", vec![krx_row("20261118", SEMI_ETF, "KODEX 반도체", 10_000_000, 40_000, 40_000)]);
+    rig.start("20261120081500", Some(SECRET_KEY), "1").await;
+    rig.until("잘못 적힌 빈 날을 다시 받음", || async { rig.day_file("20261118").exists() }).await;
+    let state: Value = serde_json::from_slice(&std::fs::read(rig.state_file()).unwrap()).unwrap();
+    assert_eq!(state["emptyDays"], json!([]));
+
+    rig.stop().await;
+    rig.krx.set_rows("20261119", vec![krx_row("20261119", SEMI_ETF, "KODEX 반도체", 10_100_000, 40_000, 40_000)]);
+    rig.start("20261120193000", Some(SECRET_KEY), "2").await;
+    rig.until("늦게 나온 날을 받음", || async { rig.day_file("20261119").exists() }).await;
+
+    let flows = rig.get("/api/etf/flows?window=1&direction=all").await;
+    assert_eq!(flows["dailyDates"], json!(["2026-11-19"]));
+    assert_eq!(flows["rows"][0]["sparklineFlow"], json!([100_000i64 * 40_000]));
+    let touched = rig.get("/api/etf/stock-flows?window=1").await;
+    assert_eq!((touched["toDate"].as_str(), touched["fundCount"].as_u64()), (Some("2026-11-19"), Some(1)));
+    assert!(touched["inflows"][0]["flowWon"].as_i64().unwrap() > 0);
+    assert_eq!(touched["inflows"][0]["funds"][0]["code"], SEMI_ETF);
+}

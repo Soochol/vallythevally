@@ -26,6 +26,7 @@ test.each([
   ["tab=overlap&basket=444200,091160", { page: "fund", code: "444200", compareWith: "091160", startAt: "similar" }],
   ["tab=overlap&basket=444200,091160,426030&cmp=444200:426030", { page: "fund", code: "444200", compareWith: "426030", startAt: "similar" }],
   ["tab=flows&win=20", { page: "overview", state: { ...DEFAULT_OVERVIEW, flowWindow: "20" }, startAt: "flows" }],
+  ["tab=flows", { page: "overview", state: { ...DEFAULT_OVERVIEW, flowWindow: "5" }, startAt: "flows" }],
   ["tab=reverse&stock=005930", { page: "overview", state: { ...DEFAULT_OVERVIEW, stock: "005930" }, startAt: "stock" }],
   ["tab=accumulation&win=20&sel=000660", { page: "overview", state: { ...DEFAULT_OVERVIEW, window: "20", stock: "000660" }, startAt: null }],
   ["tab=overlap", { page: "overview", state: DEFAULT_OVERVIEW, startAt: null }],

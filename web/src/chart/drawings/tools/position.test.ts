@@ -48,14 +48,14 @@ describe("매수 포지션", () => {
   test("목표 띠는 $up, 손절 띠는 $down이고, 변화율과 손익비를 늘 적는다", () => {
     const shapes = long.shapes({ points, style, text: null, selected: false }, ctx);
     expect(shapes.filter((s) => s.kind === "rect").map((s) => s.kind === "rect" && s.fill?.color)).toEqual(["$up", "$down"]);
-    expect(texts(long, [entry, { t: 2200, price: 230 }, { t: 1000, price: 185 }])).toEqual(["목표 230 (+15.00%)", "손절 185 (−7.50%)", "손익비 2.00"]);
+    expect(texts(long, [entry, { t: 2200, price: 230 }, { t: 1000, price: 185 }])).toEqual(["목표 230  +15.00%", "손절 185  −7.50%", "진입 200  손익비 2.00"]);
   });
 
   test("손익비는 목표 폭 ÷ 손절 폭이고, 손절 폭이 0이면 적지 않는다", () => {
     expect(riskReward(100, 130, 90)).toBe(3);
     expect(riskReward(100, 70, 110)).toBe(3);
     expect(riskReward(100, 130, 100)).toBeNull();
-    expect(texts(long, [entry, { t: 2200, price: 220 }, entry]).some((t) => t.startsWith("손익비"))).toBe(false);
+    expect(texts(long, [entry, { t: 2200, price: 220 }, entry]).some((t) => t.includes("손익비"))).toBe(false);
   });
 
   test("핸들은 목표가, 손절가, 오른쪽 끝, 진입 점 순서다", () => {
@@ -84,14 +84,14 @@ describe("매수 포지션", () => {
     expect(handleMove(long, points, 2, { t: 0, price: 1 })[1]).toEqual({ t: 1060, price: points[1]!.price });
   });
 
-  test("글자는 상자의 화면에 보이는 구간 안, 칸 가운데에서 먼 끝에 붙어 가운데로 자라고, 상자가 화면 밖이면 없다", () => {
+  test("글자는 상자 오른쪽 바깥, 자리가 없으면 왼쪽 바깥, 양쪽 다 없으면 상자 안 오른쪽에 두고, 상자가 화면 밖이면 없다", () => {
     const offscreen: ToolContext = { ...ctx, toScreen: (p) => ({ x: p.t / 10, y: 500 - p.price }), xOf: (t) => t / 10 };
     const three = (from: number, to: number) => [{ t: from, price: 200 }, { t: to, price: 220 }, { t: from, price: 190 }];
-    expect(labelSpots(long, points)).toEqual([[106, "left"], [106, "left"], [106, "left"]]);
-    expect(labelSpots(long, three(7800, 9000))).toEqual([[794, "right"], [794, "right"], [794, "right"]]);
-    expect(labelSpots(long, three(7000, 7900))).toEqual([[784, "right"], [784, "right"], [784, "right"]]);
-    expect(labelSpots(short, three(-1000, 10000), offscreen)).toEqual([[6, "left"], [6, "left"], [6, "left"]]);
-    expect(labelSpots(long, three(-2000, 4000), offscreen)).toEqual([[6, "left"], [6, "left"], [6, "left"]]);
+    expect(labelSpots(long, points)).toEqual([[232, "left"], [232, "left"], [232, "left"]]);
+    expect(labelSpots(long, three(7800, 9000))).toEqual([[768, "right"], [768, "right"], [768, "right"]]);
+    expect(labelSpots(long, three(7000, 7900))).toEqual([[688, "right"], [688, "right"], [688, "right"]]);
+    expect(labelSpots(short, three(-1000, 10000), offscreen)).toEqual([[788, "right"], [788, "right"], [788, "right"]]);
+    expect(labelSpots(long, three(-2000, 4000), offscreen)).toEqual([[412, "left"], [412, "left"], [412, "left"]]);
     expect(labelSpots(long, three(-5000, -1000), offscreen)).toEqual([]);
     expect(labelSpots(long, three(9000, 12000), offscreen)).toEqual([]);
   });
@@ -116,7 +116,7 @@ test("진입가가 음수여도 매수 목표는 위, 손절은 아래다", () =
   const [entry, target, stop] = place(long, { t: 1000, price: -100 });
   expect(target!.price).toBeGreaterThan(entry!.price);
   expect(stop!.price).toBeLessThan(entry!.price);
-  expect(texts(long, [entry!, target!, stop!])).toEqual(["목표 -90 (+10.00%)", "손절 -105 (−5.00%)", "손익비 2.00"]);
+  expect(texts(long, [entry!, target!, stop!])).toEqual(["목표 -90  +10.00%", "손절 -105  −5.00%", "진입 -100  손익비 2.00"]);
 });
 
 describe("매도 포지션", () => {
@@ -125,7 +125,7 @@ describe("매도 포지션", () => {
 
   test("목표는 진입가 아래 −10%, 손절은 위 +5%다", () => {
     expect(points.map((p) => Math.round(p.price))).toEqual([200, 180, 210]);
-    expect(texts(short, points)).toEqual(["목표 180 (−10.00%)", "손절 210 (+5.00%)", "손익비 2.00"]);
+    expect(texts(short, points)).toEqual(["목표 180  −10.00%", "손절 210  +5.00%", "진입 200  손익비 2.00"]);
   });
 
   test("목표가는 진입가 위로, 손절가는 진입가 아래로 넘어가지 않는다", () => {

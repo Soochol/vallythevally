@@ -37,6 +37,7 @@ import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard"
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
 import { useCell } from "./stores/layout";
 import { useIsVisitor, usePersistStore } from "./stores/persist";
+import { followEtfAlertsInOtherTabs, useEtfAlertsStore } from "./stores/etfAlerts";
 import { followPriceAlertsInOtherTabs, usePriceAlertsStore } from "./stores/priceAlerts";
 import { useSelectionStore } from "./stores/selection";
 import { keepChosenClipsReady } from "./stores/eventSound";
@@ -61,6 +62,7 @@ const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((
 const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
 const LazyCodePanel = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodePanel")).then((module) => ({ default: module.CodePanel })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
+const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
 const LazyImportantNoticeBanner = lazy(() => loadScreenPart(() => import("./features/community/ImportantNoticeBanner")).then((module) => ({ default: module.ImportantNoticeBanner })));
 
@@ -104,7 +106,9 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
+  useEffect(() => followEtfAlertsInOtherTabs(), []);
   const hasPriceAlerts = usePriceAlertsStore((s) => s.alerts.length > 0) && !visitor;
+  const hasEtfAlerts = useEtfAlertsStore((s) => s.rules.length > 0) && !visitor;
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -174,6 +178,13 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         <ScreenPartBoundary>
           <Suspense fallback={null}>
             <LazyPriceAlertHost />
+          </Suspense>
+        </ScreenPartBoundary>
+      )}
+      {hasEtfAlerts && (
+        <ScreenPartBoundary>
+          <Suspense fallback={null}>
+            <LazyEtfAlertHost />
           </Suspense>
         </ScreenPartBoundary>
       )}

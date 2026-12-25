@@ -71,9 +71,9 @@ describe("수평선", () => {
     ]);
   });
 
-  test("현재가 괴리율 라벨 상자에는 세로 띠가 없다", () => {
+  test("현재가 괴리율 글자에는 배경 상자가 없다", () => {
     const gap = hline.shapes({ points: at, style, text: null, selected: false }, { ...ctx, lastPrice: 100 }).find((s) => s.kind === "text" && s.text.includes("%"));
     if (gap?.kind !== "text") throw new Error("no gap label");
-    expect(gap.box?.band).toBeUndefined();
+    expect(gap.box?.background).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { EtfFlowRankRow } from "../../../api/generated/EtfFlowRankRow";
-import { flowGroupNameOf, flowGroupsOf, flowHeadline, flowSegments } from "./flowGroups";
+import { dailyFlowGroupsOf, flowGroupNameOf, flowGroupsOf, flowHeadline, flowSegments } from "./flowGroups";
 
 const row = (code: string, name: string, netFlowWon: number): EtfFlowRankRow => ({
   code,
@@ -55,6 +55,15 @@ test("머리 문장은 돈이 빠진 갈래와 들어온 갈래를 말하고 한
   expect(flowHeadline(GROUPS.slice(0, 1), 1)).toBe("하루 사이 머니마켓과 단기채에 300억원이 들어왔습니다");
   expect(flowHeadline(GROUPS.slice(1), 20)).toBe("20일 사이 국내 지수에서 130억원이 빠졌습니다");
   expect(flowHeadline([], 5)).toBeNull();
+});
+
+test("날마다 보는 자금은 늦게 상장한 ETF도 끝 날짜에 맞추고 뒤 5일을 더한다", () => {
+  const rows = [
+    { ...row("1", "KODEX 200", 0), sparklineFlow: [100, 1, 1, 1, 1, 1] },
+    { ...row("2", "TIGER 200", 0), sparklineFlow: [10] },
+    { ...row("3", "KODEX 머니마켓액티브", 0), sparklineFlow: [0, 0, 0, 0, 0, 0] },
+  ];
+  expect(dailyFlowGroupsOf(rows, 6)).toEqual([{ name: "국내 지수", days: [100, 1, 1, 1, 1, 11], netWon: 15 }]);
 });
 
 test("좁아서 그릴 수 없는 ETF는 그 밖으로 모으고 합은 그대로다", () => {

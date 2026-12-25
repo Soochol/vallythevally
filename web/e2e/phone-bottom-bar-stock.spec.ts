@@ -136,6 +136,7 @@ function seedStockApi(scenario: Scenario, code = CODE, base = 70_000): void {
       name: code === ALT_CODE ? "SK하이닉스" : "삼성전자",
       ma: { ma20: "above", ma60: "above", ma120: "above" },
       maAsOf: "2026-11-09",
+      flow5dWon: null,
       holders: [
         {
           weightBps: 2450,

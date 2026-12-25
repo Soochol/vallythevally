@@ -41,7 +41,6 @@ test("주석 도구: 글자·말풍선·가격 라벨·화살표를 놓고 새�
   await expect(editor).toBeHidden();
   await page.getByRole("button", { name: "드로잉 더 보기" }).click();
   await expect(page.getByRole("menuitem", { name: "복제", exact: true })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "글자 고치기…" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await pickTool(page, "주석", "화살표");
   await drag(page, [0.82, 0.75], [0.9, 0.65]);
@@ -82,7 +81,7 @@ test("글자 입력 칸은 열리는 순간부터 드로잉 곁에 있다", asyn
   expect(Math.abs(openedAt.y - clicked.y)).toBeLessThan(40);
 });
 
-test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 누르면 확정하고, 입력 칸에서 세부 설정을 연다", async ({ page, scenario }, testInfo) => {
+test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 누르면 확정하고, 막대에서 설정을 연다", async ({ page, scenario }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await open(page);
   await cell(page).focus(); await page.keyboard.press("X");
@@ -96,10 +95,12 @@ test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 �
 
   await cell(page).focus(); await page.keyboard.press("X");
   await click(page, [0.3, 0.6]);
-  await editor.fill("바깥 누르기");
+  await editor.fill("바깥");
+  await editor.press("Shift+Enter");
+  await editor.pressSequentially("누르기");
   await page.mouse.click(10, 10);
   await expect(editor).toBeHidden();
-  await pollSaved(async () => (await drawings(scenario)).map((d) => d.text)).toContain("바깥 누르기");
+  await pollSaved(async () => (await drawings(scenario)).map((d) => d.text)).toContain("바깥\n누르기");
   await cell(page).focus(); await page.keyboard.press("X");
   await click(page, [0.3, 0.75]);
   await editor.fill("버릴 글자");
@@ -111,22 +112,24 @@ test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 �
   await editor.fill("  ");
   await expect(page.locator(".draw-text-editor").getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
   await expect(page.locator(".draw-text-editor").getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
-  await page.locator(".draw-text-editor").getByRole("button", { name: "세부 설정", exact: true }).click();
-  const textDialog = page.getByRole("dialog", { name: "글자 세부 설정" });
+  await editor.press("Enter");
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const textDialog = page.getByRole("dialog", { name: "글자 설정" });
   await expect(textDialog.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
   await expect(textDialog.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
-  await textDialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
-  await pollSaved(async () => (await drawings(scenario)).filter((d) => d.tool === "text").map((d) => d.text ?? "").sort()).toEqual(["", "", "", "바깥 누르기"]);
+  await textDialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
+  await pollSaved(async () => (await drawings(scenario)).filter((d) => d.tool === "text").map((d) => d.text ?? "").sort()).toEqual(["", "", "", "바깥\n누르기"]);
 
   await pickTool(page, "주석", "말풍선");
   await drag(page, [0.55, 0.65], [0.65, 0.5]);
   await editor.fill("배당");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("text-editor.png") });
-  await page.locator(".draw-text-editor").getByRole("button", { name: "세부 설정", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "말풍선 세부 설정" });
+  await editor.press("Enter");
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "말풍선 설정" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("switch", { name: "테두리", exact: true }).uncheck();
-  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario)).find((d) => d.tool === "callout")).toMatchObject({ text: "배당", style: { border: false } });
   expect(errors).toEqual([]);
 });

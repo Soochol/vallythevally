@@ -154,7 +154,7 @@ export function PastPeriodBar({
     >
       <Segmented
         mode="radio"
-        size="xs"
+        size="sm"
         variant="plain"
         label="기간 빠르게 고르기"
         value={activePreset}

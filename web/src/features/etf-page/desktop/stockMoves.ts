@@ -16,6 +16,7 @@ export interface WeightMove {
 export interface FundMove extends WeightMove {
   readonly fundCode: string;
   readonly fundName: string;
+  readonly realChange: number | null;
 }
 
 export interface StockMoves {
@@ -67,7 +68,7 @@ function fundMovesOf(contributors: readonly EtfAccumulationContributor[], side: 
     .flatMap(({ fundCode, fundName, kind, realChange, beforeWeightBps, afterWeightBps }): FundMove[] =>
       kind === "unchanged" || sideOf(kind) !== side
         ? []
-        : [{ fundCode, fundName, kind, strength: moveStrength(kind, realChange), beforeBps: beforeWeightBps ?? 0, afterBps: afterWeightBps ?? 0 }],
+        : [{ fundCode, fundName, realChange, kind, strength: moveStrength(kind, realChange), beforeBps: beforeWeightBps ?? 0, afterBps: afterWeightBps ?? 0 }],
     )
     .toSorted((a, b) => b.strength - a.strength || Math.abs(weightDelta(b)) - Math.abs(weightDelta(a)));
 }

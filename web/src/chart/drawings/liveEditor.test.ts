@@ -12,7 +12,6 @@ import {
   keepDrawingEditor,
   meaningfulText,
   revertDrawingEditor,
-  switchEditorKind,
   type LiveEditorEnv,
 } from "./liveEditor";
 
@@ -238,36 +237,6 @@ test("applyEditorPoint는 잘못된 숫자를 무시하고 유효한 좌표에�
 
   expect(applyEditorPoint(CELL, 1, { t: 900 }, harness.env)).toBe(true);
   expect(harness.stored()?.points[1]!.t).toBeGreaterThan(1000);
-});
-
-test("글자 편집에서 세부 설정으로 전환해도 세션 원본과 누적 커밋이 유지된다", () => {
-  const initial = makeHline({ text: null });
-  const harness = makeEnv(initial);
-  openSession(initial, "text");
-
-  applyEditorPatch(CELL, { text: "배당" }, harness.env);
-  switchEditorKind(CELL, "settings");
-  const switched = cellDrawing(useDrawingSession.getState(), CELL).editor;
-  expect(switched?.kind).toBe("settings");
-  expect(switched?.original).toEqual(initial);
-  expect(switched?.committed.text).toBe("배당");
-
-  const styled = { ...hlineDefaults(), line: { ...hlineDefaults().line, width: 5 } };
-  applyEditorPatch(CELL, { style: styled }, harness.env);
-
-  revertDrawingEditor(CELL, harness.env);
-  expect(harness.stored()).toMatchObject({ text: null, style: initial.style });
-  expect(harness.histories).toHaveLength(0);
-
-  const second = harness.stored()!;
-  openSession(second, "text");
-  applyEditorPatch(CELL, { text: "배당" }, harness.env);
-  switchEditorKind(CELL, "settings");
-  applyEditorPatch(CELL, { style: styled }, harness.env);
-  keepDrawingEditor(CELL, true, harness.env);
-  expect(harness.histories).toHaveLength(1);
-  expect(harness.histories[0]!.before).toEqual(second);
-  expect(harness.histories[0]!.after).toMatchObject({ text: "배당", style: styled });
 });
 
 test("다른 탭에서 바뀐 드로잉은 충돌 토스트를 띄우고 덮어쓰지 않은 채 닫는다", () => {

@@ -7,4 +7,4 @@ import type { EtfFlowSummary } from "./EtfFlowSummary";
 import type { EtfSharesStatus } from "./EtfSharesStatus";
 import type { KstDate } from "./KstDate";
 
-export type EtfFlowRanking = { status: EtfSharesStatus, window: number, direction: EtfFlowDirection, scope: EtfFlowScope, sort: EtfFlowSort, fromDate: KstDate | null, toDate: KstDate | null, summary: EtfFlowSummary, rows: Array<EtfFlowRankRow>, };
+export type EtfFlowRanking = { status: EtfSharesStatus, window: number, direction: EtfFlowDirection, scope: EtfFlowScope, sort: EtfFlowSort, fromDate: KstDate | null, toDate: KstDate | null, dailyDates: Array<KstDate>, summary: EtfFlowSummary, rows: Array<EtfFlowRankRow>, };

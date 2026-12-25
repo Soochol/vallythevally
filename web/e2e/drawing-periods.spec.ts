@@ -2,8 +2,9 @@ import type { Page } from "@playwright/test";
 import type { Period } from "../src/api/generated/Period";
 import { CALENDAR_PERIODS, isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../src/lib/symbol";
 import { type Scenario, cell, chartPeriods, expect, pollSaved, test } from "./harness";
-import { chartPoint, drawings, foldedMenuItems, mirror, open, showOnAllPeriods } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open } from "./drawing-probe";
 import { selectMinute } from "./select-option";
+import { unfold, showDrawingOn, chooseDrawingMenu } from "./drawing-style";
 
 const DAILY_AND_UP: Period[] = [...CALENDAR_PERIODS];
 
@@ -68,10 +69,10 @@ test("일봉에서 그린 드로잉은 일봉에만 보이고 주봉·월봉·�
 test("복제와 붙여넣기는 일봉에서 일봉 하나, 분봉에서 모든 분봉을 기본 범위로 저장한다", async ({ page, scenario }) => {
   await open(page);
   const line = await drawHorizontalLine(page, scenario, 1);
-  await showOnAllPeriods(page);
+  await showDrawingOn(page, "모두");
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toBeNull();
 
-  await page.getByRole("button", { name: "드로잉 복제", exact: true }).click();
+  await chooseDrawingMenu(page, "복제");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(2);
   const cloned = (await drawings(scenario)).find((d) => d.id !== line.id)!;
   expect(cloned.periods).toEqual(["D"]);
@@ -146,32 +147,27 @@ test("빈 곳 메뉴는 현재 봉 주기의 드로잉만 세고 그 봉 주기�
   await expect(fiveMinMenu.getByRole("menuitem", { name: "5분봉 드로잉 모두 지우기…", exact: true })).toBeEnabled();
 });
 
-test("고른 드로잉의 보이는 봉 주기를 메뉴와 세부 설정으로 다른 주기와 공유한다", async ({ page, scenario }) => {
+test("고른 드로잉의 보이는 봉 주기를 설정으로 다른 주기와 공유한다", async ({ page, scenario }) => {
   await open(page); await goTo(page, "3m");
   const line = await drawHorizontalLine(page, scenario, 1);
-  const choose = async (name: string) => {
-    await page.getByRole("button", { name: "드로잉 더 보기", exact: true }).click();
-    await foldedMenuItems(page);
-    await page.getByRole("menu", { name: "드로잉 메뉴", exact: true }).getByRole("menuitem", { name, exact: true }).click();
-  };
-  await choose("모든 봉 주기");
+  await showDrawingOn(page, "모두");
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toBeNull();
   await goTo(page, "D"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
 
   await selectFirst(page);
-  await choose("일 이상만");
+  await showDrawingOn(page, "일봉 이상만");
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toEqual(DAILY_AND_UP);
   await goTo(page, "W"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
   await goTo(page, "3m"); await expect.poll(() => shownIds(page)).toEqual([]);
 
   await goTo(page, "D");
   await selectFirst(page);
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
-  await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
-  await dialog.getByRole("button", { name: "현재 주기(일)만", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "수평선 설정", exact: true });
+  await unfold(dialog, "보이는 봉 주기");
+  await dialog.getByRole("button", { name: "일만", exact: true }).click();
   await dialog.getByRole("checkbox", { name: "5분", exact: true }).check();
-  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toEqual(["D", "5m"]);
   await goTo(page, "5m"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
   await goTo(page, "1m"); await expect.poll(() => shownIds(page)).toEqual([]);

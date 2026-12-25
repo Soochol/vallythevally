@@ -57,7 +57,7 @@ describe("반직선", () => {
 
   test("고르면 통계와 두 점의 축 꼬리표가 보인다", () => {
     const selected = ray.shapes({ points, style, text: "추세", selected: true }, ctx);
-    expect(selected.filter((s) => s.kind === "text").map((s) => s.kind === "text" && s.text)).toEqual(["추세", "+100.00%\n17봉"]);
+    expect(selected.filter((s) => s.kind === "text").map((s) => s.kind === "text" && s.text)).toEqual(["추세", "+100.00%  17봉"]);
     expect(ray.axisLabels({ points, style, text: null, selected: true }, ctx).map((l) => l.axis)).toEqual(["price", "time", "price", "time"]);
     expect(ray.axisLabels({ points, style, text: null, selected: false }, ctx)).toEqual([]);
   });

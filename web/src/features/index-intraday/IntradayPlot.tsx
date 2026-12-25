@@ -36,7 +36,7 @@ interface IntradayPlotProps {
   onRetrySeries(series: IndexSeries): void;
 }
 
-const Y_AXIS_WIDTH = 40;
+const Y_AXIS_WIDTH = 52;
 const PRICE_MIN_WIDTH = 420;
 const PLOT_RIGHT_PAD = 12;
 const TIME_LABEL_EDGE = 4;

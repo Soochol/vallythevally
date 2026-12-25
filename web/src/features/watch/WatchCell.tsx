@@ -113,7 +113,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, on
         tabIndex={-1}
         role={sections.length > 1 && !framed ? "group" : undefined}
         aria-label={sections.length > 1 && !framed ? listName : undefined}
-        className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+        className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]"
         onScroll={measureViewport}
         onDragLeave={onScrollerDragLeave}
       >

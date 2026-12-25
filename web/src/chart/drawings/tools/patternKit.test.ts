@@ -78,7 +78,7 @@ describe("패턴 도구의 공통 틀", () => {
     expect(handles[3]?.move(zigzag, to, ctx)).toEqual([...zigzag.slice(0, 3), to, ...zigzag.slice(4)]);
   });
 
-  test("점 이름은 세부 설정의 좌표에 보이고, 축 라벨은 없다", () => {
+  test("점 이름은 설정의 좌표에 보이고, 축 라벨은 없다", () => {
     expect(elliott.pointRoles?.map((r) => r.label)).toEqual(["시작", "1파", "2파", "3파", "4파", "5파"]);
     expect(elliott.axisLabels({ points: zigzag, style, text: null, selected: true }, ctx)).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe("패턴 도구의 공통 틀", () => {
     expect(elliott.bar.fill).toBeUndefined();
   });
 
-  test("세부 설정은 선과 꼬리표 글자 모양을 고친다", () => {
+  test("설정은 선과 꼬리표 글자 모양을 고친다", () => {
     expect(elliott.settings.style?.map((f) => f.label)).toEqual(["선 색", "선 굵기", "선 모양"]);
     expect(elliott.settings.text?.map((f) => [f.kind, f.label])).toEqual([["select", "꼬리표 모양"], ["textStyle", "꼬리표 글자 모양"]]);
   });

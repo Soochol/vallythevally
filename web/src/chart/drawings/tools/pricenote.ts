@@ -107,7 +107,6 @@ export const pricenote = defineTool<PriceNoteStyle>({
         border: style.border ? style.line : undefined,
         padding: NOTE_PADDING,
         wrapWidth: null,
-        band: style.line.color,
       },
     });
     return shapes;

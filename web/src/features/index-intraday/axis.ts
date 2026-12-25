@@ -1,3 +1,4 @@
+import { MINUS } from "../../lib/format";
 import type { NumericRange } from "../../lib/intradayTimeAxis";
 import type { IntradayPoint } from "./percent";
 
@@ -55,7 +56,7 @@ export function formatYTicks(ticks: readonly number[]): string[] {
   const digits = hundredths ? 2 : tenths ? 1 : 0;
   return ticks.map((tick) => {
     if (tick === 0) return "0%";
-    return `${tick > 0 ? "+" : "-"}${Math.abs(tick).toFixed(digits)}`;
+    return `${tick > 0 ? "+" : MINUS}${Math.abs(tick).toFixed(digits)}%`;
   });
 }
 

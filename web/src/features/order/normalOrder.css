@@ -584,6 +584,15 @@
   text-align: center;
 }
 
+@container win (width < 360px) {
+  .no-summary-row [data-short] > span {
+    display: none;
+  }
+  .no-summary-row [data-short]::before {
+    content: attr(data-short);
+  }
+}
+
 @container win (width < 300px) {
   .no-form {
     padding: var(--s2);

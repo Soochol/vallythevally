@@ -33,7 +33,7 @@
 .pm-day-row[data-pinned=true] { background:var(--accent-soft); }
 .pm-day-row[data-pinned=true] .pm-day-dow { color:var(--text-2); }
 .pm-day-left { display:inline-flex; align-items:baseline; gap:var(--s2); min-width:0; }
-.pm-day-date { color:var(--text); font-weight:400; }
+.pm-day-date { display:inline-block; min-width:3.25em; color:var(--text); font-weight:400; }
 .pm-day-row[data-today=true] .pm-day-date, .pm-day-row[data-pinned=true] .pm-day-date { font-weight:600; }
 .pm-day-dow { color:var(--text-3); font-weight:400; }
 .pm-day-pct { font-weight:500; text-align:right; }

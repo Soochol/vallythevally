@@ -9,6 +9,7 @@ import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirs
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 import { selectOption } from "./select-option";
+import { lineDialog } from "./drawing-style";
 
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const settingsPopover = settingsPanel;
@@ -156,7 +157,8 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   await page.mouse.down();
   await page.mouse.move(chart.x + chart.width * 0.86, chart.y + chart.height * 0.25, { steps: 10 });
   await page.mouse.up();
-  await page.getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "선 색 선택", exact: true }).click();
+  await page.getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "선 색·굵기·모양", exact: true }).click();
+  await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();
   const drawingTitle = await colorWindow(page).locator(".pop-frame-title").textContent();
   expect(indicatorTitle).toBe("선 색");
@@ -209,11 +211,11 @@ test.describe("차트 도구 후속", () => {
     await expect(tool).toHaveAttribute("aria-pressed", "true");
 
     const magnet = rail(page).getByRole("button", { name: "자석", exact: true });
-    const before = await magnet.getAttribute("aria-pressed");
+    const before = await magnet.getAttribute("data-strength");
     await holdAndReleaseOutside(page, magnet, page.getByRole("menu", { name: "자석 세기", exact: true }));
     await magnet.focus();
     await page.keyboard.press("Enter");
-    await expect(magnet).toHaveAttribute("aria-pressed", before === "true" ? "false" : "true");
+    await expect(magnet).not.toHaveAttribute("data-strength", before ?? "");
   });
 
   financialTest("재무 상태 팝오버는 줄 표로 보이고 날짜는 YYYY-MM-DD HH:MM이다", async ({ page, scenario, financial }) => {

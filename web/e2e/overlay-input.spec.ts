@@ -5,7 +5,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { cell, DEFAULT_LAYOUT_ID, expect, test, type Scenario, withFirstChart, pollSaved } from "./harness";
 import { openScreener, panel } from "./screener-page";
 import { addCondition, renameScreen, screenName, sentenceEditor } from "./sentence-editor";
-import { selectOption } from "./select-option";
+import { styleBarOf, lineButton, lineDialog, pickLineWidth } from "./drawing-style";
 
 const savedDrawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("005930");
 const visibleDrawings = (page: Page) => cell(page).locator("[data-drawings]").evaluate((node) => {
@@ -24,20 +24,18 @@ async function horizontalLine(page: Page, scenario: Scenario) {
   await pollSaved(async () => (await savedDrawings(scenario)).length).toBe(1);
 }
 
-test("차트 안 굵기 메뉴의 방향키와 Esc는 드로잉 좌표·선택을 바꾸지 않는다", async ({ page, scenario }) => {
+test("차트 안 선 창의 방향키와 Esc는 드로잉 좌표·선택을 바꾸지 않는다", async ({ page, scenario }) => {
   await horizontalLine(page, scenario);
   const original = (await savedDrawings(scenario))[0]!;
-  const width = page.getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("combobox", { name: "선 굵기" });
+  const width = lineButton(styleBarOf(page));
   for (let attempt = 0; attempt < 2; attempt++) {
     await width.click();
-    const menu = page.getByRole("menu", { name: "선 굵기", exact: true });
-    const current = Number(await width.getAttribute("data-value"));
+    const menu = lineDialog(page);
+    await menu.getByRole("button", { name: "2px", exact: true }).focus();
     await page.keyboard.press("ArrowDown");
-    await expect(menu.getByRole("menuitemradio", { name: `${current % 5 + 1}px`, exact: true })).toBeFocused();
     await pollSaved(async () => (await savedDrawings(scenario))[0]?.points).toEqual(original.points);
     const period = await cell(page).getAttribute("aria-label");
     await page.keyboard.press("Digit5");
-    await expect(menu.getByRole("menuitemradio", { name: "5px", exact: true })).toBeFocused();
     await expect(cell(page)).toHaveAttribute("aria-label", period!);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden(); await expect(width).toBeFocused();
@@ -74,21 +72,20 @@ test("조건식 배경 누르기는 한 표면만 닫고 중첩 메뉴 아래 �
 for (const outside of ["배경", "부모 제목", "부모 닫기 버튼"] as const) {
   test(`드로잉 색상 선택기 ${outside} 누르기는 설정 초안을 보존한다`, async ({ page, scenario }) => {
     await horizontalLine(page, scenario);
-    const settings = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
-    await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "수평선 설정", exact: true });
+    await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
     await page.mouse.click(10, 10); await expect(settings).toBeHidden();
-    await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-    const width = settings.getByRole("combobox", { name: "선 굵기", exact: true });
-    await selectOption(width, "4");
-    const trigger = settings.getByRole("button", { name: "선 색 선택", exact: true });
+    await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
+    const trigger = lineButton(settings);
+    await pickLineWidth(trigger, "4");
     await trigger.click();
-    const color = page.getByRole("dialog", { name: "선 색", exact: true });
+    const color = lineDialog(page);
     await expect(color).toBeVisible();
     if (outside === "배경") await page.mouse.click(10, 10);
-    else if (outside === "부모 닫기 버튼") await settings.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
-    else await settings.locator("strong").filter({ hasText: /^수평선$/ }).click();
+    else if (outside === "부모 닫기 버튼") await settings.getByRole("button", { name: "설정 닫기", exact: true }).click();
+    else await settings.locator(".pop-frame-title").filter({ hasText: /^수평선$/ }).click();
     await expect(color).toBeHidden(); await expect(settings).toBeVisible();
-    await expect(trigger).toBeFocused(); await expect(width).toHaveAttribute("data-value", "4");
+    await expect(trigger).toBeFocused(); await expect(trigger).toHaveAttribute("data-width", "4");
   });
 }
 

@@ -3,7 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
-import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
+import { chartPoint, drawingDock, expandDock, settledMirror, railTool } from "./drawing-probe";
 import { chooseLayout, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
@@ -98,15 +98,15 @@ test("스타일 막대를 끌면 그 칸의 막대만 움직인다", async ({ pa
   expect(await barsPlaced(page, 2)).toBe(before.second);
 });
 
-test("세부 설정 창과 글자 편집 상자는 그 칸에 하나만 뜬다", async ({ page, scenario }) => {
+test("설정 창과 글자 편집 상자는 그 칸에 하나만 뜬다", async ({ page, scenario }) => {
   await ready(page, scenario);
   await trendline(page, 2);
-  await styleBar(page, 2).getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
-  const dialogs = page.getByRole("dialog", { name: /세부 설정$/ });
+  await styleBar(page, 2).getByRole("button", { name: "드로잉 설정", exact: true }).click();
+  const dialogs = page.getByRole("dialog", { name: "추세선 설정", exact: true });
   await expect(dialogs).toHaveCount(1);
-  await expect(cell(page, 2).getByRole("dialog", { name: /세부 설정$/ })).toHaveCount(1);
-  await expect(cell(page, 1).getByRole("dialog", { name: /세부 설정$/ })).toHaveCount(0);
-  await dialogs.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await expect(cell(page, 2).getByRole("dialog", { name: "추세선 설정", exact: true })).toHaveCount(1);
+  await expect(cell(page, 1).getByRole("dialog", { name: "추세선 설정", exact: true })).toHaveCount(0);
+  await dialogs.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await expect(dialogs).toHaveCount(0);
 
   await cell(page, 2).focus(); await page.keyboard.press("X");
@@ -127,8 +127,8 @@ test("다른 칸을 누르면 고른 도구가 풀려 그 누름은 선택으로
   await ready(page, scenario);
   await cell(page, 1).focus();
   await page.keyboard.press("T");
-  const dock = await expandDock(page);
-  await expect(dock.getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expandDock(page);
+  await expect(railTool(page, "추세선")).toHaveAttribute("aria-pressed", "true");
   const at = await chartPoint(page, 0.5, 0.5, 2);
   await page.mouse.click(at.x, at.y);
   await expect(activeGroup(page, 2)).toHaveAttribute("data-active-cell", "");

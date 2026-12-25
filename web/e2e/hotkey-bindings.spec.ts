@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 50 };
 const periodButton = (page: Page, name: string, n = 1) => chartPeriods(page, n).getByRole("button", { name, exact: true });
-const pressed = (page: Page, name: string) => expect(dock(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+const pressed = (page: Page, name: string) => expect(dock(page).getByRole("button", { name: new RegExp(`^${name}( 고정 도구)?$`) })).toHaveAttribute("aria-pressed", "true");
 
 function seed(scenario: Scenario, hotkeys: Record<string, string[]>, period: Period = "D") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -53,11 +53,11 @@ test("일을 Q로 바꿔 심으면 Q가 활성 칸을 일로 바꾸고 D는 아�
 test("추세선을 없음으로 심으면 T가 추세선 도구를 고르지 않고 도구 막대 제목에 키 글자가 없다", async ({ page, scenario }) => {
   seed(scenario, { "tool:trendline": [] });
   await open(page);
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("title", "추세선");
+  await expect(dock(page).getByRole("button", { name: "추세선 고정 도구", exact: true })).toHaveAttribute("title", "추세선 · 고정");
   await cell(page).focus();
   await page.keyboard.press("T");
   await pressed(page, "선택 도구");
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(dock(page).getByRole("button", { name: "추세선 고정 도구", exact: true })).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.press("R");
   await pressed(page, "사각형");
 });

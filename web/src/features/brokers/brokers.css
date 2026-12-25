@@ -71,7 +71,8 @@
 .br-hr { height:var(--s2); }
 .br-tbl { display:flex; flex-direction:column; flex:1; min-height:0; background:var(--surface); font-variant-numeric:tabular-nums; }
 .br-tbl-head, .br-tbl-row, .br-tbl-totals { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(42px, 0.7fr) minmax(54px, 0.85fr) minmax(0, 1.15fr) minmax(42px, 0.7fr) minmax(54px, 0.85fr); align-items:center; }
-.br-tbl-head { flex:none; padding-inline:0; }
+.br-tbl-head, .br-tbl-row, .br-tbl-totals { padding-right:calc(var(--win-pad-x) - var(--win-gap) - var(--s0)); }
+.br-tbl-head { flex:none; padding-left:0; }
 .br-tbl-head > :nth-child(4), .br-tbl-row > :nth-child(4) { margin-left:var(--s4); }
 .br-tbl-totals > :nth-child(2) { grid-column:2 / 4; }
 .br-tbl-totals > :nth-child(3) { grid-column:4; margin-left:var(--s4); }
@@ -86,7 +87,6 @@
 .br-tbl-row:hover { background:var(--hover); }
 .br-tbl-name { display:inline-flex; align-items:center; gap:var(--s1); min-width:0; height:100%; padding:0 calc(var(--win-gap) + var(--s0)); color:var(--text); font-weight:500; white-space:nowrap; overflow:hidden; }
 .br-tbl-label { overflow:hidden; text-overflow:ellipsis; }
-.br-tbl-empty { color:var(--text-3); }
 .br-tbl-chg { padding:0 var(--win-gap); text-align:right; font-size:var(--fs-row-sub); white-space:nowrap; }
 .br-tbl-chg[data-tone=up] { color:var(--up); }
 .br-tbl-chg[data-tone=down] { color:var(--down); }
@@ -142,6 +142,8 @@
   .br-foot-top { display:inline-flex; }
 }
 .br-tr-presets { display:inline-flex; align-items:center; gap:var(--s0); }
+.br-tr-kpi { flex-wrap:wrap; align-content:flex-start; row-gap:0; }
+.br-tr-kpi::before { content:""; width:0; height:100%; margin-right:calc(var(--s3) * -1); }
 .br-tr-kpi [data-tone=up] { color:var(--up); }
 .br-tr-kpi [data-tone=down] { color:var(--down); }
 .br-tr-kpi-sep { color:var(--text-3); font-weight:400; }
@@ -154,6 +156,6 @@
   .br-card { padding:var(--s1); }
 }
 @container brokers (width < 560px) {
-  .br-cards { padding-inline:var(--s1); }
+  .br-tr-range-span { display:none; }
   .br-card { padding:var(--s1) var(--s0); }
 }

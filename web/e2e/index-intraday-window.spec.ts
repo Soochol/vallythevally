@@ -422,7 +422,7 @@ test("390px 폰 화면에서 가로 넘침이 없다", async ({ page, scenario }
 });
 
 for (const px of [300, 437, 728]) {
-  test(`${px}px 창에서 범례는 그래프 위 한 줄에 있고 10:00 자료만 있어도 선이 그래프 폭의 60%를 넘는다`, async ({ page, scenario }) => {
+  test(`${px}px 창에서 범례는 그래프 위 한 줄에 있고 10:00 자료만 있어도 선이 그래프 폭의 55%를 넘는다`, async ({ page, scenario }) => {
     registerIndexBars(scenario);
     await placeIndexWindowCanvas(page, scenario, px);
     await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
@@ -431,7 +431,7 @@ for (const px of [300, 437, 728]) {
 
     const plot = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
     const line = (await win(page).locator('[data-series-line="kospi"]').boundingBox())!;
-    expect(line.width / plot.width).toBeGreaterThan(0.6);
+    expect(line.width / plot.width).toBeGreaterThan(0.55);
     const labels = await Promise.all((["kospi", "kosdaq", "kospi200"] as const).map(async (id) => (await label(page, id).boundingBox())!));
     expect(new Set(labels.map((box) => Math.round(box.y))).size).toBe(1);
     for (const box of labels) expect(box.y + box.height).toBeLessThanOrEqual(plot.y);

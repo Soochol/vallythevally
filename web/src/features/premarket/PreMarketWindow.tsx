@@ -46,8 +46,8 @@ const RANGE_OPTIONS: readonly SegmentOption<RangeValue>[] = [
 ];
 
 const UNIT_OPTIONS: readonly SegmentOption<VolumeUnit>[] = [
-  { value: "qty", label: "주", testId: "premarket-unit-qty" },
-  { value: "turnover", label: "억", testId: "premarket-unit-turnover" },
+  { value: "qty", label: "수량", testId: "premarket-unit-qty" },
+  { value: "turnover", label: "금액", testId: "premarket-unit-turnover" },
 ];
 
 interface HelpRow {
