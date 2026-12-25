@@ -140,13 +140,13 @@ test.describe("축 표기 규칙", () => {
     expect(errors).toEqual([]);
   });
 
-  test("거래량 3천만~2억 자료의 거래량축은 M 단위 하나이고 만·억이 없다", async ({ page, scenario }) => {
+  test("거래량 3천만~2억 자료의 거래량축은 억 단위 하나이고 K·M·B가 없다", async ({ page, scenario }) => {
     const errors = await open(page, scenario, "D", (daysAgo) => ({ price: 190500 - daysAgo * 100, volume: 30_000_000 + (129 - daysAgo) * 1_300_000 }));
     await expect.poll(() => axisLabels(page, 1).then((labels) => labels.length)).toBeGreaterThan(1);
     const labels = (await axisLabels(page, 1)).slice(0, -1).filter((label) => label !== "0");
     expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) expect(label).toMatch(/^\d+(\.\d+)?M$/);
-    for (const label of await axisLabels(page, 1)) expect(label).not.toMatch(/[만억조]/);
+    for (const label of labels) expect(label).toMatch(/^\d+(\.\d+)?억$/);
+    for (const label of await axisLabels(page, 1)) expect(label).not.toMatch(/[KMBT]/);
     expect(errors).toEqual([]);
   });
 });

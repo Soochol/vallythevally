@@ -184,6 +184,17 @@ test(`${PROPOSAL_WIDTH}px 창에서 '조회 값' 표시가 잘리지 않는다`,
   expect(textClipped).toBeLessThanOrEqual(0);
 });
 
+const FITTED_NAME_WIDTH = 475;
+
+test("좁은 창에서는 '조회 값' 표시를 통째로 숨기고 종목명을 자르지 않는다", async ({ page, scenario }) => {
+  await openSeeded(page, scenario, FITTED_NAME_WIDTH);
+  const pill = priceRow(page).getByText("조회 값", { exact: true });
+  await expect.poll(() => pill.evaluate((element) => element.getBoundingClientRect().top - element.parentElement!.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-0.5);
+  const name = page.locator("[data-canvas-window]").first().locator("[data-legend-head]").getByRole("heading");
+  const cut = await name.evaluate((element) => [element, ...element.querySelectorAll("*:not(.sr-only)")].filter((node) => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== "visible").map((node) => `${node.className}: ${node.textContent} ${node.scrollWidth}/${node.clientWidth}`));
+  expect(cut).toEqual([]);
+});
+
 async function openIndicatorList(page: Page): Promise<Locator> {
   await cell(page).focus();
   return openAdd(page);

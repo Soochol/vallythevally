@@ -15,7 +15,7 @@ import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarRateLimitBar } from "./SimilarRateLimitBar";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
-import { ChevronIcon } from "../../ui/icons";
+import { ChevronIcon, HelpIcon } from "../../ui/icons";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import "./similar.css";
 
@@ -279,7 +279,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
             expanded={helpOpen}
             onClick={() => setHelpOpen(true)}
           >
-            ?
+            <HelpIcon size={14} />
           </TextButton>
         }
       >

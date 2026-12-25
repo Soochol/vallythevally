@@ -22,6 +22,7 @@ const LEGEND_MAX_WIDTH = `calc(100% - ${AXIS_WIDTH + LEGEND_INSET + LEGEND_AXIS_
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STATUS_PILL = "self-center rounded-s px-1 text-xs";
+const FITTED_PILL = "block rounded-s bg-raised px-1 text-text-2";
 const NEUTRAL_PILL = `${STATUS_PILL} bg-raised text-text-2`;
 const WARNING_PILL = `${STATUS_PILL} border border-warning text-warning`;
 
@@ -87,6 +88,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
+function fittedPill(text: string): HTMLSpanElement {
+  const pill = el("span", "self-center text-xs");
+  pill.dataset.legendPill = "";
+  pill.append(el("span", FITTED_PILL, text));
+  return pill;
+}
+
 function fillChange(element: HTMLElement, change: string): void {
   const split = change.lastIndexOf("  ");
   if (split < 0) element.textContent = change;
@@ -100,8 +108,8 @@ function priceFields(includeFuture = true) {
     close: el("span", "text-l font-semibold tracking-[-0.02em]"),
     change: el("span", "text-s whitespace-pre"),
     time: el("span", "text-xs text-text-2"),
-    fetched: el("span", NEUTRAL_PILL, "조회 값"),
-    future: el("span", NEUTRAL_PILL, "재생 시각 이후"),
+    fetched: fittedPill("조회 값"),
+    future: fittedPill("재생 시각 이후"),
   };
   fields.change.dataset.legendChange = "";
   fields.time.dataset.legendTime = "";

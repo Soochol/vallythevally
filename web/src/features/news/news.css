@@ -10,6 +10,7 @@
 
 .news-toolbar {
   overflow: hidden;
+  padding-right: var(--win-pad-x);
 }
 
 .news-toolbar .win-toolbar-trailing {
@@ -95,7 +96,7 @@
 
 .news-search {
   display: flex;
-  flex: 0 1 8.5rem;
+  flex: 1 1 8.5rem;
   align-items: center;
   min-width: 3.75rem;
   height: var(--ctl-s);
@@ -208,7 +209,7 @@
 
 .news-row {
   display: grid;
-  grid-template-columns: 3.25rem minmax(0, 1fr);
+  grid-template-columns: 2.25rem minmax(0, 1fr);
   gap: var(--s2);
   width: 100%;
   padding: var(--s1) var(--s2);
@@ -249,7 +250,7 @@
 
 .news-in {
   display: grid;
-  grid-template-columns: 3.25rem minmax(0, 1fr);
+  grid-template-columns: 2.25rem minmax(0, 1fr);
   gap: var(--s2);
   padding: 0 var(--s2) var(--s1);
 }
@@ -357,7 +358,7 @@
 
 @container win (width < 300px) {
   .news-toolbar {
-    padding-inline: var(--win-pad-x) var(--s1);
+    padding-inline: var(--win-pad-x);
   }
 
   .news-search {

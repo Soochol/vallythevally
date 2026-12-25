@@ -114,3 +114,19 @@ test("다른 연동 색의 10호가 가격 클릭은 무시된다", async ({ pag
 
   await expect(win.getByTestId("normal-order-type-market")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("좁은 일반주문 창은 현금만 억 단위로 줄이고 수량과 손익은 자르지 않으며 넓으면 전체 금액을 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.orderable = { amount: 500_000_000, cashAmount: 500_000_000, quantity: 7_142, cashQuantity: 7_142, unpaid: 0, deposit: 500_000_000, appliedRate: 100 };
+  const win = await openNormalOrderRig(page, scenario);
+  const amount = win.getByTestId("summary-buyable").locator("b");
+  const shown = () => amount.evaluate((element) => ({ full: element.firstElementChild!.getClientRects().length > 0, short: getComputedStyle(element, "::before").content }));
+  await win.evaluate((element) => { element.closest<HTMLElement>(".window-frame")!.style.width = "300px"; });
+  await expect.poll(shown).toEqual({ full: false, short: '"5억원"' });
+  await expect(amount).toHaveAttribute("title", "500,000,000원");
+  const clipped = await win.locator(".no-summary-row .win-figure-value").evaluateAll((values) => values.filter((value) => value.scrollWidth > value.clientWidth).length);
+  expect(clipped).toBe(0);
+  await win.evaluate((element) => { element.closest<HTMLElement>(".window-frame")!.style.width = "420px"; });
+  await expect.poll(shown).toEqual({ full: true, short: "none" });
+});

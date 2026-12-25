@@ -163,6 +163,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
                   rowHeight={rowHeight}
                   show={show}
                   selected={selectedCode === cell.symbol}
+                  venueMenuOpen={venueMenuIndex === index}
                   onVenueMenu={openVenueMenu}
                 />
               );

@@ -393,7 +393,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   const columnHead = columns.length === 0 ? null : (
     <ColHead
       data-list-head=""
-      className="grid flex-none items-center overflow-hidden [scrollbar-gutter:stable]"
+      className="grid flex-none items-center overflow-hidden"
       style={{ ...template, columnGap: LIST_COLUMN_GAP }}
       aria-hidden="true"
     >

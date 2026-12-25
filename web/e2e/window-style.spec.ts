@@ -28,6 +28,7 @@ interface RowRule {
 }
 
 interface PopoverOpen {
+  readonly hover?: string;
   readonly name: string;
   readonly open: string;
   readonly action?: "click" | "contextmenu" | "key";
@@ -152,7 +153,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [
       { name: "배열", open: "[data-testid=tape-array-btn]" },
       { name: "표시 설정", open: "[data-testid=tape-settings-btn]" },
-      { name: "칸 거래소", open: '[aria-label^="1번 칸 거래소"]' },
+      { name: "칸 거래소", open: '[aria-label^="1번 칸 거래소"]', hover: "[data-tape-cell='0']" },
     ],
   },
   "유사 패턴": {
@@ -447,6 +448,7 @@ async function openPopover(page: Page, frame: Locator, entry: PopoverOpen): Prom
   if (entry.action === "key") {
     await page.keyboard.press(entry.key!);
   } else {
+    if (entry.hover) await frame.locator(entry.hover).hover();
     const trigger = frame.locator(entry.open).first();
     await expect(trigger, `${entry.name} 여는 단추`).toBeVisible();
     if (entry.action === "contextmenu") await trigger.click({ button: "right" });

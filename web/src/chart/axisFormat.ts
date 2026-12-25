@@ -14,14 +14,13 @@ export interface AxisGeometry {
 
 const KOREAN = [[1e12, "조"], [1e8, "억"], [1e4, "만"]] as const;
 const INTERNATIONAL = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
-const COUNT_SCALES = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
 const COUNT_COMPACT_FROM = 1e4;
 const WHOLE_NUMBER_FROM = 100;
 const EXTREME_THRESHOLD = 1e15;
 const EXTREME_KRW_THRESHOLD = 1e18;
 const groupedUnit = (unit: AxisUnit) => unit === "price" || unit === "index";
 const countUnit = (unit: AxisUnit) => unit === "volume" || unit === "shares" || unit === "number";
-const countScale = (v: number) => v >= COUNT_COMPACT_FROM ? COUNT_SCALES.find(([scale]) => v >= scale) : undefined;
+const countScale = (v: number) => v >= COUNT_COMPACT_FROM ? KOREAN.find(([scale]) => v >= scale) : undefined;
 const fullDigits = (v: number, digits: number) => v >= WHOLE_NUMBER_FROM ? 0 : digits;
 const wonPer = (unit: AxisUnit) => unit === "eok" ? 1e8 : unit === "millionWon" ? 1e6 : null;
 const numberFormats = new Map<number, Intl.NumberFormat>();
@@ -38,7 +37,6 @@ function numberText(value: number, digits: number, grouped: boolean, fixed = fal
   }
   return format.format(value);
 }
-const decimal = (v: number, digits: number) => numberText(v, digits, false);
 const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" || unit === "배" ? unit : "";
 const signed = (value: number, text: string) => `${value < 0 ? MINUS : ""}${text}`;
 const scientific = (value: number, digits: number) => signed(value, Math.abs(value).toExponential(digits).replace("e+", "e"));
@@ -84,11 +82,11 @@ export function formatAxisValue(value: number, unit: AxisUnit, precision?: numbe
   return signed(value, numberText(v, shownDigits, true, unit === "배" && shownDigits > 0) + suffix(unit));
 }
 
-function countLabel(value: number, scale: (typeof COUNT_SCALES)[number] | undefined, digits: number): string {
+function countLabel(value: number, scale: (typeof KOREAN)[number] | undefined, digits: number): string {
   if (!Number.isFinite(value)) return "—";
   const v = Math.abs(value);
   if (v === 0) return "0";
-  return signed(value, scale ? `${decimal(v / scale[0], digits)}${scale[1]}` : numberText(v, digits, true));
+  return signed(value, scale ? `${numberText(v / scale[0], digits, true)}${scale[1]}` : numberText(v, digits, true));
 }
 
 const MAX_DISTINCT_PRECISION = 2;
@@ -110,18 +108,29 @@ function wholeNumberTicks(values: number[], label: (value: number) => string): s
   return dedupeTicks(values.map((value, i) => exact[i] || !anyExact ? label(value) : ""));
 }
 
+const MAX_COUNT_DIGITS = 3;
+const PLAIN_COUNT_BELOW = 1e7;
+
+function exactCountScale(values: number[], largest: number) {
+  const natural = countScale(largest);
+  if (!natural) return undefined;
+  const exactIn = (size: number, digits: number) => values.every((value) => writtenExactly(value / size, digits));
+  const exact = KOREAN.find(([size]) => size <= natural[0] && exactIn(size, MAX_COUNT_DIGITS));
+  return exact ?? (largest < PLAIN_COUNT_BELOW && exactIn(1, 0) ? undefined : natural);
+}
+
 function countTicks(values: number[], unit: AxisUnit): string[] | null {
   const finite = values.filter(Number.isFinite);
   if (finite.some((value) => isExtreme(value, "volume"))) return null;
   const largest = Math.max(0, ...finite.map(Math.abs));
-  const scale = countScale(largest);
+  const scale = exactCountScale(finite, largest);
   if (!scale && (unit !== "number" || largest >= WHOLE_NUMBER_FROM)) return wholeNumberTicks(values, (value) => countLabel(value, undefined, 0));
   let best: string[] = [];
   let distinct = 0;
-  for (let digits = 0; digits <= 3; digits++) {
+  for (let digits = 0; digits <= MAX_COUNT_DIGITS; digits++) {
     const labels = values.map((value) => countLabel(value, scale, digits));
     const count = new Set(labels).size;
-    const exact = digits === 3 || finite.every((value) => writtenExactly(scale ? value / scale[0] : value, digits));
+    const exact = digits === MAX_COUNT_DIGITS || finite.every((value) => writtenExactly(scale ? value / scale[0] : value, digits));
     if (count === values.length && exact) return labels;
     if (count > distinct) {
       best = labels;
