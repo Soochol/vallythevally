@@ -245,6 +245,12 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .dock-tab-group[data-symbol-drop-target] { border-radius:var(--r-m); background:var(--accent-soft); box-shadow:inset 0 0 0 var(--size-1) var(--accent); color:var(--text); }
 .symbol-drop-overlay { position:absolute; inset:var(--ctl-m) 0 0 0; z-index:var(--z-banner); display:grid; place-items:center; background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
 .symbol-drop-badge { padding:var(--size-6) var(--size-12); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:500; white-space:nowrap; }
+.symbol-set-zone { position:absolute; z-index:var(--z-dock-drag); display:grid; place-items:center; border:1px solid var(--line-strong); border-radius:var(--r-m); background:var(--raised); color:var(--text); font-size:var(--fs-s); font-weight:500; text-align:center; }
+.symbol-set-zone[data-hovered] { border-color:var(--accent); background:var(--accent-soft); }
+.symbol-set-zone[data-previewing] { border-color:transparent; background:transparent; color:transparent; }
+.symbol-set-preview { position:absolute; z-index:var(--z-dock-drag); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:var(--s2); padding:var(--s5) var(--s2) 0; border:1px dashed var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
+.symbol-set-preview-badge { display:flex; flex-direction:column; align-items:center; border-radius:var(--r-m); }
+.symbol-set-preview-note { color:var(--text-2); font-size:var(--fs-xs); font-weight:500; }
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-window); }
 .window-frame[data-dragging] { box-shadow:var(--shadow-drag); }
