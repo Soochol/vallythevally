@@ -3,6 +3,7 @@ import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { workArea } from "../../layout/canvas/geometry";
 import { placementForMode } from "../../layout/modes";
 import { isTucked, visibleDock, visibleWindows } from "../../layout/tucked";
+import { leaveTuckedWindows } from "./manage";
 import { carryRatios } from "../../layout/dock/carry";
 import { fitDock } from "../../layout/dock/fit";
 import { floatOfWindow, floatRects } from "../../layout/dock/floats";
@@ -132,11 +133,7 @@ export function Workspace() {
     });
   }, [shownCharts, activeCell, mode]);
 
-  useEffect(() => {
-    if (!isTucked(placement, activeCell)) return;
-    const [chart] = shownWindows.filter((window) => window.kind === "chart");
-    if (chart) useSelectionStore.getState().setActiveCell(chart.id);
-  }, [placement, shownWindows, activeCell]);
+  useEffect(leaveTuckedWindows, [placement, activeCell]);
 
   useLayoutEffect(() => {
     const state = useLayoutStore.getState();

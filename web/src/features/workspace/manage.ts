@@ -1,7 +1,7 @@
 import { LINK_COLORS } from "../../api/linkColors";
 import type { DuplicateRefusal } from "../../layout/duplicate";
 import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } from "../../layout/kinds";
-import { visibleWindows, type TuckRefusal } from "../../layout/tucked";
+import { isTucked, visibleWindows, type TuckRefusal } from "../../layout/tucked";
 import { activeWindowId, touchWindow } from "../../stores/activeWindow";
 import { chartWindows, type DockRoom, type SymbolSetRefusal, type SymbolSetRequest, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -72,10 +72,16 @@ export function tuckWindow(id: WindowId): void {
     return;
   }
   releaseMaximization();
+  leaveTuckedWindows();
+}
+
+export function leaveTuckedWindows(): void {
   const { layout } = useLayoutStore.getState();
+  const selection = useSelectionStore.getState();
   const [chart] = visibleWindows(chartWindows(layout), layout.placement);
-  if (selection.activeCell === id && chart) selection.setActiveCell(chart.id);
-  if (activeWindowId() === id) touchWindow(useSelectionStore.getState().activeCell);
+  if (isTucked(layout.placement, selection.activeCell) && chart) selection.setActiveCell(chart.id);
+  const active = activeWindowId();
+  if (active !== null && isTucked(layout.placement, active)) touchWindow(useSelectionStore.getState().activeCell);
 }
 
 export function untuckWindow(id: WindowId): void {

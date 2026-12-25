@@ -412,3 +412,51 @@ for (const { mode, name } of MODES) {
     });
   }
 }
+
+const TAPE_SEED: Seed = { windows: [WINDOWS[0]!, { id: "trades", link: "b", kind: "trades" }, WINDOWS[2]!], canvas: { rects: RECTS, order: ["cell-0", "watchlist", "trades"] } };
+
+async function pickSymbol(page: Page, code: string): Promise<void> {
+  await page.mouse.move(2, 2);
+  await page.keyboard.press("/");
+  const dialog = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog.getByRole("combobox").fill(code);
+  await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("data-symbol", code);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+}
+
+const HIDDEN_AGAIN = [
+  {
+    name: "꺼낸 창을 Ctrl+Z로 다시 넣으면",
+    hide: async (page: Page) => {
+      await tag(page, "trades").click();
+      await expect(tags(page)).toHaveCount(0);
+      await page.keyboard.press("Control+z");
+    },
+  },
+  {
+    name: "넣기를 되돌려 누른 창을 Ctrl+Shift+Z로 다시 넣으면",
+    hide: async (page: Page) => {
+      await page.keyboard.press("Control+z");
+      await expect(tags(page)).toHaveCount(0);
+      await frameOf(page, "trades").getByTestId("trade-row").first().click();
+      await page.keyboard.press("Control+Shift+z");
+    },
+  },
+];
+
+for (const { name, hide } of HIDDEN_AGAIN) {
+  test(`${name} 종목 검색은 보이지 않는 창이 아니라 보이는 차트를 바꾼다`, async ({ page, scenario }) => {
+    seed(scenario, "canvas", TAPE_SEED);
+    scenario.reply((url) => url.pathname === "/api/symbols/000660/trades", { body: { symbol: "000660", venue: "combined", trades: [], skippedRows: 0 } });
+    await open(page);
+    await tuck(page, "canvas", "trades");
+    await hide(page);
+    await expect(tag(page, "trades")).toBeVisible();
+    await pickSymbol(page, "000660");
+    await expect(cell(page)).toHaveAttribute("aria-label", /SK하이닉스/);
+    await raise(page, "trades");
+    await expect(peek(page)).toContainText("삼성전자");
+    await expect(peek(page)).not.toContainText("SK하이닉스");
+  });
+}
