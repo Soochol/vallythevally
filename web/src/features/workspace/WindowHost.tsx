@@ -31,8 +31,9 @@ export const WindowHost = memo(
     useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
+    const staysWhenHidden = tucked || window.kind === "chart";
     return createPortal(
-      (tucked ? everPlaced : window.kind === "chart" || active) ? (
+      (staysWhenHidden ? everPlaced : active) ? (
         <WindowVisibleProvider value={visible}>
           <ScreenPartBoundary fallback={<ScreenPartFailure />}>
             <Suspense fallback={null}>
