@@ -41,6 +41,7 @@ import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
 import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree";
 import { duplicateRefusal } from "../layout/duplicate";
+import { visibleWindows } from "../layout/tucked";
 import { canCreateWindow, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
@@ -62,6 +63,7 @@ import {
   isFollowsWindow,
   isPinnableWindow,
   isWindowLocked,
+  LAST_CHART_REASON,
   linkedWindowSymbol,
   LOCKED_WINDOW_NOTICE,
   pruneGroupSymbols,
@@ -106,6 +108,7 @@ import {
   returnToArrangementStep,
 } from "./layoutMutations";
 import { usePersistStore } from "./persist";
+import { planSetClosure, planSymbolSet, setSurfaceOf, type SymbolSetPlan, type SymbolSetRefusal, type SymbolSetRequest } from "./symbolSetPlan";
 import { useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
 import { windowRefs } from "./windowRefs";
@@ -115,6 +118,7 @@ export * from "./layoutLinks";
 export * from "./layoutModel";
 export type { GroupSymbols } from "../persist/groupSymbols";
 export type { ReclaimedWindow } from "./windowReclaim";
+export type { SymbolSetPlan, SymbolSetRefusal, SymbolSetRequest } from "./symbolSetPlan";
 export { currentWatchMinWidth, windowRefs, type WindowRefOptions } from "./windowRefs";
 
 export const useWindowName = (window: WindowIdentity): string => useLayoutStore((s) => windowName(s.layout.windows, window));
@@ -122,6 +126,9 @@ export const useWindowName = (window: WindowIdentity): string => useLayoutStore(
 export const fittedDock = (layout: EditableLayout): DockPlacement => fitDock(layout.placement.dock, windowRefs(layout.windows));
 
 let lastStepId = 0;
+
+export type SymbolSetAddition = { kind: "added"; added: readonly WindowId[] } | { kind: "refused"; reason: SymbolSetRefusal };
+export type SymbolSetClosing = { kind: "closed"; replacement: WindowId | null } | { kind: "refused"; reason: string } | { kind: "not-a-set" };
 
 interface LoadLayoutOptions {
   readonly savedLayout?: EditableLayout;
@@ -168,6 +175,9 @@ interface LayoutState {
   duplicateWindow(window: WindowId): WindowId | null;
   addChart(from: WindowId, room: DockRoom | null, targetGroup?: string, options?: NewWindowOptions): WindowId | null;
   closeWindow(id: WindowId, replacement?: WindowId): boolean;
+  planSymbolSet(request: SymbolSetRequest): SymbolSetPlan;
+  addSymbolSet(request: SymbolSetRequest): SymbolSetAddition;
+  closeSymbolSet(window: WindowId, activeCell: WindowId): SymbolSetClosing;
   setSymbol(cellId: WindowId, target: SymbolTarget): SymbolChange;
   setWindowSymbol(windowId: WindowId, target: SymbolTarget, options?: { unlock?: boolean }): SymbolChange;
   sendSymbol(sender: WindowId | null, cellId: WindowId, target: SymbolTarget): SymbolChange;
@@ -231,7 +241,7 @@ interface LayoutState {
   removeCompare(cellId: WindowId, code: SymbolCode): void;
 }
 
-const withReclaimed = (step: ArrangementStep, reclaimed: ReclaimedWindow | undefined): ArrangementStep => (reclaimed ? { ...step, reclaimed } : step);
+const withReclaimed = (step: ArrangementStep, reclaimed: readonly ReclaimedWindow[] | undefined): ArrangementStep => (reclaimed ? { ...step, reclaimed } : step);
 
 type LayoutSessionReset = Pick<
   LayoutState,
@@ -252,8 +262,8 @@ function sessionStateFor(layout: EditableLayout, preferredLink: LinkColor | null
 }
 
 export const useLayoutStore = create<LayoutState>()((set, get) => {
-  const reclaimWindowId = (layoutId: string, window: string) => {
-    const reclaimed = reclaimWindow(layoutId, window);
+  const reclaimWindowIds = (layoutId: string, windows: readonly string[]) => {
+    const reclaimed = windows.map((window) => reclaimWindow(layoutId, window));
     set((s) => ({ steps: s.steps.map((step, i) => (i === s.steps.length - 1 ? withReclaimed(step, reclaimed) : step)) }));
   };
   const canvasActive = () => useUiStore.getState().prefs.placementMode === "canvas" && get().canvasArea !== null;
@@ -264,12 +274,13 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   };
   const settle = (dock: DockPlacement) =>
     set((s) => (dock === s.layout.placement.dock ? s : { dockOrigins: reconcileOrigins(s.layout.placement.dock, dock, s.dockOrigins), layout: { ...s.layout, placement: { ...s.layout.placement, dock } }, hasDraft: true, revision: s.revision + 1 }));
-  const arrange = ({ windows, placement }: Arrangement, mode: "dirty" | "quiet" = "dirty") =>
+  const setSurface = () => setSurfaceOf(canvasActive(), get().canvasArea, get().workspaceArea);
+  const arrange = ({ windows, placement }: Arrangement, mode: "dirty" | "quiet" = "dirty", linked?: GroupSymbols) =>
     set((s) => {
       if (windows === s.layout.windows && placement === s.layout.placement) return s;
       const step = { id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } };
       const lastUsedLink = resolveLastUsedLink(windows, s.lastUsedLink);
-      return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, s.groupSymbols), lastUsedLink, layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], ...(mode === "dirty" ? { dirty: true } : {}), hasDraft: true, revision: s.revision + 1 };
+      return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, linked ? { ...s.groupSymbols, ...linked } : s.groupSymbols), lastUsedLink, layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], ...(mode === "dirty" ? { dirty: true } : {}), hasDraft: true, revision: s.revision + 1 };
     });
   const arrangeDock = (windows: WindowState[], dock: DockPlacement, mode: "dirty" | "quiet" = "dirty") => {
     const { layout } = get();
@@ -410,7 +421,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     undoArrangement: () => {
       const step = get().steps.at(-1);
       if (!step) return;
-      const current = step.reclaimed && swapReclaimedWindow(step.reclaimed);
+      const current = step.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
         const redo = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
         return { ...returnToArrangementStep(s, step), dirty: true, hasDraft: true, steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
@@ -419,7 +430,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     redoArrangement: () => {
       const redo = get().redos.at(-1);
       if (!redo) return;
-      const current = redo.reclaimed && swapReclaimedWindow(redo.reclaimed);
+      const current = redo.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
         const step = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
         return { ...returnToArrangementStep(s, redo), dirty: true, hasDraft: true, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
@@ -482,7 +493,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (nextLastUsedLink !== get().lastUsedLink) {
         set({ lastUsedLink: nextLastUsedLink });
       }
-      reclaimWindowId(get().layout.id, id);
+      reclaimWindowIds(get().layout.id, [id]);
       return id;
     },
     duplicateWindow: (window) => {
@@ -494,7 +505,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!group) return null;
       const id = source.kind === "chart" ? freeChartId(layout.windows) : freeWindowId(layout.windows, source.kind);
       arrangeDock([...layout.windows, { ...source, id }], putTab(dock, id, group.id, group.tabs.indexOf(window) + 1));
-      if (source.kind !== "chart") reclaimWindowId(layout.id, id);
+      if (source.kind !== "chart") reclaimWindowIds(layout.id, [id]);
       else if (lockedWindows.includes(window)) set((s) => ({ lockedWindows: [...s.lockedWindows, id] }));
       return id;
     },
@@ -539,6 +550,34 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       }
       set((s) => (s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s));
       return true;
+    },
+    planSymbolSet: (request) => {
+      const surface = setSurface();
+      if (!surface) return { kind: "refused", reason: { kind: "nothing-shown" } };
+      return planSymbolSet(get().layout, get().lastUsedLink, surface, request);
+    },
+    addSymbolSet: (request) => {
+      const plan = get().planSymbolSet(request);
+      if (plan.kind === "refused") return plan;
+      arrange(plan, "dirty", { [plan.link]: request.target.code });
+      reclaimWindowIds(get().layout.id, plan.windows.filter((w) => !isChartWindow(w) && plan.added.includes(w.id)).map((w) => w.id));
+      return { kind: "added", added: plan.added };
+    },
+    closeSymbolSet: (window, activeCell) => {
+      const surface = setSurface();
+      if (!surface) return { kind: "not-a-set" };
+      const plan = planSetClosure(get().layout, surface, window);
+      if (plan.kind === "not-a-set") return plan;
+      if (plan.kind === "last-chart") return { kind: "refused", reason: LAST_CHART_REASON };
+      const { windows, closed } = plan;
+      const charts = windows.filter(isChartWindow);
+      const replacement = closed.has(activeCell) ? (visibleWindows(charts, plan.placement)[0] ?? charts[0]!).id : null;
+      let { placement } = plan;
+      if (replacement && surface.mode === "canvas" && placement.canvas) placement = { ...placement, canvas: bringToFront(placement.canvas, replacement) };
+      if (replacement && surface.mode === "dock" && placement.dock) placement = { ...placement, dock: selectTab(placement.dock, replacement) };
+      arrange({ windows, placement });
+      set((s) => (s.lockedWindows.some((id) => closed.has(id)) ? { lockedWindows: s.lockedWindows.filter((id) => !closed.has(id)) } : s));
+      return { kind: "closed", replacement };
     },
     setSymbol: (cellId, target) => {
       const { layout, lockedWindows } = get();
