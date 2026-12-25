@@ -109,22 +109,27 @@ const BROWSER_HOST: PointerGestureHost = {
   },
 };
 
+export type GestureModifiers = { readonly shift: boolean; readonly alt: boolean };
+
+const modifiersOf = (event: { readonly shiftKey: boolean; readonly altKey: boolean }): GestureModifiers => ({ shift: event.shiftKey, alt: event.altKey });
+
+const MODIFIER_OF_KEY: Readonly<Partial<Record<string, keyof GestureModifiers>>> = { Shift: "shift", Alt: "alt" };
+
 export type ActiveGesture<Start extends PointerGestureStart> =
   | { readonly kind: "idle" }
   | { readonly kind: "pressed"; readonly start: Start }
-  | { readonly kind: "dragging"; readonly start: Start; readonly point: Point; readonly shift: boolean };
+  | { readonly kind: "dragging"; readonly start: Start; readonly point: Point; readonly modifiers: GestureModifiers };
 
 export interface PointerGestureConfig<Start extends PointerGestureStart> {
   readonly className: string;
   readonly classOnPress: boolean;
   readonly shieldWhilePressed: boolean;
   readonly suppressOnCancel: boolean;
-  readonly trackShift?: boolean;
   readonly exceedsThreshold: (dx: number, dy: number) => boolean;
   readonly preventUp?: (start: Start, wasDragging: boolean) => boolean;
   readonly valid: (start: Start) => boolean;
-  readonly onDrag: (start: Start, point: Point, shift: boolean) => void;
-  readonly onComplete: (start: Start, point: Point, shift: boolean, wasDragging: boolean, accepted: boolean) => void;
+  readonly onDrag: (start: Start, point: Point, modifiers: GestureModifiers) => void;
+  readonly onComplete: (start: Start, point: Point, modifiers: GestureModifiers, wasDragging: boolean, accepted: boolean) => void;
   readonly onFinish: (start: Start, reason: "complete" | "cancel") => void;
   readonly onIdleEscape?: () => void;
 }
@@ -145,6 +150,7 @@ export function createPointerGesture<Start extends PointerGestureStart>(
 ): PointerGestureController<Start> {
   let state: ActiveGesture<Start> = { kind: "idle" };
   let suppressedPointer: number | null = null;
+  let altReleaseOwed = false;
 
   const finish = (reason: "complete" | "cancel") => {
     const config = readConfig();
@@ -152,6 +158,7 @@ export function createPointerGesture<Start extends PointerGestureStart>(
     state = { kind: "idle" };
     host.doc.documentElement.classList.remove(config.className);
     if (previous.kind === "idle") return;
+    if (previous.kind === "dragging" && previous.modifiers.alt) altReleaseOwed = true;
     if (previous.kind === "dragging" || (reason === "cancel" && config.suppressOnCancel)) {
       suppressedPointer = previous.start.pointer;
     }
@@ -188,9 +195,10 @@ export function createPointerGesture<Start extends PointerGestureStart>(
           event.stopImmediatePropagation();
         }
         const point = { x: event.clientX, y: event.clientY };
-        state = { kind: "dragging", start: active.start, point, shift: event.shiftKey };
+        const modifiers = modifiersOf(event);
+        state = { kind: "dragging", start: active.start, point, modifiers };
         host.doc.documentElement.classList.add(config.className);
-        config.onDrag(active.start, point, event.shiftKey);
+        config.onDrag(active.start, point, modifiers);
       };
 
       const onUp = (raw: Event) => {
@@ -206,7 +214,7 @@ export function createPointerGesture<Start extends PointerGestureStart>(
           event.stopImmediatePropagation();
         }
         finish("complete");
-        config.onComplete(active.start, point, event.shiftKey, wasDragging, accepted);
+        config.onComplete(active.start, point, modifiersOf(event), wasDragging, accepted);
       };
 
       const onCancelPointer = (raw: Event) => {
@@ -220,6 +228,10 @@ export function createPointerGesture<Start extends PointerGestureStart>(
         const config = readConfig();
         const active = state;
         if (active.kind === "idle") {
+          if (altReleaseOwed && event.type === "keyup" && event.key === "Alt") {
+            altReleaseOwed = false;
+            event.preventDefault();
+          }
           if (event.type === "keydown" && event.key === "Escape" && config.onIdleEscape) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -227,10 +239,18 @@ export function createPointerGesture<Start extends PointerGestureStart>(
           }
           return;
         }
+        const modifier = MODIFIER_OF_KEY[event.key];
+        const retrack = () => {
+          if (active.kind !== "dragging" || !modifier) return;
+          const modifiers = { ...active.modifiers, [modifier]: event.type === "keydown" };
+          state = { ...active, modifiers };
+          config.onDrag(active.start, active.point, modifiers);
+        };
         if (config.shieldWhilePressed) {
           event.preventDefault();
           event.stopImmediatePropagation();
           if (event.key === "Escape") cancel();
+          else retrack();
           return;
         }
         if (!config.valid(active.start)) {
@@ -244,11 +264,7 @@ export function createPointerGesture<Start extends PointerGestureStart>(
           return;
         }
         if (active.kind === "dragging") {
-          if (config.trackShift && event.key === "Shift") {
-            const shift = event.type === "keydown";
-            state = { ...active, shift };
-            config.onDrag(active.start, active.point, shift);
-          }
+          retrack();
           event.preventDefault();
           event.stopImmediatePropagation();
         }

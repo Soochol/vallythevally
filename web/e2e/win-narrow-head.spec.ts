@@ -48,10 +48,12 @@ for (const id of ["watchlist", "screener"]) {
     const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const savedRect = () => scenario.documents.layout(DEFAULT_LAYOUT_ID).placement as { canvas: { rects: Record<string, { y: number }> } };
     const savedY = savedRect().canvas.rects[id]!.y;
+    await page.keyboard.down("Alt");
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x - 60, start.y + 50, { steps: 8 });
     await page.mouse.up();
+    await page.keyboard.up("Alt");
     await expect(page.locator("html")).not.toHaveClass(/canvas-gesturing/);
     const after = (await canvasWindow(page, id).boundingBox())!;
     expect(Math.abs(after.x - before.x + 60)).toBeLessThanOrEqual(12);

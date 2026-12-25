@@ -245,9 +245,19 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .dock-tab-group[data-symbol-drop-target] { border-radius:var(--r-m); background:var(--accent-soft); box-shadow:inset 0 0 0 var(--size-1) var(--accent); color:var(--text); }
 .symbol-drop-overlay { position:absolute; inset:var(--ctl-m) 0 0 0; z-index:var(--z-banner); display:grid; place-items:center; background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
 .symbol-drop-badge { padding:var(--size-6) var(--size-12); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:500; white-space:nowrap; }
+.symbol-set-zone { position:absolute; z-index:var(--z-dock-drag); display:grid; place-items:center; border:1px solid var(--line-strong); border-radius:var(--r-m); background:var(--raised); color:var(--text); font-size:var(--fs-s); font-weight:500; text-align:center; }
+.symbol-set-zone[data-hovered] { border-color:var(--accent); background:var(--accent-soft); }
+.symbol-set-zone[data-previewing] { border-color:transparent; background:transparent; color:transparent; }
+.symbol-set-preview { position:absolute; z-index:var(--z-dock-drag); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:var(--s2); padding:var(--s5) var(--s2) 0; border:1px dashed var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
+.symbol-set-preview-badge { display:flex; flex-direction:column; align-items:center; border-radius:var(--r-m); }
+.symbol-set-preview-note { color:var(--text-2); font-size:var(--fs-xs); font-weight:500; }
+.symbol-set-refusal { position:absolute; z-index:var(--z-dock-drag); width:max-content; max-width:24em; margin-top:calc(-1 * var(--s2)); translate:0 -100%; border-radius:var(--r-m); white-space:normal; word-break:keep-all; pointer-events:none; }
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-window); }
+.tucked-peek { z-index:var(--z-dock-overlay); background:var(--surface); box-shadow:var(--shadow-window); }
+.tucked-peek .window-head { cursor:default; }
 .window-frame[data-dragging] { box-shadow:var(--shadow-drag); }
+.dock-floats[data-enlarged] .window-frame { box-shadow:none; }
 .dock-floats .window-head { height:var(--win-toolbar-h); min-height:var(--win-toolbar-h); align-items:stretch; gap:var(--s1); padding:0 var(--s1); background:var(--raised); --strip-cover:var(--raised); }
 .dock-floats .window-head .window-actions { margin-left:0; }
 .dock-floats .window-head .dock-tab-group:not([data-selected]):hover { background:var(--hover); }
@@ -259,6 +269,11 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 @media (prefers-reduced-motion: reduce) {
   .window-frame[data-pulse] { animation:none; outline:var(--size-2) solid var(--accent); }
 }
+.canvas-landing { position:absolute; display:grid; place-items:center; box-sizing:border-box; border:var(--s0) solid var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 18%,transparent); pointer-events:none; }
+.canvas-landing .dock-drop-caption { position:static; max-width:calc(100% - var(--s2)); }
+.window-frame[data-carried] { background:transparent; box-shadow:none; }
+.window-frame[data-carried]::before { content:""; position:absolute; top:0; left:0; width:var(--carried-w); height:var(--carried-h); border-radius:var(--r-l); box-shadow:var(--shadow-drag); }
+.window-frame[data-carried] .window-surface { clip-path:inset(0 calc(100% - var(--carried-w)) calc(100% - var(--carried-h)) 0 round var(--r-l)); background:var(--strip-bg); }
 .ui-popover.window-palette[role=menu] { width:min(var(--size-360), calc(100vw - var(--size-16))); max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--island-h) - var(--island-gap) * 2 - var(--size-16)); overflow:hidden; }
 .ui-popover.ui-menu.window-palette > .pop-frame > .pop-frame-body { padding-block:var(--s2); gap:0; }
 .window-palette-target { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap-s); padding:0 0 var(--s1); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }

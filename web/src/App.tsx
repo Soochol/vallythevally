@@ -188,7 +188,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
           </Suspense>
         </ScreenPartBoundary>
       )}
-      <StatusBar sheetVisible={commPanelOpen} railShown={railShown} sheetContainerRef={shellBodyRef} />
+      <StatusBar sheetVisible={commPanelOpen} railShown={railShown} sheetContainerRef={shellBodyRef} workspaceShown={onWorkspace} />
     </>
   );
 }

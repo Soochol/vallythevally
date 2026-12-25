@@ -1,15 +1,17 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop } from "../../layout/canvas/arrange";
+import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop, windowLayers } from "../../layout/canvas/arrange";
 import { toRatio, type Area } from "../../layout/canvas/geometry";
-import { moveRect, resizeRect, type ResizeHandle } from "../../layout/canvas/snap";
+import { moveRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
 import { useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
+import { visibleWindows } from "../../layout/tucked";
+import { landedCanvas, landingPreview, moveLanding, resizeOnCanvas, type LandingPreview, type MoveDrag } from "./canvasDrag";
 import { useMaximizeRelease } from "./canvasRelease";
-import { closeWindow } from "./manage";
+import { closeWindow, tuckWindow } from "./manage";
 import { pulseFrame } from "./openWindows";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
 import type { FrameBindings } from "./WindowFrame";
@@ -18,6 +20,7 @@ import {
   applyArrowGeometry,
   ARROWS,
   type GestureCursor,
+  type GestureModifiers,
   type GesturePress,
   isInteractiveTarget,
   minimumWindowNotice,
@@ -32,17 +35,18 @@ import {
 
 type Operation = { kind: "move" } | { kind: "resize"; handle: ResizeHandle };
 type ActiveDrag = { window: WindowId; operation: Operation };
-type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; rect: Rect; area: Area; expected: CanvasPlacement; session: number; topology: string; capture: HTMLElement };
-type PendingCanvas = { next: CanvasPlacement; atMinimum: boolean };
+type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; rect: Rect; area: Area; expected: CanvasPlacement; session: number; topology: string; capture: HTMLElement; stage: HTMLElement; origin: Point };
+type Outcome = { next: CanvasPlacement; draft: CanvasPlacement; guides: Guides; limitedBy: WindowId | null; preview: LandingPreview | null; tuck: boolean };
 type Maximization = { window: WindowId; base: CanvasPlacement };
 export const canvasPanelId = (id: WindowId) => `canvas-panel-${id}`;
 
 export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly WindowState[], refs: readonly WindowRef[], area: Area) {
   const latest = useRef({ canvas, windows, refs, area });
   latest.current = { canvas, windows, refs, area };
-  const pendingRef = useRef<PendingCanvas | null>(null);
+  const pendingRef = useRef<CanvasPlacement | null>(null);
   const [draft, setDraft] = useState<CanvasPlacement | null>(null);
   const [guides, setGuides] = useState(NO_GUIDES);
+  const [preview, setPreview] = useState<LandingPreview | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [maximization, setMaximization] = useState<Maximization | null>(null);
   const dragging = activeDrag !== null;
@@ -71,7 +75,40 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const state = useLayoutStore.getState();
     const now = latest.current;
     const stage = start.capture.closest<HTMLElement>("[data-canvas-stage]");
-    return stage?.clientWidth === start.area.w && stage.clientHeight === start.area.h && useUiStore.getState().prefs.placementMode === "canvas" && state.canvasArea?.w === start.area.w && state.canvasArea.h === start.area.h && state.session === start.session && state.layout.placement.canvas === start.expected && topologyOf(state.layout.windows) === start.topology && now.area.w === start.area.w && now.area.h === start.area.h;
+    return stage?.clientWidth === start.area.w && stage.clientHeight === start.area.h && useUiStore.getState().prefs.placementMode === "canvas" && state.canvasArea?.w === start.area.w && state.canvasArea.h === start.area.h && state.session === start.session && state.layout.placement.canvas === start.expected && topologyOf(visibleWindows(state.layout.windows, state.layout.placement)) === start.topology && now.area.w === start.area.w && now.area.h === start.area.h;
+  };
+
+  const windowOf = (id: WindowId) => latest.current.windows.find((window) => window.id === id)!;
+  const minSizeOf = (id: WindowId, area: Area) => minSizeFor(windowOf(id), latest.current.refs, area);
+  const headHeight = (stage: HTMLElement, id: WindowId) => stage.querySelector<HTMLElement>(`[data-window-header="${id}"]`)?.offsetHeight ?? 0;
+
+  const evaluate = (start: Start, point: Point, { alt }: GestureModifiers): Outcome => {
+    const { expected, area, operation } = start;
+    const dragged = start.window.id;
+    const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
+    const boxes = rectsForArea(expected, latest.current.refs, area);
+    const front = bringToFront(expected, dragged);
+    if (operation.kind === "resize") {
+      const rects = new Map(latest.current.windows.map((window) => [window.id, boxes[window.id]!]));
+      const resized = resizeOnCanvas({ rects, grabbed: dragged, handle: operation.handle, offset, minSizeOf: (id) => minSizeOf(id, area), area }, alt);
+      const next = { ...front, rects: { ...front.rects, ...Object.fromEntries([...resized.rects].map(([id, rect]) => [id, toRatio(rect, area)])) } };
+      return { next, draft: next, guides: resized.guides, limitedBy: resized.limitedBy, preview: null, tuck: false };
+    }
+    const layers = windowLayers(expected);
+    const backToFront = latest.current.windows
+      .filter((window) => window.id !== dragged)
+      .map((window) => ({ id: window.id, rect: boxes[window.id]!, headHeight: headHeight(start.stage, window.id) }))
+      .sort((a, b) => (layers.get(a.id) ?? 0) - (layers.get(b.id) ?? 0));
+    const others = new Map(backToFront.map((window) => [window.id, window.rect]));
+    const moved = moveRect(start.rect, offset, [...others.values()], area);
+    const drag: MoveDrag = { pointer: { x: point.x - start.origin.x, y: point.y - start.origin.y }, travelled: Math.hypot(offset.x, offset.y), alt, backToFront, min: minSizeOf(dragged, area), area };
+    const landing = moveLanding(drag);
+    const landed = { canvas: front, dragged, from: start.rect, moved: moved.rect, others, area };
+    const next = landedCanvas({ ...landed, landing });
+    const shownPreview = landingPreview(landing, drag, { size: start.rect, headHeight: headHeight(start.stage, dragged) });
+    return shownPreview
+      ? { next, draft: landedCanvas({ ...landed, landing: { kind: "free" } }), guides: NO_GUIDES, limitedBy: null, preview: shownPreview, tuck: landing.kind === "tuck" }
+      : { next, draft: next, guides: moved.guides, limitedBy: null, preview: null, tuck: false };
   };
 
   const gesture = usePointerGesture<Start>({
@@ -81,33 +118,34 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     suppressOnCancel: true,
     exceedsThreshold: (dx, dy) => Math.hypot(dx, dy) >= 4,
     valid,
-    onDrag(start, point) {
-      const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
-      const boxes = rectsForArea(start.expected, latest.current.refs, start.area);
-      const others = latest.current.windows.filter((window) => window.id !== start.window.id).map((window) => boxes[window.id]!);
-      const result = start.operation.kind === "move"
-        ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false }
-        : resizeRect(start.rect, start.operation.handle, offset, minSizeFor(start.window, latest.current.refs, start.area), others, start.area);
-      const front = bringToFront(start.expected, start.window.id);
-      const next = { ...front, rects: { ...front.rects, [start.window.id]: toRatio(result.rect, start.area) } };
-      pendingRef.current = { next, atMinimum: result.atMinimum };
-      setDraft(next);
-      setGuides(result.guides);
+    onDrag(start, point, modifiers) {
+      const outcome = evaluate(start, point, modifiers);
+      pendingRef.current = outcome.next;
+      setDraft(outcome.draft);
+      setGuides(outcome.guides);
+      setPreview(outcome.preview);
       setActiveDrag((now) => (now?.window === start.window.id && now.operation === start.operation ? now : { window: start.window.id, operation: start.operation }));
     },
     onFinish(_start, reason) {
       setDraft(null);
       setGuides(NO_GUIDES);
+      setPreview(null);
       setActiveDrag(null);
       if (reason === "cancel") pendingRef.current = null;
     },
-    onComplete(start, _point, _shift, wasDragging, accepted) {
+    onComplete(start, point, modifiers, wasDragging, accepted) {
       const pending = pendingRef.current;
       pendingRef.current = null;
       if (!accepted || !pending) return;
-      useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: pending.next });
-      if (wasDragging && start.operation.kind === "move") pulseFrame(start.window.id);
-      if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window, start.area, minSizeFor(start.window, latest.current.refs, start.area));
+      const outcome = wasDragging ? evaluate(start, point, modifiers) : null;
+      if (outcome?.tuck) {
+        tuckWindow(start.window.id);
+        return;
+      }
+      useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: outcome?.next ?? pending });
+      if (!outcome) return;
+      if (start.operation.kind === "move") pulseFrame(start.window.id);
+      if (outcome.limitedBy) minimumWindowNotice(windowOf(outcome.limitedBy), start.area, minSizeOf(outcome.limitedBy, start.area));
     },
     onIdleEscape: visible && maximized ? () => setMaximization(null) : undefined,
   });
@@ -138,11 +176,8 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   };
   const toggleMaximize = (window: WindowState) => {
     gesture.cancel();
-    const state = useLayoutStore.getState();
-    const expected = state.layout.placement.canvas;
-    if (!expected) return;
-    const base = bringToFront(expected, window.id);
-    if (!state.commitCanvas({ session: state.session, expected, next: base })) return;
+    const base = useLayoutStore.getState().layout.placement.canvas;
+    if (!base) return;
     choose(window);
     setMaximization((current) => current?.window === window.id && current.base === base ? null : { window: window.id, base });
     focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
@@ -157,9 +192,13 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     event.stopPropagation();
     focusWithoutActivation(grabButton ?? document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
     const rect = rectsForArea(canvas, refs, area)[window.id]!;
-    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, rect, area, expected: canvas, session: state.session, topology, capture: grabButton ?? (event.currentTarget as HTMLElement) };
+    const capture = grabButton ?? (event.currentTarget as HTMLElement);
+    const stage = capture.closest<HTMLElement>("[data-canvas-stage]");
+    if (!stage) return;
+    const { left, top } = stage.getBoundingClientRect();
+    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, rect, area, expected: canvas, session: state.session, topology, capture, stage, origin: { x: left, y: top } };
     const next = bringToFront(canvas, window.id);
-    pendingRef.current = { next, atMinimum: false };
+    pendingRef.current = next;
     setDraft(next);
     gesture.begin(start);
     choose(window);
@@ -187,6 +226,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       if (!maximized && windowGrabButton(target)) { press(event, window, { kind: "move" }); return; }
       if (target instanceof Element && (target.closest("[data-resize-handle], [data-skip-canvas-activate]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
       choose(window);
+      if (maximized) return;
       const state = useLayoutStore.getState();
       state.commitCanvas({ session: state.session, expected: canvas, next: bringToFront(canvas, window.id) });
     },
@@ -197,6 +237,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
         const expected = state.layout.placement.canvas;
         if (!expected) return;
         choose(window);
+        if (maximized) return;
         state.commitCanvas({ session: state.session, expected, next: bringToFront(expected, window.id) });
       },
       onPointerDown: (event) => press(event, window, { kind: "move" }),
@@ -206,5 +247,5 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     },
     resize: (handle) => (event) => press(event, window, { kind: "resize", handle }),
   });
-  return { shown: draft ?? canvas, guides, dragging, dragCursor, activeResize, movingWindow, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
+  return { shown: draft ?? canvas, guides, preview, dragging, dragCursor, activeResize, movingWindow, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
 }

@@ -1,6 +1,6 @@
 import { DEFAULT_DENSITY, type Density } from "../../persist/density";
 import { kindSpec, type WindowId, type WindowKind, type WindowRef } from "../kinds";
-import type { CanvasPlacement, Rect } from "../placement";
+import type { CanvasPlacement, Rect, TuckedWindow } from "../placement";
 import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
 
 export const CASCADE_STEP = 24;
@@ -124,7 +124,7 @@ export function isAlwaysOnTop(placement: CanvasPlacement, id: WindowId): boolean
   return placement.alwaysOnTop?.includes(id) ?? false;
 }
 
-export function fitCanvas(placement: CanvasPlacement | null, windows: readonly WindowRef[], area: Area): CanvasPlacement {
+export function fitCanvas(placement: CanvasPlacement | null, windows: readonly WindowRef[], area: Area, tucked: readonly TuckedWindow[] = []): CanvasPlacement {
   if (!placement) {
     const { rects } = tidyWindows(windows, area);
     return {
@@ -133,6 +133,7 @@ export function fitCanvas(placement: CanvasPlacement | null, windows: readonly W
     };
   }
   const listed = new Set(windows.map(({ id }) => id));
+  const hidden = new Set(tucked.map(({ window }) => window));
   const rects = new Map<WindowId, Rect>();
   let changed = false;
   for (const [key, rect] of Object.entries(placement.rects) as [WindowId, Rect][]) {
@@ -143,7 +144,7 @@ export function fitCanvas(placement: CanvasPlacement | null, windows: readonly W
   for (const { id, kind, ladderDensity, minWidth } of windows) {
     if (rawOrder.includes(id)) continue;
     if (!rects.has(id)) {
-      const others = [...rects.values()].map((rect) => toPx(rect, area));
+      const others = [...rects].flatMap(([other, rect]) => (hidden.has(other) ? [] : [toPx(rect, area)]));
       rects.set(id, toRatio(placeNewWindow(kind, others, area, ladderDensity, minWidth), area));
       changed = true;
     }
@@ -200,11 +201,10 @@ export function toggleAlwaysOnTop(placement: CanvasPlacement, id: WindowId): Can
   return setAlwaysOnTop(placement, id, !isAlwaysOnTop(placement, id));
 }
 
-export function windowLayers(placement: CanvasPlacement, maximized: WindowId | null = null): ReadonlyMap<WindowId, number> {
+export function windowLayers(placement: CanvasPlacement): ReadonlyMap<WindowId, number> {
   const { order } = partitionOrder(placement.order, pinnedSet(placement));
   const layers = new Map<WindowId, number>();
   order.forEach((id, index) => layers.set(id, index + 1));
-  if (maximized !== null && layers.has(maximized)) layers.set(maximized, order.length + 1);
   return layers;
 }
 

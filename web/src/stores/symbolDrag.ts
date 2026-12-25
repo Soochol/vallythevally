@@ -3,7 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { isStockCode } from "../lib/symbol";
 import { isVenue } from "../lib/venue";
-import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
+import { WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 import { TAPE_INDEX_NOTICE, tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
@@ -43,6 +43,13 @@ interface SymbolDragState {
 
 export const isSymbolDropKind = (kind: WindowKind): boolean =>
   WINDOW_KINDS[kind].link === "follows" || kind === "tape_matrix";
+
+const SYMBOL_SET_SOURCES: ReadonlySet<WindowKind> = new Set<WindowKind>(["watchlist", "ranking", "screener"]);
+
+export function canStartSymbolSet(payload: SymbolDragPayload, windows: readonly WindowIdentity[]): boolean {
+  if (payload.cell !== undefined || !isStockCode(payload.code)) return false;
+  return windows.some((window) => window.id === payload.sourceWindow && SYMBOL_SET_SOURCES.has(window.kind));
+}
 
 export const useSymbolDragStore = create<SymbolDragState>((set) => ({
   payload: null,

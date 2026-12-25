@@ -1,6 +1,7 @@
 import { tidyWindows } from "../../layout/canvas/arrange";
 import { toRatio, workArea } from "../../layout/canvas/geometry";
 import { growForLadderDensity } from "../../layout/ladderHeight";
+import { fitTucked, visibleWindows } from "../../layout/tucked";
 import { shiftForLadderRate, type DockMemory } from "../../layout/ladderRate";
 import { placementForMode, type LayoutMode, type PlacementRoom } from "../../layout/modes";
 import type { WindowId } from "../../layout/kinds";
@@ -25,7 +26,7 @@ export function setPlacementMode(mode: LayoutMode) {
   if (useUiStore.getState().prefs.placementMode === mode) return;
   const room = workspacePlacementRoom();
   const state = useLayoutStore.getState();
-  if (room) state.settlePlacement(placementForMode(state.layout.placement, windowRefs(state.layout.windows), mode, room), { dirty: false });
+  if (room) state.settlePlacement(fitTucked(placementForMode(state.layout.placement, windowRefs(state.layout.windows), mode, room), state.layout.windows, mode), { dirty: false });
   useUiStore.getState().setPlacementMode(mode);
 }
 
@@ -116,10 +117,10 @@ export function tidyCanvas() {
   const state = useLayoutStore.getState();
   const area = state.canvasArea;
   if (!area) return;
-  const { rects, undersized } = tidyWindows(windowRefs(state.layout.windows), area);
+  const { rects, undersized } = tidyWindows(visibleWindows(windowRefs(state.layout.windows), state.layout.placement), area);
   const current = state.layout.placement.canvas;
   const canvas: CanvasPlacement = {
-    rects: Object.fromEntries(Object.entries(rects).map(([id, rect]) => [id, toRatio(rect, area)])),
+    rects: { ...current?.rects, ...Object.fromEntries(Object.entries(rects).map(([id, rect]) => [id, toRatio(rect, area)])) },
     order: current?.order ?? state.layout.windows.map((window) => window.id),
     ...(current?.alwaysOnTop?.length ? { alwaysOnTop: current.alwaysOnTop } : {}),
   };

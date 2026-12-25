@@ -3,13 +3,14 @@ import { listInsetBelowArea, workArea } from "../../layout/canvas/geometry";
 import { floatRects } from "../../layout/dock/floats";
 import type { Size } from "../../layout/dock/geometry";
 import type { WindowRef } from "../../layout/kinds";
-import type { DockFloat, DockPlacement } from "../../layout/placement";
+import type { DockFloat, DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { DockIcon } from "../../ui/icons";
-import { floatPanelId, type DockInteraction } from "./dockInteraction";
+import { chooseDockWindow, floatPanelId, type DockInteraction } from "./dockInteraction";
 import { DockTabStrip, TabListMenu, useStripOverflow } from "./DockTabStrip";
-import { WindowFrame } from "./WindowFrame";
+import { floatKey } from "./useDockMaximize";
+import { WindowFrame, type FrameBindings } from "./WindowFrame";
 import { WindowHeadLine } from "./WindowHeadLine";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 
@@ -57,17 +58,35 @@ function FloatHeader({ float, windows, activeWindow, activeName, interaction }: 
   );
 }
 
-export function DockFloats({ dock, windows, refs, area, interaction }: { dock: DockPlacement; windows: readonly WindowState[]; refs: readonly WindowRef[]; area: Size; interaction: DockInteraction }) {
+const onFreeHeadSpot = (target: EventTarget | null): boolean => !(target instanceof Element && target.closest("button, .link-dot, [popover]"));
+
+function enlargeableBindings(base: FrameBindings, window: WindowState, enlarged: boolean, toggle: () => void): FrameBindings {
+  const header: FrameBindings["header"] = {
+    ...(enlarged ? {} : base.header),
+    onDoubleClick: (event) => { if (onFreeHeadSpot(event.target)) toggle(); },
+    onKeyDown: (event) => {
+      const own = event.target === event.currentTarget;
+      if (own && event.key === "Enter") { event.preventDefault(); toggle(); return; }
+      if (!enlarged || (own && (event.key === "Delete" || event.key === "Backspace"))) base.header.onKeyDown?.(event);
+    },
+  };
+  return enlarged
+    ? { header, activate: () => chooseDockWindow(window.id), resize: () => undefined }
+    : { ...base, header };
+}
+
+export function DockFloats({ dock, windows, refs, area, interaction, enlarged, maximized, onToggleMaximize }: { dock: DockPlacement; windows: readonly WindowState[]; refs: readonly WindowRef[]; area: Size; interaction: DockInteraction; enlarged: ReadonlyMap<string, Rect> | null; maximized: string | null; onToggleMaximize(float: string): void }) {
   const active = useSelectionStore((s) => s.activeCell);
   const room = workArea(area.w, area.h);
   if (!room) return null;
   const boxes = floatRects(dock, refs, room);
   const ordered = [...dock.floats].sort((a, b) => a.id.localeCompare(b.id));
-  return <div className="dock-floats">
+  return <div className="dock-floats" data-enlarged={enlarged ? "" : undefined}>
     {ordered.map((float) => {
       const window = windows.find((candidate) => candidate.id === float.active);
       if (!window) return null;
       const name = windowName(windows, window);
+      const rect = enlarged?.get(floatKey(float.id)) ?? boxes[float.id]!;
       return (
         <WindowFrame
           key={float.id}
@@ -77,13 +96,14 @@ export function DockFloats({ dock, windows, refs, area, interaction }: { dock: D
           dragging={interaction.movingFloat === float.id}
           id={window.id}
           name={name}
-          rect={boxes[float.id]!}
-          insetBottom={listInsetBelowArea(window.kind, boxes[float.id]!, room)}
+          rect={rect}
+          insetBottom={listInsetBelowArea(window.kind, rect, room)}
           layer={dock.floats.indexOf(float) + 1}
           panelId={floatPanelId(float.id)}
           overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
-          bindings={interaction.floatBindings(float, window)}
-          maximized={false}
+          bindings={enlargeableBindings(interaction.floatBindings(float, window), window, enlarged !== null, () => onToggleMaximize(float.id))}
+          maximized={maximized === floatKey(float.id)}
+          resizable={!enlarged}
           active={window.kind === "chart" && active === window.id}
           activeResizeHandle={interaction.activeResize?.floatId === float.id ? interaction.activeResize.handle : null}
           header={<FloatHeader float={float} windows={windows} activeWindow={window} activeName={name} interaction={interaction} />}

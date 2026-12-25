@@ -19,7 +19,8 @@ export type CloseAvailability =
   | { readonly canClose: false; readonly reason: string };
 
 const CLOSABLE: CloseAvailability = { canClose: true, reason: null };
-const LAST_CHART: CloseAvailability = { canClose: false, reason: "차트 창은 하나 이상 있어야 합니다" };
+export const LAST_CHART_REASON = "차트 창은 하나 이상 있어야 합니다";
+const LAST_CHART: CloseAvailability = { canClose: false, reason: LAST_CHART_REASON };
 
 export const closeAvailability = (layout: EditableLayout, closing: { readonly kind: WindowKind }): CloseAvailability =>
   closing.kind === "chart" && chartWindows(layout).length <= 1 ? LAST_CHART : CLOSABLE;

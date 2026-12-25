@@ -4,12 +4,15 @@ import type { DockPlacement } from "../../layout/placement";
 import { useLayoutStore } from "../../stores/layout";
 import { useMaximizeRelease } from "./canvasRelease";
 
+export const groupKey = (group: string) => `group:${group}`;
+export const floatKey = (float: string) => `float:${float}`;
+
 export function useDockMaximize({ dock, enabled, dragging }: { dock: DockPlacement; enabled: boolean; dragging: boolean }) {
   const [requested, setRequested] = useState<string | null>(null);
   const session = useLayoutStore((s) => s.session);
-  const maximized = enabled && requested !== null && listGroups(dock.root).some((group) => group.id === requested) ? requested : null;
-  const end = useCallback(() => setRequested(null), []);
-  const toggle = useCallback((group: string) => setRequested((now) => (now === group ? null : group)), []);
+  const present = enabled && requested !== null && (listGroups(dock.root).some((group) => groupKey(group.id) === requested) || dock.floats.some((float) => floatKey(float.id) === requested));
+  const maximized = present ? requested : null;
+  const toggle = useCallback((key: string) => setRequested((now) => (now === key ? null : key)), []);
 
   useLayoutEffect(() => { if (maximized === null) setRequested(null); }, [maximized]);
   useLayoutEffect(() => { setRequested(null); }, [session]);
@@ -28,5 +31,5 @@ export function useDockMaximize({ dock, enabled, dragging }: { dock: DockPlaceme
     return () => document.removeEventListener("keydown", onKey);
   }, [maximized]);
 
-  return { maximized, toggle, end };
+  return { maximized, toggle };
 }

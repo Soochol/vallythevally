@@ -1,7 +1,7 @@
 import { placeNewWindow } from "../canvas/arrange";
 import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, toRatio, type Area, type Size } from "../canvas/geometry";
 import { tabLineHeight, type WindowId, type WindowRef } from "../kinds";
-import { nextFloatId, type DockFloat, type DockPlacement, type Rect } from "../placement";
+import { nextFloatId, type DockFloat, type DockPlacement, type Rect, type TuckedWindow } from "../placement";
 import { defaultDock, fitDock, promoteFirstFloat, type WindowList } from "./fit";
 import { layoutDock, type DockSpace } from "./geometry";
 import { findGroup, groupOfWindow, listGroups, newGroupId, putTab, reorderTabIn, selectTab, singleGroup, withoutTabFrom, withoutWindow, withTabIn } from "./tree";
@@ -80,12 +80,18 @@ export function frontFloat(dock: DockPlacement, floatId: string): DockPlacement 
   return !float || dock.floats.at(-1) === float ? dock : { ...dock, floats: [...dock.floats.filter((item) => item.id !== floatId), float] };
 }
 
-export function attachFloat(dock: DockPlacement, floatId: string, origins: DockOrigins, windows: WindowList): DockPlacement {
+export function attachFloat(dock: DockPlacement, floatId: string, origins: DockOrigins, windows: WindowList, tucked: readonly TuckedWindow[] = []): DockPlacement {
   const float = findFloat(dock, floatId);
   if (!float) return dock;
-  let current: DockPlacement = { ...dock, floats: dock.floats.filter((item) => item.id !== floatId) };
+  const hidden = new Set(tucked.map(({ window }) => window));
+  const staying = float.tabs.filter((tab) => hidden.has(tab));
+  const moving = float.tabs.filter((tab) => !hidden.has(tab));
+  const [left] = staying;
+  const [first] = moving;
+  if (!first) return dock;
+  let current: DockPlacement = { ...dock, floats: dock.floats.flatMap((item) => (item.id !== floatId ? [item] : left ? [{ ...item, tabs: staying, active: left }] : [])) };
   const fallback: WindowId[] = [];
-  for (const tab of float.tabs) {
+  for (const tab of moving) {
     const origin = origins.get(tab);
     if (origin && findGroup(current.root, origin)) current = putTab(current, tab, origin);
     else fallback.push(tab);
@@ -94,7 +100,7 @@ export function attachFloat(dock: DockPlacement, floatId: string, origins: DockO
     current = fitDock(current, windows);
     for (const tab of fallback) current = selectTab(current, tab);
   }
-  return selectTab(current, float.active);
+  return selectTab(current, moving.includes(float.active) ? float.active : first);
 }
 
 export function reconcileOrigins(before: DockPlacement | null, next: DockPlacement | null, origins: DockOrigins): DockOrigins {

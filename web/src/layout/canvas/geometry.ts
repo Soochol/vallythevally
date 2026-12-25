@@ -30,6 +30,11 @@ export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: De
 
 export const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));
 
+const STORED_GAP_RATIO = 0.02;
+
+export const widestTouchingGap = (rects: readonly Rect[], axis: Axis): number =>
+  Math.max(WINDOW_GAP, STORED_GAP_RATIO * Math.max(0, ...rects.map((rect) => spanOf(rect, axis).start + spanOf(rect, axis).size)));
+
 const headGrip = (rect: Rect, area: Area): number => Math.min(HEAD_GRIP, rect.w, area.w);
 
 export type Range = { lo: number; hi: number };
@@ -63,8 +68,30 @@ export function listInsetBelowArea(kind: WindowKind, rect: Rect, area: Area): nu
 
 const OVERLAP_TOLERANCE = 0.5;
 
-const overlaps = (a: Rect, b: Rect): boolean =>
-  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > OVERLAP_TOLERANCE && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > OVERLAP_TOLERANCE;
+export type Axis = "x" | "y";
+export type Span = { start: number; size: number };
+
+export const acrossOf = (axis: Axis): Axis => (axis === "x" ? "y" : "x");
+
+export const spanOf = (rect: Rect, axis: Axis): Span => (axis === "x" ? { start: rect.x, size: rect.w } : { start: rect.y, size: rect.h });
+
+export const withSpan = (rect: Rect, axis: Axis, { start, size }: Span): Rect =>
+  axis === "x" ? { ...rect, x: start, w: size } : { ...rect, y: start, h: size };
+
+export function sharedLength(a: Rect, b: Rect, axis: Axis): number {
+  const first = spanOf(a, axis);
+  const second = spanOf(b, axis);
+  return Math.min(first.start + first.size, second.start + second.size) - Math.max(first.start, second.start);
+}
+
+export const overlaps = (a: Rect, b: Rect, tolerance: number = OVERLAP_TOLERANCE): boolean =>
+  sharedLength(a, b, "x") > tolerance && sharedLength(a, b, "y") > tolerance;
+
+export function boundingRect(rects: readonly [Rect, ...Rect[]]): Rect {
+  const x = Math.min(...rects.map((rect) => rect.x));
+  const y = Math.min(...rects.map((rect) => rect.y));
+  return { x, y, w: Math.max(...rects.map((rect) => rect.x + rect.w)) - x, h: Math.max(...rects.map((rect) => rect.y + rect.h)) - y };
+}
 
 export function countOverlaps(rects: readonly Rect[]): number {
   let count = 0;

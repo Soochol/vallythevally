@@ -158,7 +158,7 @@ export type SymbolChange = { changed: WindowId[]; notice: string | null };
 
 export const ARRANGEMENT_STEPS = 20;
 export type Arrangement = Pick<EditableLayout, "windows" | "placement">;
-export type ArrangementStep = { id: number; before: Arrangement; dockOrigins: DockOrigins; groupSymbols: GroupSymbols; reclaimed?: ReclaimedWindow };
+export type ArrangementStep = { id: number; before: Arrangement; dockOrigins: DockOrigins; groupSymbols: GroupSymbols; reclaimed?: readonly ReclaimedWindow[] };
 export type DockRoom = { area: Size; gap: number };
 
 export const DEFAULT_LAYOUT_ID = "01900000-0000-7000-8000-000000000001";

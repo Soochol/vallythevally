@@ -8,7 +8,7 @@ import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import type { DockInteraction } from "./dockInteraction";
 import { focusWithoutActivation, revealTab } from "./focus";
-import { closeWindow } from "./manage";
+import { closeFromHeader } from "./manage";
 import { windowTabLabel } from "./tabLabel";
 import { hostSelector, type StripHost } from "./tabStripDom";
 import { useCloseAvailability } from "./windowHead";
@@ -61,7 +61,7 @@ function CloseTab({ window, selected, onClosed }: { window: WindowState; selecte
   const closing = useCloseAvailability(window);
   return (
     <button type="button" className="dock-tab-close" aria-label={`${name} 닫기`} title={closing.reason ?? undefined} disabled={!closing.canClose} tabIndex={selected ? 0 : -1}
-      onClick={() => { if (closeWindow(window.id, name)) onClosed(); }}>
+      onClick={(event) => { if (closeFromHeader(window.id, name, event.shiftKey)) onClosed(); }}>
       <CloseIcon size={12} />
     </button>
   );
