@@ -218,6 +218,11 @@ export async function sendNoContent(method: "POST" | "DELETE", path: string, jso
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
 
+export async function postBlob<T>(path: string, body: Blob): Promise<T> {
+  const res = await request(path, { method: "POST", body, headers: { "Content-Type": body.type } });
+  return (await res.json()) as T;
+}
+
 export interface MarketRoute {
   tryFetch(method: string, path: string, signal?: AbortSignal): Promise<Response | null>;
 }
@@ -234,6 +239,7 @@ export interface ApiSessionHooks {
   readonly brokerNotice: (message: string) => void;
   readonly brokerAnswered: () => void;
   readonly documents: DocumentRoute | null;
+  readonly accountFetch: typeof fetch;
 }
 
 const NO_SESSION: ApiSessionHooks = {
@@ -243,6 +249,7 @@ const NO_SESSION: ApiSessionHooks = {
   brokerNotice: () => {},
   brokerAnswered: () => {},
   documents: null,
+  accountFetch: (input, init) => fetch(input, init),
 };
 
 let session: ApiSessionHooks = NO_SESSION;
@@ -286,9 +293,10 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     const documents = isPublicMode() ? session.documents : null;
+    const send = isPublicMode() && method !== "GET" && path.startsWith("/v1/") ? session.accountFetch : fetch;
     res = documents !== null && documents.handles(method, path)
       ? await documents.handle(path, init)
-      : await fetch(path, { ...init, headers: { Accept: "application/json", ...init.headers } });
+      : await send(path, { ...init, headers: { Accept: "application/json", ...init.headers } });
   } catch (e) {
     if (init.signal?.aborted) throw e;
     throw new ApiRequestError("network", "서버에 연결하지 못했습니다");

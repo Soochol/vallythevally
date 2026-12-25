@@ -1,7 +1,7 @@
 import { type ApiSessionHooks, installApiSession } from "../api/http";
 import { useKiwoomStore } from "../stores/kiwoom";
 import { isMockEnvironment } from "../stores/kiwoomLink";
-import { documentFetch } from "./documentFetch";
+import { accountFetch } from "./accountFetch";
 import { DocumentAdapter, type SourceCheck } from "./documents";
 import { reportSignedOut } from "./signedOut";
 
@@ -12,7 +12,8 @@ export function appApiSession(sourceCheck: SourceCheck): ApiSessionHooks {
     brokerStopped: (message) => useKiwoomStore.getState().reportStopped(message),
     brokerNotice: (message) => useKiwoomStore.getState().reportNotice(message),
     brokerAnswered: () => useKiwoomStore.getState().clearNotice(),
-    documents: new DocumentAdapter(documentFetch, sourceCheck),
+    documents: new DocumentAdapter(accountFetch, sourceCheck),
+    accountFetch,
   };
 }
 

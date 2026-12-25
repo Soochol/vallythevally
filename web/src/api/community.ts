@@ -1,4 +1,4 @@
-import { deleteJson, getJson, putJson, responseError, sendJson, sendNoContent } from "./http";
+import { deleteJson, getJson, postBlob, putJson, sendJson, sendNoContent } from "./http";
 
 export const COMMUNITY_DISCLAIMER = "사용자 의견이며 투자 권유가 아닙니다";
 
@@ -303,17 +303,7 @@ export async function uploadCommunityImage(file: File | Blob): Promise<ImageItem
   if (!ALLOWED_IMAGE_MIMES.has(mime)) {
     throw new Error("PNG, JPEG, WEBP 이미지만 올릴 수 있습니다");
   }
-  const res = await fetch("/v1/community/images", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": mime,
-      Accept: "application/json",
-    },
-    body: file,
-  });
-  if (!res.ok) throw await responseError(res);
-  return (await res.json()) as ImageItem;
+  return postBlob<ImageItem>("/v1/community/images", file);
 }
 
 export function fetchPosts(params: FetchPostsParams = {}, signal?: AbortSignal): Promise<PostsListResponse> {

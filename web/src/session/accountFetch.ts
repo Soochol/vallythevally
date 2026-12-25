@@ -22,7 +22,7 @@ async function saysAccountChanged(response: Response): Promise<boolean> {
   return typeof body === "object" && body !== null && "code" in body && body.code === "account_changed";
 }
 
-export const documentFetch: typeof fetch = async (input, init) => {
+export const accountFetch: typeof fetch = async (input, init) => {
   await ensureAccountRead();
   const { screenAccount } = useAccountStore.getState();
   if (screenAccount === null) return fetch(input, init);

@@ -10,7 +10,7 @@ import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
 import { type Autosave, startAutosave } from "./autosave";
 import { DEFAULT_OPEN_MESSAGE, takeDefaultOpenRequest } from "./defaultOpen";
-import { ensureAccountRead } from "../session/documentFetch";
+import { ensureAccountRead } from "../session/accountFetch";
 import { adoptUnownedDrafts } from "./draftStorage";
 import { layoutReceipt } from "./layoutReceipt";
 import { restore } from "./restore";
