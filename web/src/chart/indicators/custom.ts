@@ -1,0 +1,106 @@
+import { customNameOf, type CustomDefinition } from "../../lib/customDefinition";
+import type { ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
+import type { IndicatorColor, IndicatorSpec } from "./kinds";
+
+export type { CustomDefinition };
+
+export interface CustomSpec {
+  kind: "custom";
+  indicatorId: string;
+  params: Record<string, number>;
+  definition: CustomDefinition | null;
+}
+
+export const CUSTOM_VIEWS = ["line", "bar", "area", "hidden"] as const;
+export type CustomView = (typeof CUSTOM_VIEWS)[number];
+
+export interface CustomPlotStyle {
+  color?: IndicatorColor;
+  width?: number;
+  view?: CustomView;
+  dashed?: boolean;
+}
+
+export type CustomPlotStyles = Readonly<Record<string, CustomPlotStyle>>;
+
+export const plotStyleOf = (styles: CustomPlotStyles | undefined, label: string): CustomPlotStyle | undefined =>
+  styles !== undefined && Object.hasOwn(styles, label) ? styles[label] : undefined;
+
+export const isPlotWidth = (value: unknown): value is number => typeof value === "number" && value >= 1 && value <= 5;
+
+export type CustomLineId = `plot:${string}`;
+
+export interface CustomParam {
+  key: string;
+  label: string;
+  value: number;
+  spec: ScriptParamSpec;
+}
+
+export const CUSTOM_FALLBACK_NAME = "내 지표";
+
+export function isCustom(spec: IndicatorSpec): spec is CustomSpec {
+  return spec.kind === "custom";
+}
+
+export const hasCustomIndicator = (configs: readonly { readonly spec: IndicatorSpec }[]): boolean => configs.some((config) => isCustom(config.spec));
+
+export function customName(spec: CustomSpec): string {
+  return spec.definition?.name ?? customNameOf(spec.indicatorId) ?? CUSTOM_FALLBACK_NAME;
+}
+
+export function customTitle(spec: CustomSpec): string {
+  return [customName(spec), ...customParams(spec).map(({ value }) => String(value))].join(" ");
+}
+
+export function customLineId(label: string): CustomLineId {
+  return `plot:${label}`;
+}
+
+export function customLineIds(spec: CustomSpec): CustomLineId[] {
+  return spec.definition?.plots.map((plot) => customLineId(plot.label)) ?? [];
+}
+
+export function customPlot(spec: CustomSpec, lineId: string): ScriptPlotSpec | undefined {
+  return spec.definition?.plots.find((plot) => customLineId(plot.label) === lineId);
+}
+
+export function customParamKey(param: ScriptParamSpec): string {
+  return param.name ?? `#${param.id}`;
+}
+
+export const paramGrid = (param: ScriptParamSpec): number | null => param.step ?? ([param.value, param.low, param.high].every(Number.isInteger) ? 1 : null);
+
+export function fitParam(param: ScriptParamSpec, value: number): number {
+  if (value === param.value) return value;
+  const clamped = Math.min(param.high, Math.max(param.low, value));
+  const step = paramGrid(param);
+  if (step === null) return clamped;
+  const at = (steps: number) => Number((param.low + steps * step).toFixed(10));
+  const steps = Math.round((clamped - param.low) / step);
+  return at(at(steps) > param.high ? steps - 1 : steps);
+}
+
+export function paramValue(param: ScriptParamSpec, chosen: Readonly<Record<string, number>>): number {
+  const key = customParamKey(param);
+  return Object.hasOwn(chosen, key) ? fitParam(param, chosen[key]!) : param.value;
+}
+
+export function customParams(spec: CustomSpec): CustomParam[] {
+  return (spec.definition?.params ?? []).map((param) => ({
+    key: customParamKey(param),
+    label: param.label ?? param.name ?? "값",
+    value: paramValue(param, spec.params),
+    spec: param,
+  }));
+}
+
+export const keptOutOfStorage = new Set<string>();
+
+export function usesProgramNet(spec: IndicatorSpec): boolean {
+  return isCustom(spec) && spec.definition?.series.includes("program_net") === true;
+}
+
+export function storedSpec(spec: IndicatorSpec): IndicatorSpec {
+  return isCustom(spec) && spec.definition !== null ? { ...spec, definition: null } : spec;
+}

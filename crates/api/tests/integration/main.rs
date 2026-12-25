@@ -8,6 +8,7 @@ mod audit;
 mod community;
 mod community_level;
 mod community_retention;
+mod custom_indicator_migration;
 mod documents;
 mod email_login;
 mod email_migration;

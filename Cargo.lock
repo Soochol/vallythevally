@@ -3262,6 +3262,7 @@ dependencies = [
 name = "setup"
 version = "0.1.0"
 dependencies = [
+ "script",
  "serde",
  "serde_json",
  "ts-rs",

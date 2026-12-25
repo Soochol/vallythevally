@@ -1,0 +1,149 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
+import { defaultPlotColor } from "../../chart/indicators/customResolve";
+import { paramProblem } from "./paramProblem";
+import type { IndicatorConfig } from "../../chart/settings";
+import type { WindowId } from "../../layout/kinds";
+import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
+import { useCell, useLayoutStore } from "../../stores/layout";
+import { Errors, Row } from "../../ui/DialogParts";
+import { ColorTable } from "../color/ColorTable";
+import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
+import { useColorMore } from "../color/colorMore";
+import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import type { ScriptPlotSpec } from "../../wasm/script/script";
+
+const VIEWS = [
+  { value: "line", label: "선" },
+  { value: "bar", label: "막대" },
+  { value: "area", label: "면" },
+  { value: "hidden", label: "숨김" },
+] as const satisfies readonly SegmentedOption<CustomView>[];
+
+const WIDTHS = [
+  { value: "1", label: "가늘게" },
+  { value: "2", label: "보통" },
+  { value: "3", label: "굵게" },
+] as const satisfies readonly SegmentedOption<"1" | "2" | "3">[];
+
+const PLACES = [
+  { value: "price", label: "봉 위" },
+  { value: "panel", label: "아래 패널" },
+] as const satisfies readonly SegmentedOption<"price" | "panel">[];
+
+const widthChoice = (width: number | undefined): "1" | "2" | "3" => (width === undefined || width < 1.5 ? "1" : width < 2.5 ? "2" : "3");
+
+export const useCustomEntry = (indicatorId: string | null): LibraryEntry | undefined =>
+  useCustomIndicators((s) => s.entries.find((entry) => entry.id === indicatorId));
+
+export function CustomParamRow({ cellId, config, param, focused = false }: { cellId: WindowId; config: IndicatorConfig; param: CustomParam; focused?: boolean }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(String(param.value));
+  const problem = paramProblem(param.spec, text);
+
+  useEffect(() => {
+    setText((current) => (Number(current) === param.value ? current : String(param.value)));
+  }, [param.value]);
+  useEffect(() => {
+    if (!focused) return;
+    input.current?.focus({ preventScroll: true });
+    input.current?.select();
+  }, [focused]);
+
+  const change = (value: string) => {
+    setText(value);
+    if (paramProblem(param.spec, value) !== null || !isCustom(config.spec)) return;
+    useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: { ...config.spec, params: { ...config.spec.params, [param.key]: Number(value) } } });
+  };
+
+  return (
+    <Row label={param.label} labelFor={id}>
+      <input
+        ref={input}
+        id={id}
+        data-field={param.key}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        className="ui-field w-24"
+        value={text}
+        aria-invalid={problem !== null}
+        aria-describedby={problem === null ? undefined : `${id}-error`}
+        onChange={(event) => change(event.target.value)}
+        onBlur={() => setText(String(param.value))}
+      />
+      <Errors id={`${id}-error`} messages={problem === null ? [] : [problem]} />
+    </Row>
+  );
+}
+
+function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: IndicatorConfig; plot: ScriptPlotSpec; slot: number }) {
+  const ids = useId();
+  const more = useColorMore();
+  const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, plot.label) ?? {};
+  const view = chosen.view ?? plot.view;
+  const toned = view === "bar" && plot.tone !== "none";
+  const patch = (next: CustomPlotStyle) =>
+    useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [plot.label]: next } } });
+  const { color: _color, ...uncolored } = chosen;
+
+  return (
+    <section aria-labelledby={ids} className="ind-form-sec">
+      <h4 id={ids} className="ind-form-heading">{plot.label}</h4>
+      <Row label="모양">
+        <Segmented label={`${plot.label} 모양`} mode="pressed" variant="plain" size="xs" options={VIEWS} value={view} onChange={(next) => patch({ ...chosen, view: next })} />
+      </Row>
+      {(view === "line" || view === "area") && (
+        <Row label="굵기">
+          <Segmented label={`${plot.label} 굵기`} mode="pressed" variant="plain" size="xs" options={WIDTHS} value={widthChoice(chosen.width)} onChange={(next) => patch({ ...chosen, width: Number(next) })} />
+        </Row>
+      )}
+      {toned && (
+        <Row label="색">
+          <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(slot) } : uncolored)}>
+            {chosen.color !== undefined ? (plot.tone === "candle" ? "봉 색 따르기" : "오름·내림 색 따르기") : "한 가지 색 고르기"}
+          </button>
+        </Row>
+      )}
+      {view !== "hidden" && (!toned || chosen.color !== undefined) && (
+        <ColorTable
+          label={`${plot.label} 색`}
+          value={chosen.color ?? defaultPlotColor(slot)}
+          theme={DASHED_INDICATOR_SWATCHES}
+          legacyTheme={LEGACY_INDICATOR_SWATCHES}
+          width={Number(widthChoice(chosen.width))}
+          more={more}
+          startFolded
+          adaptContrast
+          onChange={(color) => patch({ ...chosen, color })}
+        />
+      )}
+    </section>
+  );
+}
+
+export function CustomSettings({ cellId, configId, field = null }: { cellId: WindowId; configId: string; field?: string | null }) {
+  const config = useCell(cellId).chartSettings.indicators.find((item) => item.id === configId);
+  const spec = config && isCustom(config.spec) ? config.spec : null;
+  const definition = useCustomEntry(spec?.indicatorId ?? null)?.definition;
+  if (!config || !spec) return null;
+  if (!definition) return <p className="ind-form-note">코드에 고칠 곳이 있습니다. 코드를 열어 고치세요.</p>;
+  const params = customParams({ ...spec, definition });
+  return (
+    <div className="ind-form">
+      {params.length > 0 && (
+        <section aria-label="조절값" className="ind-form-sec">
+          <h4 className="ind-form-heading">조절값</h4>
+          {params.map((param) => <CustomParamRow key={param.key} cellId={cellId} config={config} param={param} focused={param.key === field} />)}
+        </section>
+      )}
+      {definition.plots.map((plot, slot) => <CustomLine key={plot.label} cellId={cellId} config={config} plot={plot} slot={slot} />)}
+      <section aria-label="그리는 자리" className="ind-form-sec">
+        <Row label="그리는 자리">
+          <Segmented label="그리는 자리" mode="pressed" variant="plain" size="xs" options={PLACES} value={config.panel === "price" ? "price" : "panel"} onChange={(place) => useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, place)} />
+        </Row>
+      </section>
+    </div>
+  );
+}

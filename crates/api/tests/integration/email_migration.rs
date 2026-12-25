@@ -80,7 +80,11 @@ async fn the_email_login_migration_keeps_every_existing_row_and_google_and_naver
 
     sqlx::migrate!("./migrations-sqlite").run(&pool).await.unwrap();
 
-    assert_eq!(rows(&pool, &columns_before).await, rows_before);
+    let mut kept = rows_before;
+    let kinds = kept.get_mut("document_kinds").unwrap();
+    kinds.push("'custom_indicators'".to_owned());
+    kinds.sort();
+    assert_eq!(rows(&pool, &columns_before).await, kept);
     let violations = sqlx::query("PRAGMA foreign_key_check").fetch_all(&pool).await.unwrap();
     assert!(violations.is_empty());
     let closing = sqlx::query("UPDATE accounts SET nickname = 'x' WHERE id = $1").bind(vec![3u8; 16]).execute(&pool).await;

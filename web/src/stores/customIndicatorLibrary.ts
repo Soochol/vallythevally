@@ -1,0 +1,327 @@
+import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
+import { deleteCustomIndicator, fetchCustomIndicators, saveCustomIndicator } from "../api/customIndicators";
+import { ApiRequestError } from "../api/http";
+import { withReadRetry } from "../api/retry";
+import { serverNow, useServerClock } from "../api/serverClock";
+import { loadCustomDefiner } from "../lib/customDefiner";
+import type { DefineCustomIndicator } from "../lib/customDefinition";
+import { type CustomIndicatorDraft, LOCAL_CUSTOM_INDICATORS_KEY, type LibraryState, MAX_CUSTOM_INDICATORS, useCustomIndicators } from "./customIndicators";
+import { usePersistStore, type BootPhase } from "./persist";
+import { useSelectionStore } from "./selection";
+
+type Mode = "local" | "account";
+
+const modeOf = (phase: BootPhase): Mode | null => (phase.kind === "restoring" ? null : phase.kind === "visitor" ? "local" : "account");
+
+let wanted = false;
+let loadedMode: Mode | null = null;
+let generation = 0;
+let loading: Promise<void> = Promise.resolve();
+let docs = new Map<string, CustomIndicatorInput>();
+const revisions = new Map<string, number>();
+const chains = new Map<string, Promise<unknown>>();
+const unsaved = new Map<string, CustomIndicatorInput | null>();
+const unstored = new Set<string>();
+let definer: DefineCustomIndicator | null = null;
+
+const SAVE_PAUSE_MS = 800;
+
+interface Waiting {
+  doc: CustomIndicatorInput;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  readonly done: Promise<void>;
+  settle(sent: Promise<void>): void;
+}
+
+const waiting = new Map<string, Waiting>();
+const failed = new WeakSet<CustomIndicatorInput>();
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function isStoredDoc(value: unknown): value is CustomIndicatorInput {
+  if (!isRecord(value) || !isRecord(value.look)) return false;
+  return typeof value.id === "string" && value.id !== ""
+    && typeof value.name === "string"
+    && typeof value.source === "string"
+    && typeof value.revision === "number"
+    && Array.isArray(value.look.plots)
+    && value.look.plots.every((plot) => isRecord(plot) && typeof plot.label === "string");
+}
+
+export function readLocalCustomIndicators(): CustomIndicatorInput[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(LOCAL_CUSTOM_INDICATORS_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter(isStoredDoc).map((doc) => ({ ...doc, name: doc.name.trim() })) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal(list: readonly CustomIndicatorInput[]): void {
+  if (list.length === 0) localStorage.removeItem(LOCAL_CUSTOM_INDICATORS_KEY);
+  else localStorage.setItem(LOCAL_CUSTOM_INDICATORS_KEY, JSON.stringify(list));
+}
+
+const inputOf = ({ id, name, source, look, revision }: CustomIndicatorInput): CustomIndicatorInput => ({ id, name, source, look, revision });
+
+function publish(status: LibraryState["status"] = "ready"): void {
+  if (!definer && docs.size > 0) return;
+  const entries = [...docs.values()].map((doc) => ({ ...doc, definition: definer?.(doc.name, doc.source) ?? null }));
+  useCustomIndicators.setState({ status, entries });
+}
+
+function nextRevision(previous: number): number {
+  return Math.max(previous + 1, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin)) + 1, Date.now() + 1);
+}
+
+async function putAccount(doc: CustomIndicatorInput, keepalive?: boolean): Promise<CustomIndicatorInput> {
+  try {
+    return inputOf(await saveCustomIndicator(doc, keepalive));
+  } catch (error) {
+    if (!(error instanceof ApiRequestError && error.code === "stale_revision")) throw error;
+    const newer = Number(/revision\s+(\d+)/.exec(error.message)?.[1] ?? 0);
+    const retry = { ...doc, revision: nextRevision(Math.max(doc.revision, newer)) };
+    revisions.set(doc.id, retry.revision);
+    return inputOf(await saveCustomIndicator(retry, keepalive));
+  }
+}
+
+async function migrate(account: Map<string, CustomIndicatorInput>): Promise<void> {
+  const done = new Map<string, number>();
+  for (const local of readLocalCustomIndicators()) {
+    const held = account.get(local.id);
+    if (held && held.revision >= local.revision) {
+      done.set(local.id, local.revision);
+      continue;
+    }
+    try {
+      account.set(local.id, inputOf(await saveCustomIndicator(local)));
+      done.set(local.id, local.revision);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "stale_revision") done.set(local.id, local.revision);
+      else {
+        account.set(local.id, local);
+        console.warn(`내 지표를 계정으로 옮기지 못했습니다: ${local.name}`, error);
+      }
+    }
+  }
+  if (done.size > 0) writeLocal(readLocalCustomIndicators().filter((doc) => done.get(doc.id) !== doc.revision));
+}
+
+async function load(mode: Mode): Promise<void> {
+  const current = ++generation;
+  if (loadedMode !== mode) {
+    docs = new Map();
+    unsaved.clear();
+    unstored.clear();
+    for (const id of [...waiting.keys()]) cancelWaiting(id);
+    useCustomIndicators.setState({ status: "loading", entries: [] });
+  }
+  loadedMode = mode;
+  try {
+    const list = mode === "local" ? readLocalCustomIndicators() : (await withReadRetry((signal) => fetchCustomIndicators(signal), new AbortController().signal)).map(inputOf);
+    const next = new Map(list.map((doc) => [doc.id, doc]));
+    if (mode === "account") await migrate(next);
+    if (next.size > 0 || unsaved.size > 0) definer ??= await loadCustomDefiner();
+    if (current !== generation) return;
+    for (const [id, doc] of unsaved) {
+      if (doc) next.set(id, doc);
+      else next.delete(id);
+    }
+    for (const id of unstored) {
+      const doc = docs.get(id);
+      if (doc) next.set(id, doc);
+    }
+    docs = next;
+    for (const doc of docs.values()) revisions.set(doc.id, Math.max(doc.revision, revisions.get(doc.id) ?? 0));
+    publish();
+  } catch (error) {
+    if (current !== generation) return;
+    console.warn("내 지표를 불러오지 못했습니다", error);
+    useCustomIndicators.setState({ status: "error", entries: useCustomIndicators.getState().entries });
+  }
+}
+
+function sync(): void {
+  const mode = modeOf(usePersistStore.getState().phase);
+  if (mode === null) return;
+  if (mode === loadedMode && useCustomIndicators.getState().status !== "error") return;
+  if (!wanted && loadedMode === null && !(mode === "account" && readLocalCustomIndicators().length > 0)) return;
+  loading = load(mode);
+}
+
+export function loadLibrary(explicit: boolean): Promise<void> {
+  wanted ||= explicit;
+  sync();
+  return loading;
+}
+
+usePersistStore.subscribe((state, previous) => {
+  if (state.phase !== previous.phase) sync();
+});
+
+function chained<T>(id: string, run: () => Promise<T>): Promise<T> {
+  const next = (chains.get(id) ?? Promise.resolve()).then(run, run);
+  chains.set(id, next.catch(() => {}));
+  return next;
+}
+
+const currentMode = (): Mode => modeOf(usePersistStore.getState().phase) ?? "account";
+
+async function persist(doc: CustomIndicatorInput, keepalive?: boolean): Promise<void> {
+  if (currentMode() === "local") writeLocal([...readLocalCustomIndicators().filter((held) => held.id !== doc.id), doc]);
+  else await putAccount(doc, keepalive);
+}
+
+function cancelWaiting(id: string): void {
+  const held = waiting.get(id);
+  if (!held) return;
+  waiting.delete(id);
+  clearTimeout(held.timer);
+  held.settle(Promise.resolve());
+}
+
+function send(id: string, keepalive?: boolean): void {
+  const held = waiting.get(id);
+  if (!held) return;
+  waiting.delete(id);
+  clearTimeout(held.timer);
+  held.settle(chained(id, () => persist(held.doc, keepalive)));
+}
+
+function afterPause(doc: CustomIndicatorInput): Promise<void> {
+  if (currentMode() === "local") return chained(doc.id, () => persist(doc));
+  let held = waiting.get(doc.id);
+  if (!held) {
+    let settle!: Waiting["settle"];
+    const done = new Promise<void>((resolve, reject) => {
+      settle = (sent) => void sent.then(resolve, reject);
+    });
+    held = { doc, timer: undefined, done, settle };
+    waiting.set(doc.id, held);
+  }
+  held.doc = doc;
+  clearTimeout(held.timer);
+  held.timer = setTimeout(() => send(doc.id), SAVE_PAUSE_MS);
+  return held.done;
+}
+
+async function store(doc: CustomIndicatorInput): Promise<void> {
+  try {
+    await afterPause(doc);
+  } catch (error) {
+    failed.add(doc);
+    throw error;
+  }
+  if (unsaved.get(doc.id) === doc) unsaved.delete(doc.id);
+}
+
+export function flushDocuments(keepalive?: boolean): void {
+  for (const doc of unsaved.values()) {
+    if (doc && failed.delete(doc)) store(doc).catch(() => {});
+  }
+  for (const id of [...waiting.keys()]) send(id, keepalive);
+}
+
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => flushDocuments(true));
+
+export async function holdDocument(input: CustomIndicatorDraft): Promise<void> {
+  await loadLibrary(true);
+  definer ??= await loadCustomDefiner();
+  if (docs.has(input.id)) return;
+  unstored.add(input.id);
+  docs.set(input.id, { ...input, revision: 0 });
+  publish(useCustomIndicators.getState().status);
+}
+
+export async function saveDocument(input: CustomIndicatorDraft): Promise<void> {
+  await loadLibrary(true);
+  if (!docs.has(input.id) && docs.size >= MAX_CUSTOM_INDICATORS) {
+    const message = `내 지표는 ${MAX_CUSTOM_INDICATORS}개까지 저장할 수 있습니다`;
+    useSelectionStore.getState().showToast(message, { tone: "error" });
+    throw new Error(message);
+  }
+  definer ??= await loadCustomDefiner();
+  const revision = nextRevision(revisions.get(input.id) ?? 0);
+  const doc: CustomIndicatorInput = { ...input, name: input.name.trim(), revision };
+  revisions.set(doc.id, revision);
+  unstored.delete(doc.id);
+  docs.set(doc.id, doc);
+  unsaved.set(doc.id, doc);
+  publish(useCustomIndicators.getState().status);
+  try {
+    await store(doc);
+  } catch (error) {
+    if (unsaved.get(doc.id) === doc) useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 저장하지 못했습니다`, { tone: "error" });
+    throw error;
+  }
+}
+
+function forgetLocal(id: string): void {
+  const local = readLocalCustomIndicators();
+  if (local.some((doc) => doc.id === id)) writeLocal(local.filter((doc) => doc.id !== id));
+}
+
+function drop(id: string): Promise<void> {
+  cancelWaiting(id);
+  docs.delete(id);
+  unsaved.set(id, null);
+  publish(useCustomIndicators.getState().status);
+  return chained(id, async () => {
+    if (currentMode() === "account") {
+      await deleteCustomIndicator(id).catch((error: unknown) => {
+        if (!(error instanceof ApiRequestError && error.code === "not_found")) throw error;
+      });
+    }
+    forgetLocal(id);
+  }).then(() => {
+    if (unsaved.get(id) === null) unsaved.delete(id);
+  });
+}
+
+export function removeDocument(id: string): void {
+  const doc = docs.get(id);
+  if (!doc) return;
+  let undone = false;
+  const restore = () => {
+    undone = true;
+    void saveDocument({ id: doc.id, name: doc.name, source: doc.source, look: doc.look }).catch(() => {});
+  };
+  const dropped = drop(id);
+  useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지웠습니다`, { available: () => !undone, run: restore });
+  dropped.catch((error: unknown) => {
+    console.warn("내 지표를 지우지 못했습니다", error);
+    if (undone || unsaved.get(id) !== null) return;
+    unsaved.delete(id);
+    docs.set(id, doc);
+    publish(useCustomIndicators.getState().status);
+    useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지우지 못했습니다`, { tone: "error" });
+  });
+}
+
+export async function discardDocument(id: string): Promise<void> {
+  await loadLibrary(true);
+  definer ??= await loadCustomDefiner();
+  if (!docs.has(id)) return;
+  if (unstored.delete(id)) {
+    docs.delete(id);
+    publish(useCustomIndicators.getState().status);
+    return;
+  }
+  await drop(id).catch((error: unknown) => console.warn("내 지표를 지우지 못했습니다", error));
+}
+
+export function resetCustomIndicators(): void {
+  wanted = false;
+  loadedMode = null;
+  generation += 1;
+  loading = Promise.resolve();
+  docs = new Map();
+  revisions.clear();
+  chains.clear();
+  unsaved.clear();
+  unstored.clear();
+  for (const held of waiting.values()) clearTimeout(held.timer);
+  waiting.clear();
+  useCustomIndicators.setState({ status: "loading", entries: [] });
+}

@@ -2,8 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
 use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFunction};
+use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
+use crate::indicator::{Indicator, Plot};
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 
@@ -82,7 +84,9 @@ struct Checker<'m> {
     expand_depth: usize,
     seen: HashSet<StrategyFunction>,
     other_action: bool,
-    buy_written: bool,
+    mode: Mode,
+    required_written: bool,
+    plots: Vec<Plot>,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
     strategy_span: Option<Span>,
@@ -95,7 +99,7 @@ struct Checker<'m> {
     tf_calls: Vec<(Period, Span)>,
 }
 
-pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Program, Diagnostics> {
+fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnostics) -> Checker<'m> {
     let mut checker = Checker {
         lines: source.split('\n').map(|l| l.chars().collect()).collect(),
         graph: Graph::default(),
@@ -108,7 +112,9 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         expand_depth: 0,
         seen: HashSet::new(),
         other_action: false,
-        buy_written: false,
+        mode,
+        required_written: false,
+        plots: Vec::new(),
         assign_target: None,
         expanded_nodes: 0,
         strategy_span: None,
@@ -127,13 +133,21 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         }
         checker.top_statement(stmt);
     }
+    checker
+}
+
+pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Program, Diagnostics> {
+    let mut checker = walk(Mode::Strategy, source, module, diagnostics);
     checker.check_minute_strategy();
     checker.check_tf_periods();
-    if !checker.buy_written {
-        let origin = Span::new(Pos::origin(), Pos::origin());
-        checker.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
-    }
+    checker.check_required_call();
     if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
+}
+
+pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
+    let mut checker = walk(Mode::Indicator, source, module, diagnostics);
+    checker.check_required_call();
+    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots }) } else { Err(checker.diagnostics) }
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -421,6 +435,26 @@ impl<'m> Checker<'m> {
         Ok(())
     }
 
+    fn check_required_call(&mut self) {
+        if !self.required_written {
+            let origin = Span::new(Pos::origin(), Pos::origin());
+            self.diagnostics.report(origin, Category::Invalid, self.mode.missing_required_call());
+        }
+    }
+
+    fn usable(&mut self, name: &str, span: Span) -> Check<()> {
+        match self.mode.unavailable(name) {
+            Some(reason) => self.fail(span, Category::Invalid, format!("`{name}`: {reason}")),
+            None => Ok(()),
+        }
+    }
+
+    fn reject_unavailable_call(&mut self, expr: &Expr) -> bool {
+        let ExprKind::Call { callee, .. } = &expr.kind else { return false };
+        let ExprKind::Name(name) = &callee.kind else { return false };
+        self.usable(name, callee.span).is_err()
+    }
+
     fn top_statement(&mut self, stmt: &'m Stmt) {
         self.statement(stmt, &mut Env::Global, false);
     }
@@ -470,8 +504,11 @@ impl<'m> Checker<'m> {
                 }
             }
             StmtKind::Expr(expr) if matches!(env, Env::Global) => {
+                if self.reject_unavailable_call(expr) {
+                    return;
+                }
                 if self.conditional > 0 && is_strategy_call(expr) {
-                    self.report(expr.span, Category::Invalid, "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.");
+                    self.report(expr.span, Category::Invalid, self.mode.call_in_param_branch());
                     return;
                 }
                 self.expression_statement(expr);
@@ -632,10 +669,13 @@ impl<'m> Checker<'m> {
             && let ExprKind::Name(name) = &callee.kind
             && let Some(function) = StrategyFunction::from_name(name)
         {
-            if function == StrategyFunction::Buy {
-                self.buy_written = true;
+            if function == self.mode.required_call() {
+                self.required_written = true;
             }
-            let _ = self.strategy_call(function, args, expr.span);
+            let _ = match (self.mode, function) {
+                (Mode::Indicator, StrategyFunction::Plot) => self.indicator_plot(args, expr.span),
+                _ => self.strategy_call(function, args, expr.span),
+            };
             return;
         }
         if matches!(expr.kind, ExprKind::Str { .. }) {
@@ -643,7 +683,7 @@ impl<'m> Checker<'m> {
             return;
         }
         if self.eval(expr, None).is_ok() {
-            self.report(expr.span, Category::Invalid, "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `buy(when=…)` 같은 전략 함수에 넣으세요.");
+            self.report(expr.span, Category::Invalid, self.mode.unused_result());
         }
     }
 
@@ -679,6 +719,9 @@ impl<'m> Checker<'m> {
                 }
                 StmtKind::Expr(expr) => {
                     usable = false;
+                    if self.reject_unavailable_call(expr) {
+                        continue;
+                    }
                     match &expr.kind {
                         ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if StrategyFunction::from_name(n).is_some()) => {
                             let callee_name = match &callee.kind {
@@ -781,6 +824,7 @@ impl<'m> Checker<'m> {
         candidates.extend(builtins::Builtin::all().map(|b| b.name().to_string()));
         candidates.extend(StrategyFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), "True".to_string(), "False".to_string()]);
+        candidates.retain(|c| self.mode.unavailable(c).is_none());
         candidates.extend(self.globals.keys().cloned());
         if let Some(locals) = locals {
             candidates.extend(locals.values.keys().cloned());
@@ -805,6 +849,7 @@ impl<'m> Checker<'m> {
         if let Some(value) = self.lookup(name, span, locals)? {
             return Ok(value);
         }
+        self.usable(name, span)?;
         if let Some(field) = SeriesField::from_name(name) {
             let node = match self.frame {
                 Some(period) => Node::SeriesIn(field, period),
@@ -1049,6 +1094,7 @@ impl<'m> Checker<'m> {
                         _ => self.fail(callee.span, Category::Invalid, format!("{} 함수가 아니라 부를 수 없습니다.", topic(name))),
                     };
                 }
+                self.usable(name, callee.span)?;
                 if name == "open" {
                     return self.fail(callee.span, Category::Blocked(Blocked::Escape), "`open()`은 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다. 시가는 괄호 없이 `open`으로 씁니다.");
                 }
@@ -1334,7 +1380,7 @@ impl<'m> Checker<'m> {
             return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
         };
         if let Some(negative) = bounds.into_iter().find(|v| *v < 0.0) {
-            return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `{}`은 아직 오지 않은 봉을 봅니다.", number_text(negative)));
+            return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `{}`은 아직 오지 않은 봉을 봅니다.{}", number_text(negative), self.mode.lookahead_hint()));
         }
         self.integer_in(id, span, what, 0.0, limits::LENGTH_MAX)
     }
@@ -1506,13 +1552,71 @@ impl<'m> Checker<'m> {
         if function != StrategyFunction::Strategy {
             self.other_action = true;
         }
-        let size: u64 = action.exprs().iter().map(|id| self.graph.tree_size(*id)).fold(0, u64::saturating_add);
+        self.expand(&action.exprs(), span)?;
+        self.actions.push(ActionAt { action, span });
+        Ok(())
+    }
+
+    fn expand(&mut self, roots: &[ExprId], span: Span) -> Check<()> {
+        let size: u64 = roots.iter().map(|id| self.graph.tree_size(*id)).fold(0, u64::saturating_add);
         self.expanded_nodes = self.expanded_nodes.saturating_add(size);
         if self.expanded_nodes > limits::EXPANDED_NODES {
             return self.fail(span, Category::Limit, format!("한도를 넘었습니다: 펼친 뒤 식 마디 수 {} / {}", grouped(self.expanded_nodes), grouped(limits::EXPANDED_NODES)));
         }
-        self.actions.push(ActionAt { action, span });
         Ok(())
+    }
+
+    fn plot_room(&mut self, taken: usize, span: Span) -> Check<()> {
+        if taken >= limits::PLOTS {
+            return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `plot` 수 {} / {}", taken + 1, limits::PLOTS));
+        }
+        Ok(())
+    }
+
+    fn plot_label(&mut self, slot: Option<(Value, Span)>, span: Span) -> Check<String> {
+        match self.text_arg(StrategyFunction::Plot, "label", slot) {
+            Ok(Some(text)) => Ok(text),
+            Ok(None) => self.fail(span, Category::Invalid, "`plot`에 `label` 인수가 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 씁니다."),
+            Err(fail) => Err(fail),
+        }
+    }
+
+    fn indicator_plot(&mut self, args: &[Arg], span: Span) -> Check<()> {
+        let evaluated = self.evaluate_args(args, None);
+        let f = StrategyFunction::Plot;
+        let slots = self.bind(f.name(), &["x", "label", "shift"], f.positional(), evaluated, span)?;
+        let mut slots = slots.into_iter();
+        let mut next = move || slots.next().flatten();
+        let (x_slot, label_slot, shift_slot) = (next(), next(), next());
+        let value = self.required(f, x_slot, "x", span).and_then(|(value, arg_span)| self.as_expr(value, arg_span));
+        let label = self.plot_label(label_slot, span);
+        let shift = self.plot_shift(shift_slot);
+        let (value, label, shift) = (value?, label?, shift?);
+        if label.trim().is_empty() {
+            return self.fail(span, Category::Invalid, "`plot`의 이름이 비었습니다. 선을 알아볼 이름을 적으세요.");
+        }
+        if self.plots.iter().any(|p| p.label == label) {
+            return self.fail(span, Category::Invalid, format!("`plot` 이름 \"{label}\"이 이미 있습니다. 선마다 다른 이름을 쓰세요."));
+        }
+        self.plot_room(self.plots.len(), span)?;
+        self.expand(&[value], span)?;
+        self.plots.push(Plot { value, label, shift, span });
+        Ok(())
+    }
+
+    fn plot_shift(&mut self, slot: Option<(Value, Span)>) -> Check<i32> {
+        let Some((value, span)) = slot else { return Ok(0) };
+        let id = self.as_expr(value, span)?;
+        let what = "`plot`의 `shift`";
+        if self.graph.depends_on_param(id) {
+            return self.fail(span, Category::Invalid, format!("{what}에는 `param`을 쓸 수 없습니다. `shift=25`처럼 정수를 바로 적으세요."));
+        }
+        if self.graph.ty(id) != Ty::Number {
+            let text = self.snippet(span);
+            return self.fail(span, Category::Invalid, format!("{what}는 숫자여야 하는데 {}(`{text}`)입니다. `shift=25`처럼 정수를 적으세요.", self.graph.ty(id).korean()));
+        }
+        self.integer_in(id, span, what, -limits::PLOT_SHIFT_MAX, limits::PLOT_SHIFT_MAX)?;
+        Ok(self.graph.constant(id).map_or(0, |v| v as i32))
     }
 
     fn required_value(&mut self, function: &str, slot: Option<(Value, Span)>, param: &str, span: Span) -> Check<(Value, Span)> {
@@ -1785,16 +1889,10 @@ impl<'m> Checker<'m> {
                     self.expect_numeric(id, arg_span, "`plot`의 `x`")?;
                     Ok(id)
                 });
-                let label = match self.text_arg(f, "label", label_slot) {
-                    Ok(Some(text)) => Ok(text),
-                    Ok(None) => self.fail(span, Category::Invalid, "`plot`에 `label` 인수가 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 씁니다."),
-                    Err(fail) => Err(fail),
-                };
+                let label = self.plot_label(label_slot, span);
                 let (value, label) = (value?, label?);
                 let plots = self.actions.iter().filter(|a| matches!(a.action, Action::Plot { .. })).count();
-                if plots >= limits::PLOTS {
-                    return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `plot` 수 {} / {}", plots + 1, limits::PLOTS));
-                }
+                self.plot_room(plots, span)?;
                 Ok(Action::Plot { value, label })
             }
         }

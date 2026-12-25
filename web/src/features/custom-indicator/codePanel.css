@@ -1,0 +1,3 @@
+.code-sheet .comm-panel-inner > .ci { flex: 1; }
+.code-sheet-state { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s2); padding: var(--s3); }
+.code-sheet-state > :last-child { align-self: stretch; }

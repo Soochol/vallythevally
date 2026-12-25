@@ -1,7 +1,8 @@
 use script::ast::{Module, StmtKind};
-use script::catalog::{self, Entry};
+use script::catalog::{self, Entry, Mode};
 use script::diagnostic::Diagnostic;
-use script::summary;
+use script::program::Param;
+use script::summary::{self, SummaryLine};
 use serde_json::{Value, json};
 
 pub const MAX_COMPLETIONS: usize = 30;
@@ -24,25 +25,48 @@ pub(crate) fn diagnostics(list: &[Diagnostic]) -> Value {
 
 pub fn analyze(source: &str) -> Value {
     match script::compile(source) {
-        Ok(program) => {
-            let lines: Vec<Value> = summary::summarize(&program).into_iter().map(|l| json!({"line": l.line, "text": l.text})).collect();
-            json!({"ok": true, "diagnostics": [], "summary": lines, "strategy": strategy_of(&program), "source": source_of(&program)})
-        }
-        Err(errors) => json!({"ok": false, "diagnostics": diagnostics(&errors), "summary": null}),
+        Ok(program) => json!({"ok": true, "diagnostics": [], "summary": lines(summary::summarize(&program)), "strategy": strategy_of(&program), "source": source_of(&program)}),
+        Err(errors) => refused(&errors),
     }
+}
+
+pub fn analyze_indicator(source: &str) -> Value {
+    match script::compile_indicator(source) {
+        Ok(indicator) => json!({"ok": true, "diagnostics": [], "summary": lines(summary::summarize_indicator(&indicator)), "indicator": indicator_of(&indicator)}),
+        Err(errors) => refused(&errors),
+    }
+}
+
+fn refused(errors: &[Diagnostic]) -> Value {
+    json!({"ok": false, "diagnostics": diagnostics(errors), "summary": null})
+}
+
+fn lines(summary: Vec<SummaryLine>) -> Vec<Value> {
+    summary.into_iter().map(|l| json!({"line": l.line, "text": l.text})).collect()
+}
+
+fn indicator_of(indicator: &script::Indicator) -> Value {
+    let layout = indicator.layout();
+    let plots: Vec<Value> = indicator
+        .plots
+        .iter()
+        .zip(&layout.looks)
+        .map(|(p, look)| json!({"label": p.label, "shift": p.shift, "scale": look.scale.wire(), "tone": look.tone.wire(), "view": look.view.wire(), "at": span_of(p.span)}))
+        .collect();
+    let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
+    json!({"params": params_of(&indicator.params), "plots": plots, "series": series, "place": layout.place.wire(), "cloud": layout.cloud})
 }
 
 fn span_of(span: script::Span) -> Value {
     json!({"line": span.start.line, "col": span.start.col, "endLine": span.end.line, "endCol": span.end.col})
 }
 
+fn params_of(params: &[Param]) -> Vec<Value> {
+    params.iter().map(|p| json!({"id": p.id.0, "name": p.name, "label": p.label, "value": p.default, "low": p.low, "high": p.high, "step": p.step, "at": span_of(p.default_span)})).collect()
+}
+
 fn source_of(program: &script::Program) -> Value {
-    let params: Vec<Value> = program
-        .params
-        .iter()
-        .map(|p| json!({"id": p.id.0, "name": p.name, "label": p.label, "value": p.default, "low": p.low, "high": p.high, "step": p.step, "at": span_of(p.default_span)}))
-        .collect();
-    json!({"params": params, "strategy": program.strategy_span.map(span_of), "period": program.period_span.map(span_of)})
+    json!({"params": params_of(&program.params), "strategy": program.strategy_span.map(span_of), "period": program.period_span.map(span_of)})
 }
 
 fn strategy_of(program: &script::Program) -> Value {
@@ -89,6 +113,14 @@ fn entry_json(entry: &Entry) -> Value {
 }
 
 pub fn complete(source: &str, prefix: &str) -> Value {
+    complete_in(Mode::Strategy, source, prefix)
+}
+
+pub fn complete_indicator(source: &str, prefix: &str) -> Value {
+    complete_in(Mode::Indicator, source, prefix)
+}
+
+fn complete_in(mode: Mode, source: &str, prefix: &str) -> Value {
     let mut out: Vec<Value> = Vec::new();
     if let Ok(module) = script::parse(source) {
         for user in user_names(&module).into_iter().filter(|u| u.name.starts_with(prefix) && u.name != prefix) {
@@ -96,18 +128,36 @@ pub fn complete(source: &str, prefix: &str) -> Value {
             out.push(json!({"name": user.name, "kind": kind, "signature": user.signature, "doc": doc}));
         }
     }
-    let mut entries: Vec<&Entry> = catalog::ENTRIES.iter().filter(|e| e.name.starts_with(prefix) && e.name != prefix && e.kind != catalog::EntryKind::Keyword).collect();
+    let mut entries: Vec<&Entry> = callable(mode).filter(|e| e.name.starts_with(prefix) && e.name != prefix).collect();
     entries.sort_by_key(|e| (e.name.len(), e.name));
     out.extend(entries.into_iter().map(entry_json));
     out.truncate(MAX_COMPLETIONS);
     Value::Array(out)
 }
 
+fn callable(mode: Mode) -> impl Iterator<Item = &'static Entry> {
+    mode.entries().filter(|e| e.kind != catalog::EntryKind::Keyword)
+}
+
+pub fn indicator_catalog() -> Value {
+    let available: Vec<Value> = callable(Mode::Indicator).map(entry_json).collect();
+    let unavailable: Vec<Value> = catalog::INDICATOR_UNAVAILABLE.iter().map(|u| json!({"name": u.name, "reason": u.reason})).collect();
+    json!({"available": available, "unavailable": unavailable})
+}
+
 pub fn describe(source: &str, name: &str) -> Value {
+    describe_in(Mode::Strategy, source, name)
+}
+
+pub fn describe_indicator(source: &str, name: &str) -> Value {
+    describe_in(Mode::Indicator, source, name)
+}
+
+fn describe_in(mode: Mode, source: &str, name: &str) -> Value {
     if let Ok(module) = script::parse(source)
         && let Some(user) = user_names(&module).into_iter().find(|u| u.name == name && u.is_function)
     {
         return json!({"name": user.name, "kind": "user_function", "signature": user.signature, "doc": "이 코드에서 만든 함수. 호출 자리에 펼쳐진다."});
     }
-    catalog::find(name).map_or(Value::Null, entry_json)
+    mode.entry(name).map_or(Value::Null, entry_json)
 }

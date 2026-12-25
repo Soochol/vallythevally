@@ -47,6 +47,7 @@ export function defaultOverlapPolicies(): OverlapPolicies {
     drawings: "skip",
     strategies: "skip",
     similar_patterns: "skip",
+    custom_indicators: "skip",
     journal: "skip",
   };
 }

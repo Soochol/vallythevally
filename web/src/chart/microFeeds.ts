@@ -4,8 +4,10 @@ import { isIndexCode } from "../lib/symbol";
 import { isIntraday } from "../lib/time";
 import type { ShownVenue } from "../lib/venue";
 import type { CellView } from "./chartTypes";
+import { usesProgramNet } from "./indicators/custom";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import type { IndicatorLayer } from "./indicators/layer";
+import { chartIndicators } from "./indicators/shown";
 
 export class ChartMicroFeeds {
   private tradeFeedSub: { symbol: SymbolCode; venue: ShownVenue | null; stop: () => void } | null = null;
@@ -34,7 +36,7 @@ export class ChartMicroFeeds {
     const wantTrades = eligible && view.settings.indicators.some(
       (c) => c.visible && (isTickCvd(c.spec) || isTapeVelocity(c.spec) || (isProgramFlow(c.spec) && c.spec.showShare)),
     );
-    const wantProgram = eligible && view.settings.indicators.some((c) => isProgramFlow(c.spec) && c.visible);
+    const wantProgram = eligible && chartIndicators(view.settings, view.period).some((c) => (isProgramFlow(c.spec) || usesProgramNet(c.spec)) && c.visible);
     const wantBrokers = eligible && view.settings.indicators.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
 
     if (!wantTrades) {

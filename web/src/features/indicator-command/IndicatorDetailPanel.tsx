@@ -7,6 +7,8 @@ import { type ChartSettingsPanelDetail, useSelectionStore } from "../../stores/s
 import { TextButton } from "../ui/WindowRows";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
 import { MaLinesEditor } from "../indicator-dialog/MaLinesEditor";
+import { codeTargetOf } from "./codeTarget";
+import { CodeButton } from "./CodeButton";
 import { addDefaultIndicator } from "./maActions";
 
 export function IndicatorDetailPanel({ cellId, detail }: { cellId: WindowId; detail: ChartSettingsPanelDetail }) {
@@ -46,6 +48,7 @@ export function IndicatorDetailPanel({ cellId, detail }: { cellId: WindowId; det
         </div>
         <div className="ip-foot">
           <span>바로 반영 · Ctrl+Z로 되돌리기</span>
+          <CodeButton target={codeTargetOf(cellId, active)} />
         </div>
       </section>
     );
@@ -173,6 +176,7 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onDismi
         <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>
           처음 값으로
         </button>
+        <CodeButton target={codeTargetOf(cellId, editor.live)} />
       </div>
     </section>
   );

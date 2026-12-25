@@ -14,6 +14,7 @@ use server::backtest_run::candidates::{BacktestCandidate, BacktestCandidates};
 use server::backtest_run::verdict::{BacktestNeighbor, BacktestVerdict};
 use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
 use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
+use server::custom_indicators::{CustomIndicator, CustomIndicatorInput, CustomIndicatorLook, CustomIndicatorPlace, CustomIndicatorPlotLook, CustomIndicatorPlotView};
 use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
 use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
@@ -594,6 +595,12 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BacktestVerdict>(),
         generated::<AssistLimits>(),
         generated::<Strategy>(),
+        generated::<CustomIndicator>(),
+        generated::<CustomIndicatorInput>(),
+        generated::<CustomIndicatorLook>(),
+        generated::<CustomIndicatorPlace>(),
+        generated::<CustomIndicatorPlotLook>(),
+        generated::<CustomIndicatorPlotView>(),
         generated::<SweepAxis>(),
         generated::<SweepEvent>(),
         generated::<SweepRequest>(),

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useRef } from "react";
+import { type KeyboardEvent, Suspense, useId, useRef } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useCell } from "../../stores/layout";
@@ -6,8 +6,8 @@ import { type ChartSettingsPanelState, type ChartSettingsPanelTab, useSelectionS
 import { ChartSettingsSections, useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { Popover } from "../../ui/Popover";
 import { OVERLAY_GAP } from "../../ui/position";
-import { IndicatorAddPanel } from "./IndicatorAddPanel";
-import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
+import { IndicatorAdd } from "./IndicatorAdd";
+import { IndicatorDetail } from "./IndicatorDetail";
 import { cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
@@ -124,17 +124,19 @@ function OpenPanel({ cellId, panel }: { cellId: WindowId; panel: ChartSettingsPa
       </header>
       <div className="crp-body">
         {panel.tab === "indicators" ? (
-          <IndicatorAddPanel
-            cellId={cellId}
-            section={panel.addSection}
-            focusNonce={panel.focusNonce}
-            onSection={(section) => setChartSettingsPanelAddSection(cellId, section)}
-            inline={{
-              detail: panel.detail,
-              onDetail: (detail) => (detail ? openChartSettingsPanelDetail(cellId, detail) : closeChartSettingsPanelDetail(cellId)),
-              renderDetail: (detail) => <IndicatorDetailPanel cellId={cellId} detail={detail} />,
-            }}
-          />
+          <Suspense fallback={null}>
+            <IndicatorAdd
+              cellId={cellId}
+              section={panel.addSection}
+              focusNonce={panel.focusNonce}
+              onSection={(section) => setChartSettingsPanelAddSection(cellId, section)}
+              inline={{
+                detail: panel.detail,
+                onDetail: (detail) => (detail ? openChartSettingsPanelDetail(cellId, detail) : closeChartSettingsPanelDetail(cellId)),
+                renderDetail: (detail) => <IndicatorDetail cellId={cellId} detail={detail} />,
+              }}
+            />
+          </Suspense>
         ) : (
           <ChartSettingsSections cellId={cellId} embedded />
         )}

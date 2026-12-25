@@ -1,0 +1,375 @@
+use indicators::{BarInput, Engine, MaMethod, Spec, ValidSpec};
+use script::builtins::{Builtin, SeriesField};
+use script::diagnostic::Diagnostic;
+use script::exec::{Column, Evaluation};
+use script::indicator::{Place, Scale, Tone, View};
+use script::plan::Plan;
+use script::program::Action;
+use script::stream::{Bar, IndicatorRun, RunError};
+use script::{Category, Indicator};
+
+use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition};
+use crate::support::{compiled, render};
+
+fn indicator(source: &str) -> Indicator {
+    match script::compile_indicator(source) {
+        Ok(indicator) => indicator,
+        Err(errors) => panic!("컴파일 실패:\n{}\n---\n{source}", render(&errors)),
+    }
+}
+
+fn bar(bars: &Synthetic, i: usize, program_net: f64) -> Bar {
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], program_net }
+}
+
+fn program_net(i: usize) -> f64 {
+    if i < 20 || i % 97 == 13 { f64::NAN } else { ((i * 7919) % 2001) as f64 - 1000.0 }
+}
+
+fn feed(bars: &Synthetic, len: usize) -> impl Iterator<Item = Bar> + '_ {
+    (0..len).map(|i| bar(bars, i, program_net(i)))
+}
+
+fn run(source: &str, bars: &Synthetic, len: usize) -> IndicatorRun {
+    IndicatorRun::new(indicator(source), &[], feed(bars, len)).unwrap()
+}
+
+fn lines(run: &IndicatorRun) -> Vec<Vec<f64>> {
+    (0..run.indicator().plots.len()).map(|i| run.line(i).unwrap().to_vec()).collect()
+}
+
+#[derive(Clone, Copy)]
+enum Match {
+    Bits,
+    Close,
+}
+
+fn same_as_chart(source: &str, spec: Spec, how: Match) {
+    let all = Synthetic::new(900, 0xc0de);
+    let confirmed = 899;
+    let engine_bars = indicators::Columns::new(&all.t[..confirmed], &all.open[..confirmed], &all.high[..confirmed], &all.low[..confirmed], &all.close[..confirmed], &all.volume[..confirmed]).unwrap();
+    let engine = Engine::new(&ValidSpec::new(spec).unwrap(), &engine_bars);
+    let mut ours = run(source, &all, confirmed);
+    let check = |name: &str, a: &[f64], b: &[f64]| match how {
+        Match::Bits => assert_exact(name, a, b),
+        Match::Close => assert_close(name, a, b, 1e-9),
+    };
+    assert_eq!(ours.indicator().plots.len(), engine.output().lines.len(), "{source}");
+    for (i, reference) in engine.output().lines.iter().enumerate() {
+        check(reference.id.as_wire(), ours.line(i).unwrap(), &reference.values);
+        assert_eq!(ours.indicator().plots[i].shift, reference.shift, "{}", reference.id.as_wire());
+    }
+    let last = confirmed;
+    let forming = BarInput { t: all.t[last], open: all.open[last], high: all.high[last], low: all.low[last], close: all.close[last], volume: all.volume[last] };
+    let expected: Vec<f64> = engine.preview(&forming).unwrap().values.into_iter().map(|(_, v)| v).collect();
+    check("preview", &ours.preview(bar(&all, last, 0.0)).unwrap(), &expected);
+}
+
+#[test]
+fn a_simple_average_matches_the_chart_moving_average() {
+    same_as_chart("plot(sma(close, 20), \"20일선\")\n", Spec::Ma { method: MaMethod::Sma, period: 20 }, Match::Close);
+}
+
+#[test]
+fn exponential_average_rsi_and_macd_match_the_chart_bit_for_bit() {
+    same_as_chart("plot(ema(close, 20), \"지수\")\n", Spec::Ma { method: MaMethod::Ema, period: 20 }, Match::Bits);
+    same_as_chart("plot(rsi(close), \"RSI\")\n", Spec::Rsi { period: 14, signal: None }, Match::Bits);
+    same_as_chart("plot(macd(close), \"선\")\nplot(macd_signal(close), \"신호\")\nplot(macd_hist(close), \"막대\")\n", Spec::Macd { fast: 12, slow: 26, signal: 9 }, Match::Bits);
+}
+
+#[test]
+fn bollinger_and_slow_stochastic_match_the_chart() {
+    same_as_chart("plot(bb_upper(close), \"위\")\nplot(bb_mid(close), \"가운데\")\nplot(bb_lower(close), \"아래\")\n", Spec::Bollinger { period: 20, k: 2.0 }, Match::Close);
+    same_as_chart("plot(stoch_k(), \"K\")\nplot(stoch_d(), \"D\")\n", Spec::StochSlow { k: 14, d: 3, smooth: 3 }, Match::Close);
+    same_as_chart("plot(stoch_k(5, 3, 3), \"K\")\nplot(stoch_d(5, 3, 3), \"D\")\n", Spec::StochSlow { k: 5, d: 3, smooth: 3 }, Match::Close);
+}
+
+const ICHIMOKU: &str = "plot(ichimoku_conversion(), \"전환선\")\nplot(ichimoku_base(), \"기준선\")\nplot(ichimoku_span_a(), \"선행스팬A\", shift=25)\nplot(ichimoku_span_b(), \"선행스팬B\", shift=25)\nplot(close, \"후행스팬\", shift=-25)\n";
+
+#[test]
+fn ichimoku_with_shifted_spans_matches_the_chart_bit_for_bit_and_in_place() {
+    same_as_chart(ICHIMOKU, Spec::Ichimoku { conversion: 9, base: 26, span_b: 52, displacement: 26 }, Match::Bits);
+    assert_eq!(indicator(ICHIMOKU).layout().cloud, Some([2, 3]));
+}
+
+fn every_drawable() -> Vec<String> {
+    let mut exprs: Vec<String> = Builtin::all()
+        .filter(|b| !b.is_cross_sectional())
+        .map(|b| match b {
+            Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
+            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
+            Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),
+            Builtin::Count => "count(close > open, 10)".to_string(),
+            Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
+            Builtin::Defined => "defined(sma(close, 30))".to_string(),
+            Builtin::Rising | Builtin::Falling => format!("{}(close, 2)", b.name()),
+            other => format!("{}(close, 10)", other.name()),
+        })
+        .collect();
+    exprs.extend(
+        [
+            "stdev(close, 90)",
+            "wma(close, 300)",
+            "sum(volume, 300)",
+            "sma(sma(close, 300), 7)",
+            "highest(rsi(close), 30)",
+            "atr(3)",
+            "70",
+            "sma(3, 5)",
+            "(close - lowest(low, 20)) / (highest(high, 20) - lowest(low, 20)) if volume > 0 else -1",
+            "not (close > open) or close.shift(3) >= close and volume != 0",
+            "(close > open) == (volume > 0)",
+            "-close // 7 % 5 + 2 ** 3",
+            "close / (close - open)",
+        ]
+        .map(String::from),
+    );
+    exprs
+}
+
+fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
+    let program = compiled(&format!("plot({expr} if True else close, \"p\")\nbuy(when=close > 0)\n"));
+    let id = program
+        .actions
+        .iter()
+        .find_map(|a| if let Action::Plot { value, .. } = &a.action { Some(*value) } else { None })
+        .expect("plot");
+    let plan = Plan::new(&program);
+    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    evaluation.run().unwrap();
+    match evaluation.column(id) {
+        Some(Column::Series(values)) => values.clone(),
+        other => panic!("{expr}: {other:?}"),
+    }
+}
+
+#[test]
+fn every_function_draws_the_same_values_the_backtest_computes() {
+    let bars = Synthetic::new(1_200, 0xfeed);
+    for expr in every_drawable() {
+        let drawn = indicator(&format!("plot({expr}, \"p\")\n"));
+        let yes_or_no = drawn.graph.ty(drawn.plots[0].value).is_boolean();
+        let expected = if yes_or_no { condition(&expr, &bars).into_iter().map(|v| f64::from(u8::from(v))).collect() } else { batch(&expr, &bars) };
+        let ours = IndicatorRun::new(drawn, &[], feed(&bars, bars.close.len())).unwrap();
+        assert_exact(&expr, ours.line(0).unwrap(), &expected);
+    }
+}
+
+fn many_lines() -> String {
+    "plot(ema(close, 12), \"a\")\nplot(rsi(close), \"b\")\nplot(macd_hist(close), \"c\")\nplot(stoch_d(), \"d\")\nplot(sma(close, 300), \"e\")\nplot(stdev(close, 90), \"f\")\nplot(highest(high, 20), \"g\")\nplot(bars_since(close > open), \"h\")\nplot(sum(program_net, 5), \"i\")\nplot(wma(close, 270), \"j\")\nplot(atr(), \"k\")\nplot(ichimoku_span_a(), \"l\")\nplot(count(rising(close, 2), 10), \"m\")\nplot(cross_up(close, sma(close, 5)), \"n\")\nplot(shift(value, 3), \"o\")\nplot(70, \"p\")\n".to_string()
+}
+
+#[test]
+fn bars_that_arrive_one_at_a_time_give_the_same_values_as_starting_over() {
+    let bars = Synthetic::new(700, 77);
+    let source = many_lines();
+    let whole = lines(&run(&source, &bars, 700));
+    for start in [0usize, 1, 25, 299, 650] {
+        let mut live = run(&source, &bars, start);
+        for i in start..700 {
+            let row = live.preview(bar(&bars, i, program_net(i))).unwrap();
+            assert_exact("preview", &row, &whole.iter().map(|l| l[i]).collect::<Vec<_>>());
+            let mut rng = Rng(i as u64 + 1);
+            let mut other = bar(&bars, i, rng.unit() * 100.0);
+            other.close *= 1.0 + rng.unit();
+            other.high = other.high.max(other.close);
+            live.preview(other).unwrap();
+            let pushed = live.push_confirmed(bar(&bars, i, program_net(i))).unwrap();
+            assert_exact("push", &pushed, &row);
+        }
+        assert_eq!(live.len(), 700);
+        for (name, (ours, expected)) in lines(&live).iter().zip(&whole).enumerate() {
+            assert_exact(&format!("line {name} from {start}"), ours, expected);
+        }
+    }
+}
+
+#[test]
+fn a_bar_that_does_not_follow_the_last_one_is_refused_and_leaves_the_values_alone() {
+    let bars = Synthetic::new(50, 3);
+    let mut live = run("plot(ema(close, 5), \"a\")\n", &bars, 40);
+    let before = lines(&live);
+    assert_eq!(live.push_confirmed(bar(&bars, 39, 0.0)), Err(RunError::NotAscending { index: 40 }));
+    let mut broken = bar(&bars, 40, 0.0);
+    broken.close = f64::NAN;
+    assert_eq!(live.preview(broken), Err(RunError::NotFinite { index: 40, field: "close" }));
+    assert_eq!(lines(&live).iter().map(Vec::len).collect::<Vec<_>>(), before.iter().map(Vec::len).collect::<Vec<_>>());
+    assert_exact("a", &lines(&live)[0], &before[0]);
+}
+
+#[test]
+fn chosen_param_values_change_the_lines_and_impossible_lengths_are_errors() {
+    let bars = Synthetic::new(200, 11);
+    let source = "n = param(5, 2, 30)\nm = param(0, 0, 10)\nplot(sma(close, n - m), \"a\")\n";
+    let chosen = IndicatorRun::new(indicator(source), &[20.0, 0.0], feed(&bars, 200)).unwrap();
+    assert_exact("n=20", chosen.line(0).unwrap(), run("plot(sma(close, 20), \"a\")\n", &bars, 200).line(0).unwrap());
+    let error = IndicatorRun::new(indicator(source), &[2.0, 5.0], feed(&bars, 0)).unwrap_err();
+    assert!(error.to_string().contains("`sma`의 봉 수는"), "{error}");
+}
+
+fn looks(source: &str) -> Vec<(&'static str, &'static str, &'static str)> {
+    indicator(source).layout().looks.iter().map(|l| (l.scale.wire(), l.tone.wire(), l.view.wire())).collect()
+}
+
+fn scale_of(expr: &str) -> Scale {
+    indicator(&format!("plot({expr}, \"p\")\n")).layout().looks[0].scale
+}
+
+#[test]
+fn prices_and_things_built_from_them_are_drawn_on_the_price_scale() {
+    for expr in [
+        "close",
+        "sma(close, 20)",
+        "ema(high, 5) * 1.02",
+        "highest(high, 20)",
+        "(high + low + close) / 3",
+        "close + 100",
+        "bb_upper(close)",
+        "sma(close, 20) + 2 * stdev(close, 20)",
+        "close - atr() * 3",
+        "2 * ema(close, 10) - ema(ema(close, 10), 10)",
+        "ichimoku_span_a()",
+        "max(close, open)",
+        "close if close > open else open",
+        "sum(value, 20) / sum(volume, 20)",
+    ] {
+        assert_eq!(scale_of(expr), Scale::Price, "{expr}");
+    }
+    for expr in ["volume", "value", "sma(volume, 20)", "volume * 2", "close * volume", "highest(value, 10)"] {
+        assert_eq!(scale_of(expr), Scale::Volume, "{expr}");
+    }
+    for expr in ["rsi(close)", "close - open", "close - sma(close, 20)", "macd(close)", "stdev(close, 20)", "close / sma(close, 5)", "pct_change(close, 1)", "program_net", "close > open", "close * volume / close / volume", "volume - sma(volume, 20)", "70"] {
+        assert_eq!(scale_of(expr), Scale::Other, "{expr}");
+    }
+}
+
+#[test]
+fn directly_drawn_volume_flows_and_conditions_are_bars() {
+    assert_eq!(looks("v = volume\nplot(v, \"a\")\nplot(value, \"b\")\nplot(program_net, \"c\")\nplot(close > open, \"d\")\nplot(sma(volume, 20), \"e\")\n"), [("volume", "candle", "bar"), ("volume", "candle", "bar"), ("other", "sign", "bar"), ("other", "none", "bar"), ("volume", "none", "line")]);
+}
+
+#[test]
+fn only_all_price_lines_go_on_the_price_pane_and_constant_lines_follow_the_others() {
+    let place = |source: &str| indicator(source).layout().place;
+    assert_eq!(place("plot(sma(close, 5), \"a\")\nplot(50000, \"지지선\")\n"), Place::Price);
+    assert_eq!(looks("plot(sma(close, 5), \"a\")\nplot(50000, \"지지선\")\n")[1], ("price", "none", "line"));
+    assert_eq!(place("plot(sma(close, 5), \"a\")\nplot(rsi(close), \"b\")\n"), Place::Own);
+    assert_eq!(looks("plot(rsi(close), \"a\")\nplot(70, \"과열\")\n")[1].0, "other");
+    assert_eq!(place("plot(70, \"a\")\n"), Place::Own);
+    assert_eq!(place("plot(volume, \"a\")\n"), Place::Own);
+}
+
+#[test]
+fn the_materials_listed_are_only_the_ones_the_lines_read() {
+    let layout = indicator("unused = volume\nnet = sum(program_net, 5)\nplot(net, \"a\")\nplot(sma(close, 5) - open, \"b\")\n").layout();
+    assert_eq!(layout.series, [SeriesField::Open, SeriesField::Close, SeriesField::ProgramNet]);
+    assert_eq!(layout.cloud, None);
+    assert_eq!(indicator("plot(ichimoku_span_b(), \"b\")\nplot(ichimoku_span_a(), \"a\")\n").layout().cloud, Some([1, 0]));
+    assert_eq!(layout.looks.iter().map(|l| (l.tone, l.view)).collect::<Vec<_>>(), [(Tone::Plain, View::Line), (Tone::Plain, View::Line)]);
+}
+
+fn refused(source: &str) -> Vec<Diagnostic> {
+    match script::compile_indicator(source) {
+        Ok(_) => panic!("오류가 나야 하는데 통과했습니다:\n{source}"),
+        Err(errors) => errors,
+    }
+}
+
+fn refused_once(source: &str, line: u32, needles: &[&str]) {
+    let errors = refused(source);
+    assert_eq!(errors.len(), 1, "오류가 하나여야 합니다:\n{}\n---\n{source}", render(&errors));
+    assert_eq!(errors[0].span.start.line, line, "{source}");
+    for needle in needles {
+        assert!(errors[0].message.contains(needle), "`{needle}`이 없습니다: {}\n---\n{source}", errors[0].message);
+    }
+}
+
+const LINE: &str = "plot(close, \"a\")\n";
+
+#[test]
+fn trading_calls_are_refused_with_what_to_do_instead() {
+    refused_once(&format!("{LINE}buy(when=close > open)\n"), 2, &["`buy`", "plot(조건"]);
+    refused_once(&format!("{LINE}sell(when=close > open)\n"), 2, &["`sell`", "plot(조건"]);
+    for name in ["strategy(\"x\")", "stop_loss(5)", "take_profit(5)", "trailing_stop(5)", "time_stop(5)", "costs()", "universe()", "add_position(when=close > 0)", "rebalance(hold=close > 0)", "fills()", "holdout(30)"] {
+        refused_once(&format!("{LINE}{name}\n"), 2, &["매매 함수", "plot(값"]);
+    }
+    refused_once(&format!("{LINE}x = size_equal()\n"), 2, &["`size_equal`", "매매 함수"]);
+    refused_once(&format!("def f(x):\n    buy(when=x)\n    return x\n{LINE}"), 2, &["`buy`", "매매 함수"]);
+    refused_once(&format!("n = param(1, 0, 2)\nif n > 1:\n    sell(when=close > 0)\n{LINE}"), 3, &["`sell`", "매매 함수"]);
+}
+
+#[test]
+fn materials_and_functions_the_chart_cannot_compute_are_refused_with_a_way_out() {
+    for (expr, needle) in [
+        ("kospi", "close"),
+        ("kosdaq", "close"),
+        ("market_cap", "value"),
+        ("whale_net", "program_net"),
+        ("vi_count", "program_net"),
+        ("rank_top(close, 10)", "highest"),
+        ("rank_pct(close)", "highest"),
+        ("tf(\"1W\", close)", "봉 주기"),
+    ] {
+        let name = expr.split('(').next().unwrap();
+        refused_once(&format!("{LINE}plot({expr}, \"b\")\n"), 2, &[&format!("`{name}`"), needle]);
+    }
+}
+
+#[test]
+fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_is_offered() {
+    use script::catalog::{INDICATOR_UNAVAILABLE, Mode, every_language_name};
+    for name in every_language_name() {
+        assert_ne!(Mode::Indicator.entry(name).is_some(), Mode::Indicator.unavailable(name).is_some(), "{name}");
+        assert!(Mode::Strategy.entry(name).is_some() && Mode::Strategy.unavailable(name).is_none(), "{name}");
+    }
+    for blocked in INDICATOR_UNAVAILABLE {
+        assert!(every_language_name().any(|n| n == blocked.name), "{}", blocked.name);
+        let errors = refused(&format!("{LINE}{}()\n", blocked.name));
+        assert!(errors.iter().any(|e| e.message.contains(blocked.reason)), "{}: {}", blocked.name, render(&errors));
+    }
+}
+
+#[test]
+fn a_plot_is_required_and_names_cannot_repeat() {
+    refused_once("x = sma(close, 5)\n", 1, &["`plot`이 없습니다", "plot(sma(close, 20)"]);
+    refused_once("", 1, &["`plot`이 없습니다"]);
+    refused_once("plot(close, \"선\")\nplot(open, \"선\")\n", 2, &["\"선\"이 이미", "다른 이름"]);
+    refused_once("for i in range(2):\n    plot(sma(close, i + 1), \"선\")\n", 2, &["이미"]);
+    refused_once("plot(close, \" \")\n", 1, &["이름이 비었습니다"]);
+    refused_once("plot(close)\n", 1, &["label"]);
+    let too_many: String = (0..17).map(|i| format!("plot(close, \"{i}\")\n")).collect();
+    refused_once(&too_many, 17, &["17 / 16"]);
+}
+
+#[test]
+fn shift_takes_a_whole_number_of_bars_within_the_limit() {
+    assert_eq!(indicator("plot(close, \"a\", shift=-200)\nplot(close, \"b\", shift=100 + 100)\nplot(close, \"c\")\n").plots.iter().map(|p| p.shift).collect::<Vec<_>>(), [-200, 200, 0]);
+    refused_once("plot(close, \"a\", shift=201)\n", 1, &["-200", "200", "201"]);
+    refused_once("plot(close, \"a\", shift=-201)\n", 1, &["-201"]);
+    refused_once("plot(close, \"a\", shift=1.5)\n", 1, &["정수"]);
+    refused_once("plot(close, \"a\", shift=close)\n", 1, &["shift=25"]);
+    refused_once("n = param(5, 1, 9)\nplot(close, \"a\", shift=n)\n", 2, &["param", "shift=25"]);
+    refused_once("plot(shift(close, -1), \"a\")\n", 1, &["미래참조", "`plot`의 `shift`"]);
+}
+
+#[test]
+fn mistakes_point_at_their_line_in_words_about_indicator_code() {
+    refused_once("plot(close, \"a\")\nx = close[1]\n", 2, &["지표 코드", "shift(x, 1)"]);
+    refused_once("plot(close, \"a\")\nimport os\n", 2, &["지표 코드"]);
+    refused_once("x = close\nx + 1\nplot(x, \"a\")\n", 2, &["plot(값"]);
+    refused_once("plot(clos, \"a\")\n", 1, &["`close`를 뜻했나요"]);
+    let syntax = refused("x = (close\n");
+    assert!(syntax.iter().all(|e| e.category == Category::Syntax), "{}", render(&syntax));
+    let suggestions = refused("plot(kospy, \"a\")\n");
+    assert!(!suggestions[0].message.contains("`kospi`"), "{}", suggestions[0].message);
+}
+
+#[test]
+fn an_indicator_longer_than_it_can_be_saved_is_an_error_with_the_reason_while_a_strategy_of_that_size_is_not() {
+    let long = format!("plot(close, \"종가\")  # {}\n", "a".repeat(32 * 1024));
+    let Err(errors) = script::compile_indicator(&long) else { panic!("지표 코드 한도를 넘겼습니다") };
+    assert_eq!(errors.len(), 1, "{}", render(&errors));
+    assert_eq!(errors[0].category, Category::Limit);
+    assert!(errors[0].message.starts_with("한도를 넘었습니다: 코드 크기"), "{}", errors[0].message);
+    assert!(script::parse(&long).is_ok());
+}

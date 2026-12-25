@@ -8,188 +8,362 @@ fn finite_or_nan(v: f64) -> f64 {
     if v.is_finite() { v } else { NAN }
 }
 
-fn segments(x: &[f64]) -> impl Iterator<Item = (usize, usize)> + '_ {
-    let mut t = 0;
-    std::iter::from_fn(move || {
-        while t < x.len() && x[t].is_nan() {
-            t += 1;
-        }
-        if t >= x.len() {
-            return None;
-        }
-        let start = t;
-        while t < x.len() && !x[t].is_nan() {
-            t += 1;
-        }
-        Some((start, t))
-    })
+fn over(len: usize, step: impl FnMut(usize) -> f64) -> Vec<f64> {
+    (0..len).map(step).collect()
 }
 
-fn per_segment(x: &[f64], n: usize, kernel: impl Fn(&[f64], usize, &mut [f64])) -> Vec<f64> {
-    let mut out = vec![NAN; x.len()];
-    for (start, end) in segments(x) {
-        if end - start >= n {
-            kernel(&x[start..end], n, &mut out[start..end]);
-        }
+#[derive(Debug, Clone)]
+pub(crate) struct Rolling {
+    n: usize,
+    seen: usize,
+    sum: f64,
+}
+
+impl Rolling {
+    pub(crate) fn new(n: usize) -> Self {
+        Rolling { n, seen: 0, sum: 0.0 }
     }
-    out
-}
 
-fn rolling_sum(x: &[f64], n: usize, out: &mut [f64]) {
-    let mut sum = 0.0;
-    for t in 0..x.len() {
-        sum += x[t];
-        if t >= n {
-            sum -= x[t - n];
+    pub(crate) fn sum(&mut self, x: &[f64], t: usize) -> f64 {
+        if x[t].is_nan() {
+            (self.seen, self.sum) = (0, 0.0);
+            return NAN;
         }
-        if t + 1 >= n {
-            if (t + 1) % REFRESH == 0 {
-                sum = x[t + 1 - n..=t].iter().sum();
-            }
-            out[t] = sum;
+        self.seen += 1;
+        self.sum += x[t];
+        if self.seen > self.n {
+            self.sum -= x[t - self.n];
         }
+        if self.seen < self.n {
+            return NAN;
+        }
+        if self.seen.is_multiple_of(REFRESH) {
+            self.sum = x[t + 1 - self.n..=t].iter().sum();
+        }
+        self.sum
+    }
+
+    pub(crate) fn mean(&mut self, x: &[f64], t: usize) -> f64 {
+        self.sum(x, t) / self.n as f64
     }
 }
 
-pub(crate) fn sum(x: &[f64], n: usize) -> Vec<f64> {
-    per_segment(x, n, rolling_sum)
+#[derive(Debug, Clone)]
+pub(crate) struct Weighted {
+    n: usize,
+    seen: usize,
+    total: f64,
+    numerator: f64,
 }
 
-pub(crate) fn sma(x: &[f64], n: usize) -> Vec<f64> {
-    per_segment(x, n, |x, n, out| {
-        rolling_sum(x, n, out);
-        for v in out.iter_mut().skip(n - 1) {
-            *v /= n as f64;
+impl Weighted {
+    pub(crate) fn new(n: usize) -> Self {
+        Weighted { n, seen: 0, total: 0.0, numerator: 0.0 }
+    }
+
+    pub(crate) fn step(&mut self, x: &[f64], t: usize) -> f64 {
+        if x[t].is_nan() {
+            *self = Weighted::new(self.n);
+            return NAN;
         }
-    })
-}
-
-pub(crate) fn wma(x: &[f64], n: usize) -> Vec<f64> {
-    let weight = (n * (n + 1)) as f64 / 2.0;
-    per_segment(x, n, |x, n, out| {
-        let (mut total, mut numerator) = (0.0, 0.0);
-        for t in 0..x.len() {
-            if t < n {
-                numerator += (t + 1) as f64 * x[t];
-                total += x[t];
-            } else {
-                numerator += n as f64 * x[t] - total;
-                total += x[t] - x[t - n];
-            }
-            if t + 1 >= n {
-                if (t + 1) % REFRESH == 0 {
-                    let window = &x[t + 1 - n..=t];
-                    numerator = window.iter().enumerate().map(|(i, v)| (i + 1) as f64 * v).sum();
-                    total = window.iter().sum();
-                }
-                out[t] = numerator / weight;
-            }
+        let n = self.n;
+        self.seen += 1;
+        if self.seen <= n {
+            self.numerator += self.seen as f64 * x[t];
+            self.total += x[t];
+        } else {
+            self.numerator += n as f64 * x[t] - self.total;
+            self.total += x[t] - x[t - n];
         }
-    })
+        if self.seen < n {
+            return NAN;
+        }
+        if self.seen.is_multiple_of(REFRESH) {
+            let window = &x[t + 1 - n..=t];
+            self.numerator = window.iter().enumerate().map(|(i, v)| (i + 1) as f64 * v).sum();
+            self.total = window.iter().sum();
+        }
+        self.numerator / ((n * (n + 1)) as f64 / 2.0)
+    }
 }
 
-pub(crate) fn stdev(x: &[f64], n: usize) -> Vec<f64> {
-    per_segment(x, n, |x, n, out| {
+#[derive(Debug, Clone)]
+pub(crate) struct Deviation {
+    n: usize,
+    seen: usize,
+    mean: f64,
+    m2: f64,
+}
+
+impl Deviation {
+    pub(crate) fn new(n: usize) -> Self {
+        Deviation { n, seen: 0, mean: 0.0, m2: 0.0 }
+    }
+
+    pub(crate) fn step(&mut self, x: &[f64], t: usize) -> f64 {
+        if x[t].is_nan() {
+            *self = Deviation::new(self.n);
+            return NAN;
+        }
+        let n = self.n;
+        self.seen += 1;
+        if self.seen < n {
+            return NAN;
+        }
         let nf = n as f64;
-        let exact = |window: &[f64]| {
-            let mean = window.iter().sum::<f64>() / nf;
-            (mean, window.iter().map(|v| (v - mean).powi(2)).sum::<f64>())
-        };
-        let (mut mean, mut m2) = (0.0, 0.0);
-        for t in n - 1..x.len() {
-            if n <= EXACT_WINDOW || (t + 1 - n).is_multiple_of(n) {
-                (mean, m2) = exact(&x[t + 1 - n..=t]);
-            } else {
-                let (new, old) = (x[t], x[t - n]);
-                let next_mean = mean + (new - old) / nf;
-                m2 += (new - old) * (new - next_mean + old - mean);
-                mean = next_mean;
-            }
-            out[t] = (m2.max(0.0) / nf).sqrt();
+        if n <= EXACT_WINDOW || (self.seen - n).is_multiple_of(n) {
+            let window = &x[t + 1 - n..=t];
+            self.mean = window.iter().sum::<f64>() / nf;
+            self.m2 = window.iter().map(|v| (v - self.mean).powi(2)).sum::<f64>();
+        } else {
+            let (new, old) = (x[t], x[t - n]);
+            let next_mean = self.mean + (new - old) / nf;
+            self.m2 += (new - old) * (new - next_mean + old - self.mean);
+            self.mean = next_mean;
         }
-    })
-}
-
-fn extreme(x: &[f64], n: usize, out: &mut [f64], better: impl Fn(f64, f64) -> bool) {
-    let mut window: VecDeque<usize> = VecDeque::new();
-    for t in 0..x.len() {
-        while window.back().is_some_and(|&i| !better(x[i], x[t])) {
-            window.pop_back();
-        }
-        window.push_back(t);
-        if window.front().is_some_and(|&i| i + n <= t) {
-            window.pop_front();
-        }
-        if t + 1 >= n {
-            out[t] = x[window[0]];
-        }
+        (self.m2.max(0.0) / nf).sqrt()
     }
 }
 
-pub(crate) fn highest(x: &[f64], n: usize) -> Vec<f64> {
-    per_segment(x, n, |x, n, out| extreme(x, n, out, |kept, new| kept > new))
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Side {
+    Highest,
+    Lowest,
 }
 
-pub(crate) fn lowest(x: &[f64], n: usize) -> Vec<f64> {
-    per_segment(x, n, |x, n, out| extreme(x, n, out, |kept, new| kept < new))
+#[derive(Debug, Clone)]
+pub(crate) struct Extreme {
+    n: usize,
+    side: Side,
+    seen: usize,
+    window: VecDeque<usize>,
 }
 
-pub(crate) fn ema(x: &[f64], n: usize) -> Vec<f64> {
-    let alpha = 2.0 / (n as f64 + 1.0);
-    let mut out = vec![NAN; x.len()];
-    let mut seed: Vec<f64> = Vec::with_capacity(n);
-    let mut last: Option<f64> = None;
-    for (t, &v) in x.iter().enumerate() {
-        if v.is_nan() {
-            continue;
+impl Extreme {
+    pub(crate) fn new(n: usize, side: Side) -> Self {
+        Extreme { n, side, seen: 0, window: VecDeque::new() }
+    }
+
+    pub(crate) fn step(&mut self, x: &[f64], t: usize) -> f64 {
+        if x[t].is_nan() {
+            self.seen = 0;
+            self.window.clear();
+            return NAN;
         }
-        let next = match last {
-            Some(prev) => alpha * v + (1.0 - alpha) * prev,
-            None => {
-                seed.push(v);
-                if seed.len() < n {
-                    continue;
+        let keeps = |kept: f64| match self.side {
+            Side::Highest => kept > x[t],
+            Side::Lowest => kept < x[t],
+        };
+        while self.window.back().is_some_and(|&i| !keeps(x[i])) {
+            self.window.pop_back();
+        }
+        self.window.push_back(t);
+        if self.window.front().is_some_and(|&i| i + self.n <= t) {
+            self.window.pop_front();
+        }
+        self.seen += 1;
+        if self.seen < self.n { NAN } else { x[self.window[0]] }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Blend {
+    Exponential,
+    Wilder,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Recursive {
+    n: usize,
+    blend: Blend,
+    seeded: usize,
+    seed: f64,
+    last: Option<f64>,
+}
+
+impl Recursive {
+    pub(crate) fn exponential(n: usize) -> Self {
+        Recursive { n, blend: Blend::Exponential, seeded: 0, seed: 0.0, last: None }
+    }
+
+    pub(crate) fn wilder(n: usize) -> Self {
+        Recursive { n, blend: Blend::Wilder, seeded: 0, seed: 0.0, last: None }
+    }
+
+    pub(crate) fn step(&mut self, v: f64) -> f64 {
+        if v.is_nan() {
+            return NAN;
+        }
+        let nf = self.n as f64;
+        let next = match (self.last, self.blend) {
+            (Some(prev), Blend::Exponential) => {
+                let alpha = 2.0 / (nf + 1.0);
+                alpha * v + (1.0 - alpha) * prev
+            }
+            (Some(prev), Blend::Wilder) => (prev * (nf - 1.0) + v) / nf,
+            (None, _) => {
+                self.seed += v;
+                self.seeded += 1;
+                if self.seeded < self.n {
+                    return NAN;
                 }
-                seed.iter().sum::<f64>() / n as f64
+                self.seed / nf
             }
         };
-        last = Some(next);
-        out[t] = next;
+        self.last = Some(next);
+        next
     }
-    out
 }
 
-pub(crate) fn rsi(x: &[f64], n: usize) -> Vec<f64> {
-    let nf = n as f64;
-    let mut out = vec![NAN; x.len()];
-    let (mut previous, mut seen, mut gain, mut loss) = (None::<f64>, 0usize, 0.0, 0.0);
-    for (t, &v) in x.iter().enumerate() {
+#[derive(Debug, Clone)]
+pub(crate) struct Strength {
+    n: usize,
+    previous: Option<f64>,
+    seen: usize,
+    gain: f64,
+    loss: f64,
+}
+
+impl Strength {
+    pub(crate) fn new(n: usize) -> Self {
+        Strength { n, previous: None, seen: 0, gain: 0.0, loss: 0.0 }
+    }
+
+    pub(crate) fn step(&mut self, v: f64) -> f64 {
         if v.is_nan() {
-            continue;
+            return NAN;
         }
-        let Some(prev) = previous.replace(v) else { continue };
+        let Some(prev) = self.previous.replace(v) else { return NAN };
         let change = v - prev;
         let (up, down) = (change.max(0.0), (-change).max(0.0));
-        seen += 1;
-        if seen < n {
-            gain += up;
-            loss += down;
-            continue;
+        let nf = self.n as f64;
+        self.seen += 1;
+        if self.seen < self.n {
+            self.gain += up;
+            self.loss += down;
+            return NAN;
         }
-        if seen == n {
-            gain = (gain + up) / nf;
-            loss = (loss + down) / nf;
+        if self.seen == self.n {
+            self.gain = (self.gain + up) / nf;
+            self.loss = (self.loss + down) / nf;
         } else {
-            gain = (gain * (nf - 1.0) + up) / nf;
-            loss = (loss * (nf - 1.0) + down) / nf;
+            self.gain = (self.gain * (nf - 1.0) + up) / nf;
+            self.loss = (self.loss * (nf - 1.0) + down) / nf;
         }
-        out[t] = balance(gain, gain + loss);
+        balance(self.gain, self.gain + self.loss)
     }
-    out
 }
 
 fn balance(part: f64, whole: f64) -> f64 {
     if whole == 0.0 { 50.0 } else { 100.0 * part / whole }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Convergence {
+    fast: Recursive,
+    slow: Recursive,
+    signal: Recursive,
+}
+
+impl Convergence {
+    pub(crate) fn new(fast: usize, slow: usize, signal: usize) -> Self {
+        Convergence { fast: Recursive::exponential(fast), slow: Recursive::exponential(slow), signal: Recursive::exponential(signal) }
+    }
+
+    pub(crate) fn step(&mut self, v: f64) -> MacdAt {
+        let line = self.fast.step(v) - self.slow.step(v);
+        let signal = self.signal.step(line);
+        MacdAt { line, signal, hist: line - signal }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MacdAt {
+    pub line: f64,
+    pub signal: f64,
+    pub hist: f64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Stochastic {
+    high: Extreme,
+    low: Extreme,
+    smooth: Rolling,
+    d: Rolling,
+}
+
+impl Stochastic {
+    pub(crate) fn new(k: usize, d: usize, smooth: usize) -> Self {
+        Stochastic { high: Extreme::new(k, Side::Highest), low: Extreme::new(k, Side::Lowest), smooth: Rolling::new(smooth), d: Rolling::new(d) }
+    }
+
+    pub(crate) fn step(&mut self, high: &[f64], low: &[f64], close: &[f64], fast: &mut Vec<f64>, slow_k: &mut Vec<f64>, t: usize) -> (f64, f64) {
+        let (hh, ll) = (self.high.step(high, t), self.low.step(low, t));
+        fast.push(if hh.is_nan() || ll.is_nan() { NAN } else { balance(close[t] - ll, hh - ll) });
+        slow_k.push(self.smooth.mean(fast, t));
+        (slow_k[t], self.d.mean(slow_k, t))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Midpoint {
+    high: Extreme,
+    low: Extreme,
+}
+
+impl Midpoint {
+    pub(crate) fn new(n: usize) -> Self {
+        Midpoint { high: Extreme::new(n, Side::Highest), low: Extreme::new(n, Side::Lowest) }
+    }
+
+    pub(crate) fn step(&mut self, high: &[f64], low: &[f64], t: usize) -> f64 {
+        (self.high.step(high, t) + self.low.step(low, t)) / 2.0
+    }
+}
+
+pub(crate) fn sum(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Rolling::new(n);
+    over(x.len(), |t| state.sum(x, t))
+}
+
+pub(crate) fn sma(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Rolling::new(n);
+    over(x.len(), |t| state.mean(x, t))
+}
+
+pub(crate) fn wma(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Weighted::new(n);
+    over(x.len(), |t| state.step(x, t))
+}
+
+pub(crate) fn stdev(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Deviation::new(n);
+    over(x.len(), |t| state.step(x, t))
+}
+
+pub(crate) fn highest(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Extreme::new(n, Side::Highest);
+    over(x.len(), |t| state.step(x, t))
+}
+
+pub(crate) fn lowest(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Extreme::new(n, Side::Lowest);
+    over(x.len(), |t| state.step(x, t))
+}
+
+pub(crate) fn ema(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Recursive::exponential(n);
+    over(x.len(), |t| state.step(x[t]))
+}
+
+pub(crate) fn rma(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Recursive::wilder(n);
+    over(x.len(), |t| state.step(x[t]))
+}
+
+pub(crate) fn rsi(x: &[f64], n: usize) -> Vec<f64> {
+    let mut state = Strength::new(n);
+    over(x.len(), |t| state.step(x[t]))
 }
 
 pub(crate) struct Macd {
@@ -199,121 +373,143 @@ pub(crate) struct Macd {
 }
 
 pub(crate) fn macd(x: &[f64], fast: usize, slow: usize, signal: usize) -> Macd {
-    let (f, s) = (ema(x, fast), ema(x, slow));
-    let line: Vec<f64> = f.iter().zip(&s).map(|(a, b)| a - b).collect();
-    let signal = ema(&line, signal);
-    let hist = line.iter().zip(&signal).map(|(a, b)| a - b).collect();
-    Macd { line, signal, hist }
-}
-
-pub(crate) fn stoch(high: &[f64], low: &[f64], close: &[f64], k: usize, d: usize, smooth: usize) -> (Vec<f64>, Vec<f64>) {
-    let (hh, ll) = (highest(high, k), lowest(low, k));
-    let fast: Vec<f64> = (0..close.len()).map(|t| if hh[t].is_nan() || ll[t].is_nan() { NAN } else { balance(close[t] - ll[t], hh[t] - ll[t]) }).collect();
-    let slow_k = sma(&fast, smooth);
-    let slow_d = sma(&slow_k, d);
-    (slow_k, slow_d)
-}
-
-pub(crate) fn true_range(high: &[f64], low: &[f64], close: &[f64]) -> Vec<f64> {
-    (0..high.len())
-        .map(|t| {
-            let range = high[t] - low[t];
-            match t.checked_sub(1).map(|p| close[p]) {
-                Some(prev) if !prev.is_nan() => range.max((high[t] - prev).abs()).max((low[t] - prev).abs()),
-                _ => range,
-            }
-        })
-        .collect()
-}
-
-pub(crate) fn rma(x: &[f64], n: usize) -> Vec<f64> {
-    let nf = n as f64;
-    let mut out = vec![NAN; x.len()];
-    let mut seed: Vec<f64> = Vec::with_capacity(n);
-    let mut last: Option<f64> = None;
-    for (t, &v) in x.iter().enumerate() {
-        if v.is_nan() {
-            continue;
-        }
-        let next = match last {
-            Some(prev) => (prev * (nf - 1.0) + v) / nf,
-            None => {
-                seed.push(v);
-                if seed.len() < n {
-                    continue;
-                }
-                seed.iter().sum::<f64>() / nf
-            }
-        };
-        last = Some(next);
-        out[t] = next;
+    let mut state = Convergence::new(fast, slow, signal);
+    let mut out = Macd { line: Vec::with_capacity(x.len()), signal: Vec::with_capacity(x.len()), hist: Vec::with_capacity(x.len()) };
+    for &v in x {
+        let at = state.step(v);
+        out.line.push(at.line);
+        out.signal.push(at.signal);
+        out.hist.push(at.hist);
     }
     out
 }
 
+pub(crate) fn stoch(high: &[f64], low: &[f64], close: &[f64], k: usize, d: usize, smooth: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut state = Stochastic::new(k, d, smooth);
+    let (mut fast, mut slow_k) = (Vec::with_capacity(close.len()), Vec::with_capacity(close.len()));
+    let slow_d = over(close.len(), |t| state.step(high, low, close, &mut fast, &mut slow_k, t).1);
+    (slow_k, slow_d)
+}
+
+pub(crate) fn true_range_at(high: &[f64], low: &[f64], close: &[f64], t: usize) -> f64 {
+    let range = high[t] - low[t];
+    match t.checked_sub(1).map(|p| close[p]) {
+        Some(prev) if !prev.is_nan() => range.max((high[t] - prev).abs()).max((low[t] - prev).abs()),
+        _ => range,
+    }
+}
+
+pub(crate) fn true_range(high: &[f64], low: &[f64], close: &[f64]) -> Vec<f64> {
+    over(high.len(), |t| true_range_at(high, low, close, t))
+}
+
 pub(crate) fn midpoint(high: &[f64], low: &[f64], n: usize) -> Vec<f64> {
-    let (hh, ll) = (highest(high, n), lowest(low, n));
-    hh.iter().zip(&ll).map(|(h, l)| (h + l) / 2.0).collect()
+    let mut state = Midpoint::new(n);
+    over(high.len(), |t| state.step(high, low, t))
+}
+
+pub(crate) fn shift_at(x: &[f64], n: usize, t: usize) -> f64 {
+    if t >= n { x[t - n] } else { NAN }
 }
 
 pub(crate) fn shift(x: &[f64], n: usize) -> Vec<f64> {
-    (0..x.len()).map(|t| if t >= n { x[t - n] } else { NAN }).collect()
+    over(x.len(), |t| shift_at(x, n, t))
+}
+
+pub(crate) fn change_at(x: &[f64], n: usize, t: usize) -> f64 {
+    if t >= n { x[t] - x[t - n] } else { NAN }
 }
 
 pub(crate) fn change(x: &[f64], n: usize) -> Vec<f64> {
-    (0..x.len()).map(|t| if t >= n { x[t] - x[t - n] } else { NAN }).collect()
+    over(x.len(), |t| change_at(x, n, t))
+}
+
+pub(crate) fn pct_change_at(x: &[f64], n: usize, t: usize) -> f64 {
+    if t >= n { finite_or_nan((x[t] / x[t - n] - 1.0) * 100.0) } else { NAN }
 }
 
 pub(crate) fn pct_change(x: &[f64], n: usize) -> Vec<f64> {
-    (0..x.len()).map(|t| if t >= n { finite_or_nan((x[t] / x[t - n] - 1.0) * 100.0) } else { NAN }).collect()
+    over(x.len(), |t| pct_change_at(x, n, t))
+}
+
+pub(crate) fn cross_at(a: &[f64], b: &[f64], up: bool, t: usize) -> bool {
+    if t == 0 {
+        return false;
+    }
+    let (now_a, now_b, was_a, was_b) = (a[t], b[t], a[t - 1], b[t - 1]);
+    if up { now_a > now_b && was_a <= was_b } else { now_a < now_b && was_a >= was_b }
 }
 
 pub(crate) fn cross(a: &[f64], b: &[f64], up: bool) -> Vec<bool> {
-    (0..a.len())
-        .map(|t| {
-            if t == 0 {
-                return false;
-            }
-            let (now_a, now_b, was_a, was_b) = (a[t], b[t], a[t - 1], b[t - 1]);
-            if up { now_a > now_b && was_a <= was_b } else { now_a < now_b && was_a >= was_b }
-        })
-        .collect()
+    (0..a.len()).map(|t| cross_at(a, b, up, t)).collect()
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Streak {
+    n: usize,
+    up: bool,
+    run: usize,
+}
+
+impl Streak {
+    pub(crate) fn new(n: usize, up: bool) -> Self {
+        Streak { n, up, run: 0 }
+    }
+
+    pub(crate) fn step(&mut self, x: &[f64], t: usize) -> bool {
+        let step = t > 0 && if self.up { x[t] > x[t - 1] } else { x[t] < x[t - 1] };
+        self.run = if step { self.run + 1 } else { 0 };
+        self.run >= self.n
+    }
 }
 
 pub(crate) fn direction(x: &[f64], n: usize, up: bool) -> Vec<bool> {
-    let mut run = 0usize;
-    (0..x.len())
-        .map(|t| {
-            let step = t > 0 && if up { x[t] > x[t - 1] } else { x[t] < x[t - 1] };
-            run = if step { run + 1 } else { 0 };
-            run >= n
-        })
-        .collect()
+    let mut state = Streak::new(n, up);
+    (0..x.len()).map(|t| state.step(x, t)).collect()
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Tally {
+    n: usize,
+    total: usize,
+}
+
+impl Tally {
+    pub(crate) fn new(n: usize) -> Self {
+        Tally { n, total: 0 }
+    }
+
+    pub(crate) fn step(&mut self, holds: impl Fn(usize) -> bool, t: usize) -> f64 {
+        self.total += usize::from(holds(t));
+        if t >= self.n {
+            self.total -= usize::from(holds(t - self.n));
+        }
+        if t + 1 >= self.n { self.total as f64 } else { NAN }
+    }
 }
 
 pub(crate) fn count(c: &[bool], n: usize) -> Vec<f64> {
-    let mut total = 0usize;
-    (0..c.len())
-        .map(|t| {
-            total += usize::from(c[t]);
-            if t >= n {
-                total -= usize::from(c[t - n]);
-            }
-            if t + 1 >= n { total as f64 } else { NAN }
-        })
-        .collect()
+    let mut state = Tally::new(n);
+    over(c.len(), |t| state.step(|i| c[i], t))
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Since {
+    last: Option<usize>,
+}
+
+impl Since {
+    pub(crate) fn step(&mut self, holds: bool, t: usize) -> f64 {
+        if holds {
+            self.last = Some(t);
+        }
+        self.last.map_or(NAN, |at| (t - at) as f64)
+    }
 }
 
 pub(crate) fn bars_since(c: &[bool]) -> Vec<f64> {
-    let mut last: Option<usize> = None;
-    (0..c.len())
-        .map(|t| {
-            if c[t] {
-                last = Some(t);
-            }
-            last.map_or(NAN, |at| (t - at) as f64)
-        })
-        .collect()
+    let mut state = Since::default();
+    over(c.len(), |t| state.step(c[t], t))
 }
 
 pub(crate) fn round(x: f64, digits: f64) -> f64 {

@@ -182,8 +182,14 @@ export function hasColor(form: SpecForm): boolean {
   return colorLine(draftSpecShape(form)) !== null;
 }
 
+export function usedColors(indicators: readonly IndicatorConfig[]): IndicatorColor[] {
+  return indicators.flatMap((i) => i.spec.kind === "custom"
+    ? Object.values(i.style.plots ?? {}).flatMap((plot) => plot.color ?? [])
+    : [shownColor(i.spec, i.style.colors)]);
+}
+
 export function nextColor(indicators: readonly IndicatorConfig[]): IndicatorColor {
-  return firstUnusedColor(indicators.map((i) => shownColor(i.spec, i.style.colors)));
+  return firstUnusedColor(usedColors(indicators));
 }
 
 export function primaryLabel(editing: boolean, kind: IndicatorKind, spec: IndicatorSpec | null): string {

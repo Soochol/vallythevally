@@ -4,6 +4,21 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 
 export type BarTuple = [t: UnixSeconds, o: number, h: number, l: number, c: number, v: number];
 
+export type EngineBar = [...BarTuple, program: number];
+
+export interface ProgramColumn {
+  cols: Float64Array;
+  current: number;
+}
+
+export interface ScriptRequest {
+  source: string;
+  params: Record<string, number>;
+  lines: { id: PlotLineId; shift: number; candle: boolean }[];
+}
+
+export type EngineRequest = { id: string; spec: string } | { id: string; script: ScriptRequest };
+
 export interface Columns {
   t: Float64Array;
   o: Float64Array;
@@ -38,9 +53,10 @@ export type ToWorker =
       period: Period;
       cols: Columns;
       current: BarTuple | null;
-      engines: { id: string; spec: string }[];
+      engines: EngineRequest[];
+      program?: ProgramColumn;
     }
-  | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple }
+  | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; program?: number }
   | { type: "drop"; chart: number; ids: string[] | "all" };
 
 export type EngineResult =

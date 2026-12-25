@@ -8,6 +8,8 @@ import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import type { CustomIndicator } from "../api/generated/CustomIndicator";
+import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
 import type { EntryContext } from "../api/generated/EntryContext";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
@@ -28,8 +30,10 @@ const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 const NO_SUCH_STRATEGY = "전략이 없습니다";
 const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
+const CUSTOM_INDICATORS_PATH = "/api/setup/custom-indicators";
 const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
+const noSuchIndicator = (id: string) => `내 지표가 없습니다: ${id}`;
 
 interface Singleton {
   kind: DocumentKind;
@@ -220,6 +224,14 @@ export class DocumentAdapter {
       if (method === "GET") return (init) => this.getSimilarPattern(patternId, init);
       if (method === "PUT") return (init) => this.putSimilarPattern(patternId, init);
       if (method === "DELETE") return (init) => this.deleteSimilarPattern(patternId, init);
+      return null;
+    }
+    if (url.pathname === CUSTOM_INDICATORS_PATH && method === "GET") return (init) => this.listCustomIndicators(init);
+    const indicatorId = idAfter(url.pathname, `${CUSTOM_INDICATORS_PATH}/`);
+    if (indicatorId !== null) {
+      if (method === "GET") return (init) => this.getCustomIndicator(indicatorId, init);
+      if (method === "PUT") return (init) => this.putCustomIndicator(indicatorId, init);
+      if (method === "DELETE") return (init) => this.deleteCustomIndicator(indicatorId, init);
       return null;
     }
     const drawingId = idAfter(url.pathname, "/api/drawings/");
@@ -452,6 +464,34 @@ export class DocumentAdapter {
     return this.noContent();
   }
 
+  private async listCustomIndicators(options: SendOptions): Promise<Response> {
+    const res = await this.call("GET", `${DOCUMENTS_PATH}/custom_indicators`, undefined, options);
+    if (!res.ok) throw refusalOf(await readFailure(res));
+    const documents = (await res.json()) as StoredDocument[];
+    for (const document of documents) this.remember(document);
+    const indicators = documents.flatMap((document) => customIndicator(document) ?? []);
+    indicators.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    return this.ok(indicators);
+  }
+
+  private async getCustomIndicator(id: string, options: SendOptions): Promise<Response> {
+    const document = await this.readDocument("custom_indicators", id, options);
+    const indicator = document === null ? null : customIndicator(document);
+    return indicator === null ? legacyFailure(404, "not_found", noSuchIndicator(id)) : this.ok(indicator);
+  }
+
+  private async putCustomIndicator(id: string, init: RequestInit): Promise<Response> {
+    const body = JSON.parse(String(init.body)) as CustomIndicatorInput;
+    const document = await this.writeDocument("custom_indicators", id, body, init);
+    return this.ok({ ...body, updatedAt: secondsOf(document) });
+  }
+
+  private async deleteCustomIndicator(id: string, options: SendOptions): Promise<Response> {
+    const removal = await this.removeDocument("custom_indicators", id, options);
+    if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
+    return this.noContent();
+  }
+
   private async drawingSnapshot(symbol: string, options: SendOptions, refresh = false): Promise<DrawingSnapshot> {
     const known = this.drawings.get(symbol);
     if (known && !refresh) return known;
@@ -669,6 +709,20 @@ function patternSummary(document: StoredDocument): SimilarPatternSummary | null 
     bookmarkCount: body.bookmarks.length,
     snapshotCount: body.snapshot.length,
     savedLastDay: body.savedLastDay,
+    revision: body.revision,
+    updatedAt: secondsOf(document),
+  };
+}
+
+function customIndicator(document: StoredDocument): CustomIndicator | null {
+  if (!isRecord(document.body)) return null;
+  const body = document.body as unknown as CustomIndicatorInput;
+  if (typeof body.name !== "string" || typeof body.source !== "string" || !isRecord(body.look) || !Array.isArray(body.look.plots)) return null;
+  return {
+    id: document.id,
+    name: body.name,
+    source: body.source,
+    look: body.look,
     revision: body.revision,
     updatedAt: secondsOf(document),
   };

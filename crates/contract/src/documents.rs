@@ -14,6 +14,7 @@ pub const MAX_CHANGES_PAGE: usize = 500;
 pub const MAX_ACCOUNT_DOCUMENTS: usize = 5000;
 pub const MAX_STRATEGIES: usize = 200;
 pub const MAX_SIMILAR_PATTERNS: usize = 200;
+pub const MAX_CUSTOM_INDICATORS: usize = 100;
 pub const JOURNAL_MONTH_BYTES: usize = 256 * 1024;
 pub const MAX_JOURNAL_ENTRIES: usize = 500;
 pub const MAX_JOURNAL_MEMO_CHARS: usize = 2_000;
@@ -67,10 +68,11 @@ pub enum DocumentKind {
     SimilarPatterns,
     Strategies,
     Journal,
+    CustomIndicators,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 9] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::SimilarPatterns, DocumentKind::Strategies, DocumentKind::Journal];
+    pub const ALL: [DocumentKind; 10] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::SimilarPatterns, DocumentKind::Strategies, DocumentKind::Journal, DocumentKind::CustomIndicators];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -83,6 +85,7 @@ impl DocumentKind {
             DocumentKind::SimilarPatterns => "similar_patterns",
             DocumentKind::Strategies => "strategies",
             DocumentKind::Journal => "journal",
+            DocumentKind::CustomIndicators => "custom_indicators",
         }
     }
 
@@ -101,6 +104,7 @@ impl DocumentKind {
             DocumentKind::SimilarPatterns => 64 * 1024,
             DocumentKind::Strategies => 144 * 1024,
             DocumentKind::Journal => JOURNAL_MONTH_BYTES,
+            DocumentKind::CustomIndicators => 80 * 1024,
         }
     }
 
@@ -108,6 +112,7 @@ impl DocumentKind {
         match self {
             DocumentKind::SimilarPatterns => Some(MAX_SIMILAR_PATTERNS),
             DocumentKind::Strategies => Some(MAX_STRATEGIES),
+            DocumentKind::CustomIndicators => Some(MAX_CUSTOM_INDICATORS),
             _ => None,
         }
     }
@@ -115,7 +120,7 @@ impl DocumentKind {
     pub fn accepts_id(self, id: &str) -> bool {
         match self {
             DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings | DocumentKind::HeatmapThemes => id == SINGLETON_DOCUMENT_ID,
-            DocumentKind::Layouts | DocumentKind::SimilarPatterns | DocumentKind::Strategies => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+            DocumentKind::Layouts | DocumentKind::SimilarPatterns | DocumentKind::Strategies | DocumentKind::CustomIndicators => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
             DocumentKind::Drawings => SymbolCode::parse(id).is_ok(),
             DocumentKind::Journal => is_valid_journal_month_id(id),
         }

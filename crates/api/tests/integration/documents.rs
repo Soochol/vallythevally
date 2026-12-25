@@ -657,6 +657,68 @@ async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and
     assert!(matches!(layout, DocumentOutcome::Written(_)), "다른 종류는 이 상한과 무관하다");
 }
 
+fn custom_indicator(id: &str, revision: i64) -> Value {
+    json!({"id": id, "name": "내 지표", "source": "plot(sma(close, 20), \"이평\")\n", "look": {"place": "price", "plots": [{"label": "이평", "color": null, "width": null, "view": null}]}, "revision": revision})
+}
+
+#[tokio::test]
+async fn custom_indicators_follow_the_account_to_another_session_and_stay_hidden_from_other_accounts() {
+    let harness = Harness::start().await;
+    let mut first_browser = harness.login("google", "alice").await;
+    let mut second_browser = harness.login("google", "alice").await;
+    let mut bob = harness.login("naver", "bob").await;
+    let path = "/v1/documents/custom_indicators/i1";
+
+    let saved = written(put(&mut first_browser, path, 0, custom_indicator("i1", 1)).await).await;
+    assert_eq!((saved.kind, saved.version), (DocumentKind::CustomIndicators, 1));
+    let elsewhere: Vec<StoredDocument> = get(&mut second_browser, "/v1/documents/custom_indicators").await.json().await.unwrap();
+    assert_eq!(elsewhere.iter().map(|document| (document.id.as_str(), document.body.clone())).collect::<Vec<_>>(), [("i1", Some(custom_indicator("i1", 1)))]);
+    assert!(get(&mut bob, "/v1/documents/custom_indicators").await.json::<Vec<StoredDocument>>().await.unwrap().is_empty());
+    assert_eq!(error_code(get(&mut bob, path).await).await, (404, "document_not_found".to_owned()));
+
+    let removed = written(second_browser.send(Method::DELETE, path, r#"{"readVersion":1}"#).await).await;
+    assert!(removed.deleted);
+    assert!(get(&mut first_browser, "/v1/documents/custom_indicators").await.json::<Vec<StoredDocument>>().await.unwrap().is_empty());
+    let revived = written(put(&mut first_browser, path, removed.version, custom_indicator("i1", 2)).await).await;
+    assert_eq!((revived.deleted, revived.body), (false, Some(custom_indicator("i1", 2))));
+}
+
+#[tokio::test]
+async fn custom_indicators_refuse_bad_bodies_and_stop_at_the_size_and_count_limits() {
+    use contract::documents::MAX_CUSTOM_INDICATORS;
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice").await;
+    let path = "/v1/documents/custom_indicators/i1";
+
+    let mut other_id = custom_indicator("i1", 1);
+    other_id["id"] = json!("i2");
+    let mut blank_name = custom_indicator("i1", 1);
+    blank_name["name"] = json!("  ");
+    let mut long_source = custom_indicator("i1", 1);
+    long_source["source"] = json!("x".repeat(32 * 1024 + 1));
+    let mut bad_view = custom_indicator("i1", 1);
+    bad_view["look"]["plots"][0]["view"] = json!("pie");
+    let mut no_look = custom_indicator("i1", 1);
+    no_look.as_object_mut().unwrap().remove("look");
+    for bad in [other_id, blank_name, long_source, bad_view, no_look, json!("text")] {
+        assert_eq!(error_code(put(&mut alice, path, 0, bad.clone()).await).await, (400, "invalid_request".to_owned()), "{bad}");
+    }
+    assert!(get(&mut alice, "/v1/documents/custom_indicators").await.json::<Vec<StoredDocument>>().await.unwrap().is_empty());
+
+    let mut full_source = custom_indicator("i1", 1);
+    full_source["source"] = json!("x".repeat(32 * 1024));
+    written(put(&mut alice, path, 0, full_source).await).await;
+    for index in 1..MAX_CUSTOM_INDICATORS {
+        let id = format!("n{index}");
+        written(put(&mut alice, &format!("/v1/documents/custom_indicators/{id}"), 0, custom_indicator(&id, 1)).await).await;
+    }
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/custom_indicators/over", 0, custom_indicator("over", 1)).await).await.0, 400);
+    written(put(&mut alice, path, 1, custom_indicator("i1", 2)).await).await;
+    assert_eq!(conflict(put(&mut alice, path, 1, custom_indicator("i1", 3)).await).await.code, "version_conflict");
+    written(alice.send(Method::DELETE, "/v1/documents/custom_indicators/n1", r#"{"readVersion":1}"#).await).await;
+    written(put(&mut alice, "/v1/documents/custom_indicators/over", 0, custom_indicator("over", 1)).await).await;
+}
+
 fn journal_month(day: &str, memo: &str, revision: i64) -> Value {
     json!({
         "revision": revision,

@@ -20,6 +20,7 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
+import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { loadScreenPart, ScreenPartBoundary } from "./features/shell/screenPart";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
@@ -59,6 +60,7 @@ const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
+const LazyCodePanel = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodePanel")).then((module) => ({ default: module.CodePanel })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
@@ -102,6 +104,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page) && !visitor;
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
+  const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
   useEffect(() => followEtfAlertsInOtherTabs(), []);
   const hasPriceAlerts = usePriceAlertsStore((s) => s.alerts.length > 0) && !visitor;
@@ -150,6 +153,13 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               <ScreenPartBoundary>
                 <Suspense fallback={null}>
                   <LazyCommPanel page={page} containerRef={shellBodyRef} />
+                </Suspense>
+              </ScreenPartBoundary>
+            )}
+            {codeOpen && (
+              <ScreenPartBoundary>
+                <Suspense fallback={null}>
+                  <LazyCodePanel containerRef={shellBodyRef} />
                 </Suspense>
               </ScreenPartBoundary>
             )}

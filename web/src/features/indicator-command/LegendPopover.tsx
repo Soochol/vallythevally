@@ -1,6 +1,10 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
+import { customParams, isCustom } from "../../chart/indicators/custom";
 import { KINDS, specName } from "../../chart/indicators/kinds";
+import { codeTargetOf } from "./codeTarget";
+import { CodeButton } from "./CodeButton";
+import { CustomParamRow, useCustomEntry } from "./CustomSettings";
 import { scrubField, type ScrubField } from "../../chart/indicators/scrubValue";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
@@ -77,15 +81,37 @@ function AnchoredLegendPopover({ cellId, target, onClose }: { cellId: WindowId; 
       restoreFocus={false}
       onClose={(reason) => (reason === "escape" ? dismiss() : onClose())}
       role="dialog"
-      aria-label={target.kind === "value" && config ? `${title} ${scrubField(config.spec, target.field)?.label ?? ""}` : title}
+      aria-label={target.kind === "value" && config && !isCustom(config.spec) ? `${title} ${scrubField(config.spec, target.field)?.label ?? ""}` : title}
       data-chart-control=""
       data-legend-pop={target.kind}
       className="chart-pop legend-pop"
       onKeyDown={undoKeys}
     >
-      {target.kind === "value" && config && <ValueEditor key={config.id} cellId={cellId} initial={config} fieldKey={target.field} onClose={dismiss} />}
+      {target.kind === "value" && config && !isCustom(config.spec) && <ValueEditor key={config.id} cellId={cellId} initial={config} fieldKey={target.field} onClose={dismiss} />}
+      {target.kind === "value" && config && isCustom(config.spec) && <CustomValueForm key={config.id} cellId={cellId} config={config} fieldKey={target.field} onClose={dismiss} />}
       {target.kind !== "value" && <NameActions cellId={cellId} target={target} title={title} onClose={dismiss} />}
     </Popover>
+  );
+}
+
+function CustomValueForm({ cellId, config, fieldKey, onClose }: { cellId: WindowId; config: IndicatorConfig; fieldKey: string; onClose(): void }) {
+  const spec = isCustom(config.spec) ? config.spec : null;
+  const definition = useCustomEntry(spec?.indicatorId ?? null)?.definition;
+  const param = spec && definition ? customParams({ ...spec, definition }).find((candidate) => candidate.key === fieldKey) : undefined;
+  if (!param) return null;
+  return (
+    <PopoverFrame
+      head={{ title: `${specName(config.spec)} ${param.label}`, onClose, closeLabel: "설정 닫기" }}
+      className="ip-frame"
+      footer={(
+        <>
+          <span>바로 반영 · Ctrl+Z로 되돌리기</span>
+          <CodeButton target={codeTargetOf(cellId, config)} />
+        </>
+      )}
+    >
+      <CustomParamRow cellId={cellId} config={config} param={param} focused />
+    </PopoverFrame>
   );
 }
 
@@ -124,6 +150,7 @@ function ValueForm({ cellId, editor, field, onClose }: { cellId: WindowId; edito
                 이 선 지우기
               </button>
             )}
+            <CodeButton target={codeTargetOf(cellId, live)} />
           </>
         )}
       >
@@ -174,10 +201,13 @@ function NameActions({ cellId, target, title, onClose }: { cellId: WindowId; tar
     useSelectionStore.getState().openChartSettingsPanelDetail(cellId, { kind: first.spec.kind, indicatorId: first.id, field: null });
   };
 
+  const first = configsOfTarget()[0];
+
   return (
     <PopoverFrame head={{ title, onClose, closeLabel: "설정 닫기" }}>
       <button type="button" className="ia-more" onClick={turnOff}>끄기</button>
       <button type="button" className="ia-more" onClick={showAll}>설정 모두 보기</button>
+      {first && <CodeButton target={codeTargetOf(cellId, first)} />}
     </PopoverFrame>
   );
 }

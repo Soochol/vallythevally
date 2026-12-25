@@ -294,6 +294,39 @@ describe("유사 패턴", () => {
   });
 });
 
+describe("내 지표", () => {
+  const indicator = (id: string, revision: number, name = "내 이평") => ({ id, name, source: "plot(sma(close, 20), \"이평\")\n", look: { place: "price", plots: [{ label: "이평", color: null, width: null, view: null }] }, revision });
+
+  test("목록과 단건은 코드까지 담고 updatedAt을 붙이며, 저장은 본문을 custom_indicators 문서에 그대로 쓴다", async () => {
+    const { api, adapter } = setup();
+    expect(adapter.handles("GET", "/api/setup/custom-indicators")).toBe(true);
+    expect(adapter.handles("PUT", "/api/setup/custom-indicators/a")).toBe(true);
+    expect(adapter.handles("POST", "/api/setup/custom-indicators/a")).toBe(false);
+    const saved = await adapter.handle("/api/setup/custom-indicators/a", init("PUT", indicator("a", 5)));
+    expect(await saved.json()).toEqual({ ...indicator("a", 5), updatedAt: NOW_MS / 1000 });
+    expect(api.stored.get("custom_indicators/a")?.body).toEqual(indicator("a", 5));
+    api.put("custom_indicators", "broken", { id: "broken", name: "깨짐", revision: 1 });
+    expect(await (await adapter.handle("/api/setup/custom-indicators", init("GET"))).json()).toEqual([{ ...indicator("a", 5), updatedAt: NOW_MS / 1000 }]);
+    expect(await (await adapter.handle("/api/setup/custom-indicators/a", init("GET"))).json()).toEqual({ ...indicator("a", 5), updatedAt: NOW_MS / 1000 });
+    const missing = await adapter.handle("/api/setup/custom-indicators/zzz", init("GET"));
+    expect([missing.status, await errorCode(missing)]).toEqual([404, "not_found"]);
+  });
+
+  test("더 오래된 revision은 거절하고, 지운 것은 지운 시각보다 큰 revision으로 저장하면 돌아온다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/setup/custom-indicators/a", init("PUT", indicator("a", 5)));
+    api.put("custom_indicators", "a", indicator("a", 9, "다른 기기"));
+    const stale = await adapter.handle("/api/setup/custom-indicators/a", init("PUT", indicator("a", 6)));
+    expect([stale.status, await errorCode(stale)]).toEqual([409, "stale_revision"]);
+    expect((await adapter.handle("/api/setup/custom-indicators/a", init("DELETE"))).status).toBe(204);
+    expect(await (await adapter.handle("/api/setup/custom-indicators", init("GET"))).json()).toEqual([]);
+    const old = await adapter.handle("/api/setup/custom-indicators/a", init("PUT", indicator("a", 9)));
+    expect([old.status, await errorCode(old)]).toEqual([409, "stale_revision"]);
+    expect((await adapter.handle("/api/setup/custom-indicators/a", init("PUT", indicator("a", NOW_MS + 1)))).status).toBe(200);
+    expect(api.stored.get("custom_indicators/a")?.deleted).toBe(false);
+  });
+});
+
 describe("드로잉", () => {
   const drawing = (id: string, revision: number) => ({ id, symbol: "005930", tool: "trend_line", points: [], revision });
 

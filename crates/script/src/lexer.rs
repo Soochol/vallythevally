@@ -54,9 +54,16 @@ struct Lexer<'a> {
     diagnostics: &'a mut Diagnostics,
 }
 
+pub(crate) fn longer_than(source: &str, limit: usize, diagnostics: &mut Diagnostics) -> bool {
+    let long = source.len() > limit;
+    if long {
+        diagnostics.report(Span::new(Pos { line: 1, col: 1 }, Pos { line: 1, col: 1 }), Category::Limit, format!("한도를 넘었습니다: 코드 크기 {}바이트 / {limit}바이트", source.len()));
+    }
+    long
+}
+
 pub(crate) fn lex(source: &str, diagnostics: &mut Diagnostics) -> Option<Lexed> {
-    if source.len() > limits::SOURCE_BYTES {
-        diagnostics.report(Span::new(Pos { line: 1, col: 1 }, Pos { line: 1, col: 1 }), Category::Limit, format!("한도를 넘었습니다: 코드 크기 {}바이트 / {}바이트", source.len(), limits::SOURCE_BYTES));
+    if longer_than(source, limits::SOURCE_BYTES, diagnostics) {
         return None;
     }
     let line_count = source.lines().count();

@@ -538,6 +538,22 @@
   font-weight: 600;
 }
 
+.phone-stock-ind-row:disabled {
+  color: var(--text-off);
+  cursor: default;
+}
+
+.phone-stock-ind-param {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3) 0 var(--s5);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
 .phone-stock-ind-state {
   color: var(--text-3);
   font-size: var(--fs-s);

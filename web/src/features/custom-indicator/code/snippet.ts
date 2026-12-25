@@ -1,0 +1,208 @@
+import { ENTRIES, findEntry } from "../dictionary/dictionary";
+import type { DictionaryEntry } from "../dictionary/types";
+import type { Accepts } from "./accepts";
+import { applyChanges, type CodeChange } from "./change";
+import { blockEnd, codeCalls, codeLines, isBlankLine, isCode, lineAt, tokenize, type CodeToken } from "./lexer";
+import { freshName } from "./names";
+import { plotCalls, quoted } from "./plots";
+
+export interface CodeSelection {
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface DropSpot {
+  readonly offset: number;
+  readonly onText: boolean;
+}
+
+export interface SnippetPlan {
+  readonly kind: "line" | "inline" | "replace" | "wrap" | "same";
+  readonly changes: readonly CodeChange[];
+  readonly source: string;
+  readonly caret: number;
+  readonly label: string;
+}
+
+const HOLE_WORDS = new Set(["and", "or", "not", "if", "else", "return"]);
+const HOLE_OPS = new Set(["(", "[", ",", "=", "+", "-", "*", "/", "//", "%", "**", "<", ">", "<=", ">=", "==", "!="]);
+const KEYWORDS = new Set(["def", "return", "if", "elif", "else", "for", "in", "and", "or", "not", "True", "False"]);
+
+function planned(source: string, kind: SnippetPlan["kind"], changes: readonly CodeChange[], label: string): SnippetPlan {
+  const [first] = changes;
+  const caret = first ? first.from + first.insert.length : 0;
+  return { kind, changes, source: applyChanges(source, changes), caret, label };
+}
+
+function assignedNames(tokens: readonly CodeToken[]): Set<string> {
+  const names = tokens.flatMap((token, index) => {
+    const next = tokens[index + 1]?.text;
+    const previous = tokens[index - 1]?.text;
+    return token.kind === "name" && (next === "=" || previous === "def") ? [token.text] : [];
+  });
+  return new Set(names);
+}
+
+function relabelled(snippet: string, source: string): string {
+  const taken = new Set(plotCalls(source).map((plot) => plot.label));
+  const labels = plotCalls(snippet).map((plot) => {
+    const label = freshName(plot.label, taken);
+    taken.add(label);
+    return { from: plot.labelArg.from, to: plot.labelArg.to, insert: quoted(label) };
+  });
+  return applyChanges(snippet, labels);
+}
+
+function renamedVariables(snippet: string, source: string): string {
+  const tokens = tokenize(snippet).filter(isCode);
+  const taken = assignedNames(tokenize(source).filter(isCode));
+  const renames = new Map([...assignedNames(tokens)].filter((name) => taken.has(name)).map((name) => [name, freshName(name, taken, "")]));
+  const changes = tokens.flatMap((token, index) => {
+    const name = token.kind === "name" ? renames.get(token.text) : undefined;
+    const keyword = tokens[index + 1]?.text === "=" && (tokens[index - 1]?.text === "(" || tokens[index - 1]?.text === ",");
+    return name && !keyword ? [{ from: token.from, to: token.to, insert: name }] : [];
+  });
+  return applyChanges(snippet, changes);
+}
+
+const fitted = (snippet: string, source: string) => relabelled(renamedVariables(snippet, source), source);
+
+function plotLine(expression: string, ko: string, condition: boolean): string {
+  return `plot(${condition ? `1 if ${expression} else 0` : expression}, ${quoted(ko)})`;
+}
+
+function lineSnippet(entry: DictionaryEntry): string {
+  if (entry.kind === "recipe") return entry.insert;
+  if (entry.kind === "syntax") return entry.name === "plot" ? entry.insert : entry.example;
+  return plotLine(entry.insert, entry.ko, entry.condition);
+}
+
+interface Expression {
+  readonly text: string;
+  readonly compound: boolean;
+}
+
+function expressionOf(entry: DictionaryEntry): Expression | null {
+  if (entry.kind === "material" || entry.kind === "function") return { text: entry.insert, compound: false };
+  if (entry.name === "param") return { text: entry.insert.slice(entry.insert.indexOf("param(")), compound: false };
+  if (entry.kind === "recipe" || entry.name === "plot" || entry.name === "def") return null;
+  return { text: entry.insert, compound: true };
+}
+
+function atEndOfBlock(source: string, offset: number, text: string): CodeChange {
+  if (source.trim() === "") return { from: 0, to: source.length, insert: text };
+  const lines = codeLines(source);
+  const index = lineAt(lines, offset);
+  const line = lines[index]!;
+  const followedByBlock = lines.slice(index + 1).find((one) => !isBlankLine(one))?.indented === true;
+  if (isBlankLine(line) && !followedByBlock) return { from: line.from, to: line.to, insert: text };
+  let end = blockEnd(lines, index);
+  if (offset >= source.length) end = source.replace(/\s+$/, "").length;
+  return { from: end, to: end, insert: `\n${text}` };
+}
+
+function lineChanges(source: string, offset: number, entry: DictionaryEntry): CodeChange[] {
+  if (entry.name === "param") {
+    if (plotCalls(source).length === 0 && source.trim() === "") return [{ from: 0, to: source.length, insert: entry.example }];
+    const declaration = renamedVariables(entry.insert, source);
+    return [{ from: 0, to: 0, insert: `${declaration}\n` }];
+  }
+  return [atEndOfBlock(source, offset, fitted(lineSnippet(entry), source))];
+}
+
+function holeAt(source: string, offset: number): boolean {
+  const before = tokenize(source.slice(0, offset)).filter(isCode).at(-1);
+  if (!before) return false;
+  const continues = before.text === "(" || before.text === ",";
+  if (!continues && source.slice(before.to, offset).includes("\n")) return false;
+  return before.kind === "op" ? HOLE_OPS.has(before.text) : before.kind === "name" && HOLE_WORDS.has(before.text);
+}
+
+function inlineChange(source: string, selection: CodeSelection, expression: Expression): CodeChange {
+  const bare = /[(\[,=]\s*$/.test(source.slice(0, selection.from));
+  return { from: selection.from, to: selection.to, insert: expression.compound && !bare ? `(${expression.text})` : expression.text };
+}
+
+interface Target {
+  readonly from: number;
+  readonly to: number;
+  readonly call: boolean;
+  readonly name: string;
+}
+
+function targetAt(source: string, offset: number): Target | null {
+  const tokens = tokenize(source).filter(isCode);
+  const index = tokens.findIndex((token) => token.kind === "name" && token.from <= offset && offset <= token.to);
+  const token = tokens[index];
+  if (!token || KEYWORDS.has(token.text) || tokens[index + 1]?.text === "=" || tokens[index - 1]?.text === "def") return null;
+  if (tokens[index + 1]?.text !== "(") return { from: token.from, to: token.to, call: false, name: token.text };
+  const call = codeCalls(source).find((one) => one.from === token.from);
+  if (!call?.closed || call.name === "plot" || call.name === "param") return null;
+  return { from: call.from, to: call.to, call: true, name: call.name };
+}
+
+const nameOf = (word: string) => findEntry(word)?.ko ?? word;
+
+function wrapped(entry: DictionaryEntry, inner: string): string | null {
+  const first = entry.args[0]?.name;
+  if (entry.kind !== "function" || entry.condition || (first !== "x" && first !== "a")) return null;
+  const argument = codeCalls(entry.insert)[0]?.args[0];
+  return argument ? applyChanges(entry.insert, [{ from: argument.from, to: argument.to, insert: inner }]) : null;
+}
+
+function targetPlan(source: string, target: Target, entry: DictionaryEntry): SnippetPlan | null {
+  const old = source.slice(target.from, target.to);
+  if (entry.kind === "material" && !target.call) {
+    if (target.name === entry.name) return planned(source, "same", [], `이미 ${entry.ko}입니다`);
+    return planned(source, "replace", [{ from: target.from, to: target.to, insert: entry.insert }], `${nameOf(target.name)} 대신 ${entry.ko}`);
+  }
+  if (!target.call && findEntry(target.name)?.kind === "function") return null;
+  const insert = wrapped(entry, old);
+  if (insert === null) return null;
+  return planned(source, "wrap", [{ from: target.from, to: target.to, insert }], `${target.call ? "이 계산" : nameOf(target.name)}에 ${entry.ko} 씌우기`);
+}
+
+function firstAccepted(source: string, accepts: Accepts, candidates: readonly (() => SnippetPlan | null)[]): SnippetPlan | null {
+  const checked = accepts(source);
+  for (const candidate of candidates) {
+    const plan = candidate();
+    if (plan && (!checked || plan.kind === "same" || accepts(plan.source))) return plan;
+  }
+  return null;
+}
+
+const newLineLabel = (entry: DictionaryEntry) => (entry.kind === "recipe" ? `새 줄: ${entry.ko}` : `새 줄: ${entry.ko} 그리기`);
+const lineCandidate = (source: string, offset: number, entry: DictionaryEntry, label: string) => () => planned(source, "line", lineChanges(source, offset, entry), label);
+
+function inlineCandidate(source: string, selection: CodeSelection, entry: DictionaryEntry): () => SnippetPlan | null {
+  return () => {
+    const expression = expressionOf(entry);
+    if (!expression || (selection.from === selection.to && !holeAt(source, selection.from))) return null;
+    return planned(source, "inline", [inlineChange(source, selection, expression)], entry.ko);
+  };
+}
+
+export function planInsert(source: string, selection: CodeSelection, entry: DictionaryEntry, accepts: Accepts): SnippetPlan | null {
+  return firstAccepted(source, accepts, [inlineCandidate(source, selection, entry), lineCandidate(source, selection.to, entry, newLineLabel(entry))]);
+}
+
+export function planDrop(source: string, spot: DropSpot, entry: DictionaryEntry, accepts: Accepts): SnippetPlan | null {
+  const at = { from: spot.offset, to: spot.offset };
+  return firstAccepted(source, accepts, [
+    () => {
+      const target = spot.onText ? targetAt(source, spot.offset) : null;
+      return target ? targetPlan(source, target, entry) : null;
+    },
+    inlineCandidate(source, at, entry),
+    lineCandidate(source, spot.offset, entry, newLineLabel(entry)),
+  ]);
+}
+
+export function planChartDrop(source: string, entry: DictionaryEntry, accepts: Accepts): SnippetPlan | null {
+  const label = entry.kind === "recipe" ? entry.ko : entry.name === "param" ? "조절값 만들기" : `${entry.ko} 그리기`;
+  return firstAccepted(source, accepts, [lineCandidate(source, source.length, entry, label)]);
+}
+
+export function entryOfSnippet(snippet: string): DictionaryEntry | null {
+  return ENTRIES.find((entry) => entry.insert === snippet) ?? null;
+}
