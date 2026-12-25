@@ -158,6 +158,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::drawings::routes())
         .merge(crate::strategies::routes())
         .merge(crate::similar_patterns::routes())
+        .merge(crate::custom_indicators::routes())
         .merge(crate::setup_bundle::routes(state.clone()))
         .merge(crate::screener::routes())
         .merge(crate::backtest_run::routes())

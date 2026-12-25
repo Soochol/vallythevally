@@ -18,7 +18,7 @@ const HOLDS_USER_DATA: &str = "SELECT
   + (SELECT COUNT(*) FROM ui_state WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlist_revision WHERE revision <> 0)
   + (SELECT COUNT(*) FROM screens WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlists) - 1
   + (SELECT COUNT(*) FROM heatmap_themes) + (SELECT COUNT(*) FROM heatmap_theme_revision WHERE revision <> 0)
-  + (SELECT COUNT(*) FROM strategies) + (SELECT COUNT(*) FROM similar_patterns) > 0";
+  + (SELECT COUNT(*) FROM strategies) + (SELECT COUNT(*) FROM similar_patterns) + (SELECT COUNT(*) FROM custom_indicators) > 0";
 
 #[derive(Debug)]
 pub struct DbError(pub String);
@@ -277,6 +277,7 @@ mod tests {
             "UPDATE heatmap_theme_revision SET revision = 1",
             "INSERT INTO strategies (id, name, source, updated_at, revision) VALUES ('s', '전략', 'buy(when=close > open)', 0, 1)",
             "INSERT INTO similar_patterns (id, name, body, updated_at, revision) VALUES ('p', '패턴', '{}', 0, 1)",
+            "INSERT INTO custom_indicators (id, name, source, look, updated_at, revision) VALUES ('i', '지표', 'plot(close, \"종가\")', '{}', 0, 1)",
             "INSERT INTO watchlists (id, name, position) VALUES ('x', '둘째', 1)",
             "INSERT INTO layouts (id, name, sync, position, updated_at) VALUES ('y', '둘째', '{}', 1, 0)",
         ] {

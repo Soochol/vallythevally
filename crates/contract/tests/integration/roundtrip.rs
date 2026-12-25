@@ -968,6 +968,17 @@ fn strategies_are_documents_keyed_by_a_short_id_with_a_count_cap() {
 }
 
 #[test]
+fn custom_indicators_are_documents_keyed_by_a_short_id_with_the_setup_limits() {
+    use contract::documents::{DocumentKind, MAX_CUSTOM_INDICATORS};
+    let kind = DocumentKind::CustomIndicators;
+    assert_eq!(DocumentKind::parse("custom_indicators"), Some(kind));
+    assert_eq!(kind.wire_name(), "custom_indicators");
+    assert!(kind.accepts_id("I1_a-b") && !kind.accepts_id("main x") && !kind.accepts_id(&"a".repeat(65)) && !kind.accepts_id(""));
+    assert_eq!(kind.body_limit(), setup::CUSTOM_INDICATOR_LIMIT);
+    assert_eq!((kind.max_live_documents(), MAX_CUSTOM_INDICATORS), (Some(setup::MAX_CUSTOM_INDICATORS), setup::MAX_CUSTOM_INDICATORS));
+}
+
+#[test]
 fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
     use contract::audit::AuditEvent;
     use contract::heatmap_catalog::{CatalogConflict, CatalogReasonSource, CatalogSymbolReason, CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges, HeatmapCatalogPublish};
