@@ -1,9 +1,11 @@
+import { clampParam, customParams, isCustom, type CustomSpec } from "../../chart/indicators/custom";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
-import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField, type StepDirection } from "../../chart/indicators/scrubValue";
+import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type StepDirection } from "../../chart/indicators/scrubValue";
 import type { ValueScrubDrag, ValueScrubTarget } from "../../chart/indicators/valueScrub";
 import { asOneSettingsStep, undoChartSettings } from "../../chart/settingsHistory";
 import { placementOfConfig, sameJsonValue, type IndicatorConfig } from "../../chart/settings";
+import { useCustomIndicators } from "../../stores/customIndicators";
 import type { WindowId } from "../../layout/kinds";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -24,27 +26,68 @@ function withValidator(use: (validate: Validate) => void): void {
 
 interface ScrubStart {
   readonly config: IndicatorConfig;
-  readonly field: ScrubField;
   readonly value: number;
+  scrubbed(dx: number): number;
+  stepped(direction: StepDirection): number;
+  specAt(at: number): IndicatorSpec;
+  numberIn(spec: IndicatorSpec): number;
+  allowed(validate: Validate, spec: IndicatorSpec): boolean;
+  reached(validate: Validate, from: number, wanted: number): number;
 }
 
 function cellOf(cellId: WindowId) {
   return chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
 }
 
+const PX_PER_STEP = 6;
+const SWEEP_STEPS = 200;
+
+function customStart(config: IndicatorConfig, spec: CustomSpec, key: string): ScrubStart | null {
+  const definition = useCustomIndicators.getState().entries.find((entry) => entry.id === spec.indicatorId)?.definition;
+  const param = definition ? customParams({ ...spec, definition }).find((candidate) => candidate.key === key) : undefined;
+  if (!param) return null;
+  const { low, high, step } = param.spec;
+  const size = step ?? ([param.spec.value, low, high].every(Number.isInteger) ? 1 : 0.1);
+  const pace = Math.max(1, (high - low) / size / SWEEP_STEPS);
+  const moved = (steps: number) => (steps === 0 ? param.value : clampParam(param.spec, Number((param.value + steps * size).toFixed(6))));
+  const specAt = (at: number): IndicatorSpec => ({ ...spec, params: { ...spec.params, [key]: at } });
+  return {
+    config,
+    value: param.value,
+    scrubbed: (dx) => moved(Math.round((dx / PX_PER_STEP) * pace)),
+    stepped: moved,
+    specAt,
+    numberIn: (candidate) => (candidate as CustomSpec).params[key] ?? param.value,
+    allowed: () => true,
+    reached: (_validate, _from, wanted) => wanted,
+  };
+}
+
 function startOf(cellId: WindowId, indicatorId: string, key: string): ScrubStart | null {
   if (!matchMedia(DESKTOP_QUERY).matches) return null;
   const config = cellOf(cellId)?.chartSettings.indicators.find((candidate) => candidate.id === indicatorId);
   if (!config) return null;
+  if (isCustom(config.spec)) return customStart(config, config.spec, key);
   const field = scrubField(config.spec, key);
   const value = specNumber(config.spec, key);
-  return field && value !== null ? { config, field, value } : null;
+  if (!field || value === null) return null;
+  const specAt = (at: number) => (at === value ? config.spec : withSpecNumber(config.spec, key, at));
+  return {
+    config,
+    value,
+    scrubbed: (dx) => scrubbedNumber(field, value, dx),
+    stepped: (direction) => steppedNumber(field, value, direction),
+    specAt,
+    numberIn: (spec) => specNumber(spec, key) ?? value,
+    allowed: (validate, spec) => validate(spec).ok,
+    reached: (validate, from, wanted) => furthestAllowed(field, from, wanted, (at) => validate(specAt(at)).ok),
+  };
 }
 
 function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDrag | null {
   const start = startOf(cellId, indicatorId, key);
   if (!start) return null;
-  const { config, field, value } = start;
+  const { config, value } = start;
   const layoutId = useLayoutStore.getState().layout.id;
   const session = useLayoutStore.getState().session;
   const period = cellOf(cellId)!.period;
@@ -63,9 +106,8 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
 
   const publish = (validate: Validate) => {
     if (ended) return;
-    const specAt = (at: number) => (at === value ? config.spec : withSpecNumber(config.spec, key, at));
-    const reached = furthestAllowed(field, specNumber(spec, key) ?? value, wanted, (at) => validate(specAt(at)).ok);
-    const candidate = specAt(reached);
+    const reached = start.reached(validate, start.numberIn(spec), wanted);
+    const candidate = reached === value ? config.spec : start.specAt(reached);
     if (sameJsonValue(candidate, spec)) return;
     spec = candidate;
     preview = { kind: "edit", id: config.id, panelId: config.panel, spec, style: config.style, placement: placementOfConfig(config) };
@@ -88,7 +130,7 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
 
   return {
     move(dx) {
-      wanted = scrubbedNumber(field, value, dx);
+      wanted = start.scrubbed(dx);
       withValidator(publish);
     },
     commit() {
@@ -108,10 +150,10 @@ function step(cellId: WindowId, indicatorId: string, key: string, direction: Ste
   withValidator((validate) => {
     const start = startOf(cellId, indicatorId, key);
     if (!start) return;
-    const next = steppedNumber(start.field, start.value, direction);
+    const next = start.stepped(direction);
     if (next === start.value) return;
-    const spec = withSpecNumber(start.config.spec, key, next);
-    if (validate(spec).ok) useLayoutStore.getState().updateIndicator(cellId, indicatorId, { spec });
+    const spec = start.specAt(next);
+    if (start.allowed(validate, spec)) useLayoutStore.getState().updateIndicator(cellId, indicatorId, { spec });
   });
 }
 
