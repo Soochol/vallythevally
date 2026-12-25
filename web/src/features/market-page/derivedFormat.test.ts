@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import * as marketSession from "../../lib/marketSession";
 import { bucketTone, formatPercent, formatSnapshotDayLabel, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
-import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./marketFreshness";
+import { closedBasisDayOf, formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./marketFreshness";
 
 describe("derivedFormat", () => {
   it("히스토그램 구간 라벨의 방향을 가른다", () => {
@@ -89,11 +89,16 @@ describe("derivedFormat", () => {
   });
 
   it("쉬는 날과 평일 장외의 시장 종합 상단 마감 문구를 구분한다", () => {
-    const fridayReceived = Math.floor(Date.parse("2026-12-04T19:59:47+09:00") / 1000);
-    expect(formatClosedFreshness(fridayReceived, true)).toBe("휴장 · 12/04 마감 기준");
-    expect(formatClosedFreshness(fridayReceived, false)).toBe("장 마감 · 12/04 마감 기준");
+    expect(formatClosedFreshness("2026-12-04", true)).toBe("휴장 · 12월 4일 마감");
+    expect(formatClosedFreshness("2026-12-04", false)).toBe("장 마감 · 12월 4일 마감");
     expect(formatClosedFreshness(null, true)).toBe("휴장 · 마지막 거래일 기준");
     expect(formatClosedFreshness(null, false)).toBe("장 마감 · 마지막 거래일 기준");
+  });
+
+  it.each(["2026-12-25T11:00:00", "2026-12-26T00:10:00", "2026-12-28T07:00:00"])("쉬는 날 %s에 받은 자료의 마감일은 마지막 거래일이다", (receivedKst) => {
+    const receivedAt = Math.floor(Date.parse(`${receivedKst}+09:00`) / 1000);
+    const calendar = { closedDays: ["20261225"], openOverrides: [] };
+    expect(closedBasisDayOf({ phase: "closed", receivedAt, failed: false }, receivedAt, undefined, undefined, calendar)).toBe("2026-12-24");
   });
 
   it("F11: resolveMarketFreshness는 describeMarketDay를 1회만 호출해 view와 clock을 함께 계산하고 장중 closed+failed에서 failed=true를 유지한다", () => {
@@ -107,7 +112,7 @@ describe("derivedFormat", () => {
       undefined,
     );
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(openFailed.view).toEqual({ kind: "closed", text: "장 마감 · 11/06 마감 기준" });
+    expect(openFailed.view).toEqual({ kind: "closed", text: "장 마감 · 11월 6일 마감", basisDay: "2026-11-06" });
     expect(openFailed.clock).toEqual({ receivedAt: fridayCloseSec, live: false, failed: true });
 
     spy.mockClear();

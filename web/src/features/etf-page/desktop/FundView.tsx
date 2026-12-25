@@ -131,7 +131,7 @@ export function FundView({
       {moves !== null && changed !== null && changed > 0 && (
         <PageBlock
           name="바뀐 종목"
-          title={`최근 ${comparedDays}일 동안 ${moves.bought.length}종목을 담고 ${moves.sold.length}종목을 덜어냈습니다`}
+          headline={`최근 ${comparedDays}일 동안 ${moves.bought.length}종목을 담고 ${moves.sold.length}종목을 덜어냈습니다`}
           lead={fund?.style === "passive" ? "지수를 따르는 ETF라 지수 구성이 바뀔 때만 움직입니다." : "매니저가 산 만큼과 판 만큼을 봅니다. 주가가 올라서 저절로 커진 비중은 뺐습니다."}
           startHere={startsAt("changes")}
         >

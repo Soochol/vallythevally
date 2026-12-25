@@ -18,10 +18,11 @@ type StatusBarStyle = CSSProperties & { readonly "--status-comm": string };
 
 export interface StatusBarProps {
   readonly sheetVisible?: boolean;
+  readonly railShown?: boolean;
   readonly sheetContainerRef?: RefObject<HTMLElement | null>;
 }
 
-export function StatusBar({ sheetVisible = true, sheetContainerRef }: StatusBarProps) {
+export function StatusBar({ sheetVisible = true, railShown = true, sheetContainerRef }: StatusBarProps) {
   const stopped = useKiwoomStore((s) => s.stopped);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
@@ -38,7 +39,7 @@ export function StatusBar({ sheetVisible = true, sheetContainerRef }: StatusBarP
     "--status-comm": sheetWidth > 0 ? `calc(${sheetWidth}px + var(--island-gap))` : "0px",
   };
   return (
-    <footer data-save-state={save} data-rail="" style={statusStyle} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
+    <footer data-save-state={save} data-rail={railShown ? "" : undefined} style={statusStyle} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
       {!publicMode && !stopped && connection.tone !== "red" && <ConnectionIndicator view={connection} short />}
       {visitor && (
         <Suspense fallback={null}>

@@ -4,7 +4,7 @@ import { useMarketIntraday } from "../../session/marketOverview";
 import { useMarketDayState } from "../../stores/marketClosed";
 import { useOverviewOn } from "../status/marketFeed";
 import { intradayChart, type MarketHover } from "./cumulativeLines";
-import { isShortOf, PERIOD_LABEL, receivedPeriodLabel, type FlowPeriod } from "./flowPeriod";
+import { isShortOf, PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
 import { intradayHeadline, periodHeadline } from "./flowStory";
 import { FuturesMarketCard, SpotMarketCard } from "./MarketCard";
 import { MarketSection } from "./MarketSection";
@@ -22,15 +22,10 @@ function sameMarketHover(a: MarketHover, b: MarketHover): boolean {
   return false;
 }
 
-const TODAY_LEAD = "선은 오늘 쌓인 투자자별 순매수입니다. 한 그래프에 손을 올리면 세 그래프가 같은 시각을 보입니다.";
+const missingDaysNotice = (period: FlowPeriod, receivedDays: number | null): string | undefined =>
+  period !== "today" && isShortOf(period, receivedDays) ? `${PERIOD_LABEL[period]} 가운데 ${receivedDays}일치 자료만 있습니다` : undefined;
 
-function leadOf(period: FlowPeriod, receivedDays: number | null): string {
-  if (period === "today") return TODAY_LEAD;
-  const lead = `선은 최근 ${receivedPeriodLabel(period, receivedDays)} 동안 쌓인 투자자별 순매수입니다.`;
-  return isShortOf(period, receivedDays) ? `${lead} ${PERIOD_LABEL[period]} 가운데 ${receivedDays}일치 자료만 있습니다.` : lead;
-}
-
-function useTopStory(period: FlowPeriod, enabled: boolean): { readonly headline: string | null; readonly lead: string } {
+function useTopStory(period: FlowPeriod, enabled: boolean): { readonly headline: string | null; readonly notice: string | undefined } {
   const today = period === "today";
   const intradayOn = useOverviewOn("intradayFlow");
   const intraday = useMarketIntraday("kospi", { enabled: enabled && intradayOn && today }).data;
@@ -41,7 +36,7 @@ function useTopStory(period: FlowPeriod, enabled: boolean): { readonly headline:
     const chart = intraday === undefined ? null : intradayChart(intraday.day, intraday.points, []);
     return chart === null ? null : intradayHeadline(chart, session === "regular" && intraday?.snapshotDay === undefined);
   }, [today, figures, period, receivedDays, intraday, session]);
-  return { headline, lead: leadOf(period, receivedDays) };
+  return { headline, notice: missingDaysNotice(period, receivedDays) };
 }
 
 export function TopSection({
@@ -54,7 +49,7 @@ export function TopSection({
   enabled: boolean;
 }) {
   const { period, unit } = picker;
-  const { headline, lead } = useTopStory(period, enabled);
+  const { headline, notice } = useTopStory(period, enabled);
   const scopeKey = `${period}|${unit}`;
   const [hovered, setHovered] = useState<{ scope: string; hover: MarketHover } | null>(null);
   const hover = hovered !== null && hovered.scope === scopeKey ? hovered.hover : null;
@@ -73,7 +68,7 @@ export function TopSection({
     <MarketSection
       section={TOP}
       headline={headline}
-      lead={lead}
+      notice={notice}
       actions={<PeriodPicker {...picker} />}
     >
       <div

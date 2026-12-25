@@ -76,10 +76,10 @@ test("데스크톱 첫 주소는 돈의 흐름·등락 분포·업종·순위·�
   await expect(river.getByRole("region", { name: "시장 고르기" })).toContainText("2,650.12");
   await expect(river.getByRole("region", { name: "시장 고르기" })).toContainText("+0.85%");
   await expect(river.getByRole("region", { name: "시장 고르기" })).toContainText("850.50");
-  await expect(river.getByTestId("river-headline")).toBeVisible();
+  await expect(river.locator(".rv-plot")).toBeVisible();
 
   await breadth.scrollIntoViewIfNeeded();
-  await expect(breadth.getByRole("heading", { name: "오른 종목이 내린 종목보다 110개 많습니다" })).toBeVisible();
+  await expect(breadth.getByText("오른 종목이 내린 종목보다 110개 많습니다")).toBeVisible();
   await expect(breadth.locator(".home-swarm")).toHaveAttribute("data-settled", "true");
   await expect(breadth).toContainText("순위와 테마에 든");
 
@@ -233,7 +233,7 @@ test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내
 
   const breadth = homeSection(home, "breadth");
   await breadth.scrollIntoViewIfNeeded();
-  await expect(breadth.getByRole("heading", { name: "등락 분포와 특징 종목" })).toBeVisible();
+  await expect(breadth.getByRole("heading", { name: "등락 분포" })).toBeVisible();
   await expect(breadth).toContainText("종목 시세를 받지 못했습니다");
   await expect(breadth.getByTestId("home-swarm").getByRole("button", { name: "다시 시도" })).toBeVisible();
 

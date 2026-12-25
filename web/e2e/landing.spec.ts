@@ -93,7 +93,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       }
 
       await page.getByRole("button", { name: "시장 화면으로 내려가기" }).click();
-      await expect(page.getByTestId("river-headline")).toBeInViewport();
+      await expect(page.getByRole("region", { name: "시장 고르기" })).toBeInViewport();
       await expect(page.getByTestId("logged-in-home")).not.toHaveAttribute("data-arriving");
       for (const label of await page.locator(".rv-bank").all()) await expectInsideWidth(label, viewport.width);
 

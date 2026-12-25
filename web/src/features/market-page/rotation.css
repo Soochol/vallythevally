@@ -28,7 +28,6 @@
 .rt-tip b { font-weight: 600; }
 .rt-tip span { color: var(--text-2); }
 .rt-tip em { font-style: normal; font-weight: 600; }
-.rt-note { margin: 0 0 var(--s2); color: var(--text-3); font-size: var(--fs-s); }
 .rt-market + .rt-market { margin-top: var(--s3); }
 .rt-market-name { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s1); }
 .rt-market h4 { margin: 0; color: var(--text-2); font-size: var(--fs-s); font-weight: 500; }

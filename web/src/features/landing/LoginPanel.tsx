@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { requestEmailLogin } from "../../session/emailLogin";
-import { loginReturnTarget, markLoginStarted } from "../../stores/loginReturn";
+import { loginReturnTarget, markLoginStarted, rememberLoginAim } from "../../stores/loginReturn";
 import { isVisitor } from "../../stores/persist";
 import { useLoginMethods } from "../email-login/useLoginMethods";
 import { useMailLogin } from "../email-login/useMailLogin";
@@ -12,6 +12,7 @@ export function useLoginPanel() {
   const mail = useMailLogin({
     request: (email) => {
       if (isVisitor()) markLoginStarted();
+      else rememberLoginAim();
       return requestEmailLogin({ email, returnTo: loginReturnTarget(), appLogin: null });
     },
     followsOtherTabs: true,

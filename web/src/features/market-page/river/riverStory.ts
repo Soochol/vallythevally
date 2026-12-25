@@ -1,6 +1,6 @@
 import { endsWithFinalConsonant, subject } from "../../../lib/josa";
 import { formatEok, signedEok, signedRate } from "../marketFormat";
-import { eokPerDropOf, RIVER_INVESTOR_LABEL, RIVER_INVESTORS, type InvestorAmounts, type RiverFocus, type RiverInvestor, type RiverLayout, type RiverSector } from "./riverModel";
+import { RIVER_INVESTOR_LABEL, RIVER_INVESTORS, type InvestorAmounts, type RiverFocus, type RiverInvestor, type RiverLayout, type RiverSector } from "./riverModel";
 
 type NamedInvestor = Exclude<RiverInvestor, "other">;
 const NAMED: readonly NamedInvestor[] = ["foreign", "institution", "individual"];
@@ -35,23 +35,6 @@ export function headlineOf(total: InvestorAmounts): RiverHeadline | null {
     bought += total[investor];
   }
   return bought >= enough ? { seller, buyers, boughtNearlyAll: true, soldText } : { seller, buyers: [largest], boughtNearlyAll: false, soldText };
-}
-
-export function leadOf(marketLabel: string, buyer: RiverInvestor, sectors: readonly RiverSector[]): string | null {
-  let rising = 0;
-  let falling = 0;
-  for (const sector of sectors) {
-    if (sector.changeRate > 0) rising += sector.net[buyer];
-    else if (sector.changeRate < 0) falling += sector.net[buyer];
-  }
-  const who = `${marketLabel}에서 ${topic(RIVER_INVESTOR_LABEL[buyer])}`;
-  const ended = (eok: number) => (eok >= 0 ? "샀습니다" : "팔았습니다");
-  const [fell, rose] = [Math.round(falling) !== 0, Math.round(rising) !== 0];
-  if (!fell && !rose) return null;
-  if (!fell) return `${who} 오른 업종을 ${worth(rising)} ${ended(rising)}.`;
-  if (!rose) return `${who} 내린 업종을 ${worth(falling)} ${ended(falling)}.`;
-  if (falling >= 0 === rising >= 0) return `${who} 내린 업종을 ${worth(falling)}, 오른 업종도 ${worth(rising)} ${ended(rising)}.`;
-  return `${who} 내린 업종을 ${worth(falling)} ${falling >= 0 ? "사고" : "팔고"}, 오른 업종을 ${worth(rising)} ${ended(rising)}.`;
 }
 
 export interface ReadoutPart {
@@ -92,5 +75,5 @@ export function readoutOf(layout: RiverLayout, focus: RiverFocus | null, total: 
     return [{ text: `${subject(RIVER_INVESTOR_LABEL[focus.investor])} ${object(sector.name)} ${worth(sector.net[focus.investor])} ${verb}.`, strong: true }];
   }
   if (sector !== undefined) return sectorReadout(sector);
-  return [{ text: `왼쪽은 판 쪽, 오른쪽은 산 쪽입니다. 점 하나가 약 ${eokPerDropOf(layout)}억 원이고, 가운데 업종은 위로 갈수록 많이 올랐습니다.` }];
+  return [];
 }

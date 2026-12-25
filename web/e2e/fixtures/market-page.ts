@@ -30,12 +30,6 @@ export const rotationMap = (page: Page) => section(page, "sectors").getByTestId(
 export const featuredPick = (page: Page, name: RegExp) => section(page, "breadth").getByRole("group", { name: "특징 종목 고르기" }).getByRole("button", { name });
 export const featuredRows = (page: Page) => section(page, "breadth").getByTestId("featured").locator("button.wl-stock");
 
-export const viewButton = (page: Page, view: string) => main(page).getByRole("navigation", { name: "보기" }).getByRole("button", { name: view, exact: true });
-
-export async function openView(page: Page, view: string) {
-  await viewButton(page, view).click();
-}
-
 export async function revealCard(page: Page, name: string) {
   const target = card(page, name);
   await target.scrollIntoViewIfNeeded();

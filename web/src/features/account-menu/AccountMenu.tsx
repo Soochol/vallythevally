@@ -12,6 +12,7 @@ import { rovingTarget } from "../ui/roving";
 import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
+import { AccountOpsLink, AccountVenueBlock } from "./AccountSiteControls";
 import { LogoutConfirm } from "./LogoutConfirm";
 import "./account-menu.css";
 
@@ -42,9 +43,10 @@ interface Props {
   panel?: RefObject<HTMLElement | null>;
   showReplay?: boolean;
   sheet?: boolean;
+  siteControls?: boolean;
 }
 
-export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false }: Props) {
+export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, siteControls = false }: Props) {
   const mode = useThemeMode();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutBusy = useRef(false);
@@ -125,7 +127,9 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
             <span className="acct-item-label"><span className="acct-item-glyph" aria-hidden="true"><KeyboardIcon size={16} /></span>단축키</span>
           </button>
         )}
+        {siteControls && <AccountOpsLink onDone={onDone} />}
       </div>
+      {siteControls && <AccountVenueBlock />}
       <div className="acct-theme-block">
         <span aria-hidden="true" className="acct-theme-label">화면 색</span>
         <div role="group" aria-label="화면 색" className="acct-theme">

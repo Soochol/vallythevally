@@ -304,7 +304,6 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
 for (const [clockStart, statusCode, label] of [
   ["20261109154400", "provisional", "잠정"],
   ["20261109155000", "tallying", "집계 중"],
-  ["20261109161000", "confirmed", "확정"],
 ] as const) {
   test.describe(`AC4: ${clockStart.slice(8, 10)}:${clockStart.slice(10, 12)} KST 선물 수급 상태`, () => {
     test.use({ clockStart, viewport: { width: 1440, height: 900 } });
@@ -460,8 +459,7 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
     const cardEl = futuresCard(page);
     const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
-    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
-    await expect(cardEl.locator("[data-futures-status]")).toHaveText("확정");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveCount(0);
     await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveText("야간 대기");
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -612,7 +610,7 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
     await sessionGroup.getByRole("button", { name: "주간", exact: true }).click();
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
-    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveCount(0);
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
     const dayTicks = await cardEl.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
     expect(dayTicks[0]).toBe("08:45");

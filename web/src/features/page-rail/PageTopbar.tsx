@@ -5,15 +5,20 @@ import { FindButton } from "../topbar/FindButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
 import { BrandLink } from "./BrandLink";
-import { labelOfPage, type NonWorkspacePageId } from "./pages";
+import { labelOfPage, type NonWorkspacePageId, showsPageRail } from "./pages";
+import { SiteNav } from "./SiteNav";
+import { TopbarSlot } from "./TopbarSlot";
 
 export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
+  const navOnTop = !showsPageRail(page);
+  const find = <FindButton label="종목 찾기" onClick={() => openSearch("page")} />;
 
   return (
     <header
       role="toolbar"
       aria-label="사이트 메뉴"
+      data-nav={navOnTop ? "" : undefined}
       className="desktop-topbar page-topbar ui-island relative z-[var(--z-rail)] mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden"
     >
       <div className="page-topbar-start">
@@ -21,13 +26,19 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
           <BrandLink />
           <MockBadge />
         </div>
-        <span className="page-topbar-title">{labelOfPage(page)}</span>
+        {navOnTop ? <TopbarSlot /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
       </div>
+      {navOnTop && (
+        <div className="page-topbar-center">
+          {find}
+          <SiteNav page={page} />
+        </div>
+      )}
       <div className="page-topbar-end">
-        <FindButton label="종목 찾기" onClick={() => openSearch("page")} />
+        {!navOnTop && find}
         <TopbarClock />
         <ShellAlertButton variant="desktop" />
-        <AccountMenuButton />
+        <AccountMenuButton siteControls={navOnTop} />
       </div>
     </header>
   );

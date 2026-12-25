@@ -12,7 +12,7 @@ import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { formerChartAddressTarget, useCurrentPage } from "./features/page-rail/currentPage";
-import { isCardlessPage, isContentPage, usesPageBackground, type PageId } from "./features/page-rail/pages";
+import { isCardlessPage, isContentPage, showsPageRail, usesPageBackground, type PageId } from "./features/page-rail/pages";
 import { recordVisitedScreen } from "./features/requests/screenTracker";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
@@ -80,13 +80,14 @@ export function ChartRoute() {
   if (chartAddress !== null) return <Navigate to={chartAddress} replace />;
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs>
-      {restoring ? <ShellSkeleton restoring={restoring} pageBackground={desktop && usesPageBackground(page)} /> : <ChartScreen page={page} />}
+      {restoring ? <ShellSkeleton restoring={restoring} pageBackground={desktop && usesPageBackground(page)} railShown={showsPageRail(page)} /> : <ChartScreen page={page} />}
     </RouteShell>
   );
 }
 
 function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
+  const railShown = showsPageRail(page);
   const cellId = useSelectionStore((s) => s.activeCell);
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
@@ -151,9 +152,9 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
             )}
           </div>
         </div>
-        <PageRail page={page} />
+        {railShown && <PageRail page={page} />}
       </div>
-      <StatusBar sheetVisible={commPanelOpen} sheetContainerRef={shellBodyRef} />
+      <StatusBar sheetVisible={commPanelOpen} railShown={railShown} sheetContainerRef={shellBodyRef} />
     </>
   );
 }

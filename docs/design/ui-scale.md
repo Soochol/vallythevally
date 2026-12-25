@@ -35,7 +35,7 @@
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`, `--text-name`, `--text-price`, `--flat`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`, 보합은 `--text-2`다.
 - 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 된다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
 - 스타일 갈래(`data-style`)를 만들지 않는다. 히트맵 칸의 점무늬(`data-heat-look="led"`)만 예외다([ADR 0129](../adr/0129-heatmap-splits-themes-at-a-zero-line-and-offers-a-dot-board-look.md)).
-- 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
+- 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 시장 화면의 상단 메뉴(`.site-nav-item`)는 면 없이 `--text` 색과 600 굵기로만 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
 - `--accent`를 글자색(`color: var(--accent)`, `text-accent`)으로 쓰지 않는다.
 
 ## 창 안 줄 순서와 높이
@@ -66,7 +66,7 @@
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 홈 첫 구획의 문장(`.rv-headline`)만 `river.css`의 더 큰 크기와 굵기 600을 쓴다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 시장 첫 구획의 코스피·코스닥 지수(`.rv-market-level`)만 `river.css`의 더 큰 크기와 굵기 500을 쓴다. |
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트는 코드 편집 칸을 열면 결과 왼쪽에 24px 간격으로만 나누어 놓는다([ADR 0132](../adr/0132-backtest-page-reads-as-one-report-without-tabs.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |

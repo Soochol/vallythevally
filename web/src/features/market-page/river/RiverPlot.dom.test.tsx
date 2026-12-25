@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-test("고정한 투자자가 새 자료에서 반대쪽으로 넘어가면 고정이 풀리고 처음 안내로 돌아온다", () => {
+test("고정한 투자자가 새 자료에서 반대쪽으로 넘어가면 고정이 풀리고 읽어 주던 줄을 비운다", () => {
   const selling = [sector("013", "전기전자", -500, 200, 300), sector("021", "금융", -100, 50, 50)];
   const buying = [sector("013", "전기전자", 500, -200, -300), sector("021", "금융", 100, -50, -50)];
   const view = render(<RiverPlot label="코스피" sectors={selling} total={withOther(-600, 250, 350)} />);
@@ -31,6 +31,6 @@ test("고정한 투자자가 새 자료에서 반대쪽으로 넘어가면 고�
   expect(screen.getByTestId("river-readout").textContent).toContain("외국인이 많이 판 업종");
 
   view.rerender(<RiverPlot label="코스피" sectors={buying} total={withOther(600, -250, -350)} />);
-  expect(screen.getByTestId("river-readout").textContent).toContain("왼쪽은 판 쪽, 오른쪽은 산 쪽입니다");
+  expect(screen.getByTestId("river-readout").textContent).toBe("");
   expect(view.container.querySelectorAll('.rv-bank[data-dimmed="true"], .rv-block[data-dimmed="true"]')).toHaveLength(0);
 });

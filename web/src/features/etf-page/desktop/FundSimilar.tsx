@@ -66,8 +66,8 @@ export function FundSimilar({
   return (
     <PageBlock
       name="겹치는 ETF"
-      title={other === null || overlap === null ? "겹치는 ETF" : `${asPartner(other.name)} ${Math.round(overlap / 100)}% 겹칩니다`}
-      lead="두 ETF에 함께 들어 있는 비중을 더한 값입니다. 왼쪽에서 고르면 나란히 비교합니다."
+      headline={other === null || overlap === null ? null : `${asPartner(other.name)} ${Math.round(overlap / 100)}% 겹칩니다`}
+      lead="두 ETF에 함께 들어 있는 비중을 더한 값입니다."
       startHere={startHere}
     >
       {similar.isError && similar.data === undefined && <ErrorState message="겹치는 ETF를 받지 못했습니다" retry={() => void similar.refetch()} />}

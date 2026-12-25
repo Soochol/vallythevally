@@ -13,30 +13,27 @@ const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/j
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
+const topLink = (page: Page, name: string) => page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
 const loggedInHome = (page: Page) => page.getByTestId("logged-in-home");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const clickDisclosureOf = async (page: Page, code: string) => {
-  await page.getByRole("navigation", { name: "보기" }).getByRole("button", { name: "공시", exact: true }).click();
+  await page.locator("[data-section='disclosures']").evaluate((section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
   const disclosures = page.getByRole("region", { name: "주요 공시", exact: true });
   await disclosures.scrollIntoViewIfNeeded();
   await disclosures.locator(`.mk-disc-item[data-code="${code}"] button`).first().click();
 };
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
-test("옆 막대로 홈을 포함한 페이지를 오가고 지금 페이지가 옆 막대에 표시된다", async ({ page }) => {
+test("옆 막대로 페이지를 오가고 지금 페이지가 옆 막대에 표시되며 시장에는 옆 막대가 없다", async ({ page }) => {
   await page.goto("/");
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(page.locator(".site-nav")).toHaveCount(0);
-  await expect(rail(page)).toBeVisible();
-  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
-
-  await expect(railLink(page, "시장 종합")).toHaveCount(0);
+  await expect(rail(page)).toHaveCount(0);
+  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
   await expect(workspace(page)).toBeHidden();
-  for (const [label, path] of PAGES) {
-    await railLink(page, label).click();
+  for (const [index, [label, path]] of PAGES.entries()) {
+    await (index === 0 ? topLink(page, label) : railLink(page, label)).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
     await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
@@ -56,8 +53,8 @@ test("옆 막대로 홈을 포함한 페이지를 오가고 지금 페이지가 
   await railLink(page, "시장").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
+  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page)).toHaveCount(0);
 });
 
 async function railItemLabelsInOrder(page: Page): Promise<string[]> {
@@ -87,11 +84,11 @@ async function railItemLabelsInOrder(page: Page): Promise<string[]> {
   });
 }
 
-test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다", async ({ page, scenario }) => {
+test("1440×900에서 시장을 뺀 모든 데스크톱 페이지에 옆 막대가 보인다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(loggedInHome(page)).toBeVisible();
+  await page.goto("/etf");
+  await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
   await expect(rail(page)).toBeVisible();
 
   const targets = [
@@ -133,8 +130,8 @@ test("옆 막대는 아이콘만 보이고 이름은 마우스를 올리거나 �
   await rail(page).getByRole("button", { name: /^소식/ }).hover();
   await expect(tip).toHaveText("소식");
 
-  await page.goto("/");
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   await page.mouse.move(400, 400);
   await expect(tip).toHaveCount(0);
   await railLink(page, "시장").focus();
@@ -152,11 +149,11 @@ test("게시판 페이지에서는 옆 막대 게시판 항목이 지금 페이�
 
 test("게시판을 옆 판으로 연 채 게시판 페이지로 가면 판이 닫히고 게시판 항목은 목록을 연다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/heatmap");
   const board = rail(page).getByRole("button", { name: /^게시판/ });
   await board.click();
   await expect(board).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/heatmap$/);
   const panel = page.getByTestId("comm-panel");
   await expect(panel).toBeVisible();
 
@@ -214,27 +211,27 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   ]);
 });
 
-test("홈과 히트맵을 오갈 때 옆 막대 모든 항목의 세로 위치가 0px 차이로 같다", async ({ page }) => {
+test("ETF와 히트맵을 오갈 때 옆 막대 모든 항목의 세로 위치가 0px 차이로 같다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const itemYs = () =>
     rail(page)
       .locator("a, button")
       .evaluateAll((elements) => elements.map((el) => Math.round(el.getBoundingClientRect().y)));
 
-  await page.goto("/");
-  await expect(loggedInHome(page)).toBeVisible();
-  const homeYs = await itemYs();
+  await page.goto("/etf");
+  await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
+  const etfYs = await itemYs();
 
   await railLink(page, "히트맵").click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
-  expect(await itemYs()).toEqual(homeYs);
+  expect(await itemYs()).toEqual(etfYs);
 });
 
 test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어오고 운영자 옆 막대는 모든 항목에 닿는다", async ({ page, browser, scenario }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  for (const routePath of ["/", "/chart"]) {
+  for (const routePath of ["/heatmap", "/chart"]) {
     await page.goto(routePath);
     await expect(rail(page)).toBeVisible();
     const fit = await rail(page).evaluate((el) => {
@@ -259,7 +256,7 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   try {
     await scenario.install(opContext);
     const opPage = await opContext.newPage();
-    for (const routePath of ["/", "/chart"]) {
+    for (const routePath of ["/heatmap", "/chart"]) {
       await opPage.goto(routePath);
       const opRail = rail(opPage);
       await expect(opRail).toBeVisible();
@@ -281,7 +278,7 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   }
 });
 
-test("작업 영역과 홈에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
+test("작업 영역과 히트맵에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
   await expect(rail(page)).toBeVisible();
@@ -293,22 +290,22 @@ test("작업 영역과 홈에서 구분선 수와 하단 채팅·거래소 세�
   const workspaceChatBox = (await chatButton.boundingBox())!;
   const workspaceVenueBox = (await venueCombo.boundingBox())!;
 
-  await railLink(page, "시장").click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await railLink(page, "히트맵").click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   await expect(rail(page).getByRole("separator")).toHaveCount(1);
 
-  const homeChatBox = (await chatButton.boundingBox())!;
-  const homeVenueBox = (await venueCombo.boundingBox())!;
-  expect(homeChatBox.y).toBe(workspaceChatBox.y);
-  expect(homeVenueBox.y).toBe(workspaceVenueBox.y);
+  const heatmapChatBox = (await chatButton.boundingBox())!;
+  const heatmapVenueBox = (await venueCombo.boundingBox())!;
+  expect(heatmapChatBox.y).toBe(workspaceChatBox.y);
+  expect(heatmapVenueBox.y).toBe(workspaceVenueBox.y);
 });
 
-test("홈 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
+test("히트맵 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
   const newsButton = rail(page).getByRole("button", { name: /^소식/ });
@@ -333,7 +330,7 @@ test("홈 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
   await expect(chatWindow).toBeVisible();
   await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/heatmap$/);
 
   await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
   await expect(page).toHaveURL(/\/board$/);
@@ -396,7 +393,7 @@ test("홈에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 �
   await page.reload();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
-  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
+  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(workspace(page)).toBeVisible();
@@ -439,7 +436,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
-  await railLink(page, "차트").click();
+  await topLink(page, "차트").click();
   await expect(workspace(page)).toBeVisible();
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
@@ -457,7 +454,7 @@ test("tikk 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 
     await expect(loggedInHome(page).locator(`[data-section='${section}']`)).toBeVisible();
   }
 
-  await railLink(page, "차트").click();
+  await topLink(page, "차트").click();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(loggedInHome(page)).toHaveCount(0);
   await expect(workspace(page)).toBeVisible();

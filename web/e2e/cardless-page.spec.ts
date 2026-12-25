@@ -11,7 +11,8 @@ import { CLOCK, useLook } from "./ui-audit-data";
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
 const THEMES = ["editorial-dark", "editorial-light"] as const;
-const FRAME_SURFACES = [".app-shell", ".desktop-topbar", ".page-rail"] as const;
+const HOME_SURFACES = [".app-shell", ".desktop-topbar"] as const;
+const FRAME_SURFACES = [...HOME_SURFACES, ".page-rail"] as const;
 const CLEAR_BOX = "rgba(0, 0, 0, 0) 0px 0px";
 const TITLE_LOOKS = { "page-frame-title": ["28px 700"], "page-section-title": ["24px 700"], "page-part-title": ["18px 700"] } as const;
 
@@ -160,12 +161,13 @@ for (const theme of THEMES) {
     const windowColor = await tokenColor(page, "--surface");
     const find = await tokenColor(page, "--raised");
     expect(new Set([shared, base, windowColor, find]).size).toBe(4);
-    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
+    await expectSurfaces(page, [...HOME_SURFACES, ".page-stage"], shared);
     await expect.poll(() => backgroundOf(page, ".shell-search-key")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
-      await rail.getByRole("link", { name, exact: true }).click();
+    const topNav = page.getByRole("navigation", { name: "상단 메뉴" });
+    for (const [index, name] of ["ETF", "히트맵", "매매 복기", "백테스트"].entries()) {
+      await (index === 0 ? topNav : rail).getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }
@@ -183,10 +185,10 @@ for (const theme of THEMES) {
     await rail.getByRole("link", { name: "시장", exact: true }).click();
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(page.locator(".app-shell[data-cardless][data-page-bg]")).toHaveCount(1);
-    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
+    await expectSurfaces(page, [...HOME_SURFACES, ".page-stage"], shared);
   });
 
-  for (const path of ["/chart", "/"]) {
+  for (const [path, surfaces] of [["/chart", FRAME_SURFACES], ["/", HOME_SURFACES]] as const) {
     test(`${theme}: ${path}를 처음 여는 동안 뼈대 화면도 같은 바탕이다`, async ({ page, scenario }) => {
       await useLook(page, theme);
       const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));
@@ -194,10 +196,10 @@ for (const theme of THEMES) {
       await held.received;
       await expect(page.locator("[data-shell-skeleton]")).toBeVisible();
       const shared = await tokenColor(page, "--page-bg");
-      await expectSurfaces(page, FRAME_SURFACES, shared);
+      await expectSurfaces(page, surfaces, shared);
       held.reply({ body: scenario.documents.layout(DEFAULT_LAYOUT_ID) });
       await expect(page.locator("[data-shell-skeleton]")).toHaveCount(0);
-      await expectSurfaces(page, FRAME_SURFACES, shared);
+      await expectSurfaces(page, surfaces, shared);
     });
   }
 }
