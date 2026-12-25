@@ -7,7 +7,7 @@ import { openSystemSettings } from "./system-menu";
 test.use({ clockStart: "20261109100000" });
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
-const KIND_NAMES = ["관심종목", "조건식", "화면 상태", "히트맵 테마", "레이아웃", "그리기", "전략", "유사 패턴", "매매 복기 메모"];
+const KIND_NAMES = ["관심종목", "조건식", "화면 상태", "히트맵 테마", "레이아웃", "그리기", "전략", "유사 패턴", "내 지표", "매매 복기 메모"];
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const bundleInput = (page: Page) => settings(page).getByLabel("셋업 묶음 파일 선택");
