@@ -127,6 +127,20 @@ fn params_outside_their_range_or_lengths_that_become_invalid_are_errors() {
 }
 
 #[test]
+fn execution_errors_take_the_particle_of_the_number() {
+    for (error, message) in [
+        (ExecError::ParamOutOfRange { param: ParamId(0), value: 31.0, low: 10.0, high: 30.0 }, "`param` 0의 값 31이 최소 10과 최대 30 사이가 아닙니다."),
+        (ExecError::ParamOutOfRange { param: ParamId(0), value: 32.0, low: 2.0, high: 30.0 }, "`param` 0의 값 32가 최소 2와 최대 30 사이가 아닙니다."),
+        (ExecError::UnknownParam(ParamId(1)), "`param` 1이 없습니다."),
+        (ExecError::UnknownParam(ParamId(2)), "`param` 2가 없습니다."),
+        (ExecError::LengthMismatch { field: "open", len: 1, expected: 10 }, "봉 열 `open`의 길이가 1인데 10이어야 합니다."),
+        (ExecError::LengthMismatch { field: "open", len: 1, expected: 5 }, "봉 열 `open`의 길이가 1인데 5여야 합니다."),
+    ] {
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+#[test]
 fn constant_branches_and_scalars_broadcast_over_bars() {
     let bars = Synthetic::new(50, 9);
     let doubled = series("close * 2 if 1 > 0 else close", &bars);
