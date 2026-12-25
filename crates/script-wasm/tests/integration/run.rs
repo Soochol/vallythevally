@@ -39,6 +39,19 @@ fn bad_code_and_bad_columns_answer_instead_of_panicking() {
 }
 
 #[test]
+fn a_short_column_is_refused_with_the_particle_of_the_expected_length() {
+    let codes = vec!["000010".to_string()];
+    let refused = |len: u32| {
+        let full = vec![1.0; len as usize];
+        let offsets = [0, len];
+        let columns = Columns { volume: &full[1..], ..columns(&codes, &offsets, &full, &full) };
+        run("buy(when=close > 0)\n", &[], &columns)["message"].as_str().unwrap().to_string()
+    };
+    assert_eq!(refused(5), "봉 열 `volume`의 길이가 4인데 5여야 합니다.");
+    assert_eq!(refused(10), "봉 열 `volume`의 길이가 9인데 10이어야 합니다.");
+}
+
+#[test]
 fn a_bar_overlapping_a_vi_interval_takes_no_fill() {
     let codes = vec!["000010".to_string()];
     let t: Vec<f64> = (0..5).map(|m| BASE + 3600.0 + f64::from(m) * 60.0).collect();
