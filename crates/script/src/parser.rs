@@ -1,4 +1,5 @@
 use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, DefParam, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, Trivia, UnaryOp};
+use crate::check::subject;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::lexer::{Token, TokenKind, TriviaItem, TriviaKind};
 use crate::limits;
@@ -105,16 +106,16 @@ impl Parser<'_> {
         Err(Fail)
     }
 
-    fn describe(&self) -> String {
+    fn describe_subject(&self) -> String {
         match self.peek() {
-            TokenKind::Name(name) => format!("`{name}`"),
-            TokenKind::Number { text, .. } => format!("`{text}`"),
-            TokenKind::Str { .. } => "문자열".to_string(),
-            TokenKind::Op(op) => format!("`{op}`"),
-            TokenKind::Newline => "줄 끝".to_string(),
-            TokenKind::Indent => "들여쓰기".to_string(),
-            TokenKind::Dedent => "내어쓰기".to_string(),
-            TokenKind::End => "코드 끝".to_string(),
+            TokenKind::Name(name) => subject(name),
+            TokenKind::Number { text, .. } => subject(text),
+            TokenKind::Str { .. } => "문자열이".to_string(),
+            TokenKind::Op(op) => subject(op),
+            TokenKind::Newline => "줄 끝이".to_string(),
+            TokenKind::Indent => "들여쓰기가".to_string(),
+            TokenKind::Dedent => "내어쓰기가".to_string(),
+            TokenKind::End => "코드 끝이".to_string(),
         }
     }
 
@@ -122,8 +123,8 @@ impl Parser<'_> {
         if self.is_op(op) {
             Ok(self.advance().span)
         } else {
-            let found = self.describe();
-            self.error(self.span(), Category::Syntax, format!("`{op}`가 와야 하는데 {found}가 왔습니다."))
+            let found = self.describe_subject();
+            self.error(self.span(), Category::Syntax, format!("`{op}`가 와야 하는데 {found} 왔습니다."))
         }
     }
 
@@ -136,8 +137,8 @@ impl Parser<'_> {
             TokenKind::End | TokenKind::Dedent => Ok(()),
             TokenKind::Op(";") => self.error(self.span(), Category::OutsideSubset, "`;`는 전략 코드에서 쓰지 않습니다. 한 줄에 문장 하나만 쓰세요."),
             _ => {
-                let found = self.describe();
-                self.error(self.span(), Category::Syntax, format!("줄이 끝나야 하는데 {found}가 왔습니다."))
+                let found = self.describe_subject();
+                self.error(self.span(), Category::Syntax, format!("줄이 끝나야 하는데 {found} 왔습니다."))
             }
         }
     }
@@ -416,8 +417,8 @@ impl Parser<'_> {
                 Ok(Ident { name, span })
             }
             _ => {
-                let found = self.describe();
-                self.error(self.span(), Category::Syntax, format!("이름이 와야 하는데 {found}가 왔습니다."))
+                let found = self.describe_subject();
+                self.error(self.span(), Category::Syntax, format!("이름이 와야 하는데 {found} 왔습니다."))
             }
         }
     }
@@ -434,8 +435,8 @@ impl Parser<'_> {
         self.advance();
         let header_comment = self.take_line_end(colon_line, leading);
         if !matches!(self.peek(), TokenKind::Indent) {
-            let found = self.describe();
-            return self.error(self.span(), Category::Syntax, format!("`:` 다음 줄은 들여써야 하는데 {found}가 왔습니다."));
+            let found = self.describe_subject();
+            return self.error(self.span(), Category::Syntax, format!("`:` 다음 줄은 들여써야 하는데 {found} 왔습니다."));
         }
         self.advance();
         self.nesting += 1;
@@ -520,8 +521,8 @@ impl Parser<'_> {
                 return p.error(p.span(), Category::OutsideSubset, "여러 값을 한 번에 다루는 문법(튜플)은 전략 코드에서 쓰지 않습니다.");
             }
             if !p.eat_name("in") {
-                let found = p.describe();
-                return p.error(p.span(), Category::Syntax, format!("`in`이 와야 하는데 {found}가 왔습니다."));
+                let found = p.describe_subject();
+                return p.error(p.span(), Category::Syntax, format!("`in`이 와야 하는데 {found} 왔습니다."));
             }
             let iter = p.expression()?;
             p.expect_op(":")?;
@@ -610,8 +611,8 @@ impl Parser<'_> {
         }
         let test = self.or_test()?;
         if !self.eat_name("else") {
-            let found = self.describe();
-            return self.error(self.span(), Category::Syntax, format!("조건식에 `else`가 와야 하는데 {found}가 왔습니다. `a if 조건 else b`로 씁니다."));
+            let found = self.describe_subject();
+            return self.error(self.span(), Category::Syntax, format!("조건식에 `else`가 와야 하는데 {found} 왔습니다. `a if 조건 else b`로 씁니다."));
         }
         let otherwise = self.expression()?;
         let span = then.span.to(otherwise.span);
@@ -866,8 +867,8 @@ impl Parser<'_> {
             TokenKind::Op("{") => self.error(span, Category::OutsideSubset, "딕셔너리·집합 `{…}`는 전략 코드에서 쓰지 않습니다."),
             TokenKind::Op("...") => self.error(span, Category::OutsideSubset, "`...`는 전략 코드에서 쓰지 않습니다."),
             _ => {
-                let found = self.describe();
-                self.error(span, Category::Syntax, format!("값이 와야 하는데 {found}가 왔습니다."))
+                let found = self.describe_subject();
+                self.error(span, Category::Syntax, format!("값이 와야 하는데 {found} 왔습니다."))
             }
         }
     }

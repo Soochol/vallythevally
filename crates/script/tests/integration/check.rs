@@ -229,6 +229,34 @@ fn syntax_errors_point_at_the_problem() {
 }
 
 #[test]
+fn syntax_errors_match_the_particle_to_the_word_found() {
+    let cases = [
+        ("x = 1 +\n", (1, 8), "값이 와야 하는데 줄 끝이 왔습니다."),
+        ("x = 1 if close > open\n", (1, 22), "조건식에 `else`가 와야 하는데 줄 끝이 왔습니다. `a if 조건 else b`로 씁니다."),
+        ("def f(x):\n", (2, 1), "`:` 다음 줄은 들여써야 하는데 코드 끝이 왔습니다."),
+        ("x = 1 \"a\"\n", (1, 7), "줄이 끝나야 하는데 문자열이 왔습니다."),
+        ("x = 1 3\n", (1, 7), "줄이 끝나야 하는데 `3`이 왔습니다."),
+        ("def f(x):\nreturn x\n", (2, 1), "`:` 다음 줄은 들여써야 하는데 `return`이 왔습니다."),
+        ("x = 1 2\n", (1, 7), "줄이 끝나야 하는데 `2`가 왔습니다."),
+        ("x = * 2\n", (1, 5), "값이 와야 하는데 `*`가 왔습니다."),
+        ("def f(x - y):\n    return x\n", (1, 9), "`)`가 와야 하는데 `-`가 왔습니다."),
+        ("def 2(x):\n    return x\n", (1, 5), "이름이 와야 하는데 `2`가 왔습니다."),
+        ("for i of range(2):\n    x = i\n", (1, 7), "`in`이 와야 하는데 `of`가 왔습니다."),
+        ("def f(x):\n    for i in range(2):\ny = 1\n", (3, 1), "`:` 다음 줄은 들여써야 하는데 내어쓰기가 왔습니다."),
+    ];
+    let found: Vec<_> = cases
+        .iter()
+        .map(|(source, _, _)| {
+            let errors = script::compile(source).unwrap_err();
+            let error = &errors[0];
+            (*source, error.category, (error.span.start.line, error.span.start.col), error.message.clone())
+        })
+        .collect();
+    let expected: Vec<_> = cases.iter().map(|(source, at, message)| (*source, Category::Syntax, *at, message.to_string())).collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
 fn position_functions_check_their_arguments() {
     compiled("buy(when=close > open, size=size_risk(2, atr(14) * 2))\nadd_position(when=close > shift(close, 1), size=0.5, max_adds=2)\ntake_profit(10, portion=0.5)\ntake_profit(20)\nrebalance(every=\"weekly\", hold=close > sma(close, 20))\n");
     compiled("buy(when=close > open, size=size_volatility())\n");
