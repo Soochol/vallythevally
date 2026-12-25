@@ -8,6 +8,7 @@ const CHART_SHARE: EnlargeShare = { w: 0.72, h: 0.76 };
 const OTHER_SHARE: EnlargeShare = { w: 0.46, h: 0.76 };
 const NOISE = 1e-6;
 const LEAST_LENGTH = 1;
+const GROWTH_OF_REST = 0.4;
 
 export const enlargeShare = (kind: WindowKind): EnlargeShare => (kind === "chart" ? CHART_SHARE : OTHER_SHARE);
 
@@ -70,7 +71,7 @@ function warpAlong(rects: readonly Rect[], focus: Rect, axis: Axis, extent: numb
   const total = extent + WINDOW_GAP;
   const from = spanOf(focus, axis).start;
   const to = from + spanOf(focus, axis).size + gapAfter(focus, rects, axis);
-  const wanted = total * share;
+  const wanted = Math.max(total * share, to - from + (total - (to - from)) * GROWTH_OF_REST);
   if (to - from >= wanted) return rects.map((rect) => spanOf(rect, axis));
   const rest = total - wanted;
   const trailing = total - to;

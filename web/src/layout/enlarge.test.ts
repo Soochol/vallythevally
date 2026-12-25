@@ -49,11 +49,16 @@ describe("크게 보기", () => {
     expectRectClose(result.get("w3"), rect(width + 8, height + 8, 1008 - width - 8, 608 - height - 8));
   });
 
-  test("이미 몫보다 큰 창은 배치를 바꾸지 않는다", () => {
+  test("이미 몫보다 큰 창은 남은 자리의 40%를 더 얻고, 다 차지한 축은 그대로다", () => {
     const wide = layout([rect(0, 0, 800, 608), rect(808, 0, 200, 608)]);
     const result = enlargedRects(wide, "w0", ROOM, { w: 0.72, h: 0.76 });
-    expectRectClose(result.get("w0"), rect(0, 0, 800, 608));
-    expectRectClose(result.get("w1"), rect(808, 0, 200, 608));
+    const width = 808 + (1016 - 808) * 0.4 - 8;
+    expectRectClose(result.get("w0"), rect(0, 0, width, 608));
+    expectRectClose(result.get("w1"), rect(width + 8, 0, 1008 - width - 8, 608));
+  });
+
+  test("두 축을 다 차지한 창 하나는 그대로다", () => {
+    expectRectClose(enlargedRects(layout([rect(0, 0, 1008, 608)]), "w0", ROOM, { w: 0.72, h: 0.76 }).get("w0"), rect(0, 0, 1008, 608));
   });
 
   test("겹친 입력은 떼어 놓고 누른 창을 키운다", () => {

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
+import { presetById } from "../src/layout/presets";
 import { parsePlacement, type CanvasPlacement, type DockPlacement, type Rect } from "../src/layout/placement";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario, windowHeaderById } from "./harness";
 import { clickWindowAction, doubleClickHead, grabPoint } from "./window-grab";
@@ -374,3 +375,25 @@ test("도킹에서 띄운 창의 머리를 더블클릭하면 그 창이 커지�
   await doubleClickDockHead(page, float);
   await expect.poll(() => dockBoxes(page)).toEqual(before);
 });
+
+for (const size of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+  for (const mode of ["canvas", "dock"] as const) {
+    test(`${size.width}×${size.height} ${mode === "canvas" ? "캔버스" : "도킹"} 기본 배치에서 이미 큰 차트 창을 크게 보면 더 커진다`, async ({ page, scenario }) => {
+      await page.setViewportSize(size);
+      const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+      const windows: LayoutWindow[] = [{ ...WINDOWS[0]!, link: "a" }, { id: "watchlist", link: "a", kind: "watchlist" }, { id: "screener", link: "a", kind: "screener" }];
+      scenario.documents.saveLayout({ ...layout, windows, placement: structuredClone(presetById("default").placement), revision: layout.revision + 1 });
+      scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: mode });
+      await page.goto("/chart");
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      const frame = page.locator('[data-canvas-window="cell-0"], [data-dock-window="cell-0"]');
+      const extent = async () => { const box = await boxOf(frame); return box.width * box.height; };
+      const before = await extent();
+      const at = await grabPoint(frame.locator(".dock-tabs, [data-window-header]").first());
+      await page.mouse.dblclick(at.x, at.y);
+      await expect.poll(extent).toBeGreaterThan(before * 1.05);
+      await page.keyboard.press("Escape");
+      await expect.poll(extent).toBeCloseTo(before, 0);
+    });
+  }
+}
