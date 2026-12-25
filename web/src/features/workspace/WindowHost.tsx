@@ -8,10 +8,10 @@ import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
 const VisitorRealtimeNotice = lazy(() => import("../visitor/VisitorRealtimeNotice").then((module) => ({ default: module.VisitorRealtimeNotice })));
 
-type WindowHostProps = { window: WindowState; panel: string | null; kept?: boolean; parking: RefObject<HTMLDivElement | null> };
+type WindowHostProps = { window: WindowState; panel: string | null; tucked?: boolean; parking: RefObject<HTMLDivElement | null> };
 
 export const WindowHost = memo(
-  function WindowHost({ window, panel, kept = false, parking }: WindowHostProps) {
+  function WindowHost({ window, panel, tucked = false, parking }: WindowHostProps) {
     const [host] = useState(() => {
       const element = document.createElement("div");
       element.className = "dock-window-host";
@@ -21,6 +21,8 @@ export const WindowHost = memo(
     const workspaceVisible = useWindowVisible();
     const active = panel !== null;
     const visible = workspaceVisible && active;
+    const [everPlaced, setEverPlaced] = useState(active);
+    if (active && !everPlaced) setEverPlaced(true);
     useLayoutEffect(() => {
       const destination = (panel && document.getElementById(panel)) || parking.current;
       if (destination && host.parentElement !== destination) destination.appendChild(host);
@@ -30,7 +32,7 @@ export const WindowHost = memo(
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
     return createPortal(
-      window.kind === "chart" || active || kept ? (
+      (tucked ? everPlaced : window.kind === "chart" || active) ? (
         <WindowVisibleProvider value={visible}>
           <ScreenPartBoundary fallback={<ScreenPartFailure />}>
             <Suspense fallback={null}>
@@ -47,6 +49,6 @@ export const WindowHost = memo(
     prev.window.id === next.window.id
     && prev.window.kind === next.window.kind
     && prev.panel === next.panel
-    && prev.kept === next.kept
+    && prev.tucked === next.tucked
     && prev.parking === next.parking,
 );

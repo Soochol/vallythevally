@@ -192,7 +192,7 @@ export function Workspace() {
                   ? `window-panel-${group.id}`
                   : null)
             : null;
-        return <WindowHost key={window.id} window={window} panel={panel} kept={tucked} parking={parking} />;
+        return <WindowHost key={window.id} window={window} panel={panel} tucked={tucked} parking={parking} />;
       })}
       {mode === "dock" && interaction.dragging && <div className="dock-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
       {mode === "dock" && area && preview && <DockDropPreview preview={preview} area={area} />}

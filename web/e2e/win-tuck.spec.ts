@@ -5,6 +5,7 @@ import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import { parsePlacement } from "../src/layout/placement";
+import { installChartProbe } from "./chart-probe";
 import { toasts } from "./fixtures/toasts";
 import { cell, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, type Scenario, test, windowHeaderById } from "./harness";
 import { grabPoint } from "./window-grab";
@@ -379,3 +380,35 @@ test("다른 창에서 연 팝오버가 남아 있어도 올라온 창은 벗어
   await expect(peek(page)).toHaveCount(0);
   await expect(page.getByTestId("inline-symbol-popover")).toBeVisible();
 });
+
+const visibleBars = (page: Page, number: number) => page.evaluate((label) => {
+  const probe = (window.chartProbes ?? []).find(({ chart }) => chart.chartElement().isConnected && chart.chartElement().closest(`[aria-label^="${label}"]`));
+  const range = probe?.chart.timeScale().getVisibleLogicalRange();
+  return range ? Math.round(range.to - range.from) : null;
+}, `칸 ${number}:`);
+
+for (const { mode, name } of MODES) {
+  for (const way of ["눌러", "올렸다가 눌러"] as const) {
+    test(`${name}: 저장한 이름표를 새로 고쳐 열고 ${way} 꺼낸 차트는 넣기 전과 같은 봉 수를 보인다`, async ({ page, scenario }) => {
+      await page.addInitScript(installChartProbe);
+      seed(scenario, mode, TWO_CHART_SEED);
+      await open(page);
+      await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+      await expect.poll(() => visibleBars(page, 2)).toBeGreaterThan(0);
+      const before = await visibleBars(page, 2);
+      await tuck(page, mode, "cell-1");
+      await page.keyboard.press("Control+s");
+      await pollSaved(() => tuckedIn(scenario)).toEqual(["cell-1"]);
+      await reloadChart(page);
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      await expect(tag(page, "cell-1")).toContainText("70,100 +1.45%");
+      if (way === "올렸다가 눌러") {
+        await raise(page, "cell-1");
+        await expect(peek(page).locator("[data-bar-count]")).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+      }
+      await tag(page, "cell-1").click();
+      await expect(tags(page)).toHaveCount(0);
+      await expect.poll(() => visibleBars(page, 2)).toBe(before);
+    });
+  }
+}
