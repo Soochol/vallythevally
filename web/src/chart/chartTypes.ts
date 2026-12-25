@@ -24,6 +24,7 @@ import type { FetchPage } from "./barFeed";
 import type { BarInterval } from "./crosshairSync";
 import type { OpenPort } from "./indicators/client";
 import type { IndicatorCommand } from "./indicators/legendRows";
+import type { ValueScrubTarget } from "./indicators/valueScrub";
 import type { JumpBadgeState } from "./jumpBadge";
 import type { FetchJump } from "./jumpFeed";
 import type { QuoteKey, QuoteRange } from "./quotes/feed";
@@ -77,6 +78,7 @@ export interface CellView {
   settings: ChartSettings;
   info: SymbolInfo | undefined;
   previewIndicator?: string | null;
+  focusedIndicator?: string | null;
   compareNames?: Readonly<Partial<Record<SymbolCode, string>>>;
   keepDateOnPeriodChange?: boolean;
   regularClosed?: boolean;
@@ -120,6 +122,7 @@ export interface ControllerDeps {
   socket?: MarketSocketLike;
   indicators?: OpenPort;
   onIndicatorCommand?: (id: string, command: IndicatorCommand, anchor: HTMLElement, field?: string) => void;
+  indicatorScrub?: (id: string, field: string) => ValueScrubTarget;
   onIndicatorMerge?: (indicatorId: string, targetPanelId: "price" | Panel["id"]) => void;
   onIndicatorSplit?: (indicatorId: string, insertAt: number) => void;
   onPriceIndicatorReorder?: (indicatorId: string, place: PriceReorderPlace) => void;

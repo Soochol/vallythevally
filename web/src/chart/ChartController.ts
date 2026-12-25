@@ -465,6 +465,7 @@ export class ChartController {
       },
       () => this.legend.fit("content"),
       deps.cellId,
+      deps.indicatorScrub,
     );
     this.compareLegend = new CompareLegend((code) => deps.onCompareRemove?.(code));
     this.legend.body.append(this.indicatorLegend.priceBox, this.compareLegend.box);
@@ -751,6 +752,7 @@ export class ChartController {
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
+    this.indicators.setFocus(next.focusedIndicator ?? null);
     this.syncCompare();
     this.timeTravel.renderBadge();
     this.dayLevels.sync(next, this.tokens);

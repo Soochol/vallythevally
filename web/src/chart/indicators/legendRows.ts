@@ -9,6 +9,8 @@ import { indicatorRowsFoldable, indicatorRowsFolded, LEGEND_LEFT, type LegendFie
 import { sameSlotSignature, type SlotSignature, slotSignature } from "../legendShapes";
 import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen } from "../legendFold";
 import type { PriceReorderPlace } from "../settings";
+import type { NameToken } from "./kinds";
+import { attachValueScrub, type ValueScrubTarget } from "./valueScrub";
 
 export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
 export type IndicatorLegendCommand = IndicatorCommand | "moveUp" | "moveDown";
@@ -97,6 +99,7 @@ interface RowEls {
   swatch: HTMLSpanElement;
   name: HTMLButtonElement;
   tokens: HTMLSpanElement;
+  tokenButtons: Map<string, HTMLButtonElement>;
   collapse: HTMLButtonElement;
   values: HTMLSpanElement;
   badge: HTMLSpanElement;
@@ -248,6 +251,7 @@ export class IndicatorLegend {
     private readonly onCommand: (id: string, command: IndicatorLegendCommand, anchor: HTMLElement, field?: string) => void,
     private readonly onFoldChange: () => void = () => {},
     cellId?: string,
+    private readonly scrubFor?: (id: string, field: string) => ValueScrubTarget,
   ) {
     this.cellId = cellId;
     this.priceBox.dataset.indicatorFoldBox = "";
@@ -429,7 +433,8 @@ export class IndicatorLegend {
         if (interactive) {
           const targetId = row.id;
           const targetButton = button;
-          button.addEventListener("click", () => this.onCommand(targetId, "edit", targetButton));
+          if (this.scrubFor) attachValueScrub(button, this.scrubFor(targetId, "period"));
+          button.addEventListener("click", () => this.onCommand(targetId, "edit", targetButton, "period"));
         }
         group.buttons.set(row.id, button);
       }
@@ -803,7 +808,7 @@ export class IndicatorLegend {
     detail.append(summary, box);
     root.append(grip, swatch, name, tokens, detail, values, badge, axis, tools);
     const row: RowEls = {
-      root, grip, swatch, name, tokens, collapse, values, badge, axis, toggle, remove,
+      root, grip, swatch, name, tokens, tokenButtons: new Map(), collapse, values, badge, axis, toggle, remove,
       commandButtons,
       measureButtons: [name, axis, collapse, toggle, remove],
       valueSpans: [],
@@ -826,7 +831,7 @@ export class IndicatorLegend {
       name.addEventListener("click", () => this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name));
       tokens.addEventListener("click", (event) => {
         const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-indicator-token]") : null;
-        if (token) this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", name, token.dataset.indicatorToken);
+        if (token) this.onCommand(id, row.lastCollapsed === true ? "collapse" : "edit", token, token.dataset.indicatorToken);
       });
       root.addEventListener("click", (event) => {
         if (row.lastCollapsed === true && !event.composedPath().some((target) => target instanceof Element && target.matches("button,summary"))) {
@@ -840,6 +845,28 @@ export class IndicatorLegend {
     }) : null;
     row.dispose = () => { cleanup?.(); disposeSelect?.(); };
     return row;
+  }
+
+  private syncTokens(r: RowEls, row: IndicatorRow, tokens: readonly NameToken[], interactive: boolean): void {
+    const sameKeys = tokens.length === r.tokenButtons.size && tokens.every((token) => r.tokenButtons.has(token.key));
+    if (!sameKeys) {
+      r.tokenButtons = new Map(tokens.map((token) => [token.key, r.tokenButtons.get(token.key) ?? this.tokenButton(row.id, token.key, interactive)]));
+      r.tokens.replaceChildren(...[...r.tokenButtons.values()].flatMap((button, i) => (i === 0 ? [button] : [" ", button])));
+    }
+    for (const token of tokens) {
+      const button = r.tokenButtons.get(token.key)!;
+      if (button.textContent !== token.text) button.textContent = token.text;
+      button.setAttribute("aria-label", `${row.name} ${token.text} 바꾸기`);
+    }
+  }
+
+  private tokenButton(id: string, field: string, interactive: boolean): HTMLButtonElement {
+    const button = el("button", TOKEN);
+    button.type = "button";
+    button.dataset.chartControl = "";
+    button.dataset.indicatorToken = field;
+    if (interactive && this.scrubFor) attachValueScrub(button, this.scrubFor(id, field));
+    return button;
   }
 
   private fill(r: RowEls, row: IndicatorRow, interactive = true): HTMLSpanElement[] {
@@ -859,15 +886,7 @@ export class IndicatorLegend {
       r.name.textContent = head;
       r.name.title = row.name;
       r.tokens.hidden = head === row.name;
-      const buttons = r.tokens.hidden ? [] : tokens.flatMap((token, i) => {
-        const b = el("button", TOKEN, token.text);
-        b.type = "button";
-        b.dataset.chartControl = "";
-        b.dataset.indicatorToken = token.key;
-        b.setAttribute("aria-label", `${row.name} ${token.text} 바꾸기`);
-        return i === 0 ? [b] : [" ", b];
-      });
-      r.tokens.replaceChildren(...buttons);
+      this.syncTokens(r, row, r.tokens.hidden ? [] : tokens, interactive);
       r.labelsDirty = true;
     }
 

@@ -245,6 +245,7 @@ export class IndicatorLayer {
   private readonly panelAnchors = new Map<string, OverlaySeries>();
   private readonly queue = new DrawQueue<Line>();
   private previewId: string | null = null;
+  private focusId: string | null = null;
   private configs: IndicatorConfig[] = [];
   private panels: Panel[] = [];
   private panelScales = new Map<string, Map<string, ResolvedScale>>();
@@ -1843,6 +1844,24 @@ export class IndicatorLayer {
     return out;
   }
 
+  setFocus(id: string | null): void {
+    if (id === this.focusId) return;
+    this.focusId = id;
+    this.host.guard(() => {
+      for (const s of this.shown.values()) this.styleLines(s);
+    });
+    this.host.requestFrame();
+  }
+
+  private fades(config: IndicatorConfig): boolean {
+    return this.focusId !== null && config.id !== this.focusId;
+  }
+
+  private toned(config: IndicatorConfig, color: string) {
+    const dimColor = mixOpaqueHex(color, this.host.tokens().chartBg, INDICATOR_DIM_MIX);
+    return { color: this.fades(config) ? dimColor : color, dimColor };
+  }
+
   private lineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
     const common = {
@@ -1853,7 +1872,7 @@ export class IndicatorLayer {
     };
     if (isQuoteTotals(config.spec)) {
       const color = resolvePartColor(config, id, tokens);
-      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
+      return { ...common, ...this.toned(config, color), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
     if (config.spec.kind === "ichimoku") {
@@ -1862,7 +1881,7 @@ export class IndicatorLayer {
         return {
           ...common,
           ...ichi,
-          dimColor: mixOpaqueHex(ichi.color, tokens.chartBg, INDICATOR_DIM_MIX),
+          ...this.toned(config, ichi.color),
           halo: config.id === this.previewId,
           ...(isOverlay(config, id) ? { autoscaleInfoProvider } : {}),
         };
@@ -1873,8 +1892,7 @@ export class IndicatorLayer {
     if (isBarLine(id) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) return common;
     const line = {
       ...common,
-      color,
-      dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX),
+      ...this.toned(config, color),
       lineWidth: config.style.width,
       lineStyle: isDashedIndicatorColor(colorToken) ? ("dashed" as const) : ("solid" as const),
       opacity: 1,
@@ -1892,15 +1910,16 @@ export class IndicatorLayer {
         : [tokens.up, tokens.down];
     const dimTopColor = mixOpaqueHex(topColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const dimBottomColor = mixOpaqueHex(bottomColor, tokens.chartBg, INDICATOR_DIM_MIX);
+    const faded = this.fades(config);
     return {
       visible: config.visible,
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
-      color: topColor,
+      color: faded ? dimTopColor : topColor,
       baseValue: net ? 0 : 1,
-      topColor,
-      bottomColor,
+      topColor: faded ? dimTopColor : topColor,
+      bottomColor: faded ? dimBottomColor : bottomColor,
       dimTopColor,
       dimBottomColor,
       filled: fillsBaseline(config),
