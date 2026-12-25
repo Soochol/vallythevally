@@ -6,7 +6,7 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
-import { addPlotLine, codeNumbers, removePlot, renamePlot, setNumber } from "./plots";
+import { addPlotLine, codeNumbers, plotCalls, removePlot, renamePlot, setNumber } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
 const accepts = (source: string) => script.analyzeIndicator(source).ok;
@@ -213,5 +213,24 @@ describe("고침 단추", () => {
 
   it("답이 하나가 아닌 오류에는 고침 단추가 없다", () => {
     expect(fixed('buy(when=close > open)')).toBeNull();
+  });
+});
+
+describe("역슬래시가 든 선 이름", () => {
+  const labels = (source: string) => {
+    const read = script.analyzeIndicator(source);
+    return read.ok ? read.indicator.plots.map((plot) => plot.label) : null;
+  };
+
+  it.each(['"a\\d"', '"a\\n"', '"a\\t"', '"a\\\\b"', '"a\\"b"'])("%s 을 언어와 똑같이 읽어 그 선을 지운다", (written) => {
+    const source = `plot(close, ${written})\nplot(open, "b")`;
+    expect(plotCalls(source).map((plot) => plot.label)).toEqual(labels(source));
+    expect(removePlot(source, labels(source)![0]!, accepts)).toBe('plot(open, "b")');
+  });
+
+  it("이름을 다시 적어도 언어가 같은 이름으로 읽는다", () => {
+    const source = 'plot(close, "a\\d\\n5")';
+    const renamed = renamePlot(source, labels(source)![0]!, `${labels(source)![0]!} 2`);
+    expect(labels(renamed.source)).toEqual([renamed.renamed!.to]);
   });
 });

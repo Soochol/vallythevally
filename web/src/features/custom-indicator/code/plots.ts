@@ -26,8 +26,11 @@ export interface CodeNumber {
   readonly variable: string | null;
 }
 
-export const quoted = (text: string) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-const unquoted = (text: string) => text.slice(1, -1).replace(/\\(.)/g, "$1");
+const READ_ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t", "\\": "\\", "'": "'", '"': '"' };
+const WRITE_ESCAPES: Readonly<Record<string, string>> = { "\n": "\\n", "\t": "\\t", "\\": "\\\\", '"': '\\"' };
+
+export const quoted = (text: string) => `"${text.replace(/[\n\t\\"]/g, (char) => WRITE_ESCAPES[char]!)}"`;
+const unquoted = (text: string) => text.slice(1, -1).replace(/\\(.)/g, (written, char: string) => READ_ESCAPES[char] ?? written);
 
 export function plotCalls(source: string): PlotCall[] {
   return codeCalls(source).flatMap((call) => {
