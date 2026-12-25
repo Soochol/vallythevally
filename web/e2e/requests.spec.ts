@@ -98,7 +98,7 @@ test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청�
   const item = common.getByRole("button", { name: "요청사항", exact: true });
   await expect(item).toBeVisible();
   const labels = await common.locator("a, button").allInnerTexts();
-  expect(labels.map((text) => text.trim())).toEqual(["채팅", "소식", "게시판", "요청사항"]);
+  expect(labels.map((text) => text.trim())).toEqual(["가격 알림", "채팅", "소식", "게시판", "요청사항"]);
 
   await item.click();
 

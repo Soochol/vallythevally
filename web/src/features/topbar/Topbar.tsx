@@ -5,6 +5,7 @@ import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
+import { AlertBell } from "../price-alerts/AlertBell";
 import { FindButton } from "./FindButton";
 import { TopbarClock } from "./TopbarClock";
 
@@ -27,6 +28,7 @@ export function Topbar() {
       <div className="topbar-search-slot">
         <FindButton label="종목·창·지표 찾기" name="종목·창·지표·명령 찾기" onClick={() => openSearch()} />
         <TopbarClock />
+        <AlertBell />
         <ShellAlertButton variant="desktop" />
       </div>
       <div className="topbar-zone" data-zone="workspace">

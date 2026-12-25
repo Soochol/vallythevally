@@ -353,6 +353,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
         profile: DEFAULT_UI_PREFS.profile,
         journalRules: [],
+        sounds: DEFAULT_UI_PREFS.sounds,
         revision: expect.any(Number),
       },
       keepalive: false,

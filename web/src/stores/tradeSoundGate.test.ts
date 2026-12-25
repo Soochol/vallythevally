@@ -6,7 +6,6 @@ import {
   MAX_TRADE_AGE_MS,
   ORDER_SOUND_PRIORITY_MS,
   TRADE_SOUND_TONES,
-  tradeSoundPreviewSteps,
 } from "./tradeSoundGate";
 
 const BASE_THRESHOLD = DEFAULT_TRADE_HIGHLIGHT.thresholdWon;
@@ -27,14 +26,6 @@ describe("체결 소리 톤과 미리 듣기 시퀀스", () => {
     expect(TRADE_SOUND_TONES.sell).toEqual([
       { frequency: 587, delaySec: 0, durationSec: 0.045, gain: 0.08, type: "sine" },
     ]);
-  });
-
-  test("tradeSoundPreviewSteps는 매수·매도 순으로 2개 스텝을 구성한다", () => {
-    const preview = tradeSoundPreviewSteps();
-    expect(preview).toHaveLength(2);
-    expect(preview[0]!.frequency).toBe(1_319);
-    expect(preview[1]!.frequency).toBe(587);
-    expect(preview[1]!.delaySec).toBeGreaterThan(preview[0]!.delaySec);
   });
 });
 

@@ -3,9 +3,10 @@ import { collectorAllowed, useCollectorAccess } from "../session/collectorApi";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { useReplayCoachTour } from "../features/coach/useReplayCoachTour";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
-import { ChartIcon, DatabaseIcon, KeyboardIcon, MonitorIcon, UserIcon, WalletIcon } from "../ui/icons";
+import { ChartIcon, DatabaseIcon, KeyboardIcon, MonitorIcon, SoundIcon, UserIcon, WalletIcon } from "../ui/icons";
 import { SetupBundleSection } from "../features/setup-bundle/SetupBundleSection";
 import { CoachReplaySection } from "../features/system-settings/CoachReplaySection";
+import { SoundMenuContent, SoundResetButton } from "../features/sound-settings/SoundMenuContent";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
 import { SettingsDetailBody } from "../features/system-settings/SettingsDetailBody";
 import { ScreenTab } from "../features/system-settings/ScreenTab";
@@ -21,13 +22,14 @@ import { AccountCountMark } from "../features/system-settings/AccountCountMark";
 import { brokerMenuAvailable, readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
-type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "data" | "collector" | "account" | "kiwoom">;
+type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "sounds" | "data" | "collector" | "account" | "kiwoom">;
 
 const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
   { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "내 계정" },
   { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "내 계정" },
   { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "쓰기 편하게" },
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "쓰기 편하게" },
+  { id: "sounds", label: "소리", icon: <SoundIcon />, ready: true, group: "쓰기 편하게" },
   { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "자료" },
   { id: "collector", label: "시세 수신 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
 ];
@@ -38,6 +40,8 @@ function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, deskto
       return <ScreenTab rowsAfter={desktop && <CoachReplaySection onReplay={onReplayCoach} />} />;
     case "hotkeys":
       return desktop ? <HotkeysMenuContent /> : null;
+    case "sounds":
+      return desktop ? <SoundMenuContent /> : null;
     case "data":
       return <SetupBundleSection />;
     case "collector":
@@ -62,7 +66,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
   const accountCount = useBrokerRows().length;
   const menus = MENUS.filter(
     (m) =>
-      (desktop || m.id !== "hotkeys") &&
+      (desktop || (m.id !== "hotkeys" && m.id !== "sounds")) &&
       (m.id !== "data" || signedIn) &&
       (m.id !== "collector" || collector) &&
       (m.id !== "kiwoom" || brokerMenuAvailable()),
@@ -73,7 +77,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
       firstMenu={shortcutMenu(true)}
       menus={menus}
       menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={vault === null ? 0 : accountCount} tone={quoteTone} /> : null)}
-      menuHeadActions={(id) => (id === "kiwoom" && vault !== null ? <DirectKeysHeadActions /> : null)}
+      menuHeadActions={(id) => (id === "kiwoom" && vault !== null ? <DirectKeysHeadActions /> : id === "sounds" ? <SoundResetButton /> : null)}
       renderMenu={(id) =>
         renderMenuContent(id, vault, desktop, () => {
           close();

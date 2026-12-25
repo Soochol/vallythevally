@@ -36,7 +36,9 @@ import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard"
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
 import { useCell } from "./stores/layout";
 import { useIsVisitor, usePersistStore } from "./stores/persist";
+import { followPriceAlertsInOtherTabs, usePriceAlertsStore } from "./stores/priceAlerts";
 import { useSelectionStore } from "./stores/selection";
+import { keepChosenClipsReady } from "./stores/eventSound";
 import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
 import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
@@ -56,12 +58,13 @@ const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
+const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
 const LazyImportantNoticeBanner = lazy(() => loadScreenPart(() => import("./features/community/ImportantNoticeBanner")).then((module) => ({ default: module.ImportantNoticeBanner })));
 
 const isAnySoundEnabled = (): boolean => {
-  const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
-  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight);
+  const { orderSettings, tradeHighlight, sounds } = useUiStore.getState().prefs;
+  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight) || (sounds.priceAlert && usePriceAlertsStore.getState().alerts.length > 0);
 };
 
 export function ChartRoute() {
@@ -76,6 +79,7 @@ export function ChartRoute() {
   }, [pathname, search]);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
+  useEffect(() => keepChosenClipsReady(), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
   if (chartAddress !== null) return <Navigate to={chartAddress} replace />;
   return (
@@ -96,6 +100,8 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page) && !visitor;
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
+  useEffect(() => followPriceAlertsInOtherTabs(), []);
+  const hasPriceAlerts = usePriceAlertsStore((s) => s.alerts.length > 0) && !visitor;
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -154,6 +160,13 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         </div>
         {railShown && <PageRail page={page} />}
       </div>
+      {hasPriceAlerts && (
+        <ScreenPartBoundary>
+          <Suspense fallback={null}>
+            <LazyPriceAlertHost />
+          </Suspense>
+        </ScreenPartBoundary>
+      )}
       <StatusBar sheetVisible={commPanelOpen} railShown={railShown} sheetContainerRef={shellBodyRef} />
     </>
   );

@@ -20,6 +20,7 @@ export interface TitleParts {
   readonly base: string;
   readonly mock: boolean;
   readonly unseenFill: boolean;
+  readonly unseenAlert: string | null;
   readonly symbol: TitleSymbol | null;
 }
 
@@ -32,8 +33,8 @@ function symbolText({ name, quote }: TitleSymbol): string {
   return `${name} ${rateText(quote.changeRate)} ${formatPrice(quote.price, quote.isIndex)}${quote.expected ? "*" : ""}`;
 }
 
-export function composeTitle({ base, mock, unseenFill, symbol }: TitleParts): string {
-  return `${unseenFill ? UNSEEN_FILL_PREFIX : ""}${mock ? MOCK_TITLE_PREFIX : ""}${symbol === null ? base : symbolText(symbol)}`;
+export function composeTitle({ base, mock, unseenFill, unseenAlert, symbol }: TitleParts): string {
+  return `${unseenFill ? UNSEEN_FILL_PREFIX : ""}${mock ? MOCK_TITLE_PREFIX : ""}${unseenAlert ?? (symbol === null ? base : symbolText(symbol))}`;
 }
 
 export type FaviconDot = "danger" | "warning" | "success";

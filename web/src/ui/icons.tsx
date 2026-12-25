@@ -415,6 +415,7 @@ export const DatabaseIcon = ({ size = 16 }: P) => (
     <path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6" />
   </Icon>
 );
+export const SoundIcon = ({ size = 16 }: P) => <Icon size={size} path="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />;
 export const BellIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />

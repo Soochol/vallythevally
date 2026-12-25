@@ -1,11 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { KstDate } from "../api/generated/KstDate";
 import type { OrderSide } from "../api/generated/OrderSide";
+import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
 import type { TradingFillNotice } from "../api/generated/TradingFillNotice";
 import { type HapticKind, vibrateFor } from "../lib/haptics";
-import { createTonePlayer, installSoundPrimer, type ToneStep } from "../lib/sound/tonePlayer";
+import { speak } from "../lib/sound/speech";
+import { createTonePlayer, installSoundPrimer, type TonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
+import { playEventSound, soundGainOf, speaksEvent } from "./eventSound";
+import { acceptedSentence, createFillSpeech } from "./fillSpeech";
 import { useUiStore } from "./ui";
 
 export type { ToneStep };
@@ -126,7 +130,7 @@ export function createOrderSoundPlayer(createContext?: () => AudioContext | null
   };
 }
 
-const orderSoundPlayer = createOrderSoundPlayer();
+const orderSoundPlayer: TonePlayer = createTonePlayer();
 const trackers = new WeakMap<QueryClient, ExecutionTracker>();
 
 const isSoundEnabled = (): boolean => useUiStore.getState().prefs.orderSettings.sound;
@@ -144,8 +148,27 @@ export function primeOrderSound(): void {
   if (isSoundEnabled()) orderSoundPlayer.prime();
 }
 
+let lastSpokenAt = Number.NEGATIVE_INFINITY;
+
 export function lastOrderSoundAt(): number {
-  return orderSoundPlayer.lastPlayedAt();
+  return Math.max(orderSoundPlayer.lastPlayedAt(), lastSpokenAt);
+}
+
+const playOrderTone = (kind: OrderSoundKind): void => {
+  playEventSound(orderSoundPlayer, kind, ORDER_SOUND_TONES[kind]);
+};
+
+function speakOrder(kind: OrderSoundKind, sentence: string): void {
+  lastSpokenAt = Date.now();
+  speak({ topic: "order", sentence, rate: useUiStore.getState().prefs.sounds.speechRate, volume: soundGainOf(kind), onSilent: () => playOrderTone(kind) });
+}
+
+const fillSpeech = createFillSpeech({ speak: (sentence) => speakOrder("filled", sentence), playBase: () => playOrderTone("filled") });
+
+function soundOrder(kind: OrderSoundKind, name: string | null): void {
+  if (!speaksEvent(kind)) playOrderTone(kind);
+  else if (kind === "filled") fillSpeech.begin();
+  else speakOrder(kind, acceptedSentence(name, kind === "buy-accepted" ? "buy" : "sell"));
 }
 
 export function installOrderSoundPrimer(target: EventTarget | undefined = typeof window === "undefined" ? undefined : window): () => void {
@@ -163,9 +186,9 @@ export function subscribeOrderSounds(listener: () => void): () => void {
   };
 }
 
-export function playOrderSound(kind: OrderSoundKind): void {
+export function playOrderSound(kind: OrderSoundKind, name: string | null = null): void {
   if (isSoundEnabled()) {
-    orderSoundPlayer.play(kind);
+    soundOrder(kind, name);
     for (const listener of orderSoundListeners) listener();
   }
   vibrateFor(HAPTIC_OF_SOUND[kind]);
@@ -210,7 +233,12 @@ export function subscribeFillOccurrences(listener: () => void): () => void {
   };
 }
 
-function announceFillOccurred(): void {
+let symbolNames: QueryClient | null = null;
+
+const symbolNameOf = (code: string): string | null => symbolNames?.getQueryData<SymbolInfo>(["symbol", code])?.name ?? null;
+
+function announceFillOccurred(client: QueryClient): void {
+  symbolNames = client;
   playOrderSound("filled");
   for (const listener of fillOccurrenceListeners) listener();
 }
@@ -226,18 +254,23 @@ export function reportOrderFill(report: OrderFillReport): void {
   const key = `${report.orderNo}:${report.remaining}`;
   if (reportedFills.has(key)) return;
   reportedFills.add(key);
+  fillSpeech.note({ orderNo: report.orderNo, side: report.side, name: symbolNameOf(report.code) });
   for (const listener of fillListeners) listener(report);
   for (const listener of fillOccurrenceListeners) listener();
 }
 
 export function observeOrderExecutions(client: QueryClient, data: TradingExecutions): void {
   const tracker = trackerOf(client);
-  if (tracker.observe(data)) announceFillOccurred();
-  for (const orderNo of tracker.lastIncreasedOrderNos()) markOrderFilled(orderNo);
+  if (tracker.observe(data)) announceFillOccurred(client);
+  const increased = new Set(tracker.lastIncreasedOrderNos());
+  for (const orderNo of increased) markOrderFilled(orderNo);
+  for (const execution of data.executions) {
+    if (increased.has(execution.orderNo)) fillSpeech.note({ orderNo: execution.orderNo, side: execution.side, name: execution.name });
+  }
 }
 
 export function observeOrderFill(client: QueryClient, accountRef: string, fill: TradingFillNotice): void {
-  if (trackerOf(client).observeFill(accountRef, fill)) announceFillOccurred();
+  if (trackerOf(client).observeFill(accountRef, fill)) announceFillOccurred(client);
   const orderNo = fill.orderNo?.trim() ?? "";
   if (orderNo !== "") markOrderFilled(orderNo);
 }

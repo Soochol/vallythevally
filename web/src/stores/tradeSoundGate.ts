@@ -12,7 +12,6 @@ const BUY_FREQ_HZ = 1_319;
 const SELL_FREQ_HZ = 587;
 const BLIP_DURATION_SEC = 0.045;
 const BLIP_GAIN = 0.08;
-const PREVIEW_GAP_SEC = 0.25;
 
 function buildBlip(frequency: number): readonly ToneStep[] {
   return Object.freeze([
@@ -46,14 +45,4 @@ export function audibleTradeSides(
         isTradeHighlighted({ price: trade.price, quantity: Math.abs(trade.qty) }, thresholdWon),
     )
     .map((trade) => (trade.qty > 0 ? "buy" : "sell"));
-}
-
-export function tradeSoundPreviewSteps(): readonly ToneStep[] {
-  const buy = TRADE_SOUND_TONES.buy;
-  const sell = TRADE_SOUND_TONES.sell;
-  const sellOffsetSec = BLIP_DURATION_SEC + PREVIEW_GAP_SEC;
-  return [
-    ...buy,
-    ...sell.map((step) => ({ ...step, delaySec: sellOffsetSec + step.delaySec })),
-  ];
 }

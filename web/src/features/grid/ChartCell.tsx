@@ -20,6 +20,8 @@ import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
+import { useIsVisitor } from "../../stores/persist";
+import { usePriceAlertsStore } from "../../stores/priceAlerts";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
@@ -45,6 +47,7 @@ import { useChartCellRuntime } from "./useChartCellRuntime";
 import { usePriceLink } from "./usePriceLink";
 import { useShownDayBand } from "./useShownDayBand";
 
+const PriceAlertLines = lazy(() => import("../price-alerts/PriceAlertLines").then((module) => ({ default: module.PriceAlertLines })));
 const MoveReasonBadge = lazy(() => import("../move-reason/MoveReasonBadge").then((module) => ({ default: module.MoveReasonBadge })));
 
 function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<IndicatorCommand, "edit">): void {
@@ -251,6 +254,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [pointerSnap, cell.symbol, cell.link, cellId, status.kind]);
 
   useDrawingSurface(ctl, cellId);
+  const visitor = useIsVisitor();
+  const hasAlerts = usePriceAlertsStore((s) => s.alerts.some((alert) => alert.code === cell.symbol)) && !visitor;
   const pricePoints = usePriceLink(ctl, { cellId, symbol: cell.symbol, kind: info?.kind ?? null, enabled: crosshairScope !== null });
   useShownDayBand(ctl, cellId, cell.period === "D");
 
@@ -283,7 +288,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
-      {status.kind === "ready" && <ChartPriceMenu key={cell.symbol} cellId={cellId} points={pricePoints} axisWidth={corner.width} />}
+      {status.kind === "ready" && <ChartPriceMenu key={cell.symbol} cellId={cellId} name={name} points={pricePoints} axisWidth={corner.width} />}
+      {status.kind === "ready" && hasAlerts && <Suspense fallback={null}><PriceAlertLines key={cell.symbol} ctl={ctl} symbol={cell.symbol} kind={info?.kind ?? null} axisWidth={corner.width} /></Suspense>}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
       {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<Suspense fallback={null}><MoveReasonBadge symbol={cell.symbol} /></Suspense>, reasonAnchor)}

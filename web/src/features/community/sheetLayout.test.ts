@@ -22,6 +22,7 @@ describe("sheetLayout", () => {
     expect(SHEET_PUSH_QUERY).toBe("(width >= 1280px)");
     expect(RAIL_RESERVE_PX).toBe(56);
     expect(DEFAULT_SHEET_WIDTHS).toEqual({
+      alerts: "narrow",
       news: "narrow",
       board: "half",
       requests: "half",

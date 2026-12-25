@@ -44,6 +44,7 @@ export const ChatGlyph = railGlyph({
   face: "M7 4h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4h-5l-4.5 3.5V17H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z",
   detail: "M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",
 });
+export const AlertsGlyph = railGlyph({ face: "M8.2 11V7.8a3.8 3.8 0 0 1 7.6 0V11l1.2 1.3H7z", line: "M3 15.5h3M9 15.5h3M15 15.5h6" });
 export const NewsGlyph = railGlyph({
   face: "M12 3.5a6 6 0 0 0-6 6v3.7l-1.6 2.7a1 1 0 0 0 .9 1.6h13.4a1 1 0 0 0 .9-1.6L18 13.2V9.5a6 6 0 0 0-6-6z",
   line: "M10 20.5h4",

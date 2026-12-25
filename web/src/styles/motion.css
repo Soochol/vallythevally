@@ -4,6 +4,10 @@
   --flash-note: 1400ms;
   --pulse: 600ms;
   --dur-move: 120ms;
+  --dur-alert-open: 420ms;
+  --dur-alert-draw: 700ms;
+  --dur-alert-swing: 900ms;
+  --dur-alert-bloom: 1500ms;
   --ease-out-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-linear: linear;
   --flash-strength: 1;

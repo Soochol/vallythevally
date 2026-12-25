@@ -125,7 +125,9 @@ for (const [source, follower, symbol] of [
     await markerAt(page, 2, followerTime);
     await expect(marker(page)).toHaveText(follower === "5m" ? "2026-11-08 09:00" : "2026-11-08");
     expect(await legend(chartFrame(page, 2))).toEqual(beforeLegend);
-    expect(await bitmap(page)).toBe(beforeBitmap);
+    const sameSymbol = symbol === "005930";
+    if (sameSymbol) await expect(chartOf(cell(page, 2))).toHaveAttribute("data-linked-price", /^\d+$/);
+    else expect(await bitmap(page)).toBe(beforeBitmap);
     expect(await page.evaluate(() => window.chartProbes[1]?.chart.timeScale().getVisibleLogicalRange())).toEqual(range);
     const children = await marker(page).locator("div").all();
     expect(children).toHaveLength(2);

@@ -6,6 +6,7 @@ export const SYSTEM_MENUS = [
   { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "내 계정" },
   { id: "general", label: "화면", ready: true, group: "쓰기 편하게" },
   { id: "hotkeys", label: "단축키", ready: true, group: "쓰기 편하게" },
+  { id: "sounds", label: "소리", ready: true, group: "쓰기 편하게" },
   { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "쓰기 편하게" },
   { id: "data", label: "데이터 · 저장소", ready: true, group: "자료" },
   { id: "collector", label: "시세 수신 현황판", ready: true, group: "자료" },
@@ -18,6 +19,7 @@ export type SystemMenu = (typeof SYSTEM_MENUS)[number];
 
 export const PHONE_HIDDEN_LOCAL_MENUS: ReadonlySet<SystemMenuId> = new Set([
   "hotkeys",
+  "sounds",
   "data",
   "about",
 ]);

@@ -1,3 +1,5 @@
+import { clipSeconds, type SoundClip } from "./clip";
+
 export interface ToneStep {
   readonly frequency: number;
   readonly delaySec: number;
@@ -9,11 +11,18 @@ export interface ToneStep {
 export interface TonePlayOptions {
   readonly requireRunning?: boolean;
   readonly maxBacklogSec?: number;
+  readonly gain?: number;
+}
+
+export interface ClipPlayOptions extends TonePlayOptions {
+  readonly maxSec?: number;
 }
 
 export interface TonePlayer {
   prime(): void;
   play(steps: readonly ToneStep[], options?: TonePlayOptions): boolean;
+  playClip(clip: SoundClip, options?: ClipPlayOptions): boolean;
+  stop(): void;
   dropBacklog(): void;
   isRunning(): boolean;
   lastPlayedAt(): number;
@@ -23,6 +32,8 @@ const ATTACK_SEC = 0.005;
 const MIN_GAIN = 0.0001;
 const GAP_SEC = 0.025;
 const MAX_QUEUE_SEC = 0.25;
+const CLIP_FADE_SEC = 0.02;
+const MAX_CLIP_PEAK = 0.95;
 
 type AudioContextCtor = new (options?: AudioContextOptions) => AudioContext;
 
@@ -92,7 +103,7 @@ export function createTonePlayer(
   let localContext: AudioContext | null = null;
   let nextStart = 0;
   let playedAt = Number.NEGATIVE_INFINITY;
-  const scheduledStarts = new Map<OscillatorNode, number>();
+  const scheduledStarts = new Map<AudioScheduledSourceNode, number>();
 
   const peek = (): AudioContext | null => {
     const ctx = useShared ? peekSharedAudioContext() : localContext;
@@ -111,6 +122,41 @@ export function createTonePlayer(
     } catch {
       if (!useShared) localContext = null;
       return null;
+    }
+  };
+
+  const track = (source: AudioScheduledSourceNode, gain: GainNode, start: number): void => {
+    source.onended = () => {
+      scheduledStarts.delete(source);
+      source.disconnect();
+      gain.disconnect();
+    };
+    scheduledStarts.set(source, start);
+  };
+
+  const schedule = (options: TonePlayOptions | undefined, place: (ctx: AudioContext, base: number) => number): boolean => {
+    try {
+      const ctx = obtain();
+      if (ctx === null) return false;
+      if (options?.requireRunning) {
+        if (ctx.state !== "running") return false;
+      } else if (ctx.state === "suspended") {
+        void Promise.resolve(ctx.resume()).then(
+          () => {
+            if (useShared) notifyAudioRunning();
+          },
+          () => {},
+        );
+      }
+      const now = ctx.currentTime;
+      const maxBacklogSec = options?.maxBacklogSec;
+      if (maxBacklogSec !== undefined && nextStart - now > maxBacklogSec) return false;
+      const base = Math.max(now, Math.min(nextStart, now + (maxBacklogSec ?? MAX_QUEUE_SEC)));
+      nextStart = place(ctx, base) + GAP_SEC;
+      playedAt = nowMs();
+      return true;
+    } catch {
+      return false;
     }
   };
 
@@ -139,23 +185,8 @@ export function createTonePlayer(
     },
     play(steps: readonly ToneStep[], options?: TonePlayOptions): boolean {
       if (steps.length === 0) return false;
-      try {
-        const ctx = obtain();
-        if (ctx === null) return false;
-        if (options?.requireRunning) {
-          if (ctx.state !== "running") return false;
-        } else if (ctx.state === "suspended") {
-          void Promise.resolve(ctx.resume()).then(
-            () => {
-              if (useShared) notifyAudioRunning();
-            },
-            () => {},
-          );
-        }
-        const now = ctx.currentTime;
-        const maxBacklogSec = options?.maxBacklogSec;
-        if (maxBacklogSec !== undefined && nextStart - now > maxBacklogSec) return false;
-        const base = Math.max(now, Math.min(nextStart, now + (maxBacklogSec ?? MAX_QUEUE_SEC)));
+      const level = options?.gain ?? 1;
+      return schedule(options, (ctx, base) => {
         let lastEnd = base;
         for (const step of steps) {
           const start = base + step.delaySec;
@@ -165,26 +196,43 @@ export function createTonePlayer(
           osc.type = step.type;
           osc.frequency.setValueAtTime(step.frequency, start);
           gain.gain.setValueAtTime(MIN_GAIN, start);
-          gain.gain.linearRampToValueAtTime(step.gain, start + Math.min(ATTACK_SEC, step.durationSec / 2));
+          gain.gain.linearRampToValueAtTime(Math.max(MIN_GAIN, step.gain * level), start + Math.min(ATTACK_SEC, step.durationSec / 2));
           gain.gain.exponentialRampToValueAtTime(MIN_GAIN, end);
           osc.connect(gain);
           gain.connect(ctx.destination);
-          osc.onended = () => {
-            scheduledStarts.delete(osc);
-            osc.disconnect();
-            gain.disconnect();
-          };
+          track(osc, gain, start);
           osc.start(start);
           osc.stop(end);
-          scheduledStarts.set(osc, start);
           if (end > lastEnd) lastEnd = end;
         }
-        nextStart = lastEnd + GAP_SEC;
-        playedAt = nowMs();
-        return true;
-      } catch {
-        return false;
-      }
+        return lastEnd;
+      });
+    },
+    playClip(clip: SoundClip, options?: ClipPlayOptions): boolean {
+      const length = Math.min(clipSeconds(clip), options?.maxSec ?? Number.POSITIVE_INFINITY);
+      if (length <= 0) return false;
+      const level = Math.min(clip.gain * (options?.gain ?? 1), MAX_CLIP_PEAK / clip.peak);
+      return schedule(options, (ctx, base) => {
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        const end = base + length;
+        source.buffer = clip.buffer;
+        gain.gain.setValueAtTime(level, base);
+        gain.gain.setValueAtTime(level, Math.max(base, end - CLIP_FADE_SEC));
+        gain.gain.linearRampToValueAtTime(0, end);
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        track(source, gain, base);
+        source.start(base, clip.startSec, length);
+        return end;
+      });
+    },
+    stop(): void {
+      const ctx = peek();
+      if (ctx === null) return;
+      for (const source of scheduledStarts.keys()) source.stop(ctx.currentTime);
+      scheduledStarts.clear();
+      nextStart = 0;
     },
     dropBacklog(): void {
       const ctx = peek();

@@ -5,7 +5,7 @@ import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
 import { DEFAULT_TRADE_HIGHLIGHT, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { createTonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
 import { createTradeSoundHub, type TradeSoundSocket } from "./tradeSound";
-import { TRADE_SOUND_TONES } from "./tradeSoundGate";
+import { TRADE_SOUND_MAX_BACKLOG_SEC, TRADE_SOUND_TONES } from "./tradeSoundGate";
 
 const SAMSUNG = "005930" as SymbolCode;
 const HYNIX = "000660" as SymbolCode;
@@ -116,10 +116,9 @@ describe("체결 소리 전역 허브", () => {
     const hub = createTradeSoundHub({
       socket: net.socket,
       player: {
-        prime: vi.fn(),
         dropBacklog: vi.fn(),
-        play: (steps) => {
-          played.push(steps);
+        playSide: (side) => {
+          played.push(TRADE_SOUND_TONES[side]);
           return true;
         },
       },
@@ -162,10 +161,9 @@ describe("체결 소리 전역 허브", () => {
     const hub = createTradeSoundHub({
       socket: net.socket,
       player: {
-        prime: vi.fn(),
         dropBacklog: vi.fn(),
-        play: (steps) => {
-          played.push(steps);
+        playSide: (side) => {
+          played.push(TRADE_SOUND_TONES[side]);
           return true;
         },
       },
@@ -213,7 +211,10 @@ describe("체결 소리 전역 허브", () => {
 
     const hub = createTradeSoundHub({
       socket: net.socket,
-      player,
+      player: {
+        dropBacklog: player.dropBacklog,
+        playSide: (side) => player.play(TRADE_SOUND_TONES[side], { requireRunning: true, maxBacklogSec: TRADE_SOUND_MAX_BACKLOG_SEC }),
+      },
       getHighlight: () => highlight,
       subscribeHighlight: () => () => {},
       lastOrderSoundAt: () => Number.NEGATIVE_INFINITY,
@@ -254,10 +255,9 @@ describe("체결 소리 전역 허브", () => {
     const hub = createTradeSoundHub({
       socket: net.socket,
       player: {
-        prime: vi.fn(),
         dropBacklog,
-        play: (steps) => {
-          played.push(steps);
+        playSide: (side) => {
+          played.push(TRADE_SOUND_TONES[side]);
           return true;
         },
       },
