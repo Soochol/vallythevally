@@ -27,6 +27,8 @@
   --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));
   --accent: #ECEEF1; --accent-ink: #08090B; --accent-soft: rgba(236, 238, 241, 0.10); --sel-edge: var(--accent); --hover: rgba(255, 255, 255, 0.045);
   --success: #76DB9E; --warning: #EBC470; --danger: #FFA347; --on-data: #080A0D;
+  --google-bg: #FFFFFF; --google-hover: #F2F2F2; --google-active: #E6E6E6; --google-ink: #1F1F1F; --google-line: #747775;
+  --google-blue: #4285F4; --google-green: #34A853; --google-yellow: #FBBC05; --google-red: #EA4335;
   --naver-bg: #03C75A; --naver-hover: #02B351; --naver-active: #029E48; --naver-ink: #FFFFFF;
   --lv-1: #A4ADB8; --lv-2: #5FD09A; --lv-3: #5CC9DC; --lv-4: #B79CF7; --lv-5: #F0BD57; --lv-ink: #111316; --lv-5-ink: #1D1400;
   --danger-soft: rgba(255, 163, 71, 0.14); --warning-soft: rgba(235, 196, 112, 0.14); --success-soft: rgba(118, 219, 158, 0.14); --up-soft: rgba(255, 114, 114, 0.13); --down-soft: rgba(111, 171, 255, 0.13);

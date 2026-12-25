@@ -91,15 +91,6 @@
   font-weight: 500;
 }
 
-.el-provider-google {
-  background: var(--raised);
-  color: var(--text);
-}
-
-.el-provider-google:hover:not(:disabled) {
-  background: var(--hover);
-}
-
 .el-provider:disabled {
   background: var(--raised);
   color: var(--text-off);
