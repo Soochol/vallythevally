@@ -31,7 +31,7 @@ function rig() {
   };
   const ask = (onPartial?: (partial: ExecutionHistory) => void, signal?: AbortSignal) =>
     fetchPublicExecutionHistoryWith(deps, ACCOUNT, THIS_MONTH, signal, onPartial);
-  return { store, log, ask, mostRunning: () => mostRunning };
+  return { store, deps, log, ask, mostRunning: () => mostRunning };
 }
 
 describe("받는 중인 체결 내역 건네기", () => {
@@ -62,6 +62,38 @@ describe("받는 중인 체결 내역 건네기", () => {
     }
     expect(counts).toEqual([20, 9, 1]);
     expect(watched.mostRunning()).toBe(1);
+  });
+
+  test("받는 중에 고른 날은 다음 차례로 앞당겨 묻고 나머지는 최근부터 묻는다", async () => {
+    const { deps, log } = rig();
+    let picked: string | null = null;
+    await fetchPublicExecutionHistoryWith(deps, ACCOUNT, THIS_MONTH, undefined, (partial) => {
+      if (partial.history.days.length === 1) picked = "2026-12-10";
+    }, () => picked);
+    expect(log.slice(0, 5)).toEqual(["ask 2026-12-24", "ask 2026-12-23", "ask 2026-12-10", "ask 2026-12-22", "ask 2026-12-21"]);
+    expect(new Set(log).size).toBe(20);
+  });
+
+  test("앞당겨 물은 날이 증권사가 주는 기간보다 앞서도 그 뒤의 날을 모두 받는다", async () => {
+    const { deps, log } = rig();
+    const served = "2026-12-15";
+    const answer = await fetchPublicExecutionHistoryWith(
+      {
+        ...deps,
+        fetchFromRuntime: async (accountRef, range) => {
+          const reply = await deps.fetchFromRuntime(accountRef, range);
+          return range[0] < served ? { history: { ...reply.history, days: [] }, past: { kind: "served_from", day: served } } : reply;
+        },
+      },
+      ACCOUNT,
+      THIS_MONTH,
+      undefined,
+      undefined,
+      () => "2026-12-01",
+    );
+    expect(log[0]).toBe("ask 2026-12-01");
+    expect(answer.history.days.map(({ day }) => day)).toEqual(["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);
+    expect(answer.past).toEqual({ kind: "cut", before: served });
   });
 
   test("취소된 뒤에는 건네지 않는다", async () => {

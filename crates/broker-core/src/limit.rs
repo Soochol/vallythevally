@@ -10,7 +10,7 @@ pub const HISTORY_SPARE_SLOTS: u32 = 2;
 pub const SCREEN_ACTIVITY_SPAN_MS: i64 = 10_000;
 pub const ORDER_WRITE_TRS: [&str; 8] = ["kt10000", "kt10001", "kt10002", "kt10003", "kt10006", "kt10007", "kt10008", "kt10009"];
 pub const KIWOOM_ONE_PER_SECOND_LIMIT: u32 = 1;
-pub const KIWOOM_ONE_PER_SECOND_TRS: [&str; 2] = ["ka07020", "ka07021"];
+pub const KIWOOM_ONE_PER_SECOND_TRS: [&str; 3] = ["ka07020", "ka07021", "kt00007"];
 pub const KIWOOM_THREE_PER_SECOND_LIMIT: u32 = 3;
 pub const KIWOOM_THREE_PER_SECOND_TRS: [&str; 23] = [
     "ka10004", "ka10060", "ka10066", "ka10080", "ka10081", "ka10082", "ka10083", "ka10086", "ka10094",

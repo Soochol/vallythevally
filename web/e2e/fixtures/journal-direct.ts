@@ -29,7 +29,28 @@ export function kiwoomFillsOf(days: readonly FillDay[]): (request: ApiRequest) =
   };
 }
 
+export function kiwoomRealizedOf(days: readonly FillDay[], costOf: { readonly fee: number; readonly tax: number }): (request: ApiRequest) => ApiAnswer | undefined {
+  return (request) => {
+    if (request.apiId !== "ka10073") return undefined;
+    const rows = days.flatMap(({ day, items }) => {
+      const buy = items.find((fill) => fill.side === "buy")!;
+      return items.filter((fill) => fill.side === "sell").map((fill) => ({
+        dt: day,
+        stk_cd: fill.symbol,
+        cntr_qty: String(fill.quantity),
+        buy_uv: String(buy.price),
+        cntr_pric: String(fill.price),
+        tdy_trde_cmsn: String(costOf.fee),
+        tdy_trde_tax: String(costOf.tax),
+      }));
+    });
+    return { body: JSON.stringify({ dt_stk_rlzt_pl: rows, return_code: 0, return_msg: "정상" }) };
+  };
+}
+
 export const fillDaysAsked = (kiwoom: SyntheticKiwoom): string[] => kiwoom.apiRequests.filter((request) => request.apiId === "kt00007" && request.body.qry_tp !== ORDER_ROWS_QUERY).map((request) => request.body.ord_dt ?? "");
+
+export const HISTORY_CLOCK_RATE = 20;
 
 export async function openDirectJournal(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };

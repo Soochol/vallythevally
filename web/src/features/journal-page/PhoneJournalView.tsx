@@ -21,6 +21,7 @@ import {
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
+import { SALE_STATUS_TEXT, salePnl, saleRetPct, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
 import type { JournalPatternData } from "./JournalPatternSection";
 import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
@@ -61,6 +62,8 @@ export type PhoneJournalSheet =
   | { readonly kind: "trade"; readonly tradeId: string }
   | null;
 
+const NO_SALES: readonly OpenSale[] = [];
+
 interface DayBarEntry {
   readonly day: string;
   readonly pnl: number;
@@ -81,6 +84,8 @@ export interface PhoneJournalViewProps {
   readonly periodTrades: readonly JournalTrade[];
   readonly filteredTrades: readonly JournalTrade[];
   readonly visibleList: readonly JournalTrade[];
+  readonly sales?: readonly OpenSale[];
+  readonly saleStatus?: SaleStatus;
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -129,6 +134,8 @@ export function PhoneJournalView({
   periodTrades,
   filteredTrades,
   visibleList,
+  sales = NO_SALES,
+  saleStatus = "unmatched",
   summary,
   range,
   today,
@@ -188,6 +195,8 @@ export function PhoneJournalView({
   const resetSort = useJournalStore((s) => s.resetSort);
   const setQuick = useJournalStore((s) => s.setQuick);
   const selectTrade = useJournalStore((s) => s.selectTrade);
+  const selectGroup = useJournalStore((s) => s.selectGroup);
+  const selection = useJournalStore((s) => s.selection);
   const setTf = useJournalStore((s) => s.setTf);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const saveMemoStore = useJournalStore((s) => s.saveMemo);
@@ -200,6 +209,8 @@ export function PhoneJournalView({
     () => (quick === "all" ? summary : aggregateSummary(visibleList, afterCost)),
     [quick, summary, visibleList, afterCost],
   );
+
+  const tradeSummary = useMemo(() => aggregateSummary(filteredTrades, afterCost), [filteredTrades, afterCost]);
 
   const hasActiveFilter = useMemo(
     () =>
@@ -234,18 +245,21 @@ export function PhoneJournalView({
     return [...set];
   }, [periodTrades, notes, filters.tag]);
 
+  const shownSales = useMemo(() => salesMatchingFilters(sales, filters, quick), [sales, filters, quick]);
+  const counting = saleStatus === "receiving" && shownSales.length > 0;
+
   const dayBars = useMemo<readonly DayBarEntry[]>(() => {
     const byDay = new Map<string, { pnl: number; count: number }>();
-    for (const trade of visibleList) {
-      const prev = byDay.get(trade.exitDay) ?? { pnl: 0, count: 0 };
-      prev.pnl += tradePnl(trade, afterCost);
-      prev.count += 1;
-      byDay.set(trade.exitDay, prev);
-    }
+    const add = (day: string, pnl: number) => {
+      const prev = byDay.get(day) ?? { pnl: 0, count: 0 };
+      byDay.set(day, { pnl: prev.pnl + pnl, count: prev.count + 1 });
+    };
+    for (const trade of visibleList) add(trade.exitDay, tradePnl(trade, afterCost));
+    for (const sale of shownSales) add(sale.day, salePnl(sale, afterCost));
     return [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([day, entry]) => ({ day, pnl: entry.pnl, count: entry.count }));
-  }, [visibleList, afterCost]);
+  }, [visibleList, shownSales, afterCost]);
 
   const maxDayAbs = useMemo(
     () => Math.max(1, ...dayBars.map((entry) => Math.abs(entry.pnl))),
@@ -285,6 +299,15 @@ export function PhoneJournalView({
         : sortedTrades.filter((trade) => trade.exitDay === effectiveSelectedDay),
     [sortedTrades, effectiveSelectedDay],
   );
+
+  const displayedRows = useMemo(() => {
+    const tradeRows = displayedTrades.map((trade) => ({ kind: "trade", day: trade.exitDay, pnl: tradePnl(trade, afterCost), ret: tradeRetPct(trade, afterCost), trade }) as const);
+    const saleRows = shownSales
+      .filter((sale) => effectiveSelectedDay === null || sale.day === effectiveSelectedDay)
+      .map((sale) => ({ kind: "sale", day: sale.day, pnl: salePnl(sale, afterCost), ret: saleRetPct(sale, afterCost), sale }) as const);
+    if (saleRows.length === 0) return tradeRows;
+    return [...tradeRows, ...saleRows].sort((a, b) => (sort === "time" ? a.day.localeCompare(b.day) : a[sort] - b[sort]) * sortDir);
+  }, [displayedTrades, shownSales, effectiveSelectedDay, sort, sortDir, afterCost]);
 
   const activeSheetTrade = useMemo(() => {
     if (sheet?.kind !== "trade") return null;
@@ -463,7 +486,9 @@ export function PhoneJournalView({
                 </span>
               </div>
               <p className="phone-jrn-hero-sub">
-                {`${afterCost ? "세후" : "세전"} 실현 · ${heroSummary.count}건 · ${heroSummary.wins}승 ${heroSummary.losses}패`}
+                {counting
+                  ? `${afterCost ? "세후" : "세전"} 실현`
+                  : `${afterCost ? "세후" : "세전"} 실현 · ${heroSummary.count}건 · ${heroSummary.wins}승 ${heroSummary.losses}패`}
               </p>
             </section>
 
@@ -513,8 +538,8 @@ export function PhoneJournalView({
                 <div className="phone-jrn-sec-top">
                   <p className="phone-jrn-sec-title" data-testid="phone-journal-list-heading">
                     {effectiveSelectedDay !== null
-                      ? `${formatDayHeading(effectiveSelectedDay)} · ${displayedTrades.length}건`
-                      : `거래 ${displayedTrades.length}건`}
+                      ? counting ? formatDayHeading(effectiveSelectedDay) : `${formatDayHeading(effectiveSelectedDay)} · ${displayedTrades.length}건`
+                      : counting ? "거래" : `거래 ${displayedTrades.length}건`}
                   </p>
                   {effectiveSelectedDay !== null && (
                     <button
@@ -527,7 +552,7 @@ export function PhoneJournalView({
                   )}
                 </div>
 
-                {displayedTrades.length === 0 ? (
+                {displayedRows.length === 0 ? (
                   <div className="phone-jrn-empty">
                     <EmptyState
                       kind={pendingDays > 0 ? "waiting" : "none"}
@@ -562,10 +587,34 @@ export function PhoneJournalView({
                   </div>
                 ) : (
                   <div className="phone-jrn-trade-list" data-testid="phone-journal-trade-list">
-                    {displayedTrades.map((trade) => {
-                      const pnl = tradePnl(trade, afterCost);
-                      const ret = tradeRetPct(trade, afterCost);
+                    {displayedRows.map((row) => {
+                      const { pnl, ret } = row;
                       const toneCls = toneCssClass(pnl);
+                      if (row.kind === "sale") {
+                        const { sale } = row;
+                        const asked = saleStatus === "receiving" && selection?.kind === "group" && selection.key === sale.key;
+                        return (
+                          <button
+                            key={`sale:${sale.key}`}
+                            type="button"
+                            className="phone-jrn-trade-row"
+                            data-testid="phone-journal-sale-row"
+                            onClick={() => selectGroup(sale.key)}
+                          >
+                            <span className="phone-jrn-trade-left">
+                              <span className="phone-jrn-trade-name">{sale.name}</span>
+                              <span className="phone-jrn-trade-sub">
+                                {`${dayShortLabel(sale.day)} ${sale.qty.toLocaleString("ko-KR")}주 매도 · ${asked ? "이 날부터 받는 중" : SALE_STATUS_TEXT[saleStatus]}`}
+                              </span>
+                            </span>
+                            <span className={`phone-jrn-trade-right ${toneCls}`}>
+                              <span className="phone-jrn-trade-pnl">{`${formatWon(pnl)}원`}</span>
+                              <span className="phone-jrn-trade-ret">{formatPct(ret)}</span>
+                            </span>
+                          </button>
+                        );
+                      }
+                      const { trade } = row;
                       const timeText = trade.swing
                         ? `${dayShortLabel(trade.entryDay)}–${dayShortLabel(trade.exitDay)}`
                         : effectiveSelectedDay === null && range[0] !== range[1]
@@ -598,6 +647,10 @@ export function PhoneJournalView({
                   </div>
                 )}
               </>
+            ) : counting && filteredTrades.length === 0 ? (
+              <div className="phone-jrn-empty">
+                <HistoryGapState gap="receiving" errorText={null} onRetry={onRetryHistory} />
+              </div>
             ) : (
               <div className="phone-jrn-analytics" data-testid="phone-journal-analytics">
                 <section className="phone-jrn-kpi-grid" data-testid="phone-journal-kpis">
@@ -721,7 +774,7 @@ export function PhoneJournalView({
                   <PeriodPnlSection
                     allTrades={allTrades}
                     filteredTrades={filteredTrades}
-                    summary={summary}
+                    summary={tradeSummary}
                     range={range}
                     today={today}
                     onJumpToPeriod={handleJumpToPeriod}

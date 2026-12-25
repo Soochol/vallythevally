@@ -6,7 +6,7 @@ use kiwoom_core::wire::{AccountKind, WsControl, account_reg_message, issue_reque
 
 #[test]
 fn every_trading_tr_has_a_lowercase_id_and_an_order_or_account_path() {
-    for id in [TradingApiId::Ka00001, TradingApiId::Kt00001, TradingApiId::Kt00018, TradingApiId::Ka10075, TradingApiId::Kt00011, TradingApiId::Kt00012, TradingApiId::Kt00007, TradingApiId::Kt00009] {
+    for id in [TradingApiId::Ka00001, TradingApiId::Kt00001, TradingApiId::Kt00018, TradingApiId::Ka10075, TradingApiId::Kt00011, TradingApiId::Kt00012, TradingApiId::Kt00007, TradingApiId::Kt00009, TradingApiId::Ka10073] {
         assert_eq!(id.path(), "/api/dostk/acnt");
         assert!(!id.is_order_write());
     }

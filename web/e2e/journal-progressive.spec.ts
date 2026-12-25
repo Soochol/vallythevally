@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { showDirectMeta, test } from "./fixtures/direct-app";
 import type { ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { fillDaysAsked, kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
+import { fillDaysAsked, HISTORY_CLOCK_RATE, kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import { createJournalSampleDay, setupOperatorJournalRoutes } from "./fixtures/operator/parity";
 import type { SyntheticGateway } from "./fixtures/vault";
 import { expect, type Scenario } from "./harness";
@@ -24,6 +24,7 @@ function holdDay(kiwoom: SyntheticKiwoom, answer: ReturnType<typeof kiwoomFillsO
 
 async function prepare(page: Page, context: BrowserContext, scenario: Scenario, gateway: SyntheticGateway, phone: boolean) {
   await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
   await showDirectMeta(context, gateway);
   const sample = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
   setupOperatorJournalRoutes(scenario, sample);
@@ -43,7 +44,7 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
 
     await expect(page.getByTestId(rowId)).toBeVisible();
     await expect(page.getByTestId(syncId)).toBeVisible();
-    expect(fillDaysAsked(kiwoom)).toEqual([TODAY, YESTERDAY]);
+    await expect.poll(() => fillDaysAsked(kiwoom)).toEqual([TODAY, YESTERDAY]);
 
     release();
     await expect(page.getByTestId(syncId)).toHaveCount(0);

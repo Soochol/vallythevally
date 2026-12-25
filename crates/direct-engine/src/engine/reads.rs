@@ -21,6 +21,7 @@ use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
 use kiwoom_core::order_events::{kiwoom_day_fills_body, kiwoom_order_rows_body};
+use kiwoom_core::realized::kiwoom_realized_body;
 use serde::de::DeserializeOwned;
 
 use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
@@ -28,7 +29,7 @@ use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
 use super::credit_sell::CreditSellRequest;
-use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, kiwoom_order_events_reply, kst_iso_date, kst_today, served_from, toss_history};
+use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, kiwoom_order_events_reply, kiwoom_realized_reply, kst_iso_date, kst_today, served_from, toss_history};
 use super::key::{AccountPhase, BuyingPowerState, Entry, KeyPhase, SocketPhase};
 use super::lifecycle::Rejection;
 use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest};
@@ -96,6 +97,7 @@ pub(super) enum Purpose {
     History { request: u64, span: DaySpan },
     OrderRows { request: u64, day: KstDate },
     OrderFills { request: u64, day: KstDate, rows: Vec<String> },
+    RealizedSales { request: u64, span: DaySpan },
     CreditPower { request: u64, symbol: SymbolCode },
     CreditEligible { request: u64, symbol: SymbolCode, power: CreditBuyingPower },
     CreditLots(CreditSellRequest),
@@ -116,10 +118,11 @@ impl Purpose {
 
 impl Read {
     fn page_cap(&self) -> usize {
-        match self.purpose {
-            Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } => MAX_HISTORY_PAGES,
-            _ => MAX_READ_PAGES,
-        }
+        if self.reads_past() { MAX_HISTORY_PAGES } else { MAX_READ_PAGES }
+    }
+
+    pub(super) fn reads_past(&self) -> bool {
+        matches!(self.purpose, Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. })
     }
 
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
@@ -161,6 +164,11 @@ impl Engine {
                         return refuse(GatewayErrorCode::Unsupported);
                     };
                     Read::kiwoom(owner, TradingApiId::Kt00007, kiwoom_order_rows_body(&day.yyyymmdd()), Purpose::OrderRows { request, day })
+                } else if let AccountQuery::RealizedSales { from, to } = &query {
+                    let Some(span) = DaySpan::parse(from, to, now_ms).filter(|span| span.fits_kiwoom_realized()) else {
+                        return refuse(GatewayErrorCode::Unsupported);
+                    };
+                    Read::kiwoom(owner, TradingApiId::Ka10073, kiwoom_realized_body(&span.from.yyyymmdd(), &span.to.yyyymmdd()), Purpose::RealizedSales { request, span })
                 } else {
                     let mut history = None;
                     let (api, body) = match &query {
@@ -176,7 +184,7 @@ impl Engine {
                         }
                         AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
                         AccountQuery::Funds => (TradingApiId::Kt00001, KIWOOM_FUNDS_BODY.to_owned()),
-                        AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => unreachable!(),
+                        AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => unreachable!(),
                     };
                     Read::kiwoom(owner, api, body, Purpose::asked(request, history, query, Broker::Kiwoom, target.broker_account))
                 }
@@ -205,7 +213,7 @@ impl Engine {
                     AccountQuery::BuyingPower { symbol, price } => (KisTradingApiId::Buyable, KisReadKind::BuyingPower { symbol: symbol.clone(), price: *price }),
                     AccountQuery::CreditBuyingPower { symbol, price } => (KisTradingApiId::CreditBuyable, KisReadKind::CreditBuyingPower { symbol: symbol.clone(), price: *price }),
                     AccountQuery::Funds => (KisTradingApiId::Balance, KisReadKind::Funds),
-                    AccountQuery::OrderEvents { .. } => return refuse(GatewayErrorCode::Unsupported),
+                    AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => return refuse(GatewayErrorCode::Unsupported),
                 };
                 Read::kis(owner, api, parts, kind, Purpose::asked(request, history, query, Broker::Kis, target.broker_account))
             }
@@ -238,7 +246,7 @@ impl Engine {
             let window = read.spec.window_key();
             match read.purpose {
                 Purpose::Origin(_) | Purpose::CreditLots(_) | Purpose::CashLimitCheck(_) => entry.windows.try_send(window, Priority::Order, now_ms),
-                Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } => entry.windows.try_send_sparing(window, HISTORY_SPARE_SLOTS, now_ms),
+                _ if read.reads_past() => entry.windows.try_send_sparing(window, HISTORY_SPARE_SLOTS, now_ms),
                 _ => entry.windows.try_send(window, Priority::Recovery, now_ms),
             }
         });
@@ -316,7 +324,7 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
+                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
                             read.confirming = true;
                             self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
                         }
@@ -520,6 +528,7 @@ impl Engine {
             | Purpose::History { request, .. }
             | Purpose::OrderRows { request, .. }
             | Purpose::OrderFills { request, .. }
+            | Purpose::RealizedSales { request, .. }
             | Purpose::CreditPower { request, .. }
             | Purpose::CreditEligible { request, .. } => {
                 out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code), text }));
@@ -599,6 +608,7 @@ impl Engine {
                 let fills = Read::kiwoom(key, TradingApiId::Kt00009, kiwoom_day_fills_body(&day.yyyymmdd()), Purpose::OrderFills { request, day, rows: bodies });
                 self.send_read(now_ms, fills, out);
             }
+            Purpose::RealizedSales { request, span } => answer_query(request, kiwoom_realized_reply(&bodies, span), out),
             Purpose::OrderFills { request, day, rows } => answer_query(request, kiwoom_order_events_reply(&rows, &bodies, day), out),
             Purpose::CreditPower { request, symbol } => {
                 if revoked {
@@ -712,7 +722,7 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
             AccountQuery::Funds => Some(GatewayReply::Funds { funds: kiwoom_funds(pages::<KiwoomFundsPage>(bodies)?.first()?).ok()? }),
-            AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => None,
+            AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
         },
         Broker::Kis => match query {
             AccountQuery::Balance => Some(GatewayReply::Balance { balance: kis_balance(&pages::<KisBalancePage>(bodies)?).ok()? }),
@@ -722,7 +732,7 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kis_buying_power(pages::<KisBuyingPage>(bodies)?.first()?).ok()? }),
             AccountQuery::CreditBuyingPower { .. } => Some(GatewayReply::CreditBuyingPower { power: kis_credit_buying_power(pages::<KisCreditBuyingPage>(bodies)?.first()?).ok()? }),
             AccountQuery::Funds => Some(GatewayReply::Funds { funds: kis_funds(&pages::<KisBalancePage>(bodies)?).ok()? }),
-            AccountQuery::FillsRange { .. } | AccountQuery::OrderEvents { .. } => None,
+            AccountQuery::FillsRange { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
         },
         Broker::Toss => toss::account_reply(query, bodies),
     }

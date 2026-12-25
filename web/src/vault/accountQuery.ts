@@ -9,6 +9,7 @@ type AccountQueryType =
   | "funds"
   | "fills_range"
   | "order_events"
+  | "realized_sales"
   | "buying_power"
   | "credit_buying_power";
 
@@ -32,6 +33,7 @@ const ACCOUNT_QUERIES: QueryShapes<EngineAccountQuery> = {
   funds: { fields: {} },
   fills_range: { fields: { from: isCompactDay, to: isCompactDay } },
   order_events: { fields: { day: isCompactDay } },
+  realized_sales: { fields: { from: isCompactDay, to: isCompactDay } },
   buying_power: { fields: { symbol: isSymbol, price: isPrice } },
   credit_buying_power: { fields: { symbol: isSymbol, price: isPrice } },
 };

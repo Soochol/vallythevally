@@ -1,7 +1,7 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { installChartProbe } from "./chart-probe";
 import { showDirectMeta, test } from "./fixtures/direct-app";
-import { fillDaysAsked, openDirectJournal } from "./fixtures/journal-direct";
+import { fillDaysAsked, HISTORY_CLOCK_RATE, openDirectJournal } from "./fixtures/journal-direct";
 import type { ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import type { SyntheticGateway } from "./fixtures/vault";
 import { expect, fixedWait, type Scenario } from "./harness";
@@ -148,6 +148,7 @@ async function setupDirectJournal(
   oldestCompact?: string,
 ): Promise<void> {
   await page.clock.setSystemTime(now);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
   await showDirectMeta(context, gateway);
   const symbols = new Map<string, string>();
   for (const day of days) {
@@ -976,17 +977,28 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
 test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 팔기 규칙은 종목마다 분봉 한 번으로 계산한다", async ({ page, context, scenario, kiwoom, gateway }) => {
   serveSessionMinuteBars(scenario);
   const ruleBars: string[] = [];
+  const receivedBars = new Set<string>();
+  const ruleBarSymbol = (address: string): string | null => {
+    const url = new URL(address);
+    return url.pathname === "/api/bars" && url.searchParams.get("limit") === "1000" && url.searchParams.get("venue") === "krx" ? url.searchParams.get("symbol") : null;
+  };
   page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.pathname === "/api/bars" && url.searchParams.get("limit") === "1000" && url.searchParams.get("venue") === "krx") ruleBars.push(url.searchParams.get("symbol")!);
+    const symbol = ruleBarSymbol(request.url());
+    if (symbol !== null) ruleBars.push(symbol);
+  });
+  page.on("requestfinished", (request) => {
+    const symbol = ruleBarSymbol(request.url());
+    if (symbol !== null) receivedBars.add(symbol);
   });
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS, new Date("2026-11-02T20:00:00+09:00"));
   await expect(page.getByTestId("journal-summary-trades")).toContainText("8건");
+  await expect(page.getByTestId("journal-sync-status")).toHaveCount(0);
 
   const section = page.getByTestId("journal-rules");
   await section.scrollIntoViewIfNeeded();
   const addButton = section.getByTestId("journal-rule-add");
   await addButton.click();
+  await expect.poll(() => receivedBars.size).toBe(8);
   const savedRules = page.waitForRequest((request) => request.method() === "PUT" && new URL(request.url()).pathname === "/v1/documents/settings/main" && (request.postData() ?? "").includes("no_add_down"));
   await page.getByRole("menuitem").filter({ hasText: "내릴 때 더 사지 않기" }).click();
   await savedRules;
@@ -999,9 +1011,7 @@ test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 
   await page.keyboard.press("Escape");
   await expect(addButton).toBeFocused();
 
-  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/bars");
   await addButton.click();
-  await asked;
   await page.getByRole("menuitem").filter({ hasText: "내리면 팔기" }).click();
   const stop = section.getByTestId("journal-rule").filter({ hasText: "팔기" });
   await expect(stop.getByTestId("journal-rule-effect")).not.toHaveText("—");

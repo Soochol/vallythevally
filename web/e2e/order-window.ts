@@ -138,6 +138,12 @@ export const openOrder = (orderNo: string, side: OrderSide, price: number, openQ
   orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit,
 });
 
+export function engineClockRateOn(scenario: Scenario, rate: number): void {
+  const rig = directRigs.get(scenario);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  rig.gateway.engineClockRate = rate;
+}
+
 export function krxCloseOn(scenario: Scenario, price: number): void {
   const rig = directRigs.get(scenario);
   if (!rig) throw new Error("directOrderRig가 필요합니다");

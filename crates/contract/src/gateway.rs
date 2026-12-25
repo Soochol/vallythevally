@@ -303,6 +303,7 @@ pub enum GatewayCall {
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
     OrderEvents { target: BrokerAccountRef, day: String },
+    RealizedSales { target: BrokerAccountRef, from: String, to: String },
     Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
     ResolveOrder { resolution: SignedOrderResolution },
     Detach,
@@ -544,6 +545,24 @@ pub struct OrderEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct RealizedSale {
+    pub day: String,
+    pub symbol: SymbolCode,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    #[ts(type = "number")]
+    pub buy_won: i64,
+    #[ts(type = "number")]
+    pub sell_won: i64,
+    #[ts(type = "number")]
+    pub fee_won: i64,
+    #[ts(type = "number")]
+    pub tax_won: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
 pub enum UnservedPast {
@@ -573,6 +592,7 @@ pub enum GatewayReply {
         unserved: Option<UnservedPast>,
     },
     OrderEvents { day: String, items: Vec<OrderEvent> },
+    RealizedSales { items: Vec<RealizedSale> },
     Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }

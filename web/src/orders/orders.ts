@@ -44,6 +44,7 @@ import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
+import type { RealizedDaySale } from "../api/realizedSales";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { OrderUnanswered } from "./unanswered";
 import { OrderNotSent } from "./notSent";
@@ -514,6 +515,24 @@ export class DirectOrders {
     const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
     if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
     return { fills: reply.days, past: reply.unserved === undefined ? { kind: "full" } : { kind: reply.unserved.type, day: isoOfCompactDay(reply.unserved.day) } };
+  }
+
+  async realizedSales(account: string | null, [from, to]: readonly [string, string]): Promise<readonly RealizedDaySale[]> {
+    const target = await this.target(account);
+    const reply = await this.askOrNetwork({ type: "realized_sales", target, from: from.replaceAll("-", ""), to: to.replaceAll("-", "") });
+    if (reply.type !== "realized_sales") throw new ApiRequestError("internal", "주문 서버 답이 실현손익이 아니다");
+    return Promise.all(
+      reply.items.map(async (sale) => ({
+        day: isoOfCompactDay(sale.day),
+        code: sale.symbol,
+        name: await this.deps.nameOf(sale.symbol),
+        qty: sale.quantity,
+        buyAmt: sale.buyWon,
+        sellAmt: sale.sellWon,
+        fee: sale.feeWon,
+        tax: sale.taxWon,
+      })),
+    );
   }
 
   async orderEvents(account: string | null, day: string): Promise<readonly OrderEvent[]> {
