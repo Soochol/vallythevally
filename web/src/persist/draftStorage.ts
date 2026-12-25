@@ -27,14 +27,25 @@ export const accountDrafts: DraftStorage = {
   },
 };
 
+function writeOrder(draft: string): number {
+  try {
+    const { updatedAt, order, revision, lastRevision } = JSON.parse(draft) as Record<string, unknown>;
+    const written = updatedAt ?? order ?? revision ?? lastRevision;
+    return typeof written === "number" ? written : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function adoptUnownedDrafts(): void {
   const scope = accountScope();
   if (scope === "") return;
   try {
     for (const key of Object.keys(localStorage)) {
       if (!DRAFT_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
-      const value = localStorage.getItem(key);
-      if (value !== null && localStorage.getItem(scope + key) === null) localStorage.setItem(scope + key, value);
+      const unowned = localStorage.getItem(key);
+      const owned = localStorage.getItem(scope + key);
+      if (unowned !== null && (owned === null || writeOrder(unowned) > writeOrder(owned))) localStorage.setItem(scope + key, unowned);
       localStorage.removeItem(key);
     }
   } catch (e) {

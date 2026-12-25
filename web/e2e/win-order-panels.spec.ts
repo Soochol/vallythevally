@@ -1405,7 +1405,8 @@ const OTHER_FILL: TradingExecution = { ...FILL, orderNo: "0000011", code: OTHER,
 
 const chartWindow = (id: string, link: LinkColor | null, symbol: string): LayoutWindow => ({ id, link, kind: "chart", symbol, venue: "combined", period: "D", chartSettings: SETTINGS });
 const draftSymbols = (page: Page) => page.evaluate((id) => {
-  const raw = localStorage.getItem(`vv.layout.draft.${id}`);
+  const key = Object.keys(localStorage).find((stored) => stored.endsWith(`vv.layout.draft.${id}`));
+  const raw = key === undefined ? null : localStorage.getItem(key);
   if (!raw) return [];
   const body = JSON.parse((JSON.parse(raw) as { body: string }).body) as { windows: LayoutWindow[] };
   return body.windows.flatMap((w) => (w.kind === "chart" ? [[w.id, w.symbol]] : []));

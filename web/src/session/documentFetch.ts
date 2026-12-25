@@ -3,14 +3,17 @@ import { loadAccount } from "./accountApi";
 
 const SCREEN_ACCOUNT_HEADER = "x-vally-account";
 
-let rechecking: Promise<void> | null = null;
+let reading: Promise<void> | null = null;
 
-function recheckAccount(): void {
-  rechecking ??= loadAccount()
-    .catch((e: unknown) => console.warn("바뀐 계정을 읽지 못했습니다", e))
-    .finally(() => {
-      rechecking = null;
-    });
+function readAccount(): Promise<void> {
+  reading ??= loadAccount().finally(() => {
+    reading = null;
+  });
+  return reading;
+}
+
+export async function ensureAccountRead(): Promise<void> {
+  if (useAccountStore.getState().status === null) await readAccount();
 }
 
 async function saysAccountChanged(response: Response): Promise<boolean> {
@@ -20,11 +23,12 @@ async function saysAccountChanged(response: Response): Promise<boolean> {
 }
 
 export const documentFetch: typeof fetch = async (input, init) => {
+  await ensureAccountRead();
   const { screenAccount } = useAccountStore.getState();
   if (screenAccount === null) return fetch(input, init);
   const headers = new Headers(init?.headers);
   headers.set(SCREEN_ACCOUNT_HEADER, screenAccount);
   const response = await fetch(input, { ...init, headers });
-  if (await saysAccountChanged(response)) recheckAccount();
+  if (await saysAccountChanged(response)) readAccount().catch((e: unknown) => console.warn("바뀐 계정을 읽지 못했습니다", e));
   return response;
 };

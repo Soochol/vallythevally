@@ -424,8 +424,19 @@ const SAMPLE_CATALOG: HeatmapCatalog = {
   ],
 };
 
+const signIn = (accountId: string) => useAccountStore.setState({
+  status: {
+    state: "signed_in",
+    provider: "google",
+    accountId,
+    signedInAt: 100,
+    sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+  },
+});
+
 test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를 보이고 전체 가져오기가 새 UUID로 저장된다", async () => {
   useServerModeStore.setState({ kind: "public" });
+  signIn("acct-reader");
   const env = setupHeatmap({ revision: 0, themes: [] }, { catalog: SAMPLE_CATALOG });
   const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
 
@@ -476,6 +487,7 @@ test("로컬 모드에서는 서버 추천 카탈로그를 호출하지 않고 �
 
 test("공용 모드 사용 중 화면에서 테마 추가 팝오버의 서버 추천 가져오기가 대화상자를 열고 add-new를 적용한다", async () => {
   useServerModeStore.setState({ kind: "public" });
+  signIn("acct-reader");
   const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
   const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
 
@@ -500,15 +512,7 @@ test("공용 모드 사용 중 화면에서 테마 추가 팝오버의 서버 �
 
 test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화상자를 열면 해제되며, 운영자 칸은 catalogEditor만 본다", async () => {
   useServerModeStore.setState({ kind: "public" });
-  useAccountStore.setState({
-    status: {
-      state: "signed_in",
-      provider: "google",
-      accountId: "acct-op",
-      signedInAt: 100,
-      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-    },
-  });
+  signIn("acct-op");
   useUiStore.setState((state) => ({ extra: { heatmapCatalogSeen: 10 }, revision: state.revision }));
   const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
   const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
