@@ -8,7 +8,6 @@ import { layoutTrigger } from "./workspace-overview";
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 40 };
-const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const chartWindow = (id: string): LayoutWindow => ({ id, kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS });
 
@@ -23,14 +22,18 @@ async function box(locator: Locator) {
   return rect;
 }
 
+async function dropBelowHead(page: Page, dragged: string, under: string) {
+  const underHead = await box(head(page, under));
+  await dragHeadTo(page, head(page, dragged), { x: underHead.x + 80, y: underHead.y + underHead.height + 20 });
+}
+
 test("창이 겹쳐 가려지면 차트 단추가 가려진 수를 말하고 가지런히 놓기로 모두 드러난다", async ({ page, scenario }) => {
   seed(scenario);
   await page.goto("/chart");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
   await expect(layoutTrigger(page)).toHaveAccessibleDescription(/^열린 창 3(?!, 가려진)/);
-  const target = await box(frame(page, "cell-0"));
-  await dragHeadTo(page, head(page, "cell-1"), { x: target.x + 80, y: target.y + 20 });
-  await dragHeadTo(page, head(page, "cell-2"), { x: target.x + 80, y: target.y + 20 });
+  await dropBelowHead(page, "cell-1", "cell-0");
+  await dropBelowHead(page, "cell-2", "cell-1");
   await expect(layoutTrigger(page)).toHaveAccessibleDescription(/가려진 창 \d+/);
   await expect.poll(() => overlapCount(page)).toBeGreaterThan(0);
   await runCommand(page, "가지런히 놓기");
