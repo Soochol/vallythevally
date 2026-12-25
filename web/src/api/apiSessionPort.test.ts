@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useServerModeStore } from "./serverMode";
-import { getJson, installApiSession, resetApiSession, sendJson, type ApiSessionHooks } from "./http";
+import { getJson, installApiSession, postBlob, resetApiSession, sendJson, sendNoContent, type ApiSessionHooks } from "./http";
 
 const recorded: string[] = [];
 
@@ -11,6 +11,7 @@ const hooks = (overrides: Partial<ApiSessionHooks> = {}): ApiSessionHooks => ({
   brokerNotice: (message) => recorded.push(`notice:${message}`),
   brokerAnswered: () => recorded.push("answered"),
   documents: null,
+  accountFetch: (input, init) => fetch(input, init),
   ...overrides,
 });
 
@@ -74,4 +75,34 @@ test("공개 모드에서 설치한 문서 경로가 맡는 요청은 서버로 
   await expect(sendJson("PUT", "/api/watchlists", "{}")).resolves.toEqual({ ok: true });
   expect(handled).toEqual(["/api/watchlists"]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test("공개 모드의 /v1 쓰기만 계정을 밝히는 요청으로 보낸다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  const accounted: string[] = [];
+  installApiSession(
+    hooks({
+      accountFetch: async (input) => {
+        accounted.push(String(input));
+        return new Response(JSON.stringify({}), { status: 200 });
+      },
+    }),
+  );
+  const fetch = reply(200, {});
+  await sendJson("PUT", "/v1/profile/nickname", "{}");
+  await sendNoContent("DELETE", "/v1/account", "{}");
+  await postBlob("/v1/requests/images", new Blob(["x"], { type: "image/png" }));
+  await getJson("/v1/community/posts");
+  await sendJson("PUT", "/api/watchlists", "{}");
+  expect(accounted).toEqual(["/v1/profile/nickname", "/v1/account", "/v1/requests/images"]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("로컬 모드의 쓰기는 계정을 밝히지 않는다", async () => {
+  const accounted: string[] = [];
+  installApiSession(hooks({ accountFetch: async (input) => (accounted.push(String(input)), new Response("{}")) }));
+  const fetch = reply(200, {});
+  await sendJson("PUT", "/v1/profile/nickname", "{}");
+  expect(accounted).toEqual([]);
+  expect(fetch).toHaveBeenCalledOnce();
 });
