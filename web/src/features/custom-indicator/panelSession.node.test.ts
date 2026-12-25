@@ -59,6 +59,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   usePersistStore.setState({ phase: { kind: "restoring" } });
+  resetCustomIndicators();
 });
 
 describe("기본 지표의 복사본", () => {
