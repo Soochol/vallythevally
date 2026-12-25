@@ -49,7 +49,7 @@ async function enforceProductionCsp(page: Page) {
 
 const horizontalOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
-test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 없이 열리고 빈 운영자 정보는 준비 중으로 보인다", async ({ page, scenario }) => {
+test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 없이 열리고 운영자 정보가 채워져 있다", async ({ page, scenario }) => {
   const expectNoCspViolations = await enforceProductionCsp(page);
   scenario.publicMode.enable(null);
 
@@ -58,11 +58,11 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.getByRole("heading", { level: 1, name: "개인정보처리방침" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
   await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
-  await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
-  await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("준비 중");
-  await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveText("준비 중");
+  await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
+  await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("박수철");
+  await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:blessp0319@gmail.com");
   await expect(page.locator('[data-legal-field="address"]')).toHaveText("준비 중");
-  await expect(page.locator("[data-legal-pending]")).toBeVisible();
+  await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByText("출석 날짜", { exact: true })).toBeVisible();
   await expect(page.getByText(/누적 출석일 집계 및 계정 레벨 산정/)).toBeVisible();
   await expect(page.getByText(/출석 날짜.*즉시 삭제합니다/)).toBeVisible();
@@ -85,8 +85,8 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
   await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
-  await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
-  await expect(page.locator("[data-legal-pending]")).toBeVisible();
+  await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
+  await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByRole("heading", { level: 2, name: "4. 커뮤니티(게시판·채팅)" })).toBeVisible();
   await expect(page.getByText(/이메일 주소 또는 Google·네이버 계정으로 로그인/)).toBeVisible();
   await expect(page.getByText(/신고가 3건 쌓인 게시글/)).toBeVisible();
@@ -148,6 +148,7 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
   await page.goto("/terms.html");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveText("준비 중");
+  await expect(page.locator("[data-legal-pending]")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   await expectNoCspViolations();
