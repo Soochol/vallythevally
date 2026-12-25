@@ -72,8 +72,11 @@ export function eventsByDay(events: readonly MarketCalendarEvent[], days: readon
   return byDay;
 }
 
+const UNDECIDED_SETTLED_SECONDS = DAY_SECONDS / 2;
+
 export function isPast(event: MarketCalendarEvent, now: UnixSeconds): boolean {
   if (event.timing.kind === "at") return event.timing.at <= now;
+  if (event.timing.kind === "undecided") return kstDayStartOfIsoDate(event.day) + UNDECIDED_SETTLED_SECONDS <= now;
   const lastDay = event.timing.kind === "through" ? event.timing.lastDay : event.day;
   return lastDay < kstIsoDate(now);
 }

@@ -97,7 +97,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     const cardEl = futuresCard(page);
     await expect(cardEl.getByTestId("futures-contract")).toHaveText("12월물");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("562.45");
-    await expect(cardEl.getByTestId("futures-change")).toHaveText("+2.45 (+0.44%)");
+    await expect(cardEl.getByTestId("futures-change")).toHaveText("+0.44% (+2.45)");
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
     await expect(lineEnd(cardEl, "foreign")).toContainText("억");
     await expect(cardEl.getByTestId("card-status").locator('[data-stat="vkospi"] b')).toContainText("18.40");
@@ -472,7 +472,7 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
     await expect(cardEl.locator("[data-futures-status]")).toHaveText("야간");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("564.00");
-    await expect(cardEl.getByTestId("futures-change")).toHaveText("+1.20 (+0.21%)");
+    await expect(cardEl.getByTestId("futures-change")).toHaveText("+0.21% (+1.20)");
     await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveCount(0);
 
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");

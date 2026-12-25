@@ -50,6 +50,13 @@ describe("다음 일정", () => {
     expect(nextEvent([past, later], days, NOW)).toBeNull();
   });
 
+  it("시각이 정해지지 않은 결정은 그날 정오부터 지난 일정이다", () => {
+    const usProducerPrices = timed("12월 생산자물가", "2027-01-14T22:30", { region: "us" });
+    const days = fiveDays("2027-01-14");
+    expect(nextEvent([rate, usProducerPrices], days, kst("2027-01-14T11:59"))).toBe(rate);
+    expect(nextEvent([rate, usProducerPrices], days, kst("2027-01-14T12:00"))).toBe(usProducerPrices);
+  });
+
   it("남은 시간을 분·시간·날로 적는다", () => {
     expect(untilLabel(usPrices, NOW)).toBe("8시간 20분 뒤");
     expect(untilLabel(usPrices, kst("2027-01-13T22:00"))).toBe("30분 뒤");

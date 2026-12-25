@@ -120,23 +120,39 @@ fn listing(report: &str, company: &str) -> Option<MarketCalendarEvent> {
     Some(offering_event(day, at(Zone::Kst.time(day, 9, 0)), importance, format!("{name} 신규상장"), expected))
 }
 
+fn readable<T>(result: Result<T, Interrupt>, receipt_no: &str) -> Result<Option<T>, Interrupt> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(Interrupt::Failure(failure @ (Failure::InvalidResponse | Failure::SourceUnavailable))) => {
+            tracing::warn!(receipt_no, ?failure, "공시 하나를 읽지 못해 건너뜁니다");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub async fn offering_events(client: &Client, today: KstDate) -> Result<Vec<MarketCalendarEvent>, Interrupt> {
     let filings = equity_filings(client, today).await?;
     let mut events = Vec::new();
+    let mut skipped = false;
     for company in latest_by_company(filings.iter().filter(|filing| filing.corp_class == UNLISTED_CLASS)) {
         if company.report_name.contains("철회신고서") {
             continue;
         }
         let params = [("corp_code", company.corp_code.clone()), ("bgn_de", today.add_days(-FILING_LOOKBACK_DAYS).yyyymmdd()), ("end_de", today.yyyymmdd())];
-        let statement = client.response("estkRs.json", &params).await?;
-        events.extend(subscription(&statement, &company.corp_name));
+        match readable(client.response("estkRs.json", &params).await, &company.receipt_no)? {
+            Some(statement) => events.extend(subscription(&statement, &company.corp_name)),
+            None => skipped = true,
+        }
     }
     let oldest_report = today.add_days(-LISTING_REPORT_LOOKBACK_DAYS).yyyymmdd();
     for report in latest_by_company(filings.iter().filter(|filing| filing.report_name.contains("증권발행실적보고서") && filing.receipt_date >= oldest_report)) {
-        let files = client.archive("document.xml", &[("rcept_no", report.receipt_no.clone())]).await?;
-        events.extend(files.iter().find_map(|(_, markup)| listing(markup, &report.corp_name)));
+        match readable(client.archive("document.xml", &[("rcept_no", report.receipt_no.clone())]).await, &report.receipt_no)? {
+            Some(files) => events.extend(files.iter().find_map(|(_, markup)| listing(markup, &report.corp_name))),
+            None => skipped = true,
+        }
     }
-    Ok(events)
+    if skipped && events.is_empty() { Err(Failure::InvalidResponse.into()) } else { Ok(events) }
 }
 
 #[cfg(test)]
@@ -164,6 +180,17 @@ mod tests {
         let spac = subscription(&statement("일반공모"), "가나제4호기업인수목적").unwrap();
         assert_eq!((spac.name.as_str(), spac.importance), ("가나제4호스팩 청약", MarketCalendarImportance::Low));
         assert_eq!(subscription(&statement("주주배정"), "가나다"), None);
+    }
+
+    #[test]
+    fn only_a_broken_document_is_skipped() {
+        assert_eq!(readable(Ok(1), "1"), Ok(Some(1)));
+        for failure in [Failure::InvalidResponse, Failure::SourceUnavailable] {
+            assert_eq!(readable::<()>(Err(failure.into()), "1"), Ok(None));
+        }
+        for failure in [Failure::Authentication, Failure::RateLimited, Failure::Network, Failure::Remote] {
+            assert_eq!(readable::<()>(Err(failure.into()), "1"), Err(failure.into()));
+        }
     }
 
     #[test]
