@@ -467,7 +467,9 @@ impl Engine {
                 self.queued.push((at_ms, sent));
             }
         }
-        for (at_ms, read) in std::mem::take(&mut self.queued_reads) {
+        let mut waiting_reads = std::mem::take(&mut self.queued_reads);
+        waiting_reads.sort_by_key(|(_, read)| read.reads_past());
+        for (at_ms, read) in waiting_reads {
             if at_ms <= now_ms {
                 self.send_read(now_ms, read, out);
             } else {

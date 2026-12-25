@@ -161,13 +161,13 @@ pub(super) fn account_reply(query: &AccountQuery, bodies: &[String]) -> Option<G
         AccountQuery::Fills => Some(GatewayReply::Fills { items: fills_from_pages(bodies)? }),
         AccountQuery::BuyingPower { price, .. } => Some(GatewayReply::BuyingPower { power: parse_buying_power(bodies.first()?, *price).ok()? }),
         AccountQuery::Funds => Some(GatewayReply::Funds { funds: parse_funds(bodies.first()?).ok()? }),
-        AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => None,
+        AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
     }
 }
 
 pub(super) fn read_for_query(owner: KeyId, account_seq: i64, request: u64, account: BrokerAccountNo, query: AccountQuery, now_ms: i64) -> Option<Read> {
     match &query {
-        AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => None,
+        AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
         AccountQuery::Balance | AccountQuery::Holdings => {
             Some(Read::toss(owner, Some(account_seq), TossReadKind::Holdings, Purpose::asked(request, None, query, Broker::Toss, account)))
         }

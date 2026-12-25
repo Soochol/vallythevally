@@ -78,6 +78,7 @@ export async function fetchPublicExecutionHistoryWith(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
+  wantedDay?: () => string | null,
 ): Promise<ExecutionHistory> {
   const clearCountAtStart = deps.cache.clearCount();
   const accountRef = requestedAccountRef !== null && requestedAccountRef !== "" ? requestedAccountRef : await deps.defaultAccountRef();
@@ -132,9 +133,17 @@ export async function fetchPublicExecutionHistoryWith(
     });
   };
 
+  const bringWantedDayTo = (index: number): void => {
+    const day = wantedDay?.() ?? null;
+    if (day === null) return;
+    const at = pieces.findIndex(({ covered }, order) => order > index && covered[0] <= day && day <= covered[1]);
+    if (at > index) pieces.splice(index, 0, ...pieces.splice(at, 1));
+  };
+
   for (let i = 0; i < pieces.length; i += 1) {
+    bringWantedDayTo(i);
     const piece = pieces[i]!;
-    if (cutBefore !== undefined && (piece.ask ?? piece.covered)[1] < cutBefore) break;
+    if (cutBefore !== undefined && (piece.ask ?? piece.covered)[1] < cutBefore) continue;
     const weekdays = weekdayCount(piece.covered);
     if (askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
       pendingDays = weekdaysFrom(i);
@@ -170,6 +179,7 @@ export function fetchPublicExecutionHistory(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
+  wantedDay?: () => string | null,
 ): Promise<ExecutionHistory> {
-  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal, onPartial);
+  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal, onPartial, wantedDay);
 }

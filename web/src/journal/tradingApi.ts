@@ -9,6 +9,7 @@ import { isPublicMode } from "../api/serverMode";
 import { ApiRequestError } from "../api/http";
 import { NETWORK_READ_RETRY, retryDelay, shouldRetry } from "../api/retry";
 import type { ExecutionHistory } from "../api/executionHistory";
+import type { RealizedDaySale } from "../api/realizedSales";
 
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
@@ -16,6 +17,7 @@ const GC_TIME_MS = 10 * 60 * 1000;
 export const EXECUTION_FORENSICS_QUERY_KEY = ["trading", "executions", "forensics"] as const;
 export const TRADING_EXECUTIONS_QUERY_KEY = ["trading", "executions"] as const;
 export const TRADING_EXECUTION_HISTORY_QUERY_KEY = ["trading", "executions", "history"] as const;
+export const REALIZED_SALES_QUERY_KEY = ["trading", "executions", "realized"] as const;
 export const ENTRY_CONTEXTS_QUERY_KEY = ["trading", "executions", "context"] as const;
 
 const HISTORY_RETRY_DELAYS_MS = [1_100, 2_200, 4_400] as const;
@@ -49,10 +51,11 @@ export async function fetchTradingExecutionHistory(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
   onPartial?: (partial: ExecutionHistory) => void,
+  wantedDay?: () => string | null,
 ): Promise<ExecutionHistory> {
   if (!isPublicMode() && ordersRuntime() === null) throw notConnected();
   const { fetchPublicExecutionHistory } = await import("./publicHistory");
-  return fetchPublicExecutionHistory(accountRef, range, signal, onPartial);
+  return fetchPublicExecutionHistory(accountRef, range, signal, onPartial, wantedDay);
 }
 
 export function tradingExecutionHistoryQuery(
@@ -74,6 +77,7 @@ export function useTradingExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   enabled: boolean,
+  wantedDay?: () => string | null,
 ) {
   const query = tradingExecutionHistoryQuery(accountRef, range, enabled);
   return useQuery({
@@ -82,8 +86,27 @@ export function useTradingExecutionHistory(
       fetchTradingExecutionHistory(accountRef, range, signal, (partial) => {
         const shown = client.getQueryData(query.queryKey);
         if (shown === undefined || shown.history.pendingDays > 0) client.setQueryData(query.queryKey, partial);
-      }),
+      }, wantedDay),
   });
+}
+
+async function fetchRealizedSales(accountRef: string | null, range: readonly [string, string]): Promise<readonly RealizedDaySale[]> {
+  const runtime = ordersRuntime();
+  if (runtime === null) throw notConnected();
+  return runtime.orders.realizedSales(accountRef, range);
+}
+
+export function useRealizedSales(accountRef: string | null, range: readonly [string, string] | null, enabled: boolean) {
+  return useQuery(
+    queryOptions({
+      queryKey: [...REALIZED_SALES_QUERY_KEY, accountRef ?? "", range?.[0] ?? "", range?.[1] ?? ""],
+      queryFn: () => fetchRealizedSales(accountRef, range!),
+      ...HISTORY_READ_RETRY,
+      enabled: enabled && range !== null,
+      staleTime: STALE_MS,
+      gcTime: GC_TIME_MS,
+    }),
+  );
 }
 
 function executionsSignature(executions: readonly TradingExecution[] | undefined): string {

@@ -1,10 +1,11 @@
 import { PATTERN_CONDITIONS } from "./journalPatternConditions";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
-import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
+import { realizedRange } from "../../journal/realizedSales";
+import { useEntryContexts, useExecutionForensics, useRealizedSales, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
@@ -30,6 +31,7 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
+import { openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { isReviewed, matchesQuick } from "./review";
 import { JournalTabs } from "./JournalTabs";
 import { JournalStudioView } from "./JournalStudioView";
@@ -45,6 +47,8 @@ import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import "./journalPage.css";
 import "./journalReview.css";
+
+const NO_SALES: readonly OpenSale[] = [];
 
 interface AccumulatedHistory {
   readonly accountKey: string;
@@ -137,7 +141,13 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     return computeHistoryQueryRange(period, fallbackToday);
   }, [publicMode, period, fallbackToday]);
   const historyEnabled = !demoMode && engineConnected && accountReady;
-  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
+  const pickedDay = selection?.kind === "group" ? selection.key.slice(0, 10) : filters.day?.length === 10 ? filters.day : null;
+  const pickedDayRef = useRef(pickedDay);
+  useEffect(() => {
+    pickedDayRef.current = pickedDay;
+  }, [pickedDay]);
+  const wantedDay = useCallback(() => pickedDayRef.current, []);
+  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled, wantedDay);
   const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
   const historyData = historyResult?.history;
 
@@ -244,11 +254,21 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     [daysForAccount, forensicsQuery.data?.date, forensicsQuery.data?.items],
   );
 
-  const realTrades = useMemo(() => buildRoundTrips(mergedHistory), [mergedHistory]);
+  const realizedSpan = useMemo(() => realizedRange(accountRef, today), [accountRef, today]);
+  const realizedQuery = useRealizedSales(accountRef, realizedSpan, historyEnabled);
+  const realizedSales = realizedQuery.data;
+  const realTrades = useMemo(() => withRealizedCosts(buildRoundTrips(mergedHistory), realizedSales ?? []), [mergedHistory, realizedSales]);
   const demoTrades = useMemo(() => (demoMode ? generateDemoTrades(today) : []), [demoMode, today]);
   const allTrades = demoMode ? demoTrades : realTrades;
 
   const range = useMemo(() => computePeriodRange(period, allTrades, today), [period, allTrades, today]);
+
+  const periodSales = useMemo(() => {
+    if (demoMode || (desktop && isAnalytics) || realizedSpan === null || realizedSales === undefined) return NO_SALES;
+    if (period.type === "all" || range[0] < realizedSpan[0]) return NO_SALES;
+    return openSales(realTrades, realizedSales.filter((sale) => sale.day >= range[0] && sale.day <= range[1]));
+  }, [demoMode, desktop, isAnalytics, realizedSpan, realizedSales, period.type, range, realTrades]);
+  const filteredSales = useMemo(() => salesMatchingFilters(periodSales, filters, "all"), [periodSales, filters]);
 
   const publicNotes = usePublicJournalNotes(publicMode && !demoMode, accountRef, range, realTrades);
   const notes = publicMode && !demoMode ? publicNotes.notes : storeNotes;
@@ -308,14 +328,17 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     [filteredTrades, quick, notes],
   );
 
-  const summary = useMemo(() => aggregateSummary(filteredTrades, afterCost), [filteredTrades, afterCost]);
+  const summary = useMemo(
+    () => summaryWithSales(aggregateSummary(filteredTrades, afterCost), filteredSales, afterCost),
+    [filteredTrades, filteredSales, afterCost],
+  );
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
   const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
   const pastCut = !demoMode && !todayOnly && historyResult?.past.kind === "cut" ? historyResult.past : null;
-  const isInitialLoading = !demoMode && historyEnabled && (historyPending || (!accountReady && ordersStatus.isPending)) && realTrades.length === 0;
-  const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
+  const isInitialLoading = !demoMode && historyEnabled && (historyPending || (!accountReady && ordersStatus.isPending)) && realTrades.length === 0 && filteredSales.length === 0;
+  const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0 && filteredSales.length === 0;
   const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
   const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";
   const historyBroken = historyHasError || historyStalled;
@@ -324,11 +347,13 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     demoMode || !historyEnabled || (!historyPending && !historyBroken && pendingDays === 0)
       ? null
       : historyBroken
-        ? periodTrades.length === 0 && (historyResult === undefined || pendingDays > 0) ? "failed" : null
-        : filteredTrades.length === 0 ? "receiving" : null;
+        ? periodTrades.length === 0 && filteredSales.length === 0 && (historyResult === undefined || pendingDays > 0) ? "failed" : null
+        : filteredTrades.length === 0 && filteredSales.length === 0 ? "receiving" : null;
+  const saleStatus: SaleStatus = historyBroken ? "failed" : historyPending || pendingDays > 0 ? "receiving" : "unmatched";
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
+    if (realizedSpan !== null) void realizedQuery.refetch();
     void forensicsQuery.refetch();
   };
 
@@ -340,6 +365,8 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
         periodTrades={periodTrades}
         filteredTrades={filteredTrades}
         visibleList={visibleList}
+        sales={periodSales}
+        saleStatus={saleStatus}
         summary={summary}
         range={range}
         today={today}
@@ -406,6 +433,8 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             periodTrades={periodTrades}
             filteredTrades={filteredTrades}
             visibleList={visibleList}
+            sales={periodSales}
+            saleStatus={saleStatus}
             summary={summary}
             range={range}
             today={today}

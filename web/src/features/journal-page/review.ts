@@ -1,6 +1,7 @@
 import { findBarIndexForFill } from "./journalChartOverlay";
 import { dayShortLabel, formatMinutes, formatPct, formatWon, parseDayUtcMs, formatUtcMsToDay, tradePnl } from "./journalEngine";
 import type { PatternConditionId, PatternIndex } from "./journalPatternConditions";
+import { salePnl, type OpenSale } from "./realizedTrades";
 import type { JournalBar, JournalNote, JournalPeriodType, JournalQuickFilter, JournalTf, JournalTrade } from "./journalTypes";
 
 export function isReviewed(trade: JournalTrade, saved: JournalNote | undefined): boolean {
@@ -38,6 +39,7 @@ export function pnlBuckets(
   range: readonly [string, string],
   periodType: JournalPeriodType,
   afterCost: boolean,
+  sales: readonly OpenSale[] = [],
 ): readonly PnlBucket[] {
   if (periodType === "day") {
     return [...trades]
@@ -47,11 +49,13 @@ export function pnlBuckets(
   const monthly = periodType === "year" || periodType === "all";
   const keyOf = (day: string) => (monthly ? day.slice(0, 7) : day);
   const sums = new Map<string, { pnl: number; count: number }>();
-  for (const trade of trades) {
-    const key = keyOf(trade.exitDay);
+  const add = (day: string, pnl: number) => {
+    const key = keyOf(day);
     const held = sums.get(key) ?? { pnl: 0, count: 0 };
-    sums.set(key, { pnl: held.pnl + tradePnl(trade, afterCost), count: held.count + 1 });
-  }
+    sums.set(key, { pnl: held.pnl + pnl, count: held.count + 1 });
+  };
+  for (const trade of trades) add(trade.exitDay, tradePnl(trade, afterCost));
+  for (const sale of sales) add(sale.day, salePnl(sale, afterCost));
   const traded = [...sums.keys()].sort();
   const first = traded[0];
   if (first === undefined) return [];

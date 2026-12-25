@@ -119,6 +119,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OrderEvent>(),
         generated::<UnservedPast>(),
         generated::<GatewayReply>(),
+        generated::<RealizedSale>(),
         generated::<GatewayErrorCode>(),
         generated::<GatewayError>(),
         generated::<GatewayOutcome>(),

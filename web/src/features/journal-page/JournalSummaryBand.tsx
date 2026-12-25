@@ -8,6 +8,7 @@ interface Props {
   readonly allPeriod: boolean;
   readonly afterCost: boolean;
   readonly summary: JournalSummary;
+  readonly counting: boolean;
   readonly buckets: readonly PnlBucket[];
   readonly activeBucket: string | null;
   readonly onPick: (bucket: PnlBucket) => void;
@@ -58,7 +59,7 @@ function DayBars({ buckets, activeBucket, onPick }: Pick<Props, "buckets" | "act
   );
 }
 
-export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary, buckets, activeBucket, onPick }: Props) {
+export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary, counting, buckets, activeBucket, onPick }: Props) {
   return (
     <section className="jrn-band" aria-label="기간 손익 요약" data-testid="journal-summary-band">
       <div className="jrn-band-cell">
@@ -77,21 +78,21 @@ export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary,
         <dl className="jrn-band-facts">
           <div data-testid="journal-summary-trades">
             <dt>거래</dt>
-            <dd>{`${summary.count}건`}</dd>
-            <dd className="jrn-mute">{`스윙 ${summary.swingCount}`}</dd>
+            <dd>{counting ? "—" : `${summary.count}건`}</dd>
+            {!counting && <dd className="jrn-mute">{`스윙 ${summary.swingCount}`}</dd>}
           </div>
           <div>
             <dt>승률</dt>
-            <dd>{summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</dd>
-            <dd className="jrn-mute">{`${summary.wins}승 ${summary.losses}패`}</dd>
+            <dd>{!counting && summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</dd>
+            {!counting && <dd className="jrn-mute">{`${summary.wins}승 ${summary.losses}패`}</dd>}
           </div>
           <div>
             <dt>평균 수익, 손실</dt>
-            <dd>{`${summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"} / ${summary.losses > 0 ? formatCompactWon(-Math.abs(summary.avgLoss)) : "—"}`}</dd>
+            <dd>{counting ? "—" : `${summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"} / ${summary.losses > 0 ? formatCompactWon(-Math.abs(summary.avgLoss)) : "—"}`}</dd>
           </div>
           <div>
             <dt>최대 낙폭</dt>
-            <dd>{summary.mdd === 0 ? "—" : formatCompactWon(-Math.abs(summary.mdd))}</dd>
+            <dd>{counting || summary.mdd === 0 ? "—" : formatCompactWon(-Math.abs(summary.mdd))}</dd>
           </div>
           <div data-testid="journal-summary-volume">
             <dt>매수 · 매도</dt>

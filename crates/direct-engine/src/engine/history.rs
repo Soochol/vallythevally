@@ -7,6 +7,7 @@ use kis_core::account::{KisFillsPage, kis_fill_days};
 use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
 use kiwoom_core::error::{Category, Failure};
 use kiwoom_core::order_events::{KiwoomDayFillsPage, KiwoomOrderRowsPage, kiwoom_order_events};
+use kiwoom_core::realized::{KiwoomRealizedPage, kiwoom_realized_sales};
 use toss_core::account::parse_closed_orders as toss_parse_closed_orders;
 
 use super::reads::pages;
@@ -14,6 +15,7 @@ use super::reads::pages;
 const KIWOOM_MARKET_CLOSED_REASON: u32 = 571489;
 const KIWOOM_HISTORY_LIMIT_REASON: u32 = 500001;
 const KIS_MAX_LOOKBACK_DAYS: i64 = 89;
+const KIWOOM_REALIZED_MAX_SPAN_DAYS: i64 = 90;
 
 pub(super) const MAX_HISTORY_PAGES: usize = 100;
 
@@ -35,6 +37,10 @@ impl DaySpan {
     pub(super) fn parse(from: &str, to: &str, now_ms: i64) -> Option<DaySpan> {
         let span = DaySpan { from: KstDate::parse_yyyymmdd(from)?, to: KstDate::parse_yyyymmdd(to)? };
         (span.from <= span.to && span.to <= kst_today(now_ms)).then_some(span)
+    }
+
+    pub(super) fn fits_kiwoom_realized(self) -> bool {
+        self.to < self.from.add_days(KIWOOM_REALIZED_MAX_SPAN_DAYS)
     }
 
     pub(super) fn single_day(self) -> Option<KstDate> {
@@ -76,6 +82,11 @@ pub(super) fn kiwoom_order_events_reply(rows: &[String], fills: &[String], day: 
     let dated = pages::<KiwoomDayFillsPage>(fills).unwrap_or_default();
     let items = kiwoom_order_events(&pages::<KiwoomOrderRowsPage>(rows)?, &dated, kst_noon_ms(day)).ok()?;
     Some(GatewayReply::OrderEvents { day: day.yyyymmdd(), items })
+}
+
+pub(super) fn kiwoom_realized_reply(bodies: &[String], span: DaySpan) -> Option<GatewayReply> {
+    let items = kiwoom_realized_sales(&pages::<KiwoomRealizedPage>(bodies)?, &span.from.yyyymmdd(), &span.to.yyyymmdd()).ok()?;
+    Some(GatewayReply::RealizedSales { items })
 }
 
 pub(super) fn kis_history(bodies: &[String], requested: DaySpan, now_ms: i64) -> Option<GatewayReply> {

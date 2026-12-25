@@ -12,6 +12,7 @@ const TR_MEANINGS: Readonly<Record<string, string>> = {
   kt00018: "잔고",
   kt00007: "체결내역",
   kt00009: "주문체결현황",
+  ka10073: "실현손익",
   kt00010: "주문가능",
   kt00011: "주문가능",
   ka10080: "분봉",

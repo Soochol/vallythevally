@@ -107,7 +107,8 @@ async function readVaultAsset(file: string): Promise<Buffer> {
   return body;
 }
 
-const shiftedClockScript = (offsetMs: number): string => `{ const realNow = Date.now.bind(Date); Date.now = () => realNow() + (${offsetMs}); }\n`;
+const engineClockScript = (offsetMs: number, rate: number): string =>
+  `{ const realNow = Date.now.bind(Date); const startMs = realNow(); Date.now = () => Math.floor(startMs + (realNow() - startMs) * ${rate}) + (${offsetMs}); const realTimer = setTimeout; globalThis.setTimeout = (run, ms, ...args) => realTimer(run, (ms ?? 0) / ${rate}, ...args); }\n`;
 
 export interface BrokerEndpoints {
   readonly restUrl: string;
@@ -131,6 +132,7 @@ export class SyntheticGateway {
   direct = true;
   brokerEndpoints: BrokerEndpoints | null = null;
   engineClockOffsetMs = 0;
+  engineClockRate = 1;
   readonly sessionOrigins: (string | undefined)[] = [];
   readonly blobRequests: { method: string; body: string }[] = [];
   blob: { blob: { version: number }; updatedAtMs: number } | null = null;
@@ -200,8 +202,8 @@ export class SyntheticGateway {
         ? { ...cacheHeaders, "content-security-policy": csp, "origin-agent-cluster": "?1" }
         : { ...cacheHeaders, "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources, variant) };
     const asset = await readVaultAsset(file);
-    const shiftsClock = this.engineClockOffsetMs !== 0 && pathname.startsWith("/assets/worker-");
-    const body = shiftsClock ? Buffer.concat([Buffer.from(shiftedClockScript(this.engineClockOffsetMs)), asset]) : asset;
+    const shiftsClock = (this.engineClockOffsetMs !== 0 || this.engineClockRate !== 1) && pathname.startsWith("/assets/worker-");
+    const body = shiftsClock ? Buffer.concat([Buffer.from(engineClockScript(this.engineClockOffsetMs, this.engineClockRate)), asset]) : asset;
     return route.fulfill({ status: 200, body, contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 

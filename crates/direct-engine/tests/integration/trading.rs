@@ -140,6 +140,13 @@ impl Rig {
         lost
     }
 
+    fn reply_then_wait(&mut self, id: u64, result: HttpResult) -> Vec<Output> {
+        let mut outputs = self.reply(id, result);
+        self.now += 1_100;
+        outputs.extend(self.send(Input::Tick));
+        outputs
+    }
+
     fn probe_reads(&mut self, open: &str, fills: &str) -> Vec<Output> {
         let asked = self.send(Input::Tick);
         let open_call = calls(&asked);
@@ -520,6 +527,7 @@ fn a_fill_notice_wakes_the_probe_early_and_names_the_resolution_by_it() {
     assert!(events(&first).is_empty());
     assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + broker_core::judge::ABSENT_RECHECK_MS));
     let notice = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"50000001","9203":"0000555","913":"체결","915":"+1"}}]}"#;
+    rig.now += 1_100;
     rig.send(Input::WsFrame { key: key_id(), text: notice.to_owned() });
     assert_eq!(rig.engine.next_wake_ms(), Some(rig.now));
     let found = rig.probe_reads(&open_page(&[open_row("0000555", 1, 0, "1")]), NO_FILLS);
@@ -975,7 +983,7 @@ fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
     let call = calls(&asked)[0];
     assert_eq!(call.api_id, "kt00007");
     assert!(call.body.expose().contains(r#""ord_dt":"20261113""#), "{}", call.body.expose());
-    let first = rig.reply(call.id, answer_with_next(r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"09:05:00","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#, "P2"));
+    let first = rig.reply_then_wait(call.id, answer_with_next(r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"09:05:00","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#, "P2"));
     assert_eq!(calls(&first)[0].continue_key.as_deref(), Some("P2"));
     let done = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
     match &query_result(&done, 1)[..] {
@@ -993,6 +1001,7 @@ fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
     let closed = rig.command(fills_on(1, "20261113", "20261113"));
     let closed = rig.reply(calls(&closed)[0].id, answer(&business(571489)));
     assert_eq!(query_result(&closed, 1), vec![history_ok(Vec::new(), None)]);
+    rig.now += 1_100;
     let old = rig.command(fills_on(2, "20260105", "20260105"));
     let old = rig.reply(calls(&old)[0].id, answer(&business(500001)));
     assert_eq!(query_result(&old, 2), vec![history_ok(Vec::new(), Some("20260105"))]);
@@ -1000,6 +1009,7 @@ fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
     let today = rig.command(fills_on(3, "20261118", "20261118"));
     let today = rig.reply(calls(&today)[0].id, answer(&business(500001)));
     assert_eq!(query_result(&today, 3), vec![refused(GatewayErrorCode::BusinessRejected)]);
+    rig.now += 1_100;
     let plain = rig.command(Command::QueryAccount { request: 4, target: target(), query: AccountQuery::Fills });
     let plain = rig.reply(calls(&plain)[0].id, answer(&business(571489)));
     assert_eq!(query_result(&plain, 4), vec![refused(GatewayErrorCode::BusinessRejected)]);
@@ -1012,12 +1022,11 @@ fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_p
     let asked = rig.command(fills_on(1, "20261113", "20261113"));
     let held = rig.reply(calls(&asked)[0].id, page);
     assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());
-    rig.now += 500;
+    rig.now += 1_100;
     let mut outputs = rig.send(Input::Tick);
     for number in 0..25 {
         let id = calls(&outputs)[0].id;
-        rig.now += 1_100;
-        outputs = rig.reply(id, answer_with_next(NO_FILLS, &format!("P{number}")));
+        outputs = rig.reply_then_wait(id, answer_with_next(NO_FILLS, &format!("P{number}")));
     }
     let done = rig.reply(calls(&outputs)[0].id, answer(NO_FILLS));
     assert_eq!(query_result(&done, 1), vec![history_ok(Vec::new(), None)]);
@@ -1093,12 +1102,58 @@ fn an_order_events_query_takes_one_compact_day_up_to_today() {
 }
 
 #[test]
-fn history_queries_leave_room_in_the_fill_window_for_recovery_reads() {
+fn history_queries_go_out_one_per_second() {
     let mut rig = history_rig();
-    let sent: usize = (1..=5).map(|request| calls(&rig.command(fills_on(request, "20261113", "20261113"))).len()).sum();
-    assert_eq!(sent, 3);
-    let recovery_reads: usize = (6..=7).map(|request| calls(&rig.command(Command::QueryAccount { request, target: target(), query: AccountQuery::Fills })).len()).sum();
-    assert_eq!(recovery_reads, 2);
+    let sent: usize = (1..=3).map(|request| calls(&rig.command(fills_on(request, "20261113", "20261113"))).len()).sum();
+    assert_eq!(sent, 1);
     rig.now += 1_100;
-    assert_eq!(calls(&rig.send(Input::Tick)).iter().filter(|call| call.api_id == "kt00007").count(), 2);
+    assert_eq!(calls(&rig.send(Input::Tick)).iter().filter(|call| call.api_id == "kt00007").count(), 1);
+}
+
+#[test]
+fn a_waiting_recovery_read_goes_out_before_history_that_waited_longer() {
+    let mut rig = history_rig();
+    assert_eq!(calls(&rig.command(fills_on(1, "20261113", "20261113"))).len(), 1);
+    assert!(calls(&rig.command(fills_on(2, "20261112", "20261112"))).is_empty());
+    assert!(calls(&rig.command(Command::QueryAccount { request: 3, target: target(), query: AccountQuery::Fills })).is_empty());
+    rig.now += 1_100;
+    let next = rig.send(Input::Tick);
+    let next = calls(&next);
+    assert_eq!(next.len(), 1);
+    assert!(next[0].body.expose().contains(r#""ord_dt":"20261118""#), "{}", next[0].body.expose());
+}
+
+fn realized_between(request: u64, from: &str, to: &str) -> Command {
+    Command::QueryAccount { request, target: target(), query: AccountQuery::RealizedSales { from: from.to_owned(), to: to.to_owned() } }
+}
+
+#[test]
+fn a_realized_sales_query_reads_every_page_of_the_span_without_waiting_for_fill_history() {
+    let mut rig = history_rig();
+    assert_eq!(calls(&rig.command(fills_on(1, "20261113", "20261113"))).len(), 1);
+    let asked = rig.command(realized_between(2, "20261101", "20261118"));
+    let call = calls(&asked)[0];
+    assert_eq!((call.api_id.as_str(), call.path.as_str()), ("ka10073", "/api/dostk/acnt"));
+    assert!(call.body.expose().contains(r#""strt_dt":"20261101""#) && call.body.expose().contains(r#""end_dt":"20261118""#), "{}", call.body.expose());
+    let row = |quantity: u32| format!(r#"{{"dt_stk_rlzt_pl":[{{"dt":"20261113","stk_cd":"005930","cntr_qty":"{quantity}","buy_uv":"70000","cntr_pric":"71000","tdy_trde_cmsn":"20","tdy_trde_tax":"142"}}],"return_code":0,"return_msg":"정상"}}"#);
+    let next = rig.reply(call.id, answer_with_next(&row(1), "P2"));
+    let done = rig.reply(calls(&next)[0].id, answer(&row(2)));
+    match &query_result(&done, 2)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::RealizedSales { items } }] => {
+            assert_eq!(items.len(), 1);
+            assert_eq!((items[0].day.as_str(), items[0].quantity, items[0].buy_won, items[0].sell_won, items[0].fee_won, items[0].tax_won), ("20261113", 3, 210_000, 213_000, 40, 284));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_realized_sales_query_refuses_a_span_past_today_or_longer_than_kiwoom_answers() {
+    let mut rig = history_rig();
+    for (request, from, to) in [(1, "20261101", "20261119"), (2, "20260820", "20261118")] {
+        let refusal = rig.command(realized_between(request, from, to));
+        assert!(calls(&refusal).is_empty());
+        assert_eq!(query_result(&refusal, request), vec![refused(GatewayErrorCode::Unsupported)]);
+    }
+    assert_eq!(calls(&rig.command(realized_between(3, "20260821", "20261118"))).len(), 1);
 }

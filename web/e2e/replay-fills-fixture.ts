@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
+import { HISTORY_CLOCK_RATE } from "./fixtures/journal-direct";
 import { expect, type Scenario } from "./harness";
-import { type Api } from "./order-window";
+import { type Api, engineClockRateOn } from "./order-window";
 import { canvasGrid, chartWindow, clockOf, CLOCK_START, DATE, frame, GROUP_B, groupWindows, openPlan, type Plan, scrubberOf, secondOf } from "./group-replay-fixture";
 
 export const TODAY = CLOCK_START.slice(0, 8);
@@ -75,6 +76,7 @@ export interface FillsOptions {
 
 export async function openFills(page: Page, scenario: Scenario, { history = { [TODAY]: BOUGHT_TODAY, [DATE]: SEQUENCE }, holdings = { quantity: 3, averagePrice: 191_000 }, plan, arrange = () => undefined }: FillsOptions = {}): Promise<Api> {
   return openPlan(page, scenario, plan, (api) => {
+    engineClockRateOn(scenario, HISTORY_CLOCK_RATE);
     api.history = history;
     api.holdings = api.holdings.map((holding) => (holding.code === GROUP_B.code ? { ...holding, ...heldNow(holdings.quantity, holdings.averagePrice) } : holding));
     arrange(api);

@@ -12,10 +12,13 @@ import {
   tradePnl,
 } from "./journalEngine";
 import { SymbolMark } from "../list/SymbolMark";
+import { SALE_STATUS_TEXT, salePnl, saleRetPct, type JournalListRow, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { STYLE_SHORT, type JournalQuickFilter, type JournalSort, type JournalSymbolGroup, type JournalTrade } from "./journalTypes";
 
 interface Props {
-  readonly groups: readonly JournalSymbolGroup[];
+  readonly rows: readonly JournalListRow[];
+  readonly saleStatus: SaleStatus;
+  readonly counting: boolean;
   readonly count: number;
   readonly sort: JournalSort;
   readonly quick: JournalQuickFilter;
@@ -32,6 +35,7 @@ interface Props {
   readonly onSort: (sort: JournalSort) => void;
   readonly onQuick: (quick: JournalQuickFilter) => void;
   readonly onSelect: (group: JournalSymbolGroup) => void;
+  readonly onSelectSale: (key: string) => void;
   readonly onClear: () => void;
   readonly onDemo: () => void;
 }
@@ -62,8 +66,57 @@ function TradeGlyph({ trade, cap }: { trade: JournalTrade; cap: number }) {
   );
 }
 
+function DayHeader({ day, pnl }: { readonly day: string; readonly pnl: number }) {
+  const [, month, date] = day.split("-").map(Number);
+  return (
+    <div className="jrn-grp">
+      <span>{`${month}월 ${date}일 ${DOW_KO[dayOfWeek(day)]}`}</span>
+      <span className={toned(pnl)}>{`${formatWon(pnl)}원`}</span>
+    </div>
+  );
+}
+
+function SaleRow({ sale, status, prefixDay, active, afterCost, onSelect }: {
+  readonly sale: OpenSale;
+  readonly status: SaleStatus;
+  readonly prefixDay: string;
+  readonly active: boolean;
+  readonly afterCost: boolean;
+  readonly onSelect: (key: string) => void;
+}) {
+  const pnl = salePnl(sale, afterCost);
+  const ret = saleRetPct(sale, afterCost);
+  return (
+    <button
+      type="button"
+      role="option"
+      className="jrn-row"
+      aria-selected={active}
+      data-testid={`journal-sale-row-${sale.code}`}
+      data-group-key={sale.key}
+      onClick={() => onSelect(sale.key)}
+    >
+      <span className="jrn-r-mark">
+        <span />
+        <SymbolMark code={sale.code} name={sale.name} size="result" />
+      </span>
+      <span className="jrn-r-title">
+        <span className="jrn-r-name" title={sale.name}>{sale.name}</span>
+      </span>
+      <span className={`jrn-r-pnl ${toned(pnl)}`}>{formatWon(pnl)}</span>
+      <span className="jrn-r-meta">
+        <span>{`${prefixDay}${sale.qty.toLocaleString("ko-KR")}주 매도`}</span>
+        <span>{SALE_STATUS_TEXT[status]}</span>
+      </span>
+      <span className={`jrn-r-ret ${toned(ret)}`}>{formatPct(ret)}</span>
+    </button>
+  );
+}
+
 export function TradeList({
-  groups,
+  rows,
+  saleStatus,
+  counting,
   count,
   sort,
   quick,
@@ -80,15 +133,16 @@ export function TradeList({
   onSort,
   onQuick,
   onSelect,
+  onSelectSale,
   onClear,
   onDemo,
 }: Props) {
   const daySums = new Map<string, number>();
-  if (showDayHeaders) for (const group of groups) daySums.set(group.day, (daySums.get(group.day) ?? 0) + group.net);
+  if (showDayHeaders) for (const row of rows) daySums.set(row.day, (daySums.get(row.day) ?? 0) + row.net);
   return (
     <aside className="jrn-list-col">
       <div className="jrn-list-top">
-        <span className="jrn-list-count page-section-title" data-testid="journal-list-count">{`거래 ${count}건`}</span>
+        <span className="jrn-list-count page-section-title" data-testid="journal-list-count">{counting ? "거래" : `거래 ${count}건`}</span>
         <Segmented
           label="정렬"
           mode="pressed"
@@ -105,7 +159,7 @@ export function TradeList({
       <div className="jrn-quick-links" role="group" aria-label="거래 형태 빠른 거르기">
         {QUICK_LABELS.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={quick === value} onClick={() => onQuick(value)}>
-            {label} <span className="jrn-quick-n">{quickCount(value)}</span>
+            {label}{!counting && <> <span className="jrn-quick-n">{quickCount(value)}</span></>}
           </button>
         ))}
       </div>
@@ -116,7 +170,7 @@ export function TradeList({
       </div>
 
       <div className="jrn-rows" role="listbox" aria-label="라운드트립 거래 목록">
-        {groups.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="jrn-empty" data-testid="journal-empty-state">
             <p>
               {syncing
@@ -142,12 +196,26 @@ export function TradeList({
             </div>
           </div>
         ) : (
-          groups.map((g, idx) => {
-            const showGroup = showDayHeaders && g.day !== groups[idx - 1]?.day;
-            const dayVal = daySums.get(g.day) ?? 0;
+          rows.map((row, idx) => {
+            const dayHeader = showDayHeaders && row.day !== rows[idx - 1]?.day && <DayHeader day={row.day} pnl={daySums.get(row.day) ?? 0} />;
+            if (row.kind === "sale") {
+              return (
+                <div key={`sale:${row.key}`}>
+                  {dayHeader}
+                  <SaleRow
+                    sale={row.sale}
+                    status={saleStatus}
+                    prefixDay={showDayHeaders || singleDay ? "" : `${dayShortLabel(row.day)} `}
+                    active={activeKey === `sale:${row.key}`}
+                    afterCost={afterCost}
+                    onSelect={onSelectSale}
+                  />
+                </div>
+              );
+            }
+            const g = row.group;
             const isMulti = g.trades.length > 1;
             const single = g.trades[0]!;
-            const [, m, d] = g.day.split("-").map(Number);
             const badge = isMulti
               ? [g.hasNxt ? "NXT" : "", g.hasSwing ? "스윙" : ""].filter(Boolean).join(" · ")
               : [single.venue === "nxt" ? "NXT" : "", single.swing ? "스윙" : "", single.styleIdx !== 0 ? STYLE_SHORT[single.styleIdx] : ""]
@@ -162,12 +230,7 @@ export function TradeList({
             const unreviewed = g.trades.some((trade) => !reviewed(trade));
             return (
               <div key={g.key}>
-                {showGroup && (
-                  <div className="jrn-grp">
-                    <span>{`${m}월 ${d}일 ${DOW_KO[dayOfWeek(g.day)]}`}</span>
-                    <span className={toned(dayVal)}>{`${formatWon(dayVal)}원`}</span>
-                  </div>
-                )}
+                {dayHeader}
                 <button
                   type="button"
                   role="option"

@@ -100,8 +100,8 @@ fn the_check_catches_order_and_account_ids_outside_trading() {
     }
 }
 
-const TRADING_API_IDS: [&str; 17] = [
-    "ka00001", "kt00001", "kt00018", "ka10075", "kt00011", "kt00012", "kt20017", "kt00007", "kt00009",
+const TRADING_API_IDS: [&str; 18] = [
+    "ka00001", "kt00001", "kt00018", "ka10075", "kt00011", "kt00012", "kt20017", "kt00007", "kt00009", "ka10073",
     "kt10000", "kt10001", "kt10002", "kt10003", "kt10006", "kt10007", "kt10008", "kt10009",
 ];
 

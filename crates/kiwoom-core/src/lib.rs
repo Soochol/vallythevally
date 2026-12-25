@@ -5,6 +5,7 @@ pub mod error;
 pub mod market;
 pub mod order;
 pub mod order_events;
+pub mod realized;
 pub mod realtime;
 pub mod secret;
 pub mod transport;

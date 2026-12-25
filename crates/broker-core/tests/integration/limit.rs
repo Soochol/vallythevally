@@ -145,8 +145,9 @@ fn forget_idle_keeps_learned_limits_after_ten_seconds() {
 }
 
 #[test]
-fn kiwoom_one_per_second_news_trs_are_capped_per_tr_and_per_key() {
-    assert_eq!(KIWOOM_ONE_PER_SECOND_TRS, ["ka07020", "ka07021"]);
+fn kiwoom_one_per_second_trs_are_capped_per_tr_and_per_key() {
+    assert_eq!(KIWOOM_ONE_PER_SECOND_TRS, ["ka07020", "ka07021", "kt00007"]);
+    assert_eq!(kiwoom_real_limit("kt00007"), KIWOOM_ONE_PER_SECOND_LIMIT);
     assert_eq!(kiwoom_real_limit("ka07020"), KIWOOM_ONE_PER_SECOND_LIMIT);
     assert_eq!(kiwoom_real_limit("ka07021"), KIWOOM_ONE_PER_SECOND_LIMIT);
 
