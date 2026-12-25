@@ -246,6 +246,14 @@ interface LayoutState {
 
 const withReclaimed = (step: ArrangementStep, reclaimed: readonly ReclaimedWindow[] | undefined): ArrangementStep => (reclaimed ? { ...step, reclaimed } : step);
 
+const stepFrom = ({ dockOrigins, groupSymbols, layout, lockedWindows }: LayoutState): ArrangementStep => ({
+  id: ++lastStepId,
+  dockOrigins,
+  groupSymbols,
+  lockedWindows,
+  before: { windows: layout.windows, placement: layout.placement },
+});
+
 type LayoutSessionReset = Pick<
   LayoutState,
   "layout" | "dockOrigins" | "lastUsedLink" | "groupSymbols" | "lockedWindows" | "steps" | "redos" | "session"
@@ -276,6 +284,13 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     set((s) => ({ steps: s.steps.map((step, i) => (i === s.steps.length - 1 ? withReclaimed(step, reclaimed) : step)) }));
   };
   const canvasActive = () => useUiStore.getState().prefs.placementMode === "canvas" && get().canvasArea !== null;
+  const returnedLayoutFitted = (layout: EditableLayout): EditableLayout => {
+    const { canvasArea } = get();
+    const { canvas, tucked } = layout.placement;
+    if (!canvasActive() || !canvasArea || !canvas) return tuckedFitted(layout);
+    const fitted = fitCanvas(canvas, windowRefs(layout.windows), canvasArea, tucked);
+    return tuckedFitted(fitted === canvas ? layout : { ...layout, placement: { ...layout.placement, canvas: fitted } });
+  };
   const arrangeCanvas = (windows: WindowState[], canvas: CanvasPlacement, mode: "dirty" | "quiet" = "dirty") => {
     const { layout } = get();
     if (windows === layout.windows && canvas === layout.placement.canvas) return;
@@ -288,7 +303,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     set((s) => {
       if (windows === s.layout.windows && requested === s.layout.placement) return s;
       const placement = fitTucked(requested, windows, useUiStore.getState().prefs.placementMode);
-      const step = { id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } };
+      const step = stepFrom(s);
       const lastUsedLink = resolveLastUsedLink(windows, s.lastUsedLink);
       return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, linked ? { ...s.groupSymbols, ...linked } : s.groupSymbols), lastUsedLink, layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], ...(mode === "dirty" ? { dirty: true } : {}), hasDraft: true, revision: s.revision + 1 };
     });
@@ -433,9 +448,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!step) return;
       const current = step.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
-        const redo = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
+        const redo = withReclaimed(stepFrom(s), current);
         const returned = returnToArrangementStep(s, step);
-        return { ...returned, layout: tuckedFitted(returned.layout), dirty: true, hasDraft: true, steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
+        return { ...returned, layout: returnedLayoutFitted(returned.layout), dirty: true, hasDraft: true, steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
       });
     },
     redoArrangement: () => {
@@ -443,9 +458,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!redo) return;
       const current = redo.reclaimed?.map(swapReclaimedWindow);
       set((s) => {
-        const step = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
+        const step = withReclaimed(stepFrom(s), current);
         const returned = returnToArrangementStep(s, redo);
-        return { ...returned, layout: tuckedFitted(returned.layout), dirty: true, hasDraft: true, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
+        return { ...returned, layout: returnedLayoutFitted(returned.layout), dirty: true, hasDraft: true, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
       });
     },
     setDock: (dock) => arrangeDock(get().layout.windows, dock),

@@ -24,12 +24,14 @@ import {
 } from "../layout/windows/indexSeries";
 import { normalizeWatchGrid, sameWatchGrid, type WatchGrid } from "../layout/windows/watchGrid";
 import type { DockOrigins } from "../layout/dock/floats";
+import type { WindowId } from "../layout/kinds";
 import type { GroupSymbols } from "../persist/groupSymbols";
 import {
   chartWindows,
   chartWithSymbol,
   isChartWindow,
   isFollowsWindow,
+  isWindowLocked,
   pruneGroupSymbols,
   resolveLastUsedLink,
 } from "./layoutLinks";
@@ -52,6 +54,7 @@ export function returnToArrangementStep(
     readonly revision: number;
     readonly groupSymbols: GroupSymbols;
     readonly lastUsedLink: LinkColor | null;
+    readonly lockedWindows: readonly WindowId[];
   },
   step: ArrangementStep,
 ): {
@@ -59,16 +62,21 @@ export function returnToArrangementStep(
   readonly groupSymbols: GroupSymbols;
   readonly lastUsedLink: LinkColor | null;
   readonly layout: EditableLayout;
+  readonly lockedWindows: readonly WindowId[];
   readonly revision: number;
 } {
   const current = new Map(state.layout.windows.map((w) => [w.id, w]));
   const leaders = new Map<LinkColor, ChartWindowState>();
   for (const chart of chartWindows(state.layout)) {
-    if (chart.link !== null && !leaders.has(chart.link)) leaders.set(chart.link, chart);
+    if (chart.link !== null && !leaders.has(chart.link) && !isWindowLocked(chart, state.lockedWindows)) leaders.set(chart.link, chart);
   }
+  const returnedLeaders = new Map<LinkColor, ChartWindowState>();
   const restore = (w: WindowState): WindowState => {
-    const leader = isChartWindow(w) && w.link !== null ? leaders.get(w.link) : undefined;
-    return leader && isChartWindow(w) ? chartWithSymbol(w, leader.symbol) : w;
+    if (!isChartWindow(w) || w.link === null || isWindowLocked(w, step.lockedWindows)) return w;
+    const leader = leaders.get(w.link) ?? returnedLeaders.get(w.link);
+    if (leader) return chartWithSymbol(w, leader.symbol);
+    returnedLeaders.set(w.link, w);
+    return w;
   };
   const survivingChartLinks = new Set<LinkColor>();
   const restoredLinks = new Set<LinkColor>();
@@ -88,11 +96,16 @@ export function returnToArrangementStep(
       groupSymbols[link] = step.groupSymbols[link];
     }
   }
+  for (const [link, chart] of returnedLeaders) groupSymbols[link] = chart.symbol;
+  const lockedWindows = windows
+    .filter(({ id }) => (current.has(id) ? state : step).lockedWindows.includes(id))
+    .map(({ id }) => id);
   return {
     dockOrigins: step.dockOrigins,
     groupSymbols: pruneGroupSymbols(windows, groupSymbols),
     lastUsedLink: resolveLastUsedLink(windows, state.lastUsedLink),
     layout: { ...state.layout, windows, placement: step.before.placement },
+    lockedWindows,
     revision: state.revision + 1,
   };
 }
