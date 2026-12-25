@@ -555,6 +555,8 @@ test("범례에서 잰 위 여백은 한 패널의 모든 축에 같이 들어�
   ]);
 
   f.layer.setConfigs([volume, { ...rsi, spec: { kind: "rsi", period: 9, signal: null } }], VOLUME_PANELS);
+  expect(margins().at(-1)).toEqual({ scaleMargins: { top: 0.24, bottom: 0.08 } });
+  f.layer.setConfigs([volume, { ...rsi, spec: { kind: "rsi", period: 9, signal: 3 } }], VOLUME_PANELS);
   expect(f.active.at(-1)!.scaleOptions).toEqual([{ mode: 0, scaleMargins: { top: 0.24, bottom: 0.08 } }]);
 });
 
@@ -1446,6 +1448,42 @@ test("일목균형표 기간 파라미터 변경은 워커 엔진을 다시 계�
   const row = f.layer.rows(at(10))[0]!;
   expect(row.name).toBe("일목균형표 7 22 44 22");
   expect(row.values.map((v) => v.text)).toEqual([formatPrice(200, false), formatPrice(210, false), formatPrice(190, false), formatPrice(170, false), "양운 10.0%"]);
+});
+
+const withConversion = (conversion: number): IndicatorConfig => ({ ...ICHIMOKU, spec: { kind: "ichimoku", conversion, base: 5, spanB: 8, displacement: 6 } });
+const everyLine = (v: number): Draws => ({ conversion: set(range(0, 19), v), base: set(range(0, 19), v), spanA: set(range(5, 24), v), spanB: set(range(5, 24), v), lagging: set(range(0, 14), v) });
+const createGens = (sent: ToWorker[]) => sent.flatMap((m) => (m.type === "create" ? [m.gen] : []));
+
+test("숫자만 바꾸면 선을 지우지 않고 다시 계산해 답이 온 뒤 점을 바꾼다", () => {
+  const f = fixture();
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+  const before = [...f.active];
+  const drawnBefore = f.line("conversion").data;
+
+  f.layer.setConfigs([withConversion(4)], []);
+
+  expect(f.active).toEqual(before);
+  expect(f.line("conversion").data).toEqual(drawnBefore);
+  expect(f.sent.filter((m) => m.type === "drop")).toEqual([]);
+  expect(createGens(f.sent)).toEqual([1, 2]);
+
+  f.reply(created(2, everyLine(7)));
+  expect(f.line("conversion").data.map((d) => d.value)).toEqual(range(0, 19).map(() => 7));
+});
+
+test("값이 연달아 바뀌면 늦게 온 앞 계산은 그리지 않는다", () => {
+  const f = fixture();
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+  f.layer.setConfigs([withConversion(4)], []);
+  f.layer.setConfigs([withConversion(5)], []);
+
+  f.reply(created(2, everyLine(7)));
+  expect(f.line("conversion").data.at(-1)?.value).toBe(1);
+
+  f.reply(created(3, everyLine(9)));
+  expect(f.line("conversion").data.at(-1)?.value).toBe(9);
 });
 
 test("candlesOnTop 설정은 거래량 겹침·일목 구름을 캔들 뒤에 두고 나머지 가격 패널 지표와 캔들의 순서를 바꾼다", () => {

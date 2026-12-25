@@ -203,6 +203,14 @@ function fillsBaseline(config: IndicatorConfig): boolean {
 
 const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
 
+const sameLineIds = (a: readonly LineId[], b: readonly LineId[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+const recomputesInPlace = (shown: Shown, next: IndicatorConfig): boolean =>
+  shown.lines.length > 0
+  && shown.config.visible
+  && next.visible
+  && isTechnical(next.spec)
+  && shown.config.spec.kind === next.spec.kind
+  && sameLineIds(specLines(shown.config.spec), specLines(next.spec));
 const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
 const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && !isBarLine(id) && !isVolumeOverPrice(config);
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
@@ -598,7 +606,8 @@ export class IndicatorLayer {
     const survivingIds = new Set<string>();
     for (const config of configs) {
       const s = this.shown.get(config.id);
-      if (!s || s.config.spec !== config.spec) {
+      const recomputes = s !== undefined && recomputesInPlace(s, config);
+      if (!s || (s.config.spec !== config.spec && !recomputes)) {
         if (s) {
           this.removeShown(config.id);
           this.port.post({ type: "drop", chart: this.port.chart, ids: [config.id] });
@@ -610,6 +619,7 @@ export class IndicatorLayer {
       const prev = s.config;
       s.config = config;
       survivingIds.add(config.id);
+      if (recomputes && prev.spec !== config.spec) fresh.push(config);
       if (prev.visible !== config.visible) {
         if (config.visible) {
           s.status = { kind: "pending" };
@@ -621,7 +631,7 @@ export class IndicatorLayer {
           this.port.post({ type: "drop", chart: this.port.chart, ids: [config.id] });
         }
       }
-      if (prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
+      if (prev.spec !== config.spec || prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
       if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
       if (isVolumeOverPrice(prev) && isVolumeOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
         this.applyVolumeOverlayMargins(s);
