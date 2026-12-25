@@ -1,5 +1,5 @@
 use crate::builtins::Builtin;
-use crate::graph::{ExprId, Node, ParamId};
+use crate::graph::{ExprId, Graph, Node, ParamId};
 use crate::program::Program;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,6 +34,18 @@ pub struct Plan {
     after_cross: Vec<bool>,
 }
 
+pub(crate) fn reachable(graph: &Graph, roots: impl IntoIterator<Item = ExprId>) -> Vec<ExprId> {
+    let mut needed = vec![false; graph.len()];
+    let mut stack: Vec<ExprId> = roots.into_iter().collect();
+    while let Some(id) = stack.pop() {
+        if std::mem::replace(&mut needed[id.index()], true) {
+            continue;
+        }
+        stack.extend(graph.children(graph.node(id)));
+    }
+    (0..graph.len()).map(|index| graph.id_at(index)).filter(|id| needed[id.index()]).collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrossKind {
     Top { n: ExprId },
@@ -50,22 +62,11 @@ pub struct CrossNode {
 impl Plan {
     pub fn new(program: &Program) -> Plan {
         let graph = &program.graph;
-        let mut reachable = vec![false; graph.len()];
-        let mut stack: Vec<ExprId> = program.actions.iter().flat_map(|a| a.action.exprs()).collect();
-        while let Some(id) = stack.pop() {
-            if std::mem::replace(&mut reachable[id.index()], true) {
-                continue;
-            }
-            stack.extend(graph.children(graph.node(id)));
-        }
         let mut depends = vec![ParamSet::default(); graph.len()];
         let mut after_cross = vec![false; graph.len()];
-        let mut order = Vec::new();
-        for (index, &needed) in reachable.iter().enumerate() {
-            if !needed {
-                continue;
-            }
-            let id = graph.id_at(index);
+        let order = reachable(graph, program.actions.iter().flat_map(|a| a.action.exprs()));
+        for &id in &order {
+            let index = id.index();
             let node = graph.node(id);
             let own = match node {
                 Node::Param(param) => ParamSet::default().with(*param),
@@ -73,7 +74,6 @@ impl Plan {
             };
             depends[index] = graph.children(node).iter().fold(own, |acc, child| acc.union(depends[child.index()]));
             after_cross[index] = matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()) || graph.children(node).iter().any(|child| after_cross[child.index()]);
-            order.push(id);
         }
         Plan { order, depends, after_cross }
     }

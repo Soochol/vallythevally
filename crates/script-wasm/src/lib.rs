@@ -1,6 +1,8 @@
+pub mod indicator;
 pub mod run;
 pub mod service;
 
+use script::stream::Bar;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -14,6 +16,10 @@ export type ScriptAnalysis = { ok: true; diagnostics: []; summary: ScriptSummary
 export type ScriptFormat = { ok: true; text: string } | { ok: false; diagnostics: ScriptDiagnostic[] };
 export type MinuteRun = { kind: "done"; result: unknown } | { kind: "invalid"; diagnostics: ScriptDiagnostic[] } | { kind: "failed"; message: string };
 export type ScriptEntry = { name: string; kind: "series" | "function" | "strategy" | "keyword" | "user_function" | "user_variable"; signature: string; doc: string };
+export type ScriptPlotSpec = { label: string; shift: number; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
+export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; series: string[]; place: "price" | "own"; cloud: [number, number] | null };
+export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
+export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
 "#;
 
 fn value(body: serde_json::Value) -> JsValue {
@@ -38,6 +44,56 @@ pub fn complete(source: &str, prefix: &str) -> JsValue {
 #[wasm_bindgen(unchecked_return_type = "ScriptEntry | null")]
 pub fn describe(source: &str, name: &str) -> JsValue {
     value(service::describe(source, name))
+}
+
+#[wasm_bindgen(js_name = analyzeIndicator, unchecked_return_type = "ScriptIndicatorAnalysis")]
+pub fn analyze_indicator(source: &str) -> JsValue {
+    value(service::analyze_indicator(source))
+}
+
+#[wasm_bindgen(js_name = completeIndicator, unchecked_return_type = "ScriptEntry[]")]
+pub fn complete_indicator(source: &str, prefix: &str) -> JsValue {
+    value(service::complete_indicator(source, prefix))
+}
+
+#[wasm_bindgen(js_name = describeIndicator, unchecked_return_type = "ScriptEntry | null")]
+pub fn describe_indicator(source: &str, name: &str) -> JsValue {
+    value(service::describe_indicator(source, name))
+}
+
+#[wasm_bindgen(js_name = indicatorCatalog, unchecked_return_type = "ScriptIndicatorCatalog")]
+pub fn indicator_catalog() -> JsValue {
+    value(service::indicator_catalog())
+}
+
+fn thrown(message: String) -> JsError {
+    JsError::new(&message)
+}
+
+#[wasm_bindgen]
+pub struct IndicatorRun(indicator::Run);
+
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+impl IndicatorRun {
+    #[wasm_bindgen(constructor)]
+    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], program: &[f64]) -> Result<IndicatorRun, JsError> {
+        let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, program_net: program };
+        indicator::Run::new(source, &param_keys, param_values, &columns).map(IndicatorRun).map_err(thrown)
+    }
+
+    pub fn line(&self, index: usize) -> Result<Vec<f64>, JsError> {
+        self.0.line(index).map(<[f64]>::to_vec).map_err(thrown)
+    }
+
+    pub fn preview(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, program: f64) -> Result<Vec<f64>, JsError> {
+        self.0.preview(Bar { t, open: o, high: h, low: l, close: c, volume: v, program_net: program }).map_err(thrown)
+    }
+
+    #[wasm_bindgen(js_name = pushConfirmed)]
+    pub fn push_confirmed(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, program: f64) -> Result<Vec<f64>, JsError> {
+        self.0.push_confirmed(Bar { t, open: o, high: h, low: l, close: c, volume: v, program_net: program }).map_err(thrown)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

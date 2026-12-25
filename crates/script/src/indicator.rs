@@ -1,0 +1,252 @@
+use std::collections::BTreeSet;
+
+use crate::ast::BinaryOp;
+use crate::builtins::{Builtin, SeriesField};
+use crate::diagnostic::Span;
+use crate::graph::{ExprId, Graph, Node, Ty};
+use crate::plan::reachable;
+use crate::program::Param;
+
+#[derive(Debug, Clone)]
+pub struct Indicator {
+    pub graph: Graph,
+    pub params: Vec<Param>,
+    pub plots: Vec<Plot>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plot {
+    pub value: ExprId,
+    pub label: String,
+    pub shift: i32,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scale {
+    Price,
+    Volume,
+    Other,
+}
+
+impl Scale {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Scale::Price => "price",
+            Scale::Volume => "volume",
+            Scale::Other => "other",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Candle,
+    Sign,
+    Plain,
+}
+
+impl Tone {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Tone::Candle => "candle",
+            Tone::Sign => "sign",
+            Tone::Plain => "none",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Line,
+    Bar,
+}
+
+impl View {
+    pub fn wire(self) -> &'static str {
+        match self {
+            View::Line => "line",
+            View::Bar => "bar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Price,
+    Own,
+}
+
+impl Place {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Place::Price => "price",
+            Place::Own => "own",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub scale: Scale,
+    pub tone: Tone,
+    pub view: View,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    pub looks: Vec<Look>,
+    pub series: Vec<SeriesField>,
+    pub place: Place,
+    pub cloud: Option<[usize; 2]>,
+}
+
+impl Indicator {
+    pub fn layout(&self) -> Layout {
+        let units = units(&self.graph);
+        let measured: Vec<Option<Scale>> = self.plots.iter().map(|p| (units[p.value.index()] != Unit::Constant).then(|| units[p.value.index()].scale())).collect();
+        let mut others = measured.iter().flatten();
+        let shared = others.next().copied().filter(|first| others.all(|s| s == first)).unwrap_or(Scale::Other);
+        let looks: Vec<Look> = self
+            .plots
+            .iter()
+            .zip(&measured)
+            .map(|(plot, scale)| {
+                let tone = match self.graph.node(plot.value) {
+                    Node::Series(SeriesField::Volume | SeriesField::Value) => Tone::Candle,
+                    Node::Series(SeriesField::ProgramNet) => Tone::Sign,
+                    _ => Tone::Plain,
+                };
+                let view = if tone != Tone::Plain || self.graph.ty(plot.value).is_boolean() { View::Bar } else { View::Line };
+                Look { scale: scale.unwrap_or(shared), tone, view }
+            })
+            .collect();
+        let place = if looks.iter().all(|l| l.scale == Scale::Price) { Place::Price } else { Place::Own };
+        let first = |wanted: Builtin| self.plots.iter().position(|p| matches!(self.graph.node(p.value), Node::Call(builtin, _) if *builtin == wanted));
+        let cloud = first(Builtin::IchimokuSpanA).zip(first(Builtin::IchimokuSpanB)).map(|(a, b)| [a, b]);
+        let series: BTreeSet<SeriesField> = reachable(&self.graph, self.plots.iter().map(|p| p.value))
+            .into_iter()
+            .filter_map(|id| match self.graph.node(id) {
+                Node::Series(field) => Some(*field),
+                _ => None,
+            })
+            .collect();
+        Layout { looks, series: series.into_iter().collect(), place, cloud }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Unit {
+    Constant,
+    Measured { price: i32, volume: i32, level: f64 },
+    Unitless,
+}
+
+const PRICE: Unit = Unit::Measured { price: 1, volume: 0, level: 1.0 };
+const VOLUME: Unit = Unit::Measured { price: 0, volume: 1, level: 1.0 };
+const AMOUNT: Unit = Unit::Measured { price: 1, volume: 1, level: 1.0 };
+const LEVEL_EPSILON: f64 = 1e-9;
+
+fn measured(price: i32, volume: i32, level: f64) -> Unit {
+    if price == 0 && volume == 0 { Unit::Unitless } else { Unit::Measured { price, volume, level } }
+}
+
+impl Unit {
+    fn scale(self) -> Scale {
+        match self {
+            Unit::Measured { price, volume, level } if level > LEVEL_EPSILON => match (price, volume) {
+                (1, 0) => Scale::Price,
+                (0 | 1, 1) => Scale::Volume,
+                _ => Scale::Other,
+            },
+            _ => Scale::Other,
+        }
+    }
+
+    fn plus(self, other: Unit, sign: f64) -> Unit {
+        match (self, other) {
+            (Unit::Constant, Unit::Constant) => Unit::Constant,
+            (a @ Unit::Measured { .. }, Unit::Constant) => a,
+            (Unit::Constant, Unit::Measured { price, volume, level }) => Unit::Measured { price, volume, level: sign * level },
+            (Unit::Measured { price, volume, level }, Unit::Measured { price: p, volume: v, level: l }) if price == p && volume == v => Unit::Measured { price, volume, level: level + sign * l },
+            _ => Unit::Unitless,
+        }
+    }
+
+    fn times(self, other: Unit, factor: f64) -> Unit {
+        match (self, other) {
+            (Unit::Constant, Unit::Constant) => Unit::Constant,
+            (Unit::Measured { price, volume, level }, Unit::Constant) | (Unit::Constant, Unit::Measured { price, volume, level }) => Unit::Measured { price, volume, level: level * factor },
+            (Unit::Measured { price, volume, level }, Unit::Measured { price: p, volume: v, level: l }) => measured(price.saturating_add(p), volume.saturating_add(v), level * l),
+            _ => Unit::Unitless,
+        }
+    }
+
+    fn over(self, other: Unit, divisor: f64) -> Unit {
+        match (self, other) {
+            (Unit::Constant, Unit::Constant) => Unit::Constant,
+            (Unit::Measured { price, volume, level }, Unit::Constant) => Unit::Measured { price, volume, level: level / divisor },
+            (Unit::Measured { price, volume, level }, Unit::Measured { price: p, volume: v, level: l }) => measured(price.saturating_sub(p), volume.saturating_sub(v), level / l),
+            _ => Unit::Unitless,
+        }
+    }
+
+    fn either(self, other: Unit) -> Unit {
+        match (self, other) {
+            (Unit::Constant, Unit::Constant) => Unit::Constant,
+            (a @ Unit::Measured { .. }, Unit::Constant) => a,
+            (Unit::Constant, b @ Unit::Measured { .. }) => b,
+            (Unit::Measured { price, volume, level }, Unit::Measured { price: p, volume: v, level: l }) if price == p && volume == v => Unit::Measured { price, volume, level: level.min(l) },
+            _ => Unit::Unitless,
+        }
+    }
+
+    fn spread(self) -> Unit {
+        match self {
+            Unit::Measured { price, volume, .. } => Unit::Measured { price, volume, level: 0.0 },
+            other => other,
+        }
+    }
+}
+
+fn units(graph: &Graph) -> Vec<Unit> {
+    let mut units: Vec<Unit> = Vec::with_capacity(graph.len());
+    for index in 0..graph.len() {
+        let id = graph.id_at(index);
+        if matches!(graph.ty(id), Ty::Number | Ty::Bool) {
+            units.push(Unit::Constant);
+            continue;
+        }
+        let of = |child: ExprId| units[child.index()];
+        let constant = |child: ExprId| graph.constant(child).unwrap_or(1.0);
+        let unit = match graph.node(id) {
+            Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) => PRICE,
+            Node::Series(SeriesField::Volume) => VOLUME,
+            Node::Series(SeriesField::Value) => AMOUNT,
+            Node::Neg(a) => Unit::Constant.plus(of(*a), -1.0),
+            Node::Arith(op, a, b) => match op {
+                BinaryOp::Add => of(*a).plus(of(*b), 1.0),
+                BinaryOp::Sub => of(*a).plus(of(*b), -1.0),
+                BinaryOp::Mul => of(*a).times(of(*b), if of(*a) == Unit::Constant { constant(*a) } else { constant(*b) }),
+                BinaryOp::Div | BinaryOp::FloorDiv => of(*a).over(of(*b), constant(*b)),
+                BinaryOp::Mod | BinaryOp::Pow => Unit::Unitless,
+            },
+            Node::Select { then, otherwise, .. } => of(*then).either(of(*otherwise)),
+            Node::Call(builtin, args) => match builtin {
+                Builtin::Sma | Builtin::Ema | Builtin::Wma | Builtin::Highest | Builtin::Lowest | Builtin::Shift | Builtin::Abs | Builtin::Round | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => of(args[0]),
+                Builtin::Sum => match of(args[0]) {
+                    Unit::Measured { volume: 0, .. } => Unit::Unitless,
+                    other => other,
+                },
+                Builtin::Stdev | Builtin::Change | Builtin::Momentum | Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist => of(args[0]).spread(),
+                Builtin::TrueRange | Builtin::Atr => PRICE.spread(),
+                Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB => PRICE,
+                Builtin::Min | Builtin::Max => of(args[0]).either(of(args[1])),
+                _ => Unit::Unitless,
+            },
+            _ => Unit::Unitless,
+        };
+        units.push(unit);
+    }
+    units
+}
