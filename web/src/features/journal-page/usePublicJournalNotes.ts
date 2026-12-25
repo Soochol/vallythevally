@@ -109,7 +109,7 @@ export function usePublicJournalNotes(
     queryKey,
     queryFn: async ({ signal }) => {
       const { readJournalMonths } = await import("../../journal/journalDocuments");
-      return readJournalMonths(months, fetch, signal, queryClient);
+      return readJournalMonths(months, undefined, signal, queryClient);
     },
     enabled: enabled && accountRef !== null && accountMatches && months.length > 0,
     placeholderData: keepPreviousData,

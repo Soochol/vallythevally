@@ -5,6 +5,7 @@ import { outageBannerDetail, outageBannerText } from "../../api/outage/upstreamO
 import { usePublicMode } from "../../api/serverMode";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { type AppUpdateReason, useAppUpdateStore } from "../../stores/appUpdate";
+import { useAccountSwitchStore } from "../../stores/accountSwitch";
 import { countsAsSeatKey, useDirectUsable, useIpRegistrationNeeded, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { type ConfirmedStops, expectsDirectFeed, hasStops, useRealtimeStopsStore } from "../../stores/realtimeStops";
@@ -21,7 +22,7 @@ import { useConnectKiwoom } from "./useConnectKiwoom";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { useServerTime } from "./useServerTime";
 
-export type ShellAlertId = "orders" | "device" | "ip" | "key" | "stopped" | "connection" | "offline" | "update" | "realtime" | "outage" | "slow" | "save" | "overflow";
+export type ShellAlertId = "orders" | "device" | "account" | "ip" | "key" | "stopped" | "connection" | "offline" | "update" | "realtime" | "outage" | "slow" | "save" | "overflow";
 
 export type ShellAlertTone = "warning" | "danger";
 
@@ -54,6 +55,7 @@ export const ORDERS_BLOCKED_LABEL = "새 주문 막힘";
 export const IP_NEEDED_LABEL = "IP 등록 필요";
 export const KEY_CHECK_LABEL = "키 확인 필요";
 export const NEW_DEVICE_LABEL = "새 기기 확인";
+export const ACCOUNT_SWITCHED_LABEL = "계정 바뀜";
 export const SLOW_NOTICE_LABEL = "시세 응답 지연";
 export const SAVE_FAILED_LABEL = "저장 실패";
 export const RELOAD_NEEDED_LABEL = "새로 고침 필요";
@@ -137,6 +139,16 @@ export const deviceAlert = (item: NewDevice): ShellAlert => ({
   label: NEW_DEVICE_LABEL,
   title: item.refusal === null ? "새 기기에서 키를 내려받았습니다" : "지금 할 일",
   text: "",
+});
+
+export const accountSwitchedAlert = (dismiss: () => void): ShellAlert => ({
+  ...QUIET,
+  id: "account",
+  tone: "warning",
+  label: ACCOUNT_SWITCHED_LABEL,
+  title: "다른 계정으로 로그인했습니다",
+  text: "이 탭은 앞 계정의 화면이어서 지금 계정의 화면으로 다시 열었습니다. 앞 계정의 화면에서 바꾼 것은 지금 계정에 저장하지 않습니다.",
+  action: { label: "확인", run: dismiss, closeOnRun: true },
 });
 
 export const slowAlert = (notice: string): ShellAlert => ({
@@ -293,7 +305,7 @@ function useOverflowAlert(): ShellAlert | null {
   }, [enabled, usable, keyCount, used, overflowCodes]);
 }
 
-const URGENCY: readonly ShellAlertId[] = ["orders", "device", "ip", "key", "stopped", "connection", "offline", "update", "realtime", "outage", "slow", "save", "overflow"];
+const URGENCY: readonly ShellAlertId[] = ["orders", "device", "account", "ip", "key", "stopped", "connection", "offline", "update", "realtime", "outage", "slow", "save", "overflow"];
 
 export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
   alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));
@@ -307,5 +319,6 @@ export function useShellAlerts(): readonly ShellAlert[] {
   const overflow = useOverflowAlert();
   const newDevice = useNewDevice();
   const updateReason = useAppUpdateStore((s) => s.reason);
-  return byUrgency([updateReason === null ? null : updateAlert(updateReason), newDevice === null ? null : deviceAlert(newDevice), connection, feed, outage, slow, save, overflow]);
+  const { noticed, dismiss } = useAccountSwitchStore();
+  return byUrgency([noticed ? accountSwitchedAlert(dismiss) : null, updateReason === null ? null : updateAlert(updateReason), newDevice === null ? null : deviceAlert(newDevice), connection, feed, outage, slow, save, overflow]);
 }

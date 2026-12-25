@@ -7,6 +7,7 @@ import type { JournalMonth } from "../api/generated/contract/JournalMonth";
 import { ApiRequestError, responseError } from "../api/http";
 import { withReadRetry } from "../api/retry";
 import { useServerClock } from "../api/serverClock";
+import { documentFetch } from "../session/documentFetch";
 import { journalEntryToContext, monthsInRange } from "../session/documents";
 import { reportSignedOut } from "../session/signedOut";
 import { opaqueAccountRef } from "./opaqueAccount";
@@ -93,7 +94,7 @@ async function readErrorCode(res: Response): Promise<{ readonly code: string; re
 
 export async function readJournalMonth(
   month: string,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = documentFetch,
   signal?: AbortSignal,
 ): Promise<LoadedJournalMonth> {
   let res: Response;
@@ -135,7 +136,7 @@ export function journalMonthQueryKey(month: string): readonly ["journal", "month
 
 export function readJournalMonths(
   months: readonly string[],
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = documentFetch,
   signal?: AbortSignal,
   queryClient?: QueryClient,
 ): Promise<readonly LoadedJournalMonth[]> {
@@ -208,7 +209,7 @@ function enqueueMonthWrite<T>(month: string, run: () => Promise<T>): Promise<T> 
 
 export async function saveJournalEntry(
   draft: JournalNoteDraft,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = documentFetch,
   now: () => number = () => Date.now(),
 ): Promise<LoadedJournalMonth> {
   const month = draft.day.slice(0, 7);
@@ -253,7 +254,7 @@ export async function fetchPublicEntryContexts(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = documentFetch,
   queryClient?: QueryClient,
 ): Promise<EntryContexts> {
   if (range === null) {

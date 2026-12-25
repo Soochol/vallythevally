@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const { loadAccount } = vi.hoisted(() => ({ loadAccount: vi.fn<() => Promise<void>>() }));
+vi.mock("./accountApi", () => ({ loadAccount }));
+
+const fetcher = vi.fn<typeof fetch>();
+const sentHeader = () => new Headers(fetcher.mock.calls[0]![1]?.headers).get("x-vally-account");
+
+let documentFetch: typeof fetch;
+let useAccountStore: typeof import("../stores/account").useAccountStore;
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ documentFetch } = await import("./documentFetch"));
+  ({ useAccountStore } = await import("../stores/account"));
+  vi.stubGlobal("fetch", fetcher);
+  useAccountStore.setState({ screenAccount: "screen-account" });
+  loadAccount.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe("문서 요청", () => {
+  test("화면 계정을 헤더에 싣고 원래 헤더를 남긴다", async () => {
+    fetcher.mockResolvedValue(Response.json({}));
+    await documentFetch("/v1/documents/settings/main", { headers: { Accept: "application/json" } });
+    expect(sentHeader()).toBe("screen-account");
+    expect(new Headers(fetcher.mock.calls[0]![1]?.headers).get("Accept")).toBe("application/json");
+  });
+
+  test("화면 계정이 없으면 헤더를 붙이지 않는다", async () => {
+    useAccountStore.setState({ screenAccount: null });
+    fetcher.mockResolvedValue(Response.json({}));
+    await documentFetch("/v1/documents/settings/main");
+    expect(sentHeader()).toBeNull();
+  });
+
+  test("계정이 바뀌었다는 거절을 받으면 계정을 다시 읽고 응답은 그대로 돌려준다", async () => {
+    fetcher.mockResolvedValue(Response.json({ code: "account_changed" }, { status: 409 }));
+    const response = await documentFetch("/v1/documents/settings/main", { method: "PUT" });
+    expect(loadAccount).toHaveBeenCalledOnce();
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ code: "account_changed" });
+  });
+
+  test("읽는 동안 온 거절은 한 번의 읽기로 합치고, 실패하면 다음 거절이 다시 읽는다", async () => {
+    let fail: (e: Error) => void = () => {};
+    loadAccount.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetcher.mockImplementation(async () => Response.json({ code: "account_changed" }, { status: 409 }));
+    await documentFetch("/v1/documents/settings/main");
+    await documentFetch("/v1/documents/watchlists/main");
+    expect(loadAccount).toHaveBeenCalledOnce();
+    fail(new Error("offline"));
+    await vi.waitFor(async () => {
+      await documentFetch("/v1/documents/settings/main");
+      expect(loadAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  test("다른 409는 계정을 다시 읽지 않는다", async () => {
+    fetcher.mockResolvedValue(Response.json({ code: "version_conflict", latest: null }, { status: 409 }));
+    await documentFetch("/v1/documents/settings/main", { method: "PUT" });
+    expect(loadAccount).not.toHaveBeenCalled();
+  });
+});

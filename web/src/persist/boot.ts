@@ -10,6 +10,7 @@ import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
 import { type Autosave, startAutosave } from "./autosave";
 import { DEFAULT_OPEN_MESSAGE, takeDefaultOpenRequest } from "./defaultOpen";
+import { adoptUnownedDrafts } from "./draftStorage";
 import { layoutReceipt } from "./layoutReceipt";
 import { restore } from "./restore";
 import { clearLayoutDraft, clearUnsaved, readLayoutDraft, readUnsaved } from "./unsaved";
@@ -43,6 +44,7 @@ function openWithDefaults(message: string) {
 
 export async function boot() {
   if (suspended) return;
+  adoptUnownedDrafts();
   bootAbort?.abort();
   bootAbort = null;
   const toast = (text: string) => useSelectionStore.getState().showToast(text);

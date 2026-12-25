@@ -1,3 +1,4 @@
+import { accountDrafts, type DraftStorage } from "../../persist/draftStorage";
 import { parseRecord, recordKey, UNSAVED_PREFIX, type Intent, type Want } from "./outbox";
 
 export const COMPLETION_PREFIX = "vv.drawing.completed.";
@@ -39,7 +40,7 @@ function parseCompletion(raw: unknown): Completion | null {
 export class DrawingJournal {
   private observed = new Map<string, { order: number; revision: number }>();
 
-  constructor(private storage: Storage = localStorage, private locks: Pick<LockManager, "request"> | undefined = globalThis.navigator?.locks) {}
+  constructor(private storage: DraftStorage = accountDrafts, private locks: Pick<LockManager, "request"> | undefined = globalThis.navigator?.locks) {}
 
   private completion(id: string): Completion | null {
     const raw = this.storage.getItem(completionKey(id));
@@ -62,7 +63,7 @@ export class DrawingJournal {
 
   private intentsFor(id: string): Intent[] {
     const intents: Intent[] = [];
-    for (const k of Object.keys(this.storage)) {
+    for (const k of this.storage.keys()) {
       if (!k.startsWith(UNSAVED_PREFIX) && !k.startsWith(STAGING_PREFIX)) continue;
       const intent = parseJournalRecord(json(this.storage.getItem(k)));
       if (!intent || intent.id !== id) continue;
@@ -73,7 +74,7 @@ export class DrawingJournal {
   }
 
   private pruneCompletions(): void {
-    const keys = Object.keys(this.storage);
+    const keys = this.storage.keys();
     const completionKeys: string[] = [];
     const pendingIds = new Set<string>();
     for (const k of keys) {
@@ -104,7 +105,7 @@ export class DrawingJournal {
   snapshot(): { intents: Intent[]; ids: string[] } {
     const intents: Intent[] = [];
     const ids = new Set<string>();
-    for (const k of Object.keys(this.storage)) {
+    for (const k of this.storage.keys()) {
       if (k.startsWith(COMPLETION_PREFIX)) { this.completion(k.slice(COMPLETION_PREFIX.length)); continue; }
       if (!k.startsWith(UNSAVED_PREFIX) && !k.startsWith(STAGING_PREFIX)) continue;
       const raw = json(this.storage.getItem(k));
@@ -218,7 +219,7 @@ export class DrawingJournal {
     return this.transaction(id, () => {
       this.completion(id);
       this.migrate(id);
-      for (const key of Object.keys(this.storage)) {
+      for (const key of this.storage.keys()) {
         if (!key.startsWith(STAGING_PREFIX)) continue;
         const intent = parseJournalRecord(json(this.storage.getItem(key)));
         if (intent?.id === id && key === stageKey(intent.uuid) && this.retired(intent)) this.retire(intent);
@@ -255,7 +256,7 @@ export class DrawingJournal {
       const shared = current && compareIntent(current, greatest) <= 0 ? current : null;
       let lastRevision = Math.max(previous?.lastRevision ?? 0, intent.lastRevision, shared?.lastRevision ?? 0);
       const retired: Intent[] = [];
-      for (const key of Object.keys(this.storage)) {
+      for (const key of this.storage.keys()) {
         if (!key.startsWith(STAGING_PREFIX)) continue;
         const stage = parseJournalRecord(json(this.storage.getItem(key)));
         if (stage && key === stageKey(stage.uuid) && stage.id === intent.id && compareIntent(stage, greatest) <= 0) {

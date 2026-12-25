@@ -105,6 +105,10 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, code, message)
     }
 
+    pub const fn account_changed() -> Self {
+        Self::conflict("account_changed", "다른 계정으로 로그인되어 있습니다")
+    }
+
     pub const fn unsupported_image_type() -> Self {
         Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", "PNG, JPEG, WebP 이미지만 올릴 수 있습니다")
     }
