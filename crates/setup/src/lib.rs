@@ -37,7 +37,7 @@ pub const MAX_SIMILAR_PATTERNS: usize = 200;
 pub const SIMILAR_PATTERN_LIMIT: usize = JSON_LIMIT;
 
 pub const MAX_CUSTOM_INDICATORS: usize = 100;
-pub const CUSTOM_INDICATOR_SOURCE_LIMIT: usize = 32 * 1024;
+pub const CUSTOM_INDICATOR_SOURCE_LIMIT: usize = script::limits::INDICATOR_SOURCE_BYTES;
 pub const CUSTOM_INDICATOR_LIMIT: usize = JSON_LIMIT + 16 * 1024;
 
 pub const MAX_HEATMAP_THEMES: usize = 100;

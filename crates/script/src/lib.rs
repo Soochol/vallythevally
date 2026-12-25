@@ -35,6 +35,10 @@ pub fn compile(source: &str) -> Result<Program, Vec<Diagnostic>> {
 }
 
 pub fn compile_indicator(source: &str) -> Result<Indicator, Vec<Diagnostic>> {
+    let mut over = Diagnostics::default();
+    if lexer::longer_than(source, limits::INDICATOR_SOURCE_BYTES, &mut over) {
+        return Err(over.into_sorted());
+    }
     parse(source)
         .and_then(|module| check::check_indicator(source, &module, Diagnostics::default()).map_err(Diagnostics::into_sorted))
         .map_err(|errors| errors.into_iter().map(|d| Diagnostic { message: catalog::Mode::Indicator.worded(d.message), ..d }).collect())

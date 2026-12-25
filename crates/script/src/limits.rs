@@ -1,4 +1,5 @@
 pub const SOURCE_BYTES: usize = 64 * 1024;
+pub const INDICATOR_SOURCE_BYTES: usize = 32 * 1024;
 pub const LINES: usize = 2_000;
 pub const NESTING: usize = 32;
 pub const EXPR_DEPTH: u16 = 200;
