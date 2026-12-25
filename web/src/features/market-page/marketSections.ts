@@ -21,6 +21,7 @@ export const MARKET_SECTIONS = [
   { id: "funds", title: "ETF 자금과 고래 체결", group: "funds" },
   { id: "community", title: "커뮤니티", group: "funds" },
   { id: "workspace", title: "보던 시세에서 바로 차트로", group: "funds" },
+  { id: "calendar", title: "다가오는 일정", group: "funds" },
 ] as const satisfies readonly SectionDef[];
 
 export type MarketSectionId = (typeof MARKET_SECTIONS)[number]["id"];

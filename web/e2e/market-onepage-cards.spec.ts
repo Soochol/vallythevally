@@ -109,6 +109,7 @@ test("등락 구획은 9구간 종목 수와 비율, 이동평균선 위 비율,
   await page.goto("/");
   const breadth = section(page, "breadth");
   await expect(breadth.locator(".wl-buckets li")).toHaveCount(9);
+  await expect(breadth.locator(".wl-total")).toHaveText("전체 2,200종목");
   const bucket = breadth.locator('.wl-buckets li[data-bucket="+0.5~+2%"]');
   await expect(bucket.locator("b")).toHaveText("560");
   await expect(bucket.locator("small")).toHaveText("25.5%");
@@ -127,6 +128,24 @@ test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({
   await first.click();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${code}`));
+});
+
+test("주체별 매매 종목의 며칠째 보기는 3일 이상 이어서 사고판 종목만 남기고, 세부 주체를 고르면 오늘로 돌아간다", async ({ page }) => {
+  await page.goto("/");
+  const leaders = section(page, "leaders");
+  await leaders.scrollIntoViewIfNeeded();
+  const span = leaders.getByRole("group", { name: "매매 기간" });
+  await span.getByRole("button", { name: "며칠째" }).click();
+  const kospi = leaders.locator('.iv-market[data-market="kospi"]');
+  await expect(kospi.locator('.iv-leader[data-side="buy"][data-code]')).toContainText(["삼성물산5일째"]);
+  await expect(kospi.locator('.iv-leader[data-side="sell"][data-code]')).toContainText(["LG화학4일째"]);
+
+  await leaders.locator('.iv-whole[data-line="institution"]').click();
+  await expect(kospi.locator('.iv-leader[data-side="buy"][data-code]')).toContainText(["SK하이닉스3일째"]);
+  await expect(kospi.locator('.iv-leader[data-side="sell"][data-code]')).toHaveCount(0);
+
+  await leaders.locator('.iv-detail[data-line="pensionFund"]').click();
+  await expect(span.getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 뒤 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
@@ -223,7 +242,7 @@ test("선물 기간 보기의 수집 전 공백 띠는 다크와 라이트에서
   }
 });
 
-test("시장 카드 그래프 간격, 종목 분포와 구간 이름의 왼쪽 기준선, 1440·1024·390 가로 폭을 지킨다", async ({ page, scenario }) => {
+test("시장 카드 그래프 간격, 종목 분포와 구간 숫자의 같은 축, 1440·1024·390 가로 폭을 지킨다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -243,9 +262,9 @@ test("시장 카드 그래프 간격, 종목 분포와 구간 이름의 왼쪽 �
   await breadth.scrollIntoViewIfNeeded();
   const wall = breadth.locator("canvas.home-swarm");
   await expect(wall).toBeVisible();
-  const [wallBox, countBox, averageBox] = [(await wall.boundingBox())!, (await breadth.locator(".wl-buckets b").first().boundingBox())!, (await breadth.locator(".wl-averages b").first().boundingBox())!];
+  const [wallBox, countBox, averageBox] = [(await wall.boundingBox())!, (await breadth.locator('.wl-buckets li[data-bucket="-0.5~+0.5%"]').boundingBox())!, (await breadth.locator(".wl-averages b").first().boundingBox())!];
   expect(wallBox.height).toBeGreaterThan(64);
-  expect(Math.abs(countBox.x - wallBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(countBox.x + countBox.width / 2 - (wallBox.x + wallBox.width / 2))).toBeLessThanOrEqual(1);
   expect(Math.abs(averageBox.x - wallBox.x)).toBeLessThanOrEqual(1);
 
   const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

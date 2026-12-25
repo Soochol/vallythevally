@@ -424,7 +424,7 @@ async fn transient_current_price_failure_does_not_latch_backfill_and_recovers_on
 }
 
 #[tokio::test]
-async fn weekday_holiday_skips_futures_price_polling_and_does_not_write_price_samples() {
+async fn weekday_holiday_asks_nothing_and_writes_no_sample() {
     let dir = tempfile::tempdir().unwrap();
     let shared = dir.path().join("shared");
     let cal_dir = shared.join("calendar");
@@ -439,6 +439,6 @@ async fn weekday_holiday_skips_futures_price_polling_and_does_not_write_price_sa
     tick(&job, &rest, &shared, &clock).await;
     assert_eq!(kis.count_tr("FHMIF10000000"), 0);
     assert_eq!(kis.count_tr("FHKIF03020200"), 0);
-    let samples = read_samples(&shared);
-    assert_eq!(samples.iter().filter(|s| matches!(s.value, SampleValue::FuturesPrice { .. })).count(), 0);
+    assert_eq!(kis.count_tr("FHPTJ04030000"), 0);
+    assert_eq!(read_samples(&shared).len(), 0);
 }

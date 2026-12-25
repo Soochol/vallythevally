@@ -7,6 +7,8 @@ import {
   disclosureCategoryLabel,
   disclosureCountFor,
   disclosureTitle,
+  isCorrection,
+  mergeSameDisclosures,
   filterDisclosures,
   formatReceiptDay,
   formatRrgIndex,
@@ -150,9 +152,27 @@ describe("proFormat", () => {
     expect(formatReceiptDay("", "2026-11-09")).toBe("");
   });
 
-  it("기재정정 머리를 짧게 적고 14자리 접수번호만 DART 주소로 만든다", () => {
-    expect(disclosureTitle("[기재정정]단일판매ㆍ공급계약체결")).toBe("정정 · 단일판매ㆍ공급계약체결");
-    expect(disclosureTitle(" 유상증자결정 ")).toBe("유상증자결정");
+  it("같은 회사의 같은 공시는 가장 최근 것 하나에 건수를 적는다", () => {
+    const contract = { ...sampleDisclosures[0]!, code: "012450", reportName: "단일판매ㆍ공급계약체결" };
+    const merged = mergeSameDisclosures([{ ...contract, receiptNo: "2" }, { ...contract, receiptNo: "1", reportName: "단일판매·공급계약체결(자율공시)" }, { ...contract, code: "005930" }]);
+    expect(merged.map(({ latest, count }) => [latest.code, latest.receiptNo, count])).toEqual([["012450", "2", 2], ["005930", contract.receiptNo, 1]]);
+  });
+
+  it("정정 머리를 떼어 공시 이름을 짧게 적고 14자리 접수번호만 DART 주소로 만든다", () => {
+    expect(isCorrection("[기재정정]단일판매ㆍ공급계약체결")).toBe(true);
+    expect(isCorrection("단일판매ㆍ공급계약체결")).toBe(false);
+    expect([
+      "[기재정정]단일판매ㆍ공급계약체결",
+      " 유상증자결정 ",
+      "주요사항보고서(전환사채권발행결정)",
+      "연결재무제표기준영업(잠정)실적(공정공시)",
+      "매출액또는손익구조30%(대규모법인은15%)이상변경",
+      "현금ㆍ현물배당결정",
+      "신규시설투자등",
+      "단일판매ㆍ공급계약체결(자회사의 주요경영사항)",
+      "주권매매거래정지 (주식의 병합, 분할 등 전자등록 변경, 말소)",
+      "현금ㆍ현물배당을위한주주명부폐쇄(기준일)결정",
+    ].map(disclosureTitle)).toEqual(["공급계약 체결", "유상증자 결정", "전환사채 발행 결정", "잠정 실적(연결)", "매출·손익 큰 변동", "배당 결정", "신규시설투자등", "공급계약 체결 · 자회사", "거래정지", "배당 기준일 결정"]);
     expect(dartReportUrl("20261109000101")).toBe("https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261109000101");
     for (const receiptNo of ["", "202611090001", "2026110900010a", "20261109000101&x=1"]) expect(dartReportUrl(receiptNo)).toBeNull();
   });

@@ -6,11 +6,11 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use browser_contract::UnixSeconds;
-use browser_contract::market_overview::{GlobalIndexId, GlobalIndexQuote, UsIndexFuturesId, UsIndexFuturesQuote};
+use browser_contract::market_overview::{GlobalIndexId, GlobalIndexQuote, MarketCalendarEvent, MarketCalendarImportance, MarketCalendarKind, MarketCalendarRegion, MarketCalendarTiming, UsIndexFuturesId, UsIndexFuturesQuote};
 use domain::{KstDate, KstTime, TimeOfDay};
 use market_time::Clock;
 use serde_json::{Value, json};
-use shared_data::{Broker, DataKind, GlobalIndicesBody, Header, SourceKey, UsIndexFuturesBody, data_path, write_snapshot_at};
+use shared_data::{Broker, DataKind, GlobalIndicesBody, Header, MarketCalendarBody, MarketCalendarFeed, MarketCalendarFeedId, SourceKey, UsIndexFuturesBody, data_path, write_snapshot_at};
 use shared_reads::{Reads, ReadsConfig};
 use tower::ServiceExt;
 
@@ -141,4 +141,41 @@ async fn shared_reads_serves_empty_then_populated_us_index_futures_snapshot() {
             {"id": "russell2000", "price": 2705.2, "change": -2.2, "changeRate": -0.08, "asOf": as_of}
         ]
     }));
+}
+
+#[tokio::test]
+async fn shared_reads_serves_the_market_calendar_in_time_order() {
+    let h = Harness::start();
+    h.refresh().await;
+
+    let (status, empty) = h.get("/api/market-overview/calendar").await;
+    assert_eq!(status, 200);
+    assert_eq!(empty, json!({"updatedAt": null, "events": []}));
+
+    let as_of = at(DAY, 9, 50).unix();
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let event = |name: &str, timing| MarketCalendarEvent {
+        day: browser_contract::KstDate(day),
+        timing,
+        region: MarketCalendarRegion::Korea,
+        kind: MarketCalendarKind::Indicator,
+        importance: MarketCalendarImportance::Normal,
+        name: name.to_owned(),
+        expected: false,
+        source: "한국은행".to_owned(),
+    };
+    let feed = |id, events| MarketCalendarFeed { id, received_at: as_of, events };
+    let header = Header::new(DataKind::MarketCalendar, day, as_of, as_of, Vec::new());
+    write_snapshot_at(data_path(h.dir.path(), DataKind::MarketCalendar, DAY, "json"), header, MarketCalendarBody { feeds: vec![
+        feed(MarketCalendarFeedId::YearlyTable, vec![event("밤 발표", MarketCalendarTiming::At { at: UnixSeconds(at(DAY, 22, 30).unix()) }), event("시각 미정", MarketCalendarTiming::Undecided)]),
+        feed(MarketCalendarFeedId::Rules, vec![event("아침 발표", MarketCalendarTiming::At { at: UnixSeconds(at(DAY, 6, 0).unix()) }), event("휴장", MarketCalendarTiming::AllDay)]),
+    ] }).unwrap();
+    h.refresh().await;
+
+    let (status, populated) = h.get("/api/market-overview/calendar").await;
+    assert_eq!(status, 200);
+    assert_eq!(populated["updatedAt"], as_of);
+    let names: Vec<&str> = populated["events"].as_array().unwrap().iter().map(|event| event["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["휴장", "아침 발표", "시각 미정", "밤 발표"]);
+    assert_eq!(populated["events"][3]["timing"], json!({"kind": "at", "at": at(DAY, 22, 30).unix()}));
 }

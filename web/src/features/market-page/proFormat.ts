@@ -198,11 +198,55 @@ export function formatReceiptDay(receiptDate: string, todayIso: string): string 
   return year === today.slice(0, 4) ? monthDay : `${year}.${monthDay}`;
 }
 
-const CORRECTION_PREFIX = "[기재정정]";
+const CORRECTION_MARK = /^\[(?:기재정정|첨부정정)\]\s*/;
 
-export function disclosureTitle(reportName: string): string {
-  const name = reportName.trim();
-  return name.startsWith(CORRECTION_PREFIX) ? `정정 · ${name.slice(CORRECTION_PREFIX.length).trim()}` : name;
+const SHORT_TITLES: readonly (readonly [RegExp, string])[] = [
+  [/\s*\(자회사의 주요경영사항\)$/, " · 자회사"],
+  [/^현금[ㆍ·]현물배당을위한주주명부폐쇄\(기준일\)결정/, "배당 기준일 결정"],
+  [/^주주명부폐쇄기간또는기준일설정/, "기준일 설정"],
+  [/^유동성공급계약의(체결|해지)/, "유동성공급계약 $1"],
+  [/^연결재무제표기준영업실적등에대한전망/, "실적 전망(연결)"],
+  [/^영업실적등에대한전망/, "실적 전망"],
+  [/^주권매매거래정지기간변경.*$/, "거래정지 기간 변경"],
+  [/^주권매매거래정지해제.*$/, "거래정지 해제"],
+  [/^주권매매거래정지.*$/, "거래정지"],
+  [/^전환사채\(해외전환사채포함\)발행후만기전사채취득/, "전환사채 만기 전 취득"],
+  [/^유상증자또는주식관련사채등의청약결과/, "청약 결과"],
+  [/^증권발행결과/, "증권 발행 결과"],
+  [/^투자판단관련주요경영사항\s*\((.+)\)$/, "$1"],
+  [/^주식(배당|소각)결정/, "주식 $1 결정"],
+  [/^주요사항보고서\((.+)\)$/, "$1"],
+  [/\((?:자율공시|공정공시)\)/g, ""],
+  [/^단일판매[ㆍ·]공급계약\s*(체결|해지)/, "공급계약 $1"],
+  [/^매출액또는손익구조.*변(?:경|동)$/, "매출·손익 큰 변동"],
+  [/^연결재무제표기준영업\(잠정\)실적$/, "잠정 실적(연결)"],
+  [/^영업\(잠정\)실적$/, "잠정 실적"],
+  [/^현금[ㆍ·]현물배당\s*결정$/, "배당 결정"],
+  [/^자기주식\s*(취득|처분|소각)/, "자사주 $1"],
+  [/^(유상증자|무상증자|유무상증자|전환사채권발행|신주인수권부사채권발행|교환사채권발행)\s*결정$/, "$1 결정"],
+  [/사채권발행/, "사채 발행"],
+];
+
+export const isCorrection = (reportName: string): boolean => CORRECTION_MARK.test(reportName.trim());
+
+export const disclosureTitle = (reportName: string): string =>
+  SHORT_TITLES.reduce((title, [pattern, short]) => title.replace(pattern, short).trim(), reportName.trim().replace(CORRECTION_MARK, "").trim());
+
+export interface DisclosureEntry {
+  readonly latest: MarketOverviewDisclosureItem;
+  readonly title: string;
+  readonly count: number;
+}
+
+export function mergeSameDisclosures(items: readonly MarketOverviewDisclosureItem[]): DisclosureEntry[] {
+  const entries = new Map<string, DisclosureEntry>();
+  for (const item of items) {
+    const title = disclosureTitle(item.reportName);
+    const key = `${item.code} ${title}`;
+    const known = entries.get(key);
+    entries.set(key, known === undefined ? { latest: item, title, count: 1 } : { ...known, count: known.count + 1 });
+  }
+  return [...entries.values()];
 }
 
 export function dartReportUrl(receiptNo: string): string | null {

@@ -620,6 +620,18 @@ async fn holiday_1000_falls_back_to_previous_trading_day_for_weekend_and_weekday
 }
 
 #[tokio::test]
+async fn samples_and_snapshots_dated_on_a_holiday_never_replace_the_previous_trading_day() {
+    let mon = KstDate::new(2026, 11, 9).unwrap();
+    let holiday = KstDate::new(2026, 11, 10).unwrap();
+    let mon_samples = vec![investor_sample(time(mon, 15, 30), Market::Kospi, 520)];
+    let holiday_samples = vec![investor_sample(time(holiday, 9, 0), Market::Kospi, 999), investor_sample(time(holiday, 9, 1), Market::Kospi, 999)];
+    let (host, _dir) = FakeHost::with_shared_samples_snapshot_and_holidays(time(holiday, 10, 0), &[(mon, mon_samples), (holiday, holiday_samples)], None, &[holiday]).await;
+    let Json(card) = intraday_flow_card(&host, &kospi_query()).await.unwrap();
+    assert_eq!(card.day, api::KstDate(mon));
+    assert_eq!(card.points.iter().map(|point| point.foreign_eok).collect::<Vec<_>>(), [Some(520)]);
+}
+
+#[tokio::test]
 async fn repeated_night_minute_lines_keep_latest_received_at_and_night_only_day_returns_night() {
     let day = KstDate::new(2026, 12, 9).unwrap();
     let m1805 = time(day, 18, 5);

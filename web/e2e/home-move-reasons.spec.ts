@@ -253,14 +253,13 @@ test("등락 이유 조회는 화면에 보이기 전에는 나가지 않고 노
     .toEqual({ up: initialUp + 1, down: initialDown + 1 });
 });
 
-test("등락 이유 구획은 이유가 잡힌 종목이 없으면 빈 안내를 보인다", async ({ page, scenario }) => {
+test("오른 이유와 내린 이유가 모두 비면 등락 이유 구획을 접는다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   const home = await openHome(page);
   const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
 
-  await expect(section.locator("[data-home-move-reason-list='up']")).toContainText("오늘 오른 이유가 잡힌 종목이 없습니다");
-  await expect(section.locator("[data-home-move-reason-list='down']")).toContainText("오늘 내린 이유가 잡힌 종목이 없습니다");
+  await expect(section).toHaveCount(0);
 });
 
 test("등락 이유 조회가 실패하면 오류 안내를 보이고 다시 시도로 복구한다", async ({ page, scenario }) => {

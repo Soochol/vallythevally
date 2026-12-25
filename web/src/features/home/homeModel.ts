@@ -1,3 +1,4 @@
+import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
@@ -6,7 +7,7 @@ import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { endsWithFinalConsonant } from "../../lib/josa";
-import { formatEok } from "../market-page/marketFormat";
+import { formatEok, readableThemeName } from "../market-page/marketFormat";
 import {
   formatMoveReasonPrimary,
   formatMoveReasonSince,
@@ -121,15 +122,18 @@ export function buildHomeThemeRows(
 export function buildThemeTitle(rows: readonly HomeThemeRow[], direction: ThemeDirection): string | null {
   const top = rows[0];
   if (top === undefined) return null;
-  const name = top.name.endsWith("테마") ? top.name : `${top.name} 테마`;
+  const readable = readableThemeName(top.name);
+  const name = readable.endsWith("테마") ? readable : `${readable} 테마`;
   return `${name}가 ${Math.abs(top.rate).toFixed(1)}%로 가장 많이 ${direction === "up" ? "올랐습니다" : "내렸습니다"}`;
 }
 
-export const THEME_ROW_HEIGHT = 58;
+export const THEME_ROW_HEIGHT = 72;
+export const THEME_MIDDLE_Y = 27;
 const THEME_DOT_MIN_PX = 5;
 const THEME_DOT_MAX_PX = 24;
 const THEME_SIDE_ROOM_PX = 14;
-const THEME_LABEL_GAP_PX = 8;
+const THEME_LABEL_GAP_PX = 15;
+const THEME_LABEL_SPACE_PX = 10;
 const THEME_LETTER_PX = 13;
 const THEME_LABEL_MIN_WIDTH_PX = 420;
 const WIDE_THEME_TICKS: readonly number[] = [-30, -10, -3, 0, 3, 10, 30];
@@ -145,28 +149,33 @@ export interface ThemeDot {
   readonly r: number;
 }
 
-export interface ThemeStrip {
-  readonly dots: readonly ThemeDot[];
-  readonly label: { readonly text: string; readonly x: number; readonly anchor: "start" | "end" } | null;
+export interface ThemeLabel {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
 }
 
-export function layoutThemeStrip(stocks: readonly HomeStock[], width: number): ThemeStrip {
+export interface ThemeStrip {
+  readonly dots: readonly ThemeDot[];
+  readonly labels: readonly ThemeLabel[];
+}
+
+export function layoutThemeStrip(stocks: readonly HomeStock[], width: number, direction: ThemeDirection): ThemeStrip {
   const dots = stocks.map((stock) => ({
     stock,
     x: themeRateX(stock.rate, width),
     r: clamp(THEME_DOT_MIN_PX, Math.sqrt(stock.amountWon / WON_PER_EOK) * 0.5, THEME_DOT_MAX_PX),
   }));
   const lead = dots[0];
-  if (lead === undefined || width < THEME_LABEL_MIN_WIDTH_PX) return { dots, label: null };
-  const labelWidth = lead.stock.name.length * THEME_LETTER_PX;
-  const isFree = (from: number, to: number) =>
-    from >= 0 && to <= width && dots.every((dot) => dot === lead || dot.x + dot.r < from || dot.x - dot.r > to);
-  const right = lead.x + lead.r + THEME_LABEL_GAP_PX;
-  const left = lead.x - lead.r - THEME_LABEL_GAP_PX;
-  if (isFree(right, right + labelWidth)) return { dots, label: { text: lead.stock.name, x: right, anchor: "start" } };
-  if (isFree(left - labelWidth, left)) return { dots, label: { text: lead.stock.name, x: left, anchor: "end" } };
-  const outside = Math.min(...dots.map((dot) => dot.x - dot.r)) - THEME_LABEL_GAP_PX;
-  return { dots, label: outside >= labelWidth ? { text: lead.stock.name, x: outside, anchor: "end" } : null };
+  if (lead === undefined) return { dots, labels: [] };
+  const mover = dots.reduce((far, dot) => ((direction === "up" ? dot.stock.rate > far.stock.rate : dot.stock.rate < far.stock.rate) ? dot : far), lead);
+  const y = THEME_MIDDLE_Y + Math.max(...dots.map((dot) => dot.r)) + THEME_LABEL_GAP_PX;
+  const halfOf = (dot: ThemeDot) => (dot.stock.name.length * THEME_LETTER_PX) / 2;
+  const labelOf = (dot: ThemeDot): ThemeLabel => ({ text: dot.stock.name, x: clamp(halfOf(dot), dot.x, width - halfOf(dot)), y });
+  const leadLabel = labelOf(lead);
+  const moverLabel = labelOf(mover);
+  const apart = Math.abs(moverLabel.x - leadLabel.x) >= halfOf(mover) + halfOf(lead) + THEME_LABEL_SPACE_PX;
+  return { dots, labels: mover !== lead && apart ? [leadLabel, moverLabel] : [leadLabel] };
 }
 
 export interface HomeEtfRow {
@@ -181,6 +190,31 @@ export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_E
     .filter((row) => Number.isFinite(row.flowWon) && row.flowWon > 0)
     .toSorted((a, b) => b.flowWon - a.flowWon)
     .slice(0, limit);
+}
+
+export interface HomeEtfPickRow {
+  readonly code: SymbolCode;
+  readonly name: string;
+  readonly etfCount: number;
+  readonly funds: string;
+}
+
+const MIN_SHARED_ETFS = 2;
+
+export function buildHomeEtfPickRows(rows: readonly EtfAccumulationRow[], limit = HOME_ETF_LIMIT): readonly HomeEtfPickRow[] {
+  return rows
+    .filter((row) => row.buyingEtfCount >= MIN_SHARED_ETFS)
+    .toSorted((a, b) => b.buyingEtfCount - a.buyingEtfCount)
+    .slice(0, limit)
+    .map((row) => {
+      const first = row.contributors.find(({ kind }) => kind === "added" || kind === "increased");
+      return {
+        code: row.code,
+        name: row.name,
+        etfCount: row.buyingEtfCount,
+        funds: first === undefined ? "" : `${first.fundName} 외 ${row.buyingEtfCount - 1}개`,
+      };
+    });
 }
 
 export function formatFlowBasis(toDate: string | null, days: number): string {

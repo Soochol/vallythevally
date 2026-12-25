@@ -199,7 +199,7 @@ systemctl --user enable --now vally-recommended-themes.timer
 | `~/vally-data/tikk-api/api.db` | 계정·문서·감사·주문 장부([백업과 복구](multiuser-deploy.md#api-db-백업과-복구)) | `tikk-api` |
 | `~/vally-data/tikk-web/` | 공개 웹 파일 | `deploy/multiuser-install` |
 | `~/vally-data/tikk-caddy/` | 입구 인증서와 설정 | Caddy |
-| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`), `vally-recommended-themes`(`shared/recommended-themes.json`) |
+| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`), `vally-market-calendar`(`shared/market-calendar/`), `vally-recommended-themes`(`shared/recommended-themes.json`) |
 | `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 스크리너 저장소와 읽기 전용 사본 | `vally-screener` |
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |

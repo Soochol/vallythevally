@@ -97,7 +97,7 @@ test("코스피 지수만 503으로 실패해도 코스닥이 살아 있으면 �
   await expect(freshness).not.toContainText("받지 못함");
 });
 
-test("공시 알약의 개수는 필터 가능한 항목 수와 같고 알약을 누르면 그 유형만 남는다", async ({ page, scenario }) => {
+test("공시 유형의 개수는 필터 가능한 항목 수와 같고 유형을 누르면 그 유형만 남는다", async ({ page, scenario }) => {
   const base = marketOverviewBaseline(new URL("http://host/api/market-overview/pro?scope=all"), "GET")!.body as Record<string, unknown>;
   const items = Array.from({ length: 30 }, (_, idx) => ({
     code: "005930",
