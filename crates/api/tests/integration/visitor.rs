@@ -116,7 +116,7 @@ const CHART_READS: [&str; 19] = [
     "/api/symbols/IDX:001",
 ];
 
-const REALTIME_READS: [&str; 7] = [
+const REALTIME_READS: [&str; 14] = [
     "/api/symbols/005930/order-book?venue=combined",
     "/api/symbols/005930/quote-depth?period=15m",
     "/api/symbols/005930/trades?venue=combined",
@@ -124,18 +124,18 @@ const REALTIME_READS: [&str; 7] = [
     "/api/symbols/005930/program-trades",
     "/api/symbols/005930/fresh-walls?date=20261109&windowMin=5",
     "/api/symbols/005930/expected-history?venue=combined",
+    "/api/book-replay/access",
+    "/api/symbols/005930/book-replay?date=20261106",
+    "/api/symbols/005930/book-replay/days",
+    "/api/symbols/005930/book-replay/meta?date=20261106",
+    "/api/symbols/005930/book-replay/span?date=20261106&startMinute=540",
+    "/api/symbols/005930/book-replay/trades-day?date=20261106",
+    "/api/symbols/005930/book-replay/program?date=20261106",
 ];
 
-const ALWAYS_CLOSED: [(&str, &str); 43] = [
-    ("GET", "/api/book-replay/access"),
+const ALWAYS_CLOSED: [(&str, &str); 36] = [
     ("GET", "/api/book-replay/catalog"),
-    ("GET", "/api/symbols/005930/book-replay"),
-    ("GET", "/api/symbols/005930/book-replay/days"),
-    ("GET", "/api/symbols/005930/book-replay/meta"),
-    ("GET", "/api/symbols/005930/book-replay/span"),
     ("GET", "/api/symbols/005930/book-replay/trades"),
-    ("GET", "/api/symbols/005930/book-replay/trades-day"),
-    ("GET", "/api/symbols/005930/book-replay/program"),
     ("GET", "/api/premarket/snapshot"),
     ("GET", "/api/symbols/005930/premarket/days"),
     ("GET", "/api/symbols/005930/premarket/compare"),

@@ -59,7 +59,7 @@ function stubPhoneMatchMedia() {
 }
 
 describe("LoginPopover", () => {
-  test("Google·네이버만 켜지면 큰 로그인 버튼을 렌더링하고 네이버 버튼에 심볼 SVG와 클릭 전달을 갖춘다", () => {
+  test("Google·네이버만 켜지면 큰 로그인 버튼을 렌더링하고 두 버튼에 심볼 SVG와 클릭 전달을 갖춘다", () => {
     installDomShims();
     const onLogin = vi.fn();
     render(<Harness onLogin={onLogin} />);
@@ -71,7 +71,8 @@ describe("LoginPopover", () => {
     expect(screen.queryByTestId("phone-login-sheet")).toBeNull();
     expect(screen.getByRole("dialog", { name: "로그인" }).className).toContain("ui-popover");
     expect(googleButton).toBeTruthy();
-    expect(googleButton.querySelector("svg")).toBeNull();
+    expect(googleButton.className).toContain("landing-google-login");
+    expect(googleButton.querySelectorAll('svg[aria-hidden="true"] path')).toHaveLength(4);
     expect(naverButton).toBeTruthy();
     expect(symbol).not.toBeNull();
     expect(symbol?.querySelector("path")).not.toBeNull();
@@ -161,6 +162,16 @@ describe("LoginPopover", () => {
     }
   });
 
+  test("tokens.css가 모든 테마에서 Google 로그인 단추의 공식 색을 유지한다", () => {
+    for (const theme of THEME_KEYS) {
+      const tokens = parseThemeProperties(tokensCss, theme);
+      expect(tokens.get("--google-bg"), theme).toBe("#FFFFFF");
+      expect(tokens.get("--google-ink"), theme).toBe("#1F1F1F");
+      expect(tokens.get("--google-line"), theme).toBe("#747775");
+      expect(["blue", "green", "yellow", "red"].map((name) => tokens.get(`--google-${name}`)), theme).toEqual(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
+    }
+  });
+
   test("폰에서는 바텀 시트로 열리고 48px 로그인 버튼, 동의 안내, 44px 약관 링크를 렌더링한다", () => {
     stubPhoneMatchMedia();
     const onLogin = vi.fn();
@@ -183,7 +194,9 @@ describe("LoginPopover", () => {
 
     const googleButton = within(sheet).getByRole("button", { name: "Google로 로그인" });
     const naverButton = within(sheet).getByRole("button", { name: "네이버 로그인" });
+    expect(googleButton.className).toContain("landing-google-login");
     expect(googleButton.className).toContain("landing-sheet-google");
+    expect(googleButton.querySelectorAll('svg[aria-hidden="true"] path')).toHaveLength(4);
     expect(naverButton.className).toContain("landing-naver-login");
     expect(naverButton.className).toContain("landing-sheet-naver");
     expect(naverButton.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
@@ -203,7 +216,7 @@ describe("LoginPopover", () => {
     expect(privacyLink.getAttribute("target")).toBe("_blank");
     expect(privacyLink.className).toContain("landing-sheet-legal-link");
 
-    expect(landingCss).toMatch(/\.landing-sheet-google\s*\{[^}]*min-height:\s*48px[^}]*box-shadow:\s*var\(--ring-strong\)/);
+    expect(landingCss).toMatch(/\.landing-sheet-google,\s*\.landing-sheet-naver\s*\{[^}]*min-height:\s*48px/);
     expect(landingCss).toMatch(/\.landing-sheet-naver\s*\{[^}]*min-height:\s*48px/);
     expect(landingCss).toMatch(/\.landing-sheet-legal-link\s*\{[^}]*display:\s*inline-flex[^}]*min-height:\s*var\(--touch-min\)/);
 

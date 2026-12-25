@@ -3,9 +3,9 @@ import { useServerModeStore } from "../api/serverMode";
 import type { WindowKind } from "../layout/kinds";
 import { isVisitor, useIsVisitor } from "./persist";
 
-export type MemberFeature = "layout" | "watchlist" | "drawing" | "replay" | "community" | "settings";
+export type MemberFeature = "layout" | "watchlist" | "drawing" | "community" | "settings";
 
-export type GatedAction = MemberFeature | "realtime" | { readonly window: WindowKind } | { readonly page: string };
+export type GatedAction = MemberFeature | "realtime" | "replay" | { readonly window: WindowKind } | { readonly page: string };
 
 const VISITOR_WINDOWS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "book", "trades", "program", "ranking"]);
 const VISITOR_PAGES: ReadonlySet<string> = new Set(["workspace", "home"]);
@@ -28,7 +28,7 @@ export const openLoginPrompt = (): void => useLoginPromptStore.setState({ open: 
 export const closeLoginPrompt = (): void => useLoginPromptStore.setState({ open: false });
 
 export function needsLogin(action: GatedAction): boolean {
-  if (action === "realtime") return visitorRealtimeClosed();
+  if (action === "realtime" || action === "replay") return visitorRealtimeClosed();
   if (typeof action === "string") return true;
   return "window" in action ? !VISITOR_WINDOWS.has(action.window) : !VISITOR_PAGES.has(action.page);
 }

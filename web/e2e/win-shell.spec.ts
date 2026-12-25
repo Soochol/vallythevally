@@ -242,6 +242,8 @@ test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
   const idle = closeOf(page, "watchlist");
+  const chartToolsLine = windowHeaderById(page, "cell-0").locator(".head-tools-sep");
+  await expect(chartToolsLine).toHaveCSS("opacity", "1");
   await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
   await expect.poll(() => resizeMarkOpacity(page, "cell-0")).not.toBe("0");
   await expect(idle).toHaveCSS("opacity", "0");
@@ -267,6 +269,7 @@ test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 �
   await expect(idle).toHaveCSS("opacity", "0");
   await expect.poll(() => resizeMarkOpacity(page, "watchlist")).not.toBe("0");
   await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
+  await expect(chartToolsLine).toHaveCSS("opacity", "0");
 });
 
 test.describe("터치 화면", () => {
