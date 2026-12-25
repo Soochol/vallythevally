@@ -6,8 +6,9 @@ import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
 import { disableSharedWorker, FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
+import { ScreenAccountGuard } from "./fixtures/screen-account";
 import { PHONE } from "./phone";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert, windowHeader } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectSaved, pickDesktopVenue, test as base, shellAlert, openShellAlert, windowHeader } from "./harness";
 import { grabPoint } from "./window-grab";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -606,4 +607,22 @@ test.describe("공개 모드 전역 실시간 상태", () => {
     await expect.poll(() => hub.open().length, { timeout: 20_000 }).toBe(1);
     await expect(notice).not.toContainText("실시간 아님");
   });
+});
+
+test("다른 탭에서 계정이 바뀐 뒤 끊긴 실시간을 다시 이을 때 새 계정으로 입장권을 받지 않고 탭이 다시 열려 알린다", async ({ page, context, scenario, hub }) => {
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: "AAAAAAAAAAAAAAAAAAAAAA" });
+  const guard = await ScreenAccountGuard.install(context, scenario);
+  marketWindows(scenario);
+  await showTab(page, /^체결/, "trades-window");
+  await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+  await expectSaved(page);
+
+  scenario.publicMode.enable({ ...PUBLIC_SESSION, account: "BBBBBBBBBBBBBBBBBBBBBB" });
+  hub.open()[0]!.close();
+  await expect.poll(() => guard.refusedPaths()).toContain("/v1/tickets");
+
+  await expect(shellAlert(page).filter({ hasText: "계정 바뀜" })).toBeVisible();
+  await expect(await openShellAlert(page)).toContainText("다른 계정으로 로그인했습니다");
+  await expect.poll(() => hub.open().length).toBe(1);
+  expect(guard.acceptedFromOtherScreens()).toEqual([]);
 });

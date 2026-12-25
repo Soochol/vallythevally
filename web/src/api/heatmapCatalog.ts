@@ -5,7 +5,7 @@ import type { CatalogTheme } from "./generated/contract/CatalogTheme";
 import type { HeatmapCatalog } from "./generated/contract/HeatmapCatalog";
 import type { HeatmapCatalogChanges } from "./generated/contract/HeatmapCatalogChanges";
 import type { HeatmapCatalogPublish } from "./generated/contract/HeatmapCatalogPublish";
-import { ApiRequestError, getJson, responseError } from "./http";
+import { ApiRequestError, getJson, responseError, sessionFetch } from "./http";
 
 export const HEATMAP_CATALOG_PATH = "/v1/heatmap/catalog";
 export const HEATMAP_CATALOG_CHANGES_PATH = "/v1/heatmap/catalog/changes";
@@ -62,7 +62,7 @@ export async function publishCatalog(
   };
   let response: Response;
   try {
-    response = await fetch(HEATMAP_CATALOG_PATH, {
+    response = await sessionFetch(HEATMAP_CATALOG_PATH, {
       method: "PUT",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -73,13 +73,12 @@ export async function publishCatalog(
     throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
   }
   if (response.status === 409) {
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await response.clone().json().catch(() => null);
     const conflict = parseConflict(body);
     if (conflict !== null) {
       client.setQueryData(HEATMAP_CATALOG_KEY, conflict.latest);
       return { ok: false, kind: "conflict", latest: conflict.latest };
     }
-    throw new ApiRequestError("conflict", "다른 곳에서 먼저 게시했습니다");
   }
   if (!response.ok) throw await responseError(response);
   const saved: unknown = await response.json();

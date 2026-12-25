@@ -1,6 +1,7 @@
 import type { KeyOwnerConflict } from "../../api/generated/contract/KeyOwnerConflict";
 import type { KeyOwnerPlace } from "../../api/generated/contract/KeyOwnerPlace";
 import { deviceStorage } from "../../lib/deviceStorage";
+import { accountFetch } from "../../session/accountFetch";
 import { isDesktopApp } from "../../shell";
 import type { EngineAppCommand, EngineKeyListing } from "../../vault/protocol";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../ticket";
@@ -277,6 +278,7 @@ export class KeyOwnerCoordinator {
         }
         continue;
       }
+      if (code === "account_changed") return "failed";
       if (response.status === 409) {
         const conflict = await conflictOf(response);
         this.port.command({ type: "key_owner", id: listing.id, owned: false });
@@ -336,7 +338,7 @@ export class KeyOwnerCoordinator {
       }
       if (response.status !== 409) continue;
       const code = (await conflictOf(response)).code;
-      if (!this.owned.has(id)) continue;
+      if (code === "account_changed" || !this.owned.has(id)) continue;
       this.owned.delete(id);
       if (code === "taken_over") {
         this.port.command({ type: "key_owner", id, owned: false });
@@ -401,7 +403,7 @@ const FORGETFUL_STORAGE: KeyOwnerDeps["storage"] = { getItem: () => null, setIte
 
 export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
   return {
-    fetch: (input, init) => fetch(input, init),
+    fetch: accountFetch,
     signer,
     now: () => Date.now(),
     setTimer: (run, ms) => setTimeout(run, ms),

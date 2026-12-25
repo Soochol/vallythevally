@@ -267,6 +267,8 @@ export function resetApiSession(): void {
   session = NO_SESSION;
 }
 
+export const sessionFetch: typeof fetch = (input, init) => session.accountFetch(input, init);
+
 const retryHold = new RetryHold<ApiRequestError>(() => serverNow(useServerClock.getState().serverTimeOrigin));
 
 async function request(path: string, init: RequestInit): Promise<Response> {

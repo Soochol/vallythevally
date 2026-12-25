@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { useAccountStore } from "../../stores/account";
 import type { EngineAppCommand } from "../../vault/protocol";
 import type { DeviceSigner } from "../ticket";
 import { browserKeyOwnerDeps, claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
@@ -499,5 +500,79 @@ describe("F95 다른 곳이 쥔 키만 있는 브라우저의 장부 읽기", ()
     const before = rig.orderReads;
     await rig.advance(KEY_OWNER_BEAT_MS * 3);
     expect(rig.orderReads).toBe(before);
+  });
+});
+
+describe("다른 계정으로 바뀐 세션", () => {
+  const refusal = () => json(409, { code: "account_changed", message: "다른 계정으로 로그인되어 있습니다" });
+  const started = async (rig: Rig) => {
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    return owner;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useAccountStore.setState({ status: null, screenAccount: null });
+  });
+
+  test("claim이 거절되면 다른 곳에서 쓰는 중으로 알리지 않고 30초 뒤 다시 한다", async () => {
+    const rig = new Rig();
+    rig.answers.push(refusal);
+    await started(rig);
+    expect(rig.commands).toEqual([]);
+    expect(rig.reports).toEqual([]);
+    await rig.advance(KEY_OWNER_RETRY_MS);
+    expect(rig.paths()).toEqual(["claim", "claim"]);
+  });
+
+  test("기기 키 묶기가 거절되면 claim을 다시 보내지 않고 다른 곳에서 쓰는 중으로 알리지 않는다", async () => {
+    const rig = new Rig();
+    rig.answers.push(() => json(409, { code: "device_key_required", message: "" }), refusal);
+    await started(rig);
+    expect(rig.paths()).toEqual(["claim", "/v1/device-key"]);
+    expect(rig.reports).toEqual([]);
+  });
+
+  test("beat가 거절되면 주인 상태를 바꾸거나 다시 claim하지 않는다", async () => {
+    const rig = new Rig();
+    await started(rig);
+    rig.answers.push(refusal);
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    expect(rig.paths()).toEqual(["claim", "beat"]);
+    expect(rig.commands).toEqual([{ type: "key_owner", id: ID, owned: true }]);
+    expect(rig.reports).toEqual([[ID, "owned", undefined]]);
+  });
+
+  test("브라우저가 보내는 등록·갱신·해제에 화면의 계정을 싣는다", async () => {
+    const rig = new Rig();
+    const screens: [string, string | null][] = [];
+    useAccountStore.setState({ status: { state: "signed_out" }, screenAccount: "screen-account" });
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      screens.push([path, new Headers(init?.headers).get("x-vally-account")]);
+      return json(200, { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 });
+    });
+    const timers: (() => void)[] = [];
+    const owner = new KeyOwnerCoordinator(
+      { ...browserKeyOwnerDeps(rig.signer), locks: null, channel: null, setTimer: (run) => timers.push(run), clearTimer: () => undefined },
+      { command: () => undefined },
+      () => undefined,
+    );
+    owner.start();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    timers[0]!();
+    await vi.waitFor(() => expect(screens).toHaveLength(2));
+    owner.keys([]);
+    await vi.waitFor(() => expect(screens).toEqual([
+      ["/v1/key-owners/claim", "screen-account"],
+      ["/v1/key-owners/beat", "screen-account"],
+      ["/v1/key-owners/release", "screen-account"],
+    ]));
   });
 });
