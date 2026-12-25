@@ -4,7 +4,7 @@ import { workArea } from "../layout/canvas/geometry";
 import { windowId, type WindowId } from "../layout/kinds";
 import type { DockNode, Placement } from "../layout/placement";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
-import { DEFAULT_LAYOUT, useLayoutStore, type EditableLayout, type WindowState } from "./layout";
+import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore, type EditableLayout, type WindowState } from "./layout";
 import { canStartSymbolSet } from "./symbolDrag";
 import { useUiStore } from "./ui";
 
@@ -13,6 +13,7 @@ const state = () => useLayoutStore.getState();
 const chartSettings = DEFAULT_LAYOUT.windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []))[0]!;
 const chart = (id: string, link: LinkColor | null): WindowState => ({ id: windowId(id), link, kind: "chart", symbol: "005930", period: "D", chartSettings });
 const panel = (id: string, link: LinkColor | null, kind: "trades" | "news" | "watchlist" | "themes"): WindowState => ({ id: windowId(id), link, kind });
+const book = (id: string, link: LinkColor): WindowState => ({ id: windowId(id), link, kind: "book" });
 const target = { code: "000660", name: "SK하이닉스" };
 
 function open(windows: WindowState[], extra: Partial<Placement> = {}): void {
@@ -53,6 +54,19 @@ test("고정하거나 잠근 창의 사본은 고정 없이 놓은 종목을 따
   expect(state().groupSymbols[copies[0]!.link!]).toBe("000660");
   expect(state().layout.windows.find((w) => w.id === "book")).toHaveProperty("symbol", "005930");
   expect(state().lockedWindows).toEqual(["cell-a"]);
+});
+
+test.each([
+  { title: "원래 차트를 넣어 둔", windows: [chart("cell-a", "a"), chart("cell-b", "b"), book("book-b", "b"), panel("watchlist", "b", "watchlist")], tucked: ["cell-b"] },
+  { title: "원래 차트가 없는", windows: [chart("cell-a", "a"), book("book-b", "b"), panel("watchlist", "b", "watchlist")], tucked: [] },
+])("$title 한 벌은 저장한 배치만으로 열어도 새 창이 놓은 종목을 본다", ({ windows, tucked }) => {
+  open(windows, tucked.length > 0 ? { tucked: tucked.map((id) => ({ window: windowId(id), filled: [] })) } : {});
+  const result = add("watchlist", "cell-a");
+  const added = result.kind === "added" ? result.added : [];
+  expect(kindsOf(added)).toEqual(["book"]);
+  state().load(structuredClone(state().layout));
+  expect(linkedWindowSymbol(state().layout, added[0]!, windowId("cell-a"), state().groupSymbols)).toBe("000660");
+  expect(linkedWindowSymbol(state().layout, windowId("book-b"), windowId("cell-a"), state().groupSymbols)).toBe("005930");
 });
 
 test("창·배치·연동 종목이 한 단계로 늘고 되돌리기와 다시 하기 한 번으로 오간다", () => {

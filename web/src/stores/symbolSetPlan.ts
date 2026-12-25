@@ -46,10 +46,10 @@ function viewedSet(layout: EditableLayout, lastUsedLink: LinkColor | null, { sou
   return member ? symbolSetOf(windows, member.id, placement.tucked) : [];
 }
 
-function copyWindow(source: WindowState, id: WindowId, link: LinkColor, code: SymbolCode): WindowState {
+function copyWindow(source: WindowState, id: WindowId, link: LinkColor, code: SymbolCode, pin: SymbolCode | null): WindowState {
   if (isChartWindow(source)) return { ...source, id, link, symbol: code };
   const copy = { ...source, id, link };
-  return isPinnableWindow(copy) ? withOptional(copy, "symbol", null) : copy;
+  return isPinnableWindow(copy) ? withOptional(copy, "symbol", pin) : copy;
 }
 
 export function planSymbolSet(layout: EditableLayout, lastUsedLink: LinkColor | null, surface: SetSurface, request: SymbolSetRequest): SymbolSetPlan {
@@ -59,10 +59,12 @@ export function planSymbolSet(layout: EditableLayout, lastUsedLink: LinkColor | 
   if (planned.kind === "refused") return planned;
   const windows = [...layout.windows];
   const copies = new Map<WindowId, WindowId>();
-  for (const source of layout.windows.filter((window) => members.includes(window.id))) {
+  const sources = layout.windows.filter((window) => members.includes(window.id));
+  const pin = sources.some(isChartWindow) ? null : request.target.code;
+  for (const source of sources) {
     const id = isChartWindow(source) ? freeChartId(windows) : freeWindowId(windows, source.kind);
     copies.set(source.id, id);
-    windows.push(copyWindow(source, id, planned.link, request.target.code));
+    windows.push(copyWindow(source, id, planned.link, request.target.code, pin));
   }
   const placement = copyPlacement(layout, surface, copies, request.side);
   return placement ? { kind: "planned", windows, placement, link: planned.link, added: [...copies.values()] } : { kind: "refused", reason: { kind: "too-deep" } };
