@@ -74,12 +74,18 @@ test("ETF 조회는 그 구획이 화면에 들어오기 전에는 나가지 않
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "home-sections-2a.png") });
 });
 
-test("고래 체결은 아직 잡힌 체결이 없으면 빈 안내를 보인다", async ({ page, scenario }) => {
+test("고래 체결이 없으면 그 칸을 접고, 여러 ETF가 함께 담은 종목은 ETF 수와 함께 보여 누르면 차트로 간다", async ({ page, scenario }) => {
   seedSections(scenario);
   const home = await openHome(page);
   const funds = homeSection(home, "funds");
   await funds.scrollIntoViewIfNeeded();
-  await expect(funds).toContainText("아직 잡힌 고래 체결이 없습니다");
+  const picks = funds.getByTestId("home-etf-accumulation");
+  await expect(picks.locator("[data-home-symbol='000660']")).toContainText("ETF 2개");
+  await expect(picks.locator("[data-home-symbol='000660']")).toContainText("TIME 미국나스닥100액티브 외 1개");
+  await expect(funds.locator("[data-home-ranking-list='whale']")).toHaveCount(0);
+  await expect(funds.getByRole("heading", { name: "ETF에 들어온 자금" })).toBeVisible();
+  await picks.locator("[data-home-symbol='000660']").click();
+  await expect(page).toHaveURL(/\/chart$/);
 });
 
 test("테마·ETF는 실패와 빈 응답에서 안내 문구를 보이고 깨지지 않는다", async ({ page, scenario }) => {

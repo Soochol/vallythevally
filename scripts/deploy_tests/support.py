@@ -14,6 +14,7 @@ AUTO_INSTALL_UNITS = (
     "vally-history.service",
     "vally-logo.service",
     "vally-us-futures.service",
+    "vally-market-calendar.service",
 )
 PREREQ_UNITS = (
     "vally-financials.service",
@@ -29,6 +30,7 @@ ENABLEABLE_AUTO_INSTALL_UNITS = (
     "vally-history.service",
     "vally-logo.service",
     "vally-us-futures.service",
+    "vally-market-calendar.service",
 )
 
 

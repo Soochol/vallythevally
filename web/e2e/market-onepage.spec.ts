@@ -18,7 +18,7 @@ const SECTION_TITLES = [
   "종목 순위",
   "주요 공시",
   "거래대금과 신용융자",
-  "ETF 자금과 고래 체결",
+  "ETF에 들어온 자금",
 ];
 const SECTION_STORIES = [
   ["top", "외국인이 코스피에서 210억 원어치를 팔았습니다"],
@@ -442,7 +442,7 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(rotationMap(page).locator(".rt-tip")).toContainText("금융업");
   });
 
-  test("등락: 특징 종목을 고르는 단추에 종목 수가 붙고 고른 목록만 보인다. 공시는 알약 개수와 두 열 목록이다", async ({ page }) => {
+  test("등락: 특징 종목을 고르는 단추에 종목 수가 붙고 고른 목록만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
     await loaded(page);
     const picks = section(page, "breadth").getByRole("group", { name: "특징 종목 고르기" }).getByRole("button");
     expect(await picks.allTextContents()).toEqual(["상한가 13", "하한가 9", "신고가 13", "신저가 10", "거래량 급증 13", "VI 발동 13"]);
@@ -456,12 +456,12 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(featured.getByRole("heading", { name: "신저가" })).toBeVisible();
 
     const disclosures = section(page, "disclosures");
-    const pills = await disclosures.locator(".mk-pills button").allInnerTexts();
-    evidence("공시 알약", pills.map((text) => text.replace(/\s+/g, " ")));
+    const pills = await disclosures.getByRole("group", { name: "공시 유형 필터" }).getByRole("button").allInnerTexts();
+    evidence("공시 유형", pills.map((text) => text.replace(/\s+/g, " ")));
     expect(pills.map((text) => text.replace(/\s*\d+$/, "").trim())).toEqual(["전체", "수주·계약", "주주환원", "실적", "증자·CB"]);
-    const columnCount = await disclosures.locator(".mk-disc-list").evaluate((element) => getComputedStyle(element).columnCount);
+    const columnCount = await disclosures.locator(".mk-disc-list ul").first().evaluate((element) => getComputedStyle(element).columnCount);
     expect(columnCount).toBe("2");
-    await disclosures.locator(".mk-pills").getByRole("button", { name: /^실적/ }).click();
+    await disclosures.getByRole("group", { name: "공시 유형 필터" }).getByRole("button", { name: /^실적/ }).click();
     await expect(disclosures.locator(".mk-disc-item").first()).toHaveAttribute("data-category", "earnings");
   });
 });

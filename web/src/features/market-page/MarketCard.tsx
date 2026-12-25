@@ -75,7 +75,7 @@ export function resolveCardPriceView({
       ? { priceText: MISSING, changeText: MISSING, tone: "flat" }
       : {
           priceText: formatLevel(live.price),
-          changeText: `${signedPoints(live.change)} (${signedRate(live.changeRate)})`,
+          changeText: `${signedRate(live.changeRate)} (${signedPoints(live.change)})`,
           tone: toneOf(live.change),
         };
   if (!hovered) return idle;
@@ -94,7 +94,7 @@ export function resolveCardPriceView({
   const rate = live.basePrice === 0 ? 0 : (diff / live.basePrice) * 100;
   return {
     priceText: formatLevel(hoveredLevel),
-    changeText: `${signedPoints(diff)} (${signedRate(rate)})`,
+    changeText: `${signedRate(rate)} (${signedPoints(diff)})`,
     tone: toneOf(diff),
   };
 }

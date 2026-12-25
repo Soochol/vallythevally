@@ -1,3 +1,4 @@
+import { MINUS } from "../../lib/format";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
 
@@ -20,6 +21,14 @@ export function formatSnapshotDayLabel(day: string): string {
   if (match !== null) return `${match[1]}/${match[2]} 마감 기준`;
   return `${day} 마감 기준`;
 }
+
+const MIDDLE_BUCKET = "-0.5~+0.5%";
+
+export const bucketText = (label: string): string => (label === MIDDLE_BUCKET ? "±0.5" : label.replaceAll("-", MINUS).replace(/^([^≤≥].*)~(.*)%$/, "$1\u2009~\u2009$2"));
+
+const BUCKET_EDGES = [-30, -10, -5, -2, -0.5, 0.5, 2, 5, 10, 30] as const;
+
+export const bucketRateRange = (index: number): readonly [number, number] => [BUCKET_EDGES[index]!, BUCKET_EDGES[index + 1]!];
 
 export function bucketTone(label: string): "up" | "down" | "flat" {
   const trimmed = label.trim();

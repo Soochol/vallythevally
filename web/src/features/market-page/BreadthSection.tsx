@@ -1,4 +1,4 @@
-import { type RefObject, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import type { MarketFeatured } from "../../api/generated/MarketFeatured";
 import type { MarketFeaturedList } from "../../api/generated/MarketFeaturedList";
 import type { MarketFeaturedNote } from "../../api/generated/MarketFeaturedNote";
@@ -16,10 +16,12 @@ import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { HomeSwarmPanel } from "../home/HomeSwarmPanel";
+import { NARROW_WIDTH_PX, rateX, swarmAxis } from "../home/swarmLayout";
 import type { HomeStocks } from "../home/useHomeStocks";
+import { useElementSize } from "../heatmap-page/useElementSize";
 import { breadthHeadline } from "./breadthStory";
 import { EmptyNote, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
-import { bucketTone, formatPercent } from "./derivedFormat";
+import { bucketRateRange, bucketText, bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok, signedRate, toneOf } from "./marketFormat";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
@@ -81,17 +83,29 @@ function FeaturedRow({ stock, onLight }: { stock: MarketFeaturedStock; onLight: 
   );
 }
 
-function BreadthBuckets({ buckets }: { buckets: readonly MarketOverviewHistogramBucket[] }) {
+function BreadthBuckets({ buckets, rates }: { buckets: readonly MarketOverviewHistogramBucket[]; rates: readonly number[] }) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const { w: width } = useElementSize(listRef);
+  const axis = useMemo(() => swarmAxis(rates, width), [rates, width]);
+  const onAxis = width >= NARROW_WIDTH_PX;
+  const total = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+  const placeOf = (index: number) => {
+    const [low, high] = bucketRateRange(index);
+    return { left: (rateX(axis, low) + rateX(axis, high)) / 2 };
+  };
   return (
-    <ol className="wl-buckets" aria-label="등락률 9구간 종목 수">
-      {buckets.map((bucket) => (
-        <li key={bucket.label} data-bucket={bucket.label}>
-          <b className="mk-num" data-tone={bucketTone(bucket.label)}>{formatCount(bucket.count)}</b>
-          <span>{bucket.label}</span>
-          <small className="mk-num">{formatPercent(bucket.sharePct)}</small>
-        </li>
-      ))}
-    </ol>
+    <>
+      <p className="wl-total">전체 <b className="mk-num">{formatCount(total)}</b>종목</p>
+      <ol ref={listRef} className="wl-buckets" data-axis={onAxis ? "" : undefined} aria-label="등락률 9구간 종목 수">
+        {buckets.map((bucket, index) => (
+          <li key={bucket.label} data-bucket={bucket.label} style={onAxis ? placeOf(index) : undefined}>
+            <b className="mk-num" data-tone={bucketTone(bucket.label)}>{formatCount(bucket.count)}</b>
+            <span>{bucketText(bucket.label)}</span>
+            <small className="mk-num">{formatPercent(bucket.sharePct)}</small>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -153,6 +167,7 @@ export function BreadthSection({
 }) {
   const [kind, setKind] = useState<FeaturedKind>("limitUp");
   const [litCode, setLitCode] = useState<string | null>(null);
+  const rates = useMemo(() => (stocks.swarm.kind === "ready" ? stocks.swarm.stocks.map((stock) => stock.rate) : []), [stocks.swarm]);
   const inView = useInView(sectionRef);
   const publicMode = usePublicMode();
   const source = useMarketSource();
@@ -184,7 +199,7 @@ export function BreadthSection({
               {(card) => (
                 <>
                   <PartView part={card.histogram} onRetry={() => void derived.refetch()}>
-                    {(buckets) => buckets.length === 0 ? <EmptyNote>등락률 분포 표본이 없습니다</EmptyNote> : <BreadthBuckets buckets={buckets} />}
+                    {(buckets) => buckets.length === 0 ? <EmptyNote>등락률 분포 표본이 없습니다</EmptyNote> : <BreadthBuckets buckets={buckets} rates={rates} />}
                   </PartView>
                   <PartView part={card.maThrust} onRetry={() => void derived.refetch()}>{(thrust) => <MovingAverages thrust={thrust} />}</PartView>
                   {card.venueShare.status === "ok" && <VenueLine share={card.venueShare.value} />}

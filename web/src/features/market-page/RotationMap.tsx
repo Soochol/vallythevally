@@ -2,7 +2,7 @@ import { type CSSProperties, useMemo, useRef, useState } from "react";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import { useElementSize } from "../heatmap-page/useElementSize";
-import { signedRate, toneOf } from "./marketFormat";
+import { readableThemeName, signedRate, toneOf } from "./marketFormat";
 import { RRG_QUADRANT_LABEL } from "./proFormat";
 import { layoutRotation, placeRotationLabels, taperedTrail, type RotationMark } from "./rotationModel";
 
@@ -51,7 +51,7 @@ function Mark({ mark, featured, dimmed, hot, pinned, onHover, onPin }: { mark: R
         role="button"
         tabIndex={dimmed ? -1 : 0}
         aria-pressed={pinned}
-        aria-label={`${series.name} ${RRG_QUADRANT_LABEL[series.quadrant]} ${signedRate(series.changeRate)}`}
+        aria-label={`${readableThemeName(series.name)} ${RRG_QUADRANT_LABEL[series.quadrant]} ${signedRate(series.changeRate)}`}
         onFocus={() => onHover(series.code)}
         onBlur={() => onHover(null)}
         onKeyDown={(event) => {
@@ -73,7 +73,7 @@ export function RotationMap({ list, filter, pinned, onPin }: { list: readonly Ma
   const shown = useMemo(() => marks.filter((mark) => filter === "all" || mark.series.quadrant === filter), [marks, filter]);
   const featured = useMemo(() => new Set(shown.toSorted((a, b) => b.distance - a.distance).slice(0, FEATURED_MARKS).map((mark) => mark.series.code)), [shown]);
   const labels = useMemo(() => placeRotationLabels(shown, w, h, filter === "all" ? LABELS_WHEN_ALL : LABELS_WHEN_FILTERED), [shown, w, h, filter]);
-  const nameOf = useMemo(() => new Map(list.map((series) => [series.code, series.name])), [list]);
+  const nameOf = useMemo(() => new Map(list.map((series) => [series.code, readableThemeName(series.name)])), [list]);
   const hotMark = marks.find((mark) => mark.series.code === hot);
   const ordered = useMemo(() => marks.toSorted((a, b) => Number(featured.has(a.series.code)) - Number(featured.has(b.series.code))), [marks, featured]);
   const tipStyle: CSSProperties | undefined = hotMark && { left: Math.min(hotMark.head.x + 14, w - 190), top: Math.max(8, hotMark.head.y - 64) };
@@ -103,7 +103,7 @@ export function RotationMap({ list, filter, pinned, onPin }: { list: readonly Ma
       </svg>
       {hotMark !== undefined && (
         <div className="rt-tip" style={tipStyle}>
-          <b>{hotMark.series.name}</b>
+          <b>{readableThemeName(hotMark.series.name)}</b>
           <span>{RRG_QUADRANT_LABEL[hotMark.series.quadrant]} · 오늘 <em className="mk-num" data-tone={toneOf(hotMark.series.changeRate)}>{signedRate(hotMark.series.changeRate)}</em></span>
         </div>
       )}

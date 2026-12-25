@@ -239,6 +239,9 @@ const marketBoundaryStore = createMarketBoundaryStore();
 
 export const subscribeMarketBoundary = createMarketBoundaryStore().subscribe;
 
+const MINUTE_MS = 60_000;
+const serverMinutesStore = createServerClockStore((nowMs) => MINUTE_MS - (nowMs % MINUTE_MS));
+
 const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_STATUS_BOUNDARIES_KST));
 
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
@@ -250,6 +253,10 @@ function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled
     enabled ? store.getSnapshot : getFrozen,
     getFrozen,
   );
+}
+
+export function useServerMinute(): UnixSeconds {
+  return useClockStore(serverMinutesStore, true);
 }
 
 export function useServerSeconds(enabled = true): UnixSeconds {

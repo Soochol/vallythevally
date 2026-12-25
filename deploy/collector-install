@@ -120,7 +120,7 @@ prepare_target "$here/collector-restart" "$bin_dir/vally-collector-restart" 755 
 [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
 prepare_target "$here/systemd/vally-collector-alert-telegram" "$bin_dir/vally-collector-alert-telegram" 755 no || fail_staging "$@"
 [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
-for unit in vally-collector.service vally-collector-alert.service vally-history.service vally-logo.service vally-us-futures.service; do
+for unit in vally-collector.service vally-collector-alert.service vally-history.service vally-logo.service vally-us-futures.service vally-market-calendar.service; do
     prepare_target "$here/systemd/$unit" "$unit_dir/$unit" 644 yes || fail_staging "$@"
     [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
 done

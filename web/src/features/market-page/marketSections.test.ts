@@ -3,7 +3,7 @@ import { entryOfView, MARKET_SECTIONS, MARKET_VIEWS, sectionOf, viewOf } from ".
 
 describe("MARKET_SECTIONS", () => {
   it("구획 순서", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds", "community", "workspace"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds", "community", "workspace", "calendar"]);
     expect(sectionOf("top").group).toBe("time");
     expect(sectionOf("sectors").title).toBe("업종과 테마");
     expect(sectionOf("breadth").group).toBe("breadth");

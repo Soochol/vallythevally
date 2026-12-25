@@ -1,4 +1,5 @@
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
+import { readableThemeName } from "./marketFormat";
 import type { Point2D } from "./proFormat";
 
 export interface RotationMark {
@@ -91,7 +92,7 @@ export function placeRotationLabels(marks: readonly RotationMark[], width: numbe
   const labels: RotationLabel[] = [];
   for (const mark of marks.toSorted((a, b) => b.distance - a.distance)) {
     if (labels.length >= limit) break;
-    const labelWidth = mark.series.name.length * LABEL_CHAR_WIDTH;
+    const labelWidth = readableThemeName(mark.series.name).length * LABEL_CHAR_WIDTH;
     const candidates = [
       { dx: 10, dy: 0 },
       { dx: -10 - labelWidth, dy: 0 },

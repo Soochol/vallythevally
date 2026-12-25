@@ -99,6 +99,10 @@ export function HomeMoveReasons({ onPickSymbol }: { readonly onPickSymbol: (targ
   const accountPending = useAccountStore((s) => s.status === null);
   const enabled = seen && !(publicMode && accountPending);
 
+  const rising = useQuery({ ...moveReasonListQuery("up", HOME_MOVE_REASON_LIMIT), enabled });
+  const falling = useQuery({ ...moveReasonListQuery("down", HOME_MOVE_REASON_LIMIT), enabled });
+  if (rising.data?.items.length === 0 && falling.data?.items.length === 0) return null;
+
   return (
     <div ref={ref} className="home-columns home-move-reasons" data-columns="two" data-testid="move-reasons">
       {DIRECTIONS.map((direction) => (

@@ -11,6 +11,7 @@ pub mod futures_days;
 mod global_indices;
 mod intraday;
 mod us_index_futures;
+mod calendar;
 mod kiwoom_overview;
 mod list_cache;
 mod net_leaders;
@@ -185,6 +186,7 @@ pub fn routes<H: OverviewHost>() -> Router<Arc<H>> {
         .route("/api/market-overview/featured", get(featured::featured::<H>))
         .route("/api/market-overview/global-indices", get(global_indices::global_indices::<H>))
         .route("/api/market-overview/us-index-futures", get(us_index_futures::us_index_futures::<H>))
+        .route("/api/market-overview/calendar", get(calendar::market_calendar::<H>))
 }
 
 #[derive(Default)]

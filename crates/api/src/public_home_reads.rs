@@ -51,7 +51,9 @@ pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&st
             | "/api/market-overview/flow"
             | "/api/market-overview/sectors"
             | "/api/market-overview/us-index-futures"
-            | "/api/etf/flows" => true,
+            | "/api/market-overview/calendar"
+            | "/api/etf/flows"
+            | "/api/symbol-logos" => true,
             "/api/bars" => is_public_bars_query(query),
             "/api/quotes" => is_public_quotes_query(query),
             "/api/heatmap/board" => is_public_heatmap_board_query(query),
@@ -74,6 +76,7 @@ mod tests {
             (Method::GET, "/api/market-overview/flow", Some("market=kospi")),
             (Method::GET, "/api/market-overview/sectors", Some("market=kosdaq")),
             (Method::GET, "/api/market-overview/us-index-futures", None),
+            (Method::GET, "/api/market-overview/calendar", None),
             (Method::POST, "/api/rankings", None),
             (Method::GET, "/api/symbols/005930", None),
             (Method::GET, "/api/symbols/IDX:001", None),
@@ -88,6 +91,7 @@ mod tests {
             (Method::GET, "/api/heatmap/board", Some("source=kiwoom")),
             (Method::GET, "/api/heatmap/board", Some("source=kiwoom&venue=krx&order=rate")),
             (Method::GET, "/api/heatmap/board", Some("venue=combined&order=traded&source=kiwoom")),
+            (Method::GET, "/api/symbol-logos", Some("symbols=005930,000660")),
             (Method::GET, "/api/etf/flows", None),
             (Method::GET, "/api/etf/flows", Some("window=5&direction=inflow&scope=all&sort=amount&limit=20")),
         ] {
@@ -175,6 +179,7 @@ mod tests {
             (Method::GET, "/api/market-overview/global-indices", None),
             (Method::GET, "/api/market-overview/us-index-futures/", None),
             (Method::POST, "/api/market-overview/us-index-futures", None),
+            (Method::POST, "/api/market-overview/calendar", None),
             (Method::HEAD, "/api/market-overview/us-index-futures", None),
             (Method::GET, "/api/news", None),
             (Method::GET, "/api/kiwoom-themes", None),

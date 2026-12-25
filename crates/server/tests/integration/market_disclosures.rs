@@ -509,6 +509,13 @@ async fn end_to_end_radar_classifies_four_categories_dedupes_preferred_filters_s
     assert_eq!(all.items[0].category, MarketOverviewDisclosureCategory::Contract);
     assert_eq!(all.items[0].change_rate, Some(2.5));
 
+    let corrections = (0..40).map(|n| MarketDisclosure { rcept_no: format!("202611091{n:05}"), rcept_dt: rows[0].rcept_dt.clone(), report_nm: "[기재정정]단일판매ㆍ공급계약체결".into(), ..rows[4].clone() });
+    let crowded: Vec<_> = rows.iter().cloned().chain(corrections).collect();
+    let crowded = build_disclosure_radar(Some(&crowded), today, MarketOverviewScope::All, &catalog, &rates).unwrap();
+    assert_eq!(crowded.total_matched, 44);
+    assert_eq!(crowded.items.iter().filter(|item| item.report_name.starts_with("[기재정정]")).count(), 15);
+    assert_eq!(crowded.items.len(), 19);
+
     let kospi = build_disclosure_radar(Some(&rows), today, MarketOverviewScope::Kospi, &catalog, &rates).unwrap();
     assert_eq!(kospi.total_matched, 3);
     assert_eq!(kospi.counts.capital, 0);

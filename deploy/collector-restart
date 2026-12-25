@@ -149,7 +149,7 @@ promote_pending() {
     new_units=""
     acquire_lock || return 1
     set --
-    for target in "$collector" "$bin_dir/vally-collector-alert-telegram" "$bin_dir/vally-collector-restart" "$unit_dir/vally-collector.service" "$unit_dir/vally-collector-alert.service" "$unit_dir/vally-collector-alert-watch.service" "$unit_dir/vally-financials.service" "$unit_dir/vally-screener.service" "$unit_dir/vally-etf.service" "$unit_dir/vally-history.service" "$unit_dir/vally-logo.service" "$unit_dir/vally-us-futures.service" "$unit_dir/vally-recommended-themes.service" "$unit_dir/vally-recommended-themes.timer"; do
+    for target in "$collector" "$bin_dir/vally-collector-alert-telegram" "$bin_dir/vally-collector-restart" "$unit_dir/vally-collector.service" "$unit_dir/vally-collector-alert.service" "$unit_dir/vally-collector-alert-watch.service" "$unit_dir/vally-financials.service" "$unit_dir/vally-screener.service" "$unit_dir/vally-etf.service" "$unit_dir/vally-history.service" "$unit_dir/vally-logo.service" "$unit_dir/vally-us-futures.service" "$unit_dir/vally-market-calendar.service" "$unit_dir/vally-recommended-themes.service" "$unit_dir/vally-recommended-themes.timer"; do
         if is_masked "$target"; then
             continue
         fi

@@ -7,7 +7,7 @@ import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { EmptyNote, FeedMark, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MARKET_LABEL } from "./derivedFormat";
-import { formatCount } from "./marketFormat";
+import { formatCount, readableThemeName } from "./marketFormat";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
 import { MARKETS, type RrgMode } from "./marketUrlState";
@@ -41,7 +41,7 @@ function leadersHeadline(rrg: MarketOverviewRrg | null, mode: RrgMode): string |
   if (rrg === null) return null;
   const leading = rrg[mode]
     .filter((series) => series.quadrant === "leading")
-    .map((series) => ({ name: series.name, last: series.points.at(-1) }))
+    .map((series) => ({ name: readableThemeName(series.name), last: series.points.at(-1) }))
     .flatMap(({ name, last }) => (last === undefined ? [] : [{ name, reach: Math.hypot(last.rsRatio - 100, last.rsMomentum - 100) }]))
     .toSorted((a, b) => b.reach - a.reach);
   const [first, second] = leading;
