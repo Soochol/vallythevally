@@ -24,6 +24,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
+import { showDayOnMinuteCharts } from "../jump/jumpToBar";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { useShownSettings } from "../indicator-command/preview";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
@@ -37,9 +38,12 @@ import { useWindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
 import { ChartCellOverlays } from "./ChartCellOverlays";
+import { ChartPriceMenu } from "./ChartPriceMenu";
 import { attachController } from "./controllers";
 import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "./useChartCellRuntime";
+import { usePriceLink } from "./usePriceLink";
+import { useShownDayBand } from "./useShownDayBand";
 
 const MoveReasonBadge = lazy(() => import("../move-reason/MoveReasonBadge").then((module) => ({ default: module.MoveReasonBadge })));
 
@@ -180,7 +184,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   useEffect(() => {
     const controller = ctl.current;
     const link = cell.link;
-    if (!controller || link === null) return;
+    if (!controller) return;
     let prevSelectedCount = cellDrawing(useDrawingSession.getState(), cellId).selected.length;
     let deselectedAtMs = -Infinity;
     const unsubDrawing = useDrawingSession.subscribe((state) => {
@@ -203,6 +207,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         return;
       }
       if (useSimilarStore.getState().selectModeByCell[cellId] ?? false) return;
+      if (bar.period === "D") void showDayOnMinuteCharts(cellId, bar);
+      if (link === null) return;
       const today = kstDateOf(Math.floor(Date.now() / 1000));
       useGroupDateStore.getState().publishGroupDate(link, barTargetDate(bar.t, bar.period, today));
     });
@@ -245,6 +251,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [pointerSnap, cell.symbol, cell.link, cellId, status.kind]);
 
   useDrawingSurface(ctl, cellId);
+  const pricePoints = usePriceLink(ctl, { cellId, symbol: cell.symbol, kind: info?.kind ?? null, enabled: crosshairScope !== null });
+  useShownDayBand(ctl, cellId, cell.period === "D");
 
   const runtime = useChartCellRuntime({
     cellId,
@@ -275,6 +283,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
+      {status.kind === "ready" && <ChartPriceMenu key={cell.symbol} cellId={cellId} points={pricePoints} axisWidth={corner.width} />}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
       {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<Suspense fallback={null}><MoveReasonBadge symbol={cell.symbol} /></Suspense>, reasonAnchor)}

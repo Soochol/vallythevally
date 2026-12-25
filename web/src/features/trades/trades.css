@@ -10,6 +10,7 @@
 .tr-head span:nth-child(n+2), .tr-row > span:nth-child(n+2) { text-align:right; }
 .tr-row { position:relative; box-sizing:border-box; height:var(--tape-row-h); font-size:var(--fs-row); }
 .tr-row:hover { background:var(--hover); }
+.tr-row[data-linked] { background:var(--accent-soft); }
 .tr-time { color:var(--text-2); }
 .tr-row[data-side=buy] .tr-qty { color:var(--up); }
 .tr-row[data-side=sell] .tr-qty { color:var(--down); }

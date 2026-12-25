@@ -1484,3 +1484,29 @@ test("휴대폰 다른 주기 메뉴의 과거 날짜 선택으로 분봉과 일
   await expect(periodMenu.getByRole("menuitem", { name: "과거 날짜 선택", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 });
+
+test("일봉의 봉을 누르면 분봉 차트가 그 날로 가고, 마지막 봉을 누르면 최신으로 돌아온다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE]);
+  await ready(page);
+  const back = 20;
+  const date = dateBack(scenario, back);
+  const point = await pointOnBar(page, 1, dailyBars(scenario).at(-1 - back)!.t);
+  await page.mouse.click(point.x, point.y);
+  await expect(badge(page, 2)).toBeVisible();
+  await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(lastBarOfDate(scenario, date));
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-shown-day", date);
+  const latest = await pointOnBar(page, 1, dailyBars(scenario).at(-1)!.t);
+  await page.mouse.click(latest.x, latest.y);
+  await expect(badge(page, 2)).toHaveCount(0);
+  await expect(chartOf(cell(page, 1))).not.toHaveAttribute("data-shown-day");
+});
+
+test("분봉의 봉을 누르면 일봉도 다른 분봉도 움직이지 않는다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE, { id: "cell-2", symbol: SYMBOL, period: "1m" }]);
+  await ready(page, 3);
+  const point = await pointOnBar(page, 2, scenario.market.page({ symbol: SYMBOL, period: "5m" }).bars.at(-20)!.t);
+  await page.mouse.click(point.x, point.y);
+  await frames(page);
+  expect(jumpCalls(scenario)).toHaveLength(0);
+  for (const n of [1, 2, 3]) await expect(badge(page, n)).toHaveCount(0);
+});

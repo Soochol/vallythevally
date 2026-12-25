@@ -1,0 +1,118 @@
+import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import { installChartProbe } from "./chart-probe";
+import { cell, chartOf, expect, pollSaved } from "./harness";
+import { BASE, CODE, cellAt, confirmOrdersOn, openOrderWindow, ordersOn, test, tradingApi, win, writesTo } from "./order-window";
+
+const DAY = 86_400;
+const BARS = 60;
+
+test.beforeEach(async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  const last = Math.floor((scenario.now / 1000 + 9 * 3600) / DAY) * DAY - 9 * 3600;
+  const bars = Array.from({ length: BARS }, (_, i): Bar => ({ t: last - (BARS - 1 - i) * DAY, o: BASE - 500, h: BASE + 1_000, l: BASE - 1_000, c: BASE, v: 1_000 }));
+  scenario.on((url) => url.pathname === "/api/bars", (request) => {
+    const query = new URL(request.url()).searchParams;
+    return { body: { symbol: query.get("symbol"), venue: query.get("venue"), period: query.get("period"), bars, current: null, nextBefore: null, seq: null } };
+  });
+});
+
+async function hoverChartAt(page: Page, price: number) {
+  const point = await page.evaluate((price) => {
+    const probe = window.chartProbes.at(-1)!;
+    const y = probe.chart.panes()[0]!.getSeries()[0]!.priceToCoordinate(price);
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    if (y === null) throw new Error("가격이 화면 밖입니다");
+    return { x: box.x + box.width * 0.5, y: box.y + y };
+  }, price);
+  await page.mouse.move(point.x - 5, point.y);
+  await page.mouse.move(point.x, point.y);
+}
+
+const plus = (page: Page) => cell(page).getByTestId("chart-price-plus");
+const priceMenu = (page: Page) => page.getByRole("menu", { name: "이 가격 메뉴", exact: true });
+const linkedRow = (page: Page) => win(page).locator(".mw-lr[data-linked]");
+
+test("차트에서 가리킨 가격이 호가주문 창 줄에, 호가 줄에서 가리킨 가격이 차트에 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE + 200);
+  await expect(linkedRow(page)).toHaveCount(1);
+  await expect(linkedRow(page)).toHaveAttribute("data-price", String(BASE + 200));
+  await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
+
+  await cellAt(page, "buy", BASE - 100).hover();
+  await expect(linkedRow(page)).toHaveCount(0);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-linked-price", String(BASE - 100));
+
+  await page.mouse.move(2, 2);
+  await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
+});
+
+test("포인터를 두고 있는 동안 새 체결이 와도 가리킨 가격과 + 단추가 남는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE + 200);
+  await expect(plus(page)).toHaveAttribute("data-price", String(BASE + 200));
+  await page.evaluate(async (close) => {
+    const series = window.chartProbes.at(-1)!.chart.panes()[0]!.getSeries()[0]!;
+    series.update({ ...series.data().at(-1)!, close });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }, BASE + 100);
+  await expect(plus(page)).toHaveAttribute("data-price", String(BASE + 200));
+  await expect(linkedRow(page)).toHaveAttribute("data-price", String(BASE + 200));
+});
+
+test("그리기 도구를 켰다 끄면 + 단추는 새로 가리킨 가격을 따른다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE + 200);
+  await cell(page).focus();
+  await plus(page).hover();
+  await page.keyboard.press("Alt+h");
+  await expect(plus(page)).toHaveCount(0);
+  await hoverChartAt(page, BASE + 400);
+  await page.keyboard.press("Escape");
+  await hoverChartAt(page, BASE - 200);
+  await expect(plus(page)).toHaveAttribute("data-price", String(BASE - 200));
+});
+
+test("가격축 옆 + 메뉴의 매수는 호가주문 창의 수량으로 그 가격에 한 건을 낸다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE - 300);
+  await expect(plus(page)).toHaveAttribute("data-price", String(BASE - 300));
+  await plus(page).click();
+  await expect(priceMenu(page)).toContainText("69,700");
+  await priceMenu(page).getByRole("menuitem", { name: "매수 10주" }).click();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "buy", quantity: 10, price: BASE - 300 });
+  await expect(priceMenu(page)).toHaveCount(0);
+});
+
+test("주문 확인이 켜져 있으면 + 메뉴의 매도도 확인을 거친다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  confirmOrdersOn(scenario);
+  const api = tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE + 300);
+  await plus(page).click();
+  await priceMenu(page).getByRole("menuitem", { name: "매도 10주" }).click();
+  await expect(page.getByRole("dialog")).toContainText("70,300");
+  expect(writesTo(api, "place")).toHaveLength(0);
+});
+
+test("+ 메뉴의 수평선은 가리킨 호가에 놓인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await hoverChartAt(page, BASE + 400);
+  await plus(page).click();
+  const saved = page.waitForRequest((request) => request.method() === "PATCH" && (request.postData() ?? "").includes('"tool":"hline"'));
+  await priceMenu(page).getByRole("menuitem", { name: "이 가격에 수평선" }).click();
+  expect((await saved).postData()).toContain(`"price":${BASE + 400}`);
+});
