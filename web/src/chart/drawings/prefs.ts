@@ -17,7 +17,6 @@ export interface DrawingTemplate {
 }
 
 export const DRAWING_PREFS_VERSION = 3;
-const FAVORITES_BAR_DEFAULT_OFF_VERSION = 2;
 
 export interface DrawingPrefs {
   readonly version: typeof DRAWING_PREFS_VERSION;
@@ -30,9 +29,6 @@ export interface DrawingPrefs {
   lastStyle: Partial<Record<DrawingTool, unknown>>;
   pinnedTools: DrawingTool[];
   newScope: "symbol" | "layout" | "cell";
-  favoritesBar: boolean;
-  favoritesBarAt: { x: number; y: number } | null;
-  favoritesBarVertical: boolean;
   styleTemplates: DrawingTemplate[];
 }
 
@@ -42,13 +38,8 @@ export const DEFAULT_DRAWING_PREFS: DrawingPrefs = {
   version: DRAWING_PREFS_VERSION,
   magnet: true, magnetStrength: "weak", snapToIndicators: false, keepDrawing: false,
   lockAll: false, hideAll: false, lastStyle: {}, pinnedTools: [...DEFAULT_PINNED_TOOLS], newScope: "symbol",
-  favoritesBar: false, favoritesBarAt: null, favoritesBarVertical: false, styleTemplates: [],
+  styleTemplates: [],
 };
-
-function readPoint(raw: unknown): { x: number; y: number } | null {
-  const o = readRecord(raw);
-  return typeof o.x === "number" && Number.isFinite(o.x) && typeof o.y === "number" && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null;
-}
 
 function readTemplates(raw: unknown): DrawingTemplate[] {
   if (!Array.isArray(raw)) return [];
@@ -71,7 +62,6 @@ function readTemplates(raw: unknown): DrawingTemplate[] {
 
 export function parseDrawingPrefs(raw: unknown): DrawingPrefs {
   const o = readRecord(raw); const d = DEFAULT_DRAWING_PREFS;
-  const savedBeforeFavoritesDefaultOff = !(typeof o.version === "number" && o.version >= FAVORITES_BAR_DEFAULT_OFF_VERSION);
   return {
     version: DRAWING_PREFS_VERSION,
     magnet: readBool(o.magnet, d.magnet),
@@ -83,9 +73,6 @@ export function parseDrawingPrefs(raw: unknown): DrawingPrefs {
     lastStyle: readRecord(o.lastStyle),
     pinnedTools: Array.isArray(o.pinnedTools) ? [...new Set(o.pinnedTools.filter((value): value is DrawingTool => typeof value === "string" && isDrawingTool(value) && toolOf(value) !== undefined))] : [...d.pinnedTools],
     newScope: readOneOf(o.newScope, ["symbol", "layout", "cell"], "symbol"),
-    favoritesBar: savedBeforeFavoritesDefaultOff ? false : readBool(o.favoritesBar, false),
-    favoritesBarAt: readPoint(o.favoritesBarAt),
-    favoritesBarVertical: readBool(o.favoritesBarVertical, false),
     styleTemplates: readTemplates(o.styleTemplates),
   };
 }

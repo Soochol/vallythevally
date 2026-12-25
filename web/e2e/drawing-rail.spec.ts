@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, reloadChart, test } from "./harness";
 import { TOOLS } from "../src/chart/drawings/tools";
-import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
+import { chartPoint, drawingDock, expandDock, settledMirror, railTool } from "./drawing-probe";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -64,7 +64,7 @@ test("그리기 도구 줄은 처음부터 작업 영역 왼쪽에 보이고 숨
   for (const n of [1, 2]) await expect(page.locator("section").filter({ has: cell(page, n) }).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await expect(workspace(page).getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await page.mouse.move(800, 5);
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
+  await expect(railTool(page, "추세선")).toBeVisible();
   const bar = (await rail(page).boundingBox())!;
   const area = (await workspace(page).boundingBox())!;
   expect(bar.x).toBeLessThan(area.x);
@@ -76,10 +76,10 @@ test("초기 막대의 첫 그룹 도구는 붓이고 도형 도구 메뉴 맨 �
   const groupButtons = rail(page).locator(".draw-rail-scroll > .draw-group > button.draw-tool");
   await expect(groupButtons.nth(0)).toHaveAttribute("aria-label", "붓");
   await expect(groupButtons.nth(0)).toBeVisible();
-  await expect(groupButtons.nth(1)).toHaveAttribute("aria-label", "추세선");
+  await expect(groupButtons.nth(1)).toHaveAttribute("aria-label", "반직선");
   const brushBox = (await groupButtons.nth(0).boundingBox())!;
-  const trendBox = (await groupButtons.nth(1).boundingBox())!;
-  expect(brushBox.y).toBeLessThan(trendBox.y);
+  const rayBox = (await groupButtons.nth(1).boundingBox())!;
+  expect(brushBox.y).toBeLessThan(rayBox.y);
   await rail(page).getByRole("button", { name: "도형 도구 펼치기", exact: true }).click();
   const menu = page.getByRole("menu", { name: "도형 도구", exact: true });
   await expect(menu).toBeVisible();
@@ -93,8 +93,8 @@ test("칸 2에서 막대로 고른 추세선은 칸 2에 그려지고 막대 자
   const first = await placed(page);
   const spot = await chartPoint(page, 0.5, 0.5, 2);
   await page.mouse.click(spot.x, spot.y);
-  await rail(page).getByRole("button", { name: "추세선", exact: true }).click();
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await railTool(page, "추세선").click();
+  await expect(railTool(page, "추세선")).toHaveAttribute("aria-pressed", "true");
   const a = await chartPoint(page, 0.3, 0.7, 2); const b = await chartPoint(page, 0.6, 0.4, 2);
   await page.mouse.move(a.x, a.y); await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up();
@@ -115,14 +115,14 @@ test("묶음 메뉴는 막대 오른쪽으로 열리고 고른 도구가 막대�
   const opened = (await menu.boundingBox())!;
   expect(opened.x).toBeGreaterThanOrEqual(bar.x + bar.width);
   await menu.getByRole("menuitem").getByText("수평선", { exact: true }).click();
-  await expect(rail(page).getByRole("button", { name: "수평선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(railTool(page, "수평선")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("새로고침 뒤에도 그리기 도구 막대가 보이고 숨기기·토글 버튼은 없다", async ({ page, scenario }) => {
   await ready(page, scenario);
   await reloadChart(page);
   await expect(rail(page)).toBeVisible();
-  await expect(rail(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
+  await expect(railTool(page, "추세선")).toBeVisible();
   await expect(rail(page).getByRole("button", { name: "드로잉 도구 막대 숨기기", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("chart-drawing-toggle")).toHaveCount(0);
 });
@@ -142,9 +142,9 @@ test("짧은 창에서도 고정 도구는 마지막 칸에 접혀 눌러 고를
 });
 
 for (const legacyCase of [
-  { label: "버전 없음", version: undefined, favoritesVisible: false },
-  { label: "버전 1", version: 1, favoritesVisible: false },
-  { label: "버전 2", version: 2, favoritesVisible: true },
+  { label: "버전 없음", version: undefined },
+  { label: "버전 1", version: 1 },
+  { label: "버전 2", version: 2 },
 ] as const) {
   test(`옛 설정(${legacyCase.label})의 toolbarHidden: true여도 막대가 보이고 경고 없이 불러온다`, async ({ page, scenario }) => {
     seedCharts(scenario);
@@ -162,9 +162,7 @@ for (const legacyCase of [
     await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
     await expect(rail(page)).toBeVisible();
     await expect(page.locator(".draw-rail-handle")).toHaveCount(0);
-    const favorites = page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" });
-    if (legacyCase.favoritesVisible) await expect(favorites).toBeVisible();
-    else await expect(favorites).toHaveCount(0);
+    await expect(page.getByRole("toolbar", { name: "즐겨찾기 빠른 도구" })).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(toasts(page)).toHaveCount(0);
   });
@@ -261,7 +259,7 @@ test("1600×640에서는 스크롤 없이 모든 버튼이 보이고 좌우가 �
   await expectHorizontalFit(page);
 });
 
-test("1600×480에서는 도움말 버튼만 고정되고 스크롤 가장자리 표시와 더 보기 메뉴가 동작한다", async ({ page, scenario }) => {
+test("1600×480에서는 도움말 버튼만 고정되고 스크롤 가장자리 표시와 드로잉 목록이 동작한다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1600, height: 480 });
   await ready(page, scenario);
   const end = rail(page).locator(".draw-toolbar-end");
@@ -277,11 +275,11 @@ test("1600×480에서는 도움말 버튼만 고정되고 스크롤 가장자리
   await expectHorizontalFit(page);
   await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(scroll).toHaveAttribute("data-more", "up");
-  await rail(page).getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "드로잉 도구 더 보기", exact: true });
-  await expect(menu).toBeVisible();
+  await rail(page).getByRole("button", { name: "드로잉 목록", exact: true }).click();
+  const list = page.getByRole("complementary", { name: "드로잉 목록", exact: true });
+  await expect(list).toBeVisible();
   const bar = (await rail(page).boundingBox())!;
-  const opened = (await menu.boundingBox())!;
+  const opened = (await list.boundingBox())!;
   expect(opened.x).toBeGreaterThanOrEqual(bar.x + bar.width);
 });
 

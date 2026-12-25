@@ -17,7 +17,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DrawingOverlay, KeepDrawingHud } from "./DrawingOverlay";
-import { switchEditorKind } from "../../chart/drawings/liveEditor";
 
 const CELL_ID = windowId("chart-1");
 
@@ -50,7 +49,7 @@ beforeEach(() => {
 resetDomAfterEach();
 
 describe("KeepDrawingHud", () => {
-  test("공용 .ui-mode-bar 규격으로 드래그 핸들, 상태 문구, 구분선, Esc 키캡, 종료 × 버튼을 순서대로 렌더링한다", () => {
+  test("공용 .ui-mode-bar 규격으로 드래그 핸들, 상태 문구, Esc 키캡, 종료 × 버튼을 순서대로 렌더링한다", () => {
     render(
       <div className="drawing-overlay">
         <KeepDrawingHud cellId={CELL_ID} />
@@ -61,17 +60,14 @@ describe("KeepDrawingHud", () => {
     const grip = screen.getByTestId("keep-drawing-drag-handle");
     const exit = screen.getByTestId("keep-drawing-exit");
     const kbd = hud.querySelector("kbd.ui-mode-bar-kbd");
-    const sep = hud.querySelector(".ui-mode-bar-sep");
 
     expect(hud.classList.contains("ui-mode-bar")).toBe(true);
     expect(hud.getAttribute("role")).toBe("status");
     expect(hud.getAttribute("aria-label")).toBe("연속 그리기 상태");
-    expect(hud.textContent).toContain("연속 그리기 · 추세선");
+    expect(hud.textContent).toContain("추세선 계속 그리기");
     expect(kbd?.textContent).toBe("Esc");
-    expect(sep).not.toBeNull();
     expect(exit.getAttribute("aria-label")).toBe("연속 그리기 종료");
-    expect(grip.compareDocumentPosition(sep!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(sep!.compareDocumentPosition(kbd!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(grip.compareDocumentPosition(kbd!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(kbd!.compareDocumentPosition(exit) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
@@ -112,7 +108,7 @@ describe("KeepDrawingHud", () => {
     act(() => {
       useDrawingSession.getState().setTool(CELL_ID, "hline");
     });
-    expect(screen.getByTestId("keep-drawing-hud").textContent).toContain("연속 그리기 · 수평선");
+    expect(screen.getByTestId("keep-drawing-hud").textContent).toContain("수평선 계속 그리기");
     expect(screen.getByTestId("keep-drawing-hud").style.left).toBe("270px");
     expect(screen.getByTestId("keep-drawing-hud").style.top).toBe("88px");
   });
@@ -296,17 +292,17 @@ describe("DrawingOverlay 에디터 해제 회귀", () => {
     expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("text");
 
     act(() => {
-      switchEditorKind(CELL_ID, "settings");
+      h.surface.openEditor(h.drawing.id, "settings");
     });
     expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("settings");
 
     act(() => {
-      switchEditorKind(CELL_ID, "text");
+      h.surface.openEditor(h.drawing.id, "text");
     });
     expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("text");
 
     act(() => {
-      switchEditorKind(CELL_ID, "settings");
+      h.surface.openEditor(h.drawing.id, "settings");
     });
     act(() => {
       useUiStore.getState().setDrawingPrefs({ hideAll: true });

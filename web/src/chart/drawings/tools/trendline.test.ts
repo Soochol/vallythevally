@@ -54,7 +54,7 @@ describe("추세선", () => {
   test("고르면 통계와 축 라벨이 보인다", () => {
     const withStats = trendline.parseStyle({ ...style, stats: { priceDiff: true, percent: true, bars: true, duration: true, angle: true, always: false } });
     const shapes = trendline.shapes({ points, style: withStats, text: null, selected: true }, fakeContext());
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+100 (+100.00%)\n17봉, 16분\n45°" });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00%  +100  17봉  16분  45°" });
     expect(trendline.shapes({ points, style: withStats, text: null, selected: false }, fakeContext())).toHaveLength(1);
     expect(trendline.axisLabels({ points, style, text: null, selected: true }, fakeContext()).map((l) => l.axis)).toEqual(["price", "time", "price", "time"]);
     expect(trendline.axisLabels({ points, style, text: null, selected: false }, fakeContext())).toEqual([]);
@@ -87,11 +87,11 @@ test("기간 글자", () => {
 
 test("고른 추세선은 저장된 통계 설정과 무관하게 변화율·실제 봉 수를 보인다", () => {
   const selected = trendline.shapes({ points, style, text: null, selected: true }, fakeContext({ barsBetween: () => ({ count: 21, volume: 0 }) }));
-  expect(selected.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00%\n21봉", box: { padding: 4 } });
+  expect(selected.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00%  21봉", box: { padding: 4 } });
   const zero = trendline.shapes({ points: [{ t: 1, price: 0 }, { t: 2, price: 10 }], style, text: null, selected: true }, fakeContext({ barsBetween: () => null }));
   expect(zero).toHaveLength(1);
   const falling = trendline.shapes({ points: [...points].reverse(), style, text: null, selected: true }, fakeContext());
-  expect(falling.find((s) => s.kind === "text")).toMatchObject({ text: "-50.00%\n17봉" });
+  expect(falling.find((s) => s.kind === "text")).toMatchObject({ text: "-50.00%  17봉" });
 });
 
 test("units가 value이면 선택하거나 변화율이 켜져 있어도 %를 숨긴다", () => {
@@ -100,5 +100,5 @@ test("units가 value이면 선택하거나 변화율이 켜져 있어도 %를 �
   expect(selected.find((s) => s.kind === "text")).toMatchObject({ text: "17봉" });
   const withStats = trendline.parseStyle({ ...style, stats: { priceDiff: true, percent: true, bars: true, duration: true, angle: true, always: true } });
   const always = trendline.shapes({ points, style: withStats, text: null, selected: false }, valueCtx);
-  expect(always.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00\n17봉, 16분\n45°" });
+  expect(always.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00  17봉  16분  45°" });
 });

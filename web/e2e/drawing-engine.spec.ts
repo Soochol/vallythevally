@@ -1,11 +1,11 @@
-import { selectOption } from "./select-option";
 import { expectSaved, test, expect, cell, chartOf, pickChartPeriod, pollSaved } from "./harness";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingBody } from "../src/chart/drawings/types";
 import { completionKey } from "../src/chart/drawings/journal";
-import { chartPoint, drawings, mirror, open, settledMirror as settled, expandDock, showOnAllPeriods, foldedMenuItems, type Mirror } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, settledMirror as settled, expandDock, type Mirror } from "./drawing-probe";
 import { installChartProbe } from "./chart-probe";
+import { lineButton, lineDialog, pickLineWidth, unfold, showDrawingOn } from "./drawing-style";
 
 async function draw(page: Page, tool = "T", shift = false) {
   const chart = chartOf(cell(page)); const r = (await chart.boundingBox())!;
@@ -19,7 +19,7 @@ async function draw(page: Page, tool = "T", shift = false) {
 
 test("drawing engine: remembered style and preferences survive reload; drawing clears hide-all", async ({ page, scenario }) => {
   await open(page); const r = await draw(page); await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
-  await selectOption(page.getByRole("toolbar", { name: "드로잉 스타일" }).getByLabel("선 굵기"), "4");
+  await pickLineWidth(lineButton(page.getByRole("toolbar", { name: "드로잉 스타일" })), "4");
   await page.mouse.click(r.x + r.width * 0.4, r.y + r.height * 0.6, { button: "right" });
   await page.getByRole("menu", { name: "드로잉 메뉴", exact: true }).getByRole("menuitemcheckbox", { name: "모든 드로잉 숨기기", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -84,7 +84,7 @@ test("drawing engine: daily anchors keep their time and price on 60-minute bars"
   await open(page); await cell(page).focus(); await page.keyboard.press("G"); await draw(page);
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
   await expect(page.getByRole("toolbar", { name: "드로잉 스타일" })).toBeVisible();
-  await showOnAllPeriods(page);
+  await showDrawingOn(page, "모두");
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toBeNull();
   const saved = (await drawings(scenario))[0]!; const { points: before, spacing: beforeSpacing } = await capture();
   const xBeforePan = (await mirror(page))[0]!.points[0]!.x;
@@ -132,7 +132,6 @@ test("drawing engine: lock, order and multi-selection", async ({ page, scenario 
   await page.keyboard.press("Control+z"); await pollSaved(async () => (await drawings(scenario)).map((d) => d.points)).toEqual(before.map((d) => d.points));
   await page.mouse.click(trend.x, trend.y);
   await page.getByRole("button", { name: "드로잉 더 보기" }).click();
-  await foldedMenuItems(page);
   await page.getByRole("menuitem", { name: "맨 앞으로", exact: true }).click();
   await pollSaved(async () => { const ds = await drawings(scenario); return ds.find((d) => d.tool === "trendline")!.z > ds.find((d) => d.tool === "hline")!.z; }).toBe(true);
 });
@@ -141,33 +140,33 @@ test("drawing engine: settings preview, cancellation, coordinates and text", asy
   await open(page); await draw(page);
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
   const original = (await drawings(scenario))[0]!;
-  await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
-  const dialog = page.getByRole("dialog", { name: "추세선 세부 설정" });
+  await page.getByRole("button", { name: "드로잉 설정" }).click();
+  const dialog = page.getByRole("dialog", { name: "추세선 설정" });
   await expect(dialog.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
   const defaultColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--draw").trim());
-  await expect(dialog.getByRole("button", { name: "선 색 선택", exact: true })).toContainText(defaultColor.toUpperCase());
-  await selectOption(dialog.getByLabel("선 굵기"), "4");
+  await expect(lineButton(dialog).locator("line")).toHaveAttribute("stroke", defaultColor);
+  await pickLineWidth(lineButton(dialog), "4");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 4 } });
-  await dialog.getByRole("button", { name: "선 색 선택", exact: true }).click();
+  await lineButton(dialog).click();
+  await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "선 색", exact: true });
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
-  await picker.getByRole("tab", { name: "사용자 지정", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#224466");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#224466", width: 4 } });
   await picker.getByRole("button", { name: "색상 선택 닫기", exact: true }).click();
   await expect(picker).toBeHidden();
+  await lineButton(dialog).click();
+  await expect(lineDialog(page)).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toEqual(original.style);
 
-  await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
-  await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정" }).click();
+  await unfold(dialog, "좌표");
   await dialog.getByLabel("시작 가격").fill(String(original.points[0]!.price + 10));
   await pollSaved(async () => (await drawings(scenario))[0]?.points[0]?.price).toBe(original.points[0]!.price + 10);
-  await dialog.getByRole("tab", { name: "글자", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "글자 색 선택", exact: true })).toContainText(defaultColor.toUpperCase());
   await dialog.getByRole("textbox", { name: "글자", exact: true }).fill("지지 구간");
   await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("지지 구간");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("settings.png") });
@@ -184,32 +183,10 @@ test("drawing engine: settings preview, cancellation, coordinates and text", asy
   await page.keyboard.press("Control+y");
   await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("지지 구간");
 
-  await page.getByRole("button", { name: "드로잉 더 보기" }).click();
-  await page.getByRole("menuitem", { name: "글자 고치기…" }).click();
-  const inlinePop = page.locator(".draw-text-editor");
-  await expect(inlinePop.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
-  await expect(inlinePop.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
-  const inline = page.getByRole("textbox", { name: "드로잉 글자" });
-  await inline.fill("한글");
-  await inline.press("Shift+Enter");
-  await inline.pressSequentially("조합");
-  await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("한글\n조합");
-  await inline.press("Enter");
-  await expect(inline).toBeHidden();
-
-  await page.getByRole("button", { name: "드로잉 더 보기" }).click();
-  await page.getByRole("menuitem", { name: "글자 고치기…" }).click();
-  await inline.fill("임시 취소");
-  await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("임시 취소");
-  await inline.press("Escape");
-  await expect(inline).toBeHidden();
-  await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("한글\n조합");
-
-  await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
-  await dialog.getByRole("tab", { name: "글자", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정" }).click();
   await dialog.getByRole("textbox", { name: "글자", exact: true }).fill("   ");
   await pollSaved(async () => (await drawings(scenario))[0]?.text).toBeNull();
-  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect((await drawings(scenario))[0]!.text).toBeNull();
 });
@@ -231,9 +208,8 @@ test("drawing engine: Alt tool aliases consume browser shortcuts and text fields
   const onLine = await chartPoint(page, 0.5, 0); const lineY = (await mirror(page)).find((d) => d.tool === "hline")!.points[0]!.y;
   await page.mouse.click(onLine.x, onLine.y + lineY);
   await expect.poll(async () => (await mirror(page)).find((d) => d.tool === "hline")?.selected).toBe(true);
-  await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
-  const dialog = page.getByRole("dialog", { name: "수평선 세부 설정" });
-  await dialog.getByRole("tab", { name: "글자", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정" }).click();
+  const dialog = page.getByRole("dialog", { name: "수평선 설정" });
   const input = dialog.getByRole("textbox", { name: "글자", exact: true });
   await input.fill("A"); await input.press("Control+a"); await input.press("Control+c");
   await expect(dialog).toBeVisible(); await pollSaved(async () => (await drawings(scenario)).length).toBe(2);
@@ -251,7 +227,7 @@ test("drawing engine: another tab's edit prevents undoing its content", async ({
   const changed = (await drawings(scenario))[0]!;
   await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(async () => (await mirror(page))[0]!.points[0]!.y).not.toBeNull();
-  await expect(page.getByRole("button", { name: "드로잉 세부 설정" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "드로잉 설정" })).toBeVisible();
   await cell(page).focus(); await page.keyboard.press("Control+z");
   await expect(page.getByText("다른 곳에서 바뀐 드로잉이라 되돌리지 않았습니다")).toBeVisible();
   expect((await drawings(scenario))[0]!.points).toEqual(changed.points);

@@ -1,8 +1,8 @@
-import { selectOption } from "./select-option";
 import { test, expect, cell, chartOf, type Scenario, pollSaved } from './harness';
 import type { Page } from '@playwright/test';
 import type { Drawing } from '../src/api/generated/Drawing';
 import { settledMirror } from "./drawing-probe";
+import { lineButton, pickLineWidth, unfold } from "./drawing-style";
 
 const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("IDX:001");
 async function selectLine(page: Page) {
@@ -60,16 +60,16 @@ test('server accepted extreme timestamp must not blank settings', async ({page,s
 
   await page.reload(); await expect.poll(async ()=>(await mirror(page)).length).toBe(1);
   await selectLine(page);
-  await page.getByRole('button',{name:'드로잉 세부 설정',exact:true}).click();
+  await page.getByRole('button',{name:'드로잉 설정',exact:true}).click();
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.getByRole('tab',{name:'좌표',exact:true}).click();
+  await unfold(page.locator(".draw-details"), "좌표");
   await expect(page.getByRole('spinbutton',{name:'가격',exact:true})).toBeVisible();
   await expect(page.getByLabel('시각',{exact:true})).toHaveCount(0);
   console.log('EXTREME_TIME',JSON.stringify({errors,body:await page.locator('body').innerText()}));
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({path:info.outputPath('extreme-time.png')});
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('spinbutton',{name:'가격',exact:true}).fill('5500');
-  await page.getByRole('button',{name:'세부 설정 닫기',exact:true}).click();
+  await page.getByRole('button',{name:'설정 닫기',exact:true}).click();
   await pollSaved(async ()=>(await drawings(scenario))[0]?.points[0]?.price).toBe(5500);
   expect((await drawings(scenario))[0]?.points[0]?.t).toBe(9007199254740991);
   expect(errors).toEqual([]);
@@ -88,7 +88,7 @@ test('late PUT response must not allow undo to delete newer other-tab work', asy
   const other=await page.context().newPage();
   await other.goto("/chart"); await expect.poll(async ()=>(await mirror(other)).length).toBe(1);
   await selectLine(other);
-  await selectOption(other.getByRole('toolbar',{name:'드로잉 스타일'}).getByLabel('선 굵기'), '4');
+  await pickLineWidth(lineButton(other.getByRole('toolbar',{name:'드로잉 스타일'})), "4");
   await pollSaved(async ()=>(await drawings(scenario))[0]?.style).toMatchObject({line:{width:4}});
   const remote=(await drawings(scenario))[0]!;
   await page.bringToFront();
@@ -115,14 +115,14 @@ test('visible extreme timestamp has a safe numeric editor and preserves unrelate
 
   await page.reload(); await expect.poll(async ()=>(await mirror(page)).length).toBe(1);
   await selectLine(page);
-  await page.getByRole('button',{name:'드로잉 세부 설정',exact:true}).click();
-  await page.getByRole('tab',{name:'좌표',exact:true}).click();
+  await page.getByRole('button',{name:'드로잉 설정',exact:true}).click();
+  await unfold(page.locator(".draw-details"), "좌표");
   const seconds=page.getByRole('textbox',{name:'시작 시각 (Unix 초)'});
   await expect(seconds).toHaveValue(String(Number.MAX_SAFE_INTEGER));
   await seconds.fill('9007199254740992');
   await expect(seconds).toHaveValue(String(Number.MAX_SAFE_INTEGER));
   await page.getByRole('spinbutton',{name:'시작 가격'}).fill('5600');
-  await page.getByRole('button',{name:'세부 설정 닫기',exact:true}).click();
+  await page.getByRole('button',{name:'설정 닫기',exact:true}).click();
   await pollSaved(async ()=>(await drawings(scenario))[0]?.points[0]?.price).toBe(5600);
   expect((await drawings(scenario))[0]?.points[0]?.t).toBe(Number.MAX_SAFE_INTEGER);
 });

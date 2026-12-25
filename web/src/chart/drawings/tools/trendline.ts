@@ -4,6 +4,9 @@ import {
   defaultText,
   EXTEND_OPTIONS,
   EXTENDS,
+  LABEL_BOX,
+  labelStyle,
+  labelText,
   LINE_ENDS,
   readBool,
   readOneOf,
@@ -92,19 +95,21 @@ export function formatDuration(seconds: number): string {
   return parts.length === 0 ? "0분" : parts.join(" ");
 }
 
-const joined = (parts: readonly (string | null)[], sep: string) => parts.filter((x) => x !== null).join(sep);
+const STATS_GAP_PX = 12;
+const STATS_ROOM_PX = 140;
 
-function statsLines(p0: DrawingPoint, p1: DrawingPoint, a: ScreenPoint, b: ScreenPoint, stats: TrendStats, ctx: ToolContext): string[] {
+function statsText(p0: DrawingPoint, p1: DrawingPoint, a: ScreenPoint, b: ScreenPoint, stats: TrendStats, ctx: ToolContext): string {
   const diff = p1.price - p0.price;
   const sign = diff > 0 ? "+" : "";
   const count = stats.bars ? ctx.barsBetween(p0.t, p1.t)?.count : undefined;
   const percent = ctx.units !== "value" && stats.percent && p0.price !== 0 ? `${sign}${((diff / p0.price) * 100).toFixed(2)}%` : null;
-  const lines = [
-    joined([stats.priceDiff ? `${sign}${ctx.formatPrice(diff)}` : null, percent !== null && stats.priceDiff ? `(${percent})` : percent], " "),
-    joined([count === undefined ? null : `${count}봉`, stats.duration ? formatDuration(p1.t - p0.t) : null], ", "),
-    stats.angle ? `${Math.round((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI)}°` : "",
-  ];
-  return lines.filter((l) => l !== "");
+  return labelText([
+    percent,
+    stats.priceDiff ? `${sign}${ctx.formatPrice(diff)}` : null,
+    count === undefined ? null : `${count}봉`,
+    stats.duration ? formatDuration(p1.t - p0.t) : null,
+    stats.angle ? `${Math.round((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI)}°` : null,
+  ]);
 }
 
 function endpoints(points: readonly DrawingPoint[], ctx: ToolContext) {
@@ -146,7 +151,7 @@ export function straightLine<S extends RayStyle>(line: StraightLine<S>): Tool {
     text: { editOnPlace: false },
     defaultStyle: line.defaultStyle,
     parseStyle: line.parseStyle,
-    bar: { lineColor: L("line", "color"), lineOpacity: strokeOpacity(L("line")), width: L("line", "width"), dash: L("line", "dash"), extend: line.extendLens, statsAlways: L("stats", "always") },
+    bar: { lineColor: L("line", "color"), lineOpacity: strokeOpacity(L("line")), width: L("line", "width"), dash: L("line", "dash"), extend: line.extendLens },
     settings: {
       style: [
         ...strokeFields("선", L("line")),
@@ -175,16 +180,17 @@ export function straightLine<S extends RayStyle>(line: StraightLine<S>): Tool {
       const shapes: Shape[] = [{ kind: "segment", a, b, stroke: style.line, extend: line.extend(style, a, b), ends: style.ends }];
       if (style.middlePoint) shapes.push({ kind: "circle", c: mid, r: 3, stroke: style.line, fill: { on: true, color: style.line.color, opacity: 1 } });
       if (text !== null && text !== "") shapes.push({ kind: "text", at: mid, text, style: style.label, align: "center", baseline: "bottom" });
-      const lines = selected || style.stats.always ? statsLines(p0, p1, a, b, selected ? { ...style.stats, percent: true, bars: true } : style.stats, ctx) : [];
-      if (lines.length > 0)
+      const stats = selected || style.stats.always ? statsText(p0, p1, a, b, selected ? { ...style.stats, percent: true, bars: true } : style.stats, ctx) : "";
+      const towardLeft = b.x > ctx.paneWidth - STATS_ROOM_PX;
+      if (stats !== "")
         shapes.push({
           kind: "text",
-          at: { x: b.x + 8, y: b.y },
-          text: lines.join("\n"),
-          style: { ...style.label, size: 12 },
-          align: "left",
-          baseline: "middle",
-          box: { background: { on: true, color: style.line.color, opacity: 0.15 }, padding: 4, wrapWidth: null },
+          at: towardLeft ? { x: b.x, y: b.y - STATS_GAP_PX } : { x: b.x + STATS_GAP_PX, y: b.y },
+          text: stats,
+          style: labelStyle({ ...style.label, size: 12 }, style.line.color),
+          align: towardLeft ? "right" : "left",
+          baseline: towardLeft ? "bottom" : "middle",
+          box: LABEL_BOX,
         });
       return shapes;
     },

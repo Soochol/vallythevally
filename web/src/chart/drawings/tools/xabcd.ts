@@ -46,7 +46,7 @@ function retracementShapes(style: XabcdStyle, screens: Screens, points: readonly
     const ratio = retracementRatio(points, r);
     if (ratio === null) return [guide];
     const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    return [guide, { kind: "text", at: middle, text: ratio.toFixed(3), style: style.labels, align: "center", baseline: "middle", box: { background: { on: true, color: style.line.color, opacity: 0.15 }, padding: 2, wrapWidth: null } }];
+    return [guide, { kind: "text", at: middle, text: ratio.toFixed(3), style: style.labels, align: "center", baseline: "middle", box: { padding: 2, wrapWidth: null } }];
   });
 }
 

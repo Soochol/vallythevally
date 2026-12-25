@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
-import { bodyAlong, chartPoint, drawings, expandDock, expectSamePlaces, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
+import { bodyAlong, chartPoint, drawings, expandDock, expectSamePlaces, mirror, open, pickTool, settledMirror } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
+import { lineButton, chooseDrawingMenu } from "./drawing-style";
 
 type At = readonly [number, number];
 
@@ -331,9 +332,8 @@ test("여러 도구: 다른 그룹의 드로잉 셋을 상자로 골라 함께 �
     await expect.poll(async () => (await mirror(page)).filter((d) => d.selected).map((d) => d.tool).sort()).toEqual(["callout", "ellipse", "trendline"]);
   };
   await boxSelect([0.26, 0.24], [0.66, 0.48]);
-  await expect(style.getByText("3개 선택됨")).toBeAttached();
-  await expect(style.getByRole("button", { name: "선 색 선택", exact: true })).toBeVisible();
-  for (const label of ["선 굵기", "선 모양"]) await expect(style.getByRole("combobox", { name: label, exact: true })).toBeVisible();
+  await expect(style.getByText("3개", { exact: true })).toBeAttached();
+  await expect(lineButton(style)).toBeVisible();
   for (const label of ["채움 색 선택", "글자 색 선택"]) await expect(style.getByRole("button", { name: label, exact: true })).toHaveCount(0);
 
   const before = await drawings(scenario);
@@ -345,7 +345,7 @@ test("여러 도구: 다른 그룹의 드로잉 셋을 상자로 골라 함께 �
   await page.mouse.move(grab.x + 40, grab.y + 60, { steps: 10 }); await page.mouse.up();
   await pollSaved(async () => (await drawings(scenario)).every((d) => d.points[0]!.price !== before.find((x) => x.id === d.id)!.points[0]!.price)).toBe(true);
 
-  await style.getByRole("button", { name: "드로잉 복제", exact: true }).click();
+  await chooseDrawingMenu(page, "복제");
   await pollSaved(count).toBe(6);
   await cell(page).focus(); await page.keyboard.press("Control+z");
   await pollSaved(count).toBe(3);
@@ -364,9 +364,8 @@ test("여러 도구: 다른 그룹의 드로잉 셋을 상자로 골라 함께 �
   await page.mouse.click(callout.x, callout.y);
   await page.keyboard.down("Control"); await page.mouse.click(range.x, range.y); await page.keyboard.up("Control");
   await expect.poll(async () => (await mirror(page)).filter((d) => d.selected).map((d) => d.tool).sort()).toEqual(["callout", "daterange"]);
-  for (const label of ["채움 색 선택", "글자 색 선택"]) await expect(style.getByRole("button", { name: label, exact: true })).toBeVisible();
-  await expect(style.getByRole("button", { name: "선 색 선택", exact: true })).toHaveCount(0);
-  for (const label of ["선 굵기", "선 모양"]) await expect(style.getByRole("combobox", { name: label, exact: true })).toHaveCount(0);
+  await expect(style.getByRole("button", { name: "글자 색 선택", exact: true })).toBeVisible();
+  await expect(lineButton(style)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -460,7 +459,7 @@ test.describe("봉을 읽는 도구", () => {
 
     await expect.poll(shownTools).toEqual(BAR_TOOLS);
 
-    await showOnAllPeriods(page);
+    await chooseDrawingMenu(page, "모든 봉 주기에서 보기");
     await pollSaved(async () => (await saved()).every((d) => d.periods === null)).toBe(true);
     await choosePeriod(page, "주");
     await expectPainted("주봉");

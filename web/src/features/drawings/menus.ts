@@ -1,16 +1,14 @@
-import { createElement } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { jumpAnchor, kstDateOf as barKstDate, jumpTargets } from "../../chart/barJump";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
-import { toolOf } from "../../chart/drawings/tools";
 import type { ScreenPoint } from "../../chart/drawings/types";
 import { formatBarTime, formatKstClock, isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
-import { CALENDAR_PERIODS, MINUTE_PERIODS, periodBarLabel } from "../../lib/symbol";
+import { periodBarLabel } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -20,7 +18,6 @@ import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
-import { DRAWING_ICONS, Icon } from "../../ui/icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
 import { isPhoneSurface } from "../surface/surfacePort";
 import { replayBlockedGroupSymbol, replayBlockedReason, resolveChartScopeKey } from "../tick-replay/scope";
@@ -40,7 +37,6 @@ export interface TickReplayMenuContext {
 }
 
 const action = (label: string, onSelect: () => void): MenuItem => ({ kind: "action", label, onSelect });
-const glyph = (path: string) => createElement(Icon, { path, size: 14 });
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 function pastViewItems(
@@ -222,28 +218,22 @@ export function framedEmptyAreaMenu(
   return { frame: chartPointHeading(view, point), items: items.slice(1) };
 }
 
-export function drawingMenu(
-  surface: DrawingSurface,
-  more = false,
-  toggleMore: () => void = () => {},
-): MenuItem[] {
+export function drawingMenu(surface: DrawingSurface): MenuItem[] {
   const selected = surface.selected();
   const first = selected[0]; if (!first) return [];
-  const locked = selected.every((d) => d.locked);
-  const periods = (p: Period[] | null) => surface.updateSelected((d) => ({ ...d, periods: p }));
+  const period = surface.host.view()?.period ?? "D";
+  const onlyHere = selected.every((d) => d.periods?.length === 1 && d.periods[0] === period);
   return [
-    action("세부 설정…", () => surface.openEditor(first.id)), action("복사", () => surface.copy()), action("복제", () => surface.clone()),
-    ...(toolOf(first.tool)?.text ? [action("글자 고치기…", () => surface.openEditor(first.id, "text"))] : []),
-    { kind: "separator" }, action(locked ? "잠금 풀기" : "잠금", () => surface.updateSelected((d) => ({ ...d, locked: !locked }))),
-    { kind: "check", label: "순서·보이는 봉 주기", checked: more, onSelect: toggleMore },
-    ...(more ? [
-      { kind: "heading" as const, label: "순서" },
-      ...([ ["맨 앞으로", "front"], ["앞으로", "forward"], ["뒤로", "backward"], ["맨 뒤로", "back"] ] as const).map(([label, direction]) => action(label, () => surface.reorder(first.id, direction))),
-      { kind: "heading" as const, label: "보이는 봉 주기" }, action("모든 봉 주기", () => periods(null)),
-      action("분봉만", () => periods([...MINUTE_PERIODS])), action("일 이상만", () => periods([...CALENDAR_PERIODS])),
-      action("지금 봉 주기만", () => periods([surface.host.view()?.period ?? "D"])),
-    ] : []),
-    { kind: "separator" }, action("기본 스타일로", () => surface.updateSelected((d) => ({ ...d, style: defaultObjectStyle(d) }))),
-    { kind: "action", label: "지우기", icon: glyph(DRAWING_ICONS.trash), danger: true, onSelect: () => surface.remove(true) },
+    action("설정", () => surface.openEditor(first.id)),
+    action("복제", () => surface.clone()),
+    action("복사", () => surface.copy()),
+    { kind: "separator" },
+    action("맨 앞으로", () => surface.reorder(first.id, "front")),
+    action("맨 뒤로", () => surface.reorder(first.id, "back")),
+    { kind: "separator" },
+    action(onlyHere ? "모든 봉 주기에서 보기" : `${periodBarLabel(period)}에서만 보기`, () => surface.updateSelected((d) => ({ ...d, periods: onlyHere ? null : [period] }))),
+    action("기본 스타일로", () => surface.updateSelected((d) => ({ ...d, style: defaultObjectStyle(d) }))),
+    { kind: "separator" },
+    { kind: "action", label: "지우기", shortcut: "Del", danger: true, onSelect: () => surface.remove(true) },
   ];
 }

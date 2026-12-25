@@ -15,6 +15,7 @@ function frame(shapes: readonly Shape[]): RenderFrame {
 }
 
 export function layoutControls() {
+  document.documentElement.style.setProperty("--chart-bg", "#ffffff");
   const canvas = document.createElement("canvas"); canvas.width = pane.width; canvas.height = pane.height; document.body.append(canvas);
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas context unavailable");
@@ -32,7 +33,9 @@ export function layoutControls() {
       const pixels = context.getImageData(0, 0, pane.width, pane.height).data;
       let ink = 0; let misses = 0; let outsideBounds = 0;
       for (let y = 0; y < pane.height; y++) for (let x = 0; x < pane.width; x++) {
-        if ((pixels[(y * pane.width + x) * 4 + 3] ?? 0) < 128) continue;
+        const offset = (y * pane.width + x) * 4;
+        const isGlyphInk = (pixels[offset + 3] ?? 0) >= 128 && (pixels[offset] ?? 255) < 128;
+        if (!isGlyphInk) continue;
         ink++;
         const point = { x: x + 0.5, y: y + 0.5 };
         if (hitShape(shape, point, pane) !== "fill") misses++;

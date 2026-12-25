@@ -139,7 +139,6 @@ export const anchoredtext = defineTool<AnchoredTextStyle>({
           border: on ? border : undefined,
           padding: NOTE_PADDING,
           wrapWidth: style.wrap.on ? style.wrap.width : null,
-          band: on ? border.color : undefined,
         },
       },
     ];

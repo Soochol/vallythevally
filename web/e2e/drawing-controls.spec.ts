@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import { expectSaved, cell, chartOf, expect, openChart, pollSaved, reloadChart, test, type Scenario } from "./harness";
-import { selectOption } from "./select-option";
 import { expandDock, mirror, settledMirror } from "./drawing-probe";
+import { lineButton, lineDialog, pickLineWidth, pickLineDash, chooseDrawingMenu } from "./drawing-style";
 
 const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("IDX:001");
 
@@ -25,19 +25,21 @@ test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리�
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
   const original = (await drawings(scenario))[0]!;
   const bar = page.getByRole("toolbar", { name: "드로잉 스타일" });
-  await bar.getByRole("button", { name: "선 색 선택", exact: true }).click();
+  await lineButton(bar).click();
+  await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "선 색", exact: true });
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
-  await expect(picker.getByRole("group", { name: "기본 색상", exact: true }).getByRole("button")).toHaveCount(40);
+  await expect(lineDialog(page).getByRole("group", { name: "선 색", exact: true }).getByRole("button")).toHaveCount(40);
   await expect(picker.getByRole("group", { name: "테마 색", exact: true })).toHaveCount(0);
-  await picker.getByRole("tab", { name: "사용자 지정", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#224466");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#224466" } });
   await page.keyboard.press("Enter");
   await expect(picker).toBeHidden();
-  await selectOption(bar.getByLabel("선 굵기", { exact: true }), "4");
-  await selectOption(bar.getByLabel("선 모양", { exact: true }), "dashed");
+  await lineButton(bar).click();
+  await expect(lineDialog(page)).toBeHidden();
+  await pickLineWidth(lineButton(bar), "4");
+  await pickLineDash(lineButton(bar), "파선");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#224466", width: 4, dash: "dashed" } });
   await mkdir(resolve("../target/ux-screens"), { recursive: true });
   for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
@@ -49,7 +51,7 @@ test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리�
   await bar.getByRole("button", { name: "잠금", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario))[0]?.locked).toBe(true);
   await bar.getByRole("button", { name: "잠금 풀기", exact: true }).click();
-  await bar.getByRole("button", { name: "드로잉 복제", exact: true }).click();
+  await chooseDrawingMenu(page, "복제");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(2);
   const cloned = (await drawings(scenario)).find((d) => d.id !== original.id)!;
   expect(cloned.style).toEqual((await drawings(scenario)).find((d) => d.id === original.id)!.style);
@@ -106,13 +108,14 @@ async function bodyOf(page: Page, id: string) {
 
 const drawingMenu = (page: Page) => page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
 
-test("고른 드로잉의 우클릭 메뉴에는 숨기기가 없고 잠금과 지우기가 있다", async ({ page, scenario }) => {
+test("고른 드로잉의 우클릭 메뉴에는 설정과 지우기가 있고, 막대에 있는 잠금과 목록에 있는 숨기기는 없다", async ({ page, scenario }) => {
   const trend = await seedTrend(scenario, false);
   await page.goto("/chart");
   const at = await bodyOf(page, trend.id);
   await page.mouse.click(at.x, at.y, { button: "right" });
   await expect(drawingMenu(page)).toBeVisible();
-  await expect(drawingMenu(page).getByRole("menuitem", { name: "잠금", exact: true })).toBeVisible();
+  await expect(drawingMenu(page).getByRole("menuitem", { name: "설정", exact: true })).toBeVisible();
+  await expect(drawingMenu(page).getByRole("menuitem", { name: "잠금", exact: true })).toHaveCount(0);
   await expect(drawingMenu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeVisible();
   await expect(drawingMenu(page).getByRole("menuitem", { name: /숨기기/ })).toHaveCount(0);
 });

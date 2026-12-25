@@ -704,7 +704,7 @@ export class DrawingSurface implements ChartExtension {
         const isGhost = ghostIds.has(d.id);
         const item = renderItem(d, !isGhost && editable && cell.selected.includes(d.id), c.ctx);
         if (item === null) return null;
-        return { ...item, ...(cell.hoveredId === d.id ? { hovered: true } : {}), ...(isGhost ? { ghost: true } : {}) };
+        return { ...item, ...(cell.hoveredId === d.id ? { hovered: true } : {}), ...(isGhost ? { ghost: true } : {}), ...(!isGhost && cell.editor?.kind === "text" && cell.editor.original.id === d.id ? { textEditing: true } : {}) };
       }).filter((item) => item !== null);
     const boxHits = inBoxPane && this.state.kind === "box" ? idsInBox(rendered, this.state.start, this.state.end, f.pane) : [];
     const boxHitSet = new Set(boxHits);
@@ -1123,6 +1123,15 @@ export class DrawingSurface implements ChartExtension {
   }
 
   reorder(id: string, direction: ReorderDirection, targetId?: string, dropPosition: "above" | "below" = "below") { this.edits.reorder(id, direction, targetId, dropPosition); }
+
+  textShapeOf(id: string): { readonly shape: Extract<Shape, { kind: "text" }>; readonly paneTop: number } | null {
+    for (const binding of this.bindings.values()) {
+      const item = binding.layer.current().items.find((candidate) => candidate.id === id);
+      const shape = item?.shapes.find((candidate) => candidate.kind === "text");
+      if (shape?.kind === "text") return { shape, paneTop: this.bindingBounds(binding.target).top };
+    }
+    return null;
+  }
 
   selectionBounds() {
     const selected = this.cell().selected;

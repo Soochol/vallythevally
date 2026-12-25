@@ -425,11 +425,10 @@ describe("emptyAreaMenu reorganized groups and diet", () => {
     expect(actionLabels(withClip)).toContain("붙여넣기");
   });
 
-  test("도형 위 직접 우클릭(empty=false) 메뉴는 기존 항목을 유지한다", () => {
+  test("도형 위 직접 우클릭(empty=false) 메뉴는 설정부터 지우기까지 차례로 둔다", () => {
     const drawing = makeDrawing();
     const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null, selected: [drawing] }));
-    expect(actionLabels(items)).toEqual(["세부 설정…", "복사", "복제", "글자 고치기…", "잠금", "기본 스타일로", "지우기"]);
-    expect(items.some((item) => item.kind === "check" && item.label === "순서·보이는 봉 주기")).toBe(true);
+    expect(actionLabels(items)).toEqual(["설정", "복제", "복사", "맨 앞으로", "맨 뒤로", "일봉에서만 보기", "기본 스타일로", "지우기"]);
   });
 
   test("봉 좌표가 없고 드로잉·클립보드도 없으면 빈 영역 메뉴 항목이 0개다", () => {

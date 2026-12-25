@@ -1,8 +1,8 @@
 import { formatVolume } from "../../../lib/format";
 import { at, defaultFill, defaultText, readFill, readRecord, readTextStyle } from "../styleKit";
-import { defineTool, type ToolContext } from "../toolSpec";
+import { defineTool, type Shape, type ToolContext } from "../toolSpec";
 import type { DrawingPoint, Fill, TextStyle } from "../types";
-import { cornerHandles, MEASURE_GAP, measureLabel, screenPair, thinStroke } from "./pricerange";
+import { cornerHandles, measureLabel, screenPair, thinStroke } from "./pricerange";
 import { formatDuration } from "./trendline";
 
 export interface DateRangeStyle {
@@ -23,7 +23,7 @@ export function dateRangeText(p0: DrawingPoint, p1: DrawingPoint, ctx: ToolConte
   const duration = formatDuration(p1.t - p0.t);
   const bars = ctx.barsBetween(p0.t, p1.t);
   if (bars === null) return duration;
-  return ctx.units === "value" ? `${bars.count}봉, ${duration}` : `${bars.count}봉, ${duration}\n거래량 ${formatVolume(bars.volume)}`;
+  return [`${bars.count}봉`, duration, ...(ctx.units === "value" ? [] : [`거래량 ${formatVolume(bars.volume)}`])].join(" · ");
 }
 
 const L = at<DateRangeStyle>();
@@ -49,11 +49,10 @@ export const daterange = defineTool<DateRangeStyle>({
     const pair = screenPair(points, ctx);
     if (pair === null) return [];
     const { p0, p1, a, b } = pair;
-    const y = (a.y + b.y) / 2;
     return [
       { kind: "rect", a, b, fill: style.band },
-      { kind: "segment", a: { x: a.x, y }, b: { x: b.x, y }, stroke: thinStroke(style.band.color), ends: { left: "plain", right: "arrow" } },
-      measureLabel({ x: (a.x + b.x) / 2, y: Math.max(a.y, b.y) + MEASURE_GAP }, dateRangeText(p0, p1, ctx), style.label, style.band.color, "top"),
+      ...[a.x, b.x].map((x): Shape => ({ kind: "segment", a: { x, y: a.y }, b: { x, y: b.y }, stroke: thinStroke(style.band.color) })),
+      measureLabel(a, b, dateRangeText(p0, p1, ctx), style.label, style.band.color, ctx),
     ];
   },
   handles: ({ points }, ctx) => cornerHandles(points, ctx),

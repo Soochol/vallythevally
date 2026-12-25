@@ -1,5 +1,6 @@
 import { cell, expect, pollSaved, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
+import { lineButton, pickLineWidth } from "./drawing-style";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -14,10 +15,9 @@ test("드로잉 스타일 막대에서도 Tab은 초점을 옮기지 않는다",
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
 
   const toolbar = page.getByRole("toolbar", { name: "드로잉 스타일" });
-  const widthButton = toolbar.getByRole("combobox", { name: "선 굵기" });
+  const widthButton = lineButton(toolbar);
   await expect(widthButton).toBeVisible();
-  await widthButton.click();
-  await page.getByRole("menu", { name: "선 굵기", exact: true }).getByRole("menuitemradio", { name: "2px", exact: true }).click();
+  await pickLineWidth(widthButton, "2");
   await expect(widthButton).toBeFocused();
   for (const key of ["Tab", "Shift+Tab"]) {
     await page.keyboard.press(key);
