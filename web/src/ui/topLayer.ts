@@ -28,9 +28,29 @@ export function ownsChartKeyboard(event: Pick<KeyboardEvent, "key" | "target">):
 export function ownsWorkspaceTab(target: EventTarget | null): boolean {
   return layers.some((layer) => layer.options.blockChartKeys !== false || (target instanceof Node && layer.panel.contains(target)));
 }
+const escapeClaims: (() => void)[] = [];
+const releaseKeys = () => {
+  if (!layers.length && !escapeClaims.length) window.removeEventListener("keydown", onKey, true);
+};
+export function claimEscape(onEscape: () => void): () => void {
+  escapeClaims.push(onEscape);
+  window.addEventListener("keydown", onKey, true);
+  return () => {
+    const at = escapeClaims.lastIndexOf(onEscape);
+    if (at >= 0) escapeClaims.splice(at, 1);
+    releaseKeys();
+  };
+}
 const onKey = (event: KeyboardEvent) => {
+  if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+  const claim = escapeClaims.at(-1);
+  if (claim) {
+    event.preventDefault(); event.stopImmediatePropagation();
+    claim();
+    return;
+  }
   const top = layers.at(-1);
-  if (top && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
+  if (top) {
     event.preventDefault(); event.stopImmediatePropagation();
     if (pressedLayer === top) pressedLayer = null;
     top.options.onClose("escape");
@@ -247,8 +267,8 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     }
     const index = layers.indexOf(layer);
     if (index >= 0) layers.splice(index, 1);
+    releaseKeys();
     if (!layers.length) {
-      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("mousedown", trackPressedLayer, true);
       window.removeEventListener("click", trackPressedLayer, true);

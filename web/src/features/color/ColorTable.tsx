@@ -12,13 +12,14 @@ import { resolveColorHex } from "./resolveColor";
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string; dashed?: boolean }
 
-export function ColorTable<T extends string = PaletteColorToken>({ label, value, theme = [], legacyTheme = [], width = 1, more, adaptContrast = false, onChange }: {
+export function ColorTable<T extends string = PaletteColorToken>({ label, value, theme = [], legacyTheme = [], width = 1, more, startFolded = false, adaptContrast = false, onChange }: {
   label: string;
   value: HexColor | PaletteColorToken | T;
   theme?: readonly ThemeSwatch<T>[];
   legacyTheme?: readonly ThemeSwatch<T>[];
   width?: number;
   more?: ColorMore;
+  startFolded?: boolean;
   adaptContrast?: boolean;
   onChange(color: HexColor | PaletteColorToken | T): void;
 }) {
@@ -40,7 +41,9 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
   const headCss = paletteToken ? paletteCssVar(paletteToken) : themed ? themed.css : shownHex;
   const headName = paletteToken ? paletteTokenName(paletteToken) : themed ? themed.name : colorName(hex);
   const chooseHex = (color: HexColor) => { rememberColor(color); onChange(color); };
-  const folded = more !== undefined && !more.open;
+  const [tableShown, setTableShown] = useState(!startFolded);
+  const folded = !tableShown || (more !== undefined && !more.open);
+  const current = <span><i style={{ background: headCss }} />{headName}{startFolded && <ChevronIcon />}</span>;
 
   const settleTransaction = (flushNow: boolean) => {
     const tx = txRef.current;
@@ -70,8 +73,11 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
     setCustom(true);
   };
   return <div role="group" aria-label={label} className="color-table">
-    <div className="color-table-head"><span>{label}</span><span><i style={{ background: headCss }} />{headName}</span></div>
+    {startFolded
+      ? <button type="button" className="color-table-head" aria-expanded={tableShown} onClick={() => setTableShown(!tableShown)}><span>{label}</span>{current}</button>
+      : <div className="color-table-head"><span>{label}</span>{current}</div>}
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
+    {tableShown && <>
     <ColorGrid label="색상표" selected={paletteToken} onChoose={(token) => onChange(token)} />
     {theme.length > 0 && (
       <div role="group" aria-label="테마 색" className="color-table-row">
@@ -92,6 +98,7 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
       </div>
     )}
     {more && <button type="button" className="color-more" aria-expanded={more.open} onClick={more.toggle}>{more.open ? "색 줄이기" : "색 더 보기"}<span aria-hidden="true" data-open={more.open}><ChevronIcon /></span></button>}
+    </>}
     {!folded && <>
     <hr />
     <div role="group" aria-label="최근 쓴 색상" className="color-table-row">

@@ -69,51 +69,21 @@ test("openChartSettingsPanel·toggleChartSettingsPanel·closeChartSettingsPanel 
   expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toBeUndefined();
 });
 
-test("범례로 연 차트 설정 패널은 entry=legend와 returnFocus를 유지하고 다른 범례 전환·목록 복귀·팝오버 정리를 처리한다", () => {
+test("지표 펼침을 열면 떠 있는 팝오버를 정리하고, 접으면서 다시 초점을 청하면 검색 칸 초점 번호가 오른다", () => {
   const store = useSelectionStore.getState();
-  const anchorA = { id: "a" } as unknown as HTMLElement;
-  const anchorB = { id: "b" } as unknown as HTMLElement;
 
   store.openChartPop({ kind: "add", cellId: CELL_1, section: "indicators", anchor: DUMMY_ANCHOR });
-  store.openChartSettingsPanelDetail(
-    CELL_1,
-    { kind: "rsi", indicatorId: "rsi-1", field: null },
-    { fromLegend: true, returnFocus: anchorA },
-  );
+  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
   expect(useSelectionStore.getState().chartPop).toBeNull();
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({
-    entry: "legend",
-    returnFocus: anchorA,
-    detail: { kind: "rsi", indicatorId: "rsi-1", field: null },
-  });
 
-  store.openChartSettingsPanelDetail(
-    CELL_1,
-    { kind: "macd", indicatorId: "macd-1", field: "fast" },
-    { fromLegend: true, returnFocus: anchorB },
-  );
+  store.openChartSettingsPanelDetail(CELL_1, { kind: "macd", indicatorId: "macd-1", field: "fast" });
   expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({
-    entry: "legend",
-    returnFocus: anchorB,
     detail: { kind: "macd", indicatorId: "macd-1", field: "fast" },
   });
 
+  const before = useSelectionStore.getState().chartSettingsPanels[CELL_1]!.focusNonce;
   store.closeChartSettingsPanelDetail(CELL_1, true);
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({
-    entry: "panel",
-    returnFocus: null,
-    detail: null,
-  });
-
-  store.openChartSettingsPanelDetail(
-    CELL_1,
-    { kind: "rsi", indicatorId: "rsi-1", field: null },
-    { fromLegend: true, returnFocus: anchorA },
-  );
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({
-    entry: "panel",
-    returnFocus: null,
-  });
+  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({ detail: null, focusNonce: before + 1 });
 });
 
 function loadTwoCharts() {

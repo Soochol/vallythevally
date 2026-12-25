@@ -9,7 +9,7 @@ import { DEFAULT_PRICE_LINE } from "../src/chart/priceLine";
 import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
-import { closeAdd, openAdd } from "./indicator-ui";
+import { closeAdd, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
 const LABELS = ["매출액", "영업이익", "지배주주 ROE", "투자활동 현금흐름", "DPS", "부채비율"];
@@ -152,11 +152,11 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await expect(page.locator("[data-indicator-row]")).toHaveCount(6 + switchedMaRows);
       await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ })).toHaveCount(0);
     } else {
-      await revenue.locator("[data-indicator-edit]").click();
+      await openSettingsFromLegend(page, revenue.locator("[data-indicator-edit]"));
       const place = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
       await place.getByRole("button", { name: /자세히/ }).click();
       await place.getByRole("button", { name: "아래로", exact: true }).click();
-      await page.keyboard.press("Escape");
+      await closeGear(page);
       await revenue.getByRole("button", { name: /숨기기/ }).click({ force: true });
       await saveLayout(page);
       await pollSaved(async () => {

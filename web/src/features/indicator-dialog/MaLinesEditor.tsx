@@ -42,6 +42,7 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
       if (!input || input.disabled) return;
       input.focus({ preventScroll: true });
       input.select();
+      input.scrollIntoView({ block: "nearest" });
       return;
     }
     const row = rootRef.current?.querySelector<HTMLElement>(`[data-ma-line="${CSS.escape(focusDetail.indicatorId)}"]`);

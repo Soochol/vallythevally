@@ -9,8 +9,10 @@ import { indicatorRowsFoldable, indicatorRowsFolded, LEGEND_LEFT, type LegendFie
 import { sameSlotSignature, type SlotSignature, slotSignature } from "../legendShapes";
 import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen } from "../legendFold";
 import type { PriceReorderPlace } from "../settings";
+import { QUICK_MA_PERIODS, type NameToken } from "./kinds";
+import { attachValueScrub, type ValueScrubTarget } from "./valueScrub";
 
-export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
+export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis" | "editGroup" | "addLine";
 export type IndicatorLegendCommand = IndicatorCommand | "moveUp" | "moveDown";
 
 export interface PriceRowBox {
@@ -28,6 +30,7 @@ const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 h
 const FOLD_BUTTON = "pointer-events-auto flex min-h-[var(--win-legend-row-h)] w-max items-center gap-1 rounded-s pl-0 pr-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROWS_BOX = "flex flex-col";
 const TOKEN = "indicator-token";
+const ADD_LINE_BTN = "grid size-[18px] flex-none place-items-center rounded-s text-text-3 hover:bg-raised hover:text-text";
 const GROUP_BTN = "h-[18px] cursor-pointer rounded-s px-0.5 font-medium tabular-nums hover:bg-raised";
 const VALUES = "flex flex-none items-center gap-1 font-medium tabular-nums";
 
@@ -37,11 +40,26 @@ export type PriceLegendItem =
 
 interface GroupEls {
   root: HTMLDivElement;
-  label: HTMLSpanElement;
+  label: HTMLButtonElement;
+  firstId: string;
+  add: HTMLButtonElement;
   buttons: Map<string, HTMLButtonElement>;
   values: HTMLSpanElement;
   valueSpans: Map<string, HTMLSpanElement>;
 }
+
+const hasUnusedQuickPeriod = (used: readonly string[]): boolean => QUICK_MA_PERIODS.some((period) => !used.includes(String(period)));
+
+const addLineButton = (groupLabel: string): HTMLButtonElement => {
+  const add = el("button", ADD_LINE_BTN);
+  add.type = "button";
+  add.innerHTML = iconMarkup("plus", 12);
+  add.dataset.chartControl = "";
+  add.dataset.chartHoverHide = "";
+  add.dataset.indicatorAddLine = "";
+  add.setAttribute("aria-label", `${groupLabel} 선 추가`);
+  return add;
+};
 
 const valuesBox = (): HTMLSpanElement => {
   const values = el("span", VALUES);
@@ -97,6 +115,8 @@ interface RowEls {
   swatch: HTMLSpanElement;
   name: HTMLButtonElement;
   tokens: HTMLSpanElement;
+  tokenButtons: Map<string, HTMLButtonElement>;
+  add: HTMLButtonElement;
   collapse: HTMLButtonElement;
   values: HTMLSpanElement;
   badge: HTMLSpanElement;
@@ -248,6 +268,7 @@ export class IndicatorLegend {
     private readonly onCommand: (id: string, command: IndicatorLegendCommand, anchor: HTMLElement, field?: string) => void,
     private readonly onFoldChange: () => void = () => {},
     cellId?: string,
+    private readonly scrubFor?: (id: string, field: string) => ValueScrubTarget,
   ) {
     this.cellId = cellId;
     this.priceBox.dataset.indicatorFoldBox = "";
@@ -408,12 +429,20 @@ export class IndicatorLegend {
     if (!group) {
       const root = el("div", `${ROW} relative min-h-[var(--win-legend-row-h)]`);
       root.dataset.indicatorGroup = item.key;
-      const label = el("span", "text-text-2", item.label);
+      const label = el("button", "text-text-2 hover:text-text", item.label);
+      label.type = "button";
+      label.dataset.chartControl = "";
+      label.dataset.indicatorGroupName = "";
+      label.setAttribute("aria-label", `${item.label} 설정 열기`);
       root.append(label);
-      group = { root, label, buttons: new Map(), values: valuesBox(), valueSpans: new Map() };
-    } else if (group.label.textContent !== item.label) {
-      group.label.textContent = item.label;
+      const created: GroupEls = { root, label, firstId: item.items[0]!.row.id, add: addLineButton(item.label), buttons: new Map(), values: valuesBox(), valueSpans: new Map() };
+      if (interactive) {
+        label.addEventListener("click", () => this.onCommand(created.firstId, "editGroup", label));
+        created.add.addEventListener("click", () => this.onCommand(created.firstId, "addLine", created.add));
+      }
+      group = created;
     }
+    group.firstId = item.items[0]!.row.id;
     const seenIds = new Set<string>();
     const children: HTMLElement[] = [group.label];
     const valueNodes: HTMLSpanElement[] = [];
@@ -429,7 +458,8 @@ export class IndicatorLegend {
         if (interactive) {
           const targetId = row.id;
           const targetButton = button;
-          button.addEventListener("click", () => this.onCommand(targetId, "edit", targetButton));
+          if (this.scrubFor) attachValueScrub(button, this.scrubFor(targetId, "period"));
+          button.addEventListener("click", () => this.onCommand(targetId, "edit", targetButton, "period"));
         }
         group.buttons.set(row.id, button);
       }
@@ -455,6 +485,8 @@ export class IndicatorLegend {
       if (span.style.color !== value.color) span.style.color = value.color;
       valueNodes.push(span);
     }
+    group.add.hidden = !hasUnusedQuickPeriod(item.items.map(({ token }) => token));
+    children.push(group.add);
     for (const [id, button] of group.buttons) {
       if (seenIds.has(id)) continue;
       button.remove();
@@ -748,6 +780,9 @@ export class IndicatorLegend {
     const tokens = el("span", "indicator-tokens");
     tokens.dataset.indicatorTokens = "";
     tokens.hidden = true;
+    const add = addLineButton("이동평균");
+    add.hidden = true;
+    if (interactive) add.addEventListener("click", () => this.onCommand(id, "addLine", add));
     const values = valuesBox();
     const badge = el("span", "flex-none rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
@@ -801,9 +836,9 @@ export class IndicatorLegend {
     const text = el("dl", "financial-detail-rows text-xs");
     box.append(select, text);
     detail.append(summary, box);
-    root.append(grip, swatch, name, tokens, detail, values, badge, axis, tools);
+    root.append(grip, swatch, name, tokens, add, detail, values, badge, axis, tools);
     const row: RowEls = {
-      root, grip, swatch, name, tokens, collapse, values, badge, axis, toggle, remove,
+      root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, badge, axis, toggle, remove,
       commandButtons,
       measureButtons: [name, axis, collapse, toggle, remove],
       valueSpans: [],
@@ -842,6 +877,28 @@ export class IndicatorLegend {
     return row;
   }
 
+  private syncTokens(r: RowEls, row: IndicatorRow, tokens: readonly NameToken[], interactive: boolean): void {
+    const sameKeys = tokens.length === r.tokenButtons.size && tokens.every((token) => r.tokenButtons.has(token.key));
+    if (!sameKeys) {
+      r.tokenButtons = new Map(tokens.map((token) => [token.key, r.tokenButtons.get(token.key) ?? this.tokenButton(row.id, token.key, interactive)]));
+      r.tokens.replaceChildren(...[...r.tokenButtons.values()].flatMap((button, i) => (i === 0 ? [button] : [" ", button])));
+    }
+    for (const token of tokens) {
+      const button = r.tokenButtons.get(token.key)!;
+      if (button.textContent !== token.text) button.textContent = token.text;
+      button.setAttribute("aria-label", `${row.name} ${token.text} 바꾸기`);
+    }
+  }
+
+  private tokenButton(id: string, field: string, interactive: boolean): HTMLButtonElement {
+    const button = el("button", TOKEN);
+    button.type = "button";
+    button.dataset.chartControl = "";
+    button.dataset.indicatorToken = field;
+    if (interactive && this.scrubFor) attachValueScrub(button, this.scrubFor(id, field));
+    return button;
+  }
+
   private fill(r: RowEls, row: IndicatorRow, interactive = true): HTMLSpanElement[] {
     const hasDetail = Boolean(row.detail);
     const nameChanged = r.lastName !== row.name;
@@ -859,15 +916,14 @@ export class IndicatorLegend {
       r.name.textContent = head;
       r.name.title = row.name;
       r.tokens.hidden = head === row.name;
-      const buttons = r.tokens.hidden ? [] : tokens.flatMap((token, i) => {
-        const b = el("button", TOKEN, token.text);
-        b.type = "button";
-        b.dataset.chartControl = "";
-        b.dataset.indicatorToken = token.key;
-        b.setAttribute("aria-label", `${row.name} ${token.text} 바꾸기`);
-        return i === 0 ? [b] : [" ", b];
-      });
-      r.tokens.replaceChildren(...buttons);
+      this.syncTokens(r, row, r.tokens.hidden ? [] : tokens, interactive);
+      r.labelsDirty = true;
+    }
+
+    const addable = row.group !== undefined && !isPhoneLegend() && hasUnusedQuickPeriod([row.group.token]);
+    if (r.add.hidden === addable) {
+      r.add.hidden = !addable;
+      if (row.group) r.add.setAttribute("aria-label", `${row.group.label} 선 추가`);
       r.labelsDirty = true;
     }
 

@@ -6,6 +6,7 @@ import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, activateWindow, canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
 import { clickHead } from "./window-grab";
+import { openSettingsFromLegend } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -175,7 +176,7 @@ test("범례에서 연 지표 설정 팝오버는 범례 줄을 가리지 않고
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = cell(page).locator('[data-indicator-row="ma"]');
-  await row.getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, row.getByRole("button", { name: /설정 열기/ }));
   const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
   const rightOfRow = async () => (await boxOf(panel)).x - ((await boxOf(row)).x + (await boxOf(row)).width);

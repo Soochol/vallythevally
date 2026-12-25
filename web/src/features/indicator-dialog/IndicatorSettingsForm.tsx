@@ -64,12 +64,13 @@ export function useValidator(): Validate | "loading" | "failed" {
   return validate;
 }
 
-export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, foldColors = false, only }: {
+export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, foldColors = false, startColorsFolded = false, only }: {
   draft: Draft;
   errors: readonly FieldError[];
   onChange(draft: Draft): void;
   lineSample?: boolean;
   foldColors?: boolean;
+  startColorsFolded?: boolean;
   only?: "values" | "line";
 }) {
   const ids = useId();
@@ -342,6 +343,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}
+              startFolded={startColorsFolded}
               adaptContrast
               onChange={(next) => onChange({ ...draft, colors: applyPrimaryColor(spec, draft.colors, next) })}
             />
@@ -355,6 +357,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}
+              startFolded={startColorsFolded}
               adaptContrast
               onChange={(next) => onChange({ ...draft, colors: setPartColor(spec, draft.colors, part.id, next) })}
             />

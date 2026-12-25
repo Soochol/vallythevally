@@ -6,7 +6,7 @@ import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
 import { formatBarTime, toChartTime } from "../src/lib/time";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, saveLayout, test } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 function rangeSpanDays(url: URL): number {
   const from = Number(url.searchParams.get("from"));
@@ -294,11 +294,11 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
   const programRow = page.locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
   await expect(programRow).toContainText("+2.00억");
 
-  await programRow.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, programRow.locator("[data-indicator-edit]").first());
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "프로그램 수급 설정" });
   await detail.getByRole("switch", { name: "프로그램 비중(%) 표시" }).click();
-  await panel.press("Escape");
+  await closeGear(page);
   await page.mouse.move(0, 0);
 
   await expect(programRow).toContainText("비중 20.0%");
@@ -371,7 +371,7 @@ test("계층별 CVD 마지막 활성 계층은 끌 수 없고 아래 프로그�
   await expect(cvdRow).toHaveCount(1);
   await expect(programRow).toHaveCount(1);
 
-  await cvdRow.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, cvdRow.locator("[data-indicator-edit]").first());
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "계층별 CVD 설정" });
   const whaleSwitch = detail.getByRole("switch", { name: "초대형(1억+)" });
@@ -381,7 +381,7 @@ test("계층별 CVD 마지막 활성 계층은 끌 수 없고 아래 프로그�
   await expect(whaleSwitch).toHaveAttribute("aria-checked", "false");
   await expect(retailSwitch).toHaveAttribute("aria-checked", "true");
   await expect(retailSwitch).toBeDisabled();
-  await panel.press("Escape");
+  await closeGear(page);
 
   const cvdBox = await cvdRow.boundingBox();
   const progBox = await programRow.boundingBox();
@@ -658,7 +658,7 @@ test("프로그램 수급의 그래프를 바꾸면 범례가 누적과 봉별 �
   const row = page.locator("[data-indicator-row]").filter({ hasText: "프로그램" });
   const values = row.locator("[data-indicator-values]");
   await expect(values).toHaveText("+2.00억");
-  await row.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, row.locator("[data-indicator-edit]").first());
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const graph = panel.getByRole("group", { name: "그래프" });
   for (const [label, name, legend] of [
@@ -671,7 +671,7 @@ test("프로그램 수급의 그래프를 바꾸면 범례가 누적과 봉별 �
     await expect(values).toHaveText(legend);
     await page.screenshot({ path: test.info().outputPath(`program-${label}.png`) });
   }
-  await panel.press("Escape");
+  await closeGear(page);
   await saveLayout(page);
   await reloadChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

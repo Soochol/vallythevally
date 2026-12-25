@@ -93,7 +93,7 @@ test("차트 설정 패널은 차트 캔버스나 다른 창을 클릭하면 sto
   expect(useSelectionStore.getState().chartSettingsPanels[cellId]).toBeUndefined();
 });
 
-test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·범례 편집·토글 버튼·Esc는 기존대로 동작한다", async () => {
+test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대에서는 열린 채고, 범례의 숫자·이름을 누르거나 토글·Esc로 닫힌다", async () => {
   const cellId = firstCellId();
   useLayoutStore.getState().addIndicator(cellId, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-1"], width: 1 }, "panel");
   renderHarness(cellId);
@@ -120,7 +120,7 @@ test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·�
   const indicatorsTab = screen.getByRole("tab", { name: /^지표/ });
   pointerDown(indicatorsTab);
   fireEvent.click(indicatorsTab);
-  fireEvent.click(screen.getByRole("button", { name: "RSI 설정" }));
+  fireEvent.click(screen.getByRole("option", { name: "RSI" }));
   fireEvent.click(screen.getByRole("button", { name: "색 더 보기" }));
   fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
   const colorDialog = screen.getByRole("dialog", { name: "선 색" });
@@ -135,8 +135,9 @@ test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·�
   pointerDown(screen.getByTestId("topbar"));
   expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
   pointerDown(screen.getByTestId("legend-edit"));
-  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
 
+  fireEvent.click(toggle);
   pointerDown(toggle);
   fireEvent.click(toggle);
   expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();

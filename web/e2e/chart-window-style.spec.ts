@@ -5,7 +5,7 @@ import { seedReplayScenario } from "./replay-tick-fixture";
 import { canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test } from "./harness";
 import { chartPriceRow } from "./chart-head";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
-import { addDialog, detailRegion, openAdd, rightPanel } from "./indicator-ui";
+import { addDialog, detailRegion, openAdd, rightPanel, openSettingsFromLegend } from "./indicator-ui";
 import { tokenColor } from "./window-probes";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1000, height: 800 } });
@@ -249,7 +249,7 @@ test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 �
 
 test("이동평균 설정 화면의 기간 단추와 단순·지수 선택은 plain이다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
-  await cell(page).getByRole("button", { name: "이동평균 5 설정 열기", exact: true }).click();
+  await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
   const group = detail.getByRole("group", { name: "이동평균 기간" });
@@ -321,16 +321,16 @@ test("'종목 비교'는 검색 칸 오른쪽의 같은 줄 글자 단추이고 
   await expect(panel.getByRole("listbox", { name: "지표 종류" })).toBeVisible();
 });
 
-test("지표 목록의 이동평균 줄은 배경이 없고 설정은 글자 단추, 분봉 표지는 무채색 win-tag이다", async ({ page, scenario }) => {
+test("지표 목록의 이동평균 줄은 배경이 없고 값은 숫자 단추, 분봉 표지는 무채색 win-tag이다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const panel = await openRightPanel(page);
   const maRow = panel.getByRole("option", { name: "이동평균", exact: true });
   await expect(maRow).toBeVisible();
   expect(await surfaceOf(maRow), "처음엔 현재 줄 강조가 없다").toBe("rgba(0, 0, 0, 0)");
-  const config = panel.getByRole("button", { name: "이동평균 설정", exact: true });
-  await expect(config).toHaveClass(/win-text-btn/);
-  await expect(config.locator("svg")).toHaveCount(1);
-  expect(await surfaceOf(config), "글자 단추는 면이 없다").toBe("rgba(0, 0, 0, 0)");
+  await expect(panel.getByRole("button", { name: "이동평균 설정", exact: true })).toHaveCount(0);
+  const number = panel.getByRole("button", { name: "이동평균 5 기간", exact: true });
+  await expect(number).toHaveText("5");
+  expect(await surfaceOf(number), "숫자 단추는 옅은 면이 있다").toBe(await colorOf(page, "--hover"));
   await expect(panel.locator(".ui-badge")).toHaveCount(0);
   const tag = panel.locator(".ia-list .win-tag").first();
   await tag.scrollIntoViewIfNeeded();
@@ -346,7 +346,7 @@ test("지표 목록의 이동평균 줄은 배경이 없고 설정은 글자 단
 test("이동평균 기간 단추의 왼쪽은 줄 글자와 같은 x이고 고른 단추의 면은 패널 바탕과 다르다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const panel = await openRightPanel(page);
-  const rowText = await boxOf(panel.getByRole("option", { name: "이동평균", exact: true }).locator(".ia-row-name > span:first-child"));
+  const rowText = await boxOf(panel.getByRole("option", { name: "이동평균", exact: true }).locator("> span").first());
   const group = panel.getByRole("group", { name: "이동평균 기간" });
   const first = await boxOf(group.getByRole("button").first());
   expect(Math.abs(first.x - rowText.x), "기간 단추 왼쪽과 줄 글자").toBeLessThanOrEqual(1);

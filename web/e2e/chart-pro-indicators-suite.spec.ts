@@ -6,7 +6,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario, openChart } from "./harness";
-import { detailRegion, openAdd } from "./indicator-ui";
+import { detailRegion, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -164,6 +164,7 @@ test("체결강도·속도와 외국계 추정 순매수는 자료 폴더 미설
   await expect(page.locator('[data-indicator-row="tv1"]')).toContainText("자료 폴더 미설정");
   await expect(page.locator('[data-indicator-row="fb1"]')).toContainText("자료 폴더 미설정");
 
+  await closeGear(page);
   await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -303,7 +304,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   const deltaOnPixels = await rightEdgeHistogramSignature(page);
   expect(deltaOnPixels.length).toBeGreaterThan(100);
 
-  await vpRow.getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, vpRow.getByRole("button", { name: /설정 열기/ }));
   const detail = detailRegion(page, /설정$/);
   await expect(detail).toBeVisible();
   const deltaSwitch = detail.getByRole("switch", { name: "매수/매도 Delta 분리", exact: true });
@@ -328,6 +329,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   await expect(vpRow).toContainText(/VAH \d/);
   await expect(vpRow).toContainText(/VAL \d/);
 
+  await closeGear(page);
   await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -341,7 +343,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   await expect(dailyVpRow).toContainText(/VAH \d/);
   await expect(dailyVpRow).toContainText(/VAL \d/);
 
-  await dailyVpRow.getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, dailyVpRow.getByRole("button", { name: /설정 열기/ }));
   const dailyDetail = detailRegion(page, /설정$/);
   await expect(dailyDetail).toBeVisible();
   await dailyDetail.getByRole("button", { name: "당일 세션", exact: true }).click();

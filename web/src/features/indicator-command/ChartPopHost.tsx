@@ -18,12 +18,15 @@ function undoKeys(event: KeyboardEvent): void {
 
 const loadChartSettings = () => import("../chart-settings/ChartSettingsDialog");
 const loadIndicatorPopover = () => import("../indicator-dialog/IndicatorPopover");
+const loadLegendPopover = () => import("./LegendPopover");
+const LegendPopover = lazy(() => loadLegendPopover().then((module) => ({ default: module.LegendPopover })));
 const ChartSettingsSections = lazy(() => loadChartSettings().then((module) => ({ default: module.ChartSettingsSections })));
 const IndicatorPopover = lazy(() => loadIndicatorPopover().then((module) => ({ default: module.IndicatorPopover })));
 
 export function preloadChartPops(): void {
   void loadChartSettings().catch(() => {});
   void loadIndicatorPopover().catch(() => {});
+  void loadLegendPopover().catch(() => {});
 }
 
 export function ChartPopHost() {
@@ -32,9 +35,15 @@ export function ChartPopHost() {
   const exists = useLayoutStore((s) => {
     if (!pop) return false;
     const cell = chartWindows(s.layout).find((item) => item.id === pop.cellId);
-    return cell !== undefined && (pop.kind !== "indicator" || cell.chartSettings.indicators.some((item) => item.id === pop.indicatorId));
+    if (cell === undefined) return false;
+    if (pop.kind === "indicator") return cell.chartSettings.indicators.some((item) => item.id === pop.indicatorId);
+    if (pop.kind !== "legend") return true;
+    const { target } = pop;
+    return cell.chartSettings.indicators.some((item) => (target.kind === "group" ? item.spec.kind === "ma" && item.spec.method === target.method : item.id === target.indicatorId));
   });
-  if (!pop || !exists || !pop.anchor.isConnected) return null;
+  if (!pop || !exists) return null;
+  if (pop.kind === "legend") return <Suspense key={`legend:${pop.cellId}:${JSON.stringify(pop.target)}`} fallback={null}><LegendPopover cellId={pop.cellId} target={pop.target} onClose={close} /></Suspense>;
+  if (!pop.anchor.isConnected) return null;
   if (pop.kind === "indicator") return <IndicatorBubble key={`indicator:${pop.cellId}`} pop={pop} onClose={close} />;
   if (pop.kind === "add") return <AddPopover key={`add:${pop.cellId}`} pop={pop} onClose={close} />;
   return <SettingsPopover key={`settings:${pop.cellId}`} pop={pop} onClose={close} />;

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { cell, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
-import { detailRegion, rightPanel } from "./indicator-ui";
+import { closeGear, detailRegion, openGearDetail, rightPanel } from "./indicator-ui";
 import { PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100030" });
@@ -51,25 +51,24 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 1440, height: 600 },
 ]) {
-  test(`데스크톱 ${viewport.width}×${viewport.height}: 상단·중간·하단 패인 범례 전환 시 우측 사이드 패널 위치 이동 0px·하단 잘림 0px`, async ({ page, scenario }) => {
+  test(`데스크톱 ${viewport.width}×${viewport.height}: 상단·중간·하단 펼친 지표를 옮겨 가도 우측 사이드 패널 위치 이동 0px·하단 잘림 0px`, async ({ page, scenario }) => {
     seedThreePanes(scenario);
     await page.setViewportSize(viewport);
     await open(page);
 
-    await row(page, "m20").locator("[data-indicator-edit]").click();
+    await openGearDetail(page, "이동평균");
     await expect(page.getByRole("dialog", { name: /설정$/ })).toHaveCount(0);
-    await expect(rightPanel(page)).toBeVisible();
     await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
     await expect(row(page, "m20")).toHaveAttribute("data-indicator-editing", "true");
 
     const basePanel = await boxOf(rightPanel(page));
     const baseHead = await boxOf(rightPanel(page).locator(".crp-head"));
 
-    for (const [id, title] of [
-      ["macd", "MACD 12 26 9 설정"],
-      ["rsi", "RSI 14 설정"],
+    for (const [id, label, title] of [
+      ["macd", "MACD", "MACD 12 26 9 설정"],
+      ["rsi", "RSI", "RSI 14 설정"],
     ] as const) {
-      await row(page, id).locator("[data-indicator-edit]").click();
+      await openGearDetail(page, label);
       await expect(page.getByRole("dialog", { name: /설정$/ })).toHaveCount(0);
       const detail = detailRegion(page, title);
       await expect(detail).toBeVisible();
@@ -95,15 +94,8 @@ for (const viewport of [
       expect(footAfterExpand.y + footAfterExpand.height).toBeLessThanOrEqual(viewport.height + 1);
     }
 
-    await page.keyboard.press("Escape");
-    await expect(rightPanel(page)).toBeHidden();
-    await expect(row(page, "rsi").locator("[data-indicator-edit]")).toBeFocused();
-
-    await row(page, "macd").locator("[data-indicator-edit]").click();
-    await expect(detailRegion(page, "MACD 12 26 9 설정")).toBeVisible();
-    await rightPanel(page).press("Escape");
-    await expect(rightPanel(page)).toBeHidden();
-    await expect(row(page, "macd").locator("[data-indicator-edit]")).toBeFocused();
+    await closeGear(page);
+    await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
   });
 }
 

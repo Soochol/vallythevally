@@ -115,7 +115,7 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
 
     const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
     await expect(maGroup).toBeVisible();
-    await expect(maGroup.locator("span").first()).toHaveText("이동평균");
+    await expect(maGroup.locator("[data-indicator-group-name]")).toHaveText("이동평균");
     const items = maGroup.locator("[data-indicator-group-item]");
     await expect(items).toHaveText(["5", "20", "60", "120"]);
     const colors = await items.evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).color));
@@ -131,9 +131,9 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
     }
 
     await maGroup.getByRole("button", { name: "이동평균 20 설정 열기", exact: true }).click();
-    const panel = page.getByRole("region", { name: "이동평균 설정", exact: true });
-    await expect(panel).toBeVisible();
-    await expect(panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true })).toBeVisible();
+    const panel = page.getByRole("dialog", { name: "이동평균 20 기간", exact: true });
+    await expect(panel.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("20");
+    await expect(panel.getByRole("group", { name: "굵기", exact: true })).toBeVisible();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
       await page.screenshot({ path: info.outputPath("ma20-settings-open.png"), animations: "disabled", caret: "hide" });
     }

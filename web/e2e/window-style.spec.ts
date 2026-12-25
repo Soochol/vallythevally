@@ -89,7 +89,7 @@ const STYLE: Record<string, WindowStyle> = {
     ],
     panels: [
       { name: "차트 설정 패널", open: "[data-chart-panel-toggle]" },
-      { name: "이동평균 설정", open: '[aria-label*="설정 열기"]' },
+      { name: "이동평균 설정", open: "[data-chart-panel-toggle]", after: ['[data-indicator-kind-row="ma"] [role="option"]'] },
     ],
   },
   "10호가": {

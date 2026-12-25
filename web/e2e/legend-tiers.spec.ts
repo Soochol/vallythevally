@@ -15,6 +15,7 @@ import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, pickChartPeriod, saveChartShare, type Scenario, test } from "./harness";
 import { chartPriceRow, chartSymbol } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
+import { openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -597,7 +598,7 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
 
   const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
-  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]').click();
+  await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   for (const period of [5, 10, 20]) {
     const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
@@ -605,7 +606,7 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
     await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
     await expect(current.locator(`[data-indicator-group-item="ma${period}"]`)).toHaveAttribute("data-indicator-state", "hidden");
   }
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(rightPanel).toBeHidden();
 
   await expect(pill).toBeVisible();
@@ -627,10 +628,10 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   const ma5Item = current.locator('[data-indicator-group-item="ma5"]');
   await expect(ma5Item).toBeVisible();
-  await ma5Item.click();
+  await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   await detail.locator('[data-ma-line="ma5"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(ma5Item).not.toHaveAttribute("data-indicator-state", "hidden");
   await expect(pill).toBeVisible();
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
@@ -650,14 +651,14 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
 
   const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
-  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]').click();
+  await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   for (const period of [5, 10, 20, 60]) {
     const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
     await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
     await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(rightPanel).toBeHidden();
 
   await expect(pill).toBeVisible();
@@ -670,10 +671,10 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   await expect(foldBox).not.toHaveAttribute("data-folded", "");
   const ma20Item = current.locator('[data-indicator-group-item="ma20"]');
   await expect(ma20Item).toBeVisible();
-  await ma20Item.click();
+  await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   await detail.locator('[data-ma-line="ma20"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(pill).toBeVisible();
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
 });
@@ -832,14 +833,14 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await expect(yMa5Row.getByRole("button", { name: /보이기/ })).toBeVisible();
   const yPanel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const yDetail = yPanel.getByRole("region", { name: "이동평균 설정", exact: true });
-  await current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="y-ma20"]').click();
+  await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(yDetail).toBeVisible();
   for (const period of [20, 60, 120]) {
     const lineRow = yDetail.locator(`[data-ma-line="y-ma${period}"]`);
     await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
     await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(yPanel).toBeHidden();
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toHaveAttribute("data-all-hidden", "");

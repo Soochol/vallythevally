@@ -27,7 +27,9 @@ import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { showDayOnMinuteCharts } from "../jump/jumpToBar";
-import { openIndicatorBubble } from "../indicator-command/open";
+import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
+import { addMaLine } from "../indicator-command/maActions";
+import { indicatorScrub } from "../indicator-command/scrub";
 import { useShownSettings } from "../indicator-command/preview";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { CompanyMark } from "../list/SymbolMark";
@@ -56,6 +58,15 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
   const config = cell?.chartSettings.indicators.find((i) => i.id === id);
   if (!cell || !config) return;
   switch (command) {
+    case "editGroup":
+      if (config.spec.kind === "ma") openLegendPop(cellId, { kind: "group", method: config.spec.method });
+      return;
+    case "addLine": {
+      if (config.spec.kind !== "ma") return;
+      const added = addMaLine(cellId, config.spec.method);
+      if (added !== null) openLegendPop(cellId, { kind: "value", indicatorId: added, field: "period" });
+      return;
+    }
     case "collapse":
       return store.togglePanel(cellId, config.panel);
     case "toggle":
@@ -98,6 +109,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     const panel = s.chartSettingsPanels[cellId];
     if (panel?.tab === "indicators" && panel.detail !== null) return panel.detail.indicatorId;
     if (s.chartPop?.kind === "indicator" && s.chartPop.cellId === cellId) return s.chartPop.indicatorId;
+    if (s.chartPop?.kind === "legend" && s.chartPop.cellId === cellId && s.chartPop.target.kind !== "group") return s.chartPop.target.indicatorId;
     return null;
   });
   const windowVisible = useWindowVisible();
@@ -131,6 +143,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
         openIndicatorBubble(cellIdRef.current, id, anchor, field ?? null);
       },
+      indicatorScrub: (id, field) => indicatorScrub(cellIdRef.current, id, field),
       onIndicatorMerge: (indicatorId, targetPanelId) => useLayoutStore.getState().mergeIndicatorIntoPanel(cellIdRef.current, indicatorId, targetPanelId),
       onIndicatorSplit: (indicatorId, insertAt) => useLayoutStore.getState().splitIndicatorToNewPanel(cellIdRef.current, indicatorId, insertAt),
       onPriceIndicatorReorder: (indicatorId, place) => useLayoutStore.getState().reorderPriceIndicator(cellIdRef.current, indicatorId, place),
@@ -222,7 +235,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, cell.link]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, focusedIndicator: preview?.kind === "edit" ? preview.id : null, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
   }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported]);
 
   useEffect(() => {

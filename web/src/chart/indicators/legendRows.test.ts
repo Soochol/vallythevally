@@ -667,7 +667,7 @@ test("묶인 이동평균 줄은 기간 숫자 뒤에 선마다 값을 선 색�
   legend.render([valued(ma5, "71,200"), ma20, valued(ma60, "69,400")], []);
 
   const group = rowsBoxOf(legend).children[0]!;
-  expect(group.children.map((child) => child.tagName)).toEqual(["span", "button", "button", "button", "span"]);
+  expect(group.children.map((child) => child.tagName)).toEqual(["button", "button", "button", "button", "button", "span"]);
   expect("chartHoverHide" in group.lastElementChild!.dataset).toBe(true);
   const values = [...groupValuesOf(group)];
   expect(values.map((v) => [v.dataset.indicatorGroupValue, v.textContent, v.style.color])).toEqual([

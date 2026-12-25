@@ -1,6 +1,6 @@
 # 차트 우측 패널에서 드릴다운으로 지표를 바로 설정한다
 
-> 차트 우측 고정 패널과 덮기 패널은 [ADR 0138](0138-chart-settings-and-indicators-share-one-popover-under-the-gear.md)에서 톱니 아래 팝오버(차트 설정 패널)로 바꿨다. 지표 설정 화면의 결정은 그대로다.
+> 차트 우측 고정 패널과 덮기 패널은 [ADR 0138](0138-chart-settings-and-indicators-share-one-popover-under-the-gear.md)에서 톱니 아래 팝오버(차트 설정 패널)로 바꿨다. 지표 설정 화면을 목록 대신 띄우던 결정은 [ADR 0142](0142-indicator-numbers-scrub-in-place-and-settings-open-where-you-press.md)에서 켜진 줄 아래 펼침으로 바꿨다.
 
 [ADR 0051](0051-indicators-are-handled-on-the-legend.md)은 지표를 다루는 화면을 범례 줄·지표 말풍선·지표 더하기 창 셋으로 줄이고 차트 우측 도킹을 없앴다. 그 뒤 차트 우측 고정 패널(`ChartRightPanel`, 300px)이 다시 들어왔지만, "지표" 탭에서는 지표를 켜고 끄기만 할 수 있고 설정값·색·굵기를 고치려면 왼쪽 차트 범례로 시선과 포인터를 옮겨 말풍선을 열어야 했다. 가격 패널 지표가 셋을 넘으면 "지표 N" 알약을 한 번 더 펼쳐야 했고, 좁은 칸의 덮기 패널(overlay)에서는 말풍선과 패널이 겹쳤다.
 

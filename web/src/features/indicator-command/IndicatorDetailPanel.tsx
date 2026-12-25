@@ -4,17 +4,12 @@ import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { type ChartSettingsPanelDetail, useSelectionStore } from "../../stores/selection";
-import { ChevronLeftIcon } from "../../ui/icons";
 import { TextButton } from "../ui/WindowRows";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
 import { MaLinesEditor } from "../indicator-dialog/MaLinesEditor";
 import { addDefaultIndicator } from "./maActions";
 
-export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
-  cellId: WindowId;
-  detail: ChartSettingsPanelDetail;
-  onDismiss?(): void;
-}) {
+export function IndicatorDetailPanel({ cellId, detail }: { cellId: WindowId; detail: ChartSettingsPanelDetail }) {
   const cell = useCell(cellId);
   const maSectionRef = useRef<HTMLElement>(null);
   const sameKind = cell.chartSettings.indicators.filter((item) => item.spec.kind === detail.kind);
@@ -22,9 +17,7 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 
   useEffect(() => {
     if (!active) {
-      const currentPanel = useSelectionStore.getState().chartSettingsPanels[cellId];
-      if (currentPanel?.entry === "legend") useSelectionStore.getState().closeChartSettingsPanel(cellId);
-      else useSelectionStore.getState().closeChartSettingsPanelDetail(cellId);
+      useSelectionStore.getState().closeChartSettingsPanelDetail(cellId);
       return;
     }
     if (active.id !== detail.indicatorId) {
@@ -43,20 +36,12 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 
   if (!active) return null;
 
-  const back = () => useSelectionStore.getState().closeChartSettingsPanelDetail(cellId, true);
-  const dismiss = onDismiss ?? back;
+  const dismiss = () => useSelectionStore.getState().closeChartSettingsPanelDetail(cellId, true);
 
   if (detail.kind === "ma") {
     return (
-      <section ref={maSectionRef} tabIndex={-1} role="region" aria-label="이동평균 설정" data-indicator-detail="ma" className="crp-detail">
-        <div className="crp-detail-head">
-          <button type="button" className="crp-detail-back" aria-label="지표 목록으로" onClick={back}>
-            <ChevronLeftIcon size={13} />
-            <span>목록</span>
-          </button>
-          <h3 className="crp-detail-title">{`이동평균 · 선 ${sameKind.length}개`}</h3>
-        </div>
-        <div className="crp-detail-body">
+      <section ref={maSectionRef} tabIndex={-1} role="region" aria-label="이동평균 설정" data-indicator-detail="ma" className="ia-detail">
+        <div className="ia-detail-body">
           <MaLinesEditor cellId={cellId} focusDetail={detail} onEmpty={dismiss} />
         </div>
         <div className="ip-foot">
@@ -73,18 +58,16 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
       indicatorId={active.id}
       detail={detail}
       sameKind={sameKind}
-      onBack={back}
       onDismiss={dismiss}
     />
   );
 }
 
-function SingleIndicatorDetail({ cellId, indicatorId, detail, sameKind, onBack, onDismiss }: {
+function SingleIndicatorDetail({ cellId, indicatorId, detail, sameKind, onDismiss }: {
   cellId: WindowId;
   indicatorId: string;
   detail: ChartSettingsPanelDetail;
   sameKind: readonly IndicatorConfig[];
-  onBack(): void;
   onDismiss(): void;
 }) {
   const initial = useRef(
@@ -99,18 +82,16 @@ function SingleIndicatorDetail({ cellId, indicatorId, detail, sameKind, onBack, 
       initial={initial.current}
       detail={detail}
       sameKind={sameKind}
-      onBack={onBack}
       onDismiss={onDismiss}
     />
   );
 }
 
-function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack, onDismiss }: {
+function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onDismiss }: {
   cellId: WindowId;
   initial: IndicatorConfig;
   detail: ChartSettingsPanelDetail;
   sameKind: readonly IndicatorConfig[];
-  onBack(): void;
   onDismiss(): void;
 }) {
   const editor = useIndicatorEditor(cellId, initial);
@@ -127,6 +108,7 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack,
     if (!input || input.disabled) return;
     input.focus({ preventScroll: true });
     input.select();
+    input.scrollIntoView({ block: "nearest" });
   }, [detail]);
 
   const selectInstance = (id: string) => {
@@ -158,36 +140,33 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack,
       role="region"
       aria-label={`${specName(initial.spec)} 설정`}
       data-indicator-detail={detail.kind}
-      className="crp-detail"
+      className="ia-detail"
       onKeyDown={editor.undoKeys}
     >
-      <div className="crp-detail-head">
-        <button type="button" className="crp-detail-back" aria-label="지표 목록으로" onClick={onBack}>
-          <ChevronLeftIcon size={13} />
-          <span>목록</span>
-        </button>
-        <h3 className="crp-detail-title">{kindInfo.label}</h3>
-        <IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={handleRemoved} />
+      <div className="ia-detail-bar">
+        {showChipBar && (
+          <div className="ia-detail-chips" role="group" aria-label={`${kindInfo.label} 고르기`}>
+            {sameKind.length > 1 && sameKind.map((item) => {
+              const suffix = specName(item.spec).replace(kindInfo.label, "").trim() || kindInfo.label;
+              return (
+                <TextButton key={item.id} pressed={item.id === initial.id} onClick={() => selectInstance(item.id)}>
+                  {suffix}
+                </TextButton>
+              );
+            })}
+            {kindInfo.fields.length > 0 && (
+              <button type="button" className="ia-more" title="같은 지표를 하나 더 넣습니다" onClick={addAnother}>
+                ＋ 하나 더
+              </button>
+            )}
+          </div>
+        )}
+        <span className="ia-detail-actions">
+          <IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={handleRemoved} />
+        </span>
       </div>
-      {showChipBar && (
-        <div className="crp-detail-chips" role="group" aria-label={`${kindInfo.label} 고르기`}>
-          {sameKind.length > 1 && sameKind.map((item) => {
-            const suffix = specName(item.spec).replace(kindInfo.label, "").trim() || kindInfo.label;
-            return (
-              <TextButton key={item.id} pressed={item.id === initial.id} onClick={() => selectInstance(item.id)}>
-                {suffix}
-              </TextButton>
-            );
-          })}
-          {kindInfo.fields.length > 0 && (
-            <button type="button" className="ia-more" title="같은 지표를 하나 더 넣습니다" onClick={addAnother}>
-              ＋ 하나 더
-            </button>
-          )}
-        </div>
-      )}
-      <div className="crp-detail-body">
-        <IndicatorEditorBody cellId={cellId} editor={editor} onClose={onDismiss} />
+      <div className="ia-detail-body">
+        <IndicatorEditorBody cellId={cellId} editor={editor} onClose={onDismiss} rearrange />
       </div>
       <div className="ip-foot">
         <span>바로 반영 · Ctrl+Z로 되돌리기</span>

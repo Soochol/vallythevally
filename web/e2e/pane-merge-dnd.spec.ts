@@ -3,6 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
+import { openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: 20 }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } };
@@ -135,7 +136,7 @@ test("지표 설정에서 왼쪽 축을 고르면 그 패널에만 축 띠가 �
   const legendBefore = (await row(page, "rsi").boundingBox())!.x;
   expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
 
-  await row(page, "rsi").locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, row(page, "rsi").locator("[data-indicator-edit]").first());
   await page.getByRole("button", { name: "자세히 · 패널" }).click();
   expect(await plotWidth(page)).toBe(widthBefore);
   await page.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
@@ -146,7 +147,7 @@ test("지표 설정에서 왼쪽 축을 고르면 그 패널에만 축 띠가 �
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("left");
 
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await row(page, "rsi").hover();
   const axisBtn = row(page, "rsi").locator("[data-indicator-axis]");
   await expect(axisBtn).toHaveText("L");

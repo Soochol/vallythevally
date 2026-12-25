@@ -1010,7 +1010,7 @@ test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지
 
   await rightPanel.getByRole("tab", { name: /^지표/ }).click();
   await rightPanel.getByRole("option", { name: "RSI", exact: true }).click();
-  await rightPanel.getByRole("button", { name: "RSI 설정", exact: true }).click();
+  await rightPanel.getByRole("option", { name: "RSI", exact: true }).click();
   const rsiDetail = rightPanel.getByRole("region", { name: "RSI 14 설정", exact: true });
   await expect(rsiDetail).toBeVisible();
   const moreColors = rsiDetail.getByRole("button", { name: "색 더 보기", exact: true });

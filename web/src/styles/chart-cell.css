@@ -537,6 +537,7 @@
   .chart-jump-cal [data-jump-cal-today] { min-height: var(--touch-min); }
 }
 @media (width >= 48rem) and (not ((height < 30rem) and (pointer: coarse))) {
+  [data-value-scrub] { cursor:ew-resize; touch-action:none; user-select:none; }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend { top:4px; gap:var(--s0); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend>div { gap:var(--s0); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend>[data-legend-head] { min-height:var(--ctl-s); gap:var(--s2); font-size:var(--fs-xs); }

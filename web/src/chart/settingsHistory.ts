@@ -441,6 +441,18 @@ function applyEntry(entry: Entry, redo: boolean): "applied" | "missing" | "misma
   return "applied";
 }
 
+function sealLatestEntry(): void {
+  const top = past.at(-1);
+  if (top) top.at = Number.NEGATIVE_INFINITY;
+}
+
+export function asOneSettingsStep(change: () => void): void {
+  flushSettledSettingsTransactions();
+  sealLatestEntry();
+  change();
+  sealLatestEntry();
+}
+
 export function undoChartSettings(scope: UndoScope, redo = false): boolean {
   flushSettledSettingsTransactions();
   const from = redo ? future : past;

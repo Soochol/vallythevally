@@ -50,11 +50,47 @@ export async function openCompare(page: Page): Promise<Locator> {
 
 export const indicatorBubble = (page: Page, name: string | RegExp): Locator => page.getByRole("dialog", { name });
 export const rightPanel = (page: Page): Locator => page.getByRole("dialog", { name: "차트 설정 패널" });
-export const configButton = (page: Page, label: string): Locator => rightPanel(page).getByRole("button", { name: `${label} 설정`, exact: true });
 export const detailRegion = (page: Page, name: string | RegExp): Locator => rightPanel(page).getByRole("region", { name });
 
-export async function openPanelPlace(page: Page, rowId: string): Promise<Locator> {
-  await page.locator(`[data-indicator-row="${rowId}"] [data-indicator-edit]`).click();
+export const kindRow = (page: Page, label: string): Locator => rightPanel(page).getByRole("option", { name: label, exact: true });
+export const kindSwitch = (page: Page, label: string): Locator => rightPanel(page).locator(".ia-line").filter({ has: page.getByRole("option", { name: label, exact: true }) }).locator(".ia-switch");
+export const listNumber = (page: Page, name: string): Locator => rightPanel(page).getByRole("button", { name, exact: true });
+
+export async function closeGear(page: Page): Promise<void> {
+  if (await rightPanel(page).getByRole("region", { name: /설정$/ }).isVisible()) await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
+}
+
+export async function openGear(page: Page): Promise<Locator> {
+  if (!(await rightPanel(page).isVisible())) await page.locator("[data-chart-panel-toggle]").first().click();
+  await expect(rightPanel(page)).toBeVisible();
+  const indicators = rightPanel(page).getByRole("tab", { name: /^지표/ });
+  if ((await indicators.getAttribute("aria-selected")) !== "true") await indicators.click();
+  return rightPanel(page);
+}
+
+export async function openGearDetail(page: Page, label: string): Promise<Locator> {
+  await openGear(page);
+  const line = rightPanel(page).locator(".ia-line").filter({ has: page.getByRole("option", { name: label, exact: true }) });
+  await expect(line).toBeVisible();
+  if ((await line.getAttribute("data-expanded")) === null) await kindRow(page, label).click();
+  const detail = detailRegion(page, /설정$/);
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+export async function openSettingsFromLegend(page: Page, trigger: string | Locator): Promise<Locator> {
+  const name = typeof trigger === "string" ? page.locator(`[data-indicator-row="${trigger}"] [data-indicator-edit]`) : trigger;
+  await name.click();
+  await page.locator("[data-legend-pop]").getByRole("button", { name: "설정 모두 보기", exact: true }).click();
+  const detail = detailRegion(page, /설정$/);
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+export async function openPanelPlace(page: Page, label: string): Promise<Locator> {
+  await openGearDetail(page, label);
   const detail = detailRegion(page, /설정$/);
   await expect(detail).toBeVisible();
   const toggle = detail.getByRole("button", { name: /자세히/ });

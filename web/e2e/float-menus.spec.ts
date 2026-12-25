@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { cell, chartPeriods, expect, test, withFirstChart, pollSaved } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -191,7 +191,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널
   await page.keyboard.type("이평 9");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }).click();
+  await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }));
   const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();

@@ -8,8 +8,6 @@ export const QUOTE_GROUP = "호가지표";
 export const FINANCIAL_GROUP = "재무지표";
 const GROUP_ORDER = [PRICE_GROUP, BELOW_GROUP, QUOTE_GROUP, FINANCIAL_GROUP];
 
-export const QUICK_MA_PERIODS = [5, 10, 20, 60, 120, 240] as const;
-
 export type AddRow =
   | { kind: "candidate"; key: string; group: string; candidate: IndicatorCandidate }
   | { kind: "switch"; key: string; group: string; candidate: IndicatorCandidate; count: number };

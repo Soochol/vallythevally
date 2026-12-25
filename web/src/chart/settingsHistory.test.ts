@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../stores/layout";
 import { useSelectionStore } from "../stores/selection";
-import { beginSettingsTransaction, clearSettingsHistory, isUndoKey, registerDrawingDepth, SETTINGS_COALESCE_MS, undoChartSettings, watchChartSettings } from "./settingsHistory";
+import { asOneSettingsStep, beginSettingsTransaction, clearSettingsHistory, isUndoKey, registerDrawingDepth, SETTINGS_COALESCE_MS, undoChartSettings, watchChartSettings } from "./settingsHistory";
 import { normalizeHex } from "../lib/colors";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
@@ -38,6 +38,20 @@ test("짧은 간격의 연속 변경은 한 걸음으로, 떨어진 변경은 �
   useLayoutStore.getState().setStyle(CELL, "area");
   undoChartSettings({ kind: "open" });
   expect(style()).toBe("bar");
+  undoChartSettings({ kind: "open" });
+  expect(style()).toBe("candle");
+});
+
+test("한 걸음으로 묶은 변경은 앞뒤의 빠른 변경과 합쳐지지 않는다", () => {
+  useLayoutStore.getState().setStyle(CELL, "line");
+  clock.now += 1;
+  asOneSettingsStep(() => useLayoutStore.getState().setStyle(CELL, "bar"));
+  clock.now += 1;
+  useLayoutStore.getState().setStyle(CELL, "area");
+  undoChartSettings({ kind: "open" });
+  expect(style()).toBe("bar");
+  undoChartSettings({ kind: "open" });
+  expect(style()).toBe("line");
   undoChartSettings({ kind: "open" });
   expect(style()).toBe("candle");
 });

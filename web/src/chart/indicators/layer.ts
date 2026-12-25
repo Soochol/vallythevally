@@ -203,6 +203,14 @@ function fillsBaseline(config: IndicatorConfig): boolean {
 
 const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
 
+const sameLineIds = (a: readonly LineId[], b: readonly LineId[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+const recomputesInPlace = (shown: Shown, next: IndicatorConfig): boolean =>
+  shown.lines.length > 0
+  && shown.config.visible
+  && next.visible
+  && isTechnical(next.spec)
+  && shown.config.spec.kind === next.spec.kind
+  && sameLineIds(specLines(shown.config.spec), specLines(next.spec));
 const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
 const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && !isBarLine(id) && !isVolumeOverPrice(config);
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
@@ -237,6 +245,7 @@ export class IndicatorLayer {
   private readonly panelAnchors = new Map<string, OverlaySeries>();
   private readonly queue = new DrawQueue<Line>();
   private previewId: string | null = null;
+  private focusId: string | null = null;
   private configs: IndicatorConfig[] = [];
   private panels: Panel[] = [];
   private panelScales = new Map<string, Map<string, ResolvedScale>>();
@@ -598,7 +607,8 @@ export class IndicatorLayer {
     const survivingIds = new Set<string>();
     for (const config of configs) {
       const s = this.shown.get(config.id);
-      if (!s || s.config.spec !== config.spec) {
+      const recomputes = s !== undefined && recomputesInPlace(s, config);
+      if (!s || (s.config.spec !== config.spec && !recomputes)) {
         if (s) {
           this.removeShown(config.id);
           this.port.post({ type: "drop", chart: this.port.chart, ids: [config.id] });
@@ -610,6 +620,7 @@ export class IndicatorLayer {
       const prev = s.config;
       s.config = config;
       survivingIds.add(config.id);
+      if (recomputes && prev.spec !== config.spec) fresh.push(config);
       if (prev.visible !== config.visible) {
         if (config.visible) {
           s.status = { kind: "pending" };
@@ -621,7 +632,7 @@ export class IndicatorLayer {
           this.port.post({ type: "drop", chart: this.port.chart, ids: [config.id] });
         }
       }
-      if (prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
+      if (prev.spec !== config.spec || prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
       if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
       if (isVolumeOverPrice(prev) && isVolumeOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
         this.applyVolumeOverlayMargins(s);
@@ -1833,6 +1844,24 @@ export class IndicatorLayer {
     return out;
   }
 
+  setFocus(id: string | null): void {
+    if (id === this.focusId) return;
+    this.focusId = id;
+    this.host.guard(() => {
+      for (const s of this.shown.values()) this.styleLines(s);
+    });
+    this.host.requestFrame();
+  }
+
+  private fades(config: IndicatorConfig): boolean {
+    return this.focusId !== null && config.id !== this.focusId;
+  }
+
+  private toned(config: IndicatorConfig, color: string) {
+    const dimColor = mixOpaqueHex(color, this.host.tokens().chartBg, INDICATOR_DIM_MIX);
+    return { color: this.fades(config) ? dimColor : color, dimColor };
+  }
+
   private lineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
     const common = {
@@ -1843,7 +1872,7 @@ export class IndicatorLayer {
     };
     if (isQuoteTotals(config.spec)) {
       const color = resolvePartColor(config, id, tokens);
-      return { ...common, color, dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
+      return { ...common, ...this.toned(config, color), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
     if (config.spec.kind === "ichimoku") {
@@ -1852,7 +1881,7 @@ export class IndicatorLayer {
         return {
           ...common,
           ...ichi,
-          dimColor: mixOpaqueHex(ichi.color, tokens.chartBg, INDICATOR_DIM_MIX),
+          ...this.toned(config, ichi.color),
           halo: config.id === this.previewId,
           ...(isOverlay(config, id) ? { autoscaleInfoProvider } : {}),
         };
@@ -1863,8 +1892,7 @@ export class IndicatorLayer {
     if (isBarLine(id) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) return common;
     const line = {
       ...common,
-      color,
-      dimColor: mixOpaqueHex(color, tokens.chartBg, INDICATOR_DIM_MIX),
+      ...this.toned(config, color),
       lineWidth: config.style.width,
       lineStyle: isDashedIndicatorColor(colorToken) ? ("dashed" as const) : ("solid" as const),
       opacity: 1,
@@ -1882,15 +1910,16 @@ export class IndicatorLayer {
         : [tokens.up, tokens.down];
     const dimTopColor = mixOpaqueHex(topColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const dimBottomColor = mixOpaqueHex(bottomColor, tokens.chartBg, INDICATOR_DIM_MIX);
+    const faded = this.fades(config);
     return {
       visible: config.visible,
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
-      color: topColor,
+      color: faded ? dimTopColor : topColor,
       baseValue: net ? 0 : 1,
-      topColor,
-      bottomColor,
+      topColor: faded ? dimTopColor : topColor,
+      bottomColor: faded ? dimBottomColor : bottomColor,
       dimTopColor,
       dimBottomColor,
       filled: fillsBaseline(config),

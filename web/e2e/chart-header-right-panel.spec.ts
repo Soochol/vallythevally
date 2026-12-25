@@ -106,7 +106,7 @@ test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 �
   await pollSaved(() => settings(scenario).visibleBars).toBe(120);
 });
 
-test("차트 설정 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 화면을 열고 Esc는 목록 복귀 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
+test("차트 설정 패널의 지표 목록 숫자를 누르면 입력 칸에 초점이 가고 Esc는 접기 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -114,8 +114,7 @@ test("차트 설정 패널이 열려 있을 때 범례 숫자 토큰은 패널 �
   await gear.click();
   await expect(rightPanel(page)).toBeVisible();
 
-  await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
-  await expect(page.getByRole("dialog", { name: "이동평균 20 설정", exact: true })).toHaveCount(0);
+  await rightPanel(page).getByRole("button", { name: "이동평균 20 기간", exact: true }).click();
   const detail = rightPanel(page).getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(detail).toBeVisible();
   await expect(rightPanel(page)).toBeVisible();
