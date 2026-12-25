@@ -4,9 +4,11 @@
 .desktop-topbar .topbar-zone[data-zone="cell"] { gap:var(--s0); padding:var(--s0); border-radius:var(--r-m); }
 .desktop-topbar .tb-btn { height:var(--ctl-m); padding-inline:var(--size-8); gap:var(--size-4); font-size:var(--fs-s); }
 .app-brand { display:flex; align-items:center; padding-right:var(--size-4); color:var(--text); }
-.brand-wordmark { --brand-weight:800; font-weight:var(--brand-weight); letter-spacing:-0.01em; }
-.brand-idot { position:relative; display:inline-block; line-height:1; }
-.brand-idot::after { content:""; position:absolute; left:50%; top:0; width:0.2em; height:0.2em; margin-left:-0.1em; border-radius:var(--r-round); background:var(--accent); }
+.brand-logo { display:inline-flex; align-items:center; gap:var(--s2); font-size:var(--fs-l); }
+.brand-symbol { flex:none; }
+.brand-wordmark { display:inline-flex; align-items:center; }
+.brand-wordmark svg { display:block; width:auto; height:1.3em; overflow:visible; }
+@media (width < 64rem) { .app-brand .brand-wordmark { display:none; } }
 .mock-badge { flex:none; font-weight:700; }
 .desktop-topbar .topbar-search-slot { --slot-gap:var(--size-8); display:flex; flex:1 1 0; align-items:center; justify-content:center; gap:var(--slot-gap); min-width:var(--size-320); }
 .replay-btn { display:inline-flex; align-items:center; justify-content:center; gap:var(--size-4); height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--size-4); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:600; color:var(--text-2); flex:none; cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }

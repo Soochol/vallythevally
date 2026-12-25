@@ -206,7 +206,7 @@ export function LoginScreen() {
   const appLogin = params.get("app");
 
   useEffect(() => {
-    document.title = "로그인 · tikk";
+    document.title = "로그인 · retrading";
   }, []);
 
   const view = restarted

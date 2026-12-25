@@ -40,7 +40,7 @@ export function composeTitle({ base, mock, unseenFill, unseenAlert, symbol }: Ti
 export type FaviconDot = "danger" | "warning" | "success";
 
 const FAVICON_BASE =
-  '<rect width="24" height="24" rx="5.5" fill="#0B0B0B"/><g transform="translate(12 12) scale(0.78) translate(-12 -12)"><g fill="none" stroke="#F3F1EC" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.7"><path d="M8 3.5V16a3.5 3.5 0 0 0 3.5 3.5h1"/><path d="M3.5 9.5h14.5v10"/></g><circle cx="18" cy="4.6" r="2.3" fill="#FF7272"/></g>';
+  '<g transform="scale(0.2)" fill="none" stroke-width="20" stroke-linecap="round"><path d="M20 102V62A42 42 0 0 1 62 20H102" stroke="#61BDD4"/><path d="M50 102V70A18 18 0 0 1 68 52H84" stroke="#EC9C79"/></g>';
 
 export const FAVICON_DOT_COLORS: Readonly<Record<FaviconDot, string>> = { danger: "#FFA347", warning: "#EBC470", success: "#76DB9E" };
 

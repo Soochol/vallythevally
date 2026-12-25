@@ -10,7 +10,7 @@ use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 
 const DEFAULT_USER_DISPLAY_NAME: &str = "사용자";
-const DEFAULT_OPERATOR_DISPLAY_NAME: &str = "tikk 운영";
+const DEFAULT_OPERATOR_DISPLAY_NAME: &str = "리트레이딩 운영";
 const BATCH_CHUNK_SIZE: usize = 250;
 
 macro_rules! kst_day_sql_expr {

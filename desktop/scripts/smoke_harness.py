@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "desktop" / "src-tauri" / "target" / "debug" / "tikk-desktop"
 CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
 RUNS = ROOT / "target" / "desktop-smoke"
-WINDOW_TITLE = "tikk"
+WINDOW_TITLE = "retrading"
 PAGE_TIMEOUT = 30.0
 WINDOW_CLOSE_DEADLINE = 25.0
 CONNECT_LINE = re.compile(r'connect\(\d+, \{sa_family=(AF_INET6?), sin6?_port=htons\((\d+)\), (?:sin_addr=inet_addr\(|sin6_addr=inet_pton\(AF_INET6, )"([^"]+)"')

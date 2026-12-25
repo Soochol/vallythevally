@@ -2,20 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { BrandLogo, BRAND_WORDMARK } from "./brand";
-import { BrandIcon } from "../ui/icons";
 import { BrandLink } from "./page-rail/BrandLink";
 
 describe("BrandLogo", () => {
-  it("renders accessible wordmark and unified L-1 tick logo", () => {
+  it("renders the three river strands and one drawn letter per character of the accessible name", () => {
     const html = renderToStaticMarkup(<BrandLogo />);
     expect(html).toContain(`<span class="sr-only">${BRAND_WORDMARK}</span>`);
-    expect(html).toContain('width="36"');
-    expect(html).toContain('height="26"');
-    expect(html).toContain('viewBox="0 0 36 26"');
-    expect(html).toContain('aria-hidden="true"');
-    const rects = html.match(/<rect\b[^>]*>/g) ?? [];
-    expect(rects).toHaveLength(18);
-    expect(rects.filter((rect) => rect.includes('fill="var(--up)"'))).toHaveLength(1);
+    for (const investor of ["individual", "foreign", "institution"]) expect(html).toContain(`stroke="var(--inv-${investor})"`);
+    expect(html.match(/transform="translate\(/g)).toHaveLength(BRAND_WORDMARK.length);
   });
 });
 
@@ -31,12 +25,5 @@ describe("BrandLink", () => {
     expect(html).toContain(`aria-label="${BRAND_WORDMARK}"`);
     expect(html).toContain('title="시장으로 이동"');
     expect(html).toContain(`<span class="sr-only">${BRAND_WORDMARK}</span>`);
-  });
-});
-
-describe("BrandIcon", () => {
-  it("uses var(--up) for the i dot circle", () => {
-    const html = renderToStaticMarkup(<BrandIcon />);
-    expect(html).toMatch(/<circle\b[^>]*cx="18"[^>]*cy="4\.6"[^>]*r="2\.3"[^>]*fill="var\(--up\)"/);
   });
 });

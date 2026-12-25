@@ -34,7 +34,7 @@ fn toss_rest_bridge_enforces_origin_ticket_headers_cors_and_status_passthrough()
 
         let wrong_origin = client
             .get(format!("{base}/toss/rest/api/v1/orders"))
-            .header(ORIGIN, "https://tikk.trading")
+            .header(ORIGIN, "https://retrading.io")
             .header(TICKET_HEADER, handle.ticket())
             .send()
             .await
@@ -194,7 +194,7 @@ fn toss_ws_bridge_enforces_ticket_and_bearer_attaches_upstream_auth_and_relays_f
         let bearer_proto = format!("{WS_BEARER_PREFIX}{jwt}");
 
         let mut wrong_origin = ws_url.clone().into_client_request().unwrap();
-        wrong_origin.headers_mut().insert(ORIGIN, HeaderValue::from_static("https://tikk.trading"));
+        wrong_origin.headers_mut().insert(ORIGIN, HeaderValue::from_static("https://retrading.io"));
         wrong_origin
             .headers_mut()
             .insert(SEC_WEBSOCKET_PROTOCOL, HeaderValue::from_str(&format!("{expected_ticket_proto}, {bearer_proto}")).unwrap());

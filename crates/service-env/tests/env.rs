@@ -25,10 +25,10 @@ fn private_files_must_not_be_readable_by_others() {
 
 #[test]
 fn origins_are_bare_https_or_local_http() {
-    for good in ["https://tikk.trading", "https://vault.tikk.trading:8443", "http://127.0.0.1:8790", "http://localhost:5173"] {
+    for good in ["https://retrading.io", "https://vault.retrading.io:8443", "http://127.0.0.1:8790", "http://localhost:5173"] {
         assert_eq!(parse_origin(good).as_deref(), Some(good), "{good}");
     }
-    for bad in ["http://tikk.trading", "https://tikk.trading/", "https://tikk.trading/app", "tikk.trading", "http://localhost.evil.example", "https://a@b.example", "https://TIKK.trading"] {
+    for bad in ["http://retrading.io", "https://retrading.io/", "https://retrading.io/app", "retrading.io", "http://localhost.evil.example", "https://a@b.example", "https://TIKK.trading"] {
         assert_eq!(parse_origin(bad), None, "{bad}");
     }
 }

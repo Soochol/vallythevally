@@ -332,7 +332,7 @@ test("휴대폰 폭의 방문자는 /chart에서 첫 화면으로 가고 창 폭
 
 test("방문자는 작업 화면에서 시장으로 갔다가 순위의 종목으로 다시 차트를 연다", async ({ page, scenario }) => {
   await visit(page, scenario, "charts");
-  await page.getByRole("link", { name: "tikk" }).click();
+  await page.getByRole("link", { name: "retrading" }).click();
   await expect(page).toHaveURL(/\/$/);
   const picked = rankingRows(3)[1]!;
 

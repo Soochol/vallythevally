@@ -17,8 +17,8 @@ ENTRY = Path(__file__).resolve().parent.parent / "deploy" / "entry"
 TOKEN = "synthetic-dns-token-0123456789"
 TARGET = "11111111-2222-3333-4444-555555555555.cfargotunnel.com"
 OTHER_TARGET = "99999999-2222-3333-4444-555555555555.cfargotunnel.com"
-NAMES = ["tikk.trading", "rt.tikk.trading", "vault.tikk.trading"]
-RETIRED = "gw.tikk.trading"
+NAMES = ["retrading.io", "rt.retrading.io", "vault.retrading.io"]
+RETIRED = "gw.retrading.io"
 HOME = "8.8.4.4"
 OLD_HOME = "8.8.8.8"
 
@@ -67,7 +67,7 @@ class FakeCloudflare:
                     return
                 query = {key: values[0] for key, values in parse_qs(url.query).items()}
                 if url.path == "/zones":
-                    self.reply(200, {"success": True, "result": [{"id": "zone1", "name": "tikk.trading"}]})
+                    self.reply(200, {"success": True, "result": [{"id": "zone1", "name": "retrading.io"}]})
                     return
                 found = [record for record in owner.records.values() if owner.ignores_name_filter or record["name"] == query["name.exact"]]
                 self.reply(200, {"success": True, "result": found, "result_info": {"total_pages": 1}})
@@ -139,9 +139,9 @@ class EntryDnsTest(unittest.TestCase):
     def setUp(self):
         self.cloudflare = FakeCloudflare()
         self.addCleanup(self.cloudflare.close)
-        self.cloudflare.add("tikk.trading", "MX", "mail.example.test")
-        self.cloudflare.add("tikk.trading", "TXT", "v=spf1 -all")
-        self.mail = self.cloudflare.shape("tikk.trading")
+        self.cloudflare.add("retrading.io", "MX", "mail.example.test")
+        self.cloudflare.add("retrading.io", "TXT", "v=spf1 -all")
+        self.mail = self.cloudflare.shape("retrading.io")
 
     def seed(self, kind, content, proxied=False, ttl=60, names=NAMES):
         for name in names:
@@ -166,7 +166,7 @@ class EntryDnsTest(unittest.TestCase):
             self.assertEqual(self.addresses_of(name), expected, name)
 
     def assert_mail_untouched(self):
-        self.assertEqual([shape for shape in self.cloudflare.shape("tikk.trading") if shape[0] in ("MX", "TXT")], self.mail)
+        self.assertEqual([shape for shape in self.cloudflare.shape("retrading.io") if shape[0] in ("MX", "TXT")], self.mail)
 
     def test_ddns_moves_only_direct_records_and_leaves_proxied_ones(self):
         self.seed("A", OLD_HOME, names=NAMES[:2])
@@ -215,9 +215,9 @@ class EntryDnsTest(unittest.TestCase):
         code, text = self.run_tool("ddns")
 
         self.assertEqual(code, 1)
-        self.assertIn("tikk.trading: 주소 레코드 없음", text)
+        self.assertIn("retrading.io: 주소 레코드 없음", text)
         self.assert_all(direct(), NAMES[1:])
-        self.assertEqual(self.addresses_of("tikk.trading"), [])
+        self.assertEqual(self.addresses_of("retrading.io"), [])
 
     def test_a_shield_that_lands_between_read_and_write_wins_over_ddns(self):
         self.seed("A", OLD_HOME)
@@ -234,7 +234,7 @@ class EntryDnsTest(unittest.TestCase):
 
     def test_shield_on_and_off_swap_every_name_in_one_batch_each(self):
         self.seed("A", HOME)
-        self.cloudflare.add("rt.tikk.trading", "AAAA", "2001:db8::1")
+        self.cloudflare.add("rt.retrading.io", "AAAA", "2001:db8::1")
 
         code, text = self.run_tool("on")
 
@@ -262,11 +262,11 @@ class EntryDnsTest(unittest.TestCase):
     def test_one_name_can_be_switched_alone(self):
         self.seed("CNAME", TARGET, proxied=True, ttl=1)
 
-        code, text = self.run_tool("off:rt.tikk.trading")
+        code, text = self.run_tool("off:rt.retrading.io")
 
         self.assertEqual(code, 0, text)
-        self.assert_all(direct(), ["rt.tikk.trading"])
-        self.assert_all(shielded(), ["tikk.trading", "vault.tikk.trading"])
+        self.assert_all(direct(), ["rt.retrading.io"])
+        self.assert_all(shielded(), ["retrading.io", "vault.retrading.io"])
 
     def test_a_refused_batch_leaves_every_record_as_it_was(self):
         self.seed("A", HOME)
@@ -280,15 +280,15 @@ class EntryDnsTest(unittest.TestCase):
 
     def test_a_listing_that_ignores_the_name_filter_still_touches_only_the_asked_name(self):
         self.seed("A", HOME)
-        self.cloudflare.add("www.tikk.trading", "A", "9.9.9.9")
+        self.cloudflare.add("www.retrading.io", "A", "9.9.9.9")
         self.cloudflare.ignores_name_filter = True
 
-        code, text = self.run_tool("on:rt.tikk.trading")
+        code, text = self.run_tool("on:rt.retrading.io")
 
         self.assertEqual(code, 0, text)
-        self.assert_all(shielded(), ["rt.tikk.trading"])
-        self.assert_all(direct(), ["tikk.trading", "vault.tikk.trading"])
-        self.assertEqual(self.addresses_of("www.tikk.trading"), [("A", "9.9.9.9", False, 60)])
+        self.assert_all(shielded(), ["rt.retrading.io"])
+        self.assert_all(direct(), ["retrading.io", "vault.retrading.io"])
+        self.assertEqual(self.addresses_of("www.retrading.io"), [("A", "9.9.9.9", False, 60)])
         self.assert_mail_untouched()
 
     def test_switching_needs_a_tunnel_target_that_matches_the_live_one(self):
@@ -303,14 +303,14 @@ class EntryDnsTest(unittest.TestCase):
         self.seed("CNAME", TARGET, proxied=True, ttl=1, names=NAMES[1:2])
         self.seed("A", OLD_HOME, proxied=True, ttl=1, names=NAMES[2:])
 
-        code, text = self.run_tool("status", TIKK_ENTRY_TUNNEL_TARGET="", TIKK_ENTRY_DNS_NAMES=",".join([*NAMES, "direct.tikk.trading"]))
+        code, text = self.run_tool("status", TIKK_ENTRY_TUNNEL_TARGET="", TIKK_ENTRY_DNS_NAMES=",".join([*NAMES, "direct.retrading.io"]))
 
         self.assertEqual(code, 0, text)
         self.assertEqual(text.splitlines(), [
-            "tikk.trading: 직접(A, 프록시 끔, TTL 60)",
-            f"rt.tikk.trading: 방패(터널 CNAME {TARGET})",
-            "vault.tikk.trading: 프록시 켬(A 프록시 켬)",
-            "direct.tikk.trading: 주소 레코드 없음",
+            "retrading.io: 직접(A, 프록시 끔, TTL 60)",
+            f"rt.retrading.io: 방패(터널 CNAME {TARGET})",
+            "vault.retrading.io: 프록시 켬(A 프록시 켬)",
+            "direct.retrading.io: 주소 레코드 없음",
         ])
         self.assertEqual(self.cloudflare.batches, [])
 
@@ -338,14 +338,14 @@ class EntryDnsTest(unittest.TestCase):
         self.seed("A", HOME)
         for argument, environment in (
             ("on", {entrydns.TOKEN_NAME: ""}),
-            ("on", {"TIKK_ENTRY_DNS_NAMES": "tikk.trading,evil.example.test"}),
+            ("on", {"TIKK_ENTRY_DNS_NAMES": "retrading.io,evil.example.test"}),
             ("on", {"TIKK_ENTRY_DNS_NAMES": " , "}),
-            ("on:other.tikk.trading", {}),
+            ("on:other.retrading.io", {}),
         ):
             with self.subTest(argument=argument, environment=environment):
                 self.assertEqual(self.run_tool(argument, **environment)[0], 1)
         self.assertEqual(self.run_tool("on", **{entrydns.TOKEN_NAME: "wrong"})[0], 1)
-        for argument in ("", "delete", "ddns:rt.tikk.trading"):
+        for argument in ("", "delete", "ddns:rt.retrading.io"):
             with self.subTest(usage=argument):
                 self.assertEqual(self.run_tool(argument)[0], 2)
         self.assertEqual(self.cloudflare.batches, [])
@@ -385,7 +385,7 @@ class AlertTest(unittest.TestCase):
 
         [message] = self.sent()
         self.assertIn("공인 IP 변경", message)
-        self.assertIn("tikk.trading, rt.tikk.trading의", message)
+        self.assertIn("retrading.io, rt.retrading.io의", message)
         for address in (HOME, OLD_HOME):
             self.assertNotIn(address, message)
 

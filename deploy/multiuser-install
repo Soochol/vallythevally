@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
-public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
+public_host="${TIKK_PUBLIC_HOST:-retrading.io}"
 web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 web_dir="$(printf '%s' "$web_dir" | sed 's#/*$##')"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service}"

@@ -15,8 +15,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 IMAGE = "caddy:2.11.9-alpine"
-APP = "tikk.trading"
-GATEWAY = "gw.tikk.trading"
+APP = "retrading.io"
+GATEWAY = "gw.retrading.io"
 INDEX = "<!doctype html><title>tikk</title>" + "x" * 2000
 SPOOFED = {"X-Tikk-Client-Ip": "203.0.113.66", "CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "203.0.113.67"}
 LIVE_BEFORE = """{
@@ -24,7 +24,7 @@ LIVE_BEFORE = """{
 \tadmin unix//tmp/caddy-admin.sock
 }
 
-http://tikk.trading:__TUNNEL__ {
+http://retrading.io:__TUNNEL__ {
 \thandle /api/* {
 \t\treverse_proxy 127.0.0.1:__API__
 \t}
@@ -34,12 +34,12 @@ http://tikk.trading:__TUNNEL__ {
 \t}
 }
 
-http://vault.tikk.trading:__TUNNEL__ {
+http://vault.retrading.io:__TUNNEL__ {
 \troot * /opt/tikk/web
 \tfile_server
 }
 
-http://rt.tikk.trading:__TUNNEL__ {
+http://rt.retrading.io:__TUNNEL__ {
 \treverse_proxy 127.0.0.1:__FEED__
 }
 """
@@ -230,30 +230,30 @@ class EntryCaddyTest(unittest.TestCase):
             with self.subTest(entrance=send.__name__):
                 status, headers, body = send(APP, "/")
                 self.assertEqual((status, body.decode()), (200, INDEX))
-                self.assertIn("frame-src https://vault.tikk.trading", headers["content-security-policy"])
-                self.assertNotIn("gw.tikk.trading", headers["content-security-policy"])
+                self.assertIn("frame-src https://vault.retrading.io", headers["content-security-policy"])
+                self.assertNotIn("gw.retrading.io", headers["content-security-policy"])
                 self.assertIsNone(headers["server"])
                 self.assertEqual(send(APP, "/internal/v1/health")[0], 404)
                 self.assertEqual(send(APP, "/vault-csp.caddy")[0], 404)
                 self.assertEqual(send(APP, "/vault-app-direct")[0], 404)
                 desktop = {"User-Agent": "TikkDesktop/0.1.0"}
-                self.assertEqual(send("vault.tikk.trading", "/app/vault.html")[0], 404)
-                status, headers, _ = send("vault.tikk.trading", "/app/vault.html", desktop)
+                self.assertEqual(send("vault.retrading.io", "/app/vault.html")[0], 404)
+                status, headers, _ = send("vault.retrading.io", "/app/vault.html", desktop)
                 self.assertEqual((status, headers["cache-control"]), (200, "private"))
                 self.assertIn("http://127.0.0.1:*", headers["content-security-policy"])
-                self.assertEqual(send("vault.tikk.trading", "/app/vault-config.json", desktop)[0], 200)
-                status, headers, _ = send("vault.tikk.trading", "/app/assets/engine.wasm", desktop)
+                self.assertEqual(send("vault.retrading.io", "/app/vault-config.json", desktop)[0], 200)
+                status, headers, _ = send("vault.retrading.io", "/app/assets/engine.wasm", desktop)
                 self.assertEqual(status, 200)
                 self.assertIn("http://127.0.0.1:*", headers["content-security-policy"])
-                self.assertNotIn("http://127.0.0.1:*", send("vault.tikk.trading", "/assets/engine.wasm", desktop)[1]["content-security-policy"])
+                self.assertNotIn("http://127.0.0.1:*", send("vault.retrading.io", "/assets/engine.wasm", desktop)[1]["content-security-policy"])
                 self.assertEqual(json.loads(send(APP, "/v1/session")[2])["upstream"], "api")
-                self.assertEqual(send("rt.tikk.trading", "/v1/feed")[0], 401)
-                self.assertEqual(send("rt.tikk.trading", "/other")[0], 404)
-                status, headers, _ = send("vault.tikk.trading", "/vault.html")
+                self.assertEqual(send("rt.retrading.io", "/v1/feed")[0], 401)
+                self.assertEqual(send("rt.retrading.io", "/other")[0], 404)
+                status, headers, _ = send("vault.retrading.io", "/vault.html")
                 self.assertEqual((status, headers["origin-agent-cluster"]), (200, "?1"))
-                self.assertIn("frame-ancestors https://tikk.trading", headers["content-security-policy"])
+                self.assertIn("frame-ancestors https://retrading.io", headers["content-security-policy"])
 
-        for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.tikk.trading", "/v1/feed")):
+        for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.retrading.io", "/v1/feed")):
             with self.subTest(host=host, path=path):
                 self.direct(host, path, SPOOFED)
                 seen = upstream.seen[-1]
@@ -339,20 +339,36 @@ class EntryCaddyTest(unittest.TestCase):
                 self.assertEqual(self.inspect("{{.Id}} {{.State.Running}}"), f"{original} true")
 
     def test_a_test_host_serves_the_app_and_the_feed_until_it_is_turned_off(self):
-        self.assertNotEqual(self.caddyctl("test-host", "direct.tikk.trading").returncode, 0)
+        self.assertNotEqual(self.caddyctl("test-host", "direct.retrading.io").returncode, 0)
         self.applied()
 
-        added = self.caddyctl("test-host", "direct.tikk.trading")
+        added = self.caddyctl("test-host", "direct.retrading.io")
         self.assertEqual(added.returncode, 0, added.stderr)
-        self.assertEqual(json.loads(self.direct("direct.tikk.trading", "/api/server-mode")[2])["upstream"], "api")
-        self.assertEqual(json.loads(self.direct("direct.tikk.trading", "/v1/feed")[2])["upstream"], "feed")
+        self.assertEqual(json.loads(self.direct("direct.retrading.io", "/api/server-mode")[2])["upstream"], "api")
+        self.assertEqual(json.loads(self.direct("direct.retrading.io", "/v1/feed")[2])["upstream"], "feed")
 
         removed = self.caddyctl("test-host", "off")
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertFalse((self.caddy_dir / "entry.d" / "test-host.caddy").exists())
-        for name in (APP, "rt.tikk.trading", GATEWAY, "nodot", "a b.example.test", "x/y.example.test"):
+        for name in (APP, "rt.retrading.io", GATEWAY, "nodot", "a b.example.test", "x/y.example.test"):
             with self.subTest(refused=name):
                 self.assertNotEqual(self.caddyctl("test-host", name).returncode, 0)
+
+    def test_a_switch_from_another_name_checks_that_name_before_and_after_rollback(self):
+        renamed = self.before.replace(APP, "tikk.trading")
+        self.live.write_text(renamed)
+        self.assertEqual(docker("restart", self.name).returncode, 0)
+        self.wait_for_port(self.tunnel_port)
+        self.assertNotEqual(self.caddyctl("apply").returncode, 0)
+
+        self.environment["TIKK_PREVIOUS_PUBLIC_HOST"] = "tikk.trading"
+        self.applied()
+        self.assertEqual(self.tunnel(APP, "/")[0], 200)
+
+        result = self.caddyctl("rollback")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.live.read_text(), renamed)
+        self.assertEqual(self.tunnel("tikk.trading", "/")[0], 200)
 
     def test_rollback_brings_the_previous_container_and_file_back(self):
         original = self.inspect("{{.Id}}")

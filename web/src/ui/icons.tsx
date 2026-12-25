@@ -25,15 +25,6 @@ type P = { size?: number };
 
 export const GripIcon = ({ size = 14 }: P) => <Icon size={size} path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />;
 export const MenuIcon = ({ size = 20 }: P) => <Icon size={size} path="M4 7h16M4 12h16M4 17h16" />;
-export const BrandIcon = ({ size = 22 }: P) => (
-  <Icon size={size}>
-    <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.7}>
-      <path d="M8 3.5V16a3.5 3.5 0 0 0 3.5 3.5h1" />
-      <path d="M3.5 9.5h14.5v10" />
-    </g>
-    <circle cx="18" cy="4.6" r={2.3} fill="var(--up)" stroke="none" />
-  </Icon>
-);
 export const SearchIcon = ({ size }: P) => (
   <Icon size={size}>
     <circle cx="10.5" cy="10.5" r="6" />

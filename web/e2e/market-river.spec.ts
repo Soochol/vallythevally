@@ -18,7 +18,7 @@ const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolv
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("첫 구획은 큰 지수와 자료 기준을 한 줄로 보이고 강의 양쪽에 투자자, 가운데에 업종을 놓는다", async ({ page }) => {
+test("첫 구획은 두 지수와 자료 기준을 한 줄로 보이고 강의 양쪽에 투자자, 가운데에 업종을 놓는다", async ({ page }) => {
   await page.goto("/");
   const markets = river(page).getByRole("region", { name: "시장 고르기" });
   const kospi = markets.getByRole("button", { name: /^코스피/ });
@@ -67,8 +67,17 @@ test("코스닥을 고르면 강이 코스닥으로 바뀐다", async ({ page, s
   await page.goto("/");
   const markets = river(page).getByRole("region", { name: "시장 고르기" });
   await expect(markets.getByRole("button", { name: /^코스피/ })).toHaveAttribute("aria-pressed", "true");
+  const level = (name: RegExp) => markets.getByRole("button", { name }).locator(".rv-market-level");
+  const drawnHeight = async (name: RegExp) => (await level(name).boundingBox())!.height;
+  await expect(level(/^코스피/)).toHaveAttribute("data-tone", "up");
+  await expect(level(/^코스닥/)).not.toHaveAttribute("data-tone");
+  expect(await drawnHeight(/^코스피/)).toBeGreaterThan(await drawnHeight(/^코스닥/));
+  await expect(markets.locator(".rv-light")).toHaveAttribute("data-market", "kospi");
   await markets.getByRole("button", { name: /^코스닥/ }).click();
   await expect(plot(page)).toHaveAccessibleName("코스닥 투자자와 업종 사이의 순매수 흐름");
+  await expect(level(/^코스피/)).not.toHaveAttribute("data-tone");
+  await expect(markets.locator(".rv-light")).toHaveAttribute("data-market", "kosdaq");
+  await expect.poll(async () => (await drawnHeight(/^코스닥/)) > (await drawnHeight(/^코스피/))).toBe(true);
   await expect(block(page, /^반도체/)).toBeVisible();
   await expect.poll(() => scenario.requests.some((request) => request.url().includes("/api/market-overview/sectors?market=kosdaq"))).toBe(true);
 });

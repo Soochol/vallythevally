@@ -705,7 +705,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
   }) => {
     const community = new CommunityFixture(scenario, {
       accountId: "acct-op",
-      nickname: "tikk 운영",
+      nickname: "리트레이딩 운영",
       roles: ["operator"],
       chatMessages: [
         sampleChat(1, `${BASE_DAY}T09:10:00+09:00`, {

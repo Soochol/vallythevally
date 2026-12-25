@@ -477,7 +477,7 @@ async fn web_login_and_app_login_coexist_and_https_sets_host_prefixed_secure_coo
     let mut web_browser = harness.login("google", "coexist-user").await;
     let web_view: SessionView = web_browser.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
 
-    let secure_origin = "https://tikk.trading";
+    let secure_origin = "https://retrading.io";
     let secure_base = harness
         .second_instance_with(|config| {
             config.public_url = PublicUrl::parse(secure_origin).unwrap();
@@ -492,7 +492,7 @@ async fn web_login_and_app_login_coexist_and_https_sets_host_prefixed_secure_coo
     let start = browser.get(&start_url(&secure_base, "google", &challenge, 45001, state)).await;
     assert!(browser.set_cookies.iter().any(|line| line.starts_with("__Host-tikk_login_") && line.contains("; Secure")));
     let authorize = location(&start);
-    assert_eq!(query_pairs(&authorize).get("redirect_uri").map(String::as_str), Some("https://tikk.trading/v1/auth/google/callback"));
+    assert_eq!(query_pairs(&authorize).get("redirect_uri").map(String::as_str), Some("https://retrading.io/v1/auth/google/callback"));
     let idp_response = browser.get(authorize.as_str()).await;
     let callback = location(&idp_response);
     let local_callback = format!("{secure_base}{}?{}", callback.path(), callback.query().unwrap_or_default());
@@ -504,7 +504,7 @@ async fn web_login_and_app_login_coexist_and_https_sets_host_prefixed_secure_coo
         .send_from(Method::POST, "/v1/app-login/finish", &json!({ "code": code, "verifier": verifier }).to_string(), secure_origin)
         .await;
     assert_eq!(finished.status(), 303);
-    assert_eq!(finished.headers().get("location").and_then(|value| value.to_str().ok()), Some("https://tikk.trading/"));
+    assert_eq!(finished.headers().get("location").and_then(|value| value.to_str().ok()), Some("https://retrading.io/"));
     let session_cookie = app_window.set_cookies.iter().find(|line| line.starts_with("__Host-tikk_session=")).expect("호스트 고정 세션 쿠키");
     assert!(session_cookie.contains("Path=/"));
     assert!(session_cookie.contains("HttpOnly"));
