@@ -172,7 +172,7 @@ fn object(word: &str) -> String {
     format!("`{word}`{}", if has_batchim(word) { "을" } else { "를" })
 }
 
-fn subject(word: &str) -> String {
+pub(crate) fn subject(word: &str) -> String {
     format!("`{word}`{}", if has_batchim(word) { "이" } else { "가" })
 }
 
