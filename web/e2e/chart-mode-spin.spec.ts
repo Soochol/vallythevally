@@ -277,7 +277,7 @@ for (const mode of ["window", "dock"] as const) {
   }
 }
 
-test("Y 주기 단추는 펼침 머리와 접힘 메뉴에서 '년'으로 보이고 설정의 '연봉에 모두 적용'은 유지된다", async ({ page, scenario }) => {
+test("Y 주기 단추는 펼침 머리와 접힘 메뉴에서 '년'으로 보이고 설정의 '모든 연봉에 적용'은 유지된다", async ({ page, scenario }) => {
   seedSingleChart(scenario, "window", "D", 900);
   await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -289,9 +289,9 @@ test("Y 주기 단추는 펼침 머리와 접힘 메뉴에서 '년'으로 보이
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await canvasWindow(page, "cell-0").getByRole("button", { name: "차트 설정 패널", exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("button", { name: "연봉에 모두 적용", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "모든 연봉에 적용", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 

@@ -153,7 +153,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ })).toHaveCount(0);
     } else {
       await revenue.locator("[data-indicator-edit]").click();
-      const place = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
+      const place = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
       await place.getByRole("button", { name: /자세히/ }).click();
       await place.getByRole("button", { name: "아래로", exact: true }).click();
       await page.keyboard.press("Escape");

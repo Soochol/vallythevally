@@ -7,7 +7,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartSettingsButton } from "../workspace/ChartSettingsButton";
 import { ChartPopHost } from "./ChartPopHost";
-import { ChartRightPanel } from "./ChartRightPanel";
+import { ChartSettingsPanel } from "./ChartSettingsPanel";
 import { toggleChartSettings } from "./open";
 
 vi.mock("../../chart/indicators/validate", () => ({
@@ -36,7 +36,8 @@ beforeEach(() => {
     hoveredCell: null,
     dialog: null,
     chartPop: null,
-    chartRightPanels: {},
+    chartSettingsPanelTab: "indicators",
+    chartSettingsPanels: {},
   });
 });
 
@@ -66,7 +67,7 @@ function renderHarness(cellId = firstCellId()) {
       <section data-canvas-window="watchlist" data-testid="other-window" onPointerDown={(event) => event.stopPropagation()}>
         관심종목
       </section>
-      <ChartRightPanel cellId={cellId} overlay={false} />
+      <ChartSettingsPanel cellId={cellId} />
       <ChartPopHost />
     </QueryClientProvider>,
   );
@@ -78,48 +79,43 @@ test("차트 설정 패널은 차트 캔버스나 다른 창을 클릭하면 sto
 
   const toggle = screen.getByRole("button", { name: "차트 설정 패널" });
   fireEvent.click(toggle);
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBeTruthy();
 
   pointerDown(screen.getByTestId("chart-canvas"));
-  expect(screen.queryByRole("complementary", { name: "차트 설정 패널" })).toBeNull();
-  expect(useSelectionStore.getState().chartRightPanels[cellId]).toBeUndefined();
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
+  expect(useSelectionStore.getState().chartSettingsPanels[cellId]).toBeUndefined();
 
   fireEvent.click(toggle);
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBeTruthy();
 
   pointerDown(screen.getByTestId("other-window"));
-  expect(screen.queryByRole("complementary", { name: "차트 설정 패널" })).toBeNull();
-  expect(useSelectionStore.getState().chartRightPanels[cellId]).toBeUndefined();
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
+  expect(useSelectionStore.getState().chartSettingsPanels[cellId]).toBeUndefined();
 });
 
-test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·범례 편집·토글 버튼·Esc는 기존대로 동작한다", () => {
+test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·범례 편집·토글 버튼·Esc는 기존대로 동작한다", async () => {
   const cellId = firstCellId();
   useLayoutStore.getState().addIndicator(cellId, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-1"], width: 1 }, "panel");
   renderHarness(cellId);
 
   const toggle = screen.getByRole("button", { name: "차트 설정 패널" });
   fireEvent.click(toggle);
-  const panel = screen.getByRole("complementary", { name: "차트 설정 패널" });
+  const panel = screen.getByRole("dialog", { name: "차트 설정 패널" });
 
   const settingsTab = screen.getByRole("tab", { name: "차트 설정" });
   pointerDown(settingsTab);
   fireEvent.click(settingsTab);
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
-  const axesTab = screen.getByRole("tab", { name: "축 · 눈금" });
-  pointerDown(axesTab);
-  fireEvent.click(axesTab);
-  const horzSwitch = screen.getByRole("switch", { name: /^가로 격자선/ });
+  const horzSwitch = await screen.findByRole("switch", { name: "가로 격자선" });
   pointerDown(horzSwitch);
   fireEvent.click(horzSwitch);
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
-  const timeTab = screen.getByRole("tab", { name: "시간" });
-  pointerDown(timeTab);
-  fireEvent.click(timeTab);
+  fireEvent.click(screen.getByRole("button", { name: /^보이는 봉 / }));
   const barsInput = screen.getByLabelText("보이는 봉 수 직접 입력");
   pointerDown(barsInput);
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
   const indicatorsTab = screen.getByRole("tab", { name: /^지표/ });
   pointerDown(indicatorsTab);
@@ -130,26 +126,26 @@ test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·�
   const colorDialog = screen.getByRole("dialog", { name: "선 색" });
   pointerDown(colorDialog);
   expect(screen.getByRole("dialog", { name: "선 색" })).toBeTruthy();
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
   pointerDown(screen.getByTestId("chart-canvas"));
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
   pointerDown(screen.getByTestId("topbar"));
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
   pointerDown(screen.getByTestId("legend-edit"));
-  expect(screen.getByRole("complementary", { name: "차트 설정 패널" })).toBe(panel);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" })).toBe(panel);
 
   pointerDown(toggle);
   fireEvent.click(toggle);
-  expect(screen.queryByRole("complementary", { name: "차트 설정 패널" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
 
   fireEvent.click(toggle);
   const reopenedTab = screen.getByRole("tab", { name: "차트 설정" });
   reopenedTab.focus();
   fireEvent.keyDown(reopenedTab, { key: "Escape" });
-  expect(screen.queryByRole("complementary", { name: "차트 설정 패널" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
   expect(document.activeElement).toBe(toggle);
 });
 
@@ -161,9 +157,6 @@ test("상단 막대 차트 설정 팝오버도 내부 클릭은 유지되고 차
   const dialog = await screen.findByRole("dialog", { name: "차트 설정" });
   expect(dialog).toBeTruthy();
 
-  const axesTab = await screen.findByRole("tab", { name: "축 · 눈금" });
-  pointerDown(axesTab);
-  fireEvent.click(axesTab);
   expect(screen.getByRole("dialog", { name: "차트 설정" })).toBe(dialog);
 
   pointerDown(screen.getByTestId("chart-canvas"));
@@ -179,4 +172,19 @@ test("상단 막대 차트 설정 팝오버도 내부 클릭은 유지되고 차
   pointerDown(topbarButton);
   fireEvent.click(topbarButton);
   expect(screen.queryByRole("dialog", { name: "차트 설정" })).toBeNull();
+});
+
+test("차트 설정 패널은 차트 폭을 줄이지 않는 팝오버로 뜨고 다시 열면 마지막에 본 탭을 보인다", () => {
+  renderHarness();
+  const toggle = screen.getByRole("button", { name: "차트 설정 패널" });
+  fireEvent.click(toggle);
+  expect(screen.getByRole("dialog", { name: "차트 설정 패널" }).hasAttribute("popover")).toBe(true);
+  expect(screen.getByRole("tab", { name: /^지표/ }).getAttribute("aria-selected")).toBe("true");
+
+  fireEvent.click(screen.getByRole("tab", { name: "차트 설정" }));
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("dialog", { name: "차트 설정 패널" })).toBeNull();
+
+  fireEvent.click(toggle);
+  expect(screen.getByRole("tab", { name: "차트 설정" }).getAttribute("aria-selected")).toBe("true");
 });

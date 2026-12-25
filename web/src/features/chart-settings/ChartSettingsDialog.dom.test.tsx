@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { Period } from "../../api/generated/Period";
 import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, type ChartSettings, type PeriodSettingsMap, SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
@@ -60,95 +60,93 @@ test("차트 설정 팝오버는 공용 틀의 '차트 설정' 머리와 닫기 
   expect(closed).toBe(1);
 });
 
-function renderTimeSection(options: { period?: Period; settings?: Partial<ChartSettings>; templates?: PeriodSettingsMap } = {}) {
-  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: options.templates ?? {} }, {});
+function renderPeriod(options: { period?: Period; settings?: Partial<ChartSettings> } = {}) {
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: {} }, {});
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   const period = options.period ?? "D";
   useLayoutStore.getState().setPeriod(CELL, period);
-  useLayoutStore.getState().setChartSettings(CELL, { ...defaultChartSettings(period, options.templates ?? {}), ...options.settings });
+  useLayoutStore.getState().setChartSettings(CELL, { ...defaultChartSettings(period, {}), ...options.settings });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
       <ChartSettingsSections cellId={CELL} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "시간" }));
 }
 
-test("시간 탭은 오른쪽 여백 입력과 0·3·6·12·24 프리셋을 보이고 기본 6이 눌려 있다", () => {
-  renderTimeSection();
-  const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "오른쪽 여백 직접 입력" });
-  expect(input.value).toBe("6");
-  const group = screen.getByRole("group", { name: "오른쪽 여백" });
-  expect(within(group).getAllByRole("button").map((btn) => btn.textContent)).toEqual(["0", "3", "6", "12", "24"]);
-  expect(within(group).getByRole("button", { name: "6" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("마지막 봉 오른쪽에 비워 두는 폭")).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "시간" }).getAttribute("data-modified")).toBeNull();
+const picker = (label: string) => screen.getByRole("button", { name: new RegExp(`^${label} `) });
+const commitCount = (label: string, inputLabel: string, value: string) => {
+  fireEvent.click(picker(label));
+  const input = screen.getByRole("spinbutton", { name: inputLabel });
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: "Enter" });
+};
+
+test("탭 없이 모든 묶음을 한 화면에 보인다", () => {
+  renderPeriod({ period: "1m" });
+  expect(screen.queryByRole("tab")).toBeNull();
+  for (const name of ["봉 모양", "선", "최고·최저 등락률", "가격 축", "표시", "시간", "모든 차트에 함께 적용"]) expect(screen.getAllByRole("group", { name }).length).toBeGreaterThan(0);
 });
 
-test("오른쪽 여백 직접 입력은 0~100으로 자르고 빈 값은 6으로 돌리며 시간 탭 변경 표시와 기본값 복원에 반영한다", () => {
-  renderTimeSection();
-  const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "오른쪽 여백 직접 입력" });
-  const timeTab = screen.getByRole("tab", { name: "시간" });
-
-  fireEvent.change(input, { target: { value: "150" } });
-  fireEvent.keyDown(input, { key: "Enter" });
+test("오른쪽 여백은 목록과 직접 입력으로 바꾸고 0~100으로 자르며 빈 값은 6으로 돌린다", () => {
+  renderPeriod();
+  expect(picker("오른쪽 여백").textContent).toBe("6봉");
+  commitCount("오른쪽 여백", "오른쪽 여백 직접 입력", "150");
   expect(chartSettings().rightOffset).toBe(100);
-  expect(input.value).toBe("100");
-  expect(timeTab.getAttribute("data-modified")).toBe("true");
-
-  fireEvent.change(input, { target: { value: "-1" } });
-  fireEvent.blur(input);
+  expect(picker("오른쪽 여백").textContent).toBe("100봉");
+  expect(screen.getByText("바꾼 것 1")).toBeTruthy();
+  commitCount("오른쪽 여백", "오른쪽 여백 직접 입력", "-1");
   expect(chartSettings().rightOffset).toBe(0);
-  expect(input.value).toBe("0");
-  expect(within(screen.getByRole("group", { name: "오른쪽 여백" })).getByRole("button", { name: "0" }).getAttribute("aria-pressed")).toBe("true");
-
-  fireEvent.change(input, { target: { value: "" } });
-  fireEvent.keyDown(input, { key: "Enter" });
+  commitCount("오른쪽 여백", "오른쪽 여백 직접 입력", "");
   expect(chartSettings().rightOffset).toBe(6);
-  expect(input.value).toBe("6");
-  expect(timeTab.getAttribute("data-modified")).toBeNull();
-
-  fireEvent.click(within(screen.getByRole("group", { name: "오른쪽 여백" })).getByRole("button", { name: "24" }));
+  fireEvent.click(picker("오른쪽 여백"));
+  fireEvent.click(screen.getByRole("radio", { name: "24봉" }));
   expect(chartSettings().rightOffset).toBe(24);
-  expect(timeTab.getAttribute("data-modified")).toBe("true");
-
+  expect(screen.queryByRole("radiogroup", { name: "오른쪽 여백" })).toBeNull();
   fireEvent.click(reset());
   expect(chartSettings().rightOffset).toBe(6);
-  expect(input.value).toBe("6");
-  expect(timeTab.getAttribute("data-modified")).toBeNull();
   expect(reset().disabled).toBe(true);
+  expect(screen.queryByText(/^바꾼 것/)).toBeNull();
 });
 
-test("일목균형표가 켜져 있고 설정 여백이 구름 바닥보다 작으면 늘어남 안내를 보이고 충분히 크면 일반 안내로 돌아온다", () => {
-  const withIchimoku: Partial<ChartSettings> = {
+test("일목균형표 구름 때문에 여백이 늘어나면 안내를 보이고 충분히 크면 숨긴다", () => {
+  renderPeriod({ settings: {
     rightOffset: 6,
     indicators: [
       ...SAVED_CHART_BASE_SETTINGS.indicators,
-      {
-        id: "ichi-1",
-        spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 },
-        panel: "price",
-        visible: true,
-        style: { colors: ["ind-1", "ind-2", "up", "down", "ind-5"], width: 1 },
-      },
+      { id: "ichi-1", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "up", "down", "ind-5"], width: 1 } },
     ],
-  };
-  renderTimeSection({ settings: withIchimoku });
+  } });
   expect(screen.getByText("일목균형표 구름이 보이게 30봉으로 늘림")).toBeTruthy();
-
-  const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "오른쪽 여백 직접 입력" });
-  fireEvent.change(input, { target: { value: "40" } });
-  fireEvent.keyDown(input, { key: "Enter" });
-  expect(chartSettings().rightOffset).toBe(40);
-  expect(screen.getByText("마지막 봉 오른쪽에 비워 두는 폭")).toBeTruthy();
+  commitCount("오른쪽 여백", "오른쪽 여백 직접 입력", "40");
   expect(screen.queryByText(/일목균형표 구름이 보이게/)).toBeNull();
 });
 
-test("분기·연봉 자동에서는 전체 기간 안내를 보이고 보이는 봉 수를 고정하면 일반 안내로 바뀐다", () => {
-  renderTimeSection({ period: "Q", settings: { visibleBars: null, rightOffset: 24 } });
+test("분기봉 자동에서는 전체 기간 안내를 보이고 봉 수를 고정하면 숨긴다", () => {
+  renderPeriod({ period: "Q", settings: { visibleBars: null, rightOffset: 24 } });
   expect(screen.getByText("전체 기간을 보는 중에는 최대 2.5봉")).toBeTruthy();
-
-  fireEvent.click(within(screen.getByRole("group", { name: "화면에 보이는 봉" })).getByRole("button", { name: "60" }));
+  fireEvent.click(picker("보이는 봉"));
+  fireEvent.click(screen.getByRole("radio", { name: "60봉" }));
   expect(chartSettings().visibleBars).toBe(60);
-  expect(screen.getByText("마지막 봉 오른쪽에 비워 두는 폭")).toBeTruthy();
+  expect(screen.queryByText("전체 기간을 보는 중에는 최대 2.5봉")).toBeNull();
+});
+
+test("최고·최저는 끔과 두 기준을 한 번에 고르고 끄더라도 기준을 기억한다", () => {
+  renderPeriod({ settings: { showExtremes: true, extremeBasis: "extreme" } });
+  fireEvent.click(screen.getByRole("button", { name: "끔" }));
+  expect(chartSettings()).toMatchObject({ showExtremes: false, extremeBasis: "extreme" });
+  fireEvent.click(screen.getByRole("button", { name: "현재가 대비" }));
+  expect(chartSettings()).toMatchObject({ showExtremes: true, extremeBasis: "last" });
+});
+
+test("십자선 연동은 끔과 범위를 한 목록에서 고르고 차트 기본값 복원의 영향을 받지 않는다", () => {
+  renderPeriod();
+  const choose = (name: string) => {
+    fireEvent.click(screen.getByRole("combobox", { name: "십자선 연동" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+  };
+  choose("같은 종목");
+  expect(useUiStore.getState().prefs.crosshairSync).toEqual({ enabled: true, scope: "symbol" });
+  choose("끔");
+  expect(useUiStore.getState().prefs.crosshairSync).toEqual({ enabled: false, scope: "symbol" });
+  expect(reset().disabled).toBe(true);
 });

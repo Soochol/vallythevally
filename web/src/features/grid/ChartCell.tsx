@@ -88,7 +88,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const lastSnapSeq = useRef(0);
   const openSearch = useSelectionStore((s) => s.openSearch);
   const editingIndicatorId = useSelectionStore((s) => {
-    const panel = s.chartRightPanels[cellId];
+    const panel = s.chartSettingsPanels[cellId];
     if (panel?.tab === "indicators" && panel.detail !== null) return panel.detail.indicatorId;
     if (s.chartPop?.kind === "indicator" && s.chartPop.cellId === cellId) return s.chartPop.indicatorId;
     return null;

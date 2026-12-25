@@ -110,15 +110,13 @@ test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재�
   await expect(compareRow).toContainText("+100.00%");
 
   const requestsBeforeToggle = barRequests.length;
-  await openChartSettings(page, "시간");
-  await expect(popover(page)).toContainText("09:00~15:30");
-  await expect(popover(page)).toContainText("NXT");
-  await expect(popover(page)).toContainText("08:00~20:00");
+  await openChartSettings(page);
+  await expect(regularSwitch(page)).toHaveAttribute("title", "통합·KRX는 09:00~15:30 봉만 표시 · NXT는 전체 시간(08:00~20:00)");
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "false");
   await regularSwitch(page).click();
 
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await expect(popover(page).getByRole("tab", { name: "시간", exact: true })).toHaveAttribute("data-modified", "true");
+  await expect(popover(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("data-modified", "true");
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(chart).toHaveAttribute("data-first-bar-t", String(REGULAR_BARS[0]!.t));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(REGULAR_BARS.at(-1)!.t));
@@ -158,12 +156,12 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
-  await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await popover(page).press("Escape");
   await expect(popover(page)).toBeHidden();
 
   await page.reload();
@@ -171,7 +169,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(regularBadge(page)).toBeVisible();
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "true");
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
@@ -182,7 +180,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(false);
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await popover(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
@@ -212,7 +210,7 @@ test("일봉에서는 정규장만 보기를 켜면 regular=1로 재조회하고
   await expect(chart).toHaveAttribute("data-last-close", String(fullDailyBars.at(-1)!.c));
   await expect(regularBadge(page)).toBeHidden();
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   const heldRegular = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D" && url.searchParams.get("regular") === "1");
   await regularSwitch(page).click();
   await heldRegular.received;
@@ -267,7 +265,7 @@ test("정규장만 보기 중 장외 실시간 체결은 숨기고 스위치를 
   await expect(chartPriceRow(page)).toContainText("63,500");
 
   const requestsBeforeToggleOff = barRequests.length;
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length + 2));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(afterBar2.t));
@@ -324,7 +322,7 @@ test("정규장 자동 과거 조회가 실패해도 스위치를 끄면 일반 
   await expect(chart).toHaveAttribute("data-bar-count", "0");
 
   const requestsBeforeToggleOff = barRequests.length;
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   const plainOlderPage = page.waitForResponse((res) => {
     const url = new URL(res.url());
     return isOlderPage(url) && !isRegularSearch(url.search);
@@ -515,7 +513,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
 
   const cvdCountBeforeToggle = cvdRequests.length;
   const programCountBeforeToggle = programRequests.length;
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await regularSwitch(page).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(cvdRow).toContainText("초대형 +1.50억");
@@ -654,17 +652,17 @@ test("KIS 시세에서는 일봉 정규장을 미적용으로 안내하고 분�
   await expect(cell(page).locator(".chart-legend")).toContainText("일봉 이상 정규장 미적용");
   expect(barRequests.filter((s) => new URLSearchParams(s).get("period") === "D").some(isRegularSearch)).toBe(false);
 
-  await openChartSettings(page, "시간");
-  await expect(popover(page)).toContainText("일봉 이상은 현재 시세에서 미적용");
+  await openChartSettings(page);
+  await expect(popover(page)).toContainText("정규장만 보기는 지금 시세에서 분봉에만 적용");
 
   const shotPath = testInfo.outputPath("regular-kis-daily-notice.png");
   await page.screenshot({ path: shotPath });
   await testInfo.attach("regular-kis-daily-notice.png", { path: shotPath, contentType: "image/png" });
 
-  await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await popover(page).press("Escape");
   await selectMinute(chartPeriods(page).getByRole("button", { name: "분봉", exact: true }), { label: "1분" });
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   if ((await regularSwitch(page).getAttribute("aria-checked")) !== "true") {
     await regularSwitch(page).click();
   }

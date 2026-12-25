@@ -162,7 +162,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   expect(programRequests.some((u) => new URL(u).searchParams.get("period") === "D")).toBe(true);
 
   await foreignRow.locator("[data-indicator-edit]").first().click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "외국인 순매수 설정" });
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
@@ -181,7 +181,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
 
   await graph.getByRole("button", { name: "오실레이터", exact: true }).click();
   await expect(foreignRow).not.toContainText("누적");
-  await panel.getByRole("button", { name: "패널 닫기" }).click();
+  await panel.press("Escape");
 
   await pickChartPeriod(page, "주");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -195,7 +195,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await foreignRow.locator("[data-indicator-edit]").first().click();
   const weeklyDetail = panel.getByRole("region", { name: "외국인 순매수 설정" });
   await weeklyDetail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await panel.getByRole("button", { name: "패널 닫기" }).click();
+  await panel.press("Escape");
   await page.mouse.move(2, 2);
 
   const weekExpectedShares = `+${(expectedWeeklyShares / 1e4).toFixed(1)}만주`;
@@ -311,21 +311,21 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
 
   await instRow.locator("[data-indicator-edit]").first().click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
-  await expect.poll(() => plotWidth(page)).toBeLessThan(widthBefore);
-  const widthBesidePanel = await plotWidth(page);
+  await expect(detail).toBeVisible();
+  expect(await plotWidth(page)).toBe(widthBefore);
   await detail.getByRole("group", { name: "그래프" }).getByRole("button", { name: "면", exact: true }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
-  expect(await plotWidth(page)).toBe(widthBesidePanel);
+  expect(await plotWidth(page)).toBe(widthBefore);
 
   await detail.getByRole("group", { name: "그래프" }).getByRole("button", { name: "오실레이터", exact: true }).click();
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
-  expect(await plotWidth(page)).toBe(widthBesidePanel);
+  expect(await plotWidth(page)).toBe(widthBefore);
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await panel.getByRole("button", { name: "패널 닫기" }).click();
+  await panel.press("Escape");
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
   await expect.poll(() => plotWidth(page)).toBe(widthBefore);

@@ -18,7 +18,7 @@ const styleButton = (page: Page, label: string) =>
   settingsPanel(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: label, exact: true });
 
 async function styleMenu(page: Page) {
-  if (!(await styleButton(page, "라인").isVisible())) await openChartSettings(page, "봉 · 선");
+  if (!(await styleButton(page, "라인").isVisible())) await openChartSettings(page);
   await expect(styleButton(page, "라인")).toBeVisible();
 }
 

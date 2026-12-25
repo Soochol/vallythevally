@@ -219,7 +219,9 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
   };
   await saveLayout(page);
   await pollSaved(readIndicatorColors).toEqual(["pal-red-base"]);
-  await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();
 
   await cell(page).focus();

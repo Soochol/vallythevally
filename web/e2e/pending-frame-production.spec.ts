@@ -18,7 +18,7 @@ test('minute rollover and style replacement keep subsequent live updates working
     await expect(async()=>{expect(await scenario.live.update('005930', { t: Date.parse(`2026-11-09T${time.slice(0,2)}:${time.slice(2,4)}:00+09:00`) / 1000, o: price, h: price, l: price, c: price, v: 1000 })).toBeGreaterThan(0);await pollSaved(()=>delivered.includes(price),{timeout:1000}).toBe(true);}).toPass({timeout:15000});
   };
   await trade(201000,'100001');await expect(chart).toHaveAttribute('data-last-close','201000');
-  const settings = await openChartSettings(page, '봉 · 선');
+  const settings = await openChartSettings(page);
   const line=settings.getByRole('group',{name:'봉 모양'}).getByRole('button',{name:'라인',exact:true});
   await expect(line).toBeVisible();
   await page.evaluate(()=>{

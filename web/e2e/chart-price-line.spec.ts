@@ -33,13 +33,13 @@ test("현재가 선은 고른 색으로 그려지고, 끄면 사라지며, 새�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(installChartProbe);
   await openChart(page, "/chart");
-  const panel = await openChartSettings(page, "봉 · 선");
+  const panel = await openChartSettings(page);
   const yellow = PALETTE_HEX.dark["pal-yellow-base"];
   await expect.poll(() => paintedLine(page)).not.toBeNull();
   expect(await paintedLine(page)).not.toContain(yellow);
 
-  await panel.getByRole("button", { name: "현재가 선 색" }).click();
-  await page.getByRole("dialog", { name: "현재가 선 색" }).getByRole("button", { name: /^노랑 / }).click();
+  await panel.getByRole("button", { name: "현재가 선 색·굵기·모양" }).click();
+  await page.getByRole("dialog", { name: "현재가 선 색·굵기·모양" }).getByRole("button", { name: /^노랑 / }).click();
   await page.keyboard.press("Escape");
   await expect.poll(() => paintedLine(page)).toContain(yellow);
 
@@ -48,6 +48,6 @@ test("현재가 선은 고른 색으로 그려지고, 끄면 사라지며, 새�
   await reloadChart(page);
   await expect.poll(() => paintedLine(page)).toContain(yellow);
 
-  await (await openChartSettings(page, "봉 · 선")).getByRole("switch", { name: "현재가 선" }).click();
+  await (await openChartSettings(page)).getByRole("switch", { name: "현재가 선" }).click();
   await expect.poll(() => paintedLine(page)).not.toContain(yellow);
 });

@@ -3,7 +3,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { CogIcon } from "../../ui/icons";
 
 export function ChartSettingsButton({ cellId, variant = "dock", onToggle }: { cellId: WindowId; variant?: "dock" | "window"; onToggle?: () => void }) {
-  const open = useSelectionStore((s) => s.chartRightPanels[cellId] !== undefined);
+  const open = useSelectionStore((s) => s.chartSettingsPanels[cellId] !== undefined);
   const className = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
 
   return (
@@ -16,7 +16,7 @@ export function ChartSettingsButton({ cellId, variant = "dock", onToggle }: { ce
       title={open ? "차트 설정 패널 닫기" : "차트 설정 패널 열기"}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={() => {
-        useSelectionStore.getState().toggleChartRightPanel(cellId, "indicators");
+        useSelectionStore.getState().toggleChartSettingsPanel(cellId);
         onToggle?.();
       }}
     >

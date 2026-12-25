@@ -184,6 +184,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .head-lead-tools { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
 .head-lead-tools:empty { display:none; }
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
+.head-tools-sep { flex:none; height:var(--s4); margin-inline:var(--s1); border-left:1px solid var(--line-strong); }
 .ui-popover.head-tools-list { width:fit-content; min-width:180px; }
 .head-tools-row { display:flex; align-items:center; gap:var(--s1); }
 .chart-period-seg { --period-active-bg:var(--raised); height:var(--ctl-s); padding:0; gap:var(--s0); overflow:visible; border:0; background:transparent; flex:none; }

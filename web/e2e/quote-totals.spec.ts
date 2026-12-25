@@ -70,7 +70,7 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
   await totalsRow.locator("[data-indicator-edit]").click();
-  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
+  await expect(page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
   await page.keyboard.press("Escape");
   await expect(totalsRow.locator("[data-indicator-values]")).toHaveText(`${NET_SHARES}${RATIO}`);
 
@@ -139,7 +139,7 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
   await expect(totalsRow).toContainText(NET_SHARES);
 
   await totalsRow.locator("[data-indicator-edit]").click();
-  const popover = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
+  const popover = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
   await popover.getByRole("button", { name: "금액(억 원)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 금액");
   await expect(totalsRow).toContainText(NET_WON);
@@ -356,7 +356,7 @@ async function assertUnitGridNoOverlap(container: import("@playwright/test").Loc
   expect(result.cols, `${context} 2열`).toBe(2);
 }
 
-test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 두 가지가 모든 테마에서 겹침 없이 한 줄 2열로 보인다", async ({ page, scenario }) => {
+test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지가 모든 테마에서 겹침 없이 한 줄 2열로 보인다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -393,7 +393,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 두 가지�
   await expect(totalsRow).toContainText("총잔량 금액");
 
   await totalsRow.locator("[data-indicator-edit]").click();
-  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
   const detail = rightPanel.getByRole("region", { name: "총잔량 금액 설정", exact: true });
   await expect(detail).toBeVisible();
@@ -410,7 +410,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 두 가지�
   await gear.click();
   await expect(rightPanel).toBeVisible();
   const panelBox = await rightPanel.boundingBox();
-  expect(Math.round(panelBox!.width)).toBe(300);
+  expect(Math.round(panelBox!.width)).toBe(320);
 
   await totalsRow.locator("[data-indicator-edit]").click();
   await expect(rightPanel.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();

@@ -6,6 +6,8 @@ import { useSelectionStore } from "../../stores/selection";
 import { hasBlockingLayer } from "../../ui/topLayer";
 import { layoutMenu, useLayoutMenuPresentation } from "./presentation";
 
+const BLOCKING_DIALOG = "[role=dialog]:not([data-chart-settings-panel]), [role=alertdialog]";
+
 export type LayoutSaveKeyEvent = Pick<
   KeyboardEvent,
   "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing"
@@ -46,7 +48,7 @@ function sceneOf(event: KeyboardEvent): LayoutSaveKeyScene {
     desktop: matchMedia(DESKTOP_QUERY).matches,
     ready: usePersistStore.getState().phase.kind === "ready" || isVisitor(),
     dialogOpen: useSelectionStore.getState().dialog !== null,
-    blockingLayer: hasBlockingLayer() || document.querySelector("[role=dialog], [role=alertdialog]") !== null,
+    blockingLayer: hasBlockingLayer() || document.querySelector(BLOCKING_DIALOG) !== null,
     confirming: surface.kind === "confirming",
     naming: surface.kind === "menu" && surface.naming !== null,
     typing: isTypingTarget(event.target),

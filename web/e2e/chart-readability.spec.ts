@@ -245,7 +245,7 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await expect(hide).toHaveCSS("opacity", "1");
   readable(await geometry(page));
   await name.click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const detail = panel.getByRole("region", { name: "거래량 설정", exact: true });
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("거래량");

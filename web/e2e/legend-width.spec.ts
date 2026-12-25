@@ -259,13 +259,13 @@ test("조회 값 제거, 과거 봉 추가, 비교 왼쪽 끝 이동, 멈춤, �
   await frames(page, 12);
   await expect(chartHead(page).locator("[data-price-row]")).not.toContainText("멈춤");
 
-  const settingsDialog = await openChartSettings(page, "봉 · 선");
-  await settingsDialog.getByRole("switch", { name: "봉 값 등락률" }).click();
+  const settingsDialog = await openChartSettings(page);
+  await settingsDialog.getByRole("switch", { name: "봉 값 옆 등락률" }).click();
   await frames(page, 12);
   const afterDisplay = await count();
   expect(afterDisplay).toBeGreaterThan(afterPrepend);
 
-  await settingsDialog.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await settingsDialog.press("Escape");
   await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 주$/);
   await expect(cell(page).locator("[data-legend-period]")).toHaveCount(0);

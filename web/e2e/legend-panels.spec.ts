@@ -111,7 +111,7 @@ test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패�
 });
 
 for (const key of ["T", "H"]) {
-  test(`${key} 도구에서도 범례·우측 패널·손잡이 입력은 드로잉 저장을 바꾸지 않는다`, async ({ page, scenario }) => {
+  test(`${key} 도구에서도 범례·차트 설정 패널·손잡이 입력은 드로잉 저장을 바꾸지 않는다`, async ({ page, scenario }) => {
     await open(page, scenario);
     const before = scenario.documents.drawings("005930");
     const mutations: string[] = [];
@@ -128,7 +128,7 @@ for (const key of ["T", "H"]) {
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toHaveCount(0);
     await expect(detail).toBeVisible();
     await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
-    await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+    await rightPanel(page).press("Escape");
     await row(page, "ma").hover();
     await row(page, "ma").getByRole("button", { name: /숨기기/ }).click();
     await resize(page);
@@ -223,7 +223,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, 
 }
 
 for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", "가격 패널 지표", "10"]] satisfies [string, string, string][]) {
-  test(`${label}는 우측 패널을 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
+  test(`${label}는 차트 설정 패널을 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
     await open(page, scenario);
     await row(page, id).getByRole("button", { name: /설정 열기/ }).click();
     const detail = detailRegion(page, /설정$/);

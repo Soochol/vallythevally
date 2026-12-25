@@ -72,7 +72,7 @@ async function hoverBar(page: Page, index: number): Promise<void> {
   await page.mouse.move(box.x + x!, box.y + box.height / 3);
 }
 
-test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 시·고·저·종 %와 색상을 표시하고 호버를 따른다", async ({ page, scenario }) => {
+test("일봉에서 켠 봉 값 옆 등락률이 분봉과 주봉 전환 후에도 시·고·저·종 %와 색상을 표시하고 호버를 따른다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dailyBars = makeSeries("D", 60);
   const min3Bars = makeSeries("3m", 60);
@@ -99,9 +99,9 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const popover = await openChartSettings(page, "봉 · 선");
-  await popover.getByRole("switch", { name: /^봉 값 등락률/ }).click();
-  await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  const popover = await openChartSettings(page);
+  await popover.getByRole("switch", { name: /^봉 값 옆 등락률/ }).click();
+  await popover.press("Escape");
   await expect(popover).toBeHidden();
   await expectOhlcMatches(page, dailyBars.at(-1)!, dailyBars.at(-2)!);
 
@@ -116,7 +116,7 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
 });
 
 for (const showLegend of [true, false]) {
-  test(`범례 ${showLegend ? "켬" : "끔"}: 봉 값 등락률은 차트에 마우스를 올린 동안에만 보이고 봉 값과 가격 패널 위 여백은 그대로다`, async ({ page, scenario }) => {
+  test(`범례 ${showLegend ? "켬" : "끔"}: 봉 값 옆 등락률은 차트에 마우스를 올린 동안에만 보이고 봉 값과 가격 패널 위 여백은 그대로다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const bars = makeSeries("D", 60);
     replySeries(scenario, "D", bars);
@@ -160,7 +160,7 @@ for (const showLegend of [true, false]) {
   });
 }
 
-test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락률이 유지되고 구버전 byPeriod에 덮이지 않는다", async ({ page, scenario }) => {
+test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 옆 등락률이 유지되고 구버전 byPeriod에 덮이지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dailyBars = makeSeries("D", 40);
   const monthlyBars = makeSeries("M", 40);
@@ -218,7 +218,7 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
   await expectOhlcMatches(page, yearlyBars.at(-1)!, yearlyBars.at(-2)!);
 });
 
-test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 범례 폭 안에서 줄바꿈되어 표시된다", async ({ page, scenario }) => {
+test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 옆 등락률이 범례 폭 안에서 줄바꿈되어 표시된다", async ({ page, scenario }) => {
   const min5Bars = makeSeries("5m", 60);
   replySeries(scenario, "5m", min5Bars);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -244,9 +244,9 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
     expect(box.x + box.width).toBeLessThanOrEqual(legend.x + legend.width + 0.5);
   }
 
-  const popover = await openChartSettings(page, "봉 · 선");
+  const popover = await openChartSettings(page);
   await popover.getByRole("switch", { name: /^범례/ }).click();
-  await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await popover.press("Escape");
   await page.evaluate((settings) => {
     localStorage.setItem(
       "vally.phone.state",

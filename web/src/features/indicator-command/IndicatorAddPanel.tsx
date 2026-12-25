@@ -259,7 +259,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           title={`현재 ${profileLabel} 지표 구성을 모든 차트의 ${profileLabel}에 적용하고 기본값으로 저장`}
           onClick={() => applyPeriodSettingsToAllWithUndo(cellId, "indicators")}
         >
-          {`${profileLabel}에 모두 적용`}
+          {`모든 ${profileLabel}에 적용`}
         </button>
       </div>
       {typedError && <span role="alert" className="text-danger">{typedError}</span>}

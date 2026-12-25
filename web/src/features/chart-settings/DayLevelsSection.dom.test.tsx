@@ -28,60 +28,32 @@ beforeEach(installDomShims);
 resetDomAfterEach();
 
 describe("DayLevelsSection in ChartSettingsDialog", () => {
-  test("minute chart renders 7 level rows, enables controls on toggle, edits style via ColorTable/Select, resets and applies to all", () => {
-    const { container } = renderChartSettings("1m");
-
-    expect(container.querySelector(".cs-pane-desc")).toBeNull();
-    expect(screen.getByText("당일")).toBeTruthy();
-    expect(screen.getByText("전일")).toBeTruthy();
-    expect(screen.getByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeTruthy();
-
-    const todayHighSwitch = screen.getByRole("switch", { name: "당일 고 선" });
-    const colorBtn = screen.getByRole<HTMLButtonElement>("button", { name: "당일 고 색" });
-    const widthBtn = screen.getByRole<HTMLButtonElement>("combobox", { name: "당일 고 굵기" });
-    const dashBtn = screen.getByRole<HTMLButtonElement>("combobox", { name: "당일 고 모양" });
+  test("분봉 차트에서 단추로 켠 선만 모양 줄을 보이고 모두 적용과 기본값 복원이 동작한다", () => {
+    renderChartSettings("1m");
     const resetBtn = screen.getByRole<HTMLButtonElement>("button", { name: "기본값 복원" });
-    const barsTab = screen.getByRole("tab", { name: "봉 · 선" });
-
-    expect(todayHighSwitch.getAttribute("aria-checked")).toBe("false");
-    expect(colorBtn.disabled).toBe(true);
-    expect(widthBtn.disabled).toBe(true);
-    expect(dashBtn.disabled).toBe(true);
+    const todayHigh = screen.getByRole("button", { name: "당일 고 선" });
+    expect(todayHigh.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("button", { name: "당일 고 색·굵기·모양" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "선 이름과 가격 표시" })).toBeNull();
     expect(resetBtn.disabled).toBe(true);
-    expect(barsTab.getAttribute("data-modified")).toBeNull();
 
-    fireEvent.click(todayHighSwitch);
-    expect(currentCell().chartSettings.dayLevels.lines.todayHigh.on).toBe(true);
-    expect(colorBtn.disabled).toBe(false);
-    expect(widthBtn.disabled).toBe(false);
-    expect(dashBtn.disabled).toBe(false);
-    expect(resetBtn.disabled).toBe(false);
-    expect(barsTab.getAttribute("data-modified")).toBe("true");
+    fireEvent.click(todayHigh);
+    expect(todayHigh.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "당일 고 색·굵기·모양" }));
+    const dialog = within(screen.getByRole("dialog", { name: "당일 고 색·굵기·모양" }));
+    fireEvent.click(dialog.getByRole("button", { name: /^주황/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "2px" }));
+    fireEvent.click(dialog.getByRole("button", { name: "파선" }));
+    expect(currentCell().chartSettings.dayLevels.lines.todayHigh).toEqual({ on: true, color: "pal-orange-base", width: 2, dash: "dashed" });
 
-    fireEvent.click(colorBtn);
-    const colorDialog = screen.getByRole("dialog", { name: "당일 고 색" });
-    expect(colorDialog.querySelector(".pop-frame")).not.toBeNull();
-    const orangeSwatch = within(colorDialog).getByRole("button", { name: /^주황/ });
-    fireEvent.click(orangeSwatch);
-    expect(currentCell().chartSettings.dayLevels.lines.todayHigh.color).toBe("pal-orange-base");
-    expect(colorBtn.textContent).toContain("주황");
-
-    fireEvent.click(widthBtn);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "2px" }));
-    expect(currentCell().chartSettings.dayLevels.lines.todayHigh.width).toBe(2);
-
-    fireEvent.click(dashBtn);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "파선" }));
-    expect(currentCell().chartSettings.dayLevels.lines.todayHigh.dash).toBe("dashed");
-
-    fireEvent.click(screen.getByRole("switch", { name: /가격축에 값 표시/ }));
-    fireEvent.click(screen.getByRole("switch", { name: /선까지 축에 맞춤/ }));
-    expect(currentCell().chartSettings.dayLevels.showAxisLabels).toBe(true);
-    expect(currentCell().chartSettings.dayLevels.fitToScale).toBe(true);
+    fireEvent.click(screen.getByRole("switch", { name: "선 이름과 가격 표시" }));
+    fireEvent.click(screen.getByRole("switch", { name: "화면 밖 선도 보이게" }));
+    expect(currentCell().chartSettings.dayLevels).toMatchObject({ showAxisLabels: true, fitToScale: true });
+    expect(screen.getByText("바꾼 것 3")).toBeTruthy();
 
     const secondCell = useLayoutStore.getState().addChart(CELL, null)!;
     useLayoutStore.getState().setPeriod(secondCell, "15m");
-    fireEvent.click(screen.getByRole("button", { name: "분봉에 모두 적용" }));
+    fireEvent.click(screen.getByRole("button", { name: "모든 분봉에 적용" }));
     expect(chartWindow(useLayoutStore.getState().layout, secondCell).chartSettings.dayLevels).toEqual(
       currentCell().chartSettings.dayLevels,
     );
@@ -96,16 +68,10 @@ describe("DayLevelsSection in ChartSettingsDialog", () => {
     expect(resetBtn.disabled).toBe(true);
   });
 
-  test.each(["D", "W", "M", "Q", "Y"] as const)("non-minute period %s hides DayLevelsSection and pane description", (period) => {
-    const { container } = renderChartSettings(period);
-    expect(container.querySelector(".cs-pane-desc")).toBeNull();
-    expect(screen.queryByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeNull();
-    expect(screen.queryByRole("switch", { name: "당일 시 선" })).toBeNull();
-
-    useLayoutStore.getState().setDayLevels(CELL, {
-      ...DEFAULT_DAY_LEVELS,
-      showAxisLabels: true,
-    });
-    expect(screen.getByRole("tab", { name: "봉 · 선" }).getAttribute("data-modified")).toBeNull();
+  test.each(["D", "W", "M", "Q", "Y"] as const)("%s 차트는 당일·전일 선을 숨기고 바뀐 것으로 세지 않는다", (period) => {
+    renderChartSettings(period);
+    expect(screen.queryByRole("button", { name: "당일 시 선" })).toBeNull();
+    act(() => useLayoutStore.getState().setDayLevels(CELL, { ...DEFAULT_DAY_LEVELS, showAxisLabels: true }));
+    expect(screen.queryByText(/^바꾼 것/)).toBeNull();
   });
 });

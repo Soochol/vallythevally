@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type ChartSettings, parseChartPeriodTemplates, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
-import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import {
   cell,
   chartOf,
@@ -36,10 +36,7 @@ const savedById = (scenario: Scenario, id: string) => {
   return found.chartSettings as ChartSettings;
 };
 
-const rightOffsetGroup = (page: Page) => settingsPanel(page).getByRole("group", { name: "오른쪽 여백", exact: true });
-const rightOffsetInput = (page: Page) => settingsPanel(page).getByRole("spinbutton", { name: "오른쪽 여백 직접 입력", exact: true });
-const barsGroup = (page: Page) => settingsPanel(page).getByRole("group", { name: "화면에 보이는 봉", exact: true });
-const timeTab = (page: Page) => settingsPanel(page).getByRole("tab", { name: "시간", exact: true });
+const settingsTab = (page: Page) => settingsPanel(page).getByRole("tab", { name: "차트 설정", exact: true });
 
 interface RangeSnapshot {
   readonly from: number;
@@ -95,34 +92,25 @@ test("일봉 차트에서 오른쪽 여백 프리셋과 직접 입력 클램핑�
   await openChart(page, "/chart?symbol=005930");
   await expectRightMargin(page, 6);
 
-  await openChartSettings(page, "시간");
-  await expect(rightOffsetInput(page)).toHaveValue("6");
-  await expect(rightOffsetGroup(page).getByRole("button", { name: "6", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(settingsPanel(page).getByText("마지막 봉 오른쪽에 비워 두는 폭", { exact: true })).toBeVisible();
+  await openChartSettings(page);
+  await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 6봉");
+  await expect(settingsPanel(page).locator(".cs-note")).toHaveCount(0);
 
   for (const preset of [0, 3, 6, 12, 24]) {
-    await rightOffsetGroup(page).getByRole("button", { name: String(preset), exact: true }).click();
-    await expect(rightOffsetInput(page)).toHaveValue(String(preset));
-    await expect(rightOffsetGroup(page).getByRole("button", { name: String(preset), exact: true })).toHaveAttribute("aria-pressed", "true");
+    await pickBarCount(page, "오른쪽 여백", `${preset}봉`);
     await expectRightMargin(page, preset);
   }
 
-  await rightOffsetInput(page).fill("150");
-  await rightOffsetInput(page).press("Enter");
-  await expect(rightOffsetInput(page)).toHaveValue("100");
-  await expect(rightOffsetGroup(page).getByRole("button", { pressed: true })).toHaveCount(0);
+  await typeBarCount(page, "오른쪽 여백", "150");
+  await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 100봉");
   await expectRightMargin(page, 100);
 
-  await rightOffsetInput(page).fill("-1");
-  await rightOffsetInput(page).press("Enter");
-  await expect(rightOffsetInput(page)).toHaveValue("0");
-  await expect(rightOffsetGroup(page).getByRole("button", { name: "0", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await typeBarCount(page, "오른쪽 여백", "-1");
+  await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 0봉");
   await expectRightMargin(page, 0);
 
-  await rightOffsetInput(page).fill("");
-  await rightOffsetInput(page).press("Enter");
-  await expect(rightOffsetInput(page)).toHaveValue("6");
-  await expect(rightOffsetGroup(page).getByRole("button", { name: "6", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await typeBarCount(page, "오른쪽 여백", "");
+  await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 6봉");
   await expectRightMargin(page, 6);
 });
 
@@ -154,24 +142,22 @@ test("일목균형표가 켜져 있으면 구름 바닥 30봉을 보장하고 40
   await openChart(page, "/chart");
   await expectRightMargin(page, 30);
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await expect(settingsPanel(page).getByText("일목균형표 구름이 보이게 30봉으로 늘림", { exact: true })).toBeVisible();
 
-  await rightOffsetInput(page).fill("40");
-  await rightOffsetInput(page).press("Enter");
+  await typeBarCount(page, "오른쪽 여백", "40");
   await expectRightMargin(page, 40);
-  await expect(settingsPanel(page).getByText("마지막 봉 오른쪽에 비워 두는 폭", { exact: true })).toBeVisible();
+  await expect(settingsPanel(page).locator(".cs-note")).toHaveCount(0);
   await expect(settingsPanel(page).getByText("일목균형표 구름이 보이게 30봉으로 늘림")).toHaveCount(0);
 
-  await rightOffsetGroup(page).getByRole("button", { name: "6", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "6봉");
   await expectRightMargin(page, 30);
   await expect(settingsPanel(page).getByText("일목균형표 구름이 보이게 30봉으로 늘림", { exact: true })).toBeVisible();
 
   await cell(page).getByRole("button", { name: "일목균형표 9 26 52 26 설정 열기", exact: true }).click();
   await settingsPanel(page).getByRole("button", { name: "지표 숨기기", exact: true }).click();
   await settingsPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await settingsPanel(page).getByRole("tab", { name: "시간", exact: true }).click();
-  await expect(settingsPanel(page).getByText("마지막 봉 오른쪽에 비워 두는 폭", { exact: true })).toBeVisible();
+  await expect(settingsPanel(page).locator(".cs-note")).toHaveCount(0);
   await cell(page).focus();
   await page.keyboard.press("Alt+End");
   await expectRightMargin(page, 6);
@@ -203,19 +189,19 @@ test("분기·연봉 자동 첫 화면은 오른쪽 여백 설정과 무관하�
   await openChart(page, "/chart");
   await expectRightMargin(page, 2.4);
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await expect(settingsPanel(page).getByText("전체 기간을 보는 중에는 최대 2.5봉", { exact: true })).toBeVisible();
 
-  await rightOffsetGroup(page).getByRole("button", { name: "0", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "0봉");
   await nextChartFrame(page);
   await expectRightMargin(page, 2.4);
 
-  await rightOffsetGroup(page).getByRole("button", { name: "24", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "24봉");
   await nextChartFrame(page);
   await expectRightMargin(page, 2.4);
 
-  await barsGroup(page).getByRole("button", { name: "60", exact: true }).click();
-  await expect(settingsPanel(page).getByText("마지막 봉 오른쪽에 비워 두는 폭", { exact: true })).toBeVisible();
+  await pickBarCount(page, "보이는 봉", "60봉");
+  await expect(settingsPanel(page).locator(".cs-note")).toHaveCount(0);
   await expectRightMargin(page, 24);
 
   await closeChartSettings(page);
@@ -224,9 +210,9 @@ test("분기·연봉 자동 첫 화면은 오른쪽 여백 설정과 무관하�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectRightMargin(page, 1.1);
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await expect(settingsPanel(page).getByText("전체 기간을 보는 중에는 최대 2.5봉", { exact: true })).toBeVisible();
-  await rightOffsetGroup(page).getByRole("button", { name: "24", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "24봉");
   await nextChartFrame(page);
   await expectRightMargin(page, 1.1);
 });
@@ -249,7 +235,7 @@ test("과거 구간을 보는 중에는 오른쪽 여백 변경이 화면을 옮
   await openChart(page, "/chart");
   await expectRightMargin(page, 6);
 
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
   await nextChartFrame(page);
 
   await page.evaluate(() => {
@@ -258,7 +244,7 @@ test("과거 구간을 보는 중에는 오른쪽 여백 변경이 화면을 옮
   await expect.poll(async () => (await readRange(page))?.to).toBeCloseTo(140, 1);
   const scrolledBefore = (await readRange(page))!;
 
-  await rightOffsetGroup(page).getByRole("button", { name: "24", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "24봉");
   await nextChartFrame(page);
   const scrolledAfter = (await readRange(page))!;
   expect(scrolledAfter.from).toBeCloseTo(scrolledBefore.from, 1);
@@ -275,7 +261,7 @@ test("과거 구간을 보는 중에는 오른쪽 여백 변경이 화면을 옮
   await expect.poll(() => chartOf(cell(page)).getAttribute("data-last-bar-t")).not.toBe(latestBarT);
   const jumpBefore = (await readRange(page))!;
 
-  await rightOffsetGroup(page).getByRole("button", { name: "12", exact: true }).click();
+  await pickBarCount(page, "오른쪽 여백", "12봉");
   await nextChartFrame(page);
   const jumpAfter = (await readRange(page))!;
   expect(jumpAfter.from).toBeCloseTo(jumpBefore.from, 1);
@@ -336,9 +322,9 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
   await expectRightMargin(page, 6, 2);
 
   await cell(page, 1).click();
-  await openChartSettings(page, "시간");
-  await rightOffsetGroup(page).getByRole("button", { name: "24", exact: true }).click();
-  await expect(timeTab(page)).toHaveAttribute("data-modified", "true");
+  await openChartSettings(page);
+  await pickBarCount(page, "오른쪽 여백", "24봉");
+  await expect(settingsTab(page)).toHaveAttribute("data-modified", "true");
   await expectRightMargin(page, 24, 1);
   await expectRightMargin(page, 6, 2);
 
@@ -358,8 +344,8 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expectRightMargin(page, 6, 1);
 
-  await openChartSettings(page, "시간");
-  await rightOffsetGroup(page).getByRole("button", { name: "12", exact: true }).click();
+  await openChartSettings(page);
+  await pickBarCount(page, "오른쪽 여백", "12봉");
   await expectRightMargin(page, 12, 1);
   await closeChartSettings(page);
 
@@ -368,18 +354,18 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expectRightMargin(page, 24, 1);
 
-  await openChartSettings(page, "시간");
-  await settingsPanel(page).getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
+  await openChartSettings(page);
+  await settingsPanel(page).getByRole("button", { name: "모든 일봉에 적용", exact: true }).click();
   await expectRightMargin(page, 24, 2);
-  await expect(timeTab(page)).not.toHaveAttribute("data-modified", "true");
+  await expect(settingsTab(page)).not.toHaveAttribute("data-modified", "true");
   await pollSaved(() => parseChartPeriodTemplates(scenario.documents.uiState().chartPeriodTemplates).templates.D?.rightOffset).toBe(24);
 
-  await rightOffsetGroup(page).getByRole("button", { name: "0", exact: true }).click();
-  await expect(timeTab(page)).toHaveAttribute("data-modified", "true");
+  await pickBarCount(page, "오른쪽 여백", "0봉");
+  await expect(settingsTab(page)).toHaveAttribute("data-modified", "true");
   await expectRightMargin(page, 0, 1);
 
   await settingsPanel(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
   await expectRightMargin(page, 24, 1);
-  await expect(rightOffsetInput(page)).toHaveValue("24");
-  await expect(timeTab(page)).not.toHaveAttribute("data-modified", "true");
+  await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 24봉");
+  await expect(settingsTab(page)).not.toHaveAttribute("data-modified", "true");
 });

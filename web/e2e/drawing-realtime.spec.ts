@@ -68,7 +68,7 @@ test("drawings survive realtime updates, series replacement, resync and controll
   };
   await expectDrawing();
 
-  const settings = await openChartSettings(page, "봉 · 선");
+  const settings = await openChartSettings(page);
   await settings.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
   await closeChartSettings(page);
   await pushPrice(scenario, page, 202_000, "100002");

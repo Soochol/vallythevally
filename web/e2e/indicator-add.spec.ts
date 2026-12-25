@@ -43,7 +43,7 @@ async function saveLayout(page: Page) {
   await page.keyboard.press("Control+s");
 }
 
-test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
+test("범례의 숫자를 누르면 차트 설정 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await expect(row(page, "m20")).toContainText("이동평균 20");
@@ -58,7 +58,7 @@ test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
-test("Esc는 우측 패널을 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
+test("Esc는 차트 설정 패널을 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await row(page, "rsi").locator("[data-indicator-edit]").click();
@@ -80,7 +80,7 @@ test("Esc는 우측 패널을 닫기만 하고 바꾼 값을 남기며, 처음 �
   ]);
 });
 
-test("Ctrl+Z는 우측 패널에서 바꾼 지표 설정을 되돌리고 알린다", async ({ page, scenario }) => {
+test("Ctrl+Z는 차트 설정 패널에서 바꾼 지표 설정을 되돌리고 알린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await row(page, "rsi").locator("[data-indicator-edit]").click();
@@ -198,7 +198,7 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고 차트 설정 탭�
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
   const headerToggle = page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
   await headerToggle.click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("tab", { name: /^지표/ })).toContainText("1");
   await expect(panel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
@@ -215,7 +215,7 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고 차트 설정 탭�
   await expect(panel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
+test("차트 설정 패널의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
   seed(scenario, [VOLUME, { ...RSI, panel: "p1" }], [{ id: "p1", stretch: 1 }]);
   await open(page);
   await row(page, "rsi").locator("[data-indicator-edit]").click();
@@ -250,8 +250,8 @@ test("차트 설정·지표 패널·팝오버·메뉴·단축키·시스템 설�
   await expect(cs).toBeVisible();
   await cs.getByRole("tab", { name: "차트 설정", exact: true }).click();
   expect(await bg(cs)).toBe(overlay);
-  expect(await bg(cs.locator(".cs-dock-pills"))).toBe(plainTrack);
-  expect(await bg(cs.locator(".cs-content"))).toBe("rgba(0, 0, 0, 0)");
+  expect(await bg(cs.locator(".crp-head .ui-seg"))).toBe(plainTrack);
+  expect(await bg(cs.locator(".cs-form"))).toBe("rgba(0, 0, 0, 0)");
   expect(await bg(cs.locator(".cs-compact-layout .pop-frame-foot"))).toBe(plainTrack);
   await page.keyboard.press("Escape");
   await expect(cs).toBeHidden();
@@ -358,7 +358,7 @@ test("설정 화면에서 목록 단추와 Esc 한 번은 목록으로 돌아오
   await expect(rightPanel(page)).toBeHidden();
 });
 
-test("범례의 숫자 토큰을 누르면 우측 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫은 뒤 다시 누르면 패널이 다시 열린다", async ({ page, scenario }) => {
+test("범례의 숫자 토큰을 누르면 차트 설정 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫은 뒤 다시 누르면 패널이 다시 열린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await openRightPanel(page);
@@ -376,7 +376,9 @@ test("범례의 숫자 토큰을 누르면 우측 패널의 그 입력칸에 초
   });
   expect(selection).toEqual({ start: 0, end: 2, value: "14" });
 
-  await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();
 
   await row(page, "rsi").locator('[data-indicator-token="period"]').click();
@@ -617,7 +619,7 @@ test("설정 화면의 색 직접 고르기 창에서 Esc는 그 창만 닫는�
   await expect(rightPanel(page)).toBeVisible();
 });
 
-test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 칸에 지표를 적용한다", async ({ page, scenario }) => {
+test("목록 화면 바닥의 모든 일봉에 적용이 다른 일봉 차트 칸에 지표를 적용한다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
 
@@ -627,7 +629,7 @@ test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 �
   await openRightPanel(page);
   await panelOption(page, "RSI").click();
   await expect(panelOption(page, "RSI")).toHaveAttribute("aria-selected", "true");
-  await rightPanel(page).getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
+  await rightPanel(page).getByRole("button", { name: "모든 일봉에 적용", exact: true }).click();
   await saveLayout(page);
 
   await pollSaved(() => {
@@ -674,11 +676,9 @@ test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 
     expect(overflow).toEqual([]);
   };
 
-  await expect(rightPanel(page)).not.toHaveAttribute("data-overlay", "true");
   await assertNoOverflow();
 
   await page.setViewportSize({ width: 900, height: 800 });
-  await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
-
+  await expect(rightPanel(page)).toBeVisible();
   await assertNoOverflow();
 });

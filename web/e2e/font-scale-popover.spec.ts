@@ -422,14 +422,13 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
 
   await activateWindow(page, "차트");
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await expect(panel).toContainText("기준가: 전 거래일 KRX 정규장 종가(15:30)");
+  await expect(panel.getByRole("button", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
+  await expect(panel).not.toContainText("전 거래일 KRX 정규장 종가(15:30)");
 
-  await panel.getByRole("tab", { name: "축 · 눈금", exact: true }).click();
   await expect(panel).toContainText(AXIS_LOCKED);
 
-  await panel.getByRole("tab", { name: "시간", exact: true }).click();
   await expect(panel).not.toContainText("자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤");
 });

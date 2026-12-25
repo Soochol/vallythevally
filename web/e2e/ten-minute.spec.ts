@@ -93,7 +93,7 @@ test.describe("데스크톱", () => {
 
       await pickDesktopVenue(page, "KRX");
       await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
-      const panel = await openChartSettings(page, "봉 · 선");
+      const panel = await openChartSettings(page);
       await expect(panel).toBeInViewport({ ratio: 1 });
       await page.keyboard.press("Escape");
       await expect(toolbar.getByRole("button", { name: "차트 이미지 내려받기" })).toHaveCount(0);

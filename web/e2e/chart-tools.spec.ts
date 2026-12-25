@@ -35,7 +35,7 @@ const mainSeriesTypes = (page: Page) => page.evaluate(() => window.frameProbe.sn
 
 test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 폭이 340px 이하이다", async ({ page }) => {
   await open(page, { width: 1280, height: 600 });
-  await openChartSettings(page, "봉 · 선");
+  await openChartSettings(page);
   await expect(settingsPopover(page)).toBeVisible();
   const popover = (await settingsPopover(page).boundingBox())!;
   expect(popover.width).toBeLessThanOrEqual(340);
@@ -44,7 +44,7 @@ test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 �
   expect(popover.y).toBeGreaterThanOrEqual(0);
   expect(popover.y + popover.height).toBeLessThanOrEqual(600);
   const expectSegmentInside = async (groupName: "봉 모양" | "가격 축") => {
-    const group = settingsPopover(page).getByRole("group", { name: groupName, exact: true });
+    const group = settingsPopover(page).locator(".ui-seg").and(settingsPopover(page).getByRole("group", { name: groupName, exact: true }));
     const selected = group.locator("[aria-pressed=true]");
     const groupBox = (await group.boundingBox())!;
     const itemBox = (await selected.boundingBox())!;
@@ -56,15 +56,13 @@ test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 �
     expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await group.evaluate((el) => getComputedStyle(el).backgroundColor));
   };
   await expectSegmentInside("봉 모양");
-  await settingsPopover(page).getByRole("tab", { name: "축 · 눈금", exact: true }).click();
   await expectSegmentInside("가격 축");
-  await settingsPopover(page).getByRole("tab", { name: "시간", exact: true }).click();
-  await expect(settingsPopover(page).getByRole("region", { name: "시간", exact: true })).toBeInViewport();
+  await expect(settingsPopover(page).getByRole("region", { name: "차트 설정", exact: true })).toBeInViewport();
 });
 
 test("차트 설정 패널은 창 너비가 바뀌어도 화면 안에 머문다", async ({ page }) => {
   await open(page, { width: 1280, height: 900 });
-  await openChartSettings(page, "봉 · 선");
+  await openChartSettings(page);
   await expect(settingsPopover(page)).toBeVisible();
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect.poll(async () => {
@@ -76,7 +74,7 @@ test("차트 설정 패널은 창 너비가 바뀌어도 화면 안에 머문다
 test("봉 모양을 바꾸면 패널이 열린 채 차트에 바로 반영된다", async ({ page }) => {
   await open(page, { width: 1440, height: 900 });
   await expect.poll(() => mainSeriesTypes(page)).not.toContain("Line");
-  await openChartSettings(page, "봉 · 선");
+  await openChartSettings(page);
   const style = settingsPopover(page).getByRole("group", { name: "봉 모양", exact: true });
   await style.getByRole("button", { name: "라인", exact: true }).click();
   await expect(settingsPopover(page)).toBeVisible();
@@ -102,7 +100,7 @@ test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고
     const footer = dialog.locator(".pop-frame-foot");
     await expect(footer.getByText("Enter", { exact: true })).toHaveCount(0);
     await expect(footer.getByRole("button", { name: "적용", exact: true })).toHaveCount(0);
-    await expect(footer.getByRole("button", { name: "일봉에 모두 적용", exact: true })).toBeVisible();
+    await expect(footer.getByRole("button", { name: "모든 일봉에 적용", exact: true })).toBeVisible();
     await expect(footer.getByRole("button")).toHaveCount(1);
     await dialog.getByRole("button", { name: "종목 비교", exact: true }).click();
     await expect(dialog.getByRole("listbox", { name: "비교 종목" })).toBeVisible();
@@ -117,7 +115,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   await open(page, { width: 1440, height: 900 });
   await expect(legendRow(page, "ma")).toContainText("이동평균");
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  const detail = page.getByRole("complementary", { name: "차트 설정 패널", exact: true }).getByRole("region", { name: "이동평균 설정", exact: true });
+  const detail = page.getByRole("dialog", { name: "차트 설정 패널", exact: true }).getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   const palette = detail.getByRole("group", { name: "색상표", exact: true });
@@ -139,7 +137,7 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const detail = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();

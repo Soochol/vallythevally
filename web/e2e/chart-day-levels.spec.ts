@@ -148,36 +148,35 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
   });
 
   await openSeededChart(page);
-  const panel = await openChartSettings(page, "봉 · 선");
+  const panel = await openChartSettings(page);
 
   await expect(panel.getByText("당일", { exact: true })).toBeVisible();
   await expect(panel.getByText("전일", { exact: true })).toBeVisible();
-  await expect(panel.getByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "당일 시 색" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
+  await expect(panel.getByRole("button", { name: "당일 시 색·굵기·모양" })).toHaveCount(0);
   await expect(page.locator("[data-cell] [data-day-levels]")).toHaveCount(0);
 
-  await panel.getByRole("switch", { name: "당일 시 선" }).click();
-  await panel.getByRole("switch", { name: "당일 고 선" }).click();
-  await panel.getByRole("switch", { name: "기준가 선" }).click();
+  await panel.getByRole("button", { name: "당일 시 선" }).click();
+  await panel.getByRole("button", { name: "당일 고 선" }).click();
+  await panel.getByRole("button", { name: "기준가 선" }).click();
 
-  await panel.getByRole("button", { name: "당일 고 색" }).click();
-  const colorDialog = page.getByRole("dialog", { name: "당일 고 색" });
+  await panel.getByRole("button", { name: "당일 고 색·굵기·모양" }).click();
+  const colorDialog = page.getByRole("dialog", { name: "당일 고 색·굵기·모양" });
   await expect(colorDialog).toBeVisible();
   await colorDialog.getByRole("button", { name: /^주황 / }).click();
+  await colorDialog.getByRole("group", { name: "당일 고 굵기" }).getByRole("button", { name: "2px", exact: true }).click();
   await page.keyboard.press("Escape");
+  await expect(colorDialog).toBeHidden();
 
-  await panel.getByRole("combobox", { name: "당일 고 굵기" }).click();
-  await page.getByRole("menuitemradio", { name: "2px" }).click();
-
-  await panel.getByRole("button", { name: "기준가 색" }).click();
-  const baseColorDialog = page.getByRole("dialog", { name: "기준가 색" });
+  await panel.getByRole("button", { name: "기준가 색·굵기·모양" }).click();
+  const baseColorDialog = page.getByRole("dialog", { name: "기준가 색·굵기·모양" });
   await baseColorDialog.getByRole("button", { name: "직접 고르기" }).click();
   const hexInput = page.getByRole("textbox", { name: "HEX" });
   await hexInput.fill("#FF33AA");
   await hexInput.press("Enter");
   await page.keyboard.press("Escape");
 
-  await panel.getByRole("switch", { name: /^가격축에 값 표시/ }).click();
+  await panel.getByRole("switch", { name: "선 이름과 가격 표시" }).click();
 
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).dayLevels?.lines.todayHigh).toEqual({
@@ -229,12 +228,12 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
   await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-cell] [data-day-levels]")).toHaveCount(0);
-  const dailyPanel = await openChartSettings(page, "봉 · 선");
-  await expect(dailyPanel.getByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toHaveCount(0);
-  await expect(dailyPanel.getByRole("switch", { name: "당일 시 선" })).toHaveCount(0);
+  const dailyPanel = await openChartSettings(page);
+  await expect(dailyPanel.getByRole("button", { name: "기준가 선" })).toHaveCount(0);
+  await expect(dailyPanel.getByRole("button", { name: "당일 시 선" })).toHaveCount(0);
 });
 
-test("선까지 축에 맞춤 스위치가 화면 밖 가격선의 Y축 자동 범위 확장을 제어한다", async ({ page, scenario }) => {
+test("화면 밖 선도 보이게 스위치가 화면 밖 가격선의 Y축 자동 범위 확장을 제어한다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedMinuteChart(scenario, {
     dailyBars: [
@@ -246,8 +245,8 @@ test("선까지 축에 맞춤 스위치가 화면 밖 가격선의 Y축 자동 �
   });
 
   await openSeededChart(page);
-  const panel = await openChartSettings(page, "봉 · 선");
-  await panel.getByRole("switch", { name: "전일 고 선" }).click();
+  const panel = await openChartSettings(page);
+  await panel.getByRole("button", { name: "전일 고 선" }).click();
 
   await expect.poll(async () => {
     const raw = await dayLevelsData(page);
@@ -256,10 +255,10 @@ test("선까지 축에 맞춤 스위치가 화면 밖 가격선의 Y축 자동 �
 
   await expect.poll(async () => (await visiblePriceRange(page))?.to ?? 0).toBeLessThan(75_000);
 
-  await panel.getByRole("switch", { name: /^선까지 축에 맞춤/ }).click();
+  await panel.getByRole("switch", { name: "화면 밖 선도 보이게" }).click();
   await expect.poll(async () => (await visiblePriceRange(page))?.to ?? 0).toBeGreaterThanOrEqual(84_500);
 
-  await panel.getByRole("switch", { name: /^선까지 축에 맞춤/ }).click();
+  await panel.getByRole("switch", { name: "화면 밖 선도 보이게" }).click();
   await expect.poll(async () => (await visiblePriceRange(page))?.to ?? 0).toBeLessThan(75_000);
 });
 
@@ -279,16 +278,15 @@ test("당일 체결이 없으면 전일 선만 그리고 정규장만 보기를 
   });
 
   await openSeededChart(page);
-  const panel = await openChartSettings(page, "봉 · 선");
-  await panel.getByRole("switch", { name: "당일 고 선" }).click();
-  await panel.getByRole("switch", { name: "전일 고 선" }).click();
+  const panel = await openChartSettings(page);
+  await panel.getByRole("button", { name: "당일 고 선" }).click();
+  await panel.getByRole("button", { name: "전일 고 선" }).click();
 
   await expect.poll(async () => {
     const raw = await dayLevelsData(page);
     return raw ? (JSON.parse(raw) as { key: string; price: number }[]).map(({ key, price }) => ({ key, price })) : [];
   }).toEqual([{ key: "prevHigh", price: 71_600 }]);
 
-  await panel.getByRole("tab", { name: "시간", exact: true }).click();
   await panel.getByRole("switch", { name: /^정규장만 보기/ }).click();
 
   await expect.poll(async () => {

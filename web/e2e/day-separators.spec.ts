@@ -5,7 +5,7 @@ import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/sett
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickChartPeriod, pollSaved } from "./harness";
 
-import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { openAdd } from "./indicator-ui";
 const KST = 32_400;
 const BARS_PER_DAY = 40;
@@ -53,7 +53,7 @@ async function open(page: Page) {
 }
 
 async function setSwitch(page: Page, on: boolean) {
-  await openChartSettings(page, "축 · 눈금");
+  await openChartSettings(page);
   if (await daySwitch(page).getAttribute("aria-checked") !== String(on)) await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", String(on));
   await closeChartSettings(page);
@@ -161,7 +161,7 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await page.reload();
   await waitChartReady(page);
   await setSwitch(page, true);
-  await openChartSettings(page, "축 · 눈금");
+  await openChartSettings(page);
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", "true");
   await closeChartSettings(page);
   await waitChartWidthStable(page);
@@ -183,27 +183,24 @@ test("지표 패널을 더하면 새 패널에도 날짜 구분선을 긋는다"
   await expectSeparatorsOnEveryPane(page, 3);
 });
 
-test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창의 세 메뉴 모든 조작이 창 안에 있다", async ({ page, scenario }) => {
+test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창의 모든 조작이 창 안에 있다", async ({ page, scenario }) => {
   openMinute(scenario);
   await page.setViewportSize({ width: 1024, height: 768 });
   await open(page);
-  await openChartSettings(page, "축 · 눈금");
-  await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리에 세로선");
+  await openChartSettings(page);
+  await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리의 세로선");
   if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   const panelBox = (await popover(page).boundingBox())!;
   expect(panelBox.x).toBeGreaterThanOrEqual(0);
   expect(panelBox.y).toBeGreaterThanOrEqual(0);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(1024);
   expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(768);
-  for (const menu of ["봉 · 선", "축 · 눈금", "시간"] as const) {
-    await chooseSettingsMenu(page, menu);
-    for (const control of await popover(page).locator("button, input, select").all()) {
-      await control.scrollIntoViewIfNeeded();
-      const box = (await control.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(1024);
-      expect(box.y + box.height).toBeLessThanOrEqual(768);
-    }
+  for (const control of await popover(page).locator("button, input, select").all()) {
+    await control.scrollIntoViewIfNeeded();
+    const box = (await control.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1024);
+    expect(box.y + box.height).toBeLessThanOrEqual(768);
   }
 });

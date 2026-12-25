@@ -82,7 +82,7 @@
   :is(.window-head, .tabbed-head-line) .mw-integrated { background:none; color:var(--text-3); }
 }
 
-@scope (.dock-window-host, .window-head, .tabbed-head-line) to ([popover], [data-chart-right-panel]) {
+@scope (.dock-window-host, .window-head, .tabbed-head-line) to ([popover]) {
   :root:root :scope {
     .ui-seg { gap:0; padding:0; background:none; box-shadow:none; }
     .ui-seg .ui-seg-item { padding-inline:calc(var(--s0) * 3); border:0; background:none; box-shadow:none; color:var(--text-3); font-weight:400; }
@@ -98,7 +98,7 @@
   }
 }
 
-@scope (.dock-window-host) to ([popover], [data-chart-right-panel]) {
+@scope (.dock-window-host) to ([popover]) {
   :root:root :scope {
     .win-card { background:none; }
     .ui-colhead { border-color:transparent; background:var(--strip-cover); box-shadow:none; }
