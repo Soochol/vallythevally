@@ -372,6 +372,7 @@ test("칸 거래소 메뉴는 앱 전체 따름·통합·KRX·NXT를 보이고 �
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/chart");
   await expect(cellAt(page, 0).getByTestId("tape-venue-0")).toHaveText("통합");
+  await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-venue-0").click();
   const menu = page.getByRole("menu", { name: "이 칸의 거래소" });
   await expect(menu.getByRole("menuitemradio")).toHaveText([/앱 전체 따름/, /통합/, /KRX/, /NXT/]);
@@ -383,9 +384,27 @@ test("칸 거래소 메뉴는 앱 전체 따름·통합·KRX·NXT를 보이고 �
   await expect(cellAt(page, 1).getByTestId("tape-venue-1")).toHaveText("통합");
 });
 
+test("앱 전체를 따르는 칸의 거래소 단추는 칸에 올렸을 때와 메뉴가 열린 동안에만 보이고 따로 고른 칸에는 늘 보인다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660", venue: "krx" }] } });
+  await page.goto("/chart");
+  const following = cellAt(page, 0).getByTestId("tape-venue-0");
+  const chosen = cellAt(page, 1).getByTestId("tape-venue-1");
+  await expect(chosen).toBeVisible();
+  await expect(following).toBeHidden();
+  await cellAt(page, 0).hover();
+  await following.click();
+  await expect(page.getByRole("menu", { name: "이 칸의 거래소" })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(following).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "이 칸의 거래소" })).toBeHidden();
+  await expect(following).toHaveAttribute("aria-expanded", "false");
+});
+
 test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 초점이 있는 첫 행은 테두리 없이 배경으로 드러난다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/chart");
+  await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-venue-0").click();
   const menu = page.getByRole("menu", { name: "이 칸의 거래소" });
   await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
@@ -722,6 +741,7 @@ test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표�
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
+  await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-venue-0").click();
   const venue = page.getByRole("menu", { name: "이 칸의 거래소" });
   await expect(venue.locator(".pop-frame-title")).toHaveText("거래소");

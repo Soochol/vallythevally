@@ -507,7 +507,7 @@ export function ScreenerPanel({
         <WindowHeadSlot windowId={id} slot="tools">
           <Segmented
             mode="radio"
-            size="xs"
+            size="sm"
             variant="plain"
             label="스크리너 기준"
             value={effectiveMode}

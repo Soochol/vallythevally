@@ -88,7 +88,7 @@
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 창 설정 팝오버 8종(`.ui-popover[data-settings]`: 차트, 호가주문, 10호가, 체결, 호가 미니 그리드, 지수 당일, 스크리너 열, 관심종목 열)은 폭 320px, 좌우 안쪽 여백 `--s4`이고, `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
-- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
+- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 창 안과 창 머리에서 두 묶음이 나란히 붙으면 사이에 `--line` 색의 짧은 세로선을 둔다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
 - 종목 검색의 창 더하기 줄과 창 목록은 아이콘과 이름을 담은 알약(`--r-round`, `--hover` 면)으로 놓고, 고른 알약은 `--accent` 면과 `--accent-ink` 글자로 나타낸다([`WindowOption.tsx`](../../web/src/features/search/WindowOption.tsx)).
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
 - 켜고 끄는 항목이 둘 이상 이어지면 `PopToggles` 안에 `PopToggle`로 두 칸씩 놓는다. 켠 단추는 `--accent-soft` 면과 확인 표시로 나타낸다. 항목이 하나뿐이거나 설명·다른 조작이 붙은 줄은 `PopSwitchRow`다. 둘 다 역할은 `switch`다. `PopSwitchRow`는 이름표와 스위치가 같은 라벨에 묶인다.

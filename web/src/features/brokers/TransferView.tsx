@@ -103,8 +103,8 @@ const BRUSH_PLOT_TOP = 3;
 
 function formatCompactQty(qty: number): string {
   const abs = Math.abs(qty);
-  if (abs >= 1_000_000) return `${(qty / 1_000_000).toFixed(2)}M`;
-  if (abs >= 10_000) return `${(qty / 1_000).toFixed(1)}k`;
+  if (abs >= 100_000_000) return `${(qty / 100_000_000).toFixed(2)}억`;
+  if (abs >= 10_000) return `${(qty / 10_000).toFixed(1)}만`;
   return formatQuantity(Math.round(qty));
 }
 
@@ -500,18 +500,19 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       </WindowToolbar>
 
       <WindowSummary className="br-tr-kpi" data-testid="broker-transfer-kpi" title={honestyNote}>
-        <Figure label="량">{formatCompactQty(summary.totalVol)}</Figure>
-        <Figure label="포착">
+        <Figure label="거래량">{`${formatCompactQty(summary.totalVol)}주`}</Figure>
+        <Figure label="상위 5 비중">
           <span data-tone="down">{`${summary.covSellPct.toFixed(0)}%`}</span>
           <span className="br-tr-kpi-sep"> / </span>
           <span data-tone="up">{`${summary.covBuyPct.toFixed(0)}%`}</span>
         </Figure>
         <Figure label="확인">{`${summary.identifiedPct.toFixed(0)}%`}</Figure>
-        <Figure label="신뢰" className="br-tr-conf" data-testid="broker-transfer-confidence" data-level={summary.confidence}>
+        <Figure label="신뢰도" className="br-tr-conf" data-testid="broker-transfer-confidence" data-level={summary.confidence}>
           {CONFIDENCE_LABELS[summary.confidence]}
         </Figure>
         <span className="br-tr-range-tag" data-testid="broker-transfer-range">
-          {`${formatHm(activeRange.from)}~${formatHm(activeRange.to)} (${rangeSpanMinutes}분)`}
+          {`${formatHm(activeRange.from)}~${formatHm(activeRange.to)}`}
+          <span className="br-tr-range-span">{` (${rangeSpanMinutes}분)`}</span>
         </span>
       </WindowSummary>
 

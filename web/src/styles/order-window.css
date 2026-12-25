@@ -184,7 +184,7 @@
   .od > * { --mw-price-col:var(--size-72); }
   .od .mw-px { grid-template-columns:auto minmax(0, 1fr); padding:0 var(--size-2); }
   .od .mw-px small { display:none; }
-  .od .mw-px-num { justify-self:center; padding-right:0; }
+  .od .mw-px-num { padding-right:var(--s1); }
   .od .mw-qty-value { flex:none; padding:0; font-size:var(--mw-card-fs); }
   .od .mw-qty:has(> .mw-qty-value)::before, .od .mw-qty:has(> .mw-qty-value)::after { content:""; flex:0 1 var(--s1); }
   .od-qty { gap:var(--size-2); padding:0 var(--size-4) 0 var(--win-pad-x); }

@@ -429,8 +429,8 @@
   text-overflow: ellipsis;
 }
 
-@container tm-card (width < 190px) {
-  .tm-venue:not([data-chosen]) {
+@media (hover: hover) {
+  .tm-venue:not([data-chosen], [aria-expanded=true]) {
     display: none;
   }
   .tm-card:hover .tm-venue,
