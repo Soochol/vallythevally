@@ -17,7 +17,7 @@ import {
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { forgetRemembered, rememberRemoved } from "../indicator-command/memory";
+import { forgetRemembered, memoryKeyOf, rememberRemoved } from "../indicator-command/memory";
 
 function restoreIndicatorConfigs(periodSettings: PeriodChartSettings, configs: readonly IndicatorConfig[]): PeriodChartSettings {
   let settings: ChartSettings = applyPeriodSettings(SAVED_CHART_BASE_SETTINGS, periodSettings);
@@ -99,7 +99,7 @@ export function removeIndicatorWithUndo(cellId: WindowId, config: IndicatorConfi
     run: () => {
       if (!available()) return;
       used = true;
-      forgetRemembered(cellId, profile, snapshot.spec.kind);
+      forgetRemembered(cellId, profile, memoryKeyOf(snapshot.spec));
       restoreIndicatorsInProfile(cellId, profile, [snapshot]);
     },
   });
@@ -130,7 +130,7 @@ export function removeIndicatorsWithUndo(cellId: WindowId, configs: readonly Ind
     run: () => {
       if (!available()) return;
       used = true;
-      for (const config of snapshot) forgetRemembered(cellId, profile, config.spec.kind);
+      for (const config of snapshot) forgetRemembered(cellId, profile, memoryKeyOf(config.spec));
       restoreIndicatorsInProfile(cellId, profile, snapshot);
     },
   });

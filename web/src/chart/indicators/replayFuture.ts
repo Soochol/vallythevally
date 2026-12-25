@@ -7,6 +7,7 @@ import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, pointAtTime } from "./drawQueue";
+import { isCustom, customLineId, usesProgramNet } from "./custom";
 import {
   type AnchoredVwapSpec,
   isAnchoredVwap,
@@ -14,7 +15,7 @@ import {
   isTechnical,
   type PlotLineId,
 } from "./kinds";
-import type { Columns, FromWorker, Point } from "./protocol";
+import type { Columns, EngineRequest, FromWorker, Point } from "./protocol";
 
 export interface ReplayFutureIndicatorState {
   readonly fullBars: readonly Bar[];
@@ -53,6 +54,7 @@ export interface ReplayFutureHost<
   readonly configs: () => readonly IndicatorConfig[];
   readonly shownEntries: () => Iterable<TShown>;
   readonly shownById: (id: string) => TShown | undefined;
+  readonly programOf: (bars: readonly Bar[]) => Float64Array;
   readonly guard: (draw: () => void) => void;
   readonly redrawLine: (line: TLine) => void;
   readonly redrawCloud: (shown: TShown) => void;
@@ -64,7 +66,13 @@ export const volumePoint = (b: Bar): Point => ({ t: b.t, v: b.v, up: b.c >= b.o 
 export const isPlainVolume = (spec: IndicatorConfig["spec"]): boolean =>
   spec.kind === "volume" && spec.maPeriod === null;
 export const usesWorker = (config: IndicatorConfig): boolean =>
-  isTechnical(config.spec) && !isPlainVolume(config.spec);
+  isCustom(config.spec) ? config.spec.definition !== null : isTechnical(config.spec) && !isPlainVolume(config.spec);
+
+export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
+  if (!isCustom(spec) || !spec.definition) return { id, spec: JSON.stringify(spec) };
+  const lines = spec.definition.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
+  return { id, script: { source: spec.definition.source, params: spec.params, lines } };
+}
 
 export function columnsOf(bars: readonly Bar[]): Columns {
   const col = (f: (b: Bar) => number) => Float64Array.from(bars, f);
@@ -78,13 +86,14 @@ export function columnsOf(bars: readonly Bar[]): Columns {
   };
 }
 
-export const transferOf = (c: Columns) => [
+export const transferOf = (c: Columns, program?: Float64Array) => [
   c.t.buffer,
   c.o.buffer,
   c.h.buffer,
   c.l.buffer,
   c.c.buffer,
   c.v.buffer,
+  ...(program ? [program.buffer] : []),
 ];
 
 export function firstAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
@@ -295,6 +304,7 @@ export class ReplayFutureIndicators<
       });
     }
     const cols = columnsOf(state.fullBars);
+    const program = workerConfigs.some((c) => usesProgramNet(c.spec)) ? this.host.programOf(state.fullBars) : undefined;
     this.port.post(
       {
         type: "create",
@@ -303,9 +313,10 @@ export class ReplayFutureIndicators<
         period: this.host.period(),
         cols,
         current: null,
-        engines: workerConfigs.map((c) => ({ id: c.id, spec: JSON.stringify(c.spec) })),
+        engines: workerConfigs.map(engineRequest),
+        ...(program ? { program: { cols: program, current: Number.NaN } } : {}),
       },
-      transferOf(cols),
+      transferOf(cols, program),
     );
   }
 

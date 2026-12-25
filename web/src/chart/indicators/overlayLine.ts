@@ -32,6 +32,7 @@ export interface OverlayOptions extends CustomSeriesOptions {
   lineStyle: OverlayLineStyle;
   opacity: number;
   dimColor?: string;
+  fillColor?: string;
 }
 
 export type OverlaySeries = ISeriesApi<"Custom", Time, OverlayPoint | WhitespaceData<Time>, OverlayOptions>;
@@ -44,9 +45,36 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
   renderer(): ICustomSeriesPaneRenderer {
     return {
       draw: (target, toY) =>
-        target.useMediaCoordinateSpace(({ context: ctx }) => {
+        target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
           const { data, options } = this;
           if (!data?.visibleRange || !options) return;
+
+          const fillPass = (color: string): void => {
+            let run: { x: number; y: number }[] = [];
+            const flush = () => {
+              if (run.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(run[0]!.x, mediaSize.height);
+                for (const point of run) ctx.lineTo(point.x, point.y);
+                ctx.lineTo(run.at(-1)!.x, mediaSize.height);
+                ctx.closePath();
+                ctx.fill();
+              }
+              run = [];
+            };
+            ctx.save();
+            ctx.fillStyle = color;
+            for (let i = data.visibleRange!.from; i < data.visibleRange!.to; i++) {
+              const bar = data.bars[i];
+              const value = bar?.originalData.value;
+              const y = bar === undefined || value === undefined ? null : toY(value);
+              if (bar === undefined || y === null) continue;
+              if (bar.originalData.break) flush();
+              run.push({ x: bar.x, y });
+            }
+            flush();
+            ctx.restore();
+          };
 
           const strokePass = (wantDim: boolean, color: string, withHalo: boolean): void => {
             ctx.beginPath();
@@ -109,6 +137,7 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
             ctx.restore();
           };
 
+          if (options.fillColor !== undefined) fillPass(options.fillColor);
           strokePass(false, options.color, options.halo);
           strokePass(true, options.dimColor ?? options.color, false);
         }),

@@ -72,6 +72,8 @@ import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
 import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
+import { hasCustomIndicator } from "./indicators/custom";
+import { ensureCustomIndicators, useCustomIndicators } from "../stores/customIndicators";
 import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
 import { samePriceLine } from "./priceLine";
@@ -179,6 +181,7 @@ export class ChartController {
   private lastSubError: SubErrorCode | null = null;
   private readonly unwatch: () => void;
   private readonly unwatchCalendar: () => void;
+  private readonly unwatchCustomIndicators: () => void;
   private readonly detachWheelZoomGuard: () => void;
   private readonly microFeeds: ChartMicroFeeds;
   private microFeedsActive = true;
@@ -586,6 +589,12 @@ export class ChartController {
     );
     this.fineBars = new FineBars(fetchAuxiliaryPage, deps.socket);
     this.unwatch = deps.socket?.watch(() => this.onConnection()) ?? (() => {});
+    this.unwatchCustomIndicators = useCustomIndicators.subscribe((state, prev) => {
+      if (state.entries === prev.entries || !this.view || !hasCustomIndicator(this.view.settings.indicators)) return;
+      this.applyIndicatorConfigs(this.view);
+      this.syncMicroFeeds();
+      this.legendScheduler.scheduleFrame();
+    });
     this.unwatchCalendar = useServerCalendarStore.subscribe((state, prev) => {
       if (state.tradingHours === prev.tradingHours) return;
       this.refilterForTradingHours();
@@ -722,11 +731,8 @@ export class ChartController {
       this.indicators.setInvestorTarget({ symbol: next.symbol, period: next.period }, !configsChanged);
     }
     if (configsChanged) {
-      this.legendScheduler.markPaneLayoutDirty();
-      const configs = chartIndicators(next.settings, next.period, !isIndex);
-      const panels = chartPanels(next.settings, next.period, !isIndex);
-      this.viewport.silently(() => this.viewport.keep(() => this.indicators.setConfigs(configs, panels)));
-      this.notifyDrawingTargets();
+      if (hasCustomIndicator(next.settings.indicators)) void ensureCustomIndicators();
+      this.applyIndicatorConfigs(next);
     }
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();
     if (prev !== null && prev.settings.scalePriceOnly !== next.settings.scalePriceOnly) this.indicators.syncPriceScale();
@@ -1096,6 +1102,7 @@ export class ChartController {
     this.hostResize.disconnect();
     this.unwatch();
     this.unwatchCalendar();
+    this.unwatchCustomIndicators();
     this.stopMicroFeeds();
     this.feed.dispose();
     this.savedMode.dispose();
@@ -1653,6 +1660,15 @@ export class ChartController {
 
   private stopMicroFeeds(): void {
     this.microFeeds.stop();
+  }
+
+  private applyIndicatorConfigs(view: CellView): void {
+    const stock = !isIndexCode(view.symbol);
+    this.legendScheduler.markPaneLayoutDirty();
+    const configs = chartIndicators(view.settings, view.period, stock);
+    const panels = chartPanels(view.settings, view.period, stock);
+    this.viewport.silently(() => this.viewport.keep(() => this.indicators.setConfigs(configs, panels)));
+    this.notifyDrawingTargets();
   }
 
   private syncMicroFeeds(): void {
