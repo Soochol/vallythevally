@@ -40,6 +40,24 @@ fn argument_count_names_and_duplicates_are_checked() {
 }
 
 #[test]
+fn argument_messages_match_the_particle_to_the_name() {
+    for (code, message) in [
+        ("x = sma(close, 0)", "`sma`의 `n`은 1 이상 5000 이하의 정수여야 합니다: 0"),
+        ("x = sma(close > open, 5)", "`sma`의 `x`는 숫자여야 하는데 참거짓 계열(`close > open`)입니다."),
+        ("costs(commission=101)", "`costs`의 `commission`은 0 이상 100 이하여야 합니다: 101"),
+        ("costs(slippage=101)", "`costs`의 `slippage`는 0 이상 100 이하여야 합니다: 101"),
+        ("costs(tax=close)", "`costs`의 `tax`는 숫자여야 하는데 숫자 계열(`close`)입니다."),
+        ("time_stop(1 / 3)", "`time_stop`의 `bars`는 1 이상 5000 이하의 정수여야 합니다"),
+        ("x = not close", "`not`의 대상은 참거짓이어야 하는데 숫자 계열(`close`)입니다."),
+    ] {
+        has(&with_buy(code), Category::Invalid, message);
+    }
+    has("buy(when=close > open, max_positions=0)", Category::Invalid, "`buy`의 `max_positions`는 1 이상");
+    has("buy(when=close > open, size=1.5)", Category::Invalid, "`buy`의 `size`는 0 초과");
+    has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`는 0 초과");
+}
+
+#[test]
 fn types_are_checked_with_the_offending_text() {
     let error = only(&with_buy("x = rsi(close, close)"));
     assert_eq!(error.message, "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)가 왔습니다.");
@@ -194,9 +212,9 @@ fn strategy_functions_check_their_arguments() {
     has("strategy(\"a\", start=\"2020-01-01\", end=\"2019-01-01\")\nbuy(when=close > open)", Category::Invalid, "보다 뒤여야");
     has("buy(when=close > open)\nstrategy(\"a\")", Category::Invalid, "다른 전략 함수보다 앞에");
     has("buy(when=close > open)\nbuy(when=close < open)", Category::Invalid, "`buy`는 한 번만");
-    has("buy(when=close > open, max_positions=0)", Category::Invalid, "`buy`의 `max_positions`은 1 이상 1000 이하");
-    has("buy(when=close > open, size=1.5)", Category::Invalid, "`buy`의 `size`은 0 초과 1 이하");
-    has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`은 0 초과 100 이하");
+    has("buy(when=close > open, max_positions=0)", Category::Invalid, "`buy`의 `max_positions`는 1 이상 1000 이하");
+    has("buy(when=close > open, size=1.5)", Category::Invalid, "`buy`의 `size`는 0 초과 1 이하");
+    has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`는 0 초과 100 이하");
     has("buy(when=close > open)\ntake_profit(20, portion=1.5)", Category::Invalid, "`take_profit`의 `portion`은 0 초과 1 이하여야 합니다");
     has("buy(when=close > open)\ntime_stop(close)", Category::Invalid, "`time_stop`의 `bars`는 숫자여야");
     has("buy(when=close > open)\nplot(close)", Category::Invalid, "`label` 인수가 없습니다");
@@ -261,10 +279,10 @@ fn position_functions_check_their_arguments() {
     compiled("buy(when=close > open, size=size_risk(2, atr(14) * 2))\nadd_position(when=close > shift(close, 1), size=0.5, max_adds=2)\ntake_profit(10, portion=0.5)\ntake_profit(20)\nrebalance(every=\"weekly\", hold=close > sma(close, 20))\n");
     compiled("buy(when=close > open, size=size_volatility())\n");
     has("x = size_risk(2, close)\nbuy(when=close > open)\ny = x + 1\n", Category::Invalid, "`buy`의 `size=` 인수에만 씁니다");
-    has("buy(when=close > open, size=size_risk(0, close))\n", Category::Invalid, "`size_risk`의 `risk_pct`은 0 초과 100 이하여야 합니다");
+    has("buy(when=close > open, size=size_risk(0, close))\n", Category::Invalid, "`size_risk`의 `risk_pct`는 0 초과 100 이하여야 합니다");
     has("buy(when=close > open)\nrebalance(every=\"daily\", hold=close > open)\n", Category::Invalid, "\"weekly\"·\"monthly\"·\"quarterly\" 가운데 하나");
     has("buy(when=close > open)\nrebalance(every=\"monthly\")\n", Category::Invalid, "`rebalance`에 `hold` 인수가 없습니다");
-    has("buy(when=close > open)\nadd_position(when=close > open, max_adds=0)\n", Category::Invalid, "`add_position`의 `max_adds`은 1 이상 100 이하의 정수여야 합니다");
+    has("buy(when=close > open)\nadd_position(when=close > open, max_adds=0)\n", Category::Invalid, "`add_position`의 `max_adds`는 1 이상 100 이하의 정수여야 합니다");
     has("buy(when=close > open)\nadd_position(when=close > open)\nadd_position(when=close < open)\n", Category::Invalid, "`add_position`은 한 번만 쓸 수 있습니다");
 }
 

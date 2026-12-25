@@ -168,6 +168,14 @@ fn topic(word: &str) -> String {
     format!("`{word}`{}", if has_batchim(word) { "은" } else { "는" })
 }
 
+fn topic_phrase(phrase: &str) -> String {
+    let quoted = phrase.strip_suffix('`').and_then(|rest| rest.rsplit_once('`'));
+    match quoted {
+        Some((before, word)) => format!("{before}{}", topic(word)),
+        None => format!("{phrase}은"),
+    }
+}
+
 fn object(word: &str) -> String {
     format!("`{word}`{}", if has_batchim(word) { "을" } else { "를" })
 }
@@ -1001,7 +1009,7 @@ impl<'m> Checker<'m> {
             return Ok(ty);
         }
         let text = self.snippet(span);
-        self.fail(span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()))
+        self.fail(span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)입니다.", topic_phrase(what), ty.korean()))
     }
 
     fn expect_boolean(&mut self, id: ExprId, span: Span, what: &str) -> Check<Ty> {
@@ -1010,7 +1018,7 @@ impl<'m> Checker<'m> {
             return Ok(ty);
         }
         let text = self.snippet(span);
-        self.fail(span, Category::Invalid, format!("{what}은 참거짓이어야 하는데 {}(`{text}`)입니다.", ty.korean()))
+        self.fail(span, Category::Invalid, format!("{} 참거짓이어야 하는데 {}(`{text}`)입니다.", topic_phrase(what), ty.korean()))
     }
 
     fn evaluate_args(&mut self, args: &[Arg], locals: Option<&Locals>) -> Vec<Evaluated> {
@@ -1261,11 +1269,11 @@ impl<'m> Checker<'m> {
 
     fn integer_in(&mut self, id: ExprId, span: Span, what: &str, low: f64, high: f64) -> Check<()> {
         let Some(bounds) = self.graph.constant_bounds(id) else {
-            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+            return self.fail(span, Category::Invalid, format!("{} 컴파일 때 값을 알 수 있는 숫자여야 합니다.", topic_phrase(what)));
         };
         for value in bounds {
             if value.fract() != 0.0 || value < low || value > high {
-                return self.fail(span, Category::Invalid, format!("{what}은 {} 이상 {} 이하의 정수여야 합니다: {}", number_text(low), number_text(high), number_text(value)));
+                return self.fail(span, Category::Invalid, format!("{} {} 이상 {} 이하의 정수여야 합니다: {}", topic_phrase(what), number_text(low), number_text(high), number_text(value)));
             }
         }
         Ok(())
@@ -1275,16 +1283,16 @@ impl<'m> Checker<'m> {
         if self.graph.ty(id) != Ty::Number {
             let ty = self.graph.ty(id);
             let text = self.snippet(span);
-            return self.fail(span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
+            return self.fail(span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)입니다.", topic_phrase(what), ty.korean()));
         }
         let Some(bounds) = self.graph.constant_bounds(id) else {
-            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+            return self.fail(span, Category::Invalid, format!("{} 컴파일 때 값을 알 수 있는 숫자여야 합니다.", topic_phrase(what)));
         };
         for value in bounds {
             let below = if low_open { value <= low } else { value < low };
             if below || value > high || !value.is_finite() {
                 let range = if low_open { format!("{} 초과 {} 이하", number_text(low), number_text(high)) } else { format!("{} 이상 {} 이하", number_text(low), number_text(high)) };
-                return self.fail(span, Category::Invalid, format!("{what}은 {range}여야 합니다: {}", number_text(value)));
+                return self.fail(span, Category::Invalid, format!("{} {range}여야 합니다: {}", topic_phrase(what), number_text(value)));
             }
         }
         Ok(())
@@ -1328,7 +1336,7 @@ impl<'m> Checker<'m> {
                 ArgKind::Length | ArgKind::Lag | ArgKind::Number | ArgKind::Digits => {
                     if ty != Ty::Number {
                         let text = self.snippet(arg_span);
-                        self.report(arg_span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)가 왔습니다.", ty.korean()));
+                        self.report(arg_span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)가 왔습니다.", topic_phrase(&what), ty.korean()));
                         false
                     } else {
                         match spec.kind {
@@ -1377,7 +1385,7 @@ impl<'m> Checker<'m> {
 
     fn lag(&mut self, id: ExprId, span: Span, what: &str) -> Check<()> {
         let Some(bounds) = self.graph.constant_bounds(id) else {
-            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+            return self.fail(span, Category::Invalid, format!("{} 컴파일 때 값을 알 수 있는 숫자여야 합니다.", topic_phrase(what)));
         };
         if let Some(negative) = bounds.into_iter().find(|v| *v < 0.0) {
             return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `{}`은 아직 오지 않은 봉을 봅니다.{}", number_text(negative), self.mode.lookahead_hint()));
@@ -1613,7 +1621,7 @@ impl<'m> Checker<'m> {
         }
         if self.graph.ty(id) != Ty::Number {
             let text = self.snippet(span);
-            return self.fail(span, Category::Invalid, format!("{what}는 숫자여야 하는데 {}(`{text}`)입니다. `shift=25`처럼 정수를 적으세요.", self.graph.ty(id).korean()));
+            return self.fail(span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)입니다. `shift=25`처럼 정수를 적으세요.", topic_phrase(what), self.graph.ty(id).korean()));
         }
         self.integer_in(id, span, what, -limits::PLOT_SHIFT_MAX, limits::PLOT_SHIFT_MAX)?;
         Ok(self.graph.constant(id).map_or(0, |v| v as i32))
