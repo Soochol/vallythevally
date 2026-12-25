@@ -211,15 +211,6 @@ describe("항상 위", () => {
     expect(Object.hasOwn(closed, "alwaysOnTop")).toBe(false);
   });
 
-  test("최대화 창은 항상 위 창보다 위에 놓이되 안전한 z-index 범위를 유지한다", () => {
-    const pinned = setAlwaysOnTop(base, id("a"), true);
-    const layers = windowLayers(pinned, id("c"));
-    expect(layers.get(id("c"))).toBe(5);
-    expect(layers.get(id("a"))).toBe(4);
-    expect(layers.get(id("c"))!).toBeGreaterThan(layers.get(id("a"))!);
-    expect(layers.get(id("a"))!).toBeGreaterThan(layers.get(id("d"))!);
-    for (const value of layers.values()) expect(value).toBeLessThan(50);
-  });
 });
 
 describe("가지런히", () => {

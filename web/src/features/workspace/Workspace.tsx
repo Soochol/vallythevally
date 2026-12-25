@@ -27,7 +27,8 @@ import { DockGroup } from "./DockGroup";
 import { DockTabMenu } from "./DockTabMenu";
 import { SymbolDragOverlay } from "./SymbolDragOverlay";
 import { chooseDockWindow, floatPanelId, useDockInteraction } from "./dockInteraction";
-import { useDockMaximize } from "./useDockMaximize";
+import { enlargedDockRects } from "./enlargedDock";
+import { floatKey, groupKey, useDockMaximize } from "./useDockMaximize";
 import { WindowHost } from "./WindowHost";
 import { DOCK_GAP, useElementSize } from "./size";
 
@@ -69,7 +70,7 @@ export function Workspace() {
   const shown = useMemo(() => (space && pending !== drawn.dock ? drawDock(pending, space, pick).dock : pending), [pending, drawn.dock, space, pick]);
   const maximize = useDockMaximize({ dock: drawn.dock, enabled: mode === "dock", dragging: interaction.dragging });
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).filter((group) => maximize.maximized === null || group.id === maximize.maximized).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, maximize.maximized]);
+  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows]);
   const folded = drawn.folds > 0;
   const watchNoticeRef = useRef<{ session: number; availableW: number; undersized: number } | null>(null);
   const commitRatios = (next: DockPlacement, from: DockPlacement) => useLayoutStore.getState().setDock(carryRatios(dock, from, next));
@@ -139,15 +140,16 @@ export function Workspace() {
   }, []);
 
   const boxes = space && layoutDock(shown.root, space.area, space.gap);
-  const maximizedGroup = boxes?.groups.find(({ group }) => group.id === maximize.maximized);
+  const enlarged = space && boxes && maximize.maximized ? enlargedDockRects(shown, boxes, maximize.maximized, windows, space) : null;
+  const maximizedGroup = boxes?.groups.find(({ group }) => groupKey(group.id) === maximize.maximized)?.group.id ?? null;
   const preview = interaction.preview;
   return (
     <main ref={root} aria-label="작업 영역" className="workspace" data-dock-dragging={interaction.dragging ? "" : undefined} onLostPointerCapture={interaction.lostCapture}>
       {mode === "canvas" && canvas && canvasArea ? <CanvasWorkspace canvas={canvas} windows={windows} refs={refs} area={canvasArea} /> : null}
-      {mode === "dock" && boxes?.groups.map(({ group, rect }, index) => (maximizedGroup && group.id !== maximizedGroup.group.id ? null : <DockGroup key={group.id} group={group} rect={maximizedGroup && space ? { x: 0, y: 0, w: space.area.w, h: space.area.h } : rect} number={index + 1} interaction={interaction} maximized={maximizedGroup !== undefined} onToggleMaximize={() => maximize.toggle(group.id)} />))}
-      {mode === "dock" && space && !maximizedGroup && boxes?.gutters.map((box) => <Divider key={box.path.join("-") || "root"} box={box} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
-      {mode === "dock" && space && !maximizedGroup && boxes && findJunctions(boxes).map((junction) => <DockJunction key={`${junction.rowPath.join("-")}|${junction.columnPath.join("-")}`} junction={junction} layout={boxes} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
-      {mode === "dock" && area && <DockFloats dock={shown} windows={windows} refs={refs} area={area} interaction={interaction} />}
+      {mode === "dock" && boxes?.groups.map(({ group, rect }, index) => <DockGroup key={group.id} group={group} rect={enlarged?.get(groupKey(group.id)) ?? rect} number={index + 1} interaction={interaction} maximized={maximizedGroup === group.id} onToggleMaximize={() => maximize.toggle(groupKey(group.id))} />)}
+      {mode === "dock" && space && !enlarged && boxes?.gutters.map((box) => <Divider key={box.path.join("-") || "root"} box={box} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
+      {mode === "dock" && space && !enlarged && boxes && findJunctions(boxes).map((junction) => <DockJunction key={`${junction.rowPath.join("-")}|${junction.columnPath.join("-")}`} junction={junction} layout={boxes} dock={drawn.dock} space={space} onDraft={setDraft} onCommit={commitRatios} />)}
+      {mode === "dock" && area && <DockFloats dock={shown} windows={windows} refs={refs} area={area} interaction={interaction} enlarged={enlarged} maximized={maximize.maximized} onToggleMaximize={(float) => maximize.toggle(floatKey(float))} />}
       <div ref={parking} hidden inert />
       {windows.map((window) => {
         const group = groupOfWindow(shown.root, window.id);
@@ -157,7 +159,7 @@ export function Workspace() {
           : boxes
             ? (float
                 ? (float.active === window.id ? floatPanelId(float.id) : null)
-                : group?.active === window.id && (!maximizedGroup || group.id === maximizedGroup.group.id)
+                : group?.active === window.id
                   ? `window-panel-${group.id}`
                   : null)
             : null;
@@ -168,7 +170,7 @@ export function Workspace() {
       {mode === "dock" && interaction.grab && <DockTabGhost grab={interaction.grab} />}
       <SymbolDragOverlay />
       <div role="status" className="sr-only">{mode === "dock" ? interaction.landingLabel : ""}</div>
-      {mode === "dock" && interaction.menu && space && <DockTabMenu key={interaction.menu.window} interaction={interaction} dock={drawn.dock} root={root} maximized={maximize.maximized} onToggleMaximize={maximize.toggle} />}
+      {mode === "dock" && interaction.menu && space && <DockTabMenu key={interaction.menu.window} interaction={interaction} dock={drawn.dock} root={root} maximized={maximizedGroup} onToggleMaximize={(group) => maximize.toggle(groupKey(group))} />}
     </main>
   );
 }

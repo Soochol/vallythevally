@@ -15,7 +15,7 @@ export type FrameBindings = {
 
 const HANDLES: readonly ResizeHandle[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false, dragging = false }: {
+export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false, dragging = false, resizable = true }: {
   surface?: "canvas" | "dock-float";
   id: WindowId;
   name: string;
@@ -35,6 +35,7 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, o
   floatId?: string;
   leaving?: boolean;
   dragging?: boolean;
+  resizable?: boolean;
 }) {
   const frame = useRef<HTMLElement>(null);
   const activeWindow = useIsActiveFrame(id);
@@ -88,7 +89,7 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, o
         <div id={panelId} className={`window-panel overflow-${overflow}`} style={insetBottom > 0 ? { paddingBottom: insetBottom } : undefined} />
         {dropActive && dragPayload && kind && <SymbolDropOverlay kind={kind} payload={dragPayload} />}
       </div>
-      {!maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
+      {resizable && !maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
     </section>
   );
 }

@@ -1,7 +1,8 @@
 import { type Area, listInsetBelowArea } from "../../layout/canvas/geometry";
 import { isAlwaysOnTop, rectsForArea, windowLayers } from "../../layout/canvas/arrange";
-import type { WindowRef } from "../../layout/kinds";
-import type { CanvasPlacement } from "../../layout/placement";
+import { enlargedRects, enlargeShare } from "../../layout/enlarge";
+import type { WindowId, WindowRef } from "../../layout/kinds";
+import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
@@ -14,8 +15,10 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
   const interaction = useCanvasInteraction(canvas, windows, refs, area);
   const active = useSelectionStore((s) => s.activeCell);
   const boxes = rectsForArea(interaction.shown, refs, area);
-  const layers = windowLayers(interaction.shown, interaction.maximized);
-  const drawn = new Map(windows.map((window) => [window.id, interaction.maximized === window.id ? { x: 0, y: 0, ...area } : boxes[window.id]!]));
+  const layers = windowLayers(interaction.shown);
+  const placed: ReadonlyMap<WindowId, Rect> = new Map(windows.map((window) => [window.id, boxes[window.id]!]));
+  const focus = windows.find((window) => window.id === interaction.maximized);
+  const drawn = focus ? enlargedRects(placed, focus.id, area, enlargeShare(focus.kind)) : placed;
   const edged = framesWithoutGap(drawn, layers);
   return (
     <div className="canvas-workspace">
@@ -30,6 +33,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               rect={drawn.get(window.id)!}
               insetBottom={listInsetBelowArea(window.kind, drawn.get(window.id)!, area)}
               layer={layers.get(window.id) ?? 1}
+              resizable={!focus}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
               bindings={interaction.bindings(window)}

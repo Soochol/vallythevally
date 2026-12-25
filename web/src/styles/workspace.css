@@ -254,6 +254,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-window); }
 .window-frame[data-dragging] { box-shadow:var(--shadow-drag); }
+.dock-floats[data-enlarged] .window-frame { box-shadow:none; }
 .dock-floats .window-head { height:var(--win-toolbar-h); min-height:var(--win-toolbar-h); align-items:stretch; gap:var(--s1); padding:0 var(--s1); background:var(--raised); --strip-cover:var(--raised); }
 .dock-floats .window-head .window-actions { margin-left:0; }
 .dock-floats .window-head .dock-tab-group:not([data-selected]):hover { background:var(--hover); }

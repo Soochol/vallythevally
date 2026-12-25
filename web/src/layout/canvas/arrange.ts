@@ -200,11 +200,10 @@ export function toggleAlwaysOnTop(placement: CanvasPlacement, id: WindowId): Can
   return setAlwaysOnTop(placement, id, !isAlwaysOnTop(placement, id));
 }
 
-export function windowLayers(placement: CanvasPlacement, maximized: WindowId | null = null): ReadonlyMap<WindowId, number> {
+export function windowLayers(placement: CanvasPlacement): ReadonlyMap<WindowId, number> {
   const { order } = partitionOrder(placement.order, pinnedSet(placement));
   const layers = new Map<WindowId, number>();
   order.forEach((id, index) => layers.set(id, index + 1));
-  if (maximized !== null && layers.has(maximized)) layers.set(maximized, order.length + 1);
   return layers;
 }
 

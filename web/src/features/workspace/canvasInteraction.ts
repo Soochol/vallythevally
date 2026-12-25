@@ -138,11 +138,8 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   };
   const toggleMaximize = (window: WindowState) => {
     gesture.cancel();
-    const state = useLayoutStore.getState();
-    const expected = state.layout.placement.canvas;
-    if (!expected) return;
-    const base = bringToFront(expected, window.id);
-    if (!state.commitCanvas({ session: state.session, expected, next: base })) return;
+    const base = useLayoutStore.getState().layout.placement.canvas;
+    if (!base) return;
     choose(window);
     setMaximization((current) => current?.window === window.id && current.base === base ? null : { window: window.id, base });
     focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
@@ -187,6 +184,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       if (!maximized && windowGrabButton(target)) { press(event, window, { kind: "move" }); return; }
       if (target instanceof Element && (target.closest("[data-resize-handle], [data-skip-canvas-activate]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
       choose(window);
+      if (maximized) return;
       const state = useLayoutStore.getState();
       state.commitCanvas({ session: state.session, expected: canvas, next: bringToFront(canvas, window.id) });
     },
@@ -197,6 +195,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
         const expected = state.layout.placement.canvas;
         if (!expected) return;
         choose(window);
+        if (maximized) return;
         state.commitCanvas({ session: state.session, expected, next: bringToFront(expected, window.id) });
       },
       onPointerDown: (event) => press(event, window, { kind: "move" }),

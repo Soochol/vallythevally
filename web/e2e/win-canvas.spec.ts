@@ -367,11 +367,15 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   const original = await boxOf(frame(page, "cell-0"));
   const originalPlacement = saved(scenario).canvas;
   await doubleClickHead(page, header(page, "cell-0"));
-  expect(await boxOf(frame(page, "cell-0"))).toEqual(await boxOf(stage(page)));
+  await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");
+  const enlarged = await boxOf(frame(page, "cell-0"));
+  expect(enlarged.width * enlarged.height).toBeGreaterThan(original.width * original.height);
+  await expect.poll(() => overlapCount(page)).toBe(0);
   expect(saved(scenario).canvas).toEqual(originalPlacement);
   await cell(page).focus();
   await page.keyboard.press("Escape");
   expect(await boxOf(frame(page, "cell-0"))).toEqual(original);
+  await expect.poll(() => overlapCount(page)).toBe(1);
   await maximizeWindow(page, "차트 1");
   await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");
   await cell(page).focus();
