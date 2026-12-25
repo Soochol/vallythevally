@@ -7,6 +7,7 @@ import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { openSettingsFromLegend } from "./indicator-ui";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -327,15 +328,15 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
 
-  await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
-  const detailHead = rightPanel(page).locator(".crp-detail-head");
+  await openSettingsFromLegend(page, "m20");
+  const detailHead = rightPanel(page).locator(".ia-line[data-expanded]");
   await expect(detailHead).toBeVisible();
   const detailByDensity: Record<string, number> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
     detailByDensity[density] = (await boxMetrics(detailHead)).height;
   }
-  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([36, 36, 36, 36]);
+  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([24, 28, 32, 38]);
   expect(detailByDensity.spacious).toBe(detailByDensity.normal);
   expect(detailByDensity.nano).toBe(detailByDensity.micro);
 
@@ -417,7 +418,7 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
   await checkDenseFloors(rightPanel(page));
 
-  await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
+  await openSettingsFromLegend(page, "m20");
   const panel = rightPanel(page);
   await panel.locator(".ma-dot").first().click();
   await panel.getByRole("button", { name: "색 더 보기", exact: true }).click();
@@ -551,7 +552,7 @@ test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 �
   seedWorkspace(scenario);
   await openDesktop(page);
 
-  await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
+  await openSettingsFromLegend(page, "m20");
   const plainSeg = rightPanel(page).locator('.ui-seg[data-variant="plain"]').first();
   await expect(plainSeg).toBeVisible();
   await expect(rightPanel(page).locator('.ui-seg[data-variant="boxed"]')).toHaveCount(0);

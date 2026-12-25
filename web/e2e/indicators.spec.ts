@@ -5,7 +5,7 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { parseChartSettings } from "../src/chart/settings";
 import { type Scenario, barTimes, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { addTyped, closeAdd, detailRegion, kindOption, openAdd, rightPanel } from "./indicator-ui";
+import { addTyped, closeAdd, detailRegion, kindOption, openAdd, rightPanel, openSettingsFromLegend, closeGear } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030" });
@@ -354,8 +354,8 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
   await page.keyboard.press("Control+s");
   await pollSaved(saved).toEqual([...baseMaColors, ["ind-5"], ["ind-6"]]);
 
-  const openMaStyle = async (name: string, period: number) => {
-    await page.getByRole("button", { name: `${name} 설정 열기`, exact: true }).click();
+  const openMaStyle = async (period: number) => {
+    await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
     const panel = detailRegion(page, "이동평균 설정");
     await expect(panel).toBeVisible();
     const dot = panel.getByRole("button", { name: `이동평균 ${period} 색·굵기`, exact: true });
@@ -363,7 +363,7 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
     return { panel, theme: panel.getByRole("group", { name: "테마 색", exact: true }), table: panel.getByRole("group", { name: "색상표", exact: true }) };
   };
 
-  const first = await openMaStyle("이동평균 9", 9);
+  const first = await openMaStyle(9);
   await expect(first.table.getByRole("button")).toHaveCount(40);
   await expect(first.theme.getByRole("button")).toHaveCount(8);
   for (let i = 17; i <= 24; i += 1) {
@@ -375,7 +375,7 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
   await page.keyboard.press("Control+s");
   await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["ind-6"]]);
 
-  const second = await openMaStyle("이동평균 11", 11);
+  const second = await openMaStyle(11);
   await second.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
   await expect(second.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(second.theme.getByRole("button", { pressed: true })).toHaveCount(0);
@@ -385,13 +385,13 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const again = await openMaStyle("이동평균 9", 9);
+  const again = await openMaStyle(9);
   await expect(again.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
   await again.table.getByRole("button", { name: "청록 #00A993", exact: true }).click();
   await page.keyboard.press("Control+s");
   await pollSaved(saved).toEqual([...baseMaColors, ["pal-teal-base"], ["pal-blue-soft"]]);
 
-  const last = await openMaStyle("이동평균 11", 11);
+  const last = await openMaStyle(11);
   await expect(last.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await last.theme.getByRole("button", { name: /^테마 17 / }).click();
   await page.keyboard.press("Control+s");
@@ -429,7 +429,7 @@ test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구�
     lineVisibility: [true, true, true, true, true],
   });
 
-  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  await openSettingsFromLegend(page, "i1");
   const editor = detailRegion(page, "일목균형표 9 26 52 26 설정");
   await expect(editor).toBeVisible();
 
@@ -476,7 +476,7 @@ test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구�
     lineVisibility: [false, false, true, true, false],
   });
 
-  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  await openSettingsFromLegend(page, "i1");
   await expect(editor.getByRole("switch", { name: "구름대", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(editor.getByRole("switch", { name: "전환선", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect(editor.getByRole("switch", { name: "기준선", exact: true })).toHaveAttribute("aria-checked", "false");
@@ -534,7 +534,7 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   expect(initialLegend.values).toHaveLength(6);
   expect(initialLegend.values.at(-1)?.text).toMatch(/^(양운|음운) /);
 
-  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  await openSettingsFromLegend(page, "i1");
   const editor = detailRegion(page, "일목균형표 9 26 52 26 설정");
   await expect(editor).toBeVisible();
 
@@ -624,7 +624,7 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   await expect.poll(async () => (await legendState()).tokens).toEqual(["7", "22", "44", "10"]);
   await expect.poll(readState).toEqual(cloudStyled);
 
-  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  await openSettingsFromLegend(page, "i1");
   const reopened = detailRegion(page, "일목균형표 7 22 44 10 설정");
   await expect(reopened).toBeVisible();
   await reopened.getByRole("group", { name: "선행스팬 A (양운)", exact: true }).getByRole("button", { name: /^테마 상승/ }).click();
@@ -760,7 +760,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   const ma20Btn = page.getByRole("button", { name: "이동평균 20 설정 열기", exact: true });
   await expect(ma20Btn).toBeVisible();
-  await ma20Btn.click();
+  await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const panel = detailRegion(page, "이동평균 설정");
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
@@ -773,7 +773,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await expect(picker).toBeHidden();
   await page.keyboard.press("Control+s");
   await pollSaved(savedMaColors).toEqual(["ind-1", "#F6E3A0", "ind-3", "ind-4", "ind-5", "ind-6"]);
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(rightPanel(page)).toBeHidden();
 
   const legendContrast = () =>
@@ -812,11 +812,11 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await expect.poll(async () => (await legendContrast()).ratio).toBeGreaterThanOrEqual(3.5);
   expect(savedMaColors()).toEqual(["ind-1", "#F6E3A0", "ind-3", "ind-4", "ind-5", "ind-6"]);
 
-  await ma20Btn.click();
+  await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
   await expect(panel.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();
-  await page.keyboard.press("Escape");
+  await closeGear(page);
 
   await openSystemSettings(page);
   await sysDialog.getByRole("tab", { name: /^화면/ }).click();

@@ -7,6 +7,7 @@ import { installChartProbe } from "./chart-probe";
 import { expandDock } from "./drawing-probe";
 import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved, openChart } from "./harness";
 import { chartHead, chartPriceRow } from "./chart-head";
+import { openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -244,17 +245,17 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await expect(hide).toBeFocused();
   await expect(hide).toHaveCSS("opacity", "1");
   readable(await geometry(page));
-  await name.click();
+  await openSettingsFromLegend(page, name);
   const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const detail = panel.getByRole("region", { name: "거래량 설정", exact: true });
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("거래량");
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await name.click();
+  await closeGear(page);
+  await openSettingsFromLegend(page, name);
   await detail.getByRole("button", { name: /자세히/ }).click();
   await detail.getByRole("button", { name: "접기", exact: true }).click();
-  await expect(panel).toBeHidden();
+  await expect(detail).toHaveCount(0);
+  await closeGear(page);
   const expand = volume.getByRole("button", { name: "거래량 패널 펼치기", exact: true });
   await expect(expand).toHaveAttribute("aria-expanded", "false");
   await settle(page, 4);

@@ -105,7 +105,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const editing = useIndicatorPreview((s) => (s.current?.cellId === cellId && s.current.preview.kind === "edit" ? s.current.preview : null));
   const instancesOf = (kind: IndicatorKind) => settings.indicators.filter((item) => item.spec.kind === kind);
   const detail = inline?.detail ?? null;
-  const expandedIndex = detail === null ? -1 : rows.findIndex((row) => row.kind === "switch" && row.candidate.kind === detail.kind && row.count > 0);
+  const expandedIndex = detail === null ? -1 : rows.findIndex((row) => row.kind === "switch" && row.candidate.kind === detail.kind);
   const expandedKind = expandedIndex < 0 ? null : detail!.kind;
   const scroller = useRef<HTMLDivElement>(null);
   const scrollBefore = useRef<number | null>(null);
@@ -115,7 +115,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const optionId = (index: number) => `${ids}-option-${index}`;
 
   useEffect(() => { setActive(0); setDriven(false); }, [input, section]);
-  useEffect(() => { if (detail !== null) setInput(""); }, [detail]);
+  useEffect(() => { if (detail !== null && expandedIndex < 0) setInput(""); }, [detail]);
   const pointRow = (index: number) => { setActive(index); setDriven(true); };
   useEffect(() => {
     if (focusNonce > 0 && detail === null) inputRef.current?.focus();

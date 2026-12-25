@@ -10,7 +10,7 @@ import {
 } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { pickBarCount, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend } from "./indicator-ui";
 import {
   type Scenario,
   cell,
@@ -379,7 +379,7 @@ test("차트 설정 패널 지표 탭의 같은 주기에 모두 적용은 표�
   const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
   await cell(page, 1).getByRole("button", { name: "지표 5개 펼치기", exact: true }).click();
 
-  await ma9Button(page, 1).click();
+  await openSettingsFromLegend(page, cell(page, 1).locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   const maDetail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(maDetail).toBeVisible();
   await maDetail.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
@@ -387,7 +387,6 @@ test("차트 설정 패널 지표 탭의 같은 주기에 모두 적용은 표�
   await maDetail.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(maDetail).toHaveCount(0);
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
 
   await switchToLineFromRightPanel(rightPanel);
 

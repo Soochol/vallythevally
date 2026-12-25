@@ -7,7 +7,7 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 import { selectOption } from "./select-option";
 
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
@@ -114,7 +114,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await expect(legendRow(page, "ma")).toContainText("이동평균");
-  await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
   const detail = page.getByRole("dialog", { name: "차트 설정 패널", exact: true }).getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
@@ -128,7 +128,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
 });
@@ -136,7 +136,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
 test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page, scenario }) => {
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
-  await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
   const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const detail = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
@@ -146,7 +146,7 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   const indicatorTitle = await colorWindow(page).locator(".pop-frame-title").textContent();
   await page.keyboard.press("Escape");
   await expect(colorWindow(page)).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(panel).toHaveCount(0);
 
   const chart = (await chartOf(cell(page)).boundingBox())!;

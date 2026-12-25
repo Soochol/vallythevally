@@ -8,7 +8,7 @@ import { kstDateOf } from "../src/chart/barJump";
 import { extractPeriodSettings, parseChartSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 function investorRow(day: KstDate, foreign: number, institution: number): InvestorNetSharesDay {
   return {
@@ -161,7 +161,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   expect(investorRequests).toHaveLength(1);
   expect(programRequests.some((u) => new URL(u).searchParams.get("period") === "D")).toBe(true);
 
-  await foreignRow.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, foreignRow.locator("[data-indicator-edit]").first());
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "외국인 순매수 설정" });
 
@@ -181,7 +181,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
 
   await graph.getByRole("button", { name: "오실레이터", exact: true }).click();
   await expect(foreignRow).not.toContainText("누적");
-  await panel.press("Escape");
+  await closeGear(page);
 
   await pickChartPeriod(page, "주");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -192,10 +192,10 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
 
-  await foreignRow.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, foreignRow.locator("[data-indicator-edit]").first());
   const weeklyDetail = panel.getByRole("region", { name: "외국인 순매수 설정" });
   await weeklyDetail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await panel.press("Escape");
+  await closeGear(page);
   await page.mouse.move(2, 2);
 
   const weekExpectedShares = `+${(expectedWeeklyShares / 1e4).toFixed(1)}만주`;
@@ -310,7 +310,7 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
 
-  await instRow.locator("[data-indicator-edit]").first().click();
+  await openSettingsFromLegend(page, instRow.locator("[data-indicator-edit]").first());
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
   await expect(detail).toBeVisible();
@@ -325,7 +325,7 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   expect(await plotWidth(page)).toBe(widthBefore);
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await panel.press("Escape");
+  await closeGear(page);
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("독립");
   await expect.poll(() => plotWidth(page)).toBe(widthBefore);

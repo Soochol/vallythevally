@@ -3,7 +3,7 @@ import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { parseChartSettings } from "../src/chart/settings";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
 import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart } from "./harness";
-import { addInput, detailRegion, kindOption, openAdd } from "./indicator-ui";
+import { addInput, detailRegion, kindOption, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
@@ -69,9 +69,9 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
 
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   await expect(page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(totalsRow.locator("[data-indicator-values]")).toHaveText(`${NET_SHARES}${RATIO}`);
 
   const periods = chartPeriods(page);
@@ -138,7 +138,7 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
   await expect(totalsRow).toHaveCount(1);
   await expect(totalsRow).toContainText(NET_SHARES);
 
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   const popover = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
   await popover.getByRole("button", { name: "금액(억 원)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 금액");
@@ -187,12 +187,12 @@ test("호가비 스위치를 끄면 마우스를 올린 봉의 호가비만 사�
   await page.mouse.move(2, 2);
   await expect(values).toBeHidden();
 
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   const toggle = detailRegion(page, "총잔량 설정").getByRole("switch", { name: "호가비 함께 보기" });
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await hoverChart();
   await expect(values).toBeVisible();
   await expect(values).toHaveText(NET_SHARES);
@@ -242,7 +242,7 @@ test("매도·매수 따로를 고르면 두 총잔량이 각각 보이고 한�
   const totalsRow = page.locator("[data-indicator-row='qt']");
   const values = totalsRow.locator("[data-indicator-values]");
   await page.mouse.move(2, 2);
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   const detail = detailRegion(page, "총잔량 설정");
   const ask = detail.getByRole("switch", { name: "매도 총잔량" });
   const bid = detail.getByRole("switch", { name: "매수 총잔량" });
@@ -255,7 +255,7 @@ test("매도·매수 따로를 고르면 두 총잔량이 각각 보이고 한�
   await ask.click();
   await expect(values).toHaveText(`매수${formatVolume(BID_SHARES)}`);
   await expect(bid).toBeDisabled();
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await saveLayout(page);
   await reloadChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -392,7 +392,7 @@ test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지
   const totalsRow = page.locator("[data-indicator-row='qt']");
   await expect(totalsRow).toContainText("총잔량 금액");
 
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
   const detail = rightPanel.getByRole("region", { name: "총잔량 금액 설정", exact: true });
@@ -403,7 +403,7 @@ test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지
     }, theme);
     await assertUnitGridNoOverlap(detail, `legend-panel ${theme}`);
   }
-  await page.keyboard.press("Escape");
+  await closeGear(page);
   await expect(rightPanel).toHaveCount(0);
 
   const gear = page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
@@ -412,7 +412,7 @@ test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지
   const panelBox = await rightPanel.boundingBox();
   expect(Math.round(panelBox!.width)).toBe(320);
 
-  await totalsRow.locator("[data-indicator-edit]").click();
+  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
   await expect(rightPanel.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();
   for (const theme of THEME_CASES) {
     await page.evaluate((t) => {
@@ -603,7 +603,7 @@ test.describe("호가비 지표", () => {
     await page.clock.fastForward(5_000);
     await expect(ratioRow).toContainText("1.34배");
 
-    await ratioRow.locator("[data-indicator-edit]").click();
+    await openSettingsFromLegend(page, ratioRow.locator("[data-indicator-edit]"));
     const detail = detailRegion(page, "호가비 설정");
     await expect(detail).toBeVisible();
     const graph = detail.getByRole("group", { name: "그래프" });
@@ -614,7 +614,7 @@ test.describe("호가비 지표", () => {
     await expect(detail.getByRole("group", { name: "매수 많음 색" })).toBeVisible();
     await detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
     await expect(detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await page.keyboard.press("Escape");
+    await closeGear(page);
 
     const periods = chartPeriods(page);
     await periods.getByRole("button", { name: "일", exact: true }).click();
@@ -627,7 +627,7 @@ test.describe("호가비 지표", () => {
     await expect(ratioRow).toHaveCount(1);
     await expect(ratioRow).toContainText("1.34배");
 
-    await ratioRow.locator("[data-indicator-edit]").click();
+    await openSettingsFromLegend(page, ratioRow.locator("[data-indicator-edit]"));
     await expect(detailRegion(page, "호가비 설정").getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 });

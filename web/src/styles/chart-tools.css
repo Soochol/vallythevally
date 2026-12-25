@@ -79,6 +79,7 @@
 .ia-detail-chips { display:flex; flex-wrap:wrap; align-items:center; gap:var(--ctrl-gap-s); min-width:0; }
 .ia-detail-actions { display:flex; flex:none; margin-left:auto; }
 .ia-detail-body { min-width:0; padding:var(--ctrl-gap-s) var(--ctrl-pad) var(--ctrl-pad); }
+.ia-detail>.ip-foot { position:sticky; bottom:0; background:var(--overlay); }
 .ia-group { padding:var(--ctrl-pad-x) var(--ctrl-pad) var(--ctrl-gap-s); font-size:var(--ctrl-fs-sub); font-weight:500; color:var(--text-3); }
 .ia-row { display:flex; align-items:center; gap:var(--ctrl-gap); width:100%; min-height:var(--ctrl-row); padding:0 var(--ctrl-pad); border-radius:0; font-size:var(--ctrl-fs-b); color:var(--text); cursor:pointer; }
 .ia-list[data-driven] .ia-row[data-current] { background:var(--hover); }

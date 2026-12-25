@@ -4,7 +4,7 @@ import type { QuoteDepthSource } from "../src/api/generated/QuoteDepthSource";
 import { formatPrice, formatVolume } from "../src/lib/format";
 import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
 import { cell, chartPeriods, expect, test } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 async function countHeatmapPixels(page: Page): Promise<{ ask: number; bid: number }> {
   return page.evaluate(() => {
@@ -112,11 +112,11 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
     return now.ask > baseline.ask + 100 && now.bid > baseline.bid + 100;
   }).toBe(true);
 
-  await heatRow.getByRole("button", { name: "호가 잔량 히트맵 설정 열기", exact: true }).click();
+  await openSettingsFromLegend(page, heatRow.getByRole("button", { name: "호가 잔량 히트맵 설정 열기", exact: true }));
   const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "호가 잔량 히트맵 설정", exact: true });
   await detail.getByRole("group", { name: "잔량 기준" }).getByRole("button", { name: "종가 호가", exact: true }).click();
-  await panel.press("Escape");
+  await closeGear(page);
   await page.mouse.move(0, 0);
 
   await expect(heatRow).toContainText(`${formatPrice(lastBar.c + 100, false)} ${formatVolume(3_210)}`);

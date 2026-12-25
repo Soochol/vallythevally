@@ -6,12 +6,13 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { detailRegion, openPanelPlace, rightPanel } from "./indicator-ui";
+import { closeGear, detailRegion, openPanelPlace, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 
-async function collapsePanel(page: Page, id: string) {
-  const bubble = await openPanelPlace(page, id);
+async function collapsePanel(page: Page, label: string) {
+  const bubble = await openPanelPlace(page, label);
   await bubble.getByRole("button", { name: "접기", exact: true }).click();
   await expect(bubble).toHaveCount(0);
+  await closeGear(page);
 }
 
 async function settings(scenario: Scenario) {
@@ -55,7 +56,7 @@ async function resize(page: Page) {
 
 test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
   await open(page, scenario);
-  await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
+  await openSettingsFromLegend(page, "rsi");
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
@@ -76,12 +77,11 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: ["ind-2"], width: 1 });
   await detail.getByRole("textbox", { name: "기간", exact: true }).fill("12");
   await expect(row(page, "rsi")).toContainText("12");
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toHaveCount(0);
+  await closeGear(page);
   await expect(row(page, "rsi")).toContainText("12");
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 12, signal: null });
-  await expect(row(page, "rsi").getByRole("button", { name: /설정 열기/ })).toBeFocused();
+  await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
 });
 
 test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패널은 최신 값 한 줄이다", async ({ page, scenario }) => {
@@ -92,7 +92,7 @@ test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패�
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).panels[0]?.stretch).toBeGreaterThan(0.25);
   const resized = await heights(page);
-  await collapsePanel(page, "volume");
+  await collapsePanel(page, "거래량");
   await expect.poll(() => heights(page).then((values) => values[1])).toBeLessThanOrEqual(31);
   await expect(row(page, "volume")).toContainText(/거래량.*\d/);
   await page.keyboard.press("Control+s");
@@ -117,7 +117,7 @@ for (const key of ["T", "H"]) {
     const mutations: string[] = [];
     page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/drawings") && request.method() !== "GET") mutations.push(request.method()); });
     await cell(page).focus(); await page.keyboard.press(key);
-    await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
+    await openSettingsFromLegend(page, "ma");
     const detail = detailRegion(page, "이동평균 설정");
     await detail.locator('[data-ma-line="ma"] input[data-field="period"]').fill("7");
     await detail.getByRole("button", { name: "이동평균 7 색·굵기", exact: true }).click();
@@ -128,11 +128,11 @@ for (const key of ["T", "H"]) {
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toHaveCount(0);
     await expect(detail).toBeVisible();
     await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
-    await rightPanel(page).press("Escape");
+    await closeGear(page);
     await row(page, "ma").hover();
     await row(page, "ma").getByRole("button", { name: /숨기기/ }).click();
     await resize(page);
-    await collapsePanel(page, "rsi");
+    await collapsePanel(page, "RSI");
     await page.keyboard.press("Control+s");
     await pollSaved(async () => (await settings(scenario)).panels[1]?.collapsed).toBe(true);
     expect(scenario.documents.drawings("005930")).toEqual(before);
@@ -214,7 +214,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, 
       const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
       if (await fold.count()) await fold.first().click();
       await row(page, "ma").hover();
-      await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
+      await openSettingsFromLegend(page, "ma");
       await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -225,7 +225,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, 
 for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", "가격 패널 지표", "10"]] satisfies [string, string, string][]) {
   test(`${label}는 차트 설정 패널을 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
     await open(page, scenario);
-    await row(page, id).getByRole("button", { name: /설정 열기/ }).click();
+    await openSettingsFromLegend(page, id);
     const detail = detailRegion(page, /설정$/);
     await expect(detail).toBeVisible();
     const input = id === "ma"
@@ -348,37 +348,33 @@ test.describe("범례 패널 회귀", () => {
     await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ panels: [{ id: "p0", stretch: 0.25 }, { id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.3 }, { id: "p3", stretch: 0.3 }, { id: "p4", stretch: 0.3 }, { id: "p5", stretch: 0.3 }] });
   });
 
-  test("같은 지표 이름을 다시 눌러도 창은 그대로이고 처음 값으로는 처음 연 설정으로 돌아간다", async ({ page, scenario }) => {
+  test("펼친 설정의 처음 값으로는 펼칠 때의 설정으로 돌아간다", async ({ page, scenario }) => {
     await openPanels(page, scenario);
-    const name = row(page, "rsi0").getByRole("button", { name: /설정 열기/ });
     await row(page, "rsi0").hover();
-    await name.click();
+    await openSettingsFromLegend(page, "rsi0");
     const detail = detailRegion(page, "RSI 14 설정");
     await detail.getByRole("textbox", { name: "기간", exact: true }).fill("9");
     await expect(row(page, "rsi0")).toContainText("RSI 9");
-    await name.click();
-    await expect(detail).toBeVisible();
     await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
     await expect(row(page, "rsi0")).toContainText("RSI 14");
     await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [ { id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, { id: "rsi0", spec: { period: 14 } }, ...Array.from({ length: 5 }, (_, i) => ({ id: `rsi${i + 1}` })) ] });
   });
 
-  test("다른 지표 이름은 한 번 눌러 패널을 닫지 않고 전환하며 Esc는 각 지표에서 바꾼 값을 그대로 둔다", async ({ page, scenario }) => {
+  test("다른 지표의 설정으로 옮겨 가도 각 지표에서 바꾼 값을 그대로 둔다", async ({ page, scenario }) => {
     await openPanels(page, scenario);
     await row(page, "rsi0").hover();
-    await row(page, "rsi0").getByRole("button", { name: /설정 열기/ }).click();
+    await openSettingsFromLegend(page, "rsi0");
     const first = detailRegion(page, "RSI 14 설정");
     await first.getByRole("textbox", { name: "기간", exact: true }).fill("9");
     await expect(row(page, "rsi0")).toContainText("RSI 9");
     await row(page, "rsi1").hover();
-    await row(page, "rsi1").getByRole("button", { name: /설정 열기/ }).click();
+    await openSettingsFromLegend(page, "rsi1");
     const next = detailRegion(page, "RSI 14 설정");
     await expect(next).toBeVisible();
     await expect(next.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("14");
     await next.getByRole("textbox", { name: "기간", exact: true }).fill("25");
     await expect(row(page, "rsi1")).toContainText("RSI 25");
-    await page.keyboard.press("Escape");
-    await expect(rightPanel(page)).toHaveCount(0);
+    await closeGear(page);
     await expect(row(page, "rsi0")).toContainText("RSI 9");
     await expect(row(page, "rsi1")).toContainText("RSI 25");
     await page.keyboard.press("Control+s");
@@ -401,7 +397,7 @@ test.describe("범례 패널 회귀", () => {
     await row(page, "volume").hover();
     for (const command of ["toggle", "remove"]) await expect.poll(() => opacityOf("volume", command)).toBe("1");
 
-    await collapsePanel(page, "rsi");
+    await collapsePanel(page, "RSI");
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
     await expect(row(page, "rsi").getByRole("button", { name: /패널 펼치기/ })).toBeVisible();
     await expect.poll(() => opacityOf("rsi", "collapse")).toBe("1");

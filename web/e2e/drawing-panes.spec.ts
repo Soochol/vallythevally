@@ -438,7 +438,7 @@ test("RSI 숨기기와 패널 접기는 드로잉을 화면에서 빼고 개체 
   await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(true);
   await expect(tree).not.toContainText("지표 숨김");
 
-  const bubble = await openPanelPlace(page, "rsi");
+  const bubble = await openPanelPlace(page, "RSI");
   await bubble.getByRole("button", { name: "접기", exact: true }).click();
   await expect(bubble).toHaveCount(0);
   await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(false);

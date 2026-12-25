@@ -5,7 +5,7 @@ import { PALETTE_HEX } from "../src/lib/colors";
 import { installFrameProbe } from "./frame-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
 import { chartPoint, drawings, open } from "./drawing-probe";
-import { configButton, detailRegion, rightPanel } from "./indicator-ui";
+import { kindRow, detailRegion, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 
 function seedRsi(scenario: Scenario) {
@@ -138,7 +138,7 @@ test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되�
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
   await expect(rightPanel(page)).toBeVisible();
   await rightPanel(page).getByRole("tab", { name: /^지표/ }).click();
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
 
   const detail = detailRegion(page, "RSI 14 설정");
   const more = detail.getByRole("button", { name: "색 더 보기", exact: true });
@@ -209,7 +209,7 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
   await expect(rightPanel(page)).toBeVisible();
   await rightPanel(page).getByRole("tab", { name: /^지표/ }).click();
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await detail.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "빨강 #EE6D76", exact: true }).click();
 

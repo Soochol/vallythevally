@@ -4,7 +4,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
-import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
+import { closeGear, detailRegion, kindRow, kindSwitch, listNumber, openAdd, openGear, openGearDetail, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 import { layoutTrigger, addWindow } from "./workspace-overview";
 
@@ -43,12 +43,12 @@ async function saveLayout(page: Page) {
   await page.keyboard.press("Control+s");
 }
 
-test("범례의 숫자를 누르면 차트 설정 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
+test("지표 목록의 숫자를 누르면 그 줄 아래 입력 칸에 초점이 가고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await expect(row(page, "m20")).toContainText("이동평균 20");
-  await row(page, "m20").locator("[data-indicator-token]").click();
-  await expect(page.getByRole("dialog", { name: "이동평균 20 설정", exact: true })).toHaveCount(0);
+  await openGear(page);
+  await listNumber(page, "이동평균 20 기간").click();
   const detail = detailRegion(page, "이동평균 설정");
   const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
   await expect(period).toBeFocused();
@@ -58,10 +58,10 @@ test("범례의 숫자를 누르면 차트 설정 패널이 그 칸에 초점을
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
-test("Esc는 차트 설정 패널을 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
+test("Esc는 펼친 설정과 패널을 차례로 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
-  await row(page, "rsi").locator("[data-indicator-edit]").click();
+  await openGearDetail(page, "RSI");
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail.getByRole("button", { name: "처음 값으로", exact: true })).toBeDisabled();
   await detail.locator('input[data-field="period"]').fill("21");
@@ -70,8 +70,7 @@ test("Esc는 차트 설정 패널을 닫기만 하고 바꾼 값을 남기며, �
   await expect(row(page, "rsi")).toContainText("RSI 14");
   await detail.locator('input[data-field="period"]').fill("9");
   await expect(row(page, "rsi")).toContainText("RSI 9");
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
+  await closeGear(page);
   await expect(row(page, "rsi")).toContainText("RSI 9");
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([
@@ -83,12 +82,11 @@ test("Esc는 차트 설정 패널을 닫기만 하고 바꾼 값을 남기며, �
 test("Ctrl+Z는 차트 설정 패널에서 바꾼 지표 설정을 되돌리고 알린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
-  await row(page, "rsi").locator("[data-indicator-edit]").click();
+  await openGearDetail(page, "RSI");
   const detail = detailRegion(page, "RSI 14 설정");
   await detail.locator('input[data-field="period"]').fill("9");
   await expect(row(page, "rsi")).toContainText("RSI 9");
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
+  await closeGear(page);
   await cell(page).focus();
   await page.keyboard.press("Control+z");
   await expect(row(page, "rsi")).toContainText("RSI 14");
@@ -112,11 +110,9 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   await page.keyboard.press("Escape");
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "rsi", period: 14, signal: null }]);
-  const rsiRow = page.locator("[data-indicator-row]", { hasText: "RSI 14" });
-  await rsiRow.locator("[data-indicator-token]").click();
+  await openGearDetail(page, "RSI");
   await detailRegion(page, "RSI 14 설정").locator('input[data-field="period"]').fill("7");
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
+  await closeGear(page);
   await openAdd(page);
   await kindOption(page, "RSI").click();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
@@ -189,6 +185,7 @@ test("위 막대에는 지표 단추가 없고 단축키로 지표 더하기 창
   await page.keyboard.press("Escape");
   await expect(addDialog(page)).toBeHidden();
   await row(page, "m20").locator("[data-indicator-edit]").click();
+  await page.getByRole("dialog", { name: "이동평균 20", exact: true }).getByRole("button", { name: "설정 모두 보기", exact: true }).click();
   await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
 });
 
@@ -215,14 +212,14 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고 차트 설정 탭�
   await expect(panel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("차트 설정 패널의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
+test("펼친 설정의 자세히에는 패널 합치기와 나누기가 있고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
   seed(scenario, [VOLUME, { ...RSI, panel: "p1" }], [{ id: "p1", stretch: 1 }]);
   await open(page);
-  await row(page, "rsi").locator("[data-indicator-edit]").click();
+  await openGearDetail(page, "RSI");
   const detail = detailRegion(page, "RSI 14 설정");
   await detail.getByRole("button", { name: /자세히/ }).click();
   await expect(detail.getByRole("group", { name: "패널 자리" })).toHaveCount(0);
-  await expect(detail.getByRole("button", { name: /패널에 합치기/ })).toHaveCount(0);
+  await expect(detail.getByRole("group", { name: "패널 합치기와 나누기" }).getByRole("button", { name: "새 패널로 나누기", exact: true })).toBeEnabled();
   await expect(detail.getByRole("group", { name: "패널 순서와 접기" })).toBeVisible();
   await detail.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
   await saveLayout(page);
@@ -264,13 +261,11 @@ test("차트 설정·지표 패널·팝오버·메뉴·단축키·시스템 설�
   await page.keyboard.press("Escape");
   await expect(ia).toBeHidden();
 
-  await row(page, "m20").locator("[data-indicator-edit]").click();
+  await openGearDetail(page, "이동평균");
   const panel = rightPanel(page);
-  await expect(panel).toBeVisible();
   expect(await bg(panel)).toBe(overlay);
-  expect(await bg(panel.locator(".crp-detail"))).toBe("rgba(0, 0, 0, 0)");
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
+  expect(await bg(panel.locator(".ia-detail"))).toBe("rgba(0, 0, 0, 0)");
+  await closeGear(page);
 
   await layoutTrigger(page).focus();
   await page.keyboard.press("Shift+Slash");
@@ -315,7 +310,7 @@ test("패널에서 RSI를 켜고 설정으로 들어가 기간을 9로 바꾸면
   await expect.poll(lastRsiValue).not.toBeNull();
   const valueAt14 = await lastRsiValue();
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
@@ -330,17 +325,18 @@ test("패널에서 RSI를 켜고 설정으로 들어가 기간을 9로 바꾸면
   await expect(page.getByRole("dialog", { name: /RSI.*설정$/ })).toHaveCount(0);
 });
 
-test("설정 화면에서 목록 단추와 Esc 한 번은 목록으로 돌아오고 검색어가 남으며, 목록에서 Esc는 패널을 닫는다", async ({ page, scenario }) => {
+test("펼친 설정에서 Esc 한 번은 접고 검색어를 남기며 검색 칸으로 돌아오고, 한 번 더 누르면 패널을 닫는다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await openRightPanel(page);
 
   await panelSearch(page).fill("rsi");
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
+  await expect(rightPanel(page).getByRole("button", { name: "지표 목록으로", exact: true })).toHaveCount(0);
 
-  await detail.getByRole("button", { name: "지표 목록으로", exact: true }).click();
+  await kindRow(page, "RSI").click();
   await expect(detail).toHaveCount(0);
   await expect(panelSearch(page)).toHaveValue("rsi");
   await expect(panelSearch(page)).toBeFocused();
@@ -358,13 +354,12 @@ test("설정 화면에서 목록 단추와 Esc 한 번은 목록으로 돌아오
   await expect(rightPanel(page)).toBeHidden();
 });
 
-test("범례의 숫자 토큰을 누르면 차트 설정 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫은 뒤 다시 누르면 패널이 다시 열린다", async ({ page, scenario }) => {
+test("지표 목록의 숫자를 누르면 그 입력 칸의 값이 선택되고, 패널을 닫은 뒤 다시 눌러도 같다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await openRightPanel(page);
 
-  await row(page, "rsi").locator('[data-indicator-token="period"]').click();
-  await expect(page.getByRole("dialog", { name: "RSI 14 설정", exact: true })).toHaveCount(0);
+  await listNumber(page, "RSI 14 기간").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
@@ -376,14 +371,9 @@ test("범례의 숫자 토큰을 누르면 차트 설정 패널의 그 입력칸
   });
   expect(selection).toEqual({ start: 0, end: 2, value: "14" });
 
-  await page.keyboard.press("Escape");
-  await expect(detail).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
-
-  await row(page, "rsi").locator('[data-indicator-token="period"]').click();
-  await expect(page.getByRole("dialog", { name: "RSI 14 설정", exact: true })).toHaveCount(0);
-  await expect(detail).toBeVisible();
+  await closeGear(page);
+  await openRightPanel(page);
+  await listNumber(page, "RSI 14 기간").click();
   await expect(detail.locator('input[data-field="period"]')).toBeFocused();
 });
 
@@ -393,7 +383,7 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "이동평균").click();
+  await kindRow(page, "이동평균").click();
   const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
 
@@ -459,7 +449,7 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
     lineVisibility: [true, true, true, true, true],
   });
 
-  await configButton(page, "일목균형표").click();
+  await kindRow(page, "일목균형표").click();
   const detail = detailRegion(page, "일목균형표 9 26 52 26 설정");
   await expect(detail).toBeVisible();
 
@@ -530,7 +520,7 @@ test("설정 화면에서 지우면 같은 종류가 더 있으면 그 지표로
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const firstDetail = detailRegion(page, "RSI 14 설정");
   await expect(firstDetail).toBeVisible();
 
@@ -542,16 +532,16 @@ test("설정 화면에서 지우면 같은 종류가 더 있으면 그 지표로
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
 
-  await secondDetail.getByRole("button", { name: "지표 목록으로", exact: true }).click();
-  await panelOption(page, "RSI").click();
+  await kindSwitch(page, "RSI").click();
+  await expect(secondDetail).toHaveCount(0);
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([]);
 
-  await panelOption(page, "RSI").click();
+  await kindSwitch(page, "RSI").click();
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const restoredDetail = detailRegion(page, "RSI 7 설정");
   await expect(restoredDetail).toBeVisible();
   await restoredDetail.getByRole("button", { name: "지표 지우기", exact: true }).click();
@@ -564,7 +554,7 @@ test("설정 화면에서 Ctrl+Z가 방금 바꾼 값을 되돌리고 입력칸�
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
@@ -587,7 +577,7 @@ test("봉 주기를 바꿔 그 지표가 없는 주기 프로필로 가면 설�
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
@@ -602,7 +592,7 @@ test("설정 화면의 색 직접 고르기 창에서 Esc는 그 창만 닫는�
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "RSI").click();
+  await kindRow(page, "RSI").click();
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
@@ -650,7 +640,7 @@ test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 
   await open(page);
   await openRightPanel(page);
 
-  await configButton(page, "일목균형표").click();
+  await kindRow(page, "일목균형표").click();
   const detail = detailRegion(page, "일목균형표 9 26 52 26 설정");
   await expect(detail).toBeVisible();
 
