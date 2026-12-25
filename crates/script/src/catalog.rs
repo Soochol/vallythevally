@@ -119,6 +119,129 @@ pub fn find(name: &str) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.name == name)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Strategy,
+    Indicator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unavailable {
+    pub name: &'static str,
+    pub reason: &'static str,
+}
+
+const fn unavailable(name: &'static str, reason: &'static str) -> Unavailable {
+    Unavailable { name, reason }
+}
+
+const CONDITION_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 조건이 맞는 봉을 보려면 `plot(조건, \"이름\")`으로 그리세요. 사고파는 시험은 백테스트에서 합니다.";
+const TRADING_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 이 줄을 지우고 `plot(값, \"이름\")`으로 그릴 값만 남기세요. 사고파는 시험은 백테스트에서 합니다.";
+const INDEX_HINT: &str = "지수는 백테스트에서만 계산합니다. 지표에서는 `close`처럼 이 종목의 재료를 쓰세요.";
+const FLOW_HINT: &str = "지표에는 아직 없는 재료입니다. `program_net`이나 `volume`을 쓰세요.";
+const RANK_HINT: &str = "모든 종목을 함께 보는 순위라 지표에서는 계산할 수 없습니다. `highest(x, n)`처럼 이 종목의 지난 봉과 견주세요.";
+
+pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
+    unavailable("strategy", TRADING_HINT),
+    unavailable("buy", CONDITION_HINT),
+    unavailable("sell", CONDITION_HINT),
+    unavailable("stop_loss", TRADING_HINT),
+    unavailable("take_profit", TRADING_HINT),
+    unavailable("trailing_stop", TRADING_HINT),
+    unavailable("time_stop", TRADING_HINT),
+    unavailable("costs", TRADING_HINT),
+    unavailable("universe", TRADING_HINT),
+    unavailable("add_position", TRADING_HINT),
+    unavailable("rebalance", TRADING_HINT),
+    unavailable("fills", TRADING_HINT),
+    unavailable("holdout", TRADING_HINT),
+    unavailable("size_equal", TRADING_HINT),
+    unavailable("size_risk", TRADING_HINT),
+    unavailable("size_volatility", TRADING_HINT),
+    unavailable("kospi", INDEX_HINT),
+    unavailable("kosdaq", INDEX_HINT),
+    unavailable("market_cap", "시가총액은 백테스트에서만 계산합니다. 지표에서는 `close`나 `value`를 쓰세요."),
+    unavailable("whale_net", FLOW_HINT),
+    unavailable("vi_count", FLOW_HINT),
+    unavailable("rank_top", RANK_HINT),
+    unavailable("rank_pct", RANK_HINT),
+    unavailable("tf", "지표는 차트의 봉 주기로 계산합니다. `tf`를 빼고 식을 그대로 쓴 뒤 차트의 봉 주기를 바꾸세요."),
+];
+
+const INDICATOR_ENTRIES: &[Entry] = &[
+    entry("value", S, "value", "거래대금(원). 종가 × 거래량으로 셈한다."),
+    entry("program_net", S, "program_net", "프로그램 순매수(원). 자료가 없는 봉은 비어 있다."),
+    entry("ichimoku_span_a", F, "ichimoku_span_a(conversion=9, base=26)", "일목 선행스팬 A. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
+    entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
+    entry("param", T, "param(default, lo, hi, step=, label=)", "차트 설정에서 바꿀 수 있는 숫자. 바꾼 값은 그 차트에만 적용한다."),
+    entry("plot", T, "plot(x, label, shift=0)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮긴다."),
+];
+
+impl Mode {
+    pub fn unavailable(self, name: &str) -> Option<&'static str> {
+        match self {
+            Mode::Strategy => None,
+            Mode::Indicator => INDICATOR_UNAVAILABLE.iter().find(|u| u.name == name).map(|u| u.reason),
+        }
+    }
+
+    pub fn entry(self, name: &str) -> Option<&'static Entry> {
+        if self.unavailable(name).is_some() {
+            return None;
+        }
+        match self {
+            Mode::Strategy => find(name),
+            Mode::Indicator => INDICATOR_ENTRIES.iter().find(|e| e.name == name).or_else(|| find(name)),
+        }
+    }
+
+    pub fn entries(self) -> impl Iterator<Item = &'static Entry> {
+        ENTRIES.iter().filter_map(move |e| self.entry(e.name))
+    }
+
+    pub(crate) fn required_call(self) -> StrategyFunction {
+        match self {
+            Mode::Strategy => StrategyFunction::Buy,
+            Mode::Indicator => StrategyFunction::Plot,
+        }
+    }
+
+    pub(crate) fn missing_required_call(self) -> &'static str {
+        match self {
+            Mode::Strategy => "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.",
+            Mode::Indicator => "`plot`이 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 그릴 값을 하나 이상 적으세요.",
+        }
+    }
+
+    pub(crate) fn unused_result(self) -> &'static str {
+        match self {
+            Mode::Strategy => "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `buy(when=…)` 같은 전략 함수에 넣으세요.",
+            Mode::Indicator => "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `plot(값, \"이름\")`으로 그리세요.",
+        }
+    }
+
+    pub(crate) fn call_in_param_branch(self) -> &'static str {
+        match self {
+            Mode::Strategy => "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.",
+            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`을 부를 수 없습니다. 값만 갈래마다 정하고 `plot`은 `if` 밖에서 부르세요.",
+        }
+    }
+
+    pub(crate) fn lookahead_hint(self) -> &'static str {
+        match self {
+            Mode::Strategy => "",
+            Mode::Indicator => " 선을 뒤로 옮겨 그리려면 `plot`의 `shift`에 음수를 쓰세요.",
+        }
+    }
+
+    pub(crate) fn worded(self, message: String) -> String {
+        match self {
+            Mode::Strategy => message,
+            Mode::Indicator => message.replace("전략 코드", "지표 코드"),
+        }
+    }
+}
+
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
     SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY])
 }

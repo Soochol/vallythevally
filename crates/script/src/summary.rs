@@ -1,7 +1,8 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::program::{Action, Holdout, Period, Program, Sizing};
+use crate::indicator::Indicator;
+use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -36,7 +37,7 @@ const MAX_DEPTH: usize = 40;
 
 struct Phrases<'p> {
     graph: &'p Graph,
-    program: &'p Program,
+    params: &'p [Param],
     depth: std::cell::Cell<usize>,
 }
 
@@ -44,7 +45,7 @@ impl Phrases<'_> {
     fn number(&self, id: ExprId) -> Option<String> {
         match self.graph.node(id) {
             Node::Param(p) => {
-                let param = self.program.params.get(usize::from(p.0))?;
+                let param = self.params.get(usize::from(p.0))?;
                 Some(number_text(param.default))
             }
             _ => self.graph.constant(id).map(number_text),
@@ -210,8 +211,24 @@ fn won(amount: f64) -> String {
     }
 }
 
+pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
+    let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0) };
+    indicator
+        .plots
+        .iter()
+        .map(|plot| {
+            let moved = match plot.shift {
+                0 => String::new(),
+                ahead @ 1.. => format!(", {ahead}봉 앞으로 옮겨"),
+                behind => format!(", {}봉 뒤로 옮겨", behind.unsigned_abs()),
+            };
+            SummaryLine { line: plot.span.start.line, text: format!("차트에 그리기: {}{moved}", phrases.phrase(plot.value)) }
+        })
+        .collect()
+}
+
 pub fn summarize(program: &Program) -> Vec<SummaryLine> {
-    let phrases = Phrases { graph: &program.graph, program, depth: std::cell::Cell::new(0) };
+    let phrases = Phrases { graph: &program.graph, params: &program.params, depth: std::cell::Cell::new(0) };
     let value = |id: ExprId| phrases.number(id).unwrap_or_else(|| "?".into());
     let mut lines: Vec<SummaryLine> = Vec::new();
     let mut costs_written = false;
