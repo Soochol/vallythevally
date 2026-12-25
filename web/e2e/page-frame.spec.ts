@@ -173,7 +173,7 @@ test("홈 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가�
 
 async function expectHomeTopbarButtons(toolbar: ReturnType<typeof bar>, withAlert: boolean): Promise<void> {
   const names = await toolbar.locator("button").evaluateAll((elements) => elements.map((button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label") ?? button.textContent));
-  expect(names).toEqual(["종목 찾기", expect.stringMatching(/^커뮤니티/), ...(withAlert ? ["shell-alert"] : []), "account-menu-button"]);
+  expect(names).toEqual([expect.stringMatching(/^커뮤니티/), "종목 찾기", ...(withAlert ? ["shell-alert"] : []), "account-menu-button"]);
 }
 
 test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는 제목을 두지 않는다", async ({ page, scenario }) => {

@@ -29,13 +29,27 @@ for (const width of [1024, 1280, 1440] as const) {
     await page.goto("/?view=ranking");
     await expect(nav(page)).toBeVisible();
     if (width > 1024) await expect(page.getByTestId("topbar-index")).toBeVisible();
-    const boxes = await page.locator(".page-topbar > *").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    const boxes = await page.locator(".page-topbar :is(.app-brand, .site-nav, .page-topbar-slot, .shell-search, .topbar-clock, .acct-menu-anchor)").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).filter(({ width }) => width > 0).map(({ left, right }) => ({ left, right })));
+    expect(boxes.length).toBeGreaterThanOrEqual(5);
     for (const [index, box] of boxes.entries()) {
       expect(box.right).toBeLessThanOrEqual(width);
       if (index > 0) expect(box.left).toBeGreaterThanOrEqual(boxes[index - 1]!.right);
     }
   });
 }
+
+test("메뉴는 로고 옆에, 종목 찾기는 시계 앞에 있고 지수 이름은 메뉴에서 떨어져 있다", async ({ page }) => {
+  await page.goto("/");
+  const brand = (await page.locator(".page-topbar .app-brand").boundingBox())!;
+  const menu = (await nav(page).boundingBox())!;
+  const find = (await page.locator(".page-topbar .shell-search").boundingBox())!;
+  const clock = (await page.getByTestId("topbar-clock").boundingBox())!;
+  const indexName = (await page.locator(".rv-market-name").first().boundingBox())!;
+  expect(menu.x - (brand.x + brand.width)).toBeLessThanOrEqual(16);
+  expect(clock.x - (find.x + find.width)).toBeLessThanOrEqual(8);
+  expect(find.x).toBeGreaterThan(menu.x + menu.width);
+  expect(indexName.y - (menu.y + menu.height)).toBeGreaterThanOrEqual(48);
+});
 
 test("커뮤니티는 마우스를 올리면 열리고 벗어나면 닫히며, 누르면 화살표로 고르고 Esc로 닫는다", async ({ page }) => {
   await page.goto("/");
