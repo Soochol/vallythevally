@@ -179,7 +179,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   await expect(minutes).toHaveText("10분");
 });
 
-test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {
+test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {
   const layout = scenario.documents.layout();
   scenario.documents.saveLayout({
     ...layout,
@@ -192,7 +192,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
   await expect(settings.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
@@ -207,7 +207,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await settings.locator('input[data-field="period"]').last().fill("25");
   await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toBeVisible();
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-indicator-settings.png") });
-  expect(await page.getByRole("dialog").count()).toBe(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 
   await settings.getByRole("button", { name: "지표 숨기기", exact: true }).last().click();
   await expect(settings.getByRole("button", { name: "지표 보이기", exact: true })).toHaveAttribute("aria-pressed", "true");

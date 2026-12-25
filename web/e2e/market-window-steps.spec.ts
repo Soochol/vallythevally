@@ -336,7 +336,7 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   const more = head.getByTestId("chart-head-more");
   const tools = page.getByTestId("chart-head-tools");
   const settings = page.getByRole("button", { name: "차트 설정 패널" });
-  const rightPanel = page.locator('[data-chart-right-panel="cell-0"]');
+  const rightPanel = page.locator('[data-chart-settings-panel="cell-0"]');
   await expect(more).toHaveCount(0);
   await expect(settings).toBeVisible();
 

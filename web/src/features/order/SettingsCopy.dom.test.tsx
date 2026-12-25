@@ -116,12 +116,9 @@ describe("창·차트 설정 팝오버 중복 문구 제거와 조건부 안내 
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "기준가 선" }).title).toBe("전 거래일 KRX 정규장 종가(15:30)");
 
-    fireEvent.click(screen.getByRole("tab", { name: "축 · 눈금" }));
     expect(screen.getByText(AXIS_LOCKED)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("tab", { name: "시간" }));
     expect(screen.queryByText("자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤")).toBeNull();
   });
 });

@@ -165,7 +165,7 @@ test("둘째 차트를 누르면 봉 주기·관심종목·드로잉 수가 둘�
   await expect(first).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
 });
 
-test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 가리지 않고, 좁은 폭에서는 오버레이로 전환되며 숨기기·보이기가 동작한다", async ({ page, scenario }) => {
+test("범례에서 연 지표 설정 팝오버는 범례 줄을 가리지 않고, 폭이 줄어도 화면 안에 남아 숨기기·보이기가 동작한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings = { v: 2, style: "candle", scale: "normal", compare: [], panels: [{ id: "p-rsi", stretch: 0.25 }], indicators: [
     { id: "ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
@@ -176,16 +176,15 @@ test("범례 지표 설정 우측 패널은 넓은 차트에서 범례 줄을 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = cell(page).locator('[data-indicator-row="ma"]');
   await row.getByRole("button", { name: /설정 열기/ }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
-  await expect(panel).not.toHaveAttribute("data-overlay", "true");
   const rightOfRow = async () => (await boxOf(panel)).x - ((await boxOf(row)).x + (await boxOf(row)).width);
   await expect.poll(rightOfRow).toBeGreaterThanOrEqual(-1);
   await row.hover();
   await row.getByRole("button", { name: /숨기기/ }).click();
   await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
   await page.setViewportSize({ width: 900, height: 900 });
-  await expect(panel).toHaveAttribute("data-overlay", "true");
+  await expect.poll(async () => (await boxOf(panel)).x + (await boxOf(panel)).width).toBeLessThanOrEqual(900);
   await panel.getByRole("button", { name: "지표 보이기", exact: true }).click();
   await row.hover();
   await expect(row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);

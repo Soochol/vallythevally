@@ -122,7 +122,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
 
   test("접힌 도구에서 설정을 누르면 설정 패널이 열리고 도구 팝오버만 닫히며 호가 복기는 팝오버를 남긴다", async () => {
     useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
-    useSelectionStore.setState({ chartRightPanels: {} });
+    useSelectionStore.setState({ chartSettingsPanels: {} });
     const surface = document.createElement("div");
     surface.className = "window-surface";
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
@@ -134,7 +134,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(screen.getByTestId("chart-head-tools")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "차트 설정 패널" }));
-    expect(useSelectionStore.getState().chartRightPanels[CELL]).toBeDefined();
+    expect(useSelectionStore.getState().chartSettingsPanels[CELL]).toBeDefined();
     expect(screen.queryByTestId("chart-head-tools")).toBeNull();
     expect(screen.getByTestId("chart-head-more").getAttribute("aria-expanded")).toBe("false");
   });

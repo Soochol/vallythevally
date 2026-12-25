@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
-import type { ChartRightPanelDetail } from "../../stores/selection";
+import type { ChartSettingsPanelDetail } from "../../stores/selection";
 import { Errors } from "../../ui/DialogParts";
 import { addDefaultIndicator, toggleMaPeriod } from "../indicator-command/maActions";
 import { MaPeriodButtons } from "../indicator-command/MaPeriodButtons";
@@ -23,7 +23,7 @@ const MA_METHODS = [
 
 export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
   cellId: WindowId;
-  focusDetail?: ChartRightPanelDetail;
+  focusDetail?: ChartSettingsPanelDetail;
   onEmpty?(): void;
 }) {
   const cell = useCell(cellId);

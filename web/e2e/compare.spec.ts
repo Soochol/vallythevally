@@ -358,7 +358,7 @@ for (const scale of ["normal", "log", "percent"] as const) {
     const [candles, line] = await pricePane();
     expect([candles, line].map((s) => [s!.scale, s!.visible, s!.compare])).toEqual([["right", true, false], ["right", true, true]]);
 
-    const settings = await openChartSettings(page, "봉 · 선");
+    const settings = await openChartSettings(page);
     const shapes = settings.getByRole("group", { name: "봉 모양" });
     for (const [name, type] of SHAPES) {
       await shapes.getByRole("button", { name, exact: true }).click();

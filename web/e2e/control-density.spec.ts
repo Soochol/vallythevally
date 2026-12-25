@@ -15,7 +15,7 @@ const CODES = ["005930", "000660", "035420"];
 
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const accountMenu = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" });
-const rightPanel = (page: Page) => page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+const rightPanel = (page: Page) => page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
 const bookSettingsPop = (page: Page) => page.getByTestId("book-settings");
 const colorPop = (page: Page) => page.locator(".color-popover");
 const chromeFrames = (page: Page): Locator[] => [
@@ -340,14 +340,14 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
   expect(detailByDensity.nano).toBe(detailByDensity.micro);
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
-  const csRow = rightPanel(page).locator(".cs-row").first();
+  const csRow = rightPanel(page).locator(".cs-form .pop-row").first();
   await expect(csRow).toBeVisible();
   const csByDensity: Record<string, number> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
     csByDensity[density] = (await boxMetrics(csRow)).height;
   }
-  expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([28, 28, 32, 38]);
+  expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([24, 28, 32, 38]);
   expect(csByDensity.spacious).toBe(csByDensity.normal);
   expect(csByDensity.nano).toBe(csByDensity.micro);
 
@@ -406,7 +406,7 @@ test("최대 밀집에서 관심종목 열·호가 설정 팝오버의 클릭 �
   await checkDenseFloors(bookSettingsPop(page));
 });
 
-test("300px 차트 설정 패널과 확장한 ColorTable의 모든 클릭 대상·.color-cell이 데스크톱 24px 하한을 지킨다", async ({ scenario, page }) => {
+test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.color-cell이 데스크톱 24px 하한을 지킨다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 

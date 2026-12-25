@@ -23,16 +23,16 @@ export type SearchPurpose = "open" | "watch" | "page";
 export interface TapeCellTarget { windowId: WindowId; index: number }
 export interface PutTarget { listId: string; groupId: string; before?: SymbolCode; above?: string }
 export type AddSection = "indicators" | "compare";
-export type ChartRightPanelTab = "indicators" | "settings";
-export type ChartRightPanelEntry = "panel" | "legend";
-export type ChartRightPanelDetail = { kind: IndicatorKind; indicatorId: string; field: string | null };
-export type ChartRightPanelDetailOptions = { fromLegend?: boolean; returnFocus?: HTMLElement | null };
-export type ChartRightPanelState = {
-  tab: ChartRightPanelTab;
+export type ChartSettingsPanelTab = "indicators" | "settings";
+export type ChartSettingsPanelEntry = "panel" | "legend";
+export type ChartSettingsPanelDetail = { kind: IndicatorKind; indicatorId: string; field: string | null };
+export type ChartSettingsPanelDetailOptions = { fromLegend?: boolean; returnFocus?: HTMLElement | null };
+export type ChartSettingsPanelState = {
+  tab: ChartSettingsPanelTab;
   addSection: AddSection;
   focusNonce: number;
-  detail: ChartRightPanelDetail | null;
-  entry: ChartRightPanelEntry;
+  detail: ChartSettingsPanelDetail | null;
+  entry: ChartSettingsPanelEntry;
   returnFocus: HTMLElement | null;
 };
 export type Dialog =
@@ -52,7 +52,8 @@ interface SelectionState {
   hoveredCell: WindowId | null;
   dialog: null | Dialog;
   chartPop: ChartPop | null;
-  chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
+  chartSettingsPanelTab: ChartSettingsPanelTab;
+  chartSettingsPanels: Readonly<Partial<Record<WindowId, ChartSettingsPanelState>>>;
   toast: ToastEntry | null;
   toasts: readonly ToastEntry[];
   putTarget: PutTarget | null;
@@ -65,12 +66,12 @@ interface SelectionState {
   setPutTarget(putTarget: PutTarget | null): void;
   openChartPop(pop: ChartPop): void;
   closeChartPop(): void;
-  toggleChartRightPanel(cellId: WindowId, tab?: ChartRightPanelTab): void;
-  openChartRightPanel(cellId: WindowId, tab: ChartRightPanelTab, addSection?: AddSection): void;
-  openChartRightPanelDetail(cellId: WindowId, detail: ChartRightPanelDetail, options?: ChartRightPanelDetailOptions): void;
-  closeChartRightPanelDetail(cellId: WindowId, refocus?: boolean): void;
-  setChartRightPanelAddSection(cellId: WindowId, section: AddSection): void;
-  closeChartRightPanel(cellId: WindowId): void;
+  toggleChartSettingsPanel(cellId: WindowId, tab?: ChartSettingsPanelTab): void;
+  openChartSettingsPanel(cellId: WindowId, tab: ChartSettingsPanelTab, addSection?: AddSection): void;
+  openChartSettingsPanelDetail(cellId: WindowId, detail: ChartSettingsPanelDetail, options?: ChartSettingsPanelDetailOptions): void;
+  closeChartSettingsPanelDetail(cellId: WindowId, refocus?: boolean): void;
+  setChartSettingsPanelAddSection(cellId: WindowId, section: AddSection): void;
+  closeChartSettingsPanel(cellId: WindowId): void;
   openScreenEditor(window: WindowId | null): void;
   openHotkeySheet(): void;
   openSystemSettings(place: SettingsPlace): void;
@@ -87,7 +88,8 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   hoveredCell: null,
   dialog: null,
   chartPop: null,
-  chartRightPanels: {},
+  chartSettingsPanelTab: "indicators",
+  chartSettingsPanels: {},
   toast: null,
   toasts: [],
   putTarget: null,
@@ -105,31 +107,32 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   setPutTarget: (putTarget) => set({ putTarget }),
   openChartPop: (chartPop) => set({ chartPop, activeCell: chartPop.cellId, hoveredCell: null }),
   closeChartPop: () => set((s) => (s.chartPop === null ? s : { chartPop: null })),
-  toggleChartRightPanel: (cellId, tab = "indicators") => set((s) => {
-    const existing = s.chartRightPanels[cellId];
+  toggleChartSettingsPanel: (cellId, tab) => set((s) => {
+    const existing = s.chartSettingsPanels[cellId];
     if (existing !== undefined) {
-      const next = { ...s.chartRightPanels };
+      const next = { ...s.chartSettingsPanels };
       delete next[cellId];
-      return { chartRightPanels: next, hoveredCell: null };
+      return { chartSettingsPanels: next, hoveredCell: null };
     }
     const clearPop = s.chartPop !== null && s.chartPop.cellId === cellId && s.chartPop.kind !== "indicator";
     return {
-      chartRightPanels: {
-        ...s.chartRightPanels,
-        [cellId]: { tab, addSection: "indicators", focusNonce: 1, detail: null, entry: "panel", returnFocus: null },
+      chartSettingsPanels: {
+        ...s.chartSettingsPanels,
+        [cellId]: { tab: tab ?? s.chartSettingsPanelTab, addSection: "indicators", focusNonce: 1, detail: null, entry: "panel", returnFocus: null },
       },
       activeCell: cellId,
       hoveredCell: null,
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
-  openChartRightPanel: (cellId, tab, addSection) => set((s) => {
-    const prev = s.chartRightPanels[cellId];
+  openChartSettingsPanel: (cellId, tab, addSection) => set((s) => {
+    const prev = s.chartSettingsPanels[cellId];
     const nextSection = addSection ?? prev?.addSection ?? "indicators";
     const clearPop = s.chartPop !== null && s.chartPop.cellId === cellId && s.chartPop.kind !== "indicator";
     return {
-      chartRightPanels: {
-        ...s.chartRightPanels,
+      chartSettingsPanelTab: tab,
+      chartSettingsPanels: {
+        ...s.chartSettingsPanels,
         [cellId]: {
           tab,
           addSection: nextSection,
@@ -144,15 +147,15 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
-  openChartRightPanelDetail: (cellId, detail, options) => set((s) => {
-    const prev = s.chartRightPanels[cellId];
-    const entry: ChartRightPanelEntry = prev ? prev.entry : options?.fromLegend ? "legend" : "panel";
+  openChartSettingsPanelDetail: (cellId, detail, options) => set((s) => {
+    const prev = s.chartSettingsPanels[cellId];
+    const entry: ChartSettingsPanelEntry = prev ? prev.entry : options?.fromLegend ? "legend" : "panel";
     const returnFocus = entry === "legend" ? (options?.returnFocus ?? prev?.returnFocus ?? null) : null;
     const clearPop = s.chartPop !== null && s.chartPop.cellId === cellId
       && (s.chartPop.kind !== "indicator" || s.chartPop.indicatorId === detail.indicatorId);
     return {
-      chartRightPanels: {
-        ...s.chartRightPanels,
+      chartSettingsPanels: {
+        ...s.chartSettingsPanels,
         [cellId]: {
           tab: "indicators",
           addSection: "indicators",
@@ -167,12 +170,12 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
-  closeChartRightPanelDetail: (cellId, refocus = false) => set((s) => {
-    const prev = s.chartRightPanels[cellId];
+  closeChartSettingsPanelDetail: (cellId, refocus = false) => set((s) => {
+    const prev = s.chartSettingsPanels[cellId];
     if (!prev || prev.detail === null) return s;
     return {
-      chartRightPanels: {
-        ...s.chartRightPanels,
+      chartSettingsPanels: {
+        ...s.chartSettingsPanels,
         [cellId]: {
           ...prev,
           detail: null,
@@ -183,21 +186,21 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       },
     };
   }),
-  setChartRightPanelAddSection: (cellId, addSection) => set((s) => {
-    const prev = s.chartRightPanels[cellId];
+  setChartSettingsPanelAddSection: (cellId, addSection) => set((s) => {
+    const prev = s.chartSettingsPanels[cellId];
     if (!prev || (prev.addSection === addSection && prev.detail === null)) return s;
     return {
-      chartRightPanels: {
-        ...s.chartRightPanels,
+      chartSettingsPanels: {
+        ...s.chartSettingsPanels,
         [cellId]: { ...prev, addSection, detail: null, entry: "panel", returnFocus: null },
       },
     };
   }),
-  closeChartRightPanel: (cellId) => set((s) => {
-    if (s.chartRightPanels[cellId] === undefined) return s;
-    const next = { ...s.chartRightPanels };
+  closeChartSettingsPanel: (cellId) => set((s) => {
+    if (s.chartSettingsPanels[cellId] === undefined) return s;
+    const next = { ...s.chartSettingsPanels };
     delete next[cellId];
-    return { chartRightPanels: next, hoveredCell: null };
+    return { chartSettingsPanels: next, hoveredCell: null };
   }),
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),

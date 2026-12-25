@@ -17,13 +17,13 @@ export function addAnchorOf(cellId: WindowId): HTMLElement | null {
 
 export function openIndicatorBubble(cellId: WindowId, indicatorId: string, anchor: HTMLElement, field: string | null = null): void {
   const selection = useSelectionStore.getState();
-  const panelEl = document.querySelector<HTMLElement>(`[data-chart-right-panel="${CSS.escape(cellId)}"]`);
+  const panelEl = document.querySelector<HTMLElement>(`[data-chart-settings-panel="${CSS.escape(cellId)}"]`);
   if (isDesktopViewport() || shown(panelEl)) {
     const indicator = chartWindows(useLayoutStore.getState().layout)
       .find((cell) => cell.id === cellId)
       ?.chartSettings.indicators.find((item) => item.id === indicatorId);
     if (indicator) {
-      selection.openChartRightPanelDetail(
+      selection.openChartSettingsPanelDetail(
         cellId,
         { kind: indicator.spec.kind, indicatorId, field },
         { fromLegend: true, returnFocus: anchor },
@@ -41,8 +41,8 @@ export function openIndicatorBubble(cellId: WindowId, indicatorId: string, ancho
 
 export function toggleChartSettings(cellId: WindowId, anchor: HTMLElement): void {
   const selection = useSelectionStore.getState();
-  if (selection.chartRightPanels[cellId] !== undefined) {
-    selection.openChartRightPanel(cellId, "settings");
+  if (selection.chartSettingsPanels[cellId] !== undefined) {
+    selection.openChartSettingsPanel(cellId, "settings");
     return;
   }
   const current = selection.chartPop;
@@ -52,8 +52,8 @@ export function toggleChartSettings(cellId: WindowId, anchor: HTMLElement): void
 
 export function openIndicatorAdd(cellId: WindowId, section: AddSection = "indicators"): void {
   const selection = useSelectionStore.getState();
-  if (selection.chartRightPanels[cellId] !== undefined) {
-    selection.openChartRightPanel(cellId, "indicators", section);
+  if (selection.chartSettingsPanels[cellId] !== undefined) {
+    selection.openChartSettingsPanel(cellId, "indicators", section);
     return;
   }
   const anchor = addAnchorOf(cellId);

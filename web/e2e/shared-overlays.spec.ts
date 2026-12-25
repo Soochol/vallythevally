@@ -98,7 +98,7 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
   for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
     if (size.width > 768) {
-      await openChartSettings(page, "봉 · 선");
+      await openChartSettings(page);
       await expect(settingsPanel(page)).toBeVisible();
     }
     await expect.poll(() => page.evaluate(() => ({ width: document.documentElement.scrollWidth - innerWidth, height: document.documentElement.scrollHeight - innerHeight }))).toEqual({ width: 0, height: 0 });

@@ -104,7 +104,7 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
     return now.ask > baseline.ask + 100 && now.bid > baseline.bid + 100;
   }).toBe(true);
 
-  const settings = await openChartSettings(page, "봉 · 선");
+  const settings = await openChartSettings(page);
   await settings.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
   await closeChartSettings(page);
   await expect.poll(async () => {
@@ -113,10 +113,10 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
   }).toBe(true);
 
   await heatRow.getByRole("button", { name: "호가 잔량 히트맵 설정 열기", exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
   const detail = panel.getByRole("region", { name: "호가 잔량 히트맵 설정", exact: true });
   await detail.getByRole("group", { name: "잔량 기준" }).getByRole("button", { name: "종가 호가", exact: true }).click();
-  await panel.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await panel.press("Escape");
   await page.mouse.move(0, 0);
 
   await expect(heatRow).toContainText(`${formatPrice(lastBar.c + 100, false)} ${formatVolume(3_210)}`);

@@ -150,7 +150,7 @@ test("테마를 바꿔도 지표 패널 여백이 그대로다", async ({ page, 
 
 test("격자 설정을 바꿔도 지표 패널 여백이 그대로다", async ({ page, scenario }) => {
   const before = marginsOf(await open(page, scenario, SPLIT));
-  const settings = await openChartSettings(page, "축 · 눈금");
+  const settings = await openChartSettings(page);
   await settings.getByRole("switch", { name: /^가로 격자선/ }).click();
   await expect.poll(() => page.evaluate(() => window.chartProbe.chart.options().grid.horzLines.visible)).toBe(false);
   expect(marginsOf(await stable(page))).toEqual(before);

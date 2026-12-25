@@ -24,23 +24,17 @@ test.each(["1m", "D"] as const)("%s 차트에서 현재가 선의 색·굵기·�
       <ChartSettingsSections cellId={CELL} />
     </QueryClientProvider>,
   );
-  const color = screen.getByRole<HTMLButtonElement>("button", { name: "현재가 선 색" });
   const reset = screen.getByRole<HTMLButtonElement>("button", { name: "기본값 복원" });
-  expect(color.textContent).toBe("무채색 5");
   expect(reset.disabled).toBe(true);
 
-  fireEvent.click(color);
-  const dialog = screen.getByRole("dialog", { name: "현재가 선 색" });
-  fireEvent.click(within(dialog).getByRole("button", { name: /^노랑/ }));
-  expect(priceLine().color).toBe("pal-yellow-base");
-
-  fireEvent.click(screen.getByRole("combobox", { name: "현재가 선 굵기" }));
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "2px" }));
-  fireEvent.click(screen.getByRole("combobox", { name: "현재가 선 모양" }));
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "파선" }));
+  fireEvent.click(screen.getByRole("button", { name: "현재가 선 색·굵기·모양" }));
+  const dialog = within(screen.getByRole("dialog", { name: "현재가 선 색·굵기·모양" }));
+  fireEvent.click(dialog.getByRole("button", { name: /^노랑/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "2px" }));
+  fireEvent.click(dialog.getByRole("button", { name: "파선" }));
   fireEvent.click(screen.getByRole("switch", { name: "현재가 선" }));
   expect(priceLine()).toEqual({ on: false, color: "pal-yellow-base", width: 2, dash: "dashed" });
-  expect(color.disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "현재가 선 색·굵기·모양" })).toBeNull();
 
   fireEvent.click(reset);
   expect(priceLine()).toEqual(DEFAULT_PRICE_LINE);

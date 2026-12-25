@@ -3,7 +3,7 @@ import { KINDS, specName } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
-import { type ChartRightPanelDetail, useSelectionStore } from "../../stores/selection";
+import { type ChartSettingsPanelDetail, useSelectionStore } from "../../stores/selection";
 import { ChevronLeftIcon } from "../../ui/icons";
 import { TextButton } from "../ui/WindowRows";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
@@ -12,7 +12,7 @@ import { addDefaultIndicator } from "./maActions";
 
 export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
   cellId: WindowId;
-  detail: ChartRightPanelDetail;
+  detail: ChartSettingsPanelDetail;
   onDismiss?(): void;
 }) {
   const cell = useCell(cellId);
@@ -22,13 +22,13 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 
   useEffect(() => {
     if (!active) {
-      const currentPanel = useSelectionStore.getState().chartRightPanels[cellId];
-      if (currentPanel?.entry === "legend") useSelectionStore.getState().closeChartRightPanel(cellId);
-      else useSelectionStore.getState().closeChartRightPanelDetail(cellId);
+      const currentPanel = useSelectionStore.getState().chartSettingsPanels[cellId];
+      if (currentPanel?.entry === "legend") useSelectionStore.getState().closeChartSettingsPanel(cellId);
+      else useSelectionStore.getState().closeChartSettingsPanelDetail(cellId);
       return;
     }
     if (active.id !== detail.indicatorId) {
-      useSelectionStore.getState().openChartRightPanelDetail(cellId, {
+      useSelectionStore.getState().openChartSettingsPanelDetail(cellId, {
         kind: detail.kind,
         indicatorId: active.id,
         field: null,
@@ -43,7 +43,7 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 
   if (!active) return null;
 
-  const back = () => useSelectionStore.getState().closeChartRightPanelDetail(cellId, true);
+  const back = () => useSelectionStore.getState().closeChartSettingsPanelDetail(cellId, true);
   const dismiss = onDismiss ?? back;
 
   if (detail.kind === "ma") {
@@ -82,7 +82,7 @@ export function IndicatorDetailPanel({ cellId, detail, onDismiss }: {
 function SingleIndicatorDetail({ cellId, indicatorId, detail, sameKind, onBack, onDismiss }: {
   cellId: WindowId;
   indicatorId: string;
-  detail: ChartRightPanelDetail;
+  detail: ChartSettingsPanelDetail;
   sameKind: readonly IndicatorConfig[];
   onBack(): void;
   onDismiss(): void;
@@ -108,7 +108,7 @@ function SingleIndicatorDetail({ cellId, indicatorId, detail, sameKind, onBack, 
 function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack, onDismiss }: {
   cellId: WindowId;
   initial: IndicatorConfig;
-  detail: ChartRightPanelDetail;
+  detail: ChartSettingsPanelDetail;
   sameKind: readonly IndicatorConfig[];
   onBack(): void;
   onDismiss(): void;
@@ -130,7 +130,7 @@ function SingleIndicatorDetailInner({ cellId, initial, detail, sameKind, onBack,
   }, [detail]);
 
   const selectInstance = (id: string) => {
-    useSelectionStore.getState().openChartRightPanelDetail(cellId, {
+    useSelectionStore.getState().openChartSettingsPanelDetail(cellId, {
       kind: detail.kind,
       indicatorId: id,
       field: null,

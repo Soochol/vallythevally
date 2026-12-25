@@ -30,7 +30,7 @@ test("등락률 표시의 수정 표시와 기본값 복원은 이름 붙인 기
     </QueryClientProvider>,
   );
   expect(reset().disabled).toBe(true);
-  fireEvent.click(screen.getByRole("switch", { name: /봉 값 등락률/ }));
+  fireEvent.click(screen.getByRole("switch", { name: /봉 값 옆 등락률/ }));
   expect(showOhlcChange()).toBe(false);
   expect(reset().disabled).toBe(false);
   fireEvent.click(reset());

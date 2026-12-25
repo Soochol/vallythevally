@@ -53,7 +53,7 @@ async function openPopover(page: Page) {
 }
 
 async function setScale(page: Page, name: "%" | "로그" | "일반", attribute: string) {
-  const settings = await openChartSettings(page, "축 · 눈금");
+  const settings = await openChartSettings(page);
   await settings.getByRole("group", { name: "가격 축" }).getByRole("button", { name, exact: true }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", attribute);
 }
@@ -75,7 +75,7 @@ test("가격 패널에 겹친 거래량은 아래 20%에 자기 축으로 그리
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("price");
   expect(saved(scenario).panels).toEqual([]);
-  await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await rightPanel(page).press("Escape");
   await expect(popover(page)).toHaveCount(0);
 
   const bars = await volumeBars(page);

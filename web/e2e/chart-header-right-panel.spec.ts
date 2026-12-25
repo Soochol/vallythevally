@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
+import { pickBarCount } from "./chart-settings-menu";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
 import { addWindow } from "./workspace-overview";
 
@@ -9,7 +10,7 @@ test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } 
 const chartFrame = (page: Page, id = "cell-0") => page.locator(`[data-canvas-window="${id}"]`);
 const sideFrame = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const rightPanel = (page: Page) => page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+const rightPanel = (page: Page) => page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
 const settings = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings);
 
 async function boxOf(locator: Locator) {
@@ -52,7 +53,7 @@ test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 �
   await expect(page.getByRole("group", { name: "차트 2 창 머리", exact: true })).toBeVisible();
 });
 
-test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으로 열고, 차트 캔버스를 옆으로 밀어 가격축을 가리지 않는다", async ({ page, scenario }) => {
+test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 열고, 차트 폭은 그대로 둔다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -62,15 +63,16 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   await gear.click();
   await expect(gear).toHaveAttribute("aria-pressed", "true");
   await expect(rightPanel(page)).toBeVisible();
-  await expect(rightPanel(page)).not.toHaveAttribute("data-overlay", "true");
   await expect(rightPanel(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 
   const panelBox = await boxOf(rightPanel(page));
   const chartAfter = await boxOf(chartOf(cell(page)));
-  expect(Math.round(panelBox.width)).toBe(300);
-  expect(chartAfter.x + chartAfter.width).toBeLessThanOrEqual(panelBox.x + 1);
-  expect(Math.round(chartBefore.width - chartAfter.width)).toBe(300);
-  const dockedColors = await rightPanel(page).evaluate((el) => {
+  const gearBox = await boxOf(gear);
+  expect(chartAfter.width).toBe(chartBefore.width);
+  expect(panelBox.y).toBeGreaterThanOrEqual(gearBox.y + gearBox.height);
+  expect(panelBox.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const panelColors = await rightPanel(page).evaluate((el) => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = "var(--overlay)";
     document.body.append(probe);
@@ -79,8 +81,8 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
     const ia = el.querySelector<HTMLElement>(".ia-panel");
     return { panel: getComputedStyle(el).backgroundColor, overlay, ia: ia ? getComputedStyle(ia).backgroundColor : null };
   });
-  expect(dockedColors.panel).toBe(dockedColors.overlay);
-  expect(dockedColors.ia).toBe("rgba(0, 0, 0, 0)");
+  expect(panelColors.panel).toBe(panelColors.overlay);
+  expect(panelColors.ia).toBe("rgba(0, 0, 0, 0)");
 
   const search = rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
   await search.fill("이평 60");
@@ -92,23 +94,19 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   ]);
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await expect(rightPanel(page).getByRole("tab", { name: "봉 · 선", exact: true })).toBeVisible();
-  await expect(rightPanel(page).getByRole("tab", { name: "축 · 눈금", exact: true })).toBeVisible();
-  await expect(rightPanel(page).getByRole("tab", { name: "시간", exact: true })).toBeVisible();
+  await expect(rightPanel(page).getByRole("tab")).toHaveCount(2);
 
-  await rightPanel(page).getByRole("tab", { name: "축 · 눈금", exact: true }).click();
   await rightPanel(page).getByRole("group", { name: "가격 축" }).getByRole("button", { name: "로그", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => settings(scenario).scale).toBe("log");
   await expect(rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("data-modified", "true");
 
-  await rightPanel(page).getByRole("tab", { name: "시간", exact: true }).click();
-  await rightPanel(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "120", exact: true }).click();
+  await pickBarCount(page, "보이는 봉", "120봉");
   await saveLayout(page);
   await pollSaved(() => settings(scenario).visibleBars).toBe(120);
 });
 
-test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 화면을 열고 Esc는 목록 복귀 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
+test("차트 설정 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 화면을 열고 Esc는 목록 복귀 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -138,7 +136,7 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   expect(settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
 });
 
-test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 좁은 칸에서는 --overlay 오버레이로 열린다", async ({ page, scenario }) => {
+test("차트 설정 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 창이 좁아져도 화면 안에 남는다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -157,14 +155,6 @@ test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환
   await expect(rightPanel(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 
   await page.setViewportSize({ width: 820, height: 760 });
-  await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
-  const matchesOverlay = await rightPanel(page).evaluate((el) => {
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--overlay)";
-    document.body.append(probe);
-    const overlay = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return getComputedStyle(el).backgroundColor === overlay;
-  });
-  expect(matchesOverlay).toBe(true);
+  await expect.poll(async () => (await boxOf(rightPanel(page))).x + (await boxOf(rightPanel(page))).width).toBeLessThanOrEqual(820);
+  expect((await boxOf(rightPanel(page))).x).toBeGreaterThanOrEqual(0);
 });

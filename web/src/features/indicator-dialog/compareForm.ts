@@ -27,9 +27,3 @@ export function addButton(s: Pick<ChartSettings, "compare">, picked: SymbolInfo 
   const refusal = compareRefusal(s, picked.code, main);
   return { label: `${picked.name} 추가`, ok: refusal === null, reason: refusal && REFUSAL_TEXT[refusal] };
 }
-
-export function stepIndex(index: number, by: 1 | -1, length: number): number {
-  if (length === 0) return -1;
-  if (index < 0) return by === 1 ? 0 : length - 1;
-  return (index + by + length) % length;
-}

@@ -728,6 +728,7 @@ export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/phone/PeriodChips.tsx": "휴대폰",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
   "/src/features/workspace/ChartJumpChip.tsx": "풍선 도움말(role=tooltip)",
+  "/src/features/indicator-command/ChartSettingsPanel.tsx": "지표·차트 설정 탭 두 개가 머리이고 바닥 줄은 탭마다 다름",
   "/src/features/session-moments/SessionMoments.tsx": "토스트·상태 안내(pointer-events: none)",
 };
 

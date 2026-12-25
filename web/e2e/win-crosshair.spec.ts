@@ -7,7 +7,7 @@ import type { Period } from "../src/api/generated/Period";
 import { fromChartTime, toChartTime } from "../src/lib/time";
 import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
-import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { closeChartSettings, openChartSettings, settingsPanel, pickBarCount } from "./chart-settings-menu";
 import { type Scenario, cell, chartFrame, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 import { layoutTrigger, openOverview, workspaceSettled } from "./workspace-overview";
 
@@ -138,11 +138,16 @@ for (const [source, follower, symbol] of [
 }
 
 const settingsDialog = settingsPanel;
-const crosshairSwitch = (page: Page) => settingsDialog(page).getByRole("switch", { name: /^십자선 연동/ });
-const scopeGroup = (page: Page) => settingsDialog(page).getByRole("group", { name: "십자선 연동 범위", exact: true });
+const crosshairPick = (page: Page) => settingsDialog(page).getByRole("combobox", { name: "십자선 연동", exact: true });
+
+async function pickCrosshair(page: Page, choice: "끔" | "모든 차트" | "같은 종목" | "같은 연동 색") {
+  await crosshairPick(page).click();
+  await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
+  await expect(crosshairPick(page)).toHaveText(choice);
+}
 
 async function openTimeSettings(page: Page) {
-  await openChartSettings(page, "시간");
+  await openChartSettings(page);
 }
 
 const closeSettings = closeChartSettings;
@@ -181,7 +186,7 @@ async function readyAll(page: Page, count: number) {
   await frames(page);
 }
 
-test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정 시간 탭에서 전역으로 켜고 끄며 범위를 저장한다", async ({ page, scenario }) => {
+test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정에서 전역으로 켜고 끄며 범위를 저장한다", async ({ page, scenario }) => {
   seed(scenario, "D", "D");
   await ready(page);
 
@@ -196,12 +201,8 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정 시간 
   await expect(marker(page)).toBeVisible();
 
   await openTimeSettings(page);
-  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await expect(scopeGroup(page).getByRole("button", { name: "모든 차트", exact: true })).toHaveAttribute("aria-pressed", "true");
-
-  await crosshairSwitch(page).click();
-  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "false");
-  await expect(scopeGroup(page).getByRole("button", { name: "모든 차트", exact: true })).toBeDisabled();
+  await expect(crosshairPick(page)).toHaveText("모든 차트");
+  await pickCrosshair(page, "끔");
   await closeSettings(page);
 
   await expect(marker(page)).toBeHidden();
@@ -212,18 +213,15 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정 시간 
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await openTimeSettings(page);
-  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "false");
-  await crosshairSwitch(page).click();
-  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await scopeGroup(page).getByRole("button", { name: "같은 연동 색", exact: true }).click();
+  await expect(crosshairPick(page)).toHaveText("끔");
+  await pickCrosshair(page, "같은 연동 색");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "link" });
-  await scopeGroup(page).getByRole("button", { name: "같은 종목", exact: true }).click();
+  await pickCrosshair(page, "같은 종목");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
 
-  await settingsDialog(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "120", exact: true }).click();
+  await pickBarCount(page, "보이는 봉", "120봉");
   await settingsDialog(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
-  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await expect(scopeGroup(page).getByRole("button", { name: "같은 종목", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(crosshairPick(page)).toHaveText("같은 종목");
   await closeSettings(page);
 
   await page.mouse.move(2, 2);

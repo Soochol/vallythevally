@@ -101,7 +101,7 @@ for (const viewport of [
 
     await row(page, "macd").locator("[data-indicator-edit]").click();
     await expect(detailRegion(page, "MACD 12 26 9 설정")).toBeVisible();
-    await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+    await rightPanel(page).press("Escape");
     await expect(rightPanel(page)).toBeHidden();
     await expect(row(page, "macd").locator("[data-indicator-edit]")).toBeFocused();
   });
