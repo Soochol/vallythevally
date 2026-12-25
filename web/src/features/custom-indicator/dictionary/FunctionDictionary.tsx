@@ -8,11 +8,11 @@ import { FUNCTIONS } from "./functions";
 import { MATERIALS } from "./materials";
 import { RECIPES } from "./recipes";
 import { SYNTAX } from "./syntax";
-import { type DictionaryEntry, FUNCTION_GROUPS, MATERIAL_GROUPS, type RunExample, type UnavailableEntry } from "./types";
+import { type DictionaryEntry, FUNCTION_GROUPS, MATERIAL_GROUPS, type RunExample, SNIPPET_MIME, type UnavailableEntry } from "./types";
 import { UNAVAILABLE } from "./unavailable";
 import "./dictionary.css";
 
-export const SNIPPET_MIME = "application/x-vally-indicator-snippet";
+export { SNIPPET_MIME };
 
 type Tab = "do" | "fn" | "in";
 
@@ -226,7 +226,7 @@ export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEn
               if (list.current) list.current.scrollTop = 0;
             }}
           />
-          <span className="fd-note">끌어서 코드에</span>
+          <span className="fd-note">끌어서 코드나 차트에</span>
         </div>
       </div>
       <div ref={list} className="fd-list">

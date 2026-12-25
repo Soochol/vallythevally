@@ -34,7 +34,7 @@ export const SYNTAX: readonly DictionaryEntry[] = [
     description: "조건이 맞으면 앞의 값, 아니면 뒤의 값을 씁니다.", use: "오른 날의 거래량만 보는 것처럼 골라서 그릴 때 씁니다.", synonyms: "만약 이면 아니면 조건", related: ["> <"], covers: ["if"] }),
   define({ name: "param", ko: "조절값", group: "만들기", signature: 'param(처음 값, 최소, 최대, label="이름")', insert: 'n = param(20, 5, 60, label="기간")', example: 'n = param(20, 5, 60, label="기간")\nplot(sma(close, n), "평균")', onPrice: true,
     args: [arg("default", "처음 값", "막대가 처음 가리키는 숫자", "20"), arg("lo", "최소", "막대의 왼쪽 끝", "5"), arg("hi", "최대", "막대의 오른쪽 끝", "60"), arg("step", "간격", "막대가 한 번에 움직이는 크기", "1", true), arg("label", "이름", "막대 옆에 보일 이름", "기간", true)],
-    description: "편집기 아래에 움직이는 막대를 만듭니다. 막대를 움직이면 코드의 숫자도 바뀝니다.", use: "자주 바꿔 볼 숫자에 씁니다.", synonyms: "슬라이더 막대 변수 설정 숫자", related: ["plot"], covers: ["param"] }),
+    description: "편집기 아래에 움직이는 막대를 만듭니다. 막대를 움직이면 그 차트의 값만 바뀌고 코드는 그대로입니다.", use: "자주 바꿔 볼 숫자에 씁니다.", synonyms: "슬라이더 막대 변수 설정 숫자", related: ["plot"], covers: ["param"] }),
   define({ name: "plot", ko: "차트에 그리기", group: "만들기", signature: 'plot(값, "이름")', insert: 'plot(close, "종가")', example: 'plot(close, "종가")',
     args: [arg("x", "값", "그릴 값", "close"), arg("label", "이름", "차트에 보일 이름. 같은 이름은 한 번만 씁니다", "종가"), arg("shift", "옮기기", "그리는 자리만 앞(양수)이나 뒤(음수)로 옮깁니다. -200부터 200까지", "0", true)],
     description: "값을 차트에 그립니다. 한 지표에 16개까지 그릴 수 있습니다.", use: "만든 값을 눈으로 보고 싶을 때 씁니다. 조건은 1 if 조건 else 0으로 바꿔 그립니다.", synonyms: "그리기 선 표시 출력", related: ["param"], covers: ["plot"] }),

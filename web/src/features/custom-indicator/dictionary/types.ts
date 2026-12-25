@@ -1,3 +1,5 @@
+export const SNIPPET_MIME = "application/x-vally-indicator-snippet";
+
 export const FUNCTION_GROUPS = ["평균", "합과 최고·최저", "힘과 속도", "흔들림", "지난 값과 변화", "신호", "일목균형표", "계산", "기호", "만들기"] as const;
 export const MATERIAL_GROUPS = ["가격과 거래", "수급"] as const;
 
