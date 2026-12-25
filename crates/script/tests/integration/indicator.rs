@@ -8,7 +8,7 @@ use script::program::Action;
 use script::stream::{Bar, IndicatorRun, RunError};
 use script::{Category, Indicator};
 
-use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact};
+use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition};
 use crate::support::{compiled, render};
 
 fn indicator(source: &str) -> Indicator {
@@ -139,8 +139,6 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
     evaluation.run().unwrap();
     match evaluation.column(id) {
         Some(Column::Series(values)) => values.clone(),
-        Some(Column::Number(value)) => vec![*value; bars.close.len()],
-        Some(Column::Condition(values)) => values.iter().map(|v| f64::from(u8::from(*v))).collect(),
         other => panic!("{expr}: {other:?}"),
     }
 }
@@ -149,19 +147,12 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
 fn every_function_draws_the_same_values_the_backtest_computes() {
     let bars = Synthetic::new(1_200, 0xfeed);
     for expr in every_drawable() {
-        let source = if expr.starts_with("cross") || expr.starts_with("rising") || expr.starts_with("falling") || expr.starts_with("defined") || expr.starts_with("not ") || expr.starts_with("(close > open)") {
-            format!("plot({expr}, \"p\")\n")
-        } else {
-            format!("plot({expr} if True else close, \"p\")\n")
-        };
-        let ours = run(&source, &bars, bars.close.len());
-        let strategy = if source.contains("if True else close") { batch(&expr, &bars) } else { condition(&expr, &bars) };
-        assert_exact(&expr, ours.line(0).unwrap(), &strategy);
+        let drawn = indicator(&format!("plot({expr}, \"p\")\n"));
+        let yes_or_no = drawn.graph.ty(drawn.plots[0].value).is_boolean();
+        let expected = if yes_or_no { condition(&expr, &bars).into_iter().map(|v| f64::from(u8::from(v))).collect() } else { batch(&expr, &bars) };
+        let ours = IndicatorRun::new(drawn, &[], feed(&bars, bars.close.len())).unwrap();
+        assert_exact(&expr, ours.line(0).unwrap(), &expected);
     }
-}
-
-fn condition(expr: &str, bars: &Synthetic) -> Vec<f64> {
-    crate::support::bars::condition(expr, bars).into_iter().map(|v| f64::from(u8::from(v))).collect()
 }
 
 fn many_lines() -> String {

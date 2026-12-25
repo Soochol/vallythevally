@@ -41,7 +41,7 @@ impl std::error::Error for RunError {}
 
 #[derive(Debug, Clone)]
 enum State {
-    Pointwise,
+    Stateless,
     Lag(usize),
     Rolling(k::Rolling),
     Weighted(k::Weighted),
@@ -234,7 +234,7 @@ impl Tape {
     }
 
     fn state(&self, id: ExprId, scalars: &[f64]) -> Result<State, ExecError> {
-        let Node::Call(builtin, args) = self.indicator.graph.node(id) else { return Ok(State::Pointwise) };
+        let Node::Call(builtin, args) = self.indicator.graph.node(id) else { return Ok(State::Stateless) };
         let builtin = *builtin;
         let at_least = |i: usize, min: f64| -> Result<usize, ExecError> {
             let value = scalars[args[i].index()];
@@ -264,7 +264,7 @@ impl Tape {
             Builtin::Falling => State::Streak(k::Streak::new(n(1)?, false)),
             Builtin::Count => State::Tally(k::Tally::new(n(1)?)),
             Builtin::BarsSince => State::Since(k::Since::default()),
-            Builtin::TrueRange | Builtin::CrossUp | Builtin::CrossDown | Builtin::Defined | Builtin::Abs | Builtin::Min | Builtin::Max | Builtin::Log | Builtin::Sqrt | Builtin::Round => State::Pointwise,
+            Builtin::TrueRange | Builtin::CrossUp | Builtin::CrossDown | Builtin::Defined | Builtin::Abs | Builtin::Min | Builtin::Max | Builtin::Log | Builtin::Sqrt | Builtin::Round => State::Stateless,
             Builtin::RankTop | Builtin::RankPct => return Err(ExecError::CrossSection(builtin.name())),
         })
     }
@@ -310,7 +310,7 @@ impl Tape {
         };
         let column = |i: usize| self.columns[args[i].index()].as_slice();
         match state {
-            State::Pointwise => match builtin {
+            State::Stateless => match builtin {
                 Builtin::TrueRange => k::true_range_at(&self.high, &self.low, &self.close, t),
                 _ => number(k::cross_at(column(0), column(1), builtin == Builtin::CrossUp, t)),
             },
