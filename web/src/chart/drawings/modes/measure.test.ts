@@ -48,7 +48,7 @@ describe("빠른 측정 모드", () => {
     expect(shapes.map((s) => s.kind)).toEqual(["rect", "segment", "segment", "text"]);
     const label = shapes.find((s) => s.kind === "text");
     const text = label?.kind === "text" ? label.text : "";
-    expect(text).toContain("+20 (+20.00%)");
+    expect(text).toContain("+20  +20.00%");
     expect(text).toContain("5봉");
     expect(text.match(/거래량/g)).toHaveLength(1);
   });
@@ -70,18 +70,18 @@ describe("빠른 측정 모드", () => {
   test("units가 value이면 등락률과 거래량을 생략하고 오름은 UP, 내림은 DOWN 색을 쓴다", () => {
     const valueCtx: ToolContext = { ...ctx, units: "value", formatPrice: (p) => p.toFixed(2) };
     const rising = measureShapes({ t: 1000, price: 30 }, { t: 2000, price: 55.5 }, valueCtx);
-    expect(rising[0]).toMatchObject({ kind: "rect", fill: { color: UP }, stroke: { color: UP } });
+    expect(rising[0]).toMatchObject({ kind: "rect", fill: { color: UP } });
     const risingLabel = rising.find((s) => s.kind === "text");
     const risingText = risingLabel?.kind === "text" ? risingLabel.text : "";
-    expect(risingText).toBe("+25.50\n5봉, 16분");
+    expect(risingText).toBe("+25.50  5봉 · 16분");
     expect(risingText).not.toContain("%");
     expect(risingText).not.toContain("거래량");
 
     const falling = measureShapes({ t: 1000, price: 55.5 }, { t: 2000, price: 30 }, valueCtx);
-    expect(falling[0]).toMatchObject({ kind: "rect", fill: { color: DOWN }, stroke: { color: DOWN } });
+    expect(falling[0]).toMatchObject({ kind: "rect", fill: { color: DOWN } });
     const fallingLabel = falling.find((s) => s.kind === "text");
     const fallingText = fallingLabel?.kind === "text" ? fallingLabel.text : "";
-    expect(fallingText).toBe("-25.50\n5봉, 16분");
+    expect(fallingText).toBe("-25.50  5봉 · 16분");
     expect(fallingText).not.toContain("%");
     expect(fallingText).not.toContain("거래량");
   });

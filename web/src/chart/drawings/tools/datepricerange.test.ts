@@ -32,17 +32,17 @@ describe("날짜·가격 범위", () => {
     const shapes = draw([start, { t: later, price: 250 }]);
     expect(shapes[0]).toEqual({ kind: "rect", a: { x: 36, y: 300 }, b: { x: 972, y: 250 }, fill: { on: true, color: "$up", opacity: 0.2 } });
     expect(shapes.filter((s) => s.kind === "segment").map((s) => s.stroke.color)).toEqual(["$up", "$up"]);
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+50 (+25.00%)\n26봉, 1일 2시간\n거래량 12만", baseline: "bottom", at: { x: 504, y: 244 } });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "+50  +25.00%  26봉 · 1일 2시간 · 거래량 12만", baseline: "bottom", at: { x: 36, y: 244 } });
   });
 
-  test("내리면 $down 사각형에 음수 가격 차를 적고 글자를 아래에 둔다", () => {
+  test("내리면 $down 사각형에 음수 가격 차를 적고 글자를 위에 둔다", () => {
     const shapes = draw([start, { t: later, price: 150 }]);
     expect(shapes[0]).toMatchObject({ kind: "rect", fill: { color: "$down" } });
-    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "−50 (−25.00%)\n26봉, 1일 2시간\n거래량 12만", baseline: "top", at: { y: 356 } });
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "−50  −25.00%  26봉 · 1일 2시간 · 거래량 12만", baseline: "bottom", at: { y: 294 } });
   });
 
   test("barsBetween이 null이면 봉 수와 거래량 없이 걸린 시간만 적는다", () => {
-    expect(draw([start, { t: later, price: 250 }], ctx(() => null)).find((s) => s.kind === "text")).toMatchObject({ text: "+50 (+25.00%)\n1일 2시간" });
+    expect(draw([start, { t: later, price: 250 }], ctx(() => null)).find((s) => s.kind === "text")).toMatchObject({ text: "+50  +25.00%  1일 2시간" });
   });
 
   test("점이 모자라거나 화면에 못 놓으면 던지지 않고 비운다", () => {

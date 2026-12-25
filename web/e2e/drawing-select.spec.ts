@@ -49,17 +49,17 @@ test("글자와 말풍선은 한 번 누르면 고르고, 두 번 누르면 글�
   const calloutLine = await onChart(page, (calloutScreen[0]!.x + calloutScreen[1]!.x) / 2, (calloutScreen[0]!.y + calloutScreen[1]!.y) / 2);
   const noteBody = { x: anchor.x + 16, y: anchor.y + 8 };
 
-  for (const [id, spot, title] of [[note.id, noteBody, "글자 세부 설정"], [callout.id, calloutLine, "말풍선 세부 설정"]] as const) {
+  for (const [id, spot, title] of [[note.id, noteBody, "글자 설정"], [callout.id, calloutLine, "말풍선 설정"]] as const) {
     await deselect(page);
     await page.mouse.click(spot.x, spot.y);
     await expect.poll(() => selectedIds(page)).toEqual([id]);
     await expect(editor).toBeHidden();
     expect((await settledMirror(page)).find((m) => m.id === id)!.handles.length).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+    await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: title });
     await expect(dialog).toBeVisible();
     await expect(editor).toBeHidden();
-    await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+    await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await deselect(page);
@@ -86,7 +86,7 @@ test("차트 칸 밖의 시간 축을 두 번 눌러도 드로잉을 고르거�
   await page.mouse.click(axis.x, axis.y);
   await expect.poll(() => selectedIds(page)).toEqual([]);
   await page.mouse.dblclick(axis.x, axis.y);
-  await expect(page.getByRole("dialog", { name: "수직선 세부 설정" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "수직선 설정" })).toHaveCount(0);
   await expect.poll(() => selectedIds(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

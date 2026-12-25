@@ -1,7 +1,7 @@
 import { formatPercent } from "../../../lib/format";
-import { at, DOWN, defaultText, readFill, readRecord, readTextStyle, UP } from "../styleKit";
+import { at, DOWN, defaultText, LABEL_BOX, labelStyle, labelText, readFill, readRecord, readTextStyle, UP } from "../styleKit";
 import { defineTool, type HandleSpec, type Lens, type Shape, type ToolContext } from "../toolSpec";
-import type { DrawingPoint, Fill, ScreenPoint, Stroke, TextStyle } from "../types";
+import type { Color, DrawingPoint, Fill, ScreenPoint, Stroke, TextStyle } from "../types";
 
 export interface PriceRangeStyle {
   v: 1;
@@ -35,17 +35,26 @@ export function screenPair(points: readonly DrawingPoint[], ctx: ToolContext) {
   return a === null || b === null ? null : { p0, p1, a, b };
 }
 
-export const measureLabel = (at: ScreenPoint, text: string, style: TextStyle, color: string, baseline: "top" | "middle" | "bottom", align: "left" | "center" | "right" = "center"): Shape => ({
-  kind: "text",
-  at,
-  text,
-  style,
-  align,
-  baseline,
-  box: { background: { on: true, color, opacity: 0.15 }, padding: 4, wrapWidth: null },
-});
+const LABEL_ROOM_ABOVE_PX = 28;
 
-export const thinStroke = (color: string): Stroke => ({ color, width: 1, dash: "solid" });
+export function measureLabel(a: ScreenPoint, b: ScreenPoint, text: string, style: TextStyle, color: Color, ctx: ToolContext): Shape {
+  const top = Math.min(a.y, b.y);
+  const above = top >= LABEL_ROOM_ABOVE_PX;
+  const towardLeft = Math.min(a.x, b.x) > ctx.paneWidth / 2;
+  return {
+    kind: "text",
+    at: { x: towardLeft ? Math.max(a.x, b.x) : Math.min(a.x, b.x), y: above ? top - MEASURE_GAP : Math.max(a.y, b.y) + MEASURE_GAP },
+    text,
+    style: labelStyle(style, color),
+    align: towardLeft ? "right" : "left",
+    baseline: above ? "bottom" : "top",
+    box: LABEL_BOX,
+  };
+}
+
+export const thinStroke = (color: Color): Stroke => ({ color, width: 1, dash: "solid", pixelWidth: 1.5 });
+
+export const levelEdge = (a: ScreenPoint, b: ScreenPoint, y: number, color: Color): Shape => ({ kind: "segment", a: { x: a.x, y }, b: { x: b.x, y }, stroke: thinStroke(color) });
 
 export function cornerHandles(points: readonly DrawingPoint[], ctx: ToolContext): HandleSpec[] {
   const pair = screenPair(points, ctx);
@@ -61,7 +70,7 @@ export function priceRangeText(p0: DrawingPoint, p1: DrawingPoint, ctx: ToolCont
   const diff = p1.price - p0.price;
   const percent = ctx.units === "value" ? null : signedPercent(p0.price, p1.price);
   const change = `${diff > 0 ? "+" : ""}${ctx.formatPrice(diff)}`;
-  return percent === null ? change : `${change} (${percent})`;
+  return labelText([change, percent]);
 }
 
 const L = at<PriceRangeStyle>();
@@ -95,12 +104,11 @@ export const pricerange = defineTool<PriceRangeStyle>({
     if (pair === null) return [];
     const { p0, p1, a, b } = pair;
     const fill = p1.price >= p0.price ? style.up : style.down;
-    const x = (a.x + b.x) / 2;
-    const above = b.y <= a.y;
     return [
       { kind: "rect", a, b, fill },
-      { kind: "segment", a: { x, y: a.y }, b: { x, y: b.y }, stroke: thinStroke(fill.color), ends: { left: "plain", right: "arrow" } },
-      measureLabel({ x, y: b.y + (above ? -MEASURE_GAP : MEASURE_GAP) }, priceRangeText(p0, p1, ctx), style.label, fill.color, above ? "bottom" : "top"),
+      levelEdge(a, b, a.y, fill.color),
+      levelEdge(a, b, b.y, fill.color),
+      measureLabel(a, b, priceRangeText(p0, p1, ctx), style.label, fill.color, ctx),
     ];
   },
   handles: ({ points }, ctx) => cornerHandles(points, ctx),

@@ -6,9 +6,10 @@ export const UP: Color = "$up";
 export const DOWN: Color = "$down";
 
 export const CHART_BACKGROUND: Color = "$chart-bg";
-const LABEL_BOX_OPACITY = 0.85;
-const LABEL_BOX_PADDING = 4;
-export const labelBox = (band?: Color) => ({ background: { on: true, color: CHART_BACKGROUND, opacity: LABEL_BOX_OPACITY }, padding: LABEL_BOX_PADDING, wrapWidth: null, ...(band === undefined ? {} : { band }) });
+export const LABEL_BOX = { padding: 4, wrapWidth: null } as const;
+export const LABEL_SEPARATOR = "  ";
+export const labelText = (parts: readonly (string | null | undefined)[]): string => parts.filter((part) => part !== null && part !== undefined && part !== "").join(LABEL_SEPARATOR);
+export const labelStyle = (style: TextStyle, ink: Color): TextStyle => (style.color === DRAW ? { ...style, color: ink } : style);
 
 export const defaultStroke = (): Stroke => ({ color: DRAW, width: 2, dash: "solid" });
 export const defaultFill = (): Fill => ({ on: true, color: DRAW, opacity: 0.2 });

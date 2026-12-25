@@ -1,7 +1,7 @@
-import { at, DOWN, DRAW, defaultText, labelBox, readFill, readRecord, readTextStyle, UP } from "../styleKit";
+import { at, DOWN, defaultText, LABEL_BOX, labelStyle, labelText, readFill, readRecord, readTextStyle, UP } from "../styleKit";
 import { type AxisLabel, defineTool, type Shape, type Tool, type ToolContext } from "../toolSpec";
 import type { Color, DrawingPoint, Fill, ScreenPoint, TextStyle } from "../types";
-import { MEASURE_GAP, signedPercent, thinStroke } from "./pricerange";
+import { levelEdge, signedPercent } from "./pricerange";
 
 export type PositionSide = "long" | "short";
 
@@ -74,13 +74,23 @@ function positionMoves(side: PositionSide) {
   };
 }
 
-const awayFrom = (y: number, entryY: number) => (y <= entryY ? { dy: -MEASURE_GAP, baseline: "bottom" as const } : { dy: MEASURE_GAP, baseline: "top" as const });
+const ENTRY_COLOR: Color = "$text-2";
+const LABEL_GAP_PX = 12;
+const LABEL_ROOM_PX = 176;
+const LABEL_SPACING = 1.35;
 
-const positionLabel = (at: ScreenPoint, text: string, style: TextStyle, band: Color, baseline: "top" | "middle" | "bottom", align: "left" | "center" | "right"): Shape => ({ kind: "text", at, text, style, align, baseline, box: labelBox(band) });
+const apart = (y: number, entryY: number, spacing: number) => (y <= entryY ? Math.min(y, entryY - spacing) : Math.max(y, entryY + spacing));
+
+function labelSide(left: number, right: number, paneWidth: number): { x: number; align: "left" | "right" } {
+  if (right + LABEL_GAP_PX + LABEL_ROOM_PX <= paneWidth) return { x: right + LABEL_GAP_PX, align: "left" };
+  if (left - LABEL_GAP_PX - LABEL_ROOM_PX >= 0) return { x: left - LABEL_GAP_PX, align: "right" };
+  return { x: right - LABEL_GAP_PX, align: "right" };
+}
+
+const positionLabel = (at: ScreenPoint, text: string, style: TextStyle, color: Color, align: "left" | "right"): Shape => ({ kind: "text", at, text, style: labelStyle(style, color), align, baseline: "middle", box: LABEL_BOX });
 
 function levelText(name: string, entry: number, price: number, ctx: ToolContext): string {
-  const percent = signedPercent(entry, price);
-  return percent === null ? `${name} ${ctx.formatPrice(price)}` : `${name} ${ctx.formatPrice(price)} (${percent})`;
+  return labelText([`${name} ${ctx.formatPrice(price)}`, signedPercent(entry, price)]);
 }
 
 function positionTool(side: PositionSide): Tool {
@@ -125,27 +135,29 @@ function positionTool(side: PositionSide): Tool {
       const right = target === undefined ? null : ctx.xOf(target.t);
       if (entry === undefined || a === null || right === null) return [];
       const shown = { left: Math.max(Math.min(a.x, right), 0), right: Math.min(Math.max(a.x, right), ctx.paneWidth) };
-      const towardLeft = shown.left + shown.right > ctx.paneWidth;
-      const x = towardLeft ? shown.right - MEASURE_GAP : shown.left + MEASURE_GAP;
-      const align = towardLeft ? "right" : "left";
+      const { x, align } = labelSide(shown.left, shown.right, ctx.paneWidth);
+      const spacing = style.label.size * LABEL_SPACING;
       const labelled = shown.left < shown.right;
       const shapes: Shape[] = [];
       const level = (point: DrawingPoint | undefined, name: string, fill: Fill) => {
         const y = point === undefined ? null : ctx.yOf(point.price);
         if (point === undefined || y === null) return;
-        const { dy, baseline } = awayFrom(y, a.y);
-        shapes.push({ kind: "rect", a, b: { x: right, y }, fill });
-        if (labelled) shapes.push(positionLabel({ x, y: y + dy }, levelText(name, entry.price, point.price, ctx), style.label, fill.color, baseline, align));
+        shapes.push({ kind: "rect", a, b: { x: right, y }, fill }, levelEdge(a, { x: right, y }, y, fill.color));
+        if (labelled) shapes.push(positionLabel({ x, y: apart(y, a.y, spacing) }, levelText(name, entry.price, point.price, ctx), style.label, fill.color, align));
       };
       level(target, "목표", style.profit);
       level(stop, "손절", style.stop);
-      shapes.push({ kind: "segment", a, b: { x: right, y: a.y }, stroke: thinStroke(DRAW) });
+      shapes.push(levelEdge(a, { x: right, y: a.y }, a.y, ENTRY_COLOR));
       const ratio = target === undefined || stop === undefined ? null : riskReward(entry.price, target.price, stop.price);
-      if (labelled && ratio !== null) {
+      if (labelled) {
         const riskPerUnit = stop === undefined ? 0 : Math.abs(entry.price - stop.price);
         const qty = style.riskBudget && riskPerUnit > 0 ? Math.floor(style.riskBudget / riskPerUnit) : 0;
-        const text = qty > 0 ? `손익비 ${ratio.toFixed(2)} · 추천 ${qty.toLocaleString("ko-KR")}주` : `손익비 ${ratio.toFixed(2)}`;
-        shapes.push(positionLabel({ x, y: a.y }, text, style.label, DRAW, "middle", align));
+        const text = labelText([
+          `진입 ${ctx.formatPrice(entry.price)}`,
+          ratio === null ? null : `손익비 ${ratio.toFixed(2)}`,
+          qty > 0 ? `${qty.toLocaleString("ko-KR")}주` : null,
+        ]);
+        shapes.push(positionLabel({ x, y: a.y }, text, style.label, "$text", align));
       }
       return shapes;
     },
@@ -155,7 +167,7 @@ function positionTool(side: PositionSide): Tool {
       if (index === 2) return moves.stop(points, to, ctx);
       return [...points];
     },
-    handles({ points }, ctx) {
+    handles({ points, style }, ctx) {
       const all = trio(points);
       if (all === null) return [];
       const [entry, target, stop] = all;
@@ -165,10 +177,10 @@ function positionTool(side: PositionSide): Tool {
       const yStop = ctx.yOf(stop.price);
       if (a === null || right === null || yTarget === null || yStop === null) return [];
       return [
-        { at: { x: a.x, y: yTarget }, move: moves.target },
-        { at: { x: a.x, y: yStop }, move: moves.stop },
-        { at: { x: right, y: a.y }, move: moves.right },
-        { at: a, move: moves.entry },
+        { at: { x: a.x, y: yTarget }, color: style.profit.color, move: moves.target },
+        { at: { x: a.x, y: yStop }, color: style.stop.color, move: moves.stop },
+        { at: { x: right, y: a.y }, color: ENTRY_COLOR, move: moves.right },
+        { at: a, color: ENTRY_COLOR, move: moves.entry },
       ];
     },
     axisLabels({ points, style, selected }, ctx) {
@@ -176,7 +188,7 @@ function positionTool(side: PositionSide): Tool {
       if (!selected || all === null) return [];
       const [entry, target, stop] = all;
       const label = (price: number, color: string): AxisLabel => ({ axis: "price", value: price, text: ctx.formatPrice(price), color });
-      return [label(entry.price, DRAW), label(target.price, style.profit.color), label(stop.price, style.stop.color)];
+      return [label(entry.price, ENTRY_COLOR), label(target.price, style.profit.color), label(stop.price, style.stop.color)];
     },
   });
 }

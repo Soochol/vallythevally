@@ -1,11 +1,11 @@
-import { selectOption } from "./select-option";
 import type { Page } from "@playwright/test";
 import { parseDrawingBody, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, COMPLETION_PREFIX, completionKey, STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { expectSaved, test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
 import { settledMirror } from "./drawing-probe";
+import { styleBarOf, lineButton, pickLineWidth } from "./drawing-style";
 
-const width = (page: Page) => page.getByRole("toolbar", { name: "드로잉 스타일" }).getByLabel("선 굵기");
+const width = (page: Page) => lineButton(styleBarOf(page));
 
 async function selectLine(page: Page) {
   const box = await chartOf(cell(page)).boundingBox();
@@ -84,7 +84,7 @@ test("frontend journal + saved documents: first publication of an older never-se
       native.call(this, key, value);
     };
   });
-  const editing = selectOption(width(page), "4", {timeout: 30000});
+  const editing = pickLineWidth(width(page), "4", {timeout: 30000});
   try {
     await pollSaved(() => held).toBe(true);
     expect(transport).toEqual([]);
@@ -164,7 +164,7 @@ test("frontend journal + saved documents: native launch holds the id lock only u
       };
     }, { method, gate });
   }
-  const editing = selectOption(width(page), "4", { timeout: 30000 });
+  const editing = pickLineWidth(width(page), "4", { timeout: 30000 });
   let deleting: Promise<void> | undefined;
   try {
     await pollSaved(() => putHeld).toBe(true);
@@ -246,7 +246,7 @@ test("frontend journal + saved documents: a warm Storage task paused before diag
       nativeSet.call(this, key, value);
     };
   }, STAGING_PREFIX);
-  const editing = selectOption(width(page), "4", { timeout: 30000 });
+  const editing = pickLineWidth(width(page), "4", { timeout: 30000 });
   try {
     await pollSaved(() => held).toBe(true);
     expect(transport).toEqual([]);

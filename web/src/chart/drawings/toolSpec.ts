@@ -40,7 +40,7 @@ export type Shape =
       align: "left" | "center" | "right";
       baseline: "top" | "middle" | "bottom";
       orientation?: "horizontal" | "vertical";
-      box?: { background?: Fill; border?: Stroke; padding: number; wrapWidth: number | null; band?: Color };
+      box?: { background?: Fill; border?: Stroke; padding: number; wrapWidth: number | null };
     }
   | { kind: "hband"; y1: number; y2: number; x1: number; x2: number; fill: Fill }
   | { kind: "vline"; x: number; stroke: Stroke; allPanes: boolean };
@@ -75,6 +75,7 @@ export interface ToolContext {
 
 export interface HandleSpec {
   at: ScreenPoint;
+  color?: Color;
   move(points: readonly DrawingPoint[], to: DrawingPoint, ctx: ToolContext): DrawingPoint[];
   moveStyle?(style: unknown, toScreen: ScreenPoint, ctx: ToolContext): unknown;
   constrain?: { rule: "angle45" | "square"; pivot: ScreenPoint };
@@ -112,7 +113,6 @@ export interface BarFields<S> {
   width?: Lens<S, Width>;
   dash?: Lens<S, Dash>;
   extend?: Lens<S, Extend>;
-  statsAlways?: Lens<S, boolean>;
   levels?: Lens<S, readonly Level[]>;
   fibLabels?: Lens<S, { ratio: boolean; price: boolean }>;
   fibReverse?: Lens<S, boolean>;
@@ -210,6 +210,7 @@ export interface ToolSpec<S> {
   shapes(d: ToolDrawing<S>, ctx: ToolContext): Shape[];
   handles(d: ToolDrawing<S>, ctx: ToolContext): HandleSpec[];
   axisLabels(d: ToolDrawing<S>, ctx: ToolContext): AxisLabel[];
+  levelPrices?(d: Pick<ToolDrawing<S>, "points" | "style">): readonly number[] | null;
   fineRange?(d: ToolDrawing<S>, ctx: ToolContext): { t1: UnixSeconds; t2: UnixSeconds } | null;
   eraseAlong?(points: readonly DrawingPoint[], eraser: readonly ScreenPoint[], radius: number, ctx: ToolContext): DrawingPoint[][];
 }
@@ -252,7 +253,7 @@ export function defineTool<S>(spec: ToolSpec<S>): Tool {
   const typed = (d: ToolDrawing<unknown>): ToolDrawing<S> => ({ ...d, style: parse(d.style) });
   const fields = (list: readonly StyleField<S>[] | undefined) => list?.map((f) => eraseField(f, parse));
   const maybe = <V>(lens: Lens<S, V> | undefined) => (lens === undefined ? undefined : eraseLens(lens, parse));
-  const { bar, settings, fineRange, initStyle, moveBody, anchors } = spec;
+  const { bar, settings, fineRange, initStyle, moveBody, anchors, levelPrices } = spec;
   return {
     ...spec,
     reach: TOOL_REACH[spec.tool],
@@ -269,7 +270,6 @@ export function defineTool<S>(spec: ToolSpec<S>): Tool {
       width: maybe(bar.width),
       dash: maybe(bar.dash),
       extend: maybe(bar.extend),
-      statsAlways: maybe(bar.statsAlways),
       levels: maybe(bar.levels),
       fibLabels: maybe(bar.fibLabels),
       fibReverse: maybe(bar.fibReverse),
@@ -279,6 +279,7 @@ export function defineTool<S>(spec: ToolSpec<S>): Tool {
     shapes: (d, ctx) => spec.shapes(typed(d), ctx),
     handles: (d, ctx) => spec.handles(typed(d), ctx),
     axisLabels: (d, ctx) => spec.axisLabels(typed(d), ctx),
+    levelPrices: levelPrices && ((d) => levelPrices({ points: d.points, style: parse(d.style) })),
     fineRange: fineRange && ((d, ctx) => fineRange(typed(d), ctx)),
   };
 }

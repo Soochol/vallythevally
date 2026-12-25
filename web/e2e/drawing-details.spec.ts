@@ -1,7 +1,7 @@
-import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { cell, expect, pollSaved, test } from "./harness";
 import { chartPoint, drawingDock, drawings, mirror, open } from "./drawing-probe";
+import { lineButton, pickLineWidth, unfold } from "./drawing-style";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -57,13 +57,13 @@ async function placeWith(page: Page, key: string, spots: readonly (readonly [num
   await page.mouse.click(second!.x, second!.y);
 }
 
-const detailsDialog = (page: Page, title: string) => page.getByRole("dialog", { name: `${title} 세부 설정`, exact: true });
+const detailsDialog = (page: Page, title: string) => page.getByRole("dialog", { name: `${title} 설정`, exact: true });
 
 async function placeFibAndOpenDetails(page: Page) {
   await open(page);
   await placeWith(page, "F", [[0.1, 0.3], [0.22, 0.6]]);
   await expect.poll(async () => (await mirror(page)).some((d) => d.tool === "fib" && d.selected)).toBe(true);
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
   const dialog = detailsDialog(page, "피보나치 되돌림");
   await expect(dialog).toBeVisible();
   return dialog;
@@ -75,52 +75,27 @@ async function box(locator: Locator) {
   return found;
 }
 
-test("피보나치 세부 설정 창은 화면 중앙에 560px 안으로 뜨고 헤더 드래그 이동·중앙 복귀·템플릿·주기 프리셋이 동작한다", async ({ page }, testInfo) => {
+test("피보나치 설정 창은 탭 없이 스타일 막대 옆에 320px로 뜨고 주기 프리셋이 동작한다", async ({ page }) => {
   const dialog = await placeFibAndOpenDetails(page);
-  if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("details-fib.png") });
   const frame = await box(dialog);
-  expect(frame.width).toBeLessThanOrEqual(472);
-  expect(frame.height).toBeLessThanOrEqual(560);
+  expect(frame.width).toBeLessThanOrEqual(322);
   const topbar = await box(page.getByRole("toolbar", { name: "차트 도구 막대", exact: true }));
   expect(frame.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
-  expect(Math.abs((frame.x + frame.width / 2) - 720)).toBeLessThanOrEqual(24);
-  await expect(dialog.getByRole("tablist", { name: "세부 설정 묶음", exact: true }).getByRole("tab")).toHaveText(["스타일", "좌표", "보이기"]);
+  const bar = await box(page.getByRole("toolbar", { name: "드로잉 스타일", exact: true }));
+  expect(frame.x >= bar.x + bar.width || frame.x + frame.width <= bar.x).toBe(true);
+  await expect(dialog.getByRole("tab")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "기본 스타일로", exact: true })).toBeVisible();
 
-  const head = await box(dialog.locator(".draw-dialog-head"));
-  const dragStart = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
-  await page.mouse.move(dragStart.x, dragStart.y);
-  await page.mouse.down();
-  await page.mouse.move(dragStart.x + 180, dragStart.y + 40, { steps: 6 });
-  await page.mouse.up();
-  const moved = await box(dialog);
-  expect(moved.x).toBeGreaterThan(frame.x + 120);
-  expect(moved.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
-
-  await dialog.getByRole("button", { name: "중앙으로 이동", exact: true }).click();
-  const recentered = await box(dialog);
-  expect(Math.abs((recentered.x + recentered.width / 2) - 720)).toBeLessThanOrEqual(24);
-
-  await dialog.getByRole("button", { name: /템플릿/ }).click();
-  const tplPop = page.getByRole("dialog", { name: "스타일 템플릿", exact: true });
-  await expect(tplPop).toBeVisible();
-  await expect(tplPop.getByRole("button", { name: "기본 스타일로", exact: true })).toBeVisible();
-  await expect(tplPop.getByRole("button", { name: "현재 스타일을 기본값으로 저장", exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(tplPop).toBeHidden();
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
-  await expect(dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true })).not.toBeChecked();
+  await unfold(dialog, "보이는 봉 주기");
   await expect(dialog.getByRole("checkbox", { name: "일", exact: true })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "주", exact: true })).not.toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "1분", exact: true })).not.toBeChecked();
   await dialog.getByRole("button", { name: "분봉만", exact: true }).click();
-  await expect(dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true })).not.toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "1분", exact: true })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "일", exact: true })).not.toBeChecked();
 });
 
-test("피보나치 수준 줄은 40px 안에 다섯 칸이 한 줄로 놓인다", async ({ page }) => {
+test("피보나치 수준 줄은 한 줄에 켜기·값·색·지우기를 겹치지 않게 둔다", async ({ page }) => {
   const dialog = await placeFibAndOpenDetails(page);
   const rows = dialog.getByRole("group", { name: /^수준 \d+$/ });
   expect(await rows.count()).toBeGreaterThanOrEqual(5);
@@ -128,31 +103,20 @@ test("피보나치 수준 줄은 40px 안에 다섯 칸이 한 줄로 놓인다"
     const row = rows.nth(index);
     const name = `수준 ${index + 1}`;
     const rowBox = await box(row);
-    expect(rowBox.height).toBeLessThanOrEqual(40);
-    const cells = [
+    expect(rowBox.height).toBeLessThanOrEqual(32);
+    await row.hover();
+    const boxes = await Promise.all([
       row.getByRole("switch", { name: `${name} 켜기`, exact: true }),
-      row.getByRole("spinbutton", { name: `${name} 값`, exact: true }),
+      row.getByLabel(`${name} 값`, { exact: true }),
       row.getByRole("button", { name: `${name} 색 선택`, exact: true }),
-      row.getByRole("img", { name: `${name} 선 견본`, exact: true }),
       row.getByRole("button", { name: `${name} 지우기`, exact: true }),
-    ];
-    const boxes = await Promise.all(cells.map(box));
+    ].map(box));
     const centers = boxes.map((b) => b.y + b.height / 2);
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(2);
     boxes.forEach((b, i) => {
-      expect(b.y).toBeGreaterThanOrEqual(rowBox.y - 1);
-      expect(b.y + b.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 1);
       if (i > 0) expect(b.x).toBeGreaterThanOrEqual(boxes[i - 1]!.x + boxes[i - 1]!.width - 1);
     });
-    expect(boxes[1]!.width).toBeCloseTo(60, 0);
-    expect(boxes[2]!.width).toBeCloseTo(24, 0);
-    expect(boxes[4]!.width).toBeCloseTo(24, 0);
   }
-  await expect(dialog.getByText(/^#[0-9A-F]{6}$/i).filter({ visible: true })).toHaveCount(0);
-  const second = rows.nth(1);
-  const swatch = await second.getByRole("button", { name: "수준 2 색 선택", exact: true }).locator("i").evaluate((el) => getComputedStyle(el).backgroundColor);
-  const sample = await second.getByRole("img", { name: "수준 2 선 견본", exact: true }).locator("i").evaluate((el) => getComputedStyle(el).borderTopColor);
-  expect(sample).toBe(swatch);
 });
 
 test("고른 추세선의 가격 꼬리표는 글자와 바탕의 대비가 4.5:1 이상이다", async ({ page }) => {
@@ -161,9 +125,10 @@ test("고른 추세선의 가격 꼬리표는 글자와 바탕의 대비가 4.5:
   await placeWith(page, "T", [[0.3, 0.7], [0.6, 0.3]], true);
   await expect.poll(async () => (await mirror(page)).some((d) => d.tool === "trendline" && d.selected)).toBe(true);
   await page.mouse.move(5, 5);
-  const back = channels(await drawColor(page));
-  await expect.poll(() => page.evaluate((target) => window.paintedPriceLabels.filter((l) => l.background[3] === 255 && l.background.slice(0, 3).every((v, i) => Math.abs(v - target[i]!) <= 2)).length, back)).toBeGreaterThanOrEqual(2);
-  const labels = await page.evaluate((target) => window.paintedPriceLabels.filter((l) => l.background[3] === 255 && l.background.slice(0, 3).every((v, i) => Math.abs(v - target[i]!) <= 2)), back);
+  const ink = channels(await drawColor(page));
+  const inked = async () => (await page.evaluate(() => window.paintedPriceLabels)).filter((label) => label.background[3] === 255 && channels(label.color).every((value, i) => value === ink[i]));
+  await expect.poll(async () => (await inked()).length).toBeGreaterThanOrEqual(2);
+  const labels = await inked();
   for (const label of labels) expect(contrast(channels(label.color), label.background)).toBeGreaterThanOrEqual(4.5);
 });
 
@@ -192,13 +157,13 @@ test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이�
   await open(page);
   const dock = drawingDock(page);
   const menu = page.getByRole("menu", { name: "선 도구", exact: true });
-  const first = dock.getByRole("button", { name: "추세선", exact: true });
+  const first = dock.getByRole("button", { name: "반직선", exact: true });
   await first.click({ button: "right" });
   await expect(menu).toBeVisible();
-  await menu.getByRole("menuitem", { name: /^수평선/ }).click();
-  await expect(dock.getByRole("button", { name: "수평선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await menu.getByRole("menuitem", { name: /^수직선/ }).click();
+  await expect(dock.getByRole("button", { name: "수직선", exact: true })).toHaveAttribute("aria-pressed", "true");
   await dock.getByRole("button", { name: "선택 도구", exact: true }).click();
-  const last = dock.getByRole("button", { name: "수평선", exact: true });
+  const last = dock.getByRole("button", { name: "수직선", exact: true });
   await expect(last).toHaveAttribute("aria-pressed", "false");
   await last.click();
   await expect(last).toHaveAttribute("aria-pressed", "true");
@@ -236,23 +201,22 @@ test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열�
   for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(sheet.getByRole("region", { name: `드로잉 ${title}`, exact: true })).toBeAttached();
 });
 
-test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 클릭은 1회 Undo로 묶으며 Esc만 세션 전체를 되돌린다", async ({ page, scenario }) => {
+test("설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 클릭은 1회 Undo로 묶으며 Esc만 세션 전체를 되돌린다", async ({ page, scenario }) => {
   await open(page);
   await placeWith(page, "T", [[0.25, 0.7], [0.55, 0.35]], true);
   await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
   const initial = (await drawings(scenario))[0]!;
 
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
   const dialog = detailsDialog(page, "추세선");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
-  await expect(dialog).toContainText("변경 즉시 저장 · Esc 되돌리기");
 
-  await selectOption(dialog.getByLabel("선 굵기"), "4");
+  await pickLineWidth(lineButton(dialog), "4");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 4 } });
 
-  await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
+  await unfold(dialog, "좌표");
   const startPrice = dialog.getByLabel("시작 가격", { exact: true });
   await startPrice.fill("");
   expect((await drawings(scenario))[0]!.points[0]!.price).toBe(initial.points[0]!.price);
@@ -260,16 +224,16 @@ test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 
   await startPrice.fill(String(nextPrice));
   await pollSaved(async () => (await drawings(scenario))[0]?.points[0]?.price).toBe(nextPrice);
 
-  await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
-  await dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true }).check();
+  await unfold(dialog, "보이는 봉 주기");
+  await dialog.getByRole("button", { name: "모두", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toBeNull();
 
   await page.mouse.click(10, 10);
   await expect(dialog).toBeHidden();
 
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await cell(page).focus();
@@ -288,11 +252,10 @@ test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 
   expect((await drawings(scenario))[0]!.points[0]!.price).toBe(nextPrice);
   const settled = (await drawings(scenario))[0]!;
 
-  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await page.getByRole("button", { name: "드로잉 설정", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await selectOption(dialog.getByLabel("선 굵기"), "5");
+  await pickLineWidth(lineButton(dialog), "5");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 5 } });
-  await dialog.getByRole("tab", { name: "글자", exact: true }).click();
   await dialog.getByRole("textbox", { name: "글자", exact: true }).fill("되돌릴 메모");
   await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("되돌릴 메모");
 
@@ -312,7 +275,7 @@ test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 
   });
 });
 
-test("세부 설정이 열린 상태에서 모바일 폭으로 전환했다 돌아와도 에디터가 해제되어 단축키와 포인터가 잠기지 않는다", async ({ page, scenario }) => {
+test("설정이 열린 상태에서 모바일 폭으로 전환했다 돌아와도 에디터가 해제되어 단축키와 포인터가 잠기지 않는다", async ({ page, scenario }) => {
   const dialog = await placeFibAndOpenDetails(page);
   await expect(dialog).toBeVisible();
 
