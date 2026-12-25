@@ -164,8 +164,12 @@ fn has_batchim(word: &str) -> bool {
     }
 }
 
+pub(crate) fn particle<'p>(word: &str, after_batchim: &'p str, after_vowel: &'p str) -> &'p str {
+    if has_batchim(word) { after_batchim } else { after_vowel }
+}
+
 fn topic(word: &str) -> String {
-    format!("`{word}`{}", if has_batchim(word) { "은" } else { "는" })
+    format!("`{word}`{}", particle(word, "은", "는"))
 }
 
 fn topic_phrase(phrase: &str) -> String {
@@ -176,12 +180,12 @@ fn topic_phrase(phrase: &str) -> String {
     }
 }
 
-fn object(word: &str) -> String {
-    format!("`{word}`{}", if has_batchim(word) { "을" } else { "를" })
+pub(crate) fn object(word: &str) -> String {
+    format!("`{word}`{}", particle(word, "을", "를"))
 }
 
 pub(crate) fn subject(word: &str) -> String {
-    format!("`{word}`{}", if has_batchim(word) { "이" } else { "가" })
+    format!("`{word}`{}", particle(word, "이", "가"))
 }
 
 fn grouped(value: u64) -> String {
@@ -1336,7 +1340,7 @@ impl<'m> Checker<'m> {
                 ArgKind::Length | ArgKind::Lag | ArgKind::Number | ArgKind::Digits => {
                     if ty != Ty::Number {
                         let text = self.snippet(arg_span);
-                        self.report(arg_span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)가 왔습니다.", topic_phrase(&what), ty.korean()));
+                        self.report(arg_span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)이 왔습니다.", topic_phrase(&what), ty.korean()));
                         false
                     } else {
                         match spec.kind {
@@ -1388,7 +1392,7 @@ impl<'m> Checker<'m> {
             return self.fail(span, Category::Invalid, format!("{} 컴파일 때 값을 알 수 있는 숫자여야 합니다.", topic_phrase(what)));
         };
         if let Some(negative) = bounds.into_iter().find(|v| *v < 0.0) {
-            return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `{}`은 아직 오지 않은 봉을 봅니다.{}", number_text(negative), self.mode.lookahead_hint()));
+            return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. {} 아직 오지 않은 봉을 봅니다.{}", topic(&number_text(negative)), self.mode.lookahead_hint()));
         }
         self.integer_in(id, span, what, 0.0, limits::LENGTH_MAX)
     }
@@ -1436,11 +1440,12 @@ impl<'m> Checker<'m> {
             return Err(Fail);
         }
         let (Some((default, default_span)), Some((low, _)), Some((high, _))) = (numbers[0], numbers[1], numbers[2]) else { return Err(Fail) };
+        let [default_text, low_text, high_text] = [default, low, high].map(number_text);
         if low >= high {
-            return self.fail(span, Category::Invalid, format!("`param`의 최소 {}는 최대 {}보다 작아야 합니다.", number_text(low), number_text(high)));
+            return self.fail(span, Category::Invalid, format!("`param`의 최소 {low_text}{} 최대 {high_text}보다 작아야 합니다.", particle(&low_text, "은", "는")));
         }
         if default < low || default > high {
-            return self.fail(default_span, Category::Invalid, format!("`param`의 기본값 {}은 최소 {}과 최대 {} 사이여야 합니다.", number_text(default), number_text(low), number_text(high)));
+            return self.fail(default_span, Category::Invalid, format!("`param`의 기본값 {default_text}{} 최소 {low_text}{} 최대 {high_text} 사이여야 합니다.", particle(&default_text, "은", "는"), particle(&low_text, "과", "와")));
         }
         let step = numbers[3].map(|(s, _)| s);
         if let Some((s, step_span)) = numbers[3]

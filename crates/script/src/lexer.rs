@@ -1,3 +1,4 @@
+use crate::check::{object, subject};
 use crate::diagnostic::{Category, Diagnostics, Pos, Span};
 use crate::limits;
 
@@ -371,8 +372,8 @@ impl Lexer<'_> {
         let value = text.replace('_', "").parse::<f64>().ok();
         match value {
             Some(value) if !bad && value.is_finite() => self.tokens.push(Token { kind: TokenKind::Number { value, text }, span }),
-            Some(value) if !bad && !value.is_finite() => self.error(span, Category::Syntax, format!("숫자 `{text}`가 너무 큽니다.")),
-            _ => self.error(span, Category::Syntax, format!("숫자 `{text}`를 읽을 수 없습니다.")),
+            Some(value) if !bad && !value.is_finite() => self.error(span, Category::Syntax, format!("숫자 {} 너무 큽니다.", subject(&text))),
+            _ => self.error(span, Category::Syntax, format!("숫자 {} 읽을 수 없습니다.", object(&text))),
         }
     }
 

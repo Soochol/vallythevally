@@ -3,6 +3,7 @@ use std::fmt;
 
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
+use crate::check::particle;
 use crate::graph::{ExprId, Frame, Node, ParamId, Ty, arith};
 use crate::kernels as k;
 use crate::limits;
@@ -52,10 +53,10 @@ pub enum ExecError {
 impl fmt::Display for ExecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ExecError::LengthMismatch { field, len, expected } => write!(f, "봉 열 `{field}`의 길이가 {len}인데 {expected}이어야 합니다."),
+            ExecError::LengthMismatch { field, len, expected } => write!(f, "봉 열 `{field}`의 길이가 {len}인데 {expected}{} 합니다.", particle(&expected.to_string(), "이어야", "여야")),
             ExecError::BadLength { function, value } => write!(f, "`{function}`의 봉 수는 1 이상 {} 이하의 정수여야 합니다: {value}", limits::LENGTH_MAX),
-            ExecError::ParamOutOfRange { param, value, low, high } => write!(f, "`param` {}의 값 {value}이 최소 {low}과 최대 {high} 사이가 아닙니다.", param.0),
-            ExecError::UnknownParam(param) => write!(f, "`param` {}이 없습니다.", param.0),
+            ExecError::ParamOutOfRange { param, value, low, high } => write!(f, "`param` {}의 값 {value}{} 최소 {low}{} 최대 {high} 사이가 아닙니다.", param.0, particle(&value.to_string(), "이", "가"), particle(&low.to_string(), "과", "와")),
+            ExecError::UnknownParam(param) => write!(f, "`param` {}{} 없습니다.", param.0, particle(&param.0.to_string(), "이", "가")),
             ExecError::CrossSection(name) => write!(f, "`{name}`는 모든 종목을 함께 봐야 하는 횡단면 계산이라 종목 하나로는 계산할 수 없습니다."),
             ExecError::MissingFrame(period) => write!(f, "상위 봉 주기 {}의 봉이 주어지지 않았습니다.", period.code()),
             ExecError::NoMarketData(name) => write!(f, "계열 `{name}`의 자료가 이 실행에 주어지지 않았습니다. 서버 백테스트에서만 계산합니다."),

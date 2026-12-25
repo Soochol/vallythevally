@@ -2,7 +2,7 @@ use crate::support;
 
 use script::graph::Ty;
 use script::program::Action;
-use script::Category;
+use script::{Blocked, Category};
 use support::{compiled, has, only, with_buy};
 
 fn buy_condition(source: &str) -> String {
@@ -58,9 +58,35 @@ fn argument_messages_match_the_particle_to_the_name() {
 }
 
 #[test]
+fn numbers_and_parentheses_take_the_particle_of_the_word_before() {
+    for (code, message) in [
+        ("n = param(5, 10, 1)", "`param`의 최소 10은 최대 1보다 작아야 합니다."),
+        ("n = param(5, 5, 1)", "`param`의 최소 5는 최대 1보다 작아야 합니다."),
+        ("n = param(200, 10, 180)", "`param`의 기본값 200은 최소 10과 최대 180 사이여야 합니다."),
+        ("n = param(2, 5, 180)", "`param`의 기본값 2는 최소 5와 최대 180 사이여야 합니다."),
+        ("x = rsi(close, close)", "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)이 왔습니다."),
+        ("x = rsi(close, close > open)", "`rsi`의 `n`은 숫자여야 하는데 참거짓 계열(`close > open`)이 왔습니다."),
+        ("x = rsi(close, 1 > 2)", "`rsi`의 `n`은 숫자여야 하는데 참거짓(`1 > 2`)이 왔습니다."),
+    ] {
+        assert_eq!(only(&with_buy(code)).message, message);
+    }
+    for (code, message) in [("x = shift(close, -1)", "`-1`은 아직 오지 않은 봉"), ("x = shift(close, -2)", "`-2`는 아직 오지 않은 봉")] {
+        has(&with_buy(code), Category::Blocked(Blocked::Lookahead), message);
+    }
+    for (code, message) in [
+        ("x = 1e999", "숫자 `1e999`가 너무 큽니다."),
+        ("x = 1e1000", "숫자 `1e1000`이 너무 큽니다."),
+        ("x = 1x2", "숫자 `1x2`를 읽을 수 없습니다."),
+        ("x = 1x3", "숫자 `1x3`을 읽을 수 없습니다."),
+    ] {
+        has(&with_buy(code), Category::Syntax, message);
+    }
+}
+
+#[test]
 fn types_are_checked_with_the_offending_text() {
     let error = only(&with_buy("x = rsi(close, close)"));
-    assert_eq!(error.message, "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)가 왔습니다.");
+    assert_eq!(error.message, "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)이 왔습니다.");
     let error = has(&with_buy("x = close and open"), Category::Invalid, "왼쪽");
     assert_eq!(error.message, "`and`의 왼쪽은 참거짓이어야 하는데 숫자 계열(`close`)입니다.");
     let error = only(&with_buy("x = (close > open) + 1"));
@@ -200,7 +226,7 @@ fn params_record_their_variable_and_default_position() {
     let param = &program.params[0];
     assert_eq!((param.name.as_deref(), param.default_span.start.col, param.default_span.end.col), (Some("n"), 11, 13));
     has(&with_buy("n = param(200, 10, 180)"), Category::Invalid, "기본값 200은 최소 10과 최대 180 사이");
-    has(&with_buy("n = param(5, 10, 1)"), Category::Invalid, "최소 10는 최대 1보다 작아야");
+    has(&with_buy("n = param(5, 10, 1)"), Category::Invalid, "최소 10은 최대 1보다 작아야");
     has(&with_buy("m = param(5, 1, 10)\nn = param(m, 1, 10)"), Category::Invalid, "숫자 상수");
     has(&with_buy("n = param(5, 1, 10)\nx = sma(close, n * 1000)"), Category::Invalid, "1 이상 5000 이하의 정수여야 합니다: 10000");
 }
