@@ -8,6 +8,8 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartSettingsButton } from "../workspace/ChartSettingsButton";
 import { ChartPopHost } from "./ChartPopHost";
 import { ChartSettingsPanel } from "./ChartSettingsPanel";
+import { loadIndicatorAdd } from "./IndicatorAdd";
+import { loadIndicatorDetail } from "./IndicatorDetail";
 import { toggleChartSettings } from "./open";
 
 vi.mock("../../chart/indicators/validate", () => ({
@@ -19,6 +21,8 @@ vi.mock("../../api/queries", () => ({
   useSymbolInfos: () => [],
   useSymbolSearch: () => ({ data: undefined, isFetching: false, isError: false, refetch: vi.fn() }),
 }));
+
+await Promise.all([loadIndicatorAdd(), loadIndicatorDetail()]);
 
 const firstCellId = () => chartWindows(DEFAULT_LAYOUT)[0]!.id;
 
