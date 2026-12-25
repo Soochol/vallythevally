@@ -445,7 +445,10 @@ for (const target of ["book", "order"] as const) {
         await page.clock.setFixedTime(new Date(scenario.now));
         await page.goto("/chart");
         await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-        if (target === "order") await activateWindow(page, "호가주문");
+        if (target === "order") {
+          await activateWindow(page, "호가주문");
+          await orderConnected(page);
+        }
         const clock = clockOf(page, target);
         await expect(clock).toHaveText(short, { useInnerText: true });
         await expect(clock).toHaveAttribute("title", new RegExp(`^${name} · 누르면`));
