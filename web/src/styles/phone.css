@@ -12,6 +12,8 @@
   --phone-bottom-bar-h: 52px;
 }
 
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { :root { --island-h: var(--touch-min); } }
+
 .phone-table-wrap {
   max-width: 100%;
   max-height: min(65dvh, 520px);
