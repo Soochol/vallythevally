@@ -57,11 +57,10 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/privacy.html");
   await expect(page.getByRole("heading", { level: 1, name: "개인정보처리방침" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("박수철");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:blessp0319@gmail.com");
-  await expect(page.locator('[data-legal-field="address"]')).toHaveText("준비 중");
   await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByText("출석 날짜", { exact: true })).toBeVisible();
   await expect(page.getByText(/누적 출석일 집계 및 계정 레벨 산정/)).toBeVisible();
@@ -84,7 +83,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/terms.html");
   await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
   await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByRole("heading", { level: 2, name: "4. 커뮤니티(게시판·채팅)" })).toBeVisible();
@@ -128,18 +127,16 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
         operatorName: "예시 운영 주체",
         privacyOfficer: "홍길동",
         contactEmail: "privacy@example.test",
-        address: "서울특별시 중구 예시로 1",
-        effectiveDate: "2027-01-01",
+        effectiveDate: "2026-12-25",
       }),
     }),
   );
 
   await page.goto("/privacy.html");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-01");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("예시 운영 주체");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("홍길동");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:privacy@example.test");
-  await expect(page.locator('[data-legal-field="address"]')).toHaveText("서울특별시 중구 예시로 1");
   await expect(page.locator("[data-legal-pending]")).toBeHidden();
 
   await page.unroute("**/legal-operator.json");
