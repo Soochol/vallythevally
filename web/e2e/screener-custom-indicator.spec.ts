@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
+import type { IndicatorConfig } from "../src/chart/settings";
 import { readyStatus } from "./fixtures/screener";
 import { BREAKOUT, BREAKOUT_SOURCE, breakoutScreen, indicatorLibrary, signalledResult } from "./fixtures/screener-custom-indicator";
+import { DEFAULT_LAYOUT_ID, withFirstChart } from "./harness";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo } from "./screener-page";
 import { addCondition, expandEditor, fillNumber, numberToken, renameScreen, savedEditor } from "./sentence-editor";
@@ -58,6 +60,35 @@ test("조건 추가에서 내 지표의 변수를 골라 다른 조건과 함께
   await expect(again.getByRole("button", { name: "조건 2 종류" })).toContainText(BREAKOUT.name);
   await expect(again.getByRole("combobox", { name: "조건 2 값" })).toHaveAttribute("data-value", "variable:매수신호");
   await expect(numberToken(again, "조건 2 기간")).toContainText("10");
+});
+
+function drawBreakoutOnChart(scenario: Scenario, n: number) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const line: IndicatorConfig = { id: "breakout-line", spec: { kind: "custom", indicatorId: BREAKOUT.id, params: { n }, definition: null }, panel: "price", visible: true, style: { colors: [], width: 1, plots: {} } };
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { chartSettings: { v: 2, style: "candle", scale: "normal", indicators: [line], compare: [], panels: [], visibleBars: 50 } }) });
+}
+
+test("조건의 숫자 설정을 바꿔도 저장한 지표 코드와 차트의 지표 숫자는 그대로다", async ({ scenario, screener, page }) => {
+  const held = indicatorLibrary(scenario, BREAKOUT);
+  drawBreakoutOnChart(scenario, 30);
+  scenario.documents.saveScreens({ screens: [breakoutScreen()], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(signalledResult());
+  await openChart(page);
+  const legend = page.locator("[data-indicator-row]").filter({ hasText: BREAKOUT.name });
+  await expect(legend).toContainText(/30.*[\d,]{3,}/);
+  const drawn = await legend.innerText();
+
+  await expandEditor(page);
+  const dialog = editor(page, "내 지표 검색");
+  await fillNumber(numberToken(dialog, "조건 1 기간"), "10");
+  const saved = savedTo(page, "/api/screens");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+
+  expect(scenario.documents.screens().screens[0]!.conditions[0]).toMatchObject({ params: { n: 10 } });
+  expect(held.get(BREAKOUT.id)).toBe(BREAKOUT);
+  await expect(legend).toHaveText(drawn, { useInnerText: true });
 });
 
 test("내 지표가 없어도 조건 추가의 새로 만들기로 코드 판을 연다", async ({ scenario, screener, page }) => {
