@@ -1,4 +1,5 @@
 import { NAME_PATTERN } from "../../../lib/codeName";
+import { ASSIGN_OPS, definedNames } from "../../custom-indicator/code/lexer";
 
 export interface Span {
   start: number;
@@ -19,19 +20,19 @@ export type Expr = Span &
 
 export type Statement =
   | { kind: "assign"; line: number; name: string; value: Expr }
+  | { kind: "unpack"; line: number; names: string[]; values: Expr[] }
   | { kind: "define"; line: number; name: string; params: string[]; body: Statement[] | null }
   | { kind: "call"; line: number; call: Expr & { kind: "call" } }
   | { kind: "return"; line: number; value: Expr }
-  | { kind: "unreadable"; line: number; assigns: string | null };
+  | { kind: "unreadable"; line: number; assigns: string[] };
 
 interface Token extends Span {
   kind: "number" | "name" | "string" | "operator";
   text: string;
 }
 
-const TOKEN = new RegExp(String.raw`[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + String.raw`)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|[+\-*/%<>=(),:])`, "y");
+const TOKEN = new RegExp(String.raw`[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + String.raw`)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|\+=|-=|\*=|\/=|[+\-*/%<>=(),:\[\]])`, "y");
 const DEF_LINE = new RegExp(String.raw`^def\s+(` + NAME_PATTERN + String.raw`)\s*\(([^()=]*)\)\s*:\s*(?:#.*)?$`);
-const AUGMENTED = new RegExp(String.raw`^` + NAME_PATTERN + String.raw`\s*(\+|-|\*|\/)=`);
 
 function lex(source: string, from: number, to: number): Token[] | null {
   const tokens: Token[] = [];
@@ -119,6 +120,15 @@ function reader(tokens: Token[]) {
   const product = binary(unary, ["*", "/", "%", "//", "**"]);
   const sum = binary(product, ["+", "-"]);
   const primary = (): Expr => {
+    let value = atom();
+    while (eat("[")) {
+      const index = or();
+      const close = need("]");
+      value = { kind: "call", name: "shift", args: [value, index], named: {}, start: value.start, end: close.end };
+    }
+    return value;
+  };
+  const atom = (): Expr => {
     const token = take();
     const span = { start: token.start, end: token.end };
     if (token.kind === "number") return { kind: "number", value: Number(token.text.replaceAll("_", "")), ...span };
@@ -169,20 +179,44 @@ function chunksOf(source: string): Chunk[] | null {
   return depth === 0 ? chunks : null;
 }
 
+function targetsIn(tokens: Token[]): string[] {
+  const names: string[] = [];
+  for (let at = 0; tokens[at]?.kind === "name"; at += 2) {
+    names.push(tokens[at]!.text);
+    const next = tokens[at + 1]?.text ?? "";
+    if (ASSIGN_OPS.includes(next)) return next === "=" || names.length === 1 ? names : [];
+    if (next !== ",") break;
+  }
+  return [];
+}
+
+function assignment(read: ReturnType<typeof reader>, names: string[], line: number): Statement {
+  const target = read.take();
+  for (let rest = 1; rest < names.length; rest += 1) {
+    read.need(",");
+    read.take();
+  }
+  const operator = read.take();
+  const values = [read.expression()];
+  while (names.length > 1 && read.eat(",")) values.push(read.expression());
+  if (names.length > 1) return { kind: "unpack", line, names, values };
+  const value = values[0]!;
+  if (operator.text === "=") return { kind: "assign", line, name: target.text, value };
+  const held: Expr = { kind: "name", name: target.text, start: target.start, end: target.end };
+  return { kind: "assign", line, name: target.text, value: { kind: "binary", op: operator.text.slice(0, -1), left: held, right: value, start: target.start, end: value.end } };
+}
+
 function statementOf(source: string, chunk: Chunk): Statement {
   const tokens = lex(source, chunk.start, chunk.end);
-  const assigns = tokens && tokens[0]?.kind === "name" && tokens[1]?.text === "=" ? tokens[0].text : null;
-  const unreadable: Statement = { kind: "unreadable", line: chunk.line, assigns };
+  const unreadable: Statement = { kind: "unreadable", line: chunk.line, assigns: [...definedNames(source.slice(chunk.start, chunk.end))] };
   if (!tokens) return unreadable;
   const read = reader(tokens);
   try {
     let statement: Statement;
+    const names = targetsIn(tokens);
     if (read.eat("return")) statement = { kind: "return", line: chunk.line, value: read.expression() };
-    else if (assigns !== null) {
-      read.take();
-      read.take();
-      statement = { kind: "assign", line: chunk.line, name: assigns, value: read.expression() };
-    } else {
+    else if (names.length > 0) statement = assignment(read, names, chunk.line);
+    else {
       const call = read.expression();
       if (call.kind !== "call") return unreadable;
       statement = { kind: "call", line: chunk.line, call };
@@ -217,7 +251,7 @@ export function parseStrategy(source: string): Statement[] | null {
       const define = defineOf(source, chunk, body);
       if (!define) return null;
       statements.push(define);
-    } else if (/^(if|for|while|elif|else)\b/.test(text) || AUGMENTED.test(text)) return null;
+    } else if (/^(if|for|while|elif|else)\b/.test(text)) return null;
     else statements.push(statementOf(source, chunk));
   }
   return statements;
