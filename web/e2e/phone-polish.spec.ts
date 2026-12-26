@@ -131,10 +131,10 @@ test("휴대폰 차트 보조 지표 줄은 높이 44px 한 덩어리 단추로 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await page.getByTestId("phone-stock-indicator-btn").click();
+  await page.getByTestId("phone-stock-indicator-btn").tap();
   const addDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(addDialog).toBeVisible();
-  await addDialog.getByRole("button", { name: "MA 10", exact: true }).click();
+  await addDialog.getByRole("button", { name: "MA 10", exact: true }).tap();
   await page.keyboard.press("Escape");
   await expect(addDialog).toHaveCount(0);
 

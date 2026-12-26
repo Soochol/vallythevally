@@ -7,6 +7,7 @@ import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPerio
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
+import { pressChart } from "./phone-chart-touch";
 
 const RIGHT_OFFSET = 6;
 
@@ -675,7 +676,9 @@ test("390x844에서 상단 범례 띠에 봉 값 줄이 보이고 차트 안 범
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("phone-chart-legend-bar")).toBeVisible();
+  const finger = await pressChart(page);
   await expect(page.getByTestId("phone-chart-legend-bar")).toContainText("시");
+  await finger.lift();
   await expect(legendRows(page).maRow).toBeHidden();
   await expect(legendRows(page).compareRow).toBeHidden();
   await page.getByTestId("phone-stock-picker").click();

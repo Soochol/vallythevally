@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { ChartSource } from "../../api/savedSource";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
+import type { HoverBar } from "../../chart/chartTypes";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
@@ -91,6 +92,7 @@ export default function PhoneStockScreen({
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const [chartSource, setChartSource] = useState<ChartSource | null>(null);
+  const [hoverBar, setHoverBar] = useState<HoverBar | null>(null);
   const [liveBookQuote, setLiveBookQuote] = useState<{
     readonly symbol: string;
     readonly price: number;
@@ -418,7 +420,7 @@ export default function PhoneStockScreen({
           {!isLandscape && (
             <PhoneChartLegendBar
               chartSettings={chartSettings}
-              latestBar={ready?.latest ?? null}
+              hoveredBar={hoverBar?.bar ?? null}
               isIndex={isIndex}
             />
           )}
@@ -444,6 +446,7 @@ export default function PhoneStockScreen({
               onOpenSearch={onOpenSearch}
               onOpenIndicators={() => setIndicatorOpen(true)}
               onSwitchToDaily={() => setPeriod("D")}
+              onHoverBar={setHoverBar}
             />
             {isLandscape && landscapeBookOpen && !isIndex && (
               <LandscapeBookStrip

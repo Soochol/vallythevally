@@ -43,6 +43,7 @@ export interface LegendSchedulerHost {
   readonly financialHoverTime: () => number | null;
   readonly realtimeSeen: () => boolean;
   readonly disposed: () => boolean;
+  readonly notifyHoverBar: () => void;
   readonly drawFrame: (time: number) => void;
   readonly notifyDrawingTargets: () => void;
   readonly notifyViewport: () => void;
@@ -308,6 +309,7 @@ export class LegendScheduler {
     const hoverIndex = this.host.hoverIndex();
     const i = hoverIndex ?? (this.host.defaultLegendIndex ? this.host.defaultLegendIndex() : bars.length - 1);
     const bar = bars[i];
+    this.host.notifyHoverBar();
     const rowTime = this.host.financialHoverTime() ?? bar?.t ?? null;
     const paneLayout = this.pendingPaneLayout;
     this.pendingPaneLayout = null;

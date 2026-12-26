@@ -250,8 +250,6 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
   height: var(--ctl-m);
   padding: 0 var(--s3);
   background: var(--chart-bg);

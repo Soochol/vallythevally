@@ -1,5 +1,6 @@
 import {
   createChart,
+  TrackingModeExitMode,
   type IChartApi,
   PriceScaleMode,
   type UTCTimestamp,
@@ -46,6 +47,7 @@ import {
   type ChartViewportSnapshot,
   type ControllerDeps,
   type HistoryEnd,
+  type HoverBar,
   type JumpRequest,
   type ReadyStatus,
 } from "./chartTypes";
@@ -146,6 +148,8 @@ export class ChartController {
   private readonly paneLeftAxes: PaneLeftAxes;
   private readonly crosshairMarker: CrosshairMarker;
   private readonly pointedListeners = new Set<PointedBarListener>();
+  private readonly hoverBarListeners = new Set<(hover: HoverBar | null) => void>();
+  private shownHoverBar: HoverBar | null = null;
   private readonly barClickListeners = new Set<(bar: { readonly t: UnixSeconds; readonly period: Period }) => void>();
   private pendingBarClick: { readonly pointerId: number; readonly clientX: number; readonly clientY: number } | null = null;
   private readonly drawingTargetListeners = new Set<() => void>();
@@ -227,6 +231,7 @@ export class ChartController {
       financialHoverTime: () => this.financialHoverTime,
       realtimeSeen: () => this.realtimeSeen,
       disposed: () => this.disposed,
+      notifyHoverBar: () => this.notifyHoverBar(),
       drawFrame: (time) => this.drawFrame(time),
       notifyDrawingTargets: () => this.notifyDrawingTargets(),
       notifyViewport: () => this.notifyViewport(),
@@ -358,7 +363,11 @@ export class ChartController {
     });
     this.hostResize = new ResizeObserver(() => this.viewport.hostResized());
     this.hostResize.observe(el);
-    this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true });
+    this.chart = createChart(el, {
+      ...this.axisSizer.chartOptions(),
+      autoSize: true,
+      ...(deps.crosshairExitsOnTouchEnd ? { trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd } } : {}),
+    });
     this.axisLabels = new AxisLabelCache(
       this.chart,
       () => this.legendScheduler.scheduleFrame(),
@@ -800,6 +809,28 @@ export class ChartController {
     };
   }
 
+  subscribeHoverBar(listener: (hover: HoverBar | null) => void): () => void {
+    this.hoverBarListeners.add(listener);
+    return () => {
+      this.hoverBarListeners.delete(listener);
+    };
+  }
+
+  private hoveredBar(): HoverBar | null {
+    const index = this.hoverIndex;
+    const bar = index === null ? undefined : this.bars[index];
+    if (index === null || bar === undefined || bar.t !== this.financialHoverTime) return null;
+    return { bar, previousClose: this.bars[index - 1]?.c ?? null };
+  }
+
+  private notifyHoverBar(): void {
+    const next = this.hoveredBar();
+    const shown = this.shownHoverBar;
+    if (next?.bar === shown?.bar && next?.previousClose === shown?.previousClose) return;
+    this.shownHoverBar = next;
+    for (const listener of this.hoverBarListeners) listener(next);
+  }
+
   subscribeBarClick(listener: (bar: { readonly t: UnixSeconds; readonly period: Period }) => void): () => void {
     this.barClickListeners.add(listener);
     return () => {
@@ -1088,6 +1119,7 @@ export class ChartController {
     this.viewport.dispose();
     this.clearPointedBar();
     this.pointedListeners.clear();
+    this.hoverBarListeners.clear();
     this.barClickListeners.clear();
     this.pendingBarClick = null;
     this.el.removeEventListener("pointerenter", this.onPointerEnter);
