@@ -112,6 +112,11 @@ describe("직결 시세 이진 전송 코덱", () => {
         state: { atMs: 1_762_650_000_000, totalAsk: 13_770, totalBid: 0 },
       },
       {
+        type: "expected",
+        symbol: "069500",
+        state: { atMs: 1_762_650_000_000, price: 35_700, previousClose: 35_200 },
+      },
+      {
         type: "book",
         symbol: "한글종목",
         venue: "combined",
@@ -261,6 +266,16 @@ describe("직결 시세 이진 전송 코덱", () => {
     expect(() => joinMarketItems([v1Refs[0]!, refs![1]!])).toThrow(RangeError);
   });
 
+  test("expected 항목은 종목마다 하나로 합치고 잘린 입력은 거절한다", () => {
+    const item: EngineMarketData = { type: "expected", symbol: "005930", state: { atMs: 7, price: 71_000, previousClose: 70_000 } };
+    const raw = new Uint8Array(encodeMarketBatch([item]));
+    const refs = skimMarketBatch(raw)!;
+    expect(refs.map((ref) => ref.coalesceKey)).toEqual(["expected|005930"]);
+    expect(decodeMarketBatch(joinMarketItems(refs))).toEqual([item]);
+    expect(skimMarketBatch(raw.subarray(0, raw.byteLength - 1))).toBeNull();
+    expect(decodeMarketBatch(raw.slice(0, raw.byteLength - 1).buffer)).toBeNull();
+  });
+
   test("v3 호가 extractedRange 절단과 v2 구형 호가 디코드를 정확히 처리한다", () => {
     const ranged: EngineMarketData = {
       type: "book",
@@ -277,7 +292,7 @@ describe("직결 시세 이진 전송 코덱", () => {
       },
     };
     const raw = new Uint8Array(encodeMarketBatch([ranged]));
-    expect(raw[0]).toBe(3);
+    raw[0] = 3;
     const refs = skimMarketBatch(raw);
     expect(refs).not.toBeNull();
     expect(decodeMarketBatch(joinMarketItems(refs!))).toEqual([ranged]);

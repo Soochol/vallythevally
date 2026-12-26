@@ -14,7 +14,7 @@ use kis_core::wire::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH};
 use kis_core::ws::{KisWsFrame, NoticeCipher, fill_notice_subscribe_message, parse_ws_frame as kis_parse_ws_frame};
 use kiwoom_core::api_id::Endpoint;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
-use kiwoom_core::realtime::{RealItem, book_data, quote_data, to_market_data};
+use kiwoom_core::realtime::{RealItem, book_data, book_expected_data, quote_data, to_market_data};
 use kiwoom_core::wire::{AccountKind, TokenResponse, WsControl, account_reg_message, parse_kst_datetime};
 use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
 use toss_core::error::{TossErrorCategory, classify_ws_error as toss_classify_ws_error};
@@ -824,6 +824,7 @@ impl Engine {
                                 data.extend(book_data(ex, received_at));
                             }
                         }
+                        data.extend(book_expected_data(frame, received_at));
                     }
                 }
                 other => {

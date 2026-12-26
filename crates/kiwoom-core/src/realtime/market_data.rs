@@ -1,12 +1,12 @@
 use contract::SymbolCode;
 use contract::feed::{
-    AfterHoursState, BookLevel as FeedBookLevel, BookRange as FeedBookRange, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
+    AfterHoursState, BookLevel as FeedBookLevel, BookRange as FeedBookRange, BookState, BrokerRow, BrokersState, ExpectedFill, ExpectedState, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
     TradeSide as FeedTradeSide, ViDirection as FeedViDirection, ViMarket as FeedViMarket, ViRow,
 };
 use contract::ingest::MarketData;
 use domain::{IndexCode, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
 
-use super::{AfterHoursTotals, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, Exchange, RealItem, RealProgramTrade, RealTick, TradeSide, ViAlert, ViDirection, ViMarket};
+use super::{AfterHoursTotals, BookFrame, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, Exchange, RealItem, RealProgramTrade, RealTick, TradeSide, ViAlert, ViDirection, ViMarket};
 
 fn at_ms(received_at: KstTime, hhmmss: TimeOfDay) -> i64 {
     KstTime::from_kst_civil(received_at.kst_date(), hhmmss).unix().saturating_mul(1000)
@@ -138,6 +138,16 @@ pub fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData
         }),
     };
     Some(MarketData::Book { symbol: symbol_code(book.symbol)?, venue: feed_venue(book.venue), state })
+}
+
+pub fn book_expected_data(frame: &BookFrame, received_at: KstTime) -> Option<MarketData> {
+    let book = &frame.registered;
+    if book.venue != Venue::Combined {
+        return None;
+    }
+    let expected = book.expected?;
+    let state = ExpectedState { at_ms: at_ms(received_at, book.hhmmss), price: won(expected.price), previous_close: frame.expected_previous_close.map_or(0, won) };
+    Some(MarketData::Expected { symbol: symbol_code(book.symbol)?, state })
 }
 
 fn program_data(trade: &RealProgramTrade, received_at: KstTime) -> Option<MarketData> {

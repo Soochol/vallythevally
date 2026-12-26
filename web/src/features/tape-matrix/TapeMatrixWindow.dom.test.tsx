@@ -955,6 +955,33 @@ describe("동시호가의 예상체결가", () => {
     expect(headOf(1)).toEqual({ venue: "NXT", price: "69,900", rate: "+1.30%" });
   });
 
+  const expectedBook = (price: number) => {
+    const live = bookOf(70_000, 10, 100, AT / 1000);
+    if (live.phase !== "live") throw new Error("seed book is not live");
+    return idleFeed({ book: { phase: "live", view: { ...live.view, expected: { price, qty: 1200 } } }, previousClose: 69_000 });
+  };
+  const strip = (index: number) => screen.getByTestId(`tape-expected-${index}`).textContent;
+
+  it("앱 거래소를 따르는 칸의 예상체결 띠는 머리와 같은 전일 종가 기준 등락률을 보인다", () => {
+    const traded = lastTradeOf("combined");
+    watchQuotes.set("005930:combined", { quote: { ...traded, price: 70_200, change: 700, changeRate: (700 / 69_500) * 100, source: "expected" }, lastTrade: traded, limited: false, stale: false } as never);
+    feeds.set("005930:combined", expectedBook(70_200));
+    seedWindow({ cols: 1, rows: 1, cells: [{ symbol: "005930" }] });
+    renderWindow();
+    expect(headOf(0).rate).toBe("+1.01%");
+    expect(strip(0)).toContain("예상체결 70,200 +1.01%");
+  });
+
+  it("거래소를 정한 칸의 예상체결 띠도 머리와 같은 전일 종가 기준 등락률을 보인다", () => {
+    feeds.set("000660:krx", expectedBook(70_300));
+    seedWindow({ cols: 1, rows: 1, cells: [{ symbol: "000660", venue: "krx" }] });
+    renderWindow();
+    send("quote", { atMs: TRADED_AT * 1000, price: 70_100, previousClose: 69_000, open: 0, high: 0, low: 0, volume: 1000, tradedWon: 0 }, "krx");
+    send("expected", { atMs: AT + 1_000, price: 70_300, previousClose: 69_500 });
+    expect(headOf(0).rate).toBe("+1.15%");
+    expect(strip(0)).toContain("예상체결 70,300 +1.15%");
+  });
+
   it("거래소를 정한 칸은 그 거래소의 직결 체결로 머리 가격과 그 시세의 전일 종가 기준 등락률을 바꾼다", () => {
     seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "nxt" }] });
     renderWindow();

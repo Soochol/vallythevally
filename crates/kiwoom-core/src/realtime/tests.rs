@@ -1,4 +1,5 @@
-use contract::feed::{BookLevel as FeedBookLevel, ExpectedFill, FeedVenue, PrintVenue, TradePrint, TradeSide as FeedTradeSide};
+use contract::SymbolCode;
+use contract::feed::{BookLevel as FeedBookLevel, ExpectedFill, ExpectedState, FeedVenue, PrintVenue, TradePrint, TradeSide as FeedTradeSide};
 use contract::ingest::MarketData;
 use domain::{IndexCode, KstDate, KstTime, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
 use serde_json::{Value, json};
@@ -575,6 +576,61 @@ fn a_book_frame_prefers_fid_291_and_292_over_23_and_24_when_present() {
     zero_291["292"] = json!("0");
     let fallback = book(one("0D", "005930_NX", zero_291));
     assert_eq!(fallback.expected, Some(ExpectedTrade { price: Price::from_centi(7_115_000).unwrap(), qty: Volume(300) }));
+}
+
+fn expected_of(item: &str, overrides: &[(&str, Value)]) -> (Option<u32>, Option<u32>) {
+    let mut values = book_values();
+    for (fid, value) in overrides {
+        values[*fid] = value.clone();
+    }
+    let Ok(RealItem::Book(frame)) = one("0D", item, values) else { panic!("호가가 아닙니다") };
+    let won = |price: Price| u32::try_from(price.centi() / 100).unwrap();
+    (frame.registered.expected.map(|expected| won(expected.price)), frame.expected_previous_close.map(won))
+}
+
+#[test]
+fn the_expected_previous_close_comes_from_the_change_fid_paired_with_the_price() {
+    let pair_291 = [("291", json!("+71300")), ("292", json!("450")), ("294", json!("+500")), ("200", json!("+900"))];
+    assert_eq!(expected_of("005930_AL", &pair_291), (Some(71_300), Some(70_800)));
+    let pair_23 = [("294", json!("+500")), ("200", json!("+900"))];
+    assert_eq!(expected_of("005930_AL", &pair_23), (Some(71_150), Some(70_250)));
+    let empty_291 = [("291", json!(" 0")), ("292", json!("0")), ("294", json!("+500")), ("200", json!("+900"))];
+    assert_eq!(expected_of("005930_AL", &empty_291), (Some(71_150), Some(70_250)));
+}
+
+#[test]
+fn the_expected_change_is_signed_won_and_zero_means_no_change() {
+    for (change, previous_close) in [(json!("-350"), 71_500), (json!(" +50"), 71_100), (json!(" 0"), 71_150), (json!("0"), 71_150), (json!(-350), 71_500)] {
+        assert_eq!(expected_of("005930_AL", &[("200", change.clone())]), (Some(71_150), Some(previous_close)), "{change}");
+    }
+}
+
+#[test]
+fn an_unusable_expected_change_keeps_the_book_and_the_expected_price() {
+    assert_eq!(expected_of("005930_AL", &[]), (Some(71_150), None));
+    for change in [json!(""), json!("  "), json!("x"), json!("+71150"), json!("+80000"), json!("9223372036854775807"), Value::Null] {
+        assert_eq!(expected_of("005930_AL", &[("200", change.clone())]), (Some(71_150), None), "{change}");
+    }
+}
+
+#[test]
+fn only_a_combined_book_with_an_expected_price_makes_expected_data() {
+    let received = at("20261204", 8, 55, 2);
+    let expected_data = |item: &str, values: Value| {
+        let Ok(RealItem::Book(frame)) = one("0D", item, values) else { panic!("호가가 아닙니다") };
+        book_expected_data(&frame, received)
+    };
+    let mut with_change = book_values();
+    with_change["200"] = json!("+150");
+    let state = ExpectedState { at_ms: at("20261204", 9, 30, 1).unix() * 1000, price: 71_150, previous_close: 71_000 };
+    assert_eq!(expected_data("005930_AL", with_change.clone()), Some(MarketData::Expected { symbol: SymbolCode::parse("005930").unwrap(), state }));
+    assert_eq!(expected_data("005930", with_change.clone()), None);
+    assert_eq!(expected_data("005930_NX", with_change), None);
+    let unknown = ExpectedState { previous_close: 0, ..state };
+    assert_eq!(expected_data("005930_AL", book_values()), Some(MarketData::Expected { symbol: SymbolCode::parse("005930").unwrap(), state: unknown }));
+    let mut no_expected = book_values();
+    no_expected["23"] = json!("0");
+    assert_eq!(expected_data("005930_AL", no_expected), None);
 }
 
 #[test]
