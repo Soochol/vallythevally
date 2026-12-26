@@ -1,6 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
+import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { type AlertLevelsHandle, alertLevelsExtension, type AlertLevelsPlace } from "../../chart/alertLevels";
 import type { ChartController } from "../../chart/ChartController";
 import { formatPrice } from "../../lib/format";
@@ -16,7 +17,7 @@ import type { ChartOrderLine } from "./chartOrder";
 const DRAG_THRESHOLD_PX = 3;
 const NO_PLACE: AlertLevelsPlace = { tops: new Map(), paneHeight: 0 };
 
-type DragTarget = { readonly kind: "preview" } | { readonly kind: "order"; readonly orderNo: string };
+type DragTarget = { readonly kind: "preview" } | { readonly kind: "order"; readonly order: TradingOpenOrder };
 
 interface Drag {
   readonly target: DragTarget;
@@ -41,7 +42,7 @@ interface Props {
   readonly bounds: PriceBounds;
   readonly writable: boolean;
   readonly onPreview: (price: number) => void;
-  readonly onMove: (line: ChartOrderLine, to: number) => void;
+  readonly onMove: (grabbed: TradingOpenOrder, to: number) => void;
   readonly onCancel: (orderNo: string) => void;
   readonly onDragOrder: () => void;
 }
@@ -53,7 +54,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   const handle = useRef<AlertLevelsHandle | null>(null);
   const labels = useRef(new Map<string, HTMLDivElement>());
   const [drag, setDrag] = useState<Drag | null>(null);
-  const draggedOrder = drag?.target.kind === "order" ? drag.target.orderNo : null;
+  const draggedOrder = drag?.target.kind === "order" ? drag.target.order.orderNo : null;
   const vanished = draggedOrder !== null && !lines.some((line) => line.order.orderNo === draggedOrder);
   if (vanished) setDrag(null);
   const priceOf = (line: ChartOrderLine): number => (drag !== null && draggedOrder === line.order.orderNo ? drag.price : line.price);
@@ -110,9 +111,8 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
     const raw = handle.current?.priceAt(clientY - current.grab, kind) ?? null;
     if (raw === null) return null;
     if (current.target.kind === "preview") return clampPrice(raw, bounds);
-    const { orderNo } = current.target;
-    const order = lines.find((line) => line.order.orderNo === orderNo)?.order;
-    if (order === undefined || last === null) return null;
+    const { order } = current.target;
+    if (last === null) return null;
     return clampPrice(clampOrderDrag(isStopOrder(order) ? "stop_limit" : "limit", order.side, raw, last, rule), bounds);
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
@@ -125,10 +125,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   };
   const end = () => {
     if (drag === null) return;
-    if (drag.target.kind === "order" && drag.moved && drag.price !== drag.from) {
-      const line = lines.find((candidate) => candidate.order.orderNo === draggedOrder);
-      if (line !== undefined) onMove(line, drag.price);
-    }
+    if (drag.target.kind === "order" && drag.moved && drag.price !== drag.from) onMove(drag.target.order, drag.price);
     setDrag(null);
   };
   const pointer = { onPointerMove: move, onPointerUp: end, onPointerCancel: () => revert.current() };
@@ -164,7 +161,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
             data-movable={movable ? "" : undefined}
             data-dragging={held ? "" : undefined}
             style={{ top, right: axisWidth }}
-            onPointerDown={movable ? (event) => start({ kind: "order", orderNo }, line.price, event) : undefined}
+            onPointerDown={movable ? (event) => start({ kind: "order", order: line.order }, line.price, event) : undefined}
             {...pointer}
           >
             <i className="cpo-rule" />

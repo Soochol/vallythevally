@@ -110,9 +110,9 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
         bounds={quote.bounds}
         writable={session.writable && !replayLocked}
         onPreview={(price) => edit({ price })}
-        onMove={(line, to) => {
+        onMove={(grabbed, to) => {
           setOrderedHere(true);
-          commands.moveOrder(line.order, to, quote.rule, quote.bounds);
+          commands.moveOrder(grabbed, to, quote.rule, quote.bounds);
         }}
         onCancel={(orderNo) => {
           setOrderedHere(true);

@@ -111,6 +111,7 @@ export interface AfterHoursOrderRequest {
 
 export const SCOPE_CHANGED_TEXT = "계좌나 종목이 바뀌어 보내지 않았습니다";
 export const REACH_PASSED_TEXT = "현재가가 그 가격을 이미 지나 보내지 않았습니다";
+export const ORDER_CHANGED_TEXT = "주문이 바뀌어 정정하지 않았습니다";
 export const NOTHING_TO_AMEND: OrderStatus = { tone: "info", text: "정정할 주문이 없습니다", fades: true };
 
 const routesOf = (orders: readonly TradingOpenOrder[]): string => [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·");
@@ -228,6 +229,11 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     if (reachOf(price, last) !== expected) return REACH_PASSED_TEXT;
     return stop ? stopBlock({ price, last, previousClose: ctx.previousClose ?? null, gate: sink.stopGateNow(ctx.capabilities) }) : null;
   };
+
+  const knownOrder = (ctx: OrderCommandContext, orderNo: string): TradingOpenOrder | undefined =>
+    ctx.openOrders?.find((order) => order.orderNo === orderNo)
+    ?? [...ctx.groups.values()].flatMap((group) => group.orders).find((order) => order.orderNo === orderNo)
+    ?? sink.readPending().flatMap((write) => (write.kind === "placed" ? [write.order] : [])).find((order) => order.orderNo === orderNo);
 
   const submit = (ctx: OrderCommandContext, submission: Submission) => {
     const { entry, evalPrice } = submission;
@@ -352,17 +358,25 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       }
       const stop = isStopOrder(order);
       const expected = requiredReach(stop ? "stop_limit" : "limit", order.side);
-      const recheck = (latest: OrderCommandContext) => reachProblem(latest, to, expected, stop);
-      if (refusedBy(recheck(ctx))) return;
+      const amendable = (latest: OrderCommandContext): TradingOpenOrder | null => {
+        const listed = knownOrder(latest, order.orderNo);
+        if (listed === undefined || listed.price !== order.price || listed.stopPrice !== order.stopPrice) {
+          refusedBy(ORDER_CHANGED_TEXT);
+          return null;
+        }
+        return refusedBy(reachProblem(latest, to, expected, stop)) ? null : listed;
+      };
+      const current = amendable(ctx);
+      if (current === null) return;
       const price = stop ? slackLimit(order.side, to, slackTenthsOf(order.side, from, order.price, rule, bounds), rule, bounds) : to;
-      if (refusedBy(order.side === "buy" ? amendBuyProblem([order], price, sink.capacityNow(ctx.capacity)) : null)) return;
+      if (refusedBy(order.side === "buy" ? amendBuyProblem([current], price, sink.capacityNow(ctx.capacity)) : null)) return;
       const run = () => {
         guardNewOrder(() => {
-          if (refusedBy(recheck(readContext()))) return;
-          sink.modifyAll([order], price, stop ? to : undefined);
+          const latest = amendable(readContext());
+          if (latest !== null) sink.modifyAll([latest], price, stop ? to : undefined);
         });
       };
-      const highValue = needsHighValueConfirm(price, order.openQuantity);
+      const highValue = needsHighValueConfirm(price, current.openQuantity);
       if (!ctx.confirmOrders) {
         run();
         return;
@@ -374,7 +388,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         credit: order.credit,
         verb: "정정",
         detail: stop ? `${stopWord(order.side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved,
-        amount: price * order.openQuantity,
+        amount: price * current.openQuantity,
         count: 1,
         highValue,
         run,
@@ -498,11 +512,6 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       });
     });
   };
-
-  const knownOrder = (ctx: OrderCommandContext, orderNo: string): TradingOpenOrder | undefined =>
-    ctx.openOrders?.find((order) => order.orderNo === orderNo)
-    ?? [...ctx.groups.values()].flatMap((group) => group.orders).find((order) => order.orderNo === orderNo)
-    ?? sink.readPending().flatMap((write) => (write.kind === "placed" ? [write.order] : [])).find((order) => order.orderNo === orderNo);
 
   const cancelOne = (orderNo: string) => {
     guardReplayLock(() => {

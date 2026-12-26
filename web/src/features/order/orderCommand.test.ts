@@ -1,3 +1,4 @@
+import type { PendingWrite } from "./pendingWrites";
 import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderQuotes } from "./orderCheck";
@@ -827,10 +828,54 @@ describe("moveOrder", () => {
 
   function setup({ context = {}, last = 190_000 as number | null } = {}) {
     const { sink, confirms } = makeSink();
-    const market = { last };
-    const commands = createOrderCommands(() => makeContext(context), { ...sink, lastPriceNow: () => market.last }, NEVER_LOCKED);
+    const market = { last, open: [stopBuy, stopSell, limitBuy] as readonly TradingOpenOrder[], pending: [] as readonly PendingWrite[] };
+    const commands = createOrderCommands(() => makeContext({ openOrders: market.open, ...context }), { ...sink, lastPriceNow: () => market.last, readPending: () => market.pending }, NEVER_LOCKED);
     return { sink, confirms, market, commands };
   }
+
+  const fired = ({ stopPrice: _, ...order }: TradingOpenOrder): TradingOpenOrder => order;
+  const changed = [
+    ["fired", [fired(stopSell)]],
+    ["fired and partly filled", [{ ...fired(stopSell), openQuantity: 6 }]],
+    ["moved to another stop price", [{ ...stopSell, stopPrice: 179_000 }]],
+    ["moved to another limit price", [{ ...stopSell, price: 178_000 }]],
+    ["no longer listed", []],
+  ] as const;
+
+  it.each(changed)("sends nothing when the held order is %s by the time it is dropped", (_, open) => {
+    const { sink, market, commands } = setup();
+    market.open = open;
+    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: "주문이 바뀌어 정정하지 않았습니다" });
+  });
+
+  it.each(changed)("sends nothing when the order is %s while the confirm dialog is open", (_, open) => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    market.open = open;
+    confirms[0]!.run();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: "주문이 바뀌어 정정하지 않았습니다" });
+  });
+
+  it("amends the latest quantity when only the quantity changed", () => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    commands.moveOrder(limitBuy, 185_000, "stock", bounds);
+    const reduced = { ...limitBuy, openQuantity: 4 };
+    market.open = [reduced];
+    confirms[0]!.run();
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([reduced], 185_000, undefined);
+  });
+
+  it("moves an order that was just accepted and is not listed yet", () => {
+    const { sink, market, commands } = setup();
+    const placed = { ...limitBuy, orderNo: "LIMIT-NEW" };
+    market.open = [];
+    market.pending = [{ kind: "placed", code: "005930", since: 0, order: placed }];
+    commands.moveOrder(placed, 185_000, "stock", bounds);
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([placed], 185_000, undefined);
+  });
 
   it("amends a waiting order once, keeping its slack", () => {
     const { sink, commands } = setup();

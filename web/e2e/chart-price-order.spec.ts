@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe } from "./chart-probe";
-import { cell, expect, pollSaved } from "./harness";
+import { cell, expect, pollSaved, type Scenario } from "./harness";
 import { BASE, CODE, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, test, tradingApi, writesTo } from "./order-window";
 
 const DAY = 86_400;
@@ -173,6 +173,29 @@ test("발동 전 스톱을 끌면 스톱가와 지정가를 함께 정정하고 
 
   await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
   expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10002", body: { orig_ord_no: "0000002", mdfy_cond_uv: "70100", mdfy_uv: "70500" } });
+});
+
+async function trade(scenario: Scenario, price: number) {
+  const subs = () => scenario.live.messages.flatMap((message) => (message.type === "subscribe_feed" && message.kind === "trades" && message.symbol === CODE ? [message.sub] : []));
+  await pollSaved(() => subs().length).toBeGreaterThan(0);
+  for (const sub of subs()) scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: scenario.now / 1000 + 61, price, qty: 1, venue: "krx", strength: 100 }] });
+}
+
+test("끄는 동안 발동한 스톱은 놓아도 정정하지 않고 알린다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [{ ...openOrder("0000002", "sell", BASE - 900, 10), stopPrice: BASE - 500 }]);
+  await openChartOnly(page, scenario);
+
+  await grab(page, lineAt(page, "sell", BASE - 500));
+  await dragTo(page, BASE - 200);
+  await expect(orderLines(page)).toContainText("69,500 → 69,800");
+  await trade(scenario, BASE - 600);
+  api.open[0] = { ...openOrder("0000002", "sell", BASE - 900, 10), openQuantity: 6 };
+  await expect(orderLines(page)).toContainText("오르면 매도 6주", { timeout: 20_000 });
+  await page.mouse.up();
+
+  await expect(cell(page).getByTestId("order-status")).toContainText("주문이 바뀌어 정정하지 않았습니다");
+  expect(api.kiwoomOrders).toHaveLength(0);
 });
 
 test("주문 확인이 켜져 있으면 + 팝오버 주문과 끌어서 정정이 확인 창을 거친다", async ({ page, scenario }) => {
