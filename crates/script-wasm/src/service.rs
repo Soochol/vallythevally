@@ -2,6 +2,7 @@ use script::ast::{Module, StmtKind};
 use script::catalog::{self, Entry, Mode};
 use script::diagnostic::Diagnostic;
 use script::program::Param;
+use script::screening::OverlongAt;
 use script::summary::{self, SummaryLine};
 use serde_json::{Value, json};
 
@@ -57,7 +58,20 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
     let fills: Vec<Value> = indicator.fills.iter().zip(&layout.fills).map(|(f, scale)| json!({"label": f.label, "scale": scale.wire(), "at": span_of(f.span)})).collect();
     let frames: Vec<&str> = layout.frames.iter().map(|period| period.code()).collect();
     let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
-    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "series": series, "frames": frames, "place": layout.place.wire(), "cloud": layout.cloud})
+    let choices: Vec<Value> = indicator.choices().iter().map(|c| json!({"from": c.from.wire(), "name": c.name, "boolean": c.boolean, "line": c.line, "calc": c.calc})).collect();
+    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "series": series, "frames": frames, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable()})
+}
+
+pub fn indicator_overlong(source: &str, rule: &str, keys: &[String], values: &[f64], recent: u32, retained: u32) -> Result<Value, String> {
+    let found = crate::indicator::judge(source, rule, keys, values)?.overlong(u64::from(recent), retained);
+    Ok(found.map_or(Value::Null, |found| {
+        let at = match found.at {
+            OverlongAt::Recent => json!({"kind": "recent"}),
+            OverlongAt::Param { key } => json!({"kind": "param", "key": key}),
+            OverlongAt::Code { span } => json!({"kind": "code", "span": span_of(span)}),
+        };
+        json!({"at": at, "max": found.max})
+    }))
 }
 
 fn span_of(span: script::Span) -> Value {
