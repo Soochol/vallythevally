@@ -208,8 +208,10 @@ impl Engine {
         self.forget_origin(key, original.as_ref());
         let (api, body) = match command.target().broker {
             Broker::Kiwoom => match &command {
-                OrderCommand::Amend { original_order_no, symbol, price: OrderPrice::Limit { price }, quantity, .. } => {
-                    let (api, body) = amend_request(origin.route, original_order_no, symbol, *quantity, *price, origin.credit);
+                OrderCommand::Amend { original_order_no, symbol, price, quantity, .. } => {
+                    let Some((api, body)) = amend_request(origin.route, original_order_no, symbol, *quantity, *price, origin.credit) else {
+                        return self.unsent(idempotency, GatewayErrorCode::Unsupported, out);
+                    };
                     (OutboundApi::Kiwoom(api), body.to_string())
                 }
                 OrderCommand::Cancel { original_order_no, symbol, quantity, .. } => {

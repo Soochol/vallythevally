@@ -18,21 +18,22 @@ pub enum Verdict {
 fn price_agrees(sent: OrderPrice, seen: OrderPrice) -> bool {
     match sent {
         OrderPrice::Limit { .. } | OrderPrice::AfterHoursClose { .. } => sent == seen,
+        OrderPrice::StopLimit { limit, .. } => sent == seen || seen == OrderPrice::Limit { price: limit },
         OrderPrice::Market | OrderPrice::BestLimit => true,
     }
 }
 
 fn fill_price_agrees(sent: OrderPrice, side: OrderSide, price: u32) -> bool {
-    match (sent, side) {
-        (OrderPrice::Limit { price: limit }, OrderSide::Buy) => price <= limit,
-        (OrderPrice::Limit { price: limit }, OrderSide::Sell) => price >= limit,
-        _ => true,
+    match (sent.limit_price(), side) {
+        (Some(limit), OrderSide::Buy) => price <= limit,
+        (Some(limit), OrderSide::Sell) => price >= limit,
+        (None, _) => true,
     }
 }
 
 fn venue_agrees(sent: OrderVenue, price: OrderPrice, seen: OrderVenue) -> bool {
     let sent = match price {
-        OrderPrice::AfterHoursClose { .. } => OrderVenue::Krx,
+        OrderPrice::AfterHoursClose { .. } | OrderPrice::StopLimit { .. } => OrderVenue::Krx,
         _ => sent,
     };
     sent == OrderVenue::Sor || sent == seen
@@ -151,6 +152,22 @@ mod tests {
             let nxt_fill = [fill("7", 3, 70_000, OrderVenue::Nxt, SENT)];
             assert_eq!(judge(&place(OrderVenue::Nxt, price, 3), SENT, &none, &[], &nxt_fill), Verdict::Absent);
         }
+    }
+
+    #[test]
+    fn a_stop_limit_matches_the_same_stop_still_waiting_or_the_limit_order_it_fired_into() {
+        let none = HashSet::new();
+        let stop = OrderPrice::StopLimit { trigger: 69_000, limit: 70_000 };
+        let command = place(OrderVenue::Sor, stop, 3);
+        let found = Verdict::Found(OrderNo::parse("1").unwrap());
+        assert_eq!(judge(&command, SENT, &none, &[open("1", stop, 3, SENT)], &[]), found);
+        assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT)], &[]), found);
+        assert_eq!(judge(&command, SENT, &none, &[], &[fill("1", 3, 69_900, OrderVenue::Krx, SENT)]), found);
+        assert_eq!(judge(&command, SENT, &none, &[open("1", OrderPrice::StopLimit { trigger: 69_100, limit: 70_000 }, 3, SENT)], &[]), Verdict::Absent);
+        assert_eq!(judge(&command, SENT, &none, &[open("1", OrderPrice::Limit { price: 69_000 }, 3, SENT)], &[]), Verdict::Absent);
+        assert_eq!(judge(&command, SENT, &none, &[], &[fill("1", 3, 70_100, OrderVenue::Krx, SENT)]), Verdict::Absent);
+        assert_eq!(judge(&command, SENT, &none, &[], &[fill("1", 3, 69_900, OrderVenue::Nxt, SENT)]), Verdict::Absent);
+        assert_eq!(judge(&place(OrderVenue::Krx, LIMIT, 3), SENT, &none, &[open("1", stop, 3, SENT)], &[]), Verdict::Absent);
     }
 
     #[test]
