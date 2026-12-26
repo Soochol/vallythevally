@@ -341,7 +341,7 @@ impl Transport for CaptureTransport {
     }
 }
 
-fn token_sample() -> Sample {
+fn token_samples() -> [Sample; 2] {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let transport = Arc::new(CaptureTransport { sent: Mutex::new(Vec::new()) });
     runtime.block_on(async {
@@ -349,10 +349,14 @@ fn token_sample() -> Sample {
         let auth = KiwoomAuth::new(Secret::new("FAKE-APPKEY".into()), Secret::new("FAKE-SECRET".into()), None);
         let rest = KiwoomRest::new(transport.clone(), auth, clock);
         tokio::time::timeout(std::time::Duration::from_secs(10), rest.issue_token()).await.expect("토큰 발급이 끝난다").expect("합성 응답으로 토큰을 받는다");
+        tokio::time::timeout(std::time::Duration::from_secs(10), rest.revoke_token()).await.expect("토큰 폐기가 끝난다").expect("합성 응답으로 토큰을 폐기한다");
     });
     let sent = transport.sent.lock().unwrap();
-    let (_, body) = sent.iter().find(|(api, _)| *api == ApiId::Au10001.as_str()).expect("토큰 발급 요청이 나간다");
-    Sample { api: ApiId::Au10001, body: serde_json::from_str(body).unwrap(), read: declared_paths::<wire::TokenResponse> }
+    let body_of = |id: ApiId| serde_json::from_str(&sent.iter().find(|(api, _)| *api == id.as_str()).expect("토큰 요청이 나간다").1).unwrap();
+    [
+        Sample { api: ApiId::Au10001, body: body_of(ApiId::Au10001), read: declared_paths::<wire::TokenResponse> },
+        Sample { api: ApiId::Au10002, body: body_of(ApiId::Au10002), read: BTreeSet::new },
+    ]
 }
 
 fn market_samples() -> Vec<Sample> {
@@ -424,7 +428,7 @@ fn samples() -> &'static [Sample] {
     static SAMPLES: OnceLock<Vec<Sample>> = OnceLock::new();
     SAMPLES.get_or_init(|| {
         let mut samples = market_samples();
-        samples.push(token_sample());
+        samples.extend(token_samples());
         samples
     })
 }
@@ -684,7 +688,8 @@ fn response_types_expose_their_fields_and_list_rows() {
     let mut found = BTreeSet::new();
     for sample in samples() {
         let paths = (sample.read)();
-        if paths.is_empty() {
+        let declares_no_fields = spec().trs.get(sample.api.as_str()).is_some_and(|tr| tr.response.is_empty());
+        if paths.is_empty() && !declares_no_fields {
             found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, "(최상위)"));
         }
         let Some(tr) = spec().trs.get(sample.api.as_str()) else {

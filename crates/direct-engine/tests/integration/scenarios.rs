@@ -473,6 +473,7 @@ fn a_rest_call_is_refused_for_the_issue_api_an_unknown_api_or_a_key_without_a_to
     rig.live(1);
     assert_eq!(rest_outcome(&rest(&mut rig, 1, 1, "au10001"), 1), Some(RestOutcome::Refused { reason: RestRefusal::UnknownApi }));
     assert_eq!(rest_outcome(&rest(&mut rig, 2, 1, "zz99999"), 2), Some(RestOutcome::Refused { reason: RestRefusal::UnknownApi }));
+    assert_eq!(rest_outcome(&rest(&mut rig, 3, 1, "au10002"), 3), Some(RestOutcome::Refused { reason: RestRefusal::UnknownApi }));
     assert_eq!(rest_outcome(&rest(&mut rig, 3, 9, "ka10081"), 3), Some(RestOutcome::Refused { reason: RestRefusal::NotConnected }));
 }
 

@@ -2924,3 +2924,112 @@ async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order(
     ];
     assert_eq!(sent_order, expected);
 }
+
+fn saved_token_value(file: &crate::kiwoom::token_file::TokenFile) -> Option<String> {
+    file.load().unwrap().unwrap().token.map(|token| token.value)
+}
+
+struct Revocable {
+    rest: KiwoomRest,
+    fake: Arc<FakeTransport>,
+    file: crate::kiwoom::token_file::TokenFile,
+    in_file_when_sent: Arc<Mutex<Vec<Option<String>>>>,
+    _guards: Guards,
+}
+
+fn revocable(answer: impl Fn() -> Result<HttpResponse, TransportError> + Send + Sync + 'static) -> Revocable {
+    use crate::kiwoom::token_file::{Saved, SavedToken, credential_id, testing::temp_token_file};
+    let start = kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0);
+    let (dir, lock, file) = temp_token_file();
+    let token = SavedToken { value: "tok-0".into(), expires_dt: "20991231000000".into(), issued_at: start.unix() - 3600 };
+    file.save(&Saved { credential: Some(credential_id("k")), token: Some(token), last_request_at: start.unix() - 3600, ..Saved::default() }).unwrap();
+    let in_file_when_sent: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let (watched, seen) = (file.clone(), in_file_when_sent.clone());
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |_| {
+        seen.lock().unwrap().push(saved_token_value(&watched));
+        answer()
+    }));
+    let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), Some(file.clone()));
+    Revocable { rest: KiwoomRest::new(Arc::new(fake.clone()), auth, Clock::fake(start)), fake, file, in_file_when_sent, _guards: (dir, lock) }
+}
+
+fn revoked() -> Result<HttpResponse, TransportError> {
+    ok(json!({"return_code": 0, "return_msg": "정상"}), None)
+}
+
+fn reopened(file: &crate::kiwoom::token_file::TokenFile) -> KiwoomAuth {
+    KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), Some(file.clone()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_saves_a_file_without_the_token_before_the_request_leaves() {
+    let Revocable { rest, fake, file, in_file_when_sent, _guards } = revocable(revoked);
+    let saved_before = file.load().unwrap().unwrap().last_request_at;
+    rest.revoke_token().await.unwrap();
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].api_id, sent[0].token.clone()), (Endpoint::REVOKE, None));
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&sent[0].body).unwrap(), json!({"appkey": "k", "secretkey": "s", "token": "tok-0"}));
+    assert_eq!(*in_file_when_sent.lock().unwrap(), [None], "요청이 나갈 때 파일에는 이미 토큰이 없다");
+    assert_eq!(file.load().unwrap().unwrap().last_request_at, saved_before, "폐기는 발급 간격을 건드리지 않는다");
+    assert!(rest.auth().current(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0)).is_none());
+    rest.revoke_token().await.unwrap();
+    assert_eq!(fake.sent().len(), 1, "가진 토큰이 없으면 보내지 않는다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_whose_file_cannot_be_saved_sends_nothing_and_keeps_the_token() {
+    use std::os::unix::fs::PermissionsExt;
+    let Revocable { rest, fake, file, _guards, .. } = revocable(revoked);
+    let folder = file.path().parent().unwrap().to_owned();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let error = rest.revoke_token().await.unwrap_err();
+    assert!(matches!(error, KiwoomError::TokenFile(_)), "{error:?}");
+    assert!(fake.sent().is_empty());
+    assert!(rest.auth().current(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0)).is_some());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_token_file_reopened_after_an_interrupted_revoke_has_no_token() {
+    let Revocable { rest, fake, file, _guards, .. } = revocable(revoked);
+    let held = fake.hold(Endpoint::REVOKE);
+    let revoking = tokio::spawn({
+        let rest = rest.clone();
+        async move { rest.revoke_token().await }
+    });
+    held.arrived().await;
+    revoking.abort();
+    let _ = revoking.await;
+    let now = kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0);
+    let auth = reopened(&file);
+    assert!(auth.current(now).is_none() && auth.needs_issue(now));
+    assert_eq!(saved_token_value(&file), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_answered_with_8005_is_done_because_the_token_is_already_dead() {
+    let Revocable { rest, file, _guards, .. } = revocable(invalid_token);
+    rest.revoke_token().await.unwrap();
+    assert!(rest.halted().is_none());
+    assert_eq!(saved_token_value(&file), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_answered_with_8050_halts_the_key_and_records_it() {
+    let Revocable { rest, fake, file, _guards, .. } = revocable(|| ok(json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None));
+    let error = rest.revoke_token().await.unwrap_err();
+    assert!(matches!(error, KiwoomError::Stopped(_)), "{error:?}");
+    assert!(reopened(&file).halted().is_some_and(|halt| halt.is_8050()), "다시 열어도 멈춰 있다");
+    assert_eq!(fake.sent().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_that_gets_no_usable_answer_is_an_error_and_is_not_resent_or_gated() {
+    let Revocable { rest, fake, _guards, .. } = revocable(|| Err(TransportError::refused()));
+    let error = rest.revoke_token().await.unwrap_err();
+    assert!(matches!(error, KiwoomError::Failed(_)), "{error:?}");
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(fake.sent().len(), 1);
+    assert!(rest.halted().is_none() && rest.gate_until().is_none() && rest.stopped(Endpoint::REVOKE).is_none());
+}

@@ -59,6 +59,12 @@ pub enum BeginIssueError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BeginRevokeError {
+    Halted(Halt),
+    File(FileError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthError {
     Halted(Halt),
     BadTokenResponse,
@@ -544,6 +550,13 @@ impl KiwoomAuth {
 
     pub fn issue_blocked_until(&self, now: KstTime) -> Option<KstTime> {
         self.lock().issue_blocked_until(now)
+    }
+
+    pub async fn begin_revoke_async(&self) -> Result<Option<Secret<String>>, BeginRevokeError> {
+        match self.off_worker(AuthInner::begin_revoke_blocking).await {
+            Ok(result) => result,
+            Err(e) => Err(BeginRevokeError::File(FileError::other(format_args!("토큰 폐기 준비 작업이 멈췄습니다: {e}")))),
+        }
     }
 
     pub fn current(&self, now: KstTime) -> Option<(Secret<String>, TokenGen)> {

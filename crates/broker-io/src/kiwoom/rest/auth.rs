@@ -375,6 +375,35 @@ impl Inner {
     }
 
 
+    pub(super) async fn revoke(self: Arc<Self>, body: Secret<String>) -> Result<(), KiwoomError> {
+        let started = Instant::now();
+        let res = self.transport.send(HttpRequest { api_id: Endpoint::REVOKE, token: None, cont: None, body }).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let judged = match res {
+            Ok(resp) => error::judge(Endpoint::REVOKE, resp.status, &resp.body).map(|_| resp.status),
+            Err(e) => Err(Failure::transport(Endpoint::REVOKE, e)),
+        };
+        let failure = match judged {
+            Ok(http) => {
+                tracing::info!(api_id = "au10002", elapsed_ms, http, "토큰 폐기 응답");
+                return Ok(());
+            }
+            Err(failure) => failure,
+        };
+        tracing::warn!(api_id = "au10002", elapsed_ms, category = ?failure.category(), return_code = ?failure.return_code(), detail = ?failure.detail(), "토큰 폐기 응답");
+        match failure.category() {
+            Category::TokenInvalid => Ok(()),
+            Category::AuthBlocked => {
+                let (error, pending_halt) = self.settle(&mut self.lock(), failure);
+                if let Some(pending) = pending_halt {
+                    self.auth.persist_auth_block_async(pending).await;
+                }
+                Err(error)
+            }
+            _ => Err(KiwoomError::Failed(failure)),
+        }
+    }
+
     pub(super) fn wait_issue_interval(&self, failure: Failure) -> KiwoomError {
         let now = self.clock.now();
         KiwoomError::Gated { until: self.auth.issue_blocked_until(now).unwrap_or(now), cause: GateCause::Failure(failure) }

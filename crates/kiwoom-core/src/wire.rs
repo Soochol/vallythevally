@@ -8,6 +8,10 @@ pub fn issue_request_body(app_key: &str, secret_key: &str) -> String {
     json!({ "grant_type": "client_credentials", "appkey": app_key, "secretkey": secret_key }).to_string()
 }
 
+pub fn revoke_request_body(app_key: &str, secret_key: &str, token: &str) -> String {
+    json!({ "appkey": app_key, "secretkey": secret_key, "token": token }).to_string()
+}
+
 pub fn issue_request_credentials(body: &str) -> Option<(String, String)> {
     #[derive(Deserialize)]
     struct IssueRequestBody {

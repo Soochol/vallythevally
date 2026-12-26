@@ -31,7 +31,7 @@ use std::time::Duration;
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::api::{Endpoint, MarketRequest};
-use super::auth::{BeginIssueError, Halt, KiwoomAuth, MIN_ISSUE_INTERVAL_SECS, PendingAuthBlock, TokenGen};
+use super::auth::{BeginIssueError, BeginRevokeError, Halt, KiwoomAuth, MIN_ISSUE_INTERVAL_SECS, PendingAuthBlock, TokenGen};
 use super::down_record::{DownRecord, DownVerdict};
 use super::error::{self, CONFIRM_DELAY, Category, Failure, Note, Retry, Stop, Surface};
 use super::token_file::FileError;
@@ -402,7 +402,20 @@ impl KiwoomRest {
         }
     }
 
-    /// 토큰을 새로 받는다. 서버를 켤 때와 매일 20:05에만 부른다.
+    pub async fn revoke_token(&self) -> Result<(), KiwoomError> {
+        if let Some(refusal) = self.inner.access_refusal() {
+            return Err(refusal);
+        }
+        let body = match self.inner.auth.begin_revoke_async().await {
+            Ok(Some(body)) => body,
+            Ok(None) => return Ok(()),
+            Err(BeginRevokeError::Halted(halt)) => return Err(halt.into()),
+            Err(BeginRevokeError::File(error)) => return Err(KiwoomError::TokenFile(error)),
+        };
+        self.inner.clone().revoke(body).await
+    }
+
+    /// 토큰을 새로 받는다. 만료가 가깝지 않으면 키움은 같은 토큰과 같은 만료 시각을 돌려주므로, 만료를 미루려면 먼저 `revoke_token`으로 폐기한다.
     pub async fn issue_token(&self) -> Result<TokenGen, KiwoomError> {
         if let Some(refusal) = self.inner.access_refusal() {
             return Err(refusal);
@@ -516,7 +529,7 @@ pub mod testing {
         }
 
         pub fn market_sent(&self) -> Vec<Sent> {
-            self.sent().into_iter().filter(|s| s.api_id != ApiId::Au10001).collect()
+            self.sent().into_iter().filter(|s| !s.api_id.market().is_some_and(ApiId::is_token_api)).collect()
         }
     }
 

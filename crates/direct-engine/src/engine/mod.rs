@@ -413,7 +413,7 @@ impl Engine {
 
     fn call_rest(&mut self, request: u64, id: KeyId, api_id: &str, body: String, continue_key: Option<String>, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, reason: RestRefusal| out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Refused { reason } }));
-        let Some(api) = ApiId::from_wire(api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
+        let Some(api) = ApiId::from_wire(api_id).filter(|api| !api.is_token_api()) else { return refuse(out, RestRefusal::UnknownApi) };
         if self.keys.get(&id).is_none_or(|entry| entry.key.broker != Broker::Kiwoom) {
             return refuse(out, RestRefusal::NotConnected);
         }
