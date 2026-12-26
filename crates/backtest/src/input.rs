@@ -99,6 +99,7 @@ pub struct Stock<'a> {
     pub value: &'a [f64],
     pub market: Option<script::exec::MarketColumns<'a>>,
     pub blocked: Option<&'a [bool]>,
+    pub day_numbers: Option<&'a [u32]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

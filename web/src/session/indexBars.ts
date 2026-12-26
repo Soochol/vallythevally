@@ -43,7 +43,12 @@ export interface LiveIndexSource {
   subscribe(ref: StreamRef, handler: (event: HubEvent) => void, options?: DirectQuoteSubscribeOptions): () => void;
 }
 
-const withTick = (bar: Bar, { level, traded }: MeasuredTick): Bar => ({ ...bar, h: Math.max(bar.h, level), l: Math.min(bar.l, level), c: level, v: bar.v + traded });
+function withVolume({ a, ...bar }: Bar, v: number): Bar {
+  if (a === undefined || (bar.v === 0 && v > 0)) return { ...bar, v };
+  return { ...bar, v, a: v === bar.v ? a : Math.round((a / bar.v) * v) };
+}
+
+const withTick = (bar: Bar, { level, traded }: MeasuredTick): Bar => ({ ...withVolume(bar, bar.v + traded), h: Math.max(bar.h, level), l: Math.min(bar.l, level), c: level });
 
 export class IndexBarEvents {
   private opened = false;
@@ -123,7 +128,7 @@ export class IndexBarEvents {
   private follow(official: Bar, askedAtMs: number): Bar {
     const own = this.ticks.filter((tick) => this.startOf(tick) === official.t);
     const next = own.reduce((bar, tick) => withTick(bar, tick.atMs > askedAtMs ? tick : { ...tick, traded: 0 }), official);
-    return this.current?.t === official.t ? { ...next, v: Math.max(next.v, this.current.v) } : next;
+    return this.current?.t === official.t ? withVolume(next, Math.max(next.v, this.current.v)) : next;
   }
 
   private advance(tick: MeasuredTick): void {

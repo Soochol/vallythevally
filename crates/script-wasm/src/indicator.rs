@@ -1,7 +1,11 @@
 use script::Indicator;
 use script::builtins::SeriesField;
+use script::calendar::ChartBase;
 use script::exec::ExecError;
-use script::stream::{Bar, IndicatorRun, Materials};
+use script::program::Period;
+use script::stream::{Bar, ChartFrame, IndicatorRun, Materials};
+
+const FRAME_COLUMNS: usize = 7;
 
 pub struct Columns<'a> {
     pub t: &'a [f64],
@@ -10,12 +14,38 @@ pub struct Columns<'a> {
     pub low: &'a [f64],
     pub close: &'a [f64],
     pub volume: &'a [f64],
+    pub value: &'a [f64],
     pub materials: &'a [(SeriesField, &'a [f64])],
 }
 
 pub struct Run {
     run: IndicatorRun,
     fields: Vec<SeriesField>,
+}
+
+pub fn chart_base(code: &str) -> Result<ChartBase, String> {
+    ChartBase::from_code(code).ok_or_else(|| format!("모르는 봉 주기입니다: {code}"))
+}
+
+pub fn chart_frames(periods: &[String], lengths: &[u32], flat: &[f64]) -> Result<Vec<ChartFrame>, String> {
+    let expected = lengths.iter().map(|&len| len as usize * FRAME_COLUMNS).sum::<usize>();
+    if periods.len() != lengths.len() || flat.len() != expected {
+        return Err(ExecError::LengthMismatch { field: "frames", len: flat.len(), expected }.to_string());
+    }
+    let mut rest = flat;
+    periods
+        .iter()
+        .zip(lengths)
+        .map(|(code, &len)| {
+            let period = Period::ALL.into_iter().find(|p| p.code() == code).ok_or_else(|| format!("모르는 봉 주기입니다: {code}"))?;
+            let len = len as usize;
+            let (held, after) = rest.split_at(len * FRAME_COLUMNS);
+            rest = after;
+            let column = |k: usize, i: usize| held[k * len + i];
+            let bars = (0..len).map(|i| Bar { t: column(0, i), open: column(1, i), high: column(2, i), low: column(3, i), close: column(4, i), volume: column(5, i), value: column(6, i), materials: Materials::default() }).collect();
+            Ok(ChartFrame { period, bars })
+        })
+        .collect()
 }
 
 pub fn material_fields(names: &[String]) -> Result<Vec<SeriesField>, String> {
@@ -43,20 +73,20 @@ fn chosen(indicator: &Indicator, keys: &[String], values: &[f64]) -> Vec<f64> {
 
 fn bars<'a>(c: &'a Columns) -> Result<impl Iterator<Item = Bar> + 'a, String> {
     let total = c.t.len();
-    let columns = [("open", c.open.len()), ("high", c.high.len()), ("low", c.low.len()), ("close", c.close.len()), ("volume", c.volume.len())];
+    let columns = [("open", c.open.len()), ("high", c.high.len()), ("low", c.low.len()), ("close", c.close.len()), ("volume", c.volume.len()), ("value", c.value.len())];
     for (name, len) in columns.into_iter().chain(c.materials.iter().map(|(field, column)| (field.name(), column.len()))) {
         if len != total {
             return Err(ExecError::LengthMismatch { field: name, len, expected: total }.to_string());
         }
     }
-    Ok((0..total).map(move |i| Bar { t: c.t[i], open: c.open[i], high: c.high[i], low: c.low[i], close: c.close[i], volume: c.volume[i], materials: c.materials.iter().fold(Materials::default(), |held, (field, column)| held.with(*field, column[i])) }))
+    Ok((0..total).map(move |i| Bar { t: c.t[i], open: c.open[i], high: c.high[i], low: c.low[i], close: c.close[i], volume: c.volume[i], value: c.value[i], materials: c.materials.iter().fold(Materials::default(), |held, (field, column)| held.with(*field, column[i])) }))
 }
 
 impl Run {
-    pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns) -> Result<Run, String> {
+    pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Run, String> {
         let indicator = script::compile_indicator(source).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
         let params = chosen(&indicator, keys, values);
-        let run = IndicatorRun::new(indicator, &params, bars(columns)?).map_err(|e| e.to_string())?;
+        let run = IndicatorRun::with_frames(indicator, &params, base, frames, bars(columns)?).map_err(|e| e.to_string())?;
         Ok(Run { run, fields: columns.materials.iter().map(|(field, _)| *field).collect() })
     }
 

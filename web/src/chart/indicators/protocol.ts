@@ -3,7 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ChartMaterial, MaterialColumns, MaterialValues } from "./materials";
 
-export type BarTuple = [t: UnixSeconds, o: number, h: number, l: number, c: number, v: number];
+export type BarTuple = [t: UnixSeconds, o: number, h: number, l: number, c: number, v: number, value: number];
 
 export type EngineBar = [...BarTuple, materials: MaterialValues];
 
@@ -16,7 +16,17 @@ export interface ScriptRequest {
   source: string;
   params: Record<string, number>;
   materials: ChartMaterial[];
-  lines: { id: PlotLineId; shift: number; candle: boolean }[];
+  lines: OutputLine[];
+}
+
+export type OutputId = PlotLineId | `mark:${string}` | `fill:${string}:${"a" | "b"}`;
+
+export interface OutputLine {
+  id: OutputId;
+  shift: number;
+  candle: boolean;
+  column: number;
+  color: number | null;
 }
 
 export type EngineRequest = { id: string; spec: string } | { id: string; script: ScriptRequest };
@@ -28,6 +38,7 @@ export interface Columns {
   l: Float64Array;
   c: Float64Array;
   v: Float64Array;
+  value: Float64Array;
 }
 
 export interface Point {
@@ -41,7 +52,7 @@ export interface Point {
 export type LineDraw = { op: "set"; points: Point[] } | { op: "update"; point: Point } | { op: "none" };
 
 export interface LineInfo {
-  id: PlotLineId;
+  id: OutputId;
   shift: number;
 }
 
@@ -57,6 +68,7 @@ export type ToWorker =
       current: BarTuple | null;
       engines: EngineRequest[];
       materials?: MaterialFeed;
+      frames?: Record<string, Columns>;
     }
   | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; materials?: MaterialValues }
   | { type: "drop"; chart: number; ids: string[] | "all" };

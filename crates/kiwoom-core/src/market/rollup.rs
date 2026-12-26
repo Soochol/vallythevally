@@ -1,4 +1,4 @@
-use domain::{KstTime, Ohlcv, Period, Volume};
+use domain::{KstTime, Ohlcv, Period, Volume, Won};
 
 use super::bars::PeriodBar;
 
@@ -108,7 +108,8 @@ pub fn rollup_rows(target: Period, source_rows: &[PeriodBar]) -> Vec<PeriodBar> 
                 b.close(),
                 Volume(a.volume().0.saturating_add(b.volume().0)),
             )
-            .expect("source bar OHLCV rollup");
+            .expect("source bar OHLCV rollup")
+            .with_traded(a.traded().zip(b.traded()).map(|(x, y)| Won(x.0.saturating_add(y.0))));
         } else {
             rolled.push(PeriodBar { bucket, ohlcv: source.ohlcv });
         }
@@ -192,5 +193,17 @@ mod tests {
             assert_eq!(stagnant.push_page(Vec::new(), Some(&format!("c{i}")), true), Ok(RollupStep::More));
         }
         assert_eq!(stagnant.push_page(Vec::new(), Some("c_end"), true), Err(RollupStalled));
+    }
+
+    #[test]
+    fn a_rolled_bar_has_a_traded_value_only_when_every_source_bar_has_one() {
+        let day = |month, date| KstDate::new(2026, month, date).unwrap();
+        let month = |date: KstDate, traded: Option<u64>| {
+            let mut row = bar(date, 9, 100, 110, 90, 105, 10);
+            row.ohlcv = row.ohlcv.with_traded(traded.map(Won));
+            row
+        };
+        let rows = rollup_rows(Period::Quarter, &[month(day(1, 2), Some(5)), month(day(2, 2), Some(7)), month(day(4, 1), Some(5)), month(day(5, 4), None)]);
+        assert_eq!(rows.iter().map(|row| row.ohlcv.traded()).collect::<Vec<_>>(), [Some(Won(12)), None]);
     }
 }

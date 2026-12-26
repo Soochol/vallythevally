@@ -37,6 +37,7 @@ pub struct Bars<'a> {
     close: &'a [f64],
     volume: &'a [f64],
     value: &'a [f64],
+    days: Option<&'a [u32]>,
     market: Option<MarketColumns<'a>>,
 }
 
@@ -75,7 +76,15 @@ impl<'a> Bars<'a> {
                 return Err(ExecError::LengthMismatch { field, len: column.len(), expected });
             }
         }
-        Ok(Bars { open, high, low, close, volume, value, market: None })
+        Ok(Bars { open, high, low, close, volume, value, days: None, market: None })
+    }
+
+    pub fn with_days(self, days: &'a [u32]) -> Result<Self, ExecError> {
+        let expected = self.close.len();
+        if days.len() != expected {
+            return Err(ExecError::LengthMismatch { field: "days", len: days.len(), expected });
+        }
+        Ok(Bars { days: Some(days), ..self })
     }
 
     pub fn with_market(self, market: MarketColumns<'a>) -> Result<Self, ExecError> {
@@ -460,7 +469,26 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                 let (x, digits) = (self.num(arg(0)), self.scalar(arg(1)));
                 Self::numeric(ty, len, |t| k::round(x.at(t), digits), || k::round(x.at(0), digits))
             }
+            _ => self.study(builtin, args, ty, bars)?,
         })
+    }
+
+    fn study(&self, builtin: Builtin, args: &[ExprId], ty: Ty, bars: Bars<'b>) -> Result<Column, ExecError> {
+        let len = bars.len();
+        let operands = builtin.operands(args);
+        let input = |id: Option<ExprId>| match id.map(|id| (id, self.get(id))) {
+            None => Cow::Borrowed(&[] as &[f64]),
+            Some((id, Column::Condition(_) | Column::Bool(_))) => Cow::Owned(self.conditions(id, len).iter().map(|&holds| f64::from(u8::from(holds))).collect()),
+            Some((id, _)) => self.series(id, len),
+        };
+        let (a, b) = (input(operands.a), input(operands.b));
+        let n = operands.length.map_or(Ok(0), |id| self.length(id, builtin.name(), 1.0))?;
+        let factor = operands.factor.map_or(0.0, |id| self.scalar(id));
+        let mut study = k::Study::new(builtin, n, factor).expect("나머지 함수는 모두 study다");
+        let feed = k::Feed { open: bars.open, high: bars.high, low: bars.low, close: bars.close, volume: bars.volume, days: bars.days, a: &a, b: &b };
+        let (mut fast, mut slow) = (Vec::new(), Vec::new());
+        let values = (0..len).map(|t| study.step(builtin, &feed, t, &mut fast, &mut slow));
+        Ok(if ty.is_boolean() { Column::Condition(values.map(|v| v != 0.0).collect()) } else { Column::Series(values.collect()) })
     }
 }
 

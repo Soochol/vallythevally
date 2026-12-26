@@ -10,6 +10,7 @@ import type { Point } from "./protocol";
 export interface CustomPaint {
   readonly tone: "candle" | "sign" | "none";
   readonly chosen: boolean;
+  readonly colored: boolean;
   readonly color: IndicatorColor;
   readonly opacity: number | undefined;
   signed: boolean;
@@ -25,17 +26,26 @@ export function customPaint(config: IndicatorConfig, id: PlotLineId): CustomPain
   return {
     tone: plot.tone,
     chosen: plotStyleOf(config.style.plots, plot.label)?.color !== undefined,
+    colored: plot.colored,
     color: partColor(config.spec, config.style.colors, id),
     opacity: config.style.barOpacity,
     signed: false,
   };
 }
 
-export const samePaint = (a: CustomPaint, b: CustomPaint): boolean => a.tone === b.tone && a.chosen === b.chosen && a.color === b.color && a.opacity === b.opacity;
+export const samePaint = (a: CustomPaint, b: CustomPaint): boolean => a.tone === b.tone && a.chosen === b.chosen && a.colored === b.colored && a.color === b.color && a.opacity === b.opacity;
 
 const followsSign = (paint: CustomPaint): boolean => !paint.chosen && (paint.tone === "sign" || (paint.tone === "none" && paint.signed));
 
+export function toneColor(paint: CustomPaint, point: Point | undefined, tokens: ThemeTokens): string | undefined {
+  if (!paint.colored || point?.up === undefined) return undefined;
+  const base = point.up ? (paint.chosen ? indicatorColorValue(tokens, paint.color) : tokens.up) : tokens.down;
+  return point.dim ? mixOpaqueHex(base, tokens.chartBg, SERIES_DIM_MIX) : base;
+}
+
 export function customBarColor(paint: CustomPaint, point: Point, tokens: ThemeTokens, opacity: number): string {
+  const tone = toneColor(paint, point, tokens);
+  if (tone !== undefined) return point.dim ? tone : withAlpha(tone, paint.opacity ?? Math.max(opacity, DEFAULT_FLOW_BAR_OPACITY));
   const candle = !paint.chosen && paint.tone === "candle";
   const rising = candle ? point.up !== false : point.v >= 0;
   if (point.dim) {
@@ -62,7 +72,7 @@ export const customScaleId = (config: IndicatorConfig, id: PlotLineId): string =
 
 export function drawsBySign(config: IndicatorConfig, id: PlotLineId): boolean {
   const paint = customPaint(config, id);
-  return paint !== undefined && paint.tone === "sign" && !paint.chosen && ["line", "area"].includes(lineShape(config, id));
+  return paint !== undefined && paint.tone === "sign" && !paint.chosen && !paint.colored && ["line", "area"].includes(lineShape(config, id));
 }
 
 export function customZeroPair(config: IndicatorConfig): { readonly bar: PlotLineId; readonly line: PlotLineId } | null {

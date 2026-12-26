@@ -81,7 +81,7 @@ export interface ChartTickReplayHost {
 }
 
 function sameBarValues(a: Bar, b: Bar): boolean {
-  return a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v;
+  return a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.a === b.a;
 }
 
 function sameDisplayBars(a: readonly Bar[], b: readonly Bar[]): boolean {

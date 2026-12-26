@@ -28,11 +28,12 @@ struct Owned {
     volume: Vec<f64>,
     value: Vec<f64>,
     blocked: Vec<bool>,
+    day_numbers: Vec<u32>,
 }
 
 impl Owned {
     fn stock(&self) -> Stock<'_> {
-        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None, blocked: Some(&self.blocked) }
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None, blocked: Some(&self.blocked), day_numbers: Some(&self.day_numbers) }
     }
 }
 
@@ -112,7 +113,8 @@ fn owned(c: &Columns, bar_seconds: f64) -> Result<Vec<(Owned, Vec<Date>)>, Strin
         let value = close.iter().zip(&volume).map(|(c, v)| c * v).collect();
         let spans: &[f64] = if vi_known { &c.vi[c.vi_offsets[k] as usize..c.vi_offsets[k + 1] as usize] } else { &[] };
         let blocked = blocked_by(&c.t[range.clone()], bar_seconds, spans);
-        stocks.push((Owned { code: code.clone(), days: Vec::new(), open: take(c.open), high: take(c.high), low: take(c.low), close, volume, value, blocked }, times));
+        let day_numbers = times.iter().map(|time| time.ordinal() as u32).collect();
+        stocks.push((Owned { code: code.clone(), days: Vec::new(), open: take(c.open), high: take(c.high), low: take(c.low), close, volume, value, blocked, day_numbers }, times));
     }
     Ok(stocks)
 }

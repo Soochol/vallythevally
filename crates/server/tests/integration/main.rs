@@ -4,6 +4,7 @@ use common::support;
 
 mod adjustment_basis;
 mod allowlist;
+mod bars_traded_value;
 mod book_replay;
 mod book_replay_live;
 mod brokers_window_view;

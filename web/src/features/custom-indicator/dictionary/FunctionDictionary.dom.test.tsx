@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FunctionDictionary, type FunctionDictionaryProps, SNIPPET_MIME } from "./FunctionDictionary";
 import type { RunExample } from "./types";
+import { RECIPES } from "./recipes";
 
 afterEach(cleanup);
 
@@ -45,7 +46,7 @@ describe("함수 사전", () => {
 
   it("예시 계산이 실패해도 목록은 그대로 보인다", () => {
     mount({ runExample: () => { throw new Error("아직 준비 전"); } });
-    expect(screen.getAllByRole("img")).toHaveLength(10);
+    expect(screen.getAllByRole("img")).toHaveLength(RECIPES.length);
     expect(screen.getByRole("button", { name: "20일 평균선 그리기 넣기" })).toBeTruthy();
   });
 
@@ -91,7 +92,7 @@ describe("함수 사전", () => {
     expect(screen.getByLabelText<HTMLInputElement>("함수 사전에서 찾기").value).toBe("");
     expect(screen.getByRole("button", { name: "재료" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".fd-entry[data-open] pre")!.textContent).toBe("program_net");
-    rerender(<FunctionDictionary runExample={runExample} onInsert={onInsert} reveal={{ name: "tf" }} />);
-    expect(screen.getByText(/상위 봉 주기는 지표에서 쓸 수 없습니다/)).toBeTruthy();
+    rerender(<FunctionDictionary runExample={runExample} onInsert={onInsert} reveal={{ name: "rank_top" }} />);
+    expect(screen.getByText(/다른 종목과 견주는 순위는 서버 백테스트에서만/)).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@ import { usedColors } from "../indicator-dialog/indicatorForm";
 import { useIndicatorPreview, type Preview } from "../indicator-command/preview";
 import { builtinNotice, builtinSource } from "./builtin";
 import { freshName } from "./code/names";
+import { drawnLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, shownPlace } from "./panelChart";
 import { readDraft, writeDraft } from "./panelDrafts";
 import { openFresh, openMine, openOriginal, transition, type Change, type LookPatch, type PanelEffect, type PanelEvent, type PanelState } from "./panelState";
@@ -46,7 +47,7 @@ export type Opened = { readonly session: PanelSession } | { readonly refused: "g
 
 const cellOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
 
-const labelsOf = (analysis: ScriptIndicatorAnalysis): string[] | null => (analysis.ok ? analysis.indicator.plots.map((plot) => plot.label) : null);
+const labelsOf = (analysis: ScriptIndicatorAnalysis): string[] | null => (analysis.ok ? drawnLabels(analysis.indicator) : null);
 
 const takenNames = () => new Set(useCustomIndicators.getState().entries.map((entry) => entry.name));
 

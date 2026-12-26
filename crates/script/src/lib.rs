@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod builtins;
+pub mod calendar;
 pub mod catalog;
 mod check;
 pub mod diagnostic;

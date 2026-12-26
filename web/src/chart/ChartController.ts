@@ -419,6 +419,8 @@ export class ChartController {
       color: () => this.tokens.daySep,
       archiveTag: () => this.tickReplay.archiveTag(),
     }, el);
+    const fetchLatest = deps.fetchPage ?? fetchBarsPage;
+    const fetchAuxiliaryPage: FetchPage = (q, signal) => withReadRetry((s) => fetchLatest(q, s ?? signal), signal);
     this.indicators = new IndicatorLayer(
       {
         chart: this.chart,
@@ -436,6 +438,7 @@ export class ChartController {
         axisFormatted: (pane) => this.axisLabels.record(pane),
         axisCoordinates: (pane) => this.axisLabels.lastCoordinates(pane),
         axisFailed: (pane, error) => this.axisLabels.failed(pane, error),
+        seriesKey: (period) => this.view && this.seriesKey({ ...this.view, period }),
       },
       deps.indicators ?? openIndicatorPort,
       {
@@ -446,6 +449,7 @@ export class ChartController {
       },
       { fetchTickCvd: deps.fetchTickCvd, fetchProgramSeries: deps.fetchProgramSeries },
       { fetchInvestorNetShares: deps.fetchInvestorNetShares },
+      { fetchPage: fetchAuxiliaryPage, socket: deps.socket, now: nowSeconds },
     );
     this.paneLeftAxes = new PaneLeftAxes(this.chart, {
       contentAt: (paneIndex) => {
@@ -507,8 +511,6 @@ export class ChartController {
       onSplit: (indicatorId, insertAt) => deps.onIndicatorSplit?.(indicatorId, insertAt),
       onReorderPrice: (indicatorId, place) => deps.onPriceIndicatorReorder?.(indicatorId, place),
     });
-    const fetchLatest = deps.fetchPage ?? fetchBarsPage;
-    const fetchAuxiliaryPage: FetchPage = (q, signal) => withReadRetry((s) => fetchLatest(q, s ?? signal), signal);
     this.dayLevels = new DayLevelsFeed({
       chart: this.chart,
       el,
@@ -598,6 +600,7 @@ export class ChartController {
     this.unwatchCalendar = useServerCalendarStore.subscribe((state, prev) => {
       if (state.tradingHours === prev.tradingHours) return;
       this.refilterForTradingHours();
+      this.indicators.refreshTradingHours();
     });
 
     this.chart.subscribeCrosshairMove((p) => {

@@ -1,6 +1,6 @@
 export const SNIPPET_MIME = "application/x-vally-indicator-snippet";
 
-export const FUNCTION_GROUPS = ["평균", "합과 최고·최저", "힘과 속도", "흔들림", "지난 값과 변화", "신호", "일목균형표", "계산", "기호", "만들기"] as const;
+export const FUNCTION_GROUPS = ["평균", "합과 최고·최저", "힘과 속도", "흔들림", "지난 값과 변화", "신호", "일목균형표", "매물대", "계산", "기호", "만들기"] as const;
 export const MATERIAL_GROUPS = ["가격과 거래", "수급", "체결", "호가 잔량", "재무", "시각"] as const;
 
 export type FunctionGroup = (typeof FUNCTION_GROUPS)[number];
@@ -41,8 +41,10 @@ export interface UnavailableEntry {
 
 export interface ExampleSeries {
   readonly label: string;
-  readonly view: "line" | "bar";
+  readonly view: "line" | "bar" | "above" | "below" | "fill";
   readonly values: ArrayLike<number>;
+  readonly other?: ArrayLike<number>;
+  readonly tones?: ArrayLike<number>;
 }
 
 export type RunExample = (source: string) => readonly ExampleSeries[];

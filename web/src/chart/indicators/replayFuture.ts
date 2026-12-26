@@ -7,7 +7,7 @@ import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, pointAtTime } from "./drawQueue";
-import { customParams, isCustom, customLineId } from "./custom";
+import { customOutputs, customParams, isCustom } from "./custom";
 import {
   type AnchoredVwapSpec,
   isAnchoredVwap,
@@ -16,7 +16,7 @@ import {
   type PlotLineId,
 } from "./kinds";
 import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy } from "./materials";
-import type { Columns, EngineRequest, FromWorker, Point } from "./protocol";
+import type { Columns, EngineRequest, FromWorker, OutputId, Point } from "./protocol";
 
 export interface ReplayFutureIndicatorState {
   readonly fullBars: readonly Bar[];
@@ -38,9 +38,17 @@ export interface ReplayFutureLine {
   volumeGhost?: VolumeFormingGhost;
 }
 
+export interface OutputPoints {
+  readonly id: OutputId;
+  readonly shift: number;
+  points: Point[];
+  futurePoints: Point[];
+}
+
 export interface ReplayFutureShown<TLine extends ReplayFutureLine = ReplayFutureLine> {
   readonly config: IndicatorConfig;
   readonly lines: readonly TLine[];
+  readonly outputs?: readonly OutputPoints[];
 }
 
 export interface ReplayFutureHost<
@@ -56,6 +64,7 @@ export interface ReplayFutureHost<
   readonly shownEntries: () => Iterable<TShown>;
   readonly shownById: (id: string) => TShown | undefined;
   readonly materialsOf: (names: readonly ChartMaterial[], bars: readonly Bar[]) => MaterialColumns;
+  readonly framesOf: (configs: readonly IndicatorConfig[]) => Record<string, Columns>;
   readonly guard: (draw: () => void) => void;
   readonly redrawLine: (line: TLine) => void;
   readonly redrawCloud: (shown: TShown) => void;
@@ -71,7 +80,7 @@ export const usesWorker = (config: IndicatorConfig): boolean =>
 
 export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
   if (!isCustom(spec) || !spec.definition) return { id, spec: JSON.stringify(spec) };
-  const lines = spec.definition.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
+  const lines = customOutputs(spec.definition);
   return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), materials: materialsIn(spec.definition.series), lines } };
 }
 
@@ -84,18 +93,12 @@ export function columnsOf(bars: readonly Bar[]): Columns {
     l: col((b) => b.l),
     c: col((b) => b.c),
     v: col((b) => b.v),
+    value: col((b) => b.a ?? Number.NaN),
   };
 }
 
-export const transferOf = (c: Columns, materials: MaterialColumns = {}) => [
-  c.t.buffer,
-  c.o.buffer,
-  c.h.buffer,
-  c.l.buffer,
-  c.c.buffer,
-  c.v.buffer,
-  ...Object.values(materials).map((column) => column.buffer),
-];
+export const transferOf = (cols: Columns, materials: MaterialColumns = {}, frames: Record<string, Columns> = {}) =>
+  [cols, materials, ...Object.values(frames)].flatMap((group): Float64Array[] => Object.values(group)).map((column) => column.buffer);
 
 export function firstAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
@@ -170,7 +173,7 @@ function sameBarListValues(a: readonly Bar[], b: readonly Bar[]): boolean {
   for (let i = 0; i < a.length; i++) {
     const x = a[i]!;
     const y = b[i]!;
-    if (x.t !== y.t || x.o !== y.o || x.h !== y.h || x.l !== y.l || x.c !== y.c || x.v !== y.v) return false;
+    if (x.t !== y.t || x.o !== y.o || x.h !== y.h || x.l !== y.l || x.c !== y.c || x.v !== y.v || x.a !== y.a) return false;
   }
   return true;
 }
@@ -219,6 +222,7 @@ export class ReplayFutureIndicators<
       this.host.guard(() => {
         this.host.restyleAll();
         for (const s of this.host.shownEntries()) {
+          for (const output of s.outputs ?? []) output.futurePoints = [];
           let hadFuture = false;
           for (const line of s.lines) {
             if (line.futurePoints.length > 0) {
@@ -306,6 +310,7 @@ export class ReplayFutureIndicators<
     }
     const cols = columnsOf(state.fullBars);
     const materials = this.host.materialsOf(materialsUsedBy(workerConfigs), state.fullBars);
+    const frames = this.host.framesOf(workerConfigs);
     this.port.post(
       {
         type: "create",
@@ -316,8 +321,9 @@ export class ReplayFutureIndicators<
         current: null,
         engines: workerConfigs.map(engineRequest),
         materials: { cols: materials, current: {} },
+        frames,
       },
-      transferOf(cols, materials),
+      transferOf(cols, materials, frames),
     );
   }
 
@@ -379,6 +385,8 @@ export class ReplayFutureIndicators<
         });
         r.draws.forEach((d, i) => {
           const line = s.lines[i];
+          const output = s.outputs?.[i - s.lines.length];
+          if (output) output.futurePoints = applyToPoints(output.futurePoints, d);
           if (!line) return;
           if (d.op === "set") line.futurePoints = d.points;
           else if (d.op === "update") line.futurePoints = applyToPoints(line.futurePoints, d);

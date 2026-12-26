@@ -42,8 +42,11 @@ import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichi
 import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { isCustom, type CustomView } from "./custom";
-import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues } from "./materials";
-import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, customZeroPair, drawsBySign, hasOwnScale, isInCustomZeroPair, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
+import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readsFeeds } from "./materials";
+import type { MaterialFeedDeps, MaterialFeeds } from "./materialFeeds";
+import type { CustomExtras } from "./customExtras";
+import type { SeriesKey } from "../../api/bars";
+import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, customZeroPair, drawsBySign, hasOwnScale, isInCustomZeroPair, offPriceScale, samePaint, shapeKey, toneColor, type CustomPaint } from "./customDraw";
 import { lineShape } from "./customResolve";
 import { baselineLineWidth, effectiveBarOpacity, isLineOscillator, THIN_TOTALS_LINE_WIDTH } from "./flowLook";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
@@ -52,7 +55,7 @@ import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickC
 import { tapeMetricValue } from "./tapeVelocity";
 import { signedExtent, type ZeroAlignedRanges, zeroAlignedRanges } from "./zeroAlignedRanges";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
-import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
+import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, OutputId, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
 import { quoteRatioValue, netQuoteTotal, quoteTotalValue } from "./quoteTotals";
 import {
@@ -62,6 +65,7 @@ import {
   engineRequest,
   firstAtOrAfter,
   isPlainVolume,
+  type OutputPoints,
   ReplayFutureIndicators,
   type ReplayFutureIndicatorState,
   transferOf,
@@ -113,6 +117,7 @@ interface Shown {
   gen: number;
   status: Status;
   lines: Line[];
+  outputs?: OutputPoints[];
   cloud?: IchimokuCloudSeries;
 }
 
@@ -169,6 +174,7 @@ export interface LayerHost {
   axisFormatted(pane: ReturnType<IChartApi["panes"]>[number]): void;
   axisCoordinates(pane: ReturnType<IChartApi["panes"]>[number]): number[];
   axisFailed(pane: ReturnType<IChartApi["panes"]>[number], error: unknown): void;
+  seriesKey?(period: Period): SeriesKey | null;
   /** 시리즈에 그리는 동안 보이는 범위 변경으로 과거 페이지를 받지 않게 한다(주 시리즈의 setData와 같은 가드). */
   guard(draw: () => void): void;
   preserve?(draw: () => void): void;
@@ -197,7 +203,7 @@ const lastValues = (columns: MaterialColumns): MaterialValues =>
 const firstChange = (before: Float64Array | undefined, after: Float64Array): number =>
   before?.length === after.length ? after.findIndex((value, i) => !Object.is(value, before[i])) : 0;
 
-const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
+const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v, b.a ?? Number.NaN];
 
 const sameLineIds = (a: readonly LineId[], b: readonly LineId[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 const sameComputation = (prev: IndicatorConfig["spec"], next: IndicatorConfig["spec"]): boolean =>
@@ -238,6 +244,11 @@ export const indicatorErrorText = (kind: EngineErrorKind) => ERROR_TEXT[kind];
 
 export class IndicatorLayer {
   private readonly port: IndicatorPort;
+  private feeds: MaterialFeeds | null = null;
+  private feedsLoading = false;
+  private extras: CustomExtras | null = null;
+  private extrasLoading = false;
+  private disposed = false;
   private readonly replayFuture: ReplayFutureIndicators<Line, Shown>;
   private readonly shown = new Map<string, Shown>();
   private readonly panelAnchors = new Map<string, OverlaySeries>();
@@ -290,6 +301,7 @@ export class IndicatorLayer {
   detachMainSeries(series: ISeriesApi<SeriesType, Time>): void {
     if (this.mainSeries === series) {
       series.detachPrimitive(this.volumeProfile);
+      this.extras?.clear();
       this.mainSeries = null;
     }
     this.quotes.detachMainSeries(series);
@@ -297,7 +309,7 @@ export class IndicatorLayer {
 
   syncPriceOrder(): void {
     if (!this.mainSeries) return;
-    const background: OrderedSeries[] = [];
+    const background: OrderedSeries[] = this.extras?.priceSeries() ?? [];
     const overlays: OrderedSeries[] = [];
     for (const config of this.configs) {
       if (config.panel !== "price") continue;
@@ -399,6 +411,7 @@ export class IndicatorLayer {
   setViTimes(times: readonly UnixSeconds[]): void {
     if (times.length === this.viTimes.length && times.every((t, i) => t === this.viTimes[i])) return;
     this.viTimes = [...times];
+    this.syncMaterials("vi");
     let hasViAvwap = false;
     for (const s of this.shown.values()) {
       if (isAnchoredVwap(s.config.spec) && s.config.spec.anchorPreset === "vi") {
@@ -424,6 +437,7 @@ export class IndicatorLayer {
     quoteDeps?: QuoteFamilyDeps,
     microDeps?: MicroFamilyDeps,
     investorDeps?: InvestorFamilyDeps,
+    private readonly materialDeps?: MaterialFeedDeps,
   ) {
     this.port = open({ message: (m) => this.onMessage(m), broken: () => this.onBroken() });
     this.replayFuture = new ReplayFutureIndicators<Line, Shown>({
@@ -433,6 +447,7 @@ export class IndicatorLayer {
       viTimes: () => this.viTimes,
       isBroken: () => this.broken,
       materialsOf: (names, bars) => this.materialColumns(names, bars),
+      framesOf: (configs) => this.feeds?.frames(configs) ?? {},
       configs: () => this.configs,
       shownEntries: () => this.shown.values(),
       shownById: (id) => this.shown.get(id),
@@ -535,25 +550,96 @@ export class IndicatorLayer {
     };
     together<ProgramMaterial>("program", (wanted) => this.micro.programMaterials(wanted, bars));
     together<ForeignBrokerMaterial>("foreignBroker", (wanted) => this.micro.foreignBrokerMaterials(wanted, bars));
-    together<TierMaterial>("tier", (wanted) => wanted.map((name) => this.micro.tierMaterial(name, bars)));
+    together<TierMaterial | "whale_net">("tier", (wanted) => wanted.map((name) => this.micro.tierMaterial(name, bars)));
     together<TapeMaterial>("tape", (wanted) => wanted.map((name) => this.micro.tapeMaterial(name, bars)));
     together<InvestorMaterial>("investor", (wanted) => wanted.map((name) => this.investors.material(name, bars)));
     together<QuoteMaterial>("quote", (wanted) => wanted.map((name) => this.quotes.material(name, bars)));
     together<FinancialMaterial>("financial", (wanted) => wanted.map((name) => this.financialStore.material(name, bars)));
+    for (const name of names.filter(isFeedMaterial)) columns[name] = this.feeds?.column(name, bars) ?? new Float64Array(bars.length).fill(Number.NaN);
     return columns;
   }
 
-  private syncMaterials(family: MaterialFamily): void {
+  private syncMaterialFeeds(retry: boolean): void {
+    if (this.feeds) return this.feeds.sync(retry);
+    if (this.feedsLoading || !this.configs.some(readsFeeds)) return;
+    this.feedsLoading = true;
+    void import("./materialFeeds").then(
+      ({ MaterialFeeds }) => this.startMaterialFeeds(MaterialFeeds),
+      () => {
+        this.feedsLoading = false;
+      },
+    );
+  }
+
+  private startMaterialFeeds(Feeds: typeof MaterialFeeds): void {
+    if (this.disposed) return;
+    this.feeds = new Feeds(
+      {
+        bars: () => this.display,
+        series: (period) => this.host.seriesKey?.(period) ?? null,
+        period: () => this.host.period(),
+        configs: () => this.configs,
+        viTimes: () => this.viTimes,
+        changed: (frames) => this.applyMaterialFeeds(frames),
+      },
+      this.materialDeps,
+    );
+    this.feeds.sync(true);
+    this.applyMaterialFeeds(false);
+  }
+
+  private applyMaterialFeeds(frames: boolean): void {
+    let changed = frames;
+    if (frames) this.create(this.configs.filter((c) => c.visible && isCustom(c.spec) && (c.spec.definition?.frames.length ?? 0) > 0));
+    else for (const family of ["index", "vi", "session"] as const) changed = this.syncMaterials(family) || changed;
+    if (changed && this.replayFuture.isActive()) this.replayFuture.recomputeAll();
+    this.host.requestFrame();
+  }
+
+  refreshTradingHours(): void {
+    this.syncMaterials("session");
+  }
+
+  private syncExtras(): void {
+    if (this.extras) return this.extras.sync();
+    if (this.extrasLoading || !this.configs.some((c) => c.visible && isCustom(c.spec) && c.spec.definition && c.spec.definition.marks.length + c.spec.definition.fills.length > 0)) return;
+    this.extrasLoading = true;
+    void import("./customExtras").then(
+      ({ CustomExtras }) => this.startExtras(CustomExtras),
+      () => {
+        this.extrasLoading = false;
+      },
+    );
+  }
+
+  private startExtras(Extras: typeof CustomExtras): void {
+    if (this.disposed) return;
+    this.extras = new Extras(this.host, {
+      configs: () => this.configs,
+      bars: () => this.replayFuture.fullBars() ?? this.display,
+      points: (id) => this.outputPoints(id),
+      main: () => this.mainSeries,
+      place: (config) => ({ pane: this.paneOf(config), slot: this.resolvedScaleOf(config).slot, top: this.panelTopMargins.get(config.panel), format: this.priceFormat(config), faded: this.fades(config) }),
+    });
+    this.host.requestFrame();
+  }
+
+  outputPoints(configId: string): ReadonlyMap<OutputId, readonly Point[]> {
+    return new Map(this.shown.get(configId)?.outputs?.map((output) => [output.id, this.replayFuture.mergedPoints(output, output.points)]));
+  }
+
+  private syncMaterials(family: MaterialFamily): boolean {
     const configs = this.configs.filter((c) => c.visible && materialsOf(c.spec).some((name) => familyOf(name) === family));
-    if (configs.length === 0 || this.broken || !this.history) return;
+    if (configs.length === 0 || this.broken || !this.history) return false;
     const fresh = this.materialColumns(materialsUsedBy(configs).filter((name) => familyOf(name) === family), this.display);
     const changes = (Object.keys(fresh) as ChartMaterial[]).map((name) => firstChange(this.materialsSent[name], fresh[name]!)).filter((at) => at >= 0);
-    if (changes.length === 0) return;
+    if (changes.length === 0) return false;
     const bar = this.display.at(-1);
     const onlyForming = Math.min(...changes) === this.display.length - 1 && bar !== undefined && this.committedT !== null && bar.t > this.committedT;
     this.materialsSent = { ...this.materialsSent, ...fresh };
     if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), materials: lastValues(this.materialsSent) });
     else this.create(configs);
+    return true;
   }
 
   private applyTapeVelocityUpdate(from: UnixSeconds | null): void {
@@ -636,6 +722,7 @@ export class IndicatorLayer {
 
   private applyConfigs(configs: IndicatorConfig[], panels: Panel[]): void {
     this.timesDirty = true;
+    this.extras?.clear();
     const prevConfigs = this.configs;
     const prevPanels = this.panels;
     const prevPaneById = new Map<string, number>();
@@ -710,6 +797,7 @@ export class IndicatorLayer {
     }
     this.applyStretch();
     if (!this.broken && configs.some((c) => c.visible && usesWorker(c))) this.port.warm?.();
+    this.syncMaterialFeeds(true);
     this.create(fresh);
     this.quotes.syncFeeds();
     this.micro.syncFeeds();
@@ -742,6 +830,7 @@ export class IndicatorLayer {
     }
     this.lastVisibleBounds = null;
     this.volumeProfile.redraw();
+    this.extras?.sync();
     this.syncPriceOrder();
     if (this.replayFuture.isActive()) {
       this.replayFuture.syncVolumeGhosts();
@@ -844,6 +933,7 @@ export class IndicatorLayer {
     this.quotes.cover(this.display);
     this.micro.cover(this.display);
     this.investors.cover(this.display);
+    this.syncMaterialFeeds(true);
     this.create(this.configs.filter((c) => c.visible));
     for (const s of this.shown.values()) {
       if (isFinancial(s.config.spec)) this.drawFinancial(s);
@@ -978,6 +1068,7 @@ export class IndicatorLayer {
       this.quotes.redrawWalls();
       this.micro.cover(prev);
       this.investors.cover(prev);
+      this.syncMaterialFeeds(false);
     }
     if (!this.timesDirty) this.allTimes.add(bar.t);
     if (op === "confirm") this.committedT = bar.t;
@@ -1052,6 +1143,7 @@ export class IndicatorLayer {
   }
 
   flush(): void {
+    this.syncExtras();
     if (this.volumeProfileDirty) {
       this.volumeProfileDirty = false;
       this.volumeProfile.redraw();
@@ -1097,7 +1189,7 @@ export class IndicatorLayer {
     for (const s of this.shown.values()) {
       this.styleLines(s);
       if (isFinancial(s.config.spec)) this.drawFinancial(s);
-      for (const line of s.lines) if (line.shape === "bar") this.draw(line, line.points);
+      for (const line of s.lines) if (line.shape === "bar" || line.paint?.colored) this.draw(line, line.points);
     }
     this.quotes.redrawHeatmap();
     this.volumeProfile.redraw();
@@ -1195,7 +1287,7 @@ export class IndicatorLayer {
             ? this.ichimokuLegendValues(config, s, time, tokens)
             : s.lines.filter((line) => line.shape !== "hidden").map((line) => {
                 const pt = this.pointForLegend(line, time);
-                const color = line.paint ? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
+                const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
                 return { text: this.legendText(config, pt, line.id), color };
               });
       const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden");
@@ -1385,11 +1477,14 @@ export class IndicatorLayer {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.feeds?.dispose();
     this.host.chart.timeScale?.()?.unsubscribeVisibleLogicalRangeChange?.(this.onVisibleRangeChange);
     if (this.mainSeries) {
       this.mainSeries.detachPrimitive(this.volumeProfile);
       this.mainSeries = null;
     }
+    this.extras?.clear();
     this.quotes.dispose();
     this.micro.dispose();
     this.investors.dispose();
@@ -1490,6 +1585,7 @@ export class IndicatorLayer {
     const sent = this.materialColumns(materialsUsedBy(configs), this.display);
     this.materialsSent = { ...this.materialsSent, ...sent };
     const materials = Object.fromEntries(Object.entries(sent).map(([name, column]) => [name, column.slice(0, h.bars.length)])) as MaterialColumns;
+    const frames = this.feeds?.frames(configs) ?? {};
     this.port.post(
       {
         type: "create",
@@ -1500,8 +1596,9 @@ export class IndicatorLayer {
         current,
         engines: configs.map(engineRequest),
         materials: { cols: materials, current: current ? lastValues(sent) : {} },
+        frames,
       },
-      transferOf(cols, materials),
+      transferOf(cols, materials, frames),
     );
   }
 
@@ -1533,9 +1630,12 @@ export class IndicatorLayer {
       const line = s.lines[i];
       if (line) line.shift = l.shift;
     });
+    if (lines) s.outputs = lines.slice(s.lines.length).map(({ id, shift }) => ({ id: id as OutputId, shift, points: [], futurePoints: s.outputs?.find((o) => o.id === id)?.futurePoints ?? [] }));
     s.status = { kind: "ready" };
     if (lines !== null || !wasReady) this.timesDirty = true;
     r.draws.forEach((d, i) => {
+      const output = s.outputs?.[i - s.lines.length];
+      if (output) output.points = applyToPoints(output.points, d);
       const line = s.lines[i];
       if (!line) return;
       const prevLen = line.points.length;
@@ -2031,7 +2131,7 @@ export class IndicatorLayer {
       if (paint && line.paint && !samePaint(paint, line.paint)) {
         line.paint = { ...paint, signed: line.paint.signed };
         line.legendDirty = true;
-        if (!line.overlay && line.points.length) {
+        if ((!line.overlay || paint.colored) && line.points.length) {
           this.queue.forget(line);
           this.draw(line, line.points);
         }
@@ -2505,20 +2605,24 @@ export class IndicatorLayer {
     return this.replayFuture.futurePointForLegend(line, time);
   }
 
-  private toOverlayPoint(pt: Point, baseline?: BaselineStyle): OverlayPoint {
+  private toOverlayPoint(pt: Point, { baseline, paint }: { baseline?: BaselineStyle; paint?: CustomPaint }): OverlayPoint {
     const base: OverlayPoint = pt.break
       ? { time: toChartTime(pt.t), value: pt.v, base: pt.v, break: true }
       : { time: toChartTime(pt.t), value: pt.v, base: pt.v };
     const withColor = baseline ? { ...base, color: pt.v >= baseline.baseValue ? baseline.top : baseline.bottom } : base;
-    return pt.dim ? { ...withColor, dim: true } : withColor;
+    return this.tonedPoint(pt.dim ? { ...withColor, dim: true } : withColor, pt, paint);
+  }
+
+  private tonedPoint(row: OverlayPoint, pt: Point, paint: CustomPaint | undefined): OverlayPoint {
+    const tone = paint && toneColor(paint, pt, this.host.tokens());
+    return tone === undefined ? row : { ...row, color: tone, tone };
   }
 
   private draw(line: Line, points: readonly Point[]): void {
     const rendered = this.replayFuture.mergedPoints(line, points);
     if (line.paint?.tone === "none") line.paint.signed = rendered.some((point) => point.v < 0);
     if (line.overlay) {
-      const baseline = line.baseline;
-      line.series.setData(line.priceOverlay ? this.overlayRows(rendered) : rendered.map((pt) => this.toOverlayPoint(pt, baseline)));
+      line.series.setData(line.priceOverlay ? this.overlayRows(rendered, line.paint) : rendered.map((pt) => this.toOverlayPoint(pt, line)));
     } else {
       line.series.setData(rendered.map((pt) => this.toChart(line, pt)));
     }
@@ -2528,7 +2632,7 @@ export class IndicatorLayer {
   private put(line: Line, pt: Point): void {
     if (line.paint?.tone === "none" && !line.paint.chosen && !line.paint.signed && !line.overlay && pt.v < 0) return this.draw(line, line.points);
     if (line.overlay) {
-      const row = line.priceOverlay ? this.overlayPoint(pt) : this.toOverlayPoint(pt, line.baseline);
+      const row = line.priceOverlay ? this.overlayPoint(pt, line.paint) : this.toOverlayPoint(pt, line);
       if (line.drawnLastT !== null && pt.t < line.drawnLastT) {
         line.series.update(row, true);
       } else {
@@ -2546,19 +2650,19 @@ export class IndicatorLayer {
     }
   }
 
-  private overlayRows(points: readonly Point[]): OverlayPoint[] {
+  private overlayRows(points: readonly Point[], paint: CustomPaint | undefined): OverlayPoint[] {
     const first = points[0];
     if (!first) return [];
     const bars = this.replayFuture.fullBars() ?? this.display;
     const warmup = bars.slice(0, firstAtOrAfter(bars, first.t));
-    return [...warmup.map((b) => ({ time: toChartTime(b.t), base: b.c })), ...points.map((pt) => this.overlayPoint(pt))];
+    return [...warmup.map((b) => ({ time: toChartTime(b.t), base: b.c })), ...points.map((pt) => this.overlayPoint(pt, paint))];
   }
 
-  private overlayPoint(pt: Point): OverlayPoint {
+  private overlayPoint(pt: Point, paint: CustomPaint | undefined): OverlayPoint {
     const bars = this.replayFuture.fullBars() ?? this.display;
     const main = bars[firstAtOrAfter(bars, pt.t)];
     const out: OverlayPoint = { time: toChartTime(pt.t), value: pt.v, base: main?.t === pt.t ? main.c : pt.v };
-    return pt.dim ? { ...out, dim: true } : out;
+    return this.tonedPoint(pt.dim ? { ...out, dim: true } : out, pt, paint);
   }
 
   private applyVolumeOverlayMargins(s: Shown): void {
@@ -2625,6 +2729,10 @@ export class IndicatorLayer {
   }
 
   private clearLines(s: Shown, clearFuture = true): void {
+    for (const output of s.outputs ?? []) {
+      output.points = [];
+      if (clearFuture) output.futurePoints = [];
+    }
     for (const line of s.lines) {
       this.queue.forget(line);
       if (line.points.length || (clearFuture && line.futurePoints.length)) line.series.setData([]);

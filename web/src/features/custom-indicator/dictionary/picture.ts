@@ -23,6 +23,8 @@ export interface Picture {
   readonly lines: readonly PicturePath[];
   readonly bars: readonly PictureBar[];
   readonly dots: readonly PicturePath[];
+  readonly fills: readonly PicturePath[];
+  readonly signals: readonly PicturePath[];
   readonly zero: number | null;
 }
 
@@ -31,13 +33,14 @@ const isMark = (values: readonly number[]) => values.every((value) => Number.isN
 
 export function drawPicture(series: readonly ExampleSeries[], priceValues: ArrayLike<number> | null, width: number, height: number): Picture {
   const price = priceValues === null ? null : tail(priceValues);
-  const shown = series.map((one, index) => ({ view: one.view, values: tail(one.values), color: LINE_COLORS[index % LINE_COLORS.length]! }));
+  const shown = series.map((one, index) => ({ view: one.view, values: tail(one.values), other: tail(one.other ?? []), tones: one.tones && tail(one.tones), color: LINE_COLORS[index % LINE_COLORS.length]! }));
   const lines = shown.filter((one) => one.view === "line");
+  const areas = shown.filter((one) => one.view === "fill");
   const reference = lines[0]?.values ?? price;
   const marks = reference ? shown.filter((one) => one.view === "bar" && isMark(one.values)) : [];
   const columns = shown.filter((one) => one.view === "bar" && !marks.includes(one));
-  const measured = [...(price ?? []), ...lines.flatMap((one) => one.values), ...columns.flatMap((one) => one.values)].filter(Number.isFinite);
-  if (measured.length === 0) return { price: null, lines: [], bars: [], dots: [], zero: null };
+  const measured = [...(price ?? []), ...lines.flatMap((one) => one.values), ...areas.flatMap((one) => [...one.values, ...one.other]), ...columns.flatMap((one) => one.values)].filter(Number.isFinite);
+  if (measured.length === 0) return { price: null, lines: [], bars: [], dots: [], fills: [], signals: [], zero: null };
   let low = Math.min(...measured);
   let high = Math.max(...measured);
   if (columns.length > 0 || (low < 0 && high > 0)) {
@@ -77,5 +80,26 @@ export function drawPicture(series: readonly ExampleSeries[], priceValues: Array
     color: "var(--ind-2)",
     d: one.values.map((value, index) => (value === 1 && Number.isFinite(reference![index]) ? `M${x(index)} ${y(reference![index]!)}h0` : "")).join(""),
   }));
-  return { price: price === null ? null : path(price), lines: lines.map((one) => ({ d: path(one.values), color: one.color })), bars, dots, zero: price === null ? zero : null };
+  const strokes = lines.flatMap((one) => {
+    const { tones, values } = one;
+    if (!tones) return [{ d: path(values), color: one.color }];
+    return ([[1, "var(--up)"], [0, "var(--down)"], [Number.NaN, one.color]] as const).map(([tone, color]) => ({
+      color,
+      d: values.map((value, i) => (i > 0 && Object.is(tones[i], tone) && Number.isFinite(value) && Number.isFinite(values[i - 1]) ? `M${x(i - 1)} ${y(values[i - 1]!)}L${x(i)} ${y(value)}` : "")).join(""),
+    }));
+  });
+  const fills = areas.flatMap(({ values, other }) =>
+    [true, false].map((rising) => ({
+      color: rising ? "var(--up)" : "var(--down)",
+      d: values.map((value, i) => {
+        const corners = [values[i - 1]!, value, other[i]!, other[i - 1]!];
+        return i > 0 && corners.every(Number.isFinite) && value >= other[i]! === rising ? `M${x(i - 1)} ${y(corners[0]!)}L${x(i)} ${y(corners[1]!)}L${x(i)} ${y(corners[2]!)}L${x(i - 1)} ${y(corners[3]!)}Z` : "";
+      }).join(""),
+    })));
+  const anchor = reference ?? [];
+  const signals = shown.filter((one) => one.view === "above" || one.view === "below").map((one) => {
+    const direction = one.view === "above" ? -1 : 1;
+    return { color: "var(--text-2)", d: one.values.map((value, i) => (value === 1 && Number.isFinite(anchor[i]) ? `M${x(i)} ${y(anchor[i]!) + 2 * direction}l-3 ${5 * direction}h6z` : "")).join("") };
+  });
+  return { price: price === null ? null : path(price), lines: strokes, bars, dots, fills, signals, zero: price === null ? zero : null };
 }

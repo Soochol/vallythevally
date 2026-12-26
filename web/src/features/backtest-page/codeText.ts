@@ -10,11 +10,16 @@ export interface Token {
 }
 
 const KEYWORDS = new Set(["def", "return", "if", "elif", "else", "for", "in", "and", "or", "not", "True", "False"]);
-const STRATEGY_FUNCTIONS = new Set(["strategy", "buy", "sell", "stop_loss", "take_profit", "trailing_stop", "time_stop", "costs", "plot", "param", "size_equal", "universe", "add_position", "rebalance", "size_risk", "size_volatility"]);
+const STRATEGY_FUNCTIONS = new Set(["strategy", "buy", "sell", "stop_loss", "take_profit", "trailing_stop", "time_stop", "costs", "plot", "param", "size_equal", "universe", "add_position", "rebalance", "size_risk", "size_volatility", "mark", "fill"]);
 const BUILTINS = new Set([
   "open", "high", "low", "close", "volume", "value", "sma", "ema", "wma", "rsi", "roc", "momentum", "macd", "macd_signal", "macd_hist", "stoch_k", "stoch_d", "stdev",
   "true_range", "atr", "bb_upper", "bb_mid", "bb_lower", "ichimoku_conversion", "ichimoku_base", "ichimoku_span_a", "ichimoku_span_b", "highest", "lowest", "sum", "cum",
   "change", "pct_change", "shift", "cross_up", "cross_down", "rising", "falling", "count", "bars_since", "defined", "abs", "min", "max", "log", "sqrt", "round", "tf", "rank_top", "rank_pct", "range",
+  "vwap_n", "cum_day", "since", "donchian_upper", "donchian_mid", "donchian_lower", "obv", "mfi", "cci", "williams_r", "adx", "di_plus", "di_minus",
+  "keltner_upper", "keltner_mid", "keltner_lower", "zscore", "gap_up", "gap_down", "poc", "va_high", "va_low", "correlation", "beta", "body", "upper_wick", "lower_wick",
+  "kospi", "kosdaq", "program_net", "program_day", "program_qty", "program_qty_day", "program_share", "foreign_net", "institution_net", "foreign_broker_net", "foreign_broker_day",
+  "whale_net", "whale_day", "large_day", "mid_day", "retail_day", "trade_speed", "trade_amount", "buy_ratio", "trade_strength", "vi_count",
+  "ask_total", "bid_total", "ask_total_won", "bid_total_won", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio", "session", "time",
 ]);
 
 const TOKEN = /(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)/g;

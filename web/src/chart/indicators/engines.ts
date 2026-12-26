@@ -18,7 +18,7 @@ export interface Wasm {
 }
 
 export interface ScriptRuntime {
-  newEngine(request: ScriptRequest, cols: Columns, materials: MaterialColumns): Engine;
+  newEngine(request: ScriptRequest, cols: Columns, materials: MaterialColumns, base: Period, frames: Record<string, Columns>): Engine;
 }
 
 export interface ScriptHost {
@@ -46,6 +46,8 @@ interface Held {
   lines: LineInfo[];
   ahead: number;
   candle: boolean[];
+  column: number[];
+  color: (number | null)[];
   times: number[];
   up: boolean[];
   future: number[];
@@ -139,7 +141,7 @@ export class Engines {
 
   private build(msg: Create, request: EngineRequest): Held {
     let engine: Engine;
-    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.materials?.cols ?? {});
+    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.materials?.cols ?? {}, msg.period, msg.frames ?? {});
     else {
       const errors = this.wasm.specErrors(request.spec);
       if (errors) throw new EngineFailure("spec", errors.join(" "));
@@ -158,8 +160,11 @@ export class Engines {
       }
       const last = times[times.length - 1];
       const future = ahead > 0 && last !== undefined ? Array.from(this.wasm.futureBarStarts(msg.period, last, ahead)) : [];
-      const candle = "script" in request ? request.script.lines.map((l) => l.candle) : lines.map((l) => l.id === "volume");
-      return { gen: msg.gen, engine, lines, ahead, candle, times, up, future, current };
+      const outputs = "script" in request ? request.script.lines : null;
+      const candle = outputs ? outputs.map((l) => l.candle) : lines.map((l) => l.id === "volume");
+      const column = lines.map((_, i) => outputs?.[i]!.column ?? i);
+      const color = lines.map((_, i) => outputs?.[i]!.color ?? null);
+      return { gen: msg.gen, engine, lines, ahead, candle, column, color, times, up, future, current };
     } catch (e) {
       safeFree(engine);
       throw e;
@@ -205,26 +210,33 @@ export class Engines {
     held.up[index] = bar[4] >= bar[1];
     return held.lines.map((line, li): LineDraw => {
       if (regrid && line.shift > 0) return { op: "set", points: this.allPoints(held, li) };
-      const point = this.pointAt(held, li, index, values[li]!);
+      const color = held.color[li]!;
+      const point = this.pointAt(held, li, index, values[held.column[li]!]!, color === null ? undefined : values[color]!);
       return point ? { op: "update", point } : { op: "none" };
     });
   }
 
   private allPoints(held: Held, li: number): Point[] {
-    const values = Array.from(held.engine.line(li));
-    if (held.current) values.push(held.current.values[li]!);
+    const whole = (column: number) => {
+      const values = Array.from(held.engine.line(column));
+      if (held.current) values.push(held.current.values[column]!);
+      return values;
+    };
+    const color = held.color[li]!;
+    const colors = color === null ? null : whole(color);
     const points: Point[] = [];
-    values.forEach((v, i) => {
-      const p = this.pointAt(held, li, i, v);
+    whole(held.column[li]!).forEach((v, i) => {
+      const p = this.pointAt(held, li, i, v, colors?.[i]);
       if (p) points.push(p);
     });
     return points;
   }
 
-  private pointAt(held: Held, li: number, index: number, v: number): Point | null {
+  private pointAt(held: Held, li: number, index: number, v: number, color?: number): Point | null {
     const k = index + held.lines[li]!.shift;
     const t = k < 0 ? undefined : k < held.times.length ? held.times[k] : held.future[k - held.times.length];
     if (t === undefined || Number.isNaN(v)) return null;
+    if (color !== undefined) return Number.isNaN(color) ? { t, v } : { t, v, up: color !== 0 };
     return held.candle[li] ? { t, v, up: held.up[index]! } : { t, v };
   }
 

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-pub const SYSTEM_TOKENS_CEILING: u64 = 8_000;
+pub const SYSTEM_TOKENS_CEILING: u64 = 9_000;
 const MICROS_PER_MILLION: u128 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
@@ -101,7 +101,7 @@ mod tests {
     fn the_hold_assumes_a_full_cache_miss_and_the_longest_output() {
         let (tokens, micros) = hold_for(2_000, 4_000, HAIKU_5_5, false);
         assert_eq!(tokens, 1_000 + SYSTEM_TOKENS_CEILING + 4_000);
-        assert_eq!(micros, (9_000 * 125_000 + 4_000 * 500_000_u64).div_ceil(1_000_000));
+        assert_eq!(micros, (10_000 * 125_000 + 4_000 * 500_000_u64).div_ceil(1_000_000));
         let (_, with_fallback) = hold_for(2_000, 4_000, HAIKU_5_5, true);
         assert!(with_fallback > micros, "대체 모델이 어디든 될 수 있으면 가장 비싼 단가로 잡는다");
     }

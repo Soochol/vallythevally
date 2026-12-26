@@ -1,4 +1,4 @@
-use script::builtins::{Builtin, SeriesField, StrategyFunction};
+use script::builtins::{Builtin, DrawFunction, SeriesField, StrategyFunction};
 use script::catalog;
 use script_wasm::service;
 use serde_json::json;
@@ -18,7 +18,7 @@ fn every_language_name_has_a_description() {
         assert!(entry.signature.starts_with(name), "{name}: {}", entry.signature);
         assert!(!entry.doc.is_empty());
     }
-    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + 5);
+    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + DrawFunction::ALL.len() + 5);
 }
 
 #[test]

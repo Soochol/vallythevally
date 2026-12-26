@@ -1185,7 +1185,7 @@ impl MarketHub {
         };
         match result {
             Ok(Some(k)) => {
-                let changed = verification.last_published != Some(k.ohlcv);
+                let changed = verification.last_published.map(|published| published.with_traded(None)) != Some(k.ohlcv.with_traded(None));
                 let retired_current = match &mut ks.feed {
                     KeyFeed::Live(agg) => agg.confirm_through(bucket),
                     KeyFeed::Seeding { .. } => unreachable!(),
@@ -1907,7 +1907,13 @@ impl MarketHub {
 fn start_aggregator(key: SeriesKey, seed: &Seed, now: KstTime) -> Aggregator {
     let newest = seed.tail.last().map(|b| b.bucket);
     let agg = match seed.current {
-        Some(c) if !c.bucket.is_confirmed_at(now) => Aggregator::new(key.period, Some(CurrentBar::seed(c.bucket, c.ohlcv)), newest),
+        Some(c) if !c.bucket.is_confirmed_at(now) => {
+            let ohlcv = match key.feed {
+                Feed::Index(_) => c.ohlcv.with_traded(None),
+                Feed::Stock(..) => c.ohlcv,
+            };
+            Aggregator::new(key.period, Some(CurrentBar::seed(c.bucket, ohlcv)), newest)
+        }
         Some(c) => Aggregator::new(key.period, None, newest.max(Some(c.bucket))),
         None => Aggregator::new(key.period, None, newest),
     };
@@ -2325,7 +2331,7 @@ mod tests {
     }
 
     fn bar(t: KstTime, [o, h, l, c, v]: [u64; 5]) -> Bar {
-        Bar { t: UnixSeconds(t.unix()), o: o as f64, h: h as f64, l: l as f64, c: c as f64, v }
+        Bar { t: UnixSeconds(t.unix()), o: o as f64, h: h as f64, l: l as f64, c: c as f64, v, a: None }
     }
 
     async fn settle() {

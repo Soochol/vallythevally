@@ -105,6 +105,7 @@ interface PlottedPoint {
   readonly y: number;
   readonly v: number;
   readonly dim: boolean;
+  readonly tone: string | undefined;
   connected: boolean;
 }
 
@@ -125,9 +126,9 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
 
           const drawIsolated = (point: PlottedPoint): void => {
             const top = point.v >= options.baseValue;
-            const color = top
+            const color = point.tone ?? (top
               ? (point.dim && options.dimTopColor ? options.dimTopColor : options.topColor)
-              : (point.dim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor);
+              : (point.dim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor));
             ctx.fillStyle = color;
             ctx.beginPath();
             ctx.arc(point.x, point.y, Math.max(1.5, options.lineWidth * 0.75), 0, 2 * Math.PI);
@@ -169,16 +170,16 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
               prev.connected = true;
               const segments = splitBaselineSegment(prev.x, prev.y, prev.v, bar.x, y, v, options.baseValue, yBase);
               for (const seg of segments) {
-                const color = seg.side === "top"
+                const color = bar.originalData.tone ?? (seg.side === "top"
                   ? (isDim && options.dimTopColor ? options.dimTopColor : options.topColor)
-                  : (isDim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor);
+                  : (isDim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor));
                 extendFillRuns(fillRuns, seg, color, joined);
                 strokes.push({ segment: seg, color });
                 joined = true;
               }
-              prev = { x: bar.x, y, v, dim: isDim, connected: true };
+              prev = { x: bar.x, y, v, dim: isDim, tone: bar.originalData.tone, connected: true };
             } else {
-              prev = { x: bar.x, y, v, dim: isDim, connected: false };
+              prev = { x: bar.x, y, v, dim: isDim, tone: bar.originalData.tone, connected: false };
             }
           }
 
