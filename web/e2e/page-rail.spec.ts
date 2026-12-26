@@ -127,8 +127,8 @@ test("옆 막대는 아이콘만 보이고 이름은 마우스를 올리거나 �
   expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(etfBox.x);
   expect(Math.abs(tipBox.y + tipBox.height / 2 - (etfBox.y + etfBox.height / 2))).toBeLessThanOrEqual(1);
 
-  await rail(page).getByRole("button", { name: /^소식/ }).hover();
-  await expect(tip).toHaveText("소식");
+  await rail(page).getByRole("button", { name: /^채팅/ }).hover();
+  await expect(tip).toHaveText("채팅");
 
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
@@ -147,29 +147,6 @@ test("게시판 페이지에서는 옆 막대 게시판 항목이 지금 페이�
   await expect(rail(page).getByRole("link", { name: /^게시판/ })).toHaveAttribute("aria-current", "page");
 });
 
-test("게시판을 옆 판으로 연 채 게시판 페이지로 가면 판이 닫히고 게시판 항목은 목록을 연다", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/heatmap");
-  const board = rail(page).getByRole("button", { name: /^게시판/ });
-  await board.click();
-  await expect(board).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/\/heatmap$/);
-  const panel = page.getByTestId("comm-panel");
-  await expect(panel).toBeVisible();
-
-  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  await expect(panel).toHaveCount(0);
-
-  await rail(page).getByRole("link", { name: /^게시판/ }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  await expect(panel).toHaveCount(0);
-
-  await rail(page).getByRole("button", { name: /^소식/ }).click();
-  await expect(panel).toBeVisible();
-  await expect(page).toHaveURL(/\/board$/);
-});
-
 test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래로 놓인다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
@@ -181,10 +158,8 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
     "ETF",
     "매매 복기",
     "백테스트",
-    "가격 알림",
-    "채팅",
-    "소식",
     "게시판",
+    "채팅",
     "거래소",
     "색상",
   ]);
@@ -202,12 +177,10 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
     "ETF",
     "매매 복기",
     "백테스트",
-    "운영",
-    "가격 알림",
-    "채팅",
-    "소식",
     "게시판",
     "요청사항",
+    "운영",
+    "채팅",
     "거래소",
     "색상",
   ]);
@@ -304,40 +277,21 @@ test("작업 영역과 히트맵에서 구분선 수와 하단 채팅·거래소
   expect(heatmapVenueBox.y).toBe(workspaceVenueBox.y);
 });
 
-test("히트맵 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
+test("히트맵 옆 막대에서 채팅은 떠 있는 창을 열고 게시판은 /board로 이동한다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
-  const newsButton = rail(page).getByRole("button", { name: /^소식/ });
-  const boardButton = rail(page).getByRole("button", { name: /^게시판/ });
-  const panel = page.getByTestId("comm-panel");
   const chatWindow = page.getByTestId("chat-window");
 
   await chatButton.click();
   await expect(chatWindow).toBeVisible();
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toHaveCount(0);
 
-  await newsButton.click();
-  await expect(newsButton).toHaveAttribute("aria-pressed", "true");
-  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(chatWindow).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "news");
-
-  await boardButton.click();
-  await expect(boardButton).toHaveAttribute("aria-pressed", "true");
-  await expect(newsButton).toHaveAttribute("aria-pressed", "false");
-  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(chatWindow).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(page).toHaveURL(/\/heatmap$/);
-
-  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
+  await railLink(page, "게시판").click();
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
-  await expect(panel).toHaveCount(0);
   await expect(chatWindow).toBeVisible();
 
   await chatButton.click();
@@ -361,7 +315,7 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   await page.goto("/chart");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
-  const current = rail(page).getByRole("button", { name: /^소식/ });
+  const current = rail(page).getByRole("button", { name: /^채팅/ });
   await current.click();
   await expect(current).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveCSS("box-shadow", "none");

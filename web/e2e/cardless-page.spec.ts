@@ -171,8 +171,7 @@ for (const theme of THEMES) {
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }
-    await rail.getByRole("button", { name: "요청사항", exact: true }).click();
-    await page.getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
+    await rail.getByRole("link", { name: "요청사항", exact: true }).click();
     await expect(page.getByRole("main", { name: "요청사항", exact: true })).toBeVisible();
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await rail.getByRole("link", { name: "차트", exact: true }).click();
@@ -276,17 +275,6 @@ test("요청사항의 목록 제목과 오른쪽 제목은 같은 높이에 놓�
     expect(tops).toHaveLength(2);
     expect(tops[0]).toEqual(tops[1]);
   }
-});
-
-test("카드 없는 페이지 옆에 연 소통 판의 글은 판 안 제목 크기를 지킨다", async ({ page, scenario }) => {
-  serveBoard(scenario);
-  await page.goto("/etf");
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
-  const panel = page.getByTestId("comm-panel");
-  await panel.locator(".bl-mini").first().click();
-  await expect(panel.locator(".board-detail-title")).toHaveCSS("font-size", "17px");
-  await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "15px");
-  await expect(panel.locator(".board-detail-card")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test.describe("2560×1300", () => {

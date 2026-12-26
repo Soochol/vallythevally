@@ -6,7 +6,7 @@ import { COMMUNITY_DISCLAIMER } from "../src/api/community";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { cell, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
 
@@ -61,14 +61,13 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   const pagesGroup = rail.locator('[data-group="pages"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
-  await expect(pagesGroup.getByRole("link")).toHaveCount(6);
+  await expect(pagesGroup.getByRole("link")).toHaveCount(8);
   await expect(layoutTrigger(page)).toBeVisible();
-  for (const label of ["시장", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  for (const label of ["시장", "히트맵", "ETF", "매매 복기", "백테스트", "게시판", "요청사항", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
-  for (const label of ["채팅", "소식", "게시판"]) {
-    await expect(commonGroup.getByRole("button", { name: label, exact: true })).toBeVisible();
-  }
+  await expect(commonGroup.getByRole("button")).toHaveCount(1);
+  await expect(commonGroup.getByRole("button", { name: "채팅", exact: true })).toBeVisible();
   const venueBox = (await settingsGroup.getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
   const themeBox = (await settingsGroup.getByRole("button", { name: /모드로 바꾸기$/ }).boundingBox())!;
   expect(venueBox.y + venueBox.height).toBeLessThanOrEqual(themeBox.y);
@@ -385,7 +384,7 @@ test("AC3: /board 글 클릭 분할 보기·다른 글 전환·Esc 및 닫기 �
   await expect(page.getByTestId("board-read-pane")).toContainText("분할 보기 테스트 글 15의 상세 본문 내용입니다.");
 });
 
-test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글쓰기 분류 라디오 강조, 운영 추천 토글", async ({ page, scenario }) => {
+test("AC4·AC9: 글쓰기 분류 라디오 강조, 운영 추천 토글", async ({ page, scenario }) => {
   new CommunityFixture(scenario, {
     roles: ["operator"],
     posts: [
@@ -397,36 +396,10 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
         editorPick: false,
         voteCount: 25,
       }),
-      makeSamplePost({
-        id: "op-post-2",
-        title: "두 번째 시트 글",
-        body: "사이드 시트 두 줄 목록 확인용 본문입니다.",
-        category: "strategy",
-        editorPick: false,
-        voteCount: 10,
-      }),
     ],
   });
 
-  await page.goto("/heatmap");
-  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
-
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
-  const panel = page.getByTestId("comm-panel");
-  await expect(panel).toBeVisible();
-
-  const widthGroup = panel.getByRole("radiogroup", { name: "판 폭", exact: true });
-  for (const presetLabel of ["좁게", "절반", "넓게"] as const) {
-    await widthGroup.getByRole("radio", { name: presetLabel, exact: true }).click();
-    await expect(panel.getByRole("group", { name: "분류 필터" })).toHaveCount(0);
-    await expect(panel.getByRole("radiogroup", { name: "게시판 정렬" }).getByRole("radio")).toHaveText(["인기", "최신"]);
-    await expect(panel.locator(".board-sheet-list .bl-mini")).toHaveCount(2);
-    await expect(panel.locator(".board-card")).toHaveCount(0);
-  }
-
-  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  await expect(panel).toHaveCount(0);
+  await page.goto("/board");
   await page.getByRole("button", { name: "글쓰기", exact: true }).click();
   const catGroup = page.getByRole("radiogroup", { name: "글 분류" });
   const analysisRadio = catGroup.getByRole("radio", { name: "분석", exact: true });
@@ -454,343 +427,6 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
   await expect(opBar.getByRole("button", { name: "운영 추천 해제", exact: true })).toBeVisible();
   await expect(readPane.locator(".board-detail-facts")).toContainText("운영 추천");
   await expect(page.getByTestId("board-list").locator('.bl-mini[data-post-id="op-post-1"]')).toContainText("운영 추천");
-});
-
-test("게시판 사이드 시트 기본 half·드래그 스냅·작업 영역 축소·레이아웃 미저장", async ({ page, scenario }) => {
-  new CommunityFixture(scenario, {
-    posts: [makeSamplePost({ id: "drag-post-1", title: "폭 조절 점검 글", body: "끌어서 폭을 바꿉니다." })],
-  });
-
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const workspace = page.getByRole("main", { name: "작업 영역" });
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const workspaceBefore = (await workspace.boundingBox())!;
-
-  await rail.getByRole("button", { name: /^게시판/ }).click();
-  const panel = page.getByTestId("comm-panel");
-  await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "half");
-  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
-  await expect(panel).toHaveAttribute("data-sheet-mode", "push");
-
-  const panelBox = (await panel.boundingBox())!;
-  const railBox = (await rail.boundingBox())!;
-  const workspaceAfter = (await workspace.boundingBox())!;
-  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(railBox.x);
-  expect(workspaceAfter.x + workspaceAfter.width).toBeLessThanOrEqual(panelBox.x);
-  expect(workspaceBefore.width - workspaceAfter.width).toBeGreaterThanOrEqual(500);
-
-  const handle = page.getByTestId("comm-panel-resize");
-  const handleBox = (await handle.boundingBox())!;
-  const startX = handleBox.x + handleBox.width / 2;
-  const startY = handleBox.y + handleBox.height / 2;
-
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX - 300, startY, { steps: 6 });
-  await page.mouse.up();
-  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
-
-  const wideHandle = (await handle.boundingBox())!;
-  await page.mouse.move(wideHandle.x + wideHandle.width / 2, wideHandle.y + wideHandle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(wideHandle.x + 600, wideHandle.y + wideHandle.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
-  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
-
-  const savedLayoutJson = JSON.stringify(scenario.documents.layout(DEFAULT_LAYOUT_ID));
-  expect(savedLayoutJson).not.toContain("commPanel");
-  expect(savedLayoutJson).not.toContain("comm-panel");
-  expect(savedLayoutJson).not.toContain("panelWidth");
-});
-
-test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드래그 스냅·시트별 폭 유지, 1열/2열 전환과 스크린샷", async ({ page, scenario }) => {
-  new CommunityFixture(scenario, {
-    posts: [
-      makeSamplePost({
-        id: "sheet-post-1",
-        title: "반도체 업황 사이클 점검",
-        body: "HBM 수요와 메모리 재고 흐름을 정리한 분석 본문입니다.",
-        category: "analysis",
-        symbols: ["005930"],
-        voteCount: 30,
-      }),
-      makeSamplePost({
-        id: "sheet-post-2",
-        title: "2차전지 수급 변화 메모",
-        body: "외국인 순매수 전환 시점과 거래량 변화 기록입니다.",
-        category: "strategy",
-        symbols: ["000660"],
-        voteCount: 12,
-      }),
-    ],
-    broadcasts: [
-      makeSampleBroadcast({
-        id: "bc-sheet-1",
-        severity: "normal",
-        title: "장 시작 안내",
-        body: "오늘의 주요 일정과 공지 사항입니다.",
-      }),
-    ],
-  });
-
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const newsBtn = rail.getByRole("button", { name: /^소식/ });
-  const boardBtn = rail.getByRole("button", { name: /^게시판/ });
-  const panel = page.getByTestId("comm-panel");
-  const railBox = (await rail.boundingBox())!;
-
-  await newsBtn.click();
-  await expect(panel).toHaveCount(1);
-  await expect(panel).toHaveAttribute("data-panel-kind", "news");
-  const newsBox = (await panel.boundingBox())!;
-  expect(newsBox.x + newsBox.width).toBeLessThanOrEqual(railBox.x);
-  await expect(newsBtn).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
-  await expect(panel).toHaveAttribute("data-sheet-layout", "single");
-  await expect(panel.locator(".comm-news-item")).toHaveCount(1);
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toHaveCount(0);
-  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
-
-  await boardBtn.click();
-  await expect(panel).toHaveCount(1);
-  await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(newsBtn).toHaveAttribute("aria-pressed", "false");
-  await expect(boardBtn).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "half");
-  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("HBM 수요와 메모리 재고 흐름을 정리한 분석 본문입니다.");
-
-  const listBox = (await panel.locator('[data-sheet-pane="list"]').boundingBox())!;
-  const detailBox = (await panel.locator('[data-sheet-pane="detail"]').boundingBox())!;
-  expect(listBox.x + listBox.width).toBeLessThanOrEqual(detailBox.x + 1);
-  await saveEvidence(page, "rail-side-sheet-half.png");
-
-  const widthGroup = panel.getByRole("radiogroup", { name: "판 폭", exact: true });
-  await widthGroup.getByRole("radio", { name: "좁게", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
-  await expect(panel).toHaveAttribute("data-sheet-layout", "single");
-  await expect(panel.locator('[data-sheet-pane="list"]')).toHaveCount(1);
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toHaveCount(0);
-  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
-  await saveEvidence(page, "rail-side-sheet-narrow.png");
-
-  const handleBox = (await page.getByTestId("comm-panel-resize").boundingBox())!;
-  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handleBox.x - 560, handleBox.y + handleBox.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
-  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
-  const wideWidth = Math.round((await panel.boundingBox())!.width);
-  expect(Math.abs(wideWidth - Math.round((1440 - 56) * 2 / 3))).toBeLessThanOrEqual(4);
-
-  await page.reload();
-  await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
-
-  await newsBtn.click();
-  await expect(panel).toHaveAttribute("data-panel-kind", "news");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
-});
-
-test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이지 이동 및 같은 버튼·Esc 닫기", async ({ page, scenario }) => {
-  new CommunityFixture(scenario, {
-    posts: [
-      makeSamplePost({
-        id: "inline-post-1",
-        title: "첫 번째 분석 글",
-        body: "첫 번째 분석 글의 상세 내용입니다.",
-        voteCount: 20,
-      }),
-      makeSamplePost({
-        id: "inline-post-2",
-        title: "두 번째 전략 글",
-        body: "두 번째 전략 글의 핵심 요약 본문입니다.",
-        voteCount: 10,
-      }),
-    ],
-  });
-
-  await page.goto("/heatmap");
-  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
-
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const boardBtn = rail.getByRole("button", { name: /^게시판/ });
-  const panel = page.getByTestId("comm-panel");
-
-  await boardBtn.click();
-  await expect(panel).toBeVisible();
-  await expect(page).toHaveURL(/\/heatmap$/);
-
-  await panel.getByRole("button", { name: /두 번째 전략 글/ }).click();
-  await expect(page).toHaveURL(/\/heatmap$/);
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("두 번째 전략 글의 핵심 요약 본문입니다.");
-  await expect(panel.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
-
-  await page.keyboard.press("Escape");
-  await expect(panel).toHaveCount(0);
-  await expect(boardBtn).toHaveAttribute("aria-pressed", "false");
-
-  await boardBtn.click();
-  await expect(panel).toBeVisible();
-  await boardBtn.click();
-  await expect(panel).toHaveCount(0);
-
-  await boardBtn.click();
-  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
-  await expect(panel).toHaveCount(0);
-
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await rail.getByRole("button", { name: /^소식/ }).click();
-  await expect(panel).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(panel).toHaveCount(0);
-});
-
-test("레일 사이드 시트: 1280px 이상 push 밀어냄과 1280px 미만 overlay 덮음", async ({ page, scenario }) => {
-  new CommunityFixture(scenario, {
-    posts: [
-      makeSamplePost({
-        id: "mode-post-1",
-        title: "push/overlay 모드 점검 글",
-        body: "뷰포트 폭에 따른 밀어냄과 덮음 동작을 확인합니다.",
-      }),
-    ],
-  });
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const workspace = page.getByRole("main", { name: "작업 영역" });
-  const panel = page.getByTestId("comm-panel");
-
-  await rail.getByRole("button", { name: /^게시판/ }).click();
-  await expect(panel).toHaveAttribute("data-sheet-mode", "push");
-  const pushMain = (await workspace.boundingBox())!;
-  const pushPanel = (await panel.boundingBox())!;
-  const pushRail = (await rail.boundingBox())!;
-  expect(pushMain.x + pushMain.width).toBeLessThanOrEqual(pushPanel.x);
-  expect(pushPanel.x + pushPanel.width).toBeLessThanOrEqual(pushRail.x);
-
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await expect(panel).toHaveAttribute("data-sheet-mode", "overlay");
-  const overlayMain = (await workspace.boundingBox())!;
-  const overlayPanel = (await panel.boundingBox())!;
-  const overlayRail = (await rail.boundingBox())!;
-  expect(overlayMain.x + overlayMain.width).toBeGreaterThan(overlayPanel.x);
-  expect(overlayPanel.x + overlayPanel.width).toBeLessThanOrEqual(overlayRail.x);
-});
-
-test("중요 공지 띠 '소식에서 보기' 클릭 시 소식 시트에서 해당 공지가 그 자리에서 펼쳐진다", async ({ page, scenario }) => {
-  const base = Date.parse("2026-11-09T09:00:00+09:00");
-  new CommunityFixture(scenario, {
-    broadcasts: [
-      makeSampleBroadcast({
-        id: "bc-newer-normal",
-        severity: "normal",
-        title: "최신 일반 안내",
-        body: "일반 안내 본문입니다.",
-        createdAtMs: base + 60_000,
-      }),
-      makeSampleBroadcast({
-        id: "bc-imp-target",
-        severity: "important",
-        title: "긴급 시스템 점검 공지",
-        body: "오늘 18시부터 30분간 점검이 예정되어 있습니다.",
-        createdAtMs: base + 10_000,
-      }),
-    ],
-  });
-
-  await page.goto("/chart");
-  const banner = page.getByTestId("important-notice-banner");
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText("긴급 시스템 점검 공지");
-
-  await banner.getByRole("button", { name: "소식에서 보기", exact: true }).click();
-
-  const panel = page.getByTestId("comm-panel");
-  await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "news");
-  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
-  const target = panel.locator('[data-news-id="b:bc-imp-target"]');
-  await expect(target.getByRole("button")).toHaveAttribute("aria-expanded", "true");
-  await expect(target).toContainText("긴급 시스템 점검 공지");
-  await expect(target).toContainText("오늘 18시부터 30분간 점검이 예정되어 있습니다.");
-  await expect(panel.locator('[data-news-id="b:bc-newer-normal"]').getByRole("button")).toHaveAttribute("aria-expanded", "false");
-});
-
-test("소식의 댓글은 누르면 그 글로 가고 전체 메시지는 그 자리에서 펼쳐진다", async ({ page, scenario }) => {
-  const base = Date.parse("2026-11-09T09:00:00+09:00");
-  const longBody = "첫 줄은 판 폭보다 길어서 접힌 상태에서는 끝이 잘리고, 펼치면 끝까지 줄을 바꿔 모두 보입니다.";
-  new CommunityFixture(scenario, {
-    posts: [
-      makeSamplePost({ id: "news-post-1", title: "반도체 수급 정리", body: "외국인과 기관의 순매수를 정리했습니다." }),
-      makeSamplePost({ id: "news-notice-1", title: "정기 점검 공지", body: "점검 일정 전문입니다." }),
-    ],
-    broadcasts: [
-      makeSampleBroadcast({
-        id: "news-bc-1",
-        severity: "normal",
-        title: "정기 점검 안내",
-        body: longBody,
-        noticePostId: "news-notice-1",
-        createdAtMs: base,
-      }),
-    ],
-    notifications: [
-      {
-        id: "news-reply-1",
-        kind: "reply",
-        title: '수급연구소님이 "반도체 수급 정리" 글에 댓글을 남겼습니다',
-        body: "기관도 같이 보면 좋겠습니다",
-        refId: "news-post-1",
-        readAtMs: null,
-        createdAtMs: base + 60_000,
-      },
-    ],
-  });
-
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const newsBtn = page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^소식/ });
-  const panel = page.getByTestId("comm-panel");
-  await newsBtn.click();
-
-  const broadcastRow = panel.locator('[data-news-id="b:news-bc-1"]');
-  const broadcastBtn = broadcastRow.locator(".comm-news-item");
-  const detail = broadcastRow.locator(".comm-news-detail");
-  await expect(broadcastBtn).toHaveAttribute("data-unread", "true");
-  const foldedHeight = (await detail.boundingBox())!.height;
-  await broadcastBtn.click();
-  await expect(broadcastBtn).toHaveAttribute("aria-expanded", "true");
-  await expect(broadcastBtn).not.toHaveAttribute("data-unread", "true");
-  expect((await detail.boundingBox())!.height).toBeGreaterThan(foldedHeight * 1.5);
-  await expect(panel).toHaveAttribute("data-panel-kind", "news");
-  await expect(broadcastRow.getByRole("button", { name: "공지 글 보기", exact: true })).toBeVisible();
-  await broadcastBtn.click();
-  await expect(broadcastBtn).toHaveAttribute("aria-expanded", "false");
-
-  await panel.locator('[data-news-id="n:news-reply-1"]').getByRole("button").click();
-  await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("외국인과 기관의 순매수를 정리했습니다.");
-
-  await newsBtn.click();
-  await expect(panel.locator('[data-news-id="n:news-reply-1"] .comm-news-item')).not.toHaveAttribute("data-unread", "true");
 });
 
 test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 일반 방송 배지 증가", async ({ page, browser, scenario }) => {
@@ -846,8 +482,8 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
     ).toBeGreaterThanOrEqual(2);
     await expect(pageB.getByTestId("important-notice-banner")).toHaveCount(0);
 
-    const newsButtonA = page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^소식/ });
-    const badgeBefore = Number((await newsButtonA.locator(".page-rail-badge").textContent()) ?? "0");
+    const bellA = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
+    await expect(bellA).toHaveAccessibleName("알림, 안 본 알림 1개");
 
     await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(2);
 
@@ -855,12 +491,12 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
       makeSampleBroadcast({
         id: "bc-normal-1",
         severity: "normal",
-        title: "일반 소식 업데이트",
-        body: "소식 탭에서만 확인하는 일반 안내입니다",
+        title: "일반 안내 업데이트",
+        body: "알림 목록에서만 확인하는 일반 안내입니다",
       }),
     );
 
-    await expect(newsButtonA.locator(".page-rail-badge")).toHaveText(String(badgeBefore + 1));
+    await expect(bellA).toHaveAccessibleName("알림, 안 본 알림 2개");
     await expect(page.getByTestId("important-notice-banner")).toHaveCount(0);
     await expect(toasts(page)).toHaveCount(0);
   } finally {
@@ -920,7 +556,6 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   await chatButton.click();
   await expect(chatWindow).toBeVisible();
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("comm-panel")).toHaveCount(0);
 
   await chatButton.click();
   await expect(chatWindow).toHaveCount(0);
@@ -1001,24 +636,9 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   await expect(chatButton).toHaveAttribute("aria-pressed", "false");
 });
 
-test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 처음 자리는 사이드 시트를 피함, 안 읽은 배지 제어", async ({ page, scenario }) => {
+test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 안 읽은 배지 제어", async ({ page, scenario }) => {
   const community = new CommunityFixture(scenario, {
     nickname: "테스터",
-    posts: [
-      makeSamplePost({
-        id: "float-sheet-post",
-        title: "채팅 비겹침 점검 글",
-        body: "사이드 시트와 떠 있는 채팅 창이 겹치지 않아야 합니다.",
-      }),
-    ],
-    broadcasts: [
-      makeSampleBroadcast({
-        id: "float-sheet-news",
-        severity: "normal",
-        title: "소식 시트 안내",
-        body: "소식 시트 본문입니다.",
-      }),
-    ],
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1027,10 +647,7 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const chatButton = rail.getByRole("button", { name: /^채팅/ });
-  const newsButton = rail.getByRole("button", { name: /^소식/ });
-  const boardButton = rail.getByRole("button", { name: /^게시판/ });
   const chatWindow = page.getByTestId("chat-window");
-  const sheet = page.getByTestId("comm-panel");
 
   await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
 
@@ -1076,43 +693,20 @@ test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 
   await expect(chatWindow).toBeVisible();
   await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
 
-  const expectNoOverlap = async () => {
-    await expect.poll(async () => {
-      const chatBox = await chatWindow.boundingBox();
-      const sheetBox = await sheet.boundingBox();
-      if (!chatBox || !sheetBox) return false;
-      return chatBox.x + chatBox.width <= sheetBox.x + 1;
-    }).toBe(true);
-  };
-
-  await newsButton.click();
-  await expect(sheet).toHaveAttribute("data-panel-kind", "news");
-  await expectNoOverlap();
-
-  await boardButton.click();
-  await expect(sheet).toHaveAttribute("data-panel-kind", "board");
-  await expectNoOverlap();
-
-  await sheet.getByRole("radiogroup", { name: "판 폭", exact: true }).getByRole("radio", { name: "넓게", exact: true }).click();
-  await expect(sheet).toHaveAttribute("data-sheet-preset", "wide");
-  await expectNoOverlap();
-
-  await chatButton.click();
-  await expect(chatWindow).toHaveCount(0);
-  await chatButton.click();
-  await expect(chatWindow).toBeVisible();
-  await expectNoOverlap();
-
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await expect(sheet).toHaveAttribute("data-sheet-mode", "overlay");
-  await expectNoOverlap();
+  const placed = (await chatWindow.boundingBox())!;
+  for (const [name, mainName] of [["게시판", "게시판"], ["요청사항", "요청사항"]] as const) {
+    await rail.getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
+    await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
+    expect(await chatWindow.boundingBox()).toEqual(placed);
+  }
 });
 
-test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로 끌어 놓을 수 있고 시트를 바꿔도 그 자리에 남는다", async ({ page, scenario }) => {
+test("떠 있는 채팅 창은 옆 막대와 위 막대 위로 끌어 놓을 수 있고 종을 열고 페이지를 바꿔도 그 자리에 남는다", async ({ page, scenario }) => {
   new CommunityFixture(scenario, { nickname: "테스터" });
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const chatWindow = page.getByTestId("chat-window");
-  const sheet = page.getByTestId("comm-panel");
+  const bell = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
   const dragTo = async (x: number, y: number) => {
     const head = (await page.getByTestId("chat-window-head").boundingBox())!;
     await page.mouse.move(head.x + 80, head.y + head.height / 2);
@@ -1132,9 +726,7 @@ test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로
     await page.goto("/heatmap");
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
     await expect(rail).toBeVisible();
-    if (!(await sheet.isVisible())) await rail.getByRole("button", { name: /^게시판/ }).click();
-    await expect(sheet).toBeVisible();
-    if (!(await chatWindow.isVisible())) await rail.getByRole("button", { name: /^채팅/ }).click();
+    if (viewport.width === 1440) await rail.getByRole("button", { name: /^채팅/ }).click();
     await expect(chatWindow).toBeVisible();
 
     await dragTo(viewport.width + 400, -200);
@@ -1143,8 +735,12 @@ test("떠 있는 채팅 창은 사이드 시트와 옆 막대, 위 막대 위로
     expect(placed.y).toBe(8);
     expect(await chatIsOnTop()).toBe(true);
 
-    await rail.getByRole("button", { name: /^소식/ }).evaluate((node: HTMLButtonElement) => node.click());
-    await expect(sheet).toHaveAttribute("data-panel-kind", "news");
+    await bell.evaluate((node: HTMLButtonElement) => node.click());
+    await expect(page.getByRole("dialog", { name: "알림", exact: true })).toBeVisible();
+    expect(await chatWindow.boundingBox()).toEqual(placed);
+    await page.keyboard.press("Escape");
+    await rail.getByRole("link", { name: "게시판", exact: true }).evaluate((node: HTMLAnchorElement) => node.click());
+    await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
     expect(await chatWindow.boundingBox()).toEqual(placed);
   }
 });

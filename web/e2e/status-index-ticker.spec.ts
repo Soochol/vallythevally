@@ -263,40 +263,16 @@ const rightOf = async (locator: ReturnType<Page["locator"]>) => {
 };
 const leftOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x;
 
-test("지수 티커는 옆 막대와 열린 사이드 시트 아래로 들어가지 않고 overlay에서는 0px로 돌아온다", async ({ page, scenario }) => {
+test("지수 티커는 작업 영역에서 옆 막대 아래로 들어가지 않는다", async ({ page, scenario }) => {
   seedTickerData(scenario);
-  scenario.reply("/v1/community/posts", { body: { notices: [], posts: [], total: 0, hasMore: false } });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(tickerOf(page)).toContainText("2,650.12");
 
-  const railPaddingRight = await statusBarOf(page).evaluate((node) => parseFloat(getComputedStyle(node).paddingRight));
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
-
-  await rail.getByRole("button", { name: "소식" }).click();
-  const newsPanel = page.getByRole("complementary", { name: "소식 판" });
-  await expect(newsPanel).toBeVisible();
-  await expect(newsPanel).toHaveAttribute("data-sheet-mode", "push");
-  await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(newsPanel))).toBeLessThanOrEqual(0);
-  await assertSingleLineStatusBar(page);
-
-  await rail.getByRole("button", { name: "게시판" }).click();
-  const boardPanel = page.getByRole("complementary", { name: "게시판 판" });
-  await expect(boardPanel).toBeVisible();
-  await expect(boardPanel).toHaveAttribute("data-sheet-mode", "push");
-  await expect(boardPanel).toHaveAttribute("data-sheet-preset", "half");
-  await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(boardPanel))).toBeLessThanOrEqual(0);
-  await assertSingleLineStatusBar(page);
-  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-comm-open-1440.png" });
-
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await expect(boardPanel).toHaveAttribute("data-sheet-mode", "overlay");
-  await expect.poll(() => statusBarOf(page).evaluate((node) => node.style.getPropertyValue("--status-comm"))).toBe("0px");
-  await expect.poll(() => statusBarOf(page).evaluate((node) => parseFloat(getComputedStyle(node).paddingRight))).toBe(railPaddingRight);
-  await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(rail))).toBeLessThanOrEqual(0);
   await assertSingleLineStatusBar(page);
 });
 

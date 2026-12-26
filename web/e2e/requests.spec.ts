@@ -88,30 +88,22 @@ function sampleSeeds(now: number): readonly SeedRequest[] {
   ];
 }
 
-test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청사항을 옆 판으로 열고 페이지로 넓힌다", async ({ page, scenario }) => {
+test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청사항으로 요청사항 페이지에 간다", async ({ page, scenario }) => {
   new RequestsFixture(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const common = rail.locator('[data-group="common"]');
-  const item = common.getByRole("button", { name: "요청사항", exact: true });
+  const pages = rail.locator('[data-group="pages"]');
+  const item = pages.getByRole("link", { name: "요청사항", exact: true });
   await expect(item).toBeVisible();
-  const labels = await common.locator("a, button").allInnerTexts();
-  expect(labels.map((text) => text.trim())).toEqual(["가격 알림", "채팅", "소식", "게시판", "요청사항"]);
+  const labels = await pages.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label") ?? link.textContent?.trim()));
+  expect(labels.slice(-2)).toEqual(["게시판", "요청사항"]);
 
   await item.click();
 
-  await expect(page).toHaveURL(/\/chart$/);
-  await expect(item).toHaveAttribute("aria-pressed", "true");
-  const panel = page.getByTestId("comm-panel");
-  await expect(panel.getByRole("heading", { name: "새 요청" })).toBeVisible();
-
-  await panel.getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
-
   await expect(page).toHaveURL(/\/requests$/);
-  await expect(panel).toHaveCount(0);
-  await expect(common.getByRole("link", { name: "요청사항", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(item).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main", { name: "요청사항" }).getByRole("heading", { name: "새 요청" })).toBeVisible();
 });
 
@@ -183,8 +175,7 @@ test("오류 종류만 보던 화면 정보를 미리 보여 주고 끄거나 �
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵" })).toBeVisible();
 
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: "요청사항" }).click();
-  await page.getByTestId("comm-panel").getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "요청사항", exact: true }).click();
   const main = page.getByRole("main", { name: "요청사항" });
   const kindGroup = main.getByRole("radiogroup", { name: "종류" });
 
@@ -224,7 +215,7 @@ test("오류 종류만 보던 화면 정보를 미리 보여 주고 끄거나 �
   await expect(main.locator(".rq-screen")).toContainText("히트맵");
 });
 
-test("운영자 답변이 오면 소식 알림으로 해당 요청을 열고 추가 글을 쓰면 답변 대기로 돌아간다", async ({ page, scenario }) => {
+test("운영자 답변이 오면 종 알림으로 해당 요청을 열고 추가 글을 쓰면 답변 대기로 돌아간다", async ({ page, scenario }) => {
   const fixture = new RequestsFixture(scenario, {
     requests: [
       {
@@ -251,43 +242,39 @@ test("운영자 답변이 오면 소식 알림으로 해당 요청을 열고 추
 
   fixture.replyAsOperator("r-user-1", "종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");
 
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const newsButton = rail.getByRole("button", { name: /^소식/ });
-  await expect(newsButton.locator(".page-rail-badge")).toHaveText("1");
-  await newsButton.click();
+  const bell = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
+  await expect(bell).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await bell.click();
 
-  const panel = page.getByTestId("comm-panel");
-  const notifRow = panel.locator(".comm-news-item", { hasText: "요청에 답변이 왔습니다" });
-  await expect(notifRow).toBeVisible();
-  await notifRow.click();
+  await page.getByRole("dialog", { name: "알림", exact: true }).getByRole("button", { name: /요청에 답변이 왔습니다/ }).click();
 
-  await expect(page).toHaveURL(/\/chart$/);
-  await expect(rail.getByRole("button", { name: /^요청사항/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toContainText("답변 옴");
-  await expect(panel).toContainText("종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");
+  await expect(page).toHaveURL(/\/requests\/r-user-1$/);
+  const main = page.getByRole("main", { name: "요청사항" });
+  await expect(main).toContainText("답변 옴");
+  await expect(main).toContainText("종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");
 
-  await panel.getByPlaceholder("더 적을 내용이 있으면 남겨 주세요").fill("빠른 답변 감사합니다. 분봉도 궁금합니다.");
-  await panel.getByRole("button", { name: "보내기", exact: true }).click();
+  await main.getByPlaceholder("더 적을 내용이 있으면 남겨 주세요").fill("빠른 답변 감사합니다. 분봉도 궁금합니다.");
+  await main.getByRole("button", { name: "보내기", exact: true }).click();
 
-  await expect(panel).toContainText("빠른 답변 감사합니다. 분봉도 궁금합니다.");
-  await expect(panel).toContainText("답변 대기");
-  await expect(panel).toContainText("답변을 기다리는 중입니다");
+  await expect(main).toContainText("빠른 답변 감사합니다. 분봉도 궁금합니다.");
+  await expect(main).toContainText("답변 대기");
+  await expect(main).toContainText("답변을 기다리는 중입니다");
 });
 
-test("요청사항 페이지에서 소식의 답변 알림을 누르면 페이지 본문에 그 요청을 연다", async ({ page, scenario }) => {
+test("요청사항 페이지에서 종의 답변 알림을 누르면 페이지 본문에 그 요청을 연다", async ({ page, scenario }) => {
   const fixture = new RequestsFixture(scenario, { requests: sampleSeeds(scenario.now).slice(0, 1).map((seed) => ({ ...seed, status: "waiting" as const, hasUnreadReply: false, messages: seed.messages.slice(0, 1) })) });
   fixture.replyAsOperator("r-answered", "같은 증상을 확인했습니다.");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/requests");
   const main = page.getByRole("main", { name: "요청사항" });
 
-  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^소식/ }).click();
-  const panel = page.getByTestId("comm-panel");
-  await panel.locator(".comm-news-item", { hasText: "요청에 답변이 왔습니다" }).click();
+  await page.getByRole("button", { name: /^알림, 안 본 알림/ }).click();
+  const popover = page.getByRole("dialog", { name: "알림", exact: true });
+  await popover.getByRole("button", { name: /요청에 답변이 왔습니다/ }).click();
 
   await expect(page).toHaveURL(/\/requests\/r-answered$/);
   await expect(main).toContainText("같은 증상을 확인했습니다.");
-  await expect(panel).not.toHaveAttribute("data-panel-kind", "requests");
+  await expect(popover).toHaveCount(0);
 });
 
 test("운영자 페이지 요청사항 탭과 옆 막대 배지가 답할 것을 오래된 순으로 처리하고 완료·다시 열기를 반영한다", async ({ page, scenario }) => {
