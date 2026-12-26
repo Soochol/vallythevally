@@ -7,7 +7,7 @@
 .ui-popover.al-pop:popover-open { display: flex; flex-direction: column; }
 .al-pop .pop-frame-head { align-items: center; padding-inline: var(--s4); }
 .al-pop .pop-frame-body { padding: 0 var(--s2) var(--s2); }
-.al-pop .pop-frame-foot { padding-inline: var(--s4); }
+.al-pop .pop-frame-foot { padding-inline: var(--s4); border-top: 1px solid var(--line); background: none; }
 .al-pop .ui-tabs.al-tabs { gap: var(--s4); padding: 0; border: 0; }
 .al-pop .ui-tabs.al-tabs button { min-height: var(--ctl-m); padding: 0; border: 0; background: none; color: var(--text-3); font-size: var(--fs-m); font-weight: 400; }
 .al-pop .ui-tabs.al-tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; }
