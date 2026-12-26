@@ -9,7 +9,12 @@ import { fixFor } from "./fix";
 import { addPlotLine, codeNumbers, plotCalls, removeDrawn, renamePlot, setNumber } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
-const accepts = (source: string) => script.analyzeIndicator(source).ok;
+const analyzed = new Map<string, boolean>();
+const accepts = (source: string) => {
+  const ok = analyzed.get(source) ?? script.analyzeIndicator(source).ok;
+  analyzed.set(source, ok);
+  return ok;
+};
 
 beforeAll(async () => {
   await init({ module_or_path: await readFile(new URL("../../../wasm/script/script_bg.wasm", import.meta.url)) });
