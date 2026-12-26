@@ -7,7 +7,7 @@ import initScript, * as script from "../../wasm/script/script.js";
 import { computeAnchoredVwap } from "../../chart/indicators/anchoredVwap";
 import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
 import { opensAsCode } from "../indicator-command/codeTarget";
-import { builtinNotice, builtinSource } from "./builtin";
+import { builtinSource } from "./builtin";
 
 const BARS = 400;
 const columns = { t: new Float64Array(BARS), open: new Float64Array(BARS), high: new Float64Array(BARS), low: new Float64Array(BARS), close: new Float64Array(BARS), volume: new Float64Array(BARS) };
@@ -106,7 +106,6 @@ describe("기본 지표의 코드", () => {
     expect(built.source).toBe('plot(sma(close, 5), "5")\nplot(ema(close, 5), "지수 5")');
     expect(built.look.plots[0]).toEqual({ label: "5", color: "ind-3", width: 2, view: "line" });
     expect([built.name, built.base, built.look.place]).toEqual(["내 이동평균", "이동평균", "price"]);
-    expect(builtinNotice(built.base)).toBe("고치면 내 지표로 따로 저장됩니다. 기본 이동평균 지표는 그대로 있습니다.");
   });
 
   it("거래량 막대와 MACD 히스토그램은 원본처럼 막대이고 색을 정하지 않는다", () => {

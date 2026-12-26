@@ -1,34 +1,38 @@
 import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { isCustom } from "../../chart/indicators/custom";
-import { useMediaQuery } from "../../lib/media";
+import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
+import { loadValidator } from "../../chart/indicators/validate";
+import type { WindowId } from "../../layout/kinds";
 import { REOPEN_CODE_KEY, useCustomIndicatorPanel, type CustomCodeTarget } from "../../stores/customIndicatorPanel";
-import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, useCustomIndicators } from "../../stores/customIndicators";
+import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
-import { SheetResizeHandle } from "../community/SheetResizeHandle";
-import { clampSheetDragWidth, SHEET_PUSH_QUERY } from "../community/sheetLayout";
-import { useAvailableSheetWidth } from "../community/useAvailableSheetWidth";
-import { customConfigsOf } from "../indicator-dialog/customConfig";
+import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
 import { toggleCustomIndicator } from "../indicator-command/customActions";
+import { addDefaultIndicator } from "../indicator-command/maActions";
 import { useIndicatorPreview } from "../indicator-command/preview";
 import { ErrorState, Skeleton } from "../overlay/State";
+import { freshName } from "./code/names";
+import { entryOfSnippet } from "./code/snippet";
 import { SNIPPET_MIME } from "./dictionary/types";
 import { dropOnChart } from "./drop";
 import { IndicatorEditor } from "./IndicatorEditor";
 import type { IndicatorLanguage } from "./indicatorLanguage";
 import { loadIndicatorLanguage } from "./language";
+import type { LoadItem, MineItem } from "./loadItems";
+import { LoadMenu } from "./LoadMenu";
 import { plotLooks, shownPlace } from "./panelChart";
-import { openPanelSession, type Opened, type PanelSession } from "./panelSession";
+import { clippedName, openPanelSession, takenNames, type Opened, type PanelSession } from "./panelSession";
 import { canUndo } from "./panelState";
-import "../community/community.css";
+import { justCopied, saveView } from "./saveStatus";
 import "./codePanel.css";
 
-const WIDTH_KEY = "vally:code-panel-width";
-const DEFAULT_WIDTH = 460;
-const WIDTH_STEP = 40;
+let validate: Validate | null = null;
+
+const allowsSpec = (spec: IndicatorSpec) => validate?.(spec).ok !== false;
 
 let current: { readonly target: CustomCodeTarget; readonly opened: Opened } | null = null;
 
@@ -45,7 +49,7 @@ useCustomIndicatorPanel.subscribe((state) => {
 function openFor(target: CustomCodeTarget, language: IndicatorLanguage): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCustomIndicatorPanel.getState().close());
+  const opened = openPanelSession(target, language.analyze, () => useCustomIndicatorPanel.getState().close(), allowsSpec);
   current = { target, opened };
   return opened;
 }
@@ -93,7 +97,6 @@ function markerFor(session: PanelSession): ReopenMarker | null {
 }
 
 function rememberForLogin(session: PanelSession): void {
-  session.login();
   const marker = markerFor(session);
   if (marker) {
     try {
@@ -118,10 +121,12 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
     const drop = (event: DragEvent) => {
       if (!aimed(event)) return;
       event.preventDefault();
-      const plan = dropOnChart(session.snapshot().panel.source, event.dataTransfer!, language.accepts);
+      const before = session.snapshot().panel.source;
+      const plan = dropOnChart(before, event.dataTransfer!, language.accepts);
       if (!plan) return;
-      const analysis = language.analyze(plan.source);
-      session.edit({ type: "source", source: plan.source, labels: analysis.ok ? analysis.indicator.plots.map((plot) => plot.label) : null });
+      session.write(plan.source);
+      const entry = entryOfSnippet(event.dataTransfer!.getData(SNIPPET_MIME));
+      if (entry?.kind === "recipe" && before.trim() === "") session.fill(entry.ko, entry.description);
     };
     document.addEventListener("dragover", over);
     document.addEventListener("drop", drop);
@@ -132,27 +137,132 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
   }, [session, language]);
 }
 
-function SessionEditor({ session, language }: { session: PanelSession; language: IndicatorLanguage }) {
+const chartOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
+
+const openCode = (target: CustomCodeTarget): void => useCustomIndicatorPanel.getState().openCode(target);
+
+function hasRoom(): boolean {
+  if (useCustomIndicators.getState().entries.length < MAX_CUSTOM_INDICATORS) return true;
+  useSelectionStore.getState().showToast(`내 지표는 ${MAX_CUSTOM_INDICATORS}개까지 저장할 수 있습니다`, { tone: "error" });
+  return false;
+}
+
+function openNew(cellId: WindowId): void {
+  if (hasRoom()) openCode({ kind: "new", cellId });
+}
+
+function openItem(cellId: WindowId, item: LoadItem): void {
+  if (item.type === "builtin") {
+    if (item.refused !== null) return;
+    if (item.configId !== null) return openCode({ kind: "builtin", configId: item.configId, cellId });
+    const added = addDefaultIndicator(cellId, item.kind);
+    if (added === null) return;
+    openCode({ kind: "builtin", configId: added, cellId });
+    useSelectionStore.getState().showToast(`${item.name} 지표를 차트에 넣고 열었습니다`);
+    return;
+  }
+  const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
+  if (!entry) return;
+  if (item.configId === null && isDrawable(entry)) toggleCustomIndicator(cellId, entry);
+  const line = customConfigsOf(chartOf(cellId)?.chartSettings ?? { indicators: [] }, item.id)[0];
+  openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, cellId });
+}
+
+function copyItem(item: MineItem): void {
+  const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
+  if (!entry || !hasRoom()) return;
+  const { source, look, description } = entry;
+  const name = freshName(clippedName(entry.name, " 복사본"), takenNames());
+  saveEntry({ id: crypto.randomUUID(), name, source, look, description, originSource: source }).catch(() => {});
+}
+
+interface LoadState {
+  readonly removed: LibraryEntry | null;
+}
+
+interface SessionEditorProps {
+  readonly session: PanelSession;
+  readonly language: IndicatorLanguage;
+  readonly menu: LoadState | null;
+  onMenu(menu: LoadState | null): void;
+}
+
+function restoreEntry({ id, name, source, look, description, originSource }: LibraryEntry): void {
+  saveEntry({ id, name, source, look, description, originSource }).catch(() => {});
+}
+
+interface SessionLoadMenuProps extends Omit<SessionEditorProps, "language" | "menu"> {
+  readonly menu: LoadState;
+  readonly anchor: RefObject<HTMLElement | null>;
+}
+
+function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps) {
+  const { cellId } = session.target;
+  const entries = useCustomIndicators((s) => s.entries);
+  const cell = useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId));
+  if (!cell) return null;
+  const chart = { period: cell.period, indicators: cell.chartSettings.indicators };
+  const close = () => onMenu(null);
+  const opensNow = (id: string) => session.snapshot().panel.stage !== "original" && session.snapshot().panel.id === id;
+  return (
+    <LoadMenu
+      anchor={anchor}
+      entries={entries}
+      chart={chart}
+      removed={menu.removed?.name ?? null}
+      onRestore={() => {
+        if (menu.removed) restoreEntry(menu.removed);
+        onMenu({ removed: null });
+      }}
+      onOpen={(item) => {
+        close();
+        openItem(cellId, item);
+      }}
+      onCopy={copyItem}
+      onRemove={(item) => {
+        const removed = useCustomIndicators.getState().entries.find((held) => held.id === item.id) ?? null;
+        if (opensNow(item.id)) openCode({ kind: "new", cellId });
+        removeEntry(item.id);
+        onMenu({ removed });
+      }}
+      onClose={close}
+    />
+  );
+}
+
+function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) {
   const { panel, save } = useSyncExternalStore(session.subscribe, session.snapshot);
   const { cellId } = session.target;
   useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId)?.chartSettings);
   const preview = useIndicatorPreview((s) => (s.current?.cellId === cellId ? s.current.preview : null));
+  const entry = useCustomIndicators((s) => s.entries.find((held) => held.id === panel.id));
   const visitor = useIsVisitor();
   const analysis = useMemo(() => language.analyze(panel.source), [language, panel.source]);
   const compiled = useMemo(() => language.analyze(panel.compiled.source), [language, panel.compiled.source]);
   const line = session.line();
   const shown = line && preview?.id === line.id ? preview.spec : line?.spec;
+  const original = panel.stage === "original";
+  const view = saveView({ panel, save, unsaved: entry?.unsaved, updatedAt: entry?.updatedAt, visitor });
+  const untouched = view.kind === "unwritten" || view.kind === "original";
+  const copy = original ? session.copy : panel.stage === "fresh" || panel.compiled.source === "" ? null : () => session.duplicate(openCode);
 
   return (
     <IndicatorEditor
-      title={panel.name}
+      name={panel.name}
       onRename={(name) => session.edit({ type: "name", name })}
+      base={original ? session.base : null}
+      description={panel.description}
+      onDescribe={(description) => session.edit({ type: "description", description })}
+      view={view}
+      copied={justCopied(panel)}
+      onRetry={session.retry}
+      onLogin={visitor && !untouched ? () => rememberForLogin(session) : null}
+      restore={original || panel.origin === null || panel.stage === "fresh" ? null : { changed: panel.source !== panel.origin, run: session.restoreOrigin }}
+      canUndo={canUndo(panel)}
+      onUndo={session.undo}
+      onCopy={copy}
       source={panel.source}
-      onSource={(source) => {
-        const read = language.analyze(source);
-        session.edit({ type: "source", source, labels: read.ok ? read.indicator.plots.map((plot) => plot.label) : null });
-      }}
-      notice={panel.stage === "original" ? session.notice : null}
+      onSource={session.write}
       analysis={analysis}
       params={shown && isCustom(shown) ? shown.params : panel.params}
       onParam={(key, value, phase) => (phase === "preview" ? session.previewParam(key, value) : session.edit({ type: "param", key, value }))}
@@ -160,67 +270,38 @@ function SessionEditor({ session, language }: { session: PanelSession; language:
       onPlotLook={(label, patch) => session.edit({ type: "look", label, patch })}
       place={shownPlace(panel.look, line)}
       onPlace={(place) => session.edit({ type: "place", place })}
-      canUndo={canUndo(panel)}
-      onUndo={session.undo}
-      save={visitor ? { kind: "login", onSave: () => rememberForLogin(session) } : { kind: "auto", state: panel.stage === "original" || panel.stage === "fresh" || panel.source !== panel.compiled.source ? null : save }}
+      numberKeys={session.numberKeys()}
+      onTune={session.tuneNumber}
+      onFill={session.fill}
+      onNew={() => openNew(cellId)}
+      loading={menu !== null}
+      onLoading={(open) => onMenu(open ? { removed: null } : null)}
+      load={(anchor) => menu && <SessionLoadMenu session={session} anchor={anchor} menu={menu} onMenu={onMenu} />}
       onClose={() => useCustomIndicatorPanel.getState().close()}
     />
   );
 }
 
-function storedWidth(): number {
-  try {
-    const stored = Number(localStorage.getItem(WIDTH_KEY));
-    return Number.isFinite(stored) && stored > 0 ? stored : DEFAULT_WIDTH;
-  } catch {
-    return DEFAULT_WIDTH;
-  }
-}
-
-function useCodePanelWidth(containerRef: RefObject<HTMLElement | null>) {
-  const availableWidth = useAvailableSheetWidth({ containerRef });
-  const [width, setWidth] = useState(storedWidth);
-  const [dragWidth, setDragWidth] = useState<number | null>(null);
-  const resolved = clampSheetDragWidth(width, availableWidth);
-  const keep = (next: number) => {
-    const clamped = clampSheetDragWidth(next, availableWidth);
-    setWidth(clamped);
-    try {
-      localStorage.setItem(WIDTH_KEY, String(clamped));
-    } catch (error) {
-      console.warn("코드 판 폭을 저장하지 못했습니다", error);
-    }
-  };
-  return {
-    shown: dragWidth ?? resolved,
-    handle: {
-      width: resolved,
-      shownWidth: dragWidth ?? resolved,
-      maxWidth: clampSheetDragWidth(Number.MAX_SAFE_INTEGER, availableWidth),
-      availableWidth,
-      onDrag: setDragWidth,
-      onRelease: keep,
-      onStep: (direction: "wider" | "narrower") => keep(resolved + (direction === "wider" ? WIDTH_STEP : -WIDTH_STEP)),
-      onReset: () => keep(DEFAULT_WIDTH),
-    },
-  };
-}
-
-export function CodePanel({ containerRef }: { containerRef: RefObject<HTMLElement | null> }) {
+export function CodePanel() {
   const target = useCustomIndicatorPanel((s) => s.target);
   const resume = useCustomIndicatorPanel((s) => s.resume);
   const status = useCustomIndicators((s) => s.status);
   const visitor = useIsVisitor();
-  const push = useMediaQuery(SHEET_PUSH_QUERY);
-  const { shown, handle } = useCodePanelWidth(containerRef);
   const [language, setLanguage] = useState<IndicatorLanguage | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
+  const [menu, setMenu] = useState<LoadState | null>(null);
   const [opened, setOpened] = useState<{ target: CustomCodeTarget; result: Opened; key: number } | null>(null);
 
   const load = () => {
     setLanguageFailed(false);
     void ensureCustomIndicators();
     loadIndicatorLanguage().then(setLanguage, () => setLanguageFailed(true));
+    loadValidator().then(
+      (loaded) => {
+        validate = loaded;
+      },
+      (error: unknown) => console.warn("지표 검사기를 불러오지 못했습니다", error),
+    );
   };
   useEffect(load, []);
 
@@ -242,7 +323,7 @@ export function CodePanel({ containerRef }: { containerRef: RefObject<HTMLElemen
 
   if (!target) return null;
   const body = () => {
-    if (session && language) return <SessionEditor key={live!.key} session={session} language={language} />;
+    if (session && language) return <SessionEditor key={live!.key} session={session} language={language} menu={menu} onMenu={setMenu} />;
     const message = live
       ? `내 지표는 ${MAX_CUSTOM_INDICATORS}개까지 저장할 수 있습니다`
       : languageFailed || status === "error" ? "지표 코드 판을 불러오지 못했습니다" : null;
@@ -255,9 +336,8 @@ export function CodePanel({ containerRef }: { containerRef: RefObject<HTMLElemen
   };
 
   return (
-    <aside className="comm-sheet code-sheet phone:hidden" style={{ width: shown }} aria-label="지표 코드 판" data-sheet-mode={push ? "push" : "overlay"}>
-      <SheetResizeHandle {...handle} />
-      <div className="comm-panel-inner">{body()}</div>
+    <aside className="comm-sheet code-sheet phone:hidden" aria-label="지표 코드 판" data-sheet-mode="overlay">
+      {body()}
     </aside>
   );
 }

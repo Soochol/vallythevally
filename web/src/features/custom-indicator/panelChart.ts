@@ -37,6 +37,17 @@ export function restoreOriginals<T extends Arrangement>(settings: T, copyId: str
   return { ...next, panels: panelsInUse(next) };
 }
 
+export function retuned<T extends Arrangement>(settings: T, before: Arrangement): T {
+  const held = new Map(before.indicators.map((config) => [config.id, config]));
+  const indicators = settings.indicators.map((config) => held.get(config.id) ?? config);
+  const panels = [...settings.panels];
+  before.panels.forEach((panel, index) => {
+    if (!panels.some((one) => one.id === panel.id)) panels.splice(index, 0, panel);
+  });
+  const next = { ...settings, indicators, panels };
+  return { ...next, panels: panelsInUse(next) };
+}
+
 function patchedStyle(style: CustomPlotStyle | undefined, patch: LookPatch): CustomPlotStyle {
   const next: CustomPlotStyle = { ...style };
   if (patch.color !== undefined) {

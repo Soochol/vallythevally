@@ -36,7 +36,7 @@ describe("기본 지표의 코드를 연 판", () => {
     expect(effects[0]).toMatchObject({ id: "one", name: "내 이동평균", source: "b" });
   });
 
-  it("색만 바꿔도 복사본을 만든다", () => {
+  it("차트 설정으로 옮길 수 없는 모양 변경은 복사본이 된다", () => {
     const { effects } = play(openOriginal(doc), event({ type: "look", label: "5", patch: { color: "red" } }, { type: "look", label: "5", patch: { color: null } }));
     expect(types(effects)).toEqual(["save", "copy"]);
     expect(effects[0]).toMatchObject({ look: { plots: [{ label: "5", color: "red" }] } });
@@ -50,22 +50,56 @@ describe("기본 지표의 코드를 연 판", () => {
   });
 });
 
+describe("기본 지표의 숫자와 색을 차트 설정으로 바꾼 판", () => {
+  const before = { profile: "D" as const, indicators: [], panels: [] };
+
+  it("복사본 없이 되돌리기가 생기고, 되돌리면 바꾸기 전 설정을 돌려 놓는다", () => {
+    const { state, effects } = play(openOriginal(doc), { type: "tuned", slot: "number:0", before, at: 0 }, { type: "tuned", slot: "number:0", before: { ...before, profile: "minute" }, at: 300 });
+    expect([state.stage, state.history.length, effects.length]).toEqual(["original", 1, 0]);
+    expect(play(state, { type: "undo" }).effects).toEqual([{ type: "retune", arranged: before }]);
+  });
+
+  it("차트가 다시 만든 코드를 따라가되 적던 틀린 코드는 남긴다", () => {
+    const mirror: PanelEvent = { type: "mirror", compiled: { source: "b", labels: ["7"] }, look };
+    expect(play(openOriginal(doc), mirror).state).toMatchObject({ source: "b", origin: "b", compiled: { source: "b" } });
+    expect(play(openOriginal(doc), event(write("a(", null), write("a", ["5"])), mirror).state).toMatchObject({ source: "a(", compiled: { source: "b" } });
+  });
+
+  it("복사본 만들기 단추는 코드를 고치지 않고도 복사본을 저장한다", () => {
+    const { state, effects } = play(openOriginal(doc), { type: "copy", at: 0 });
+    expect(state.stage).toBe("copy");
+    expect(types(effects)).toEqual(["save", "copy"]);
+    expect(effects[0]).toMatchObject({ source: "a", originSource: "a" });
+  });
+
+  it("복사본에는 복사했을 때의 코드를 함께 저장한다", () => {
+    const { effects } = play(openOriginal({ ...doc, description: "평균선" }), event(write("b", ["6"]), write("a", ["5"])));
+    expect(effects[0]).toMatchObject({ source: "b", originSource: "a", description: "평균선" });
+  });
+});
+
 describe("새 지표를 만든 판", () => {
-  it("고치기 전에는 저장하지 않고, 고치지 않고 닫으면 차트의 선과 문서를 지운다", () => {
-    const fresh = openFresh(doc);
-    expect(types(fresh.effects)).toEqual(["hold"]);
-    expect(types(play(fresh.state, { type: "close" }).effects)).toEqual(["dropLine", "discard"]);
+  const fresh = openFresh({ id: "new", name: "새 지표", look });
+
+  it("아무것도 적지 않고 닫으면 저장하지 않고 만든 것을 지운다", () => {
+    expect(types(play(fresh, { type: "close" }).effects)).toEqual([]);
   });
 
-  it("한 번 고치면 선을 남기고 닫아도 지우지 않는다", () => {
-    const { effects } = play(openFresh(doc).state, event(write("b", ["6"]), write("a", ["5"])), { type: "close" });
-    expect(types(effects)).toEqual(["keepLine", "save", "draft", "follow"]);
+  it("이름을 자동 이름 그대로 다시 적는 것은 저장이 아니다", () => {
+    const { state, effects } = play(fresh, event({ type: "name", name: "새 지표" }, { type: "name", name: "새 지표" }));
+    expect([state.stage, effects]).toEqual(["fresh", []]);
   });
 
-  it("로그인하러 가면 고치지 않았어도 남긴다", () => {
-    const { state, effects } = play(openFresh(doc).state, { type: "login" }, { type: "close" });
+  it("설명만 적어도 저장한다", () => {
+    const { state, effects } = play(fresh, event({ type: "description", description: "메모" }, { type: "description", description: "" }));
     expect(state.stage).toBe("mine");
-    expect(types(effects)).toEqual(["keepLine", "save"]);
+    expect(types(effects)).toEqual(["save"]);
+    expect(effects[0]).not.toHaveProperty("originSource");
+  });
+
+  it("적었다가 모두 지우고 닫으면 문서와 선을 지운다", () => {
+    const { effects } = play(fresh, event(write("b", ["6"]), write("", [])), event(write("", []), write("b", ["6"]), 5000), { type: "close" });
+    expect(types(effects).slice(-2)).toEqual(["dropLine", "discard"]);
   });
 });
 

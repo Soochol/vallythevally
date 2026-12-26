@@ -13,6 +13,10 @@ export interface LibraryEntry {
   source: string;
   look: CustomIndicatorLook;
   revision: number;
+  description?: string;
+  originSource?: string;
+  updatedAt?: number;
+  unsaved?: "saving" | "failed";
   definition: CustomDefinition | null;
 }
 

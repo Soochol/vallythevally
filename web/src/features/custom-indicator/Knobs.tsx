@@ -1,17 +1,11 @@
 import { useRef } from "react";
 import { customParamKey as keyOf, paramGrid, paramValue } from "../../chart/indicators/custom";
 import type { ScriptParamSpec } from "../../wasm/script/script";
-import { freshName } from "./code/names";
-import type { CodeNumber } from "./code/plots";
-import { NumberStepper } from "./NumberStepper";
 
 export interface KnobsProps {
   readonly params: readonly ScriptParamSpec[];
   readonly values: Readonly<Record<string, number>>;
-  readonly loose: readonly CodeNumber[];
-  readonly frozen: boolean;
   onParam(key: string, value: number, phase: "preview" | "commit"): void;
-  onNumber(number: CodeNumber, value: number): void;
 }
 
 const FINE_STEPS = 100;
@@ -49,32 +43,12 @@ function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number
   );
 }
 
-const ownerOf = (number: CodeNumber) => number.plot ?? number.variable ?? "계산";
-const shortName = (number: CodeNumber) => `${ownerOf(number)} · ${number.field.label}`;
-
-function looseNames(loose: readonly CodeNumber[]): string[] {
-  const taken = new Set<string>();
-  return loose.map((number) => {
-    const shared = loose.filter((other) => shortName(other) === shortName(number)).length > 1;
-    const name = freshName(shared ? `${ownerOf(number)} · ${number.of} ${number.field.label}` : shortName(number), taken);
-    taken.add(name);
-    return name;
-  });
-}
-
-export function Knobs({ params, values, loose, frozen, onParam, onNumber }: KnobsProps) {
-  if (params.length === 0 && loose.length === 0) return null;
-  const names = looseNames(loose);
+export function Knobs({ params, values, onParam }: KnobsProps) {
+  if (params.length === 0) return null;
   return (
     <section className="ci-group" aria-label="조절값">
       <h3>조절값</h3>
       {params.map((param) => <Knob key={keyOf(param)} param={param} value={paramValue(param, values)} onParam={onParam} />)}
-      {loose.map((number, index) => (
-        <div key={names[index]} className="ci-loose">
-          <span>{names[index]}</span>
-          <NumberStepper name={names[index]!} field={number.field} value={number.value} disabled={frozen} onChange={(value) => onNumber(number, value)} />
-        </div>
-      ))}
     </section>
   );
 }

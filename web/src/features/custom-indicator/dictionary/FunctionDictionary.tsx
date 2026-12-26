@@ -16,7 +16,7 @@ export { SNIPPET_MIME };
 
 type Tab = "do" | "fn" | "in";
 
-const TABS = [{ value: "do", label: "하고 싶은 것" }, { value: "fn", label: "함수" }, { value: "in", label: "재료" }] as const;
+const TABS = [{ value: "do", label: "예시" }, { value: "fn", label: "함수" }, { value: "in", label: "재료" }] as const;
 
 interface Section {
   readonly title: string | null;
@@ -41,10 +41,11 @@ export interface FunctionDictionaryProps {
   onDragStart?(entry: DictionaryEntry): void;
   onDragEnd?(): void;
   reveal?: { readonly name: string } | null;
+  initialTab?: Tab;
 }
 
-export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEnd, reveal = null }: FunctionDictionaryProps) {
-  const [tab, setTab] = useState<Tab>("do");
+export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEnd, reveal = null, initialTab = "do" }: FunctionDictionaryProps) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [current, setCurrent] = useState<string | null>(null);

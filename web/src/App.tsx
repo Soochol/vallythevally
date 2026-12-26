@@ -159,7 +159,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
             {codeOpen && (
               <ScreenPartBoundary>
                 <Suspense fallback={null}>
-                  <LazyCodePanel containerRef={shellBodyRef} />
+                  <LazyCodePanel />
                 </Suspense>
               </ScreenPartBoundary>
             )}

@@ -1,0 +1,79 @@
+import type { Period } from "../../api/generated/Period";
+import { KINDS } from "../../chart/indicators/kinds";
+import type { IndicatorConfig } from "../../chart/settings";
+import { kstIsoDate } from "../../lib/kst";
+import type { LibraryEntry } from "../../stores/customIndicators";
+import { customConfigsOf } from "../indicator-dialog/customConfig";
+import { highlight, normalizeQuery } from "../search/highlight";
+import { builtinSource } from "./builtin";
+import { BUILTIN_ABOUT, codableBuiltins, type BuiltinKind } from "./builtinAbout";
+
+export interface MineItem {
+  readonly type: "mine";
+  readonly key: string;
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly when: string;
+  readonly configId: string | null;
+  readonly onChart: boolean;
+}
+
+export interface BuiltinItem {
+  readonly type: "builtin";
+  readonly key: string;
+  readonly kind: BuiltinKind;
+  readonly name: string;
+  readonly description: string;
+  readonly configId: string | null;
+  readonly onChart: boolean;
+  readonly refused: string | null;
+}
+
+export type LoadItem = MineItem | BuiltinItem;
+
+export interface LoadChart {
+  readonly period: Period;
+  readonly indicators: readonly IndicatorConfig[];
+}
+
+const dayLabel = (at: number): string => {
+  const [, month, day] = kstIsoDate(at).split("-");
+  return `${Number(month)}월 ${Number(day)}일`;
+};
+
+const matching = (query: string) => (item: LoadItem) => {
+  const wanted = normalizeQuery(query);
+  return wanted === "" || [item.name, item.description].some((text) => highlight(text, wanted).some((segment) => segment.match));
+};
+
+const changedAt = (entry: LibraryEntry) => entry.updatedAt ?? entry.revision;
+
+function mineItems(entries: readonly LibraryEntry[], chart: LoadChart): MineItem[] {
+  return [...entries].sort((a, b) => changedAt(b) - changedAt(a)).map((entry) => {
+    const line = customConfigsOf({ indicators: [...chart.indicators] }, entry.id)[0];
+    return { type: "mine", key: `mine:${entry.id}`, id: entry.id, name: entry.name, description: entry.description ?? "", when: dayLabel(changedAt(entry)), configId: line?.id ?? null, onChart: line !== undefined };
+  });
+}
+
+function builtinItems(chart: LoadChart): BuiltinItem[] {
+  return codableBuiltins(chart.period).map((kind) => {
+    const drawn = chart.indicators.filter((config) => config.spec.kind === kind);
+    const codable = drawn.find((config) => builtinSource(kind === "ma" ? drawn : [config], chart.period, config.id) !== null);
+    return {
+      type: "builtin",
+      key: `builtin:${kind}`,
+      kind,
+      name: KINDS[kind].label,
+      description: BUILTIN_ABOUT[kind],
+      configId: codable?.id ?? null,
+      onChart: drawn.length > 0,
+      refused: drawn.length > 0 && !codable ? "지금 설정은 코드로 열 수 없습니다" : null,
+    };
+  });
+}
+
+export function loadItems(entries: readonly LibraryEntry[], chart: LoadChart, query: string): { readonly mine: MineItem[]; readonly builtin: BuiltinItem[] } {
+  const matches = matching(query);
+  return { mine: mineItems(entries, chart).filter(matches), builtin: builtinItems(chart).filter(matches) };
+}
