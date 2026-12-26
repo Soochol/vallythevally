@@ -28,6 +28,15 @@ export const refusalReply = (status: number, refusal: Partial<AssistRefusal> & P
   body: { retryAt: null, scope: null, usage: null, ...refusal } satisfies AssistRefusal,
 });
 
+export const disabledAssistRefusal = (): FixtureReply => refusalReply(503, { code: "ai_disabled", message: "AI 보조가 꺼져 있습니다" });
+
+export function disabledAssistBaseline(path: string, method: string): FixtureReply | null {
+  if (path !== "/api/script/assist") return null;
+  if (method === "GET") return { body: statusOf({ availability: "disabled", usage: null, dayResetAt: "2026-11-10T00:00:00+09:00", monthResetAt: "2026-12-01T00:00:00+09:00" }) };
+  if (method === "POST") return disabledAssistRefusal();
+  return null;
+}
+
 export const isAssistPost = (url: URL, request: Request) => url.pathname === "/api/script/assist" && request.method() === "POST";
 
 export function serveAssist(scenario: Scenario, status: () => FixtureReply, answer: (body: { source: string; sentence: string; mode: string }) => FixtureReply) {

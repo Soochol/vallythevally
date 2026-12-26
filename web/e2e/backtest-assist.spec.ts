@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./harness";
 import { serveBacktest } from "./fixtures/backtest-data";
-import { eventStream, isAssistPost, refusalReply, serveAssist, statusOf, usageOf } from "./fixtures/assist";
+import { disabledAssistRefusal, eventStream, isAssistPost, refusalReply, serveAssist, statusOf, usageOf } from "./fixtures/assist";
 
 test.use({ clockStart: "20261201100000" });
 
@@ -139,7 +139,7 @@ test("AI 서버가 붐비면(503) 남은 초를 세고 0이 되면 상태를 다
 
 test("키가 없으면 흐린 칩 AI 보조 꺼짐과 한 줄 안내만 보이고 404 문구는 없다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  serveAssist(scenario, () => ({ body: statusOf({ availability: "disabled", usage: null }) }), () => refusalReply(503, { code: "ai_disabled", message: "AI 보조가 꺼져 있습니다" }));
+  serveAssist(scenario, () => ({ body: statusOf({ availability: "disabled", usage: null }) }), disabledAssistRefusal);
   await page.goto("/backtest");
   await expect(chip(page)).toHaveText("AI 보조 꺼짐");
   await expect(chip(page)).toHaveAttribute("data-tone", "off");
