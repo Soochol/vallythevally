@@ -409,6 +409,6 @@ test("머리·이름 줄·하단 다섯 칸과 찾기의 입력 자리는 안전
     await expectSafeAreaRespected(page, page.getByTestId("phone-site-header"));
     await expectSafeAreaRespected(page, page.getByTestId("phone-tab-bar"));
     if (screen.view !== undefined) await expectSafeAreaRespected(page, page.getByTestId("phone-view-row"));
-    if (screen.pane === "find") await expectSafeAreaRespected(page, page.getByRole("button", { name: "종목 찾기", exact: true }));
+    if (screen.pane === "find") await expectSafeAreaRespected(page, page.getByRole("combobox", { name: "종목 검색" }));
   }
 });

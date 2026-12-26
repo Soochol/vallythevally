@@ -61,7 +61,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       return;
     case "find":
       await page.goto("/?screen=find");
-      await expect(page.getByRole("button", { name: "종목 찾기", exact: true })).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "종목 검색" })).toBeVisible();
       return;
     case "indicator-add":
       await page.goto("/?screen=stock");

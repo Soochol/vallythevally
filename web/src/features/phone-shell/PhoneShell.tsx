@@ -608,7 +608,7 @@ export function PhoneShell({
                   <PhoneShellHeader
                     showBrand={place.tab === "market"}
                     title={phoneHeaderTitle(place, viewLocation.pathname)}
-                    hideSearch={place.id === "board" && viewLocation.pathname.startsWith("/board/")}
+                    hideSearch={place.id === "search" || (place.id === "board" && viewLocation.pathname.startsWith("/board/"))}
                     onOpenHome={() => openPlace("today")}
                     onOpenSearch={openSearch}
                   />

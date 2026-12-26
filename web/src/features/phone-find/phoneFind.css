@@ -1,27 +1,77 @@
+.phone-find-recent {
+  padding: 0 var(--s3) calc(var(--s4) + var(--s1));
+}
+
 .phone-find-label {
   margin: 0;
-  padding: var(--s3) var(--s3) var(--s1);
+  padding: var(--s3) 0 var(--s1);
   font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-3);
 }
 
+.phone-find-search {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.phone-find-search > ul {
+  min-height: 0;
+}
+
 .phone-find-dock {
+  position: relative;
+  z-index: var(--z-chrome);
   flex: none;
-  padding: var(--s1) var(--s3) var(--s2);
+  padding: var(--s2) var(--s4) calc(var(--s2) + var(--s0));
+  background: var(--bg);
 }
 
 .phone-find-field {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  width: 100%;
-  min-height: var(--touch-min);
-  padding: 0 var(--s3);
-  border: 0;
-  border-radius: var(--r-m);
+  height: calc(var(--touch-min) + var(--s2));
+  border-radius: var(--r-l);
   background: var(--raised);
   color: var(--text-3);
-  font-size: var(--fs-m);
+}
+
+.phone-find-field label {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+  padding-left: var(--s4);
+}
+
+.phone-find-field input {
+  height: calc(var(--touch-min) + var(--s2));
+  padding-right: var(--s2);
+}
+
+.phone-find-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  margin-right: var(--s0);
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text-2);
   cursor: pointer;
+}
+
+.phone-find-search[data-keyboard="open"] .phone-find-dock {
+  margin-bottom: max(0px, calc(var(--kb-inset) - var(--safe-bottom)));
+}
+
+.phone-stage:has(.phone-find-search[data-keyboard="open"]) .phone-tab-bar {
+  display: none;
 }

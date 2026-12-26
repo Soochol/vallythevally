@@ -1,5 +1,5 @@
 import { WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
-import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
+import { WINDOW_KIND_ICONS } from "../workspace/windowKindIcons";
 import { highlight } from "./highlight";
 
 export function WindowOption({ id, kind, query, selected, blocked, openCount, onPoint, onChoose }: {
@@ -12,7 +12,7 @@ export function WindowOption({ id, kind, query, selected, blocked, openCount, on
   readonly onPoint: () => void;
   readonly onChoose: (keepOpen: boolean) => void;
 }) {
-  const { Icon: KindIcon } = WINDOW_KIND_VIEWS[kind];
+  const KindIcon = WINDOW_KIND_ICONS[kind];
   return (
     <li id={id} role="option" aria-selected={selected} aria-disabled={blocked} onPointerMove={onPoint} onClick={(e) => onChoose(e.shiftKey)}
       className="group/window inline-flex h-[var(--ctl-l)] cursor-pointer items-center gap-2 whitespace-nowrap rounded-[var(--r-round)] bg-hover px-3 text-b text-text-2 transition-colors duration-[var(--dur)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-selected:bg-[var(--accent)] aria-selected:text-[var(--accent-ink)] motion-reduce:transition-none">

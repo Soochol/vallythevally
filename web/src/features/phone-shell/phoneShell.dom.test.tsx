@@ -378,8 +378,9 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
       expect(row.textContent).toContain("193,500");
       expect(row.textContent).toContain("2.03%");
     });
-    fireEvent.click(screen.getByRole("button", { name: "종목 찾기" }));
-    expect(useSelectionStore.getState().dialog).not.toBeNull();
+    expect(screen.getByRole("combobox", { name: "종목 검색" })).not.toBe(document.activeElement);
+    expect(screen.queryByRole("button", { name: "종목 검색" })).toBeNull();
+    expect(useSelectionStore.getState().dialog).toBeNull();
   });
 
   it("화면이 숨겨진 뒤 5초가 지나면 구독이 0이 되고 복귀 시 다시 잇는다", async () => {
