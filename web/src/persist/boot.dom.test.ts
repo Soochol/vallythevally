@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FIRST_WATCHLIST_ID } from "../lib/watchlist";
+import { DEFAULT_WATCHLISTS, FIRST_WATCHLIST_ID, WATCHLISTS_VERSION } from "../lib/watchlist";
 import { stubFetch } from "../test/domHarness";
 import { DEFAULT_LAYOUT } from "../stores/layout";
 import { usePersistStore } from "../stores/persist";
@@ -25,14 +25,16 @@ const DIRTY_WATCHLISTS = {
   revision: 0,
 };
 
-function stubRestoreEndpoints(delayWatchlists?: Promise<void>) {
+const CURRENT_WATCHLISTS = { lists: DEFAULT_WATCHLISTS, revision: 0, version: WATCHLISTS_VERSION };
+
+function stubRestoreEndpoints(delayWatchlists?: Promise<void>, watchlists: object = DIRTY_WATCHLISTS) {
   return stubFetch(async ({ method, pathname }) => {
     if (method === "GET" && pathname === "/api/ui-state") {
       return { body: { lastLayoutId: DEFAULT_LAYOUT.id, theme: "dark", revision: 0 } };
     }
     if (method === "GET" && pathname === "/api/watchlists") {
       if (delayWatchlists) await delayWatchlists;
-      return { body: DIRTY_WATCHLISTS };
+      return { body: watchlists };
     }
     if (method === "GET" && pathname === "/api/layouts") {
       return { body: [{ id: DEFAULT_LAYOUT.id, name: DEFAULT_LAYOUT.name, updatedAt: 0 }] };
@@ -76,6 +78,22 @@ test("suspendSetup은 대기 중인 watchlist 즉시 저장과 hidden flush PUT�
 
   const puts = fetch.calls.filter((call) => call.method === "PUT");
   expect(puts).toEqual([]);
+});
+
+test("관심종목을 고치지 않으면 부팅한 뒤에도 관심종목 저장 요청을 보내지 않는다", async () => {
+  const fetch = stubRestoreEndpoints(undefined, CURRENT_WATCHLISTS);
+  const { boot, suspendSetup } = await import("./boot");
+  const { usePersistStore: persistStore } = await import("../stores/persist");
+
+  await boot();
+  expect(persistStore.getState().phase).toEqual({ kind: "ready" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  hideDocument();
+  await vi.advanceTimersByTimeAsync(2_000);
+  suspendSetup();
+
+  expect(fetch.calls.filter((call) => call.method === "GET" && call.pathname === "/api/watchlists")).toHaveLength(1);
+  expect(fetch.calls.filter((call) => call.method === "PUT" && call.pathname === "/api/watchlists")).toEqual([]);
 });
 
 test("복원 도중 suspendSetup이 불리면 복원이 끝난 뒤에도 autosave나 PUT을 시작하지 않는다", async () => {

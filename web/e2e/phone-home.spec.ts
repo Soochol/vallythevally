@@ -1,3 +1,4 @@
+import { DEFAULT_WATCHLISTS, WATCHLISTS_VERSION } from "../src/lib/watchlist";
 import { marketOverviewCalls } from "./fixtures/market-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { expect, type Scenario, test } from "./harness";
@@ -133,6 +134,27 @@ test("내 관심과 달라진 것 신호가 한 섹션에 합쳐지고 5줄 상�
 
   await home.locator("[data-home-card='ranking']").getByRole("button", { name: "모두 보기 ›", exact: true }).click();
   await expect(page).toHaveURL(/screen=rank/);
+});
+
+test("처음 여는 홈은 빈 관심종목을 다 읽으면 비어 있다고 알리고 저장 요청을 보내지 않는다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({ lists: DEFAULT_WATCHLISTS, revision: 1, version: WATCHLISTS_VERSION });
+  const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname === "/api/watchlists");
+  await page.goto("/?screen=home");
+  await held.received;
+  await expect(page.locator("[data-shell-skeleton]")).toBeVisible();
+  await expect(page.getByText("관심종목이 비어 있습니다")).toHaveCount(0);
+  expect(await page.evaluate((key) => window.localStorage.getItem(key), HOME_SNAPSHOT_KEY)).toBeNull();
+
+  held.reply({ body: scenario.documents.watchlists() });
+  const watch = page.locator("[data-phone-pane='home'] [data-home-card='watch']");
+  await expect(watch.getByText("관심종목이 비어 있습니다")).toBeVisible();
+  await expect(watch.getByText("관심종목을 불러오는 중입니다")).toHaveCount(0);
+  expect(
+    scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === "/api/watchlists"),
+  ).toEqual([]);
+
+  await watch.getByRole("button", { name: "관심종목 열기", exact: true }).click();
+  await expect(page).toHaveURL(/screen=watch/);
 });
 
 test("저장된 직전 스냅샷이 있으면 늦은 응답 전에도 첫 화면을 바로 그린다", async ({ page, scenario }) => {

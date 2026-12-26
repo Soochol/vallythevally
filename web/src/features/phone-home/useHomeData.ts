@@ -18,10 +18,11 @@ import {
 } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { usePersistStore } from "../../stores/persist";
 import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists } from "../../stores/watchlist";
 import { useIntradaySeries } from "../index-intraday/intradayData";
 import { toneOf } from "../market-page/marketFormat";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
@@ -80,7 +81,7 @@ export function useHomeData({
   const publicMode = usePublicMode();
   const lists = useWatchlists();
   const watchListId = usePhoneShellStore((state) => state.watchListId);
-  const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
+  const watchlistLoaded = usePersistStore((state) => state.phase.kind === "ready");
 
   const showWatchCard = accountStatus?.state !== "signed_out";
   const activeList = useMemo(() => resolveList(lists, watchListId), [lists, watchListId]);
