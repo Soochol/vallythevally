@@ -182,6 +182,16 @@ test("브라우저 저장소를 쓸 수 없어도 로그인 상태가 바뀔 때
   expect(() => usePersistStore.setState({ phase: { kind: "ready" } as never })).not.toThrow();
 });
 
+test("지운 지표를 다른 길로 되살린 뒤에는 알림의 되돌리기가 새 코드를 덮지 않는다", async () => {
+  await saveEntry(draft("a", "내것"));
+  const { definition: _definition, revision: _revision, ...held } = useCustomIndicators.getState().entries[0]!;
+  removeEntry("a");
+  await saveEntry(held);
+  await saveEntry({ ...held, source: 'plot(open, "o")' });
+  expect(runLatestToastUndo()).toBe(false);
+  expect(useCustomIndicators.getState().entries[0]!.source).toBe('plot(open, "o")');
+});
+
 test("설명과 처음 코드와 저장한 시각을 브라우저에서 계정으로 옮기고 지웠다 되돌려도 지킨다", async () => {
   await saveEntry({ ...draft("a", "첫째"), description: "  한 줄\n설명  ", originSource: "plot(open, \"처음\")" });
   expect(readLocalCustomIndicators()).toMatchObject([{ description: "한 줄 설명", originSource: "plot(open, \"처음\")" }]);

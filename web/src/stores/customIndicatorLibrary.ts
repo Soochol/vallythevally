@@ -287,17 +287,15 @@ function drop(id: string): Promise<void> {
 export function removeDocument(id: string): void {
   const doc = docs.get(id);
   if (!doc) return;
-  let undone = false;
   const restore = () => {
-    undone = true;
     const { revision: _revision, ...draft } = doc;
     void saveDocument(draft).catch(() => {});
   };
   const dropped = drop(id);
-  useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지웠습니다`, { available: () => !undone, run: restore });
+  useSelectionStore.getState().showToast(`‘${doc.name}’ 지표를 지웠습니다`, { available: () => !docs.has(id), run: restore });
   dropped.catch((error: unknown) => {
     console.warn("내 지표를 지우지 못했습니다", error);
-    if (undone || unsaved.get(id) !== null) return;
+    if (unsaved.get(id) !== null) return;
     unsaved.delete(id);
     docs.set(id, doc);
     republish();

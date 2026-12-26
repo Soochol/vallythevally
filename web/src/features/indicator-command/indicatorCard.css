@@ -17,6 +17,8 @@
 .ind-num-step > button:disabled { color:var(--text-off); cursor:default; }
 .ind-num-step > .ui-field { flex:none; width:36px; min-width:0; min-height:var(--ctl-s); padding:0; border-color:transparent; background:transparent; font-variant-numeric:tabular-nums; text-align:center; }
 .ind-num-step > .ui-field[aria-invalid=true] { border-color:var(--warning); }
+.ind-num-presets { grid-column:2 / -1; }
+.ind-num-presets .ind-form-preset-sm { min-width:var(--ctl-s); }
 .ind-num > [role=alert] { grid-column:1 / -1; }
 .ind-card-lines { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1); padding-bottom:var(--s2); }
 .ind-card-lines .ia-ma-chip[data-add] { color:var(--text-3); }

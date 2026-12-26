@@ -256,6 +256,7 @@ function EditorCard({ cellId, initial, field, regionLabel, chooser, children, on
         focused={row.field.key === field}
         range={row.field.type === "optionalInt" ? undefined : sliderRange(row.field, value ?? 1)}
         toggle={row.toggle || undefined}
+        presets={row.presets || undefined}
         inputMode={row.field.type === "float" ? "decimal" : "numeric"}
         onText={row.setText}
       />

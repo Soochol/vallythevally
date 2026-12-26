@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { KINDS } from "./kinds";
-import { furthestAllowed, scrubbedNumber, scrubField, specNumber, steppedNumber, withSpecNumber, type ScrubField } from "./scrubValue";
+import { furthestAllowed, scrubbedNumber, scrubField, sliderRange, specNumber, steppedNumber, withSpecNumber, type ScrubField } from "./scrubValue";
 
 const field = (kind: keyof typeof KINDS, key: string): ScrubField => scrubField(KINDS[kind].defaults, key)!;
 const period = field("ma", "period");
@@ -24,6 +24,14 @@ test("표준편차 배수는 0.1씩 움직이고 0.1보다 작아지지 않는�
   expect(scrubbedNumber(deviation, 2, -600)).toBe(0.1);
   expect(steppedNumber(deviation, 2, 1)).toBe(2.1);
   expect(steppedNumber(deviation, 2.1, -1)).toBe(2);
+});
+
+test("0.1보다 작게 적은 배수는 줄여도 커지지 않고 막대도 그 값에서 시작한다", () => {
+  expect(steppedNumber(deviation, 0.05, -1)).toBe(0.05);
+  expect(scrubbedNumber(deviation, 0.05, -600)).toBe(0.05);
+  expect(steppedNumber(deviation, 0.05, 1)).toBe(0.15);
+  expect(sliderRange(deviation, 0.05).min).toBe(0.05);
+  expect(sliderRange(deviation, 2).min).toBe(0.1);
 });
 
 test("소수 둘째 자리 값은 움직인 만큼만 바뀌고 제자리로 오면 그대로다", () => {

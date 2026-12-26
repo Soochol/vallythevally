@@ -5,7 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { symbolSub } from "../../lib/symbol";
 import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
-import { useCell } from "../../stores/layout";
+import { useCell, useLayoutStore } from "../../stores/layout";
 import { type AddSection, runToastUndo, useSelectionStore, visibleToasts } from "../../stores/selection";
 import { useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
@@ -41,7 +41,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
   const comparing = section === "compare";
   const [input, setInput] = useState("");
   const [active, setActive] = useState(0);
-  const [pointed, setPointed] = useState<"mouse" | "keyboard" | null>(null);
+  const [pointed, setPointed] = useState<"mouse" | "keyboard" | "left" | null>(null);
   const [muted, setMuted] = useState<string | null>(null);
   const [noticeId, setNoticeId] = useState<number | null>(null);
   const notice = useSelectionStore((s) => visibleToasts(s).find((toast) => toast.id === noticeId) ?? null);
@@ -89,7 +89,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
   };
 
   const previewOf = (row: Row | null) => {
-    if (!row || row.kind === "symbol" || (pointed === null && query === "") || row.key === muted) return null;
+    if (!row || row.kind === "symbol" || pointed === "left" || (pointed === null && query === "") || row.key === muted) return null;
     const plan = planOf(row);
     const shown = plan?.type === "add" ? plan : plan?.type === "restore" ? plan.configs[0]! : null;
     if (!shown || (visitorClosed && readsRealtimeBook(shown.spec))) return null;
@@ -193,7 +193,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
   const groupHead = (label: FinderCategory) => <li key={`head:${label}`} role="presentation" data-category={label} className="ind-find-group">{label}</li>;
 
   const option = (row: Row, index: number) => {
-    const current = index === activeIndex && (pointed !== null || query !== "" || comparing);
+    const current = index === activeIndex && (pointed === "mouse" || pointed === "keyboard" || query !== "" || comparing);
     const shared = {
       id: optionId(index),
       role: "option",
@@ -280,7 +280,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
       </nav>
       <div className="ind-find-body">
         {comparing && <p className="ind-find-compare-note"><b className="tabular-nums">비교 종목 {settings.compare.length}/{MAX_COMPARE}</b>{full ? addButton(settings, null, cell.symbol).reason : "같은 시점부터의 % 변화로 견줍니다. 비교 종목이 있는 동안 가격 축은 %입니다."}</p>}
-        <div ref={list} className="ind-find-scroll" onScroll={onScroll} onMouseLeave={() => setPointed(null)}>
+        <div ref={list} className="ind-find-scroll" onScroll={onScroll} onMouseLeave={() => setPointed("left")}>
           <ul id={`${ids}-list`} role="listbox" aria-label={comparing ? "비교 종목" : "지표 종류"} aria-multiselectable={comparing || undefined}>
             {items()}
             {rows.length === 0 && !comparing && <li role="presentation">
@@ -305,6 +305,9 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
               {`모든 ${profileLabel}에 적용`}
             </button>
           </div>
+          {!settings.showLegend && settings.indicators.some((config) => config.panel === "price") && <span className="cs-foot">
+            범례가 꺼져 있어 가격 위 지표를 설정하거나 지울 수 없습니다 <button type="button" className="ia-more" onClick={() => { useLayoutStore.getState().setShowLegend(cellId, true); refocus(); }}>범례 켜기</button>
+          </span>}
           {typedError && <span role="alert" className="text-danger">{typedError}</span>}
         </div>
       </footer>}

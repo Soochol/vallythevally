@@ -157,3 +157,19 @@ it("새로 만들기는 빈 코드를 바로 열고, 복사본 만들기는 기�
   expect(screen.getByRole("status").textContent).toBe("코드를 넣으면 내 지표에 저장됩니다");
   expect(names()).toEqual(["내 이동평균"]);
 });
+
+it("서버가 지우기를 거절하면 불러오기 목록에 지웠다고 남기지 않는다", async () => {
+  const held = { id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 };
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([held]);
+  let refuse!: (error: Error) => void;
+  vi.spyOn(api, "deleteCustomIndicator").mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await act(() => ensureCustomIndicators());
+  await open({ kind: "builtin", configId: "m5", cellId: CELL });
+  fireEvent.click(screen.getByRole("button", { name: "불러오기" }));
+  fireEvent.click(await screen.findByRole("button", { name: "내 것 지우기" }));
+  expect(screen.getByText("‘내 것’ 지움")).toBeTruthy();
+  await act(async () => refuse(new Error("거절")));
+  await screen.findByRole("button", { name: "내 것 지우기" });
+  expect(screen.queryByText("‘내 것’ 지움")).toBeNull();
+});

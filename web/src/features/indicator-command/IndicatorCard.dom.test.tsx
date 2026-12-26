@@ -295,3 +295,12 @@ test.each(BUILTIN_KINDS)("%s 카드는 그 지표의 모든 설정값과 부분 
   for (const part of editablePartsOf(spec)) expect(card.getByText(part.label), part.id).toBeTruthy();
   expect(card.getByRole("button", { name: "처음 값으로" })).toBeTruthy();
 });
+
+test("이동평균 카드에서 자주 쓰는 기간을 누르면 고른 선의 기간이 바뀐다", async () => {
+  const line = ofKind("ma")[0]!;
+  renderPop({ kind: "name", indicatorId: line.id }, line.id);
+  const count = ofKind("ma").length;
+  fireEvent.click(within(screen.getByRole("group", { name: "자주 쓰는 기간" })).getByRole("button", { name: "120" }));
+  await waitFor(() => expect(indicators().find((item) => item.id === line.id)!.spec).toMatchObject({ period: 120 }));
+  expect(ofKind("ma")).toHaveLength(count);
+});

@@ -15,7 +15,7 @@ export interface SliderRange {
 
 const numberIn = (spec: IndicatorSpec, key: string): number | null => (isCustom(spec) ? spec.params[key] ?? null : specNumber(spec, key));
 
-export function NumberRow({ cellId, indicatorId, fieldKey, label, unit, value, text, errors, disabled = false, focused = false, range, toggle, inputMode = "numeric", onText, onBlur }: {
+export function NumberRow({ cellId, indicatorId, fieldKey, label, unit, value, text, errors, disabled = false, focused = false, range, toggle, presets, inputMode = "numeric", onText, onBlur }: {
   cellId: WindowId;
   indicatorId: string;
   fieldKey: string;
@@ -28,6 +28,7 @@ export function NumberRow({ cellId, indicatorId, fieldKey, label, unit, value, t
   focused?: boolean;
   range?: SliderRange;
   toggle?: ReactNode;
+  presets?: ReactNode;
   inputMode?: "numeric" | "decimal";
   onText(text: string): void;
   onBlur?(): void;
@@ -116,6 +117,7 @@ export function NumberRow({ cellId, indicatorId, fieldKey, label, unit, value, t
         />
         <button type="button" aria-label={`${label} 늘리기`} disabled={disabled} onClick={() => step(1)}>＋</button>
       </span>
+      {presets && <div className="ind-num-presets">{presets}</div>}
       <Errors id={errorId} messages={errors} />
     </div>
   );

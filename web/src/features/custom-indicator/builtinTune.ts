@@ -29,8 +29,7 @@ export interface BuiltinRef {
 export const originalsOf = (settings: ChartSettings, ids: readonly string[]): IndicatorConfig[] => settings.indicators.filter((config) => ids.includes(config.id));
 
 export function builtinNow(settings: ChartSettings, { ids, clickedId, period }: BuiltinRef): BuiltinSource | null {
-  const configs = originalsOf(settings, ids);
-  return configs.length === ids.length ? builtinSource(configs, period, clickedId) : null;
+  return builtinSource(originalsOf(settings, ids), period, clickedId);
 }
 
 export function numberBindings(configs: readonly IndicatorConfig[], period: Period, clickedId: string): (NumberBinding | null)[] {

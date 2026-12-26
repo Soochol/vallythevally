@@ -356,3 +356,27 @@ test("카드가 열리면 창이 닫힌다", () => {
   act(() => useSelectionStore.getState().openChartPop({ kind: "legend", cellId, target: { kind: "name", indicatorId: indicators()[0]!.id } }));
   expect(windowDialog()).toBeNull();
 });
+
+test("찾는 말이 있어도 줄에서 마우스를 떼면 미리보기가 사라지고 다시 올리면 보인다", () => {
+  renderHarness();
+  open();
+  fireEvent.change(search(), { target: { value: "볼린저" } });
+  const row = option("볼린저 밴드");
+  fireEvent.mouseMove(row);
+  expect(previewSpec()?.kind).toBe("bollinger");
+  fireEvent.mouseLeave(row.closest(".ind-find-scroll")!);
+  expect(previewSpec()).toBeNull();
+  fireEvent.mouseMove(row);
+  expect(previewSpec()?.kind).toBe("bollinger");
+});
+
+test("범례가 꺼져 있으면 지표를 설정할 곳을 알리고 바로 켠다", () => {
+  renderHarness();
+  open();
+  expect(screen.queryByRole("button", { name: "범례 켜기" })).toBeNull();
+  act(() => useLayoutStore.getState().setShowLegend(cellId, false));
+  expect(screen.getByText("범례가 꺼져 있어 가격 위 지표를 설정하거나 지울 수 없습니다")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "범례 켜기" }));
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.showLegend).toBe(true);
+  expect(screen.queryByRole("button", { name: "범례 켜기" })).toBeNull();
+});

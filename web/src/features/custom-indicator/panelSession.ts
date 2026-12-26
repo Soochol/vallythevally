@@ -111,9 +111,10 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
   let lineId: string | null = target.kind === "mine" ? target.configId : null;
   let copyStyle = prepared.copyStyle;
-  let beforeCopy: ChartSettings | null = null;
+  let beforeCopy: { readonly settings: ChartSettings; readonly replaced: readonly string[] } | null = null;
   let copyProfile: PeriodProfile | null = null;
   let newProfile: PeriodProfile | null = null;
+  const joinsWhenDrawn = target.kind === "new" || (target.kind === "mine" && target.configId === null && prepared.state.compiled.labels.length === 0);
   let preview: Preview | null = null;
   let saves = 0;
   let listed = target.kind === "mine";
@@ -156,17 +157,20 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     if (config && isCustom(config.spec)) useLayoutStore.getState().updateIndicator(cellId, config.id, patch(config, config.spec));
   };
 
-  const addNewLine = () => {
-    if (target.kind !== "new" || newProfile !== null) return;
+  const addLine = (): PeriodProfile | null => {
     const cell = cellOf(cellId);
     const { id, name, compiled, look } = state();
     const definition = definitionOf(compiled.source);
-    if (!cell || !definition || drawnLabels(definition).length === 0) return;
+    if (!cell || !definition || drawnLabels(definition).length === 0) return null;
     const { spec, style, placement } = newCustomIndicator({ id, name, source: compiled.source, look, revision: 0, definition }, cell.chartSettings.indicators);
-    newProfile = periodProfileOf(cell.period);
     asOneSettingsStep(() => {
       lineId = useLayoutStore.getState().addIndicator(cellId, spec, style, placement);
     });
+    return periodProfileOf(cell.period);
+  };
+
+  const addNewLine = () => {
+    if (joinsWhenDrawn && newProfile === null && line() === null) newProfile = addLine();
   };
 
   const keep = (document: Saved) => {
@@ -184,12 +188,17 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     const definition = definitionOf(state().compiled.source);
     if (!cell || !definition) return;
     const settings = cell.chartSettings;
-    const others = settings.indicators.filter((config) => !originalIds.includes(config.id));
+    const ref = builtinRef();
+    const replaced = (ref && builtinNow(settings, ref)?.ids) ?? originalsOf(settings, originalIds).map((config) => config.id);
+    beforeCopy = { settings, replaced };
+    if (replaced.length === 0) {
+      copyProfile = addLine();
+      return;
+    }
+    const others = settings.indicators.filter((config) => !replaced.includes(config.id));
     const id = crypto.randomUUID();
     const spec: CustomSpec = { kind: "custom", indicatorId: state().id, params: {}, definition: null };
-    const next = replaceWithCopy(settings, originalIds, { id, spec, style: { ...customStyle(definition, state().look, usedColors(others)), ...copyStyle } });
-    if (next === settings) return;
-    beforeCopy = settings;
+    const next = replaceWithCopy(settings, replaced, { id, spec, style: { ...customStyle(definition, state().look, usedColors(others)), ...copyStyle } });
     copyProfile = periodProfileOf(cell.period);
     lineId = id;
     asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
@@ -220,7 +229,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       const [before, profile, copyId] = [beforeCopy, copyProfile, lineId];
       beforeCopy = null;
       lineId = null;
-      asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => restoreOriginals(current, copyId, before, originalIds)));
+      asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => restoreOriginals(current, copyId, before.settings, before.replaced)));
     },
     dropLine() {
       const id = lineId;
@@ -285,7 +294,11 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   const tune = (change: BuiltinChange, slot: string): boolean => {
     const ref = builtinRef();
     const cell = cellOf(cellId);
-    if (state().stage !== "original" || !ref || !cell || !builtinNow(cell.chartSettings, ref)) return false;
+    if (state().stage !== "original" || !ref || !cell) return false;
+    if (originalsOf(cell.chartSettings, originalIds).length === 0) {
+      useSelectionStore.getState().showToast("지금 차트에 없는 지표라 바꾸지 않았습니다");
+      return true;
+    }
     const next = tunedBuiltin(cell.chartSettings, ref, change, allows);
     if (!next) return false;
     if (next === cell.chartSettings) return true;

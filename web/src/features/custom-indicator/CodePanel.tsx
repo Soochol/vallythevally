@@ -209,7 +209,7 @@ function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps
       anchor={anchor}
       entries={entries}
       chart={chart}
-      removed={menu.removed?.name ?? null}
+      removed={menu.removed && !entries.some((entry) => entry.id === menu.removed?.id) ? menu.removed.name : null}
       onRestore={() => {
         if (menu.removed) restoreEntry(menu.removed);
         onMenu({ removed: null });
