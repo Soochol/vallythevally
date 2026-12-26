@@ -598,7 +598,7 @@ test("휴대폰 폭에서는 스위치가 보기 설정 시트 안에 있고 업
   await summarySheet.getByRole("button", { name: "닫기" }).click();
   await expect(summarySheet).toHaveCount(0);
 
-  await main(page).getByRole("button", { name: "보기 설정" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "보기 설정" }).click();
   const settingsSheet = page.getByRole("dialog", { name: "보기 설정" });
   await expect(settingsSheet).toBeVisible();
   const mobileSwitch = settingsSheet.getByRole("switch", { name: "자동 업데이트" });
