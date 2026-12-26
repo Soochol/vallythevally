@@ -8,6 +8,8 @@ import { expect } from "./harness";
 
 const TRADING_DAY_MORNING = new Date("2026-12-11T10:30:00+09:00");
 
+const PRESSED_TAG = "원칙준수";
+
 const memo = (page: Page) => page.getByTestId("journal-memo-input");
 const tag = (page: Page) => page.locator(".jrn-m-tag").first();
 
@@ -33,16 +35,19 @@ test("다른 탭에서 고친 복기 메모와 태그가 돌아온 탭에 새로
     await tab.clock.setSystemTime(TRADING_DAY_MORNING);
     await tab.setViewportSize({ width: 1600, height: 900 });
   }
+  const firstRead = page.waitForResponse((res) => new URL(res.url()).pathname === documentPath);
   await openDirectJournal(page, kiwoom);
   await showPastDay(page);
+  await (await firstRead).finished();
   await setVisibility(page, "hidden");
   await other.goto("/journal");
   await showPastDay(other);
   const stored = () => (scenario.publicMode.documents.body("journal", day.pastMonth) as JournalMonth | undefined)?.entries[0];
   await memo(other).fill("다른 탭에서 쓴 메모");
   await expect.poll(() => stored()?.memo).toBe("다른 탭에서 쓴 메모");
+  await expect(tag(other)).toHaveText(`#${PRESSED_TAG}`);
   await tag(other).click();
-  await expect.poll(() => stored()?.tags.length).toBe(1);
+  await expect.poll(() => stored()?.tags).toContain(PRESSED_TAG);
   await expect(memo(page)).toHaveValue("");
   const opened = reads;
   await setVisibility(page, "visible");
