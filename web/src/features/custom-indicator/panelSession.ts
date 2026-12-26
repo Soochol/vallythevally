@@ -96,7 +96,7 @@ function prepare(target: CustomCodeTarget, compiled: (source: string) => Compile
   return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
 }
 
-export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true): Opened {
+export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: CustomCodeTarget) => void = () => {}): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? drawnLabels(analysis.indicator) : null;
@@ -348,10 +348,19 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
 
   const write = (source: string) => edit({ type: "source", source, labels: labelsOf(source) });
 
+  const documentOf = (entry: LibraryEntry | undefined) => (entry ? JSON.stringify([entry.name, entry.source, entry.look, entry.description, entry.originSource]) : null);
+  let known = documentOf(useCustomIndicators.getState().entries.find((entry) => entry.id === state().id));
+
   const unwatchLibrary = useCustomIndicators.subscribe((library) => {
     if (state().stage === "original") return;
-    if (library.entries.some((entry) => entry.id === state().id)) listed = true;
-    else if (listed && library.status === "ready") onGone();
+    const entry = library.entries.find((held) => held.id === state().id);
+    const previous = known;
+    known = documentOf(entry);
+    if (entry) {
+      listed = true;
+      const mine = previous === null || entry.unsaved !== undefined || snapshot.save !== "saved" || state().source !== state().compiled.source;
+      if (!mine && known !== previous) onChangedElsewhere({ kind: "mine", indicatorId: entry.id, configId: lineId, cellId });
+    } else if (listed && library.status === "ready") onGone();
   });
   const unwatchLayout = useLayoutStore.subscribe(mirror);
 

@@ -78,7 +78,7 @@ import { PanelDnd } from "./panelDnd";
 import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { hasCustomIndicator } from "./indicators/custom";
-import { ensureCustomIndicators, useCustomIndicators } from "../stores/customIndicators";
+import { followCustomIndicators, useCustomIndicators } from "../stores/customIndicators";
 import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
 import { samePriceLine } from "./priceLine";
@@ -748,7 +748,7 @@ export class ChartController {
     }
     this.indicators.setGhost(next.ghost ?? null);
     if (configsChanged) {
-      if (hasCustomIndicator(next.settings.indicators)) void ensureCustomIndicators();
+      if (hasCustomIndicator(next.settings.indicators)) void followCustomIndicators();
       this.applyIndicatorConfigs(next);
     }
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();

@@ -49,7 +49,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const chooser = useRef<HTMLFieldSetElement>(null);
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
-  const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)));
+  const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)) ? "used" : "none");
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
   const change = (update: (draft: ScreenDraft) => ScreenDraft) => screenEditing.edit(update);
   const create = (copy = false) => { dropPendingOpen(); screenEditing.create(copy); onEditingChange(true); };

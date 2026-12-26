@@ -82,7 +82,7 @@ function duplicateCondition(draft: ScreenDraft, key: number): ScreenDraft {
 export function SentenceConditions({ draft, locked, ids: given, pastMode = false, pastEligibility: givenEligibility, onChange }: Props) {
   const own = useId();
   const ids = given ?? own;
-  const custom = useCustomContext();
+  const custom = useCustomContext("choices");
   const [dragKey, setDragKey] = useState<number | null>(null);
   const full = draft.conditions.length >= MAX_CONDITIONS;
   const nextPeriod: ScreenPeriod = draft.conditions.at(-1)?.period ?? "D";
