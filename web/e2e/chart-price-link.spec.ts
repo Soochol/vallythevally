@@ -50,6 +50,21 @@ test("차트에서 가리킨 가격이 호가주문 창 줄에, 호가 줄에서
   await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
 });
 
+test("차트에서 가리킨 가격은 같은 종목의 다른 차트에 가로선을 만들지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, true, undefined, undefined, undefined, undefined, (windows) => windows.map((w) => (w.id === "cell-1" ? { ...w, symbol: CODE, period: "5m" } : w)));
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await hoverChartAt(page, BASE + 200);
+  await expect(linkedRow(page)).toHaveAttribute("data-price", String(BASE + 200));
+  await expect(chartOf(cell(page, 1))).not.toHaveAttribute("data-linked-price");
+  await expect(chartOf(cell(page, 2))).not.toHaveAttribute("data-linked-price");
+
+  await cellAt(page, "buy", BASE - 100).hover();
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-linked-price", String(BASE - 100));
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-linked-price", String(BASE - 100));
+});
+
 test("포인터를 두고 있는 동안 새 체결이 와도 가리킨 가격과 + 단추가 남는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
