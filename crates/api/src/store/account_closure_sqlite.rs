@@ -42,6 +42,10 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         .bind(WITHDRAWN_AUTHOR_NAME)
         .execute(&mut *connection)
         .await?;
+    sqlx::query("UPDATE community_chat_mentions SET account_id = NULL WHERE account_id = $1")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("UPDATE community_images SET owner_account = NULL WHERE owner_account = $1")
         .bind(&key)
         .execute(&mut *connection)
@@ -68,6 +72,7 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         "DELETE FROM community_inbox_items WHERE account_id = $1",
         "DELETE FROM community_votes WHERE account_id = $1",
         "DELETE FROM community_chat_votes WHERE account_id = $1",
+        "DELETE FROM community_chat_calls WHERE account_id = $1",
         "DELETE FROM community_sanctions WHERE account_id = $1",
         "DELETE FROM user_requests WHERE author_account = $1",
         "DELETE FROM user_request_images WHERE owner_account = $1",

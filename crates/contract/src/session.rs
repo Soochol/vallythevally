@@ -51,6 +51,8 @@ pub struct SessionView {
     #[serde(default)]
     pub nickname: Option<String>,
     #[serde(default)]
+    pub chosen_nickname: Option<String>,
+    #[serde(default)]
     pub email: Option<String>,
 }
 

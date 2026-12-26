@@ -638,6 +638,7 @@ mod tests {
             created_at: 10,
             device_key: None,
             profile: AccountProfile::default(),
+            chosen_nickname: None,
         };
         let ticket = sessions.begin_fill();
         sessions.fill(ticket, hash, &record, 10, 10);

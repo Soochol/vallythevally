@@ -124,12 +124,12 @@ async fn a_screen_opened_by_another_account_cannot_delete_the_signed_in_account(
 async fn a_screen_opened_by_another_account_cannot_rename_the_signed_in_account() {
     let harness = Harness::start().await;
     let (mut browser, alice, _) = switched_from_alice_to_bob(&harness).await;
-    let before = session_of(&mut browser).await["nickname"].clone();
+    let before = session_of(&mut browser).await["chosenNickname"].clone();
 
     let rename = json!({"nickname": "앨리스의이름"}).to_string();
     assert_eq!(answer(browser.send_for_screen(Method::PUT, "/v1/profile/nickname", &rename, &alice).await).await, (409, "account_changed".to_owned()));
 
-    assert_eq!(session_of(&mut browser).await["nickname"], before);
+    assert_eq!(session_of(&mut browser).await["chosenNickname"], before);
 }
 
 #[tokio::test]
@@ -151,7 +151,7 @@ async fn account_requests_without_a_screen_account_go_to_the_session_account() {
 
     let renamed = browser.send(Method::PUT, "/v1/profile/nickname", &json!({"nickname": "밥의이름"}).to_string()).await;
     assert_eq!(renamed.status(), 200);
-    assert_eq!(session_of(&mut browser).await["nickname"], "밥의이름");
+    assert_eq!(session_of(&mut browser).await["chosenNickname"], "밥의이름");
     assert_eq!(browser.post("/v1/session/logout-others", "{}").await.status(), 204);
     let session = format!("{}/v1/session", harness.base);
     assert_eq!(other_device.get(&session).await.status(), 401);
