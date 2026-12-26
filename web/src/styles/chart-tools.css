@@ -117,6 +117,8 @@
 .ind-form-cols { display:flex; flex-direction:column; gap:var(--ctrl-gap); }
 .ind-form-grid { display:grid; gap:var(--ctrl-dlg-pad); }
 .ind-form-sec { display:flex; min-width:0; flex-direction:column; gap:var(--ctrl-gap); }
+.ind-form-sec .ui-seg:not([data-layout=grid]) { flex-wrap:wrap; }
+.ind-form-sec .ui-seg:not([data-layout=grid]) > .ui-seg-item { flex:1 0 auto; }
 .ind-form-heading, .ind-form-note { font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .ind-form-empty, .ind-form-unit { font-size:var(--ctrl-fs-s); color:var(--text-3); }
 .ind-form-switch { min-height:var(--ctl-m); font-size:var(--ctrl-fs-s); }

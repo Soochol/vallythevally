@@ -75,11 +75,15 @@ function openWith(tab: Tab) {
   socket().on.open();
 }
 
+let random = 0;
+
 beforeEach(() => {
+  random = 0;
   now = 1_000_000;
   timers = [];
   sockets = [];
   hub = new FeedHub({
+    random: () => random,
     connect: (url, on) => {
       const s = new FakeSocket(url, on);
       sockets.push(s);
@@ -590,6 +594,25 @@ describe("끊김과 이어 받기", () => {
     expect(a.links().at(-1)).toBe("lost");
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
     expect(a.links().at(-1)).toBe("open");
+  });
+
+  test("재접속과 상한 대기는 브라우저마다 기본 간격의 1~2배로 흩어진다", () => {
+    random = 0.5;
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close();
+    advance(1_499);
+    expect(a.ticketAsks()).toBe(1);
+    advance(1);
+    expect(a.ticketAsks()).toBe(2);
+
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    advance(89_999);
+    expect(a.ticketAsks()).toBe(2);
+    advance(1);
+    expect(a.ticketAsks()).toBe(3);
   });
 
   test("4029 connection_limit 닫힘을 받으면 사유와 함께 끊김을 알리고 60초 뒤에야 다시 시도한다", () => {

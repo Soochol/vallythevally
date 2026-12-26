@@ -168,7 +168,7 @@ test("VI가 발동하면 단일가 상태가 켜지고 동시호가 상태는 �
   rendered.client.clear();
 });
 
-test("가격을 누르면 같은 연동 색·같은 종목의 일반주문창이 받는 가격 선택을 내고, 그런 창이 없거나 복기가 켜져 있으면 누를 수 없다", async () => {
+test("가격을 누르면 같은 연동 그룹·같은 종목의 일반주문창이 받는 가격 선택을 내고, 그런 창이 없거나 복기가 켜져 있으면 누를 수 없다", async () => {
   setup("10:00:00", "a");
   const rendered = renderWithProviders(<Probe />);
   await waitFor(() => expect(ladderOf().onPriceClick).toBeDefined());

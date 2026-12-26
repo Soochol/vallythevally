@@ -1,4 +1,4 @@
-import type { VisitorAccess } from "../../api/generated/VisitorAccess";
+import type { VisitorAccess } from "../../api/generated/contract/VisitorAccess";
 import { pageOfPath } from "../page-rail/pages";
 
 export type SignedOutView =

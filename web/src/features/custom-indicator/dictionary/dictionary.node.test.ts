@@ -41,16 +41,11 @@ describe("함수 사전과 지표 언어", () => {
 });
 
 describe("함수 사전 항목", () => {
-  it("모든 항목에 설명·쓰는 때·넣을 코드·예시·비슷한 말이 있고 인수마다 설명과 처음 값이 있다", () => {
+  it("모든 항목에 설명·넣을 코드·예시·비슷한 말이 있고 인수마다 설명과 처음 값이 있다", () => {
     for (const entry of ENTRIES) {
-      const texts = [entry.ko, entry.description, entry.use, entry.insert, entry.example, entry.synonyms.join(""), ...entry.args.flatMap((arg) => [arg.label, arg.help, arg.initial])];
+      const texts = [entry.ko, entry.description, entry.insert, entry.example, entry.synonyms.join(""), ...entry.args.flatMap((arg) => [arg.label, arg.help, arg.initial])];
       expect([entry.name, texts.filter((text) => text.trim() === "")]).toEqual([entry.name, []]);
     }
-  });
-
-  it("비슷한 것은 사전에 있는 이름을 가리킨다", () => {
-    const names = new Set(ENTRIES.map((entry) => entry.name));
-    expect(ENTRIES.flatMap((entry) => entry.related.filter((name) => !names.has(name)))).toEqual([]);
   });
 
   it("예시와 넣을 코드는 지표로 컴파일되고 값을 하나 이상 그린다", () => {

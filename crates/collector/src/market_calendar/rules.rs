@@ -55,7 +55,7 @@ fn previous_month(month: u8) -> u8 {
 }
 
 fn expected(day: KstDate, timing: MarketCalendarTiming, region: MarketCalendarRegion, kind: MarketCalendarKind, importance: MarketCalendarImportance, name: String, source: &str) -> MarketCalendarEvent {
-    MarketCalendarEvent { day: ContractDate(day), timing, region, kind, importance, name, expected: true, source: source.to_owned() }
+    MarketCalendarEvent { day: ContractDate(day), timing, region, kind, importance, name, expected: true, source: source.to_owned(), market_cap_million_won: None }
 }
 
 pub fn rule_events(first: KstDate, last: KstDate, korea: &KoreanMarket, us_closures: &[KstDate]) -> Vec<MarketCalendarEvent> {

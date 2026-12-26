@@ -136,16 +136,15 @@ pub(crate) struct Admission {
     settings: GuardSettings,
     refused_requests: AtomicU64,
     warned_at_ms: Mutex<HashMap<IpAddr, i64>>,
-    pub(crate) signup_changes: tokio::sync::Mutex<()>,
 }
 
 impl Admission {
     pub(crate) fn unlimited() -> Admission {
-        Admission { limits: None, settings: GuardSettings::default(), refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default(), signup_changes: tokio::sync::Mutex::new(()) }
+        Admission { limits: None, settings: GuardSettings::default(), refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default() }
     }
 
     pub(crate) fn limited(settings: GuardSettings) -> Admission {
-        Admission { limits: Some(Limits::new()), settings, refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default(), signup_changes: tokio::sync::Mutex::new(()) }
+        Admission { limits: Some(Limits::new()), settings, refused_requests: AtomicU64::new(0), warned_at_ms: Mutex::default() }
     }
 
     pub(crate) fn refused_requests(&self) -> u64 {

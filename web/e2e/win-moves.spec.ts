@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
-import { presetById } from "../src/layout/presets";
+import { THREE_WINDOW_PLACEMENT } from "../src/layout/presets";
 import { parsePlacement, type CanvasPlacement, type DockPlacement, type Rect } from "../src/layout/placement";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario, windowHeaderById } from "./harness";
 import { clickWindowAction, doubleClickHead, grabPoint } from "./window-grab";
@@ -382,7 +382,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }]
       await page.setViewportSize(size);
       const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
       const windows: LayoutWindow[] = [{ ...WINDOWS[0]!, link: "a" }, { id: "watchlist", link: "a", kind: "watchlist" }, { id: "screener", link: "a", kind: "screener" }];
-      scenario.documents.saveLayout({ ...layout, windows, placement: structuredClone(presetById("default").placement), revision: layout.revision + 1 });
+      scenario.documents.saveLayout({ ...layout, windows, placement: structuredClone(THREE_WINDOW_PLACEMENT), revision: layout.revision + 1 });
       scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: mode });
       await page.goto("/chart");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");

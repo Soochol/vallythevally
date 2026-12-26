@@ -6,10 +6,11 @@ import { useCell } from "../../stores/layout";
 import { type IndicatorWindowTab, runLatestToastUndo, useSelectionStore } from "../../stores/selection";
 import { CloseIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { isInLayerOpenedFrom } from "../../ui/topLayer";
 import { ChartSettingsSections, useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { moveChatWindowRect } from "../community/chatWindowGeometry";
 import { IndicatorFinder } from "./IndicatorFinder";
-import { cellSelector } from "./open";
+import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 
 const TABS: readonly { id: IndicatorWindowTab; label: string }[] = [
   { id: "indicators", label: "지표" },
@@ -25,6 +26,9 @@ function openerOf(cellId: WindowId): HTMLElement | null {
     ?? document.querySelector<HTMLElement>(`[data-chart-panel-more="${id}"]`)
     ?? document.querySelector<HTMLElement>(cellSelector(cellId));
 }
+
+const opensAnother = (target: Node, cellId: WindowId): boolean =>
+  target instanceof Element && target.closest(`${CHART_POP_TRIGGERS}, [data-indicator-command], [data-indicator-fold], [data-chart-panel-toggle]:not([data-chart-panel-toggle="${CSS.escape(cellId)}"])`) !== null;
 
 function useWindowDrag() {
   const panel = useRef<HTMLDivElement>(null);
@@ -120,7 +124,9 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
       blockChartKeys={false}
       focus={false}
       restoreFocus={false}
-      isInside={() => true}
+      consumeOutside
+      isInside={(target) => drag.panel.current !== null && isInLayerOpenedFrom(drag.panel.current, target)}
+      releasesClick={(target) => opensAnother(target, cellId)}
       onClose={close}
       role="dialog"
       aria-label="지표와 차트 설정"

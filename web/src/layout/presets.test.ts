@@ -2,19 +2,18 @@ import { expect, test } from "vitest";
 import { toWireWindow } from "../persist/windowStates";
 import { readDraftWindows } from "../persist/restore";
 import { WINDOW_KINDS, type WindowKind } from "./kinds";
-import { parsePlacement } from "./placement";
+import { parsePlacement, type Rect } from "./placement";
 import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, type PeriodSettingsMap } from "../chart/settings";
-import { DEFAULT_LAYOUT } from "../stores/layout";
-import { withDefaultChartSettings } from "./chartDefaults";
-import { minWindowSize, toPx, workArea } from "./canvas/geometry";
-import { LAYOUT_PRESETS, layoutFromPreset, presetById, visitorLayout } from "./presets";
+import { minWindowSize, toPx, WINDOW_GAP, workArea } from "./canvas/geometry";
+import { LAYOUT_PRESETS, layoutFromPreset, memberLayout, presetById, visitorLayout } from "./presets";
+
+const SCREEN = { w: 1804, h: 1004 };
 
 test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", () => {
   expect(LAYOUT_PRESETS.map((preset) => preset.id)).toEqual(["default"]);
   for (const preset of LAYOUT_PRESETS) {
     const chartCount = preset.windows.filter((window) => window.kind === "chart").length;
     expect(chartCount).toBeGreaterThanOrEqual(1);
-    expect(preset.windows.some((window) => window.kind === "order")).toBe(false);
 
     const ids = preset.windows.map((window) => window.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -25,34 +24,36 @@ test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", (
       expect(count).toBeLessThanOrEqual(WINDOW_KINDS[kind].maxCount);
     }
 
-    const wireWindows = layoutFromPreset(preset, "id", preset.name, {}).windows.map(toWireWindow);
+    const wireWindows = layoutFromPreset(preset, "id", preset.name, {}, SCREEN).windows.map(toWireWindow);
     expect(readDraftWindows(wireWindows)).not.toBeNull();
 
-    const parsed = parsePlacement(preset.placement);
+    const parsed = parsePlacement(preset.placementFor(SCREEN));
     expect(parsed.dock).not.toBeNull();
     expect(parsed.canvas).not.toBeNull();
     expect([...(parsed.canvas?.order ?? [])].sort()).toEqual([...ids].sort());
   }
 });
 
-test("틀과 첫 실행 레이아웃은 차트 설정을 한 곳에서 만든다", () => {
+test("첫 화면과 기본 틀로 만든 레이아웃은 창과 배치가 같다", () => {
   const presetWindows = LAYOUT_PRESETS.flatMap((preset) => preset.windows);
   expect(presetWindows.filter((window) => "chartSettings" in window)).toEqual([]);
-  expect(DEFAULT_LAYOUT.windows).toEqual(withDefaultChartSettings(presetById("default").windows, {}));
+  const first = memberLayout(SCREEN, {});
+  const created = layoutFromPreset(presetById("default"), "id", "기본", {}, SCREEN);
+  expect([created.windows, created.placement, created.sync]).toEqual([first.windows, first.placement, first.sync]);
 });
 
 test("layoutFromPreset은 틀과 독립된 사본을 만든다", () => {
   const basic = presetById("default");
-  const copy = layoutFromPreset(basic, "custom-id", "기본", {});
+  const copy = layoutFromPreset(basic, "custom-id", "기본", {}, SCREEN);
   expect(copy.id).toBe("custom-id");
   expect(copy.name).toBe("기본");
   expect(copy.windows).not.toBe(basic.windows);
-  expect(copy.placement).not.toBe(basic.placement);
+  expect(copy.placement).toEqual(basic.placementFor(SCREEN));
 });
 
 test("프리셋의 차트는 사용자 기본값, 없으면 주기별 코드 기본값으로 만든다", () => {
   const chartSettingsOf = (templates: PeriodSettingsMap) =>
-    layoutFromPreset(presetById("default"), "id", "기본", templates).windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []));
+    layoutFromPreset(presetById("default"), "id", "기본", templates, SCREEN).windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []));
   const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
   expect(chartSettingsOf({})).toEqual([defaultChartSettings("D")]);
   expect(chartSettingsOf({ D: daily })).toEqual([{ ...daily, v: 2, compare: [], showOhlcChange: false }]);
@@ -88,4 +89,55 @@ test.each([[1324, 808], [1804, 988], [2444, 1348]])("작업 영역 %i×%i에서 
       expect(apart).toBe(true);
     }
   }
+});
+
+const memberBoxes = (width: number, height: number) => {
+  const layout = memberLayout({ w: width, h: height }, {});
+  return new Map<WindowKind, Rect>(layout.windows.map((window) => [window.kind, toPx(layout.placement.canvas!.rects[window.id]!, workArea(width, height)!)]));
+};
+
+const expectMinimumsWithoutOverlap = (boxes: ReadonlyMap<WindowKind, Rect>) => {
+  const all = [...boxes];
+  for (const [kind, box] of all) {
+    expect(box.w).toBeGreaterThanOrEqual(minWindowSize(kind).w - 0.5);
+    expect(box.h).toBeGreaterThanOrEqual(minWindowSize(kind).h - 0.5);
+    for (const [other, next] of all) {
+      if (other === kind) continue;
+      const apart = box.x + box.w <= next.x + 0.5 || next.x + next.w <= box.x + 0.5 || box.y + box.h <= next.y + 0.5 || next.y + next.h <= box.y + 0.5;
+      expect(apart, `${kind}·${other}`).toBe(true);
+    }
+  }
+};
+
+test.each([[1804, 868], [1804, 988], [2444, 1348]])("작업 영역 %i×%i에서 가입자 처음 배치는 차트, 호가주문과 그 아래 체결 둘, 관심종목의 세 열이다", (width, height) => {
+  const boxes = memberBoxes(width, height);
+  const box = (kind: WindowKind) => boxes.get(kind)!;
+
+  expect([...boxes.keys()]).toEqual(["chart", "order", "trades", "program", "watchlist"]);
+  expectMinimumsWithoutOverlap(boxes);
+  for (const column of [box("chart"), box("watchlist")]) expect([column.y, column.h]).toEqual([0, height]);
+  expect(box("chart").x).toBe(0);
+  expect(box("watchlist").x + box("watchlist").w).toBeCloseTo(width);
+  expect(box("order").h).toBeCloseTo(minWindowSize("order").h);
+  expect(box("trades").x).toBeCloseTo(box("order").x);
+  expect(box("program").x + box("program").w).toBeCloseTo(box("order").x + box("order").w);
+  for (const tape of [box("trades"), box("program")]) {
+    expect(tape.y).toBeCloseTo(box("order").h + WINDOW_GAP);
+    expect(tape.y + tape.h).toBeCloseTo(height);
+  }
+});
+
+test.each([[1164, 628], [1324, 808]])("호가주문 아래에 체결이 들어갈 높이가 없는 작업 영역 %i×%i에서는 체결 둘을 호가주문 옆에 쌓는다", (width, height) => {
+  const boxes = memberBoxes(width, height);
+  const box = (kind: WindowKind) => boxes.get(kind)!;
+
+  expectMinimumsWithoutOverlap(boxes);
+  expect(box("order").h).toBe(height);
+  expect(box("trades").x).toBeCloseTo(box("order").x + box("order").w + WINDOW_GAP);
+  expect(box("program").x).toBeCloseTo(box("trades").x);
+  expect(box("program").y).toBeCloseTo(box("trades").h + WINDOW_GAP);
+});
+
+test("휴대폰에서 처음 로그인해도 PC에서 쓸 수 있는 배치를 만든다", () => {
+  expect(memberLayout({ w: 274, h: 752 }, {}).placement.canvas!.rects).toEqual(memberLayout({ w: 1164, h: 752 }, {}).placement.canvas!.rects);
 });

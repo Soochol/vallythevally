@@ -39,7 +39,7 @@ test("연동 종목이 없는 창에서 종목 검색과 활성 차트 종목 �
   mount(qc);
 
   expect(screen.getByText("연동된 종목이 없습니다")).toBeTruthy();
-  expect(screen.getByText("B 색에 연결된 종목이 없습니다.")).toBeTruthy();
+  expect(screen.getByText("그룹 2에 연결된 종목이 없습니다.")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "종목 검색" }));
   expect(activeWindowId()).toBe("order");

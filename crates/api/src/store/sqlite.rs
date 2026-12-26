@@ -3,11 +3,12 @@ use super::audit_sqlite::append_audit_in;
 use super::change_hub::{ChangeHub, ChangeSubscription};
 use super::email_login_sqlite::purge_email_logins_in;
 use super::login_sqlite::{SignupRules, VerifiedMethod, enter_identity_in};
+use super::service_settings_sqlite::{VisitorAccessCell, visitor_access_in};
 use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
+use super::{AccountProfile, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
 use crate::secrets::{Secret, sha256, sha256_bytes};
 use contract::audit::AuditEvent;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
@@ -38,6 +39,7 @@ pub struct SqliteStore {
     pub(super) document_body_reads: Arc<AtomicU64>,
     sessions: SessionCache,
     pub(super) attendance: AttendanceCache,
+    pub(super) visitor_access: VisitorAccessCell,
 }
 
 pub(crate) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -110,14 +112,16 @@ impl SqliteStore {
             .pragma("recursive_triggers", "ON");
         let mut writer = SqliteConnection::connect_with(&writing).await?;
         sqlx::migrate!("./migrations-sqlite").run(&mut writer).await?;
+        let visitor_access = VisitorAccessCell::default();
+        visitor_access.set(visitor_access_in(&mut writer).await?);
         let checkpointer = SqliteConnection::connect_with(&shared).await?;
         let readers = SqlitePoolOptions::new().max_connections(READERS).connect_with(shared.read_only(true)).await?;
         let changes = ChangeHub::default();
         let change_deliveries = Arc::new(AtomicU64::new(0));
         let sessions = SessionCache::default();
-        let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone() });
+        let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone(), visitor_access: visitor_access.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default() };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -263,30 +267,6 @@ impl SqliteStore {
 
     pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
         sqlx::query_scalar("SELECT created_at FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await
-    }
-
-    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
-        let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton = 1").fetch_optional(&self.readers).await?;
-        let Some((signup, max_accounts)) = row else { return Ok(SignupSettings::default()) };
-        Ok(SignupSettings {
-            gate: SignupGate::parse(&signup).ok_or_else(|| corrupt("service_settings.signup"))?,
-            max_accounts: max_accounts.map(u32::try_from).transpose().map_err(decode_error)?,
-        })
-    }
-
-    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
-        self.synced(move |connection| {
-            Box::pin(async move {
-                sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
-                    .bind(settings.gate.as_str())
-                    .bind(settings.max_accounts.map(i64::from))
-                    .bind(now)
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(()))
-            })
-        })
-        .await
     }
 
     pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {

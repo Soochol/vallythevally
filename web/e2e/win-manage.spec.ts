@@ -215,7 +215,7 @@ test("새 차트 창에 이 칸 범위로 그린 드로잉은 레이아웃을 �
   await expect(page.getByRole("status").filter({ hasText: "드로잉을 저장하지 못했습니다" })).toHaveCount(0);
 });
 
-test("닫기 버튼은 창 머리에서 연동 색 점에 가리지 않고 버튼 전체가 눌린다", async ({ page, scenario }) => {
+test("닫기 버튼은 창 머리에서 연동 그룹 점에 가리지 않고 버튼 전체가 눌린다", async ({ page, scenario }) => {
   twoSamsungCharts(scenario);
   await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");

@@ -16,7 +16,6 @@ const MAX_WIDTH = 5;
 const HISTOGRAM_OPACITY = 0.32;
 
 export interface BuiltinSource {
-  readonly name: string;
   readonly base: string;
   readonly source: string;
   readonly look: CustomIndicatorLook;
@@ -281,7 +280,6 @@ export function builtinSource(configs: readonly IndicatorConfig[], period: Perio
   const { setup = [], lines } = drawn;
   const base = KINDS[first.spec.kind].label;
   return {
-    name: `내 ${base}`,
     base,
     source: [...setup, ...lines.map(plotStatement)].join("\n"),
     look: {

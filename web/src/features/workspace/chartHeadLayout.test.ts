@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type ChartHeadLayoutInput, resolveChartHeadLayout, settingsTextFits } from "./chartHeadLayout";
+import { type ChartHeadLayoutInput, resolveChartHeadLayout } from "./chartHeadLayout";
 
 const base = (over: Partial<ChartHeadLayoutInput> = {}): ChartHeadLayoutInput => ({
   width: 640,
@@ -80,14 +80,5 @@ describe("resolveChartHeadLayout", () => {
     expect(resolveChartHeadLayout(base({ width: 360, matchedDay: true }))).toEqual({ period: "compact", tools: "inline" });
     expect(resolveChartHeadLayout(base({ width: 827, variant: "dock", matchedDay: true }))).toEqual({ period: "compact", tools: "inline" });
     expect(resolveChartHeadLayout(base({ width: 828, variant: "dock", matchedDay: true }))).toEqual({ period: "expanded", tools: "inline" });
-  });
-});
-
-describe("settingsTextFits", () => {
-  test("가격이 먼저 보이도록 좁은 머리에서는 글자를 뺀다", () => {
-    expect(settingsTextFits(base({ width: 510 }))).toBe(false);
-    expect(settingsTextFits(base({ width: 540 }))).toBe(true);
-    expect(settingsTextFits(base({ width: 567, hasReplaySlot: true }))).toBe(false);
-    expect(settingsTextFits(base({ width: null }))).toBe(true);
   });
 });

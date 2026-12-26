@@ -83,12 +83,12 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
           this.deliver(item.symbol, "trades", "combined", { channel: "trades", data: [...item.prints] });
           break;
         }
-        case "book": {
+        case "book":
           this.deliver(item.symbol, "book", item.venue, { channel: "book", data: item.state });
-          const { atMs, expected } = item.state;
-          if (item.venue === "combined" && expected !== null && expected.price > 0) this.deliver(item.symbol, "expected", "combined", { channel: "expected", data: { atMs, price: expected.price, previousClose: 0 } });
           break;
-        }
+        case "expected":
+          this.deliver(item.symbol, "expected", "combined", { channel: "expected", data: item.state });
+          break;
         case "quote":
           this.deliver(item.symbol, "quote", item.venue, { channel: "quote", data: item.state });
           break;

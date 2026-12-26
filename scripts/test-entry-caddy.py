@@ -131,6 +131,7 @@ class EntryCaddyTest(unittest.TestCase):
         (web / "index.html").write_text(INDEX)
         (web / "vault.html").write_text("<!doctype html>vault")
         (web / "assets" / "engine.wasm").write_bytes(b"\0asm" + b"\0" * 4000)
+        (web / "assets" / "feedWorker-abcd1234.js").write_text("self")
         (web / "vault-csp.caddy").write_text("import vault-csp-direct\n")
         (vault / "vault-config.json").write_text("{}")
         self.live = self.caddy_dir / "Caddyfile"
@@ -252,6 +253,18 @@ class EntryCaddyTest(unittest.TestCase):
                 status, headers, _ = send("vault.retrading.io", "/vault.html")
                 self.assertEqual((status, headers["origin-agent-cluster"]), (200, "?1"))
                 self.assertIn("frame-ancestors https://retrading.io", headers["content-security-policy"])
+
+        for send in (self.tunnel, self.direct):
+            for host, path, cached in (
+                (APP, "/assets/engine.wasm", "public, max-age=31536000, immutable"),
+                (APP, "/assets/feedWorker-abcd1234.js", None),
+                (APP, "/assets/gone-abcd1234.js", None),
+                (APP, "/", None),
+                ("vault.retrading.io", "/assets/engine.wasm", None),
+            ):
+                with self.subTest(entrance=send.__name__, host=host, cached=path):
+                    status, headers, _ = send(host, path)
+                    self.assertEqual((status, headers["cache-control"]), (200, cached))
 
         for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.retrading.io", "/v1/feed")):
             with self.subTest(host=host, path=path):

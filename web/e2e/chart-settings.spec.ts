@@ -4,6 +4,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
+import { formatVolume } from "../src/lib/format";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
@@ -449,8 +450,10 @@ async function reload(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
+const volumeRatio = (from: number, to: number) => `${to > from ? "+" : ""}${(Math.round(to / from * 10000) / 100).toFixed(2)}%`;
+
 const ohlcCells = (bar: Bar, prev: Bar | null) =>
-  ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`);
+  ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`).concat(`량${formatVolume(bar.v)}${prev?.v ? ` (${volumeRatio(prev.v, bar.v)})` : ""}`);
 
 const PRICE_MA: IndicatorConfig = { id: "ma-price", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
 const VOLUME_ID = SAVED_CHART_BASE_SETTINGS.indicators[0]!.id;
@@ -609,7 +612,7 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
   scenario.live.emit({ type: "sub_error", sub: scenario.live.subscriptions().find((s) => s.symbol === "005930")!.sub, code: "realtime_limit" });
   await expect(cell(page).locator(".chart-legend").getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true })).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(ohlc(page).locator(":scope > span")).toHaveCount(4);
+  await expect(ohlc(page).locator(":scope > span")).toHaveCount(5);
   await ohlc(page).evaluate((line) => {
     const rebuilt: string[] = [];
     let shown = line.textContent;
@@ -996,7 +999,7 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
   }).toPass();
 });
 
-test("지표와 차트 설정 창은 내부 조작과 차트 캔버스 클릭으로 닫히지 않고 단추·Esc·닫기로 닫힌다", async ({ page }) => {
+test("지표와 차트 설정 창은 내부 조작으로는 남고 차트 캔버스 클릭·단추·Esc·닫기로 닫힌다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
@@ -1013,8 +1016,10 @@ test("지표와 차트 설정 창은 내부 조작과 차트 캔버스 클릭으
 
   const canvasBox = (await chartOf(cell(page)).locator("canvas").first().boundingBox())!;
   await page.mouse.click(canvasBox.x + 40, canvasBox.y + canvasBox.height - 40);
-  await expect(rightPanel(page)).toBeVisible();
+  await expect(rightPanel(page)).toBeHidden();
 
+  await toggle.click();
+  await expect(rightPanel(page)).toBeVisible();
   await toggle.click();
   await expect(rightPanel(page)).toBeHidden();
 
@@ -1052,12 +1057,12 @@ test("지표 설정 카드에서 연 색 창을 Esc로 닫아도 카드는 남�
   await expect(rsiDetail).toBeVisible();
 });
 
-test("지표와 차트 설정 창은 다른 창을 클릭해도 닫히지 않는다", async ({ page }) => {
+test("지표와 차트 설정 창은 다른 창을 클릭하면 닫힌다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
   await openSettings(page);
   await popover(page).getByRole("switch", { name: /^가로 격자선/ }).click();
   await clickOutsideOnWatchlist(page);
-  await expect(popover(page)).toBeVisible();
+  await expect(popover(page)).toBeHidden();
 });

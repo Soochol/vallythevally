@@ -364,8 +364,7 @@ test("재무지표를 켜면 재무자료 상태가 보이고 끄면 함께 사�
   await revenueRow.getByRole("button", { name: /(지우기|패널 닫기)$/ }).click();
   await expect(revenueRow).toHaveCount(0);
   await expect(status).toHaveCount(0);
-  await expect(reopened).toBeVisible();
-  await closeAdd(page);
+  await expect(reopened).toBeHidden();
   await saveLayout(page);
   await pollSaved(kinds).not.toContain("revenue");
 });

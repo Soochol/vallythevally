@@ -381,27 +381,29 @@ test.describe("범례 패널 회귀", () => {
     await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [{ id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, { id: "rsi0", spec: { period: 9 } }, { id: "rsi1", spec: { period: 25 } }, ...Array.from({ length: 4 }, (_, i) => ({ id: `rsi${i + 2}` }))] });
   });
 
-  test("범례 줄의 숨기기·지우기는 평소 숨겨지고 호버 시 나타나며 접힌 패널에는 펼치기 화살표가 늘 보인다", async ({ page, scenario }) => {
+  test("범례 줄의 단추는 줄에 올릴 때만 수치 대신 나오고 접힌 패널에는 펼치기 화살표가 늘 보인다", async ({ page, scenario }) => {
     await open(page, scenario);
     const box = await cell(page).boundingBox();
     if (!box) throw new Error("차트가 없습니다");
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
 
-    const opacityOf = (id: string, command: string) =>
-      row(page, id).locator(`[data-indicator-command="${command}"]`).evaluate((node) => getComputedStyle(node).opacity);
-
-    for (const id of ["volume", "rsi"]) {
-      await expect(row(page, id).locator("[data-indicator-command]:visible")).toHaveCount(2);
-      for (const command of ["toggle", "remove"]) await expect.poll(() => opacityOf(id, command)).toBe("0");
+    const commands = (id: string) => row(page, id).locator("[data-indicator-command]:visible");
+    const values = row(page, "volume").locator("[data-indicator-values]");
+    await expect(values).toBeVisible();
+    for (const id of ["volume", "rsi"]) await expect(commands(id)).toHaveCount(0);
+    const { x, y, width, height } = (await row(page, "volume").boundingBox())!;
+    for (let at = width - 1; at > 0; at -= 2) {
+      await page.mouse.move(x + at, y + height / 2);
+      expect(await commands("volume").count(), `줄 왼쪽에서 ${at}px`).toBe(4);
+      expect(await values.isVisible(), `줄 왼쪽에서 ${at}px`).toBe(false);
     }
-    await row(page, "volume").hover();
-    for (const command of ["toggle", "remove"]) await expect.poll(() => opacityOf("volume", command)).toBe("1");
-    await expect(row(page, "volume").locator("[data-indicator-command]:visible")).toHaveCount(4);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
+    await expect(values).toBeVisible();
+    await expect(commands("volume")).toHaveCount(0);
 
     await collapsePanel(page, "RSI");
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
     await expect(row(page, "rsi").getByRole("button", { name: /패널 펼치기/ })).toBeVisible();
-    await expect.poll(() => opacityOf("rsi", "collapse")).toBe("1");
-    await expect.poll(() => opacityOf("rsi", "remove")).toBe("0");
+    await expect(commands("rsi")).toHaveCount(1);
   });
 });

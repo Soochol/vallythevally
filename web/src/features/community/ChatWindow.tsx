@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { type ChatWindowRect, useCommPanelStore } from "../../stores/commPanel";
+import { useCodeSheet } from "../../stores/customIndicatorStage";
 import { ChatTab } from "./ChatTab";
 import {
   CHAT_WINDOW_GAP,
@@ -22,7 +23,6 @@ import "./chat.css";
 import "./community.css";
 
 const RESIZE_CORNERS: readonly ChatResizeCorner[] = ["nw", "ne", "sw", "se"];
-const SIDE_SHEET_SELECTOR = ".comm-sheet";
 
 type ActiveInteraction =
   | {
@@ -52,7 +52,7 @@ interface ChatAreas {
   readonly opening: ChatBounds;
 }
 
-function measureChatAreas(container: HTMLElement | null): ChatAreas {
+function measureChatAreas(container: HTMLElement | null, codeSheet: HTMLElement | null): ChatAreas {
   const screen: ChatBounds = {
     left: CHAT_WINDOW_GAP,
     top: CHAT_WINDOW_GAP,
@@ -61,10 +61,9 @@ function measureChatAreas(container: HTMLElement | null): ChatAreas {
   };
   if (container === null) return { screen, opening: screen };
   const body = container.getBoundingClientRect();
-  const sheet = container.querySelector<HTMLElement>(SIDE_SHEET_SELECTOR)?.getBoundingClientRect();
   const left = body.left + CHAT_WINDOW_GAP;
   const top = body.top + CHAT_WINDOW_GAP;
-  const freeRight = sheet !== undefined && sheet.width > 0 ? Math.min(body.right, sheet.left) : body.right;
+  const freeRight = codeSheet === null ? body.right : Math.min(body.right, codeSheet.getBoundingClientRect().left);
   return {
     screen,
     opening: {
@@ -85,8 +84,9 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
   const setChatRect = useCommPanelStore((s) => s.setChatRect);
   const closeChat = useCommPanelStore((s) => s.closeChat);
 
+  const codeSheet = useCodeSheet((s) => s.element);
   const windowRef = useRef<HTMLElement | null>(null);
-  const [areas, setAreas] = useState<ChatAreas>(() => measureChatAreas(containerRef.current));
+  const [areas, setAreas] = useState<ChatAreas>(() => measureChatAreas(containerRef.current, codeSheet));
   const screenRef = useRef<ChatBounds>(areas.screen);
   const [draftRect, setDraftRect] = useState<ChatWindowRect | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -97,48 +97,23 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
     if (container === null) return;
 
     const syncBounds = () => {
-      const next = measureChatAreas(container);
+      const next = measureChatAreas(container, codeSheet);
       screenRef.current = next.screen;
       setAreas((prev) => (sameBounds(prev.screen, next.screen) && sameBounds(prev.opening, next.opening) ? prev : next));
     };
 
     syncBounds();
 
-    let observedSheet: HTMLElement | null = null;
     const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncBounds) : null;
     resizeObserver?.observe(container);
-
-    const syncSheetObserver = () => {
-      const sheet = container.querySelector<HTMLElement>(SIDE_SHEET_SELECTOR);
-      if (sheet === observedSheet) return;
-      if (observedSheet !== null) {
-        resizeObserver?.unobserve(observedSheet);
-      }
-      observedSheet = sheet;
-      if (observedSheet !== null) {
-        resizeObserver?.observe(observedSheet);
-      }
-      syncBounds();
-    };
-
-    syncSheetObserver();
-
-    const mutationObserver =
-      typeof MutationObserver !== "undefined"
-        ? new MutationObserver(() => {
-            syncSheetObserver();
-          })
-        : null;
-    mutationObserver?.observe(container, { childList: true, subtree: false });
-
+    if (codeSheet) resizeObserver?.observe(codeSheet);
     window.addEventListener("resize", syncBounds);
 
     return () => {
       window.removeEventListener("resize", syncBounds);
-      mutationObserver?.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [containerRef]);
+  }, [containerRef, codeSheet]);
 
   useEffect(() => {
     const node = windowRef.current;

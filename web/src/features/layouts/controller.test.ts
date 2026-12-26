@@ -45,6 +45,7 @@ function setup(overrides: Partial<Parameters<typeof createLayoutCommands>[0]> = 
     restore: (value, options) => restoreLayout(value, { unsaved: () => null }, [], options),
     install,
     uuid: () => "copy",
+    workspaceSize: () => ({ w: 1804, h: 1004 }),
     ...overrides,
   });
 }
@@ -492,7 +493,7 @@ test("createFromPreset은 현재 초안을 저장하지 않고 새 id로 틀을 
   expect(created).toHaveLength(1);
   expect(created[0]?.id).toBe("preset-default-copy");
   expect(created[0]?.name).toBe("기본 2");
-  expect(created[0]?.windows.map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
+  expect(created[0]?.windows.map((window) => window.kind)).toEqual(["chart", "order", "trades", "program", "watchlist"]);
   expect(install).toHaveBeenCalledOnce();
   expect(install.mock.calls[0]![0].layout.id).toBe("preset-default-copy");
   expect(sent).toHaveLength(0);

@@ -198,7 +198,8 @@ export const TapeCell = memo(function TapeCell({
   const headTone = headRate !== null && headRate > 0 ? "tm-up" : headRate !== null && headRate < 0 ? "tm-down" : "";
 
   const expectedPrice = show.vi && expected !== null ? expected.price : null;
-  const expectedRate = expected !== null ? rateOf(expected.price, prevClose) : null;
+  const expectedBase = expectedQuote !== null ? expectedQuote.price - expectedQuote.change : prevClose;
+  const expectedRate = expected !== null ? rateOf(expected.price, expectedBase) : null;
 
   const askTotal = view?.totalAsk ?? 0;
   const bidTotal = view?.totalBid ?? 0;

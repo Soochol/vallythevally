@@ -60,7 +60,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("박수철");
-  await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:blessp0319@gmail.com");
+  await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:help@retrading.io");
   await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByText("출석 날짜", { exact: true })).toBeVisible();
   await expect(page.getByText(/누적 출석일 집계 및 계정 레벨 산정/)).toBeVisible();

@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("저장된 마지막 연동 색이 없으면 null, 유효한 색이면 왕복하고 clearLastLink로 비운다", () => {
+test("저장된 마지막 연동 그룹이 없으면 null, 유효한 색이면 왕복하고 clearLastLink로 비운다", () => {
   const store = memoryStorage();
   const get = () => store;
   expect(readLastLink(get)).toBeNull();

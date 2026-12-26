@@ -21,7 +21,7 @@ beforeEach(() => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
 });
 
-test("차트 창을 더하면 활성 칸의 내용과 상속한 연동 색을 가진 새 창이 활성 칸이 된다", () => {
+test("차트 창을 더하면 활성 칸의 내용과 상속한 연동 그룹을 가진 새 창이 활성 칸이 된다", () => {
   const source = chartWindows(layout())[0]!;
   useLayoutStore.getState().setPeriod(source.id, "W");
   addWindow("chart", room);

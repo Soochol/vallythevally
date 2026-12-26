@@ -80,7 +80,7 @@ test("되돌리기로 사라진 창의 잠금은 같은 id를 받은 새 창에 
   expect(locked(added)).toBe(false);
 });
 
-test("차트를 닫고 연동 색의 종목을 바꾼 뒤 되돌리면 그 색의 호가주문이 돌아온 차트의 종목을 따른다", () => {
+test("차트를 닫고 연동 그룹의 종목을 바꾼 뒤 되돌리면 그 색의 호가주문이 돌아온 차트의 종목을 따른다", () => {
   state().closeWindow(CHART_B);
   state().sendSymbolToLink("b", CHART_A, NAVER);
   expect(symbolOf(ORDER_B)).toBe("035420");
@@ -108,7 +108,7 @@ test("한 벌을 닫고 그 색을 다른 차트에 쓴 뒤 되돌려도 차트�
   expect(new Set([CHART_B, ORDER_B, other].map(symbolOf)).size).toBe(1);
 });
 
-test("종목이 고정된 차트는 연동 색과 다른 자기 종목으로 돌아오고 그 색의 종목을 바꾸지 않는다", () => {
+test("종목이 고정된 차트는 연동 그룹과 다른 자기 종목으로 돌아오고 그 색의 종목을 바꾸지 않는다", () => {
   const other = windowId("cell-2");
   open(chart(other, "b", "000660"));
   state().setWindowSymbol(CHART_B, NAVER);

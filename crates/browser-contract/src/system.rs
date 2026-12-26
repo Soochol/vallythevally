@@ -482,15 +482,7 @@ pub struct TradingHoursOverride {
     pub close_minute: u16,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum VisitorAccess {
-    #[default]
-    Closed,
-    Charts,
-    Realtime,
-}
+pub use contract::ops::VisitorAccess;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

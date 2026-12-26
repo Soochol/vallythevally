@@ -37,14 +37,15 @@ test("마우스를 올려도 툴팁은 뜨지 않고 기본 title만 숨기며 �
 
   await search.focus();
   await page.clock.runFor(400);
-  await expect(tip).toHaveText("종목 검색/");
+  await expect(tip).toHaveText("종목 검색");
 });
 
-test("단축키가 있는 명령의 툴팁은 키보드 초점에서 이름 옆에 키 칩을 붙인다", async ({ page }) => {
+test("단축키가 있는 명령의 툴팁은 이름만 보인다", async ({ page }) => {
   await open(page);
   await searchButton(page).focus();
   const tip = page.getByRole("tooltip");
-  await expect(tip.locator("kbd")).toHaveText("/");
+  await expect(tip).toHaveText("종목 검색");
+  await expect(tip.locator("kbd")).toHaveCount(0);
 });
 
 test("키보드 포커스는 기다리지 않고 툴팁을 띄운다", async ({ page }) => {
@@ -52,5 +53,5 @@ test("키보드 포커스는 기다리지 않고 툴팁을 띄운다", async ({ 
   await open(page);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await searchButton(page).focus();
-  await expect(page.getByRole("tooltip")).toHaveText("종목 검색/");
+  await expect(page.getByRole("tooltip")).toHaveText("종목 검색");
 });

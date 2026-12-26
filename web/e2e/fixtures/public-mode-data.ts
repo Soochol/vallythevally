@@ -2,7 +2,7 @@ import type { Request } from "@playwright/test";
 import type { AccountProvider } from "../../src/api/accountTypes";
 import type { ApiError } from "../../src/api/generated/ApiError";
 import type { ServerModeKind } from "../../src/api/generated/ServerModeKind";
-import type { VisitorAccess } from "../../src/api/generated/VisitorAccess";
+import type { VisitorAccess } from "../../src/api/generated/contract/VisitorAccess";
 import type { StoredDocument } from "../../src/api/generated/contract/StoredDocument";
 import type { DocumentKind } from "../../src/api/generated/contract/DocumentKind";
 import { defaultCommunityBaselineReply } from "./communityLevel";

@@ -60,7 +60,7 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
     <div className="mw-gate" data-testid="unlinked-empty-state">
       <EmptyState title="연동된 종목이 없습니다" action="종목 검색" onAction={openSearch}>
         <div className="mw-unlinked-body">
-          {winLink !== null && <p>{linkLabel(winLink)} 색에 연결된 종목이 없습니다.</p>}
+          {winLink !== null && <p>그룹 {linkLabel(winLink)}에 연결된 종목이 없습니다.</p>}
           {canPullActive && (
             <button
               type="button"

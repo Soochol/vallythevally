@@ -1,34 +1,43 @@
 import { EditorView } from "@codemirror/view";
-import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
-import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis } from "../../wasm/script/script";
-import { CloseIcon } from "../../ui/icons";
+import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, keepCodePanelLayout, useCodePanelLayout } from "../../persist/codePanelLayout";
+import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
+import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSummaryLine } from "../../wasm/script/script";
+import { ChevronIcon, CloseIcon, MoreIcon, UndoIcon } from "../../ui/icons";
 import { CodeEditor } from "../backtest-page/CodeEditor";
 import { offsetAt } from "../backtest-page/codeText";
 import { plainMessage } from "../backtest-page/report/plainMessage";
 import { useLasting } from "../backtest-page/useLasting";
+import { Menu, type MenuItem } from "../menu/Menu";
+import { Select } from "../menu/Select";
+import { TextButton } from "../ui/WindowRows";
 import { argHelpAt } from "./argHelp";
 import { changeBetween } from "./code/change";
 import { fixFor } from "./code/fix";
-import { addPlotLine, codeNumbers, MAX_PLOTS, removeDrawn, setNumber, type CodeNumber, type NumberEdit } from "./code/plots";
+import { addPlotLine, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
 import { drawnLabels } from "./drawnLabels";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
 import type { DictionaryEntry } from "./dictionary/types";
 import { indicatorExtensions, showDrop, type EditorHooks } from "./editorExtensions";
-import { HeadNumbers } from "./HeadNumbers";
 import { Knobs } from "./Knobs";
 import { useIndicatorLanguage } from "./language";
+import { drawnOn, LineLookPopover } from "./LineTools";
 import { MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS } from "./panelSession";
-import { nextColor, PlotRows } from "./PlotRows";
+import { nextColor } from "./plotColors";
 import { saveText, type SaveView } from "./saveStatus";
+import { SplitHandle } from "./SplitHandle";
 import type { Place, PlotLook } from "./types";
 import { useLineValues } from "./useLineValues";
-import { createValueColumn } from "./valueColumn";
+import { createValueColumn, type LineLook } from "./valueColumn";
 import "./indicatorEditor.css";
 
 const ERROR_DELAY_MS = 700;
 const NO_DIAGNOSTICS: readonly ScriptDiagnostic[] = [];
+const MIN_CODE_WIDTH = 300;
+const MIN_DICTIONARY_WIDTH = 200;
+const PLACES = [{ value: "auto", label: "저절로" }, { value: "price", label: "봉 위" }, { value: "own", label: "아래 패널" }] as const;
 
 export interface IndicatorEditorProps {
   cellId: WindowId;
@@ -54,10 +63,8 @@ export interface IndicatorEditorProps {
   onPlotLook(label: string, patch: Partial<PlotLook>): void;
   place: Place;
   onPlace(place: Place): void;
-  numberKeys: readonly (string | null)[] | null;
   onTune(index: number, value: number): boolean;
   onFill(name: string, description: string): void;
-  onNew(): void;
   loading: boolean;
   onLoading(open: boolean): void;
   load(anchor: RefObject<HTMLButtonElement | null>): ReactNode;
@@ -67,13 +74,14 @@ export interface IndicatorEditorProps {
 interface Drawn {
   readonly indicator: ScriptIndicator;
   readonly source: string;
+  readonly summary: readonly ScriptSummaryLine[];
 }
 
 function useLastDrawn(analysis: ScriptIndicatorAnalysis | null, source: string): Drawn | null {
   const [last, setLast] = useState<Drawn | null>(null);
   if (!analysis?.ok) return last;
-  if (last?.indicator !== analysis.indicator || last.source !== source) setLast({ indicator: analysis.indicator, source });
-  return { indicator: analysis.indicator, source };
+  if (last?.indicator !== analysis.indicator || last.source !== source) setLast({ indicator: analysis.indicator, source, summary: analysis.summary });
+  return { indicator: analysis.indicator, source, summary: analysis.summary };
 }
 
 export function IndicatorEditor(props: IndicatorEditorProps) {
@@ -88,6 +96,12 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const [cursor, setCursor] = useState({ line: 1, offset: 0 });
   const [dropLabel, setDropLabel] = useState<string | null>(null);
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [startedEmpty] = useState(() => source.trim() === "");
+  const dictionaryOpen = useCodePanelLayout((s) => s.dictionaryOpen) ?? startedEmpty;
+  const dictionaryWidth = useCodePanelLayout((s) => s.dictionaryWidth);
 
   const drawn = useLastDrawn(analysis, source);
   const broken = analysis !== null && !analysis.ok;
@@ -95,9 +109,17 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const diagnostics = useMemo(() => (showError && analysis && !analysis.ok ? analysis.diagnostics : NO_DIAGNOSTICS), [showError, analysis]);
   const diagnostic = diagnostics[0];
   const fix = diagnostic ? fixFor(source, diagnostic) : null;
-  const numbers = useMemo(() => codeNumbers(drawn?.source ?? ""), [drawn?.source]);
-  const meaning = analysis?.ok ? analysis.summary.find((line) => line.line === cursor.line)?.text : undefined;
-  const argHelp = useMemo(() => argHelpAt(source, cursor.offset), [source, cursor.offset]);
+  const aligned = drawn !== null && drawn.source.split("\n").length === source.split("\n").length;
+  const meaning = aligned ? drawn.summary.find((line) => line.line === cursor.line)?.text : undefined;
+  const looks = useMemo(() => new Map(aligned ? source.split("\n").flatMap((_, index): [number, LineLook][] => {
+    const [first, ...others] = drawnOn(drawn.indicator, index + 1).filter(({ at }) => at === index + 1);
+    if (!first) return [];
+    const look = plots.find((one) => one.label === first.label);
+    return [[index + 1, { name: [first, ...others].map((item) => item.label).join(", "), color: isIndicatorColor(look?.color) ? indicatorCssColor(look.color) : "var(--text-3)", hidden: look?.view === "hidden" }]];
+  }) : []), [aligned, drawn, source, plots]);
+  const params = aligned ? drawn.indicator.params.filter(({ at }) => at.line <= cursor.line && cursor.line <= at.endLine) : [];
+  const drawnCount = drawn ? drawnLabels(drawn.indicator).length : 0;
+  const arg = useMemo(() => argHelpAt(source, cursor.offset)?.slots.find((slot) => slot.active), [source, cursor.offset]);
   const growable = useMemo(() => language !== null && drawn !== null && addPlotLine(drawn.source, language.accepts) !== null, [language, drawn?.source]);
 
   const apply = (next: string) => {
@@ -114,13 +136,6 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   const carryRename = (edit: NumberEdit) => {
     if (edit.renamed) carryLook(edit.renamed.from, edit.renamed.to);
-  };
-
-  const changeNumber = (number: CodeNumber, value: number) => {
-    if (!language || props.onTune(numbers.indexOf(number), value)) return;
-    const edit = setNumber(source, number, value, language.accepts);
-    apply(edit.source);
-    carryRename(edit);
   };
 
   const addLine = () => {
@@ -173,9 +188,17 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
       touched.current = true;
     },
   };
-  const [column] = useState(createValueColumn);
+  const [picked, setPicked] = useState<number | null>(null);
+  const pickedButton = useRef<HTMLElement | null>(null);
+  const pickedItems = picked !== null && aligned ? drawnOn(drawn.indicator, picked).filter(({ at }) => at === picked) : [];
+  const [column] = useState(() => createValueColumn((line, button) => {
+    pickedButton.current = button;
+    setPicked((now) => (now === line ? null : line));
+  }));
   const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, EditorView.lineWrapping]);
   useLineValues(column, { cellId: props.cellId, language, drawn, source, broken, params: props.params, plots });
+
+  useLayoutEffect(() => column.label(looks, picked), [column, looks, picked]);
 
   const goTo = (at: ScriptDiagnostic) => {
     const view = editor.current;
@@ -200,103 +223,127 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
         </div>
       );
     }
-    if (refusedAt === source) return <p>{(drawn ? drawnLabels(drawn.indicator).length : 0) >= MAX_PLOTS ? `선·표시·채움은 합쳐 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
-    if (meaning) return <p><b>{cursor.line}줄의 뜻</b> {meaning}</p>;
-    return <p className="ci-hint">{source.trim() === "" ? "하고 싶은 것을 아래에서 고르면 이름과 설명까지 채워집니다" : "줄을 누르면 그 줄의 뜻을 보여 줍니다"}</p>;
+    if (refusedAt === source) return <p>{drawnCount >= MAX_PLOTS ? `선·표시·채움은 합쳐 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
+    return null;
   };
+
+  const message = say();
+  const saved = props.copied ? `복사본을 만들었습니다 · ${saveText(view)}` : saveText(view);
+  const more: MenuItem[] = [
+    ...(props.onCopy ? [{ kind: "action", label: "복사본 만들기", onSelect: props.onCopy } satisfies MenuItem] : []),
+    ...(props.restore ? [{ kind: "action", label: "처음 코드로", disabled: !props.restore.changed, onSelect: props.restore.run } satisfies MenuItem] : []),
+  ];
 
   return (
     <div className="ci">
-      <div className="ci-head">
-        {base ? <span className="ci-title">{base.label}</span> : (
+      <header className="ci-head">
+        <div className="ci-head-line">
+          {base ? <span className="ci-title">{base.label}</span> : (
+            <input
+              className="ci-title"
+              aria-label="지표 이름"
+              maxLength={MAX_NAME_CHARS}
+              value={draftName ?? name}
+              onChange={(event) => {
+                setDraftName(event.target.value);
+                if (event.target.value.trim() !== "") props.onRename(event.target.value);
+              }}
+              onBlur={() => setDraftName(null)}
+            />
+          )}
+          <button ref={loadButton} type="button" className="icon-btn" aria-label="불러오기" title="불러오기와 새로 만들기" aria-haspopup="dialog" aria-expanded={props.loading} onClick={() => props.onLoading(!props.loading)}><ChevronIcon /></button>
+          <span className="ci-saved" data-state={view.kind} role="status" title={saved}>{saved}</span>
+          <span className="ci-head-actions" data-icon-tooltips="">
+            {view.kind === "failed" && <button type="button" className="btn btn-sm" onClick={props.onRetry}>다시 시도</button>}
+            {props.onLogin && <button type="button" className="btn btn-sm" onClick={props.onLogin}>저장</button>}
+            <button type="button" className="icon-btn" aria-label="되돌리기" title="되돌리기" disabled={!props.canUndo} onClick={props.onUndo}><UndoIcon /></button>
+            <TextButton pressed={dictionaryOpen} onClick={() => keepCodePanelLayout({ dictionaryOpen: !dictionaryOpen })}>함수 사전</TextButton>
+            {more.length > 0 && <button ref={moreButton} type="button" className="icon-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><MoreIcon /></button>}
+            <button type="button" className="icon-btn" aria-label="닫기" title="닫기 (Esc)" onClick={props.onClose}><CloseIcon size={14} /></button>
+          </span>
+        </div>
+        {base ? <p className="ci-about">{base.about}</p> : (
           <input
-            className="ci-title"
-            aria-label="지표 이름"
-            maxLength={MAX_NAME_CHARS}
-            value={draftName ?? name}
+            className="ci-about"
+            aria-label="지표 설명"
+            maxLength={MAX_DESCRIPTION_CHARS}
+            placeholder="설명 적기. 불러올 때 이름 아래에 보입니다"
+            value={draftDescription ?? props.description}
             onChange={(event) => {
-              setDraftName(event.target.value);
-              if (event.target.value.trim() !== "") props.onRename(event.target.value);
+              setDraftDescription(event.target.value);
+              props.onDescribe(event.target.value);
             }}
-            onBlur={() => setDraftName(null)}
+            onBlur={() => setDraftDescription(null)}
           />
         )}
-        <HeadNumbers numbers={numbers} keys={props.numberKeys} frozen={broken} onNumber={(index, value) => changeNumber(numbers[index]!, value)} />
-        <span className="ci-head-actions">
-          <button ref={loadButton} type="button" className="btn btn-sm btn-ghost" aria-haspopup="dialog" aria-expanded={props.loading} onClick={() => props.onLoading(!props.loading)}>불러오기</button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={props.onNew}>새로 만들기</button>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={props.onClose}><CloseIcon size={14} /></button>
-        </span>
-      </div>
+      </header>
       {props.loading && props.load(loadButton)}
-      {base ? <p className="ci-about">{base.about}</p> : (
-        <input
-          className="ci-about"
-          aria-label="지표 설명"
-          maxLength={MAX_DESCRIPTION_CHARS}
-          placeholder="설명 적기. 불러올 때 이름 아래에 보입니다"
-          value={draftDescription ?? props.description}
-          onChange={(event) => {
-            setDraftDescription(event.target.value);
-            props.onDescribe(event.target.value);
+      {moreOpen && <Menu label="더 보기" items={more} root={moreButton} onClose={() => setMoreOpen(false)} />}
+      <div ref={body} className="ci-body">
+        <div className="ci-code">
+          <div className="ci-editor">
+            <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
+          </div>
+          <div className="ci-under">
+            <div className="ci-say" aria-live="polite">{message}</div>
+            {message === null && (arg ? <p className="ci-help"><b>{arg.label}</b>{arg.help}</p> : <p className="ci-help">{meaning}</p>)}
+            <Knobs params={params} values={props.params} onParam={props.onParam} />
+          </div>
+          {drawnCount > 0 && (
+            <div className="ci-foot">
+              {growable && <button type="button" className="btn btn-sm btn-ghost" disabled={broken} onClick={addLine}>＋ 선 추가</button>}
+              <span className="ci-place">
+                그리는 자리
+                <Select label="그리는 자리" className="ci-select" value={props.place} options={PLACES} placement="top" onChange={props.onPlace} />
+              </span>
+            </div>
+          )}
+        </div>
+        {dictionaryOpen && (
+          <>
+            <SplitHandle
+              label="코드와 함수 사전 경계"
+              value={dictionaryWidth}
+              grows="left"
+              measure={() => {
+                const pane = body.current?.querySelector(".ci-dictionary");
+                if (!body.current || !pane) return null;
+                return { size: pane.getBoundingClientRect().width, min: MIN_DICTIONARY_WIDTH, max: Math.max(MIN_DICTIONARY_WIDTH, body.current.clientWidth - MIN_CODE_WIDTH) };
+              }}
+              onSize={(size) => adjustCodePanelLayout({ dictionaryWidth: size })}
+              onReset={() => adjustCodePanelLayout({ dictionaryWidth: DEFAULT_CODE_PANEL_LAYOUT.dictionaryWidth })}
+            />
+            <div className="ci-dictionary" style={{ width: dictionaryWidth }}>
+              {language && (
+                <FunctionDictionary
+                  initialTab={source.trim() === "" ? "do" : "fn"}
+                  runExample={language.runExample}
+                  onInsert={insert}
+                  onDragStart={(entry) => {
+                    dragged.current = entry;
+                  }}
+                  onDragEnd={endDrag}
+                />
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      {pickedItems.length > 0 && (
+        <LineLookPopover
+          key={picked}
+          anchor={pickedButton}
+          items={pickedItems}
+          plots={plots}
+          removable={!broken && drawnCount > 1}
+          onLook={props.onPlotLook}
+          onRemove={(label) => {
+            setPicked(null);
+            if (language) apply(removeDrawn(source, label, language.accepts));
           }}
-          onBlur={() => setDraftDescription(null)}
+          onClose={() => setPicked(null)}
         />
       )}
-      <div className="ci-state">
-        <span className="ci-saved" data-state={view.kind} role="status">{props.copied ? `복사본을 만들었습니다 · ${saveText(view)}` : saveText(view)}</span>
-        <span className="ci-state-actions">
-          {view.kind === "failed" && <button type="button" className="btn btn-sm" onClick={props.onRetry}>다시 시도</button>}
-          {props.onLogin && <button type="button" className="btn btn-sm" onClick={props.onLogin}>저장</button>}
-          {props.restore && <button type="button" className="btn btn-sm btn-ghost" disabled={!props.restore.changed} onClick={props.restore.run}>처음 코드로</button>}
-          {(props.canUndo || (!base && props.onCopy)) && <button type="button" className="btn btn-sm btn-ghost" disabled={!props.canUndo} onClick={props.onUndo}>되돌리기</button>}
-          {props.onCopy && <button type="button" className={base ? "btn btn-sm btn-primary" : "btn btn-sm btn-ghost"} onClick={props.onCopy}>복사본 만들기</button>}
-        </span>
-      </div>
-      <div className="ci-editor">
-        <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
-      </div>
-      <div className="ci-controls">
-        <Knobs params={drawn?.indicator.params ?? []} values={props.params} onParam={props.onParam} />
-        <PlotRows
-          plots={drawn?.indicator.plots ?? []}
-          marks={drawn?.indicator.marks ?? []}
-          fills={drawn?.indicator.fills ?? []}
-          looks={plots}
-          numbers={numbers}
-          frozen={broken}
-          place={props.place}
-          onPlotLook={props.onPlotLook}
-          onNumber={changeNumber}
-          onRemove={(label) => language && apply(removeDrawn(source, label, language.accepts))}
-          onAdd={growable ? addLine : null}
-          onPlace={props.onPlace}
-        />
-      </div>
-      <div className="ci-say" aria-live="polite">
-        {say()}
-        {argHelp && dropLabel === null && (
-          <p className="ci-args">
-            <b>{argHelp.ko}</b>
-            {argHelp.slots.map((slot) => (
-              <span key={slot.label} data-active={slot.active || undefined} aria-current={slot.active || undefined}>{slot.label}<small>{slot.help}</small></span>
-            ))}
-          </p>
-        )}
-      </div>
-      <div className="ci-dictionary">
-        {language && (
-          <FunctionDictionary
-            initialTab={source.trim() === "" ? "do" : "fn"}
-            runExample={language.runExample}
-            onInsert={insert}
-            onDragStart={(entry) => {
-              dragged.current = entry;
-            }}
-            onDragEnd={endDrag}
-          />
-        )}
-      </div>
     </div>
   );
 }

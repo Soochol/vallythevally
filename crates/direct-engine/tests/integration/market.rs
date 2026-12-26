@@ -240,6 +240,25 @@ fn one_combined_book_registration_gives_the_book_of_every_venue() {
 }
 
 #[test]
+fn a_combined_book_with_an_expected_change_also_gives_the_expected_price_with_the_krx_previous_close() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.want(&[5930]);
+    let values = serde_json::json!({"21": "085501", "41": "+35705", "61": "100", "51": "+35700", "71": "100", "121": "100", "125": "100", "291": "+35700", "292": "1200", "294": "+500"});
+    let outputs = rig.frame(1, &serde_json::json!({"trnm": "REAL", "data": [{"type": "0D", "item": "005930_AL", "values": values}]}).to_string());
+    let expected: Vec<(String, u32, u32)> = events(&outputs)
+        .into_iter()
+        .filter_map(|event| if let EngineEvent::Market { data, .. } = event { Some(data) } else { None })
+        .flatten()
+        .filter_map(|data| match data {
+            MarketData::Expected { symbol, state } => Some((symbol.as_str().to_owned(), state.price, state.previous_close)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(expected, [("005930".to_owned(), 35_700, 35_200)]);
+}
+
+#[test]
 fn a_disabled_key_closes_its_socket_and_its_symbols_are_registered_on_the_other_key() {
     let mut rig = Rig::new();
     rig.live(1);

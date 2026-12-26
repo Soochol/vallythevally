@@ -11,6 +11,7 @@ const TAG_BROKERS = 3;
 const TAG_QUOTE = 4;
 const TAG_INDEX = 5;
 const TAG_AFTER_HOURS = 6;
+const TAG_EXPECTED = 7;
 
 const MAX_U8 = 0xff;
 const MAX_U16 = 0xffff;
@@ -26,6 +27,7 @@ const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
 const INDEX_STATE_BYTES = 25;
 const AFTER_HOURS_STATE_BYTES = 24;
+const EXPECTED_STATE_BYTES = 16;
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -110,6 +112,9 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         break;
       case "after_hours":
         size += AFTER_HOURS_STATE_BYTES;
+        break;
+      case "expected":
+        size += EXPECTED_STATE_BYTES;
         break;
       case "program":
         assertRange(item.rows.length, MAX_U16, "프로그램");
@@ -232,6 +237,15 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         view.setInt32(at + 13, index.changeCenti ?? 0, true);
         view.setFloat64(at + 17, index.cumulativeVolume, true);
         at += INDEX_STATE_BYTES;
+        break;
+      }
+      case "expected": {
+        view.setUint8(at, TAG_EXPECTED);
+        at = writeString(out, at + 1, item.symbol, utf8Cache);
+        view.setFloat64(at, item.state.atMs, true);
+        view.setUint32(at + 8, item.state.price, true);
+        view.setUint32(at + 12, item.state.previousClose, true);
+        at += EXPECTED_STATE_BYTES;
         break;
       }
       case "after_hours": {

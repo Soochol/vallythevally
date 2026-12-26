@@ -1,8 +1,10 @@
 use super::change_hub::ChangeHub;
+use super::service_settings_sqlite::VisitorAccessCell;
 use super::session_cache::{Forget, SessionCache};
 use super::sqlite::BUSY_TIMEOUT;
 use super::sqlite_stats::{BatchEnd, BatchSample, Recorder, StorageStats};
 use super::AccountChange;
+use contract::ops::VisitorAccess;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -66,6 +68,7 @@ pub(crate) enum Verdict<T> {
     Commit(T),
     CommitAndAnnounce(T, AccountChange),
     CommitAndForget(T, Forget),
+    CommitAndShow(T, VisitorAccess),
     Rollback(T),
 }
 
@@ -81,6 +84,7 @@ pub(super) struct AfterCommit {
     pub(super) changes: ChangeHub,
     pub(super) change_deliveries: Arc<AtomicU64>,
     pub(super) sessions: SessionCache,
+    pub(super) visitor_access: VisitorAccessCell,
 }
 
 trait Job: Send {
@@ -100,7 +104,7 @@ impl<T: Send + 'static> Job for Pending<T> {
             let Some(work) = self.work.take() else { return Savepoint::Undo };
             let outcome = AssertUnwindSafe(async move { work(connection).await }).catch_unwind().await.unwrap_or(Err(sqlx::Error::WorkerCrashed));
             let savepoint = match &outcome {
-                Ok(Verdict::Commit(_) | Verdict::CommitAndAnnounce(..) | Verdict::CommitAndForget(..)) => Savepoint::Keep,
+                Ok(Verdict::Commit(_) | Verdict::CommitAndAnnounce(..) | Verdict::CommitAndForget(..) | Verdict::CommitAndShow(..)) => Savepoint::Keep,
                 Ok(Verdict::Rollback(_)) | Err(_) => Savepoint::Undo,
             };
             self.outcome = Some(outcome);
@@ -120,6 +124,10 @@ impl<T: Send + 'static> Job for Pending<T> {
             }
             (Some(Ok(Verdict::CommitAndForget(value, what))), Ok(())) => {
                 after.sessions.forget(what);
+                Ok(value)
+            }
+            (Some(Ok(Verdict::CommitAndShow(value, access))), Ok(())) => {
+                after.visitor_access.set(Some(access));
                 Ok(value)
             }
             (None, Ok(())) => Err(sqlx::Error::WorkerCrashed),
@@ -382,7 +390,7 @@ mod tests {
             let hub = ChangeHub::default();
             let changes = hub.subscribe(AccountId::from_bytes([1; 16]));
             let sessions = SessionCache::default();
-            let writer = Writer::start(connection, options.clone(), group_commit, AfterCommit { changes: hub, change_deliveries: Arc::default(), sessions: sessions.clone() });
+            let writer = Writer::start(connection, options.clone(), group_commit, AfterCommit { changes: hub, change_deliveries: Arc::default(), sessions: sessions.clone(), visitor_access: VisitorAccessCell::default() });
             let outside = SqliteConnection::connect_with(&options).await.unwrap();
             Bench { writer, outside, changes, sessions, _folder: folder }
         }

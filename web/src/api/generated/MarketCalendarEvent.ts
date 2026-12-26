@@ -5,4 +5,4 @@ import type { MarketCalendarKind } from "./MarketCalendarKind";
 import type { MarketCalendarRegion } from "./MarketCalendarRegion";
 import type { MarketCalendarTiming } from "./MarketCalendarTiming";
 
-export type MarketCalendarEvent = { day: KstDate, timing: MarketCalendarTiming, region: MarketCalendarRegion, kind: MarketCalendarKind, importance: MarketCalendarImportance, name: string, expected: boolean, source: string, };
+export type MarketCalendarEvent = { day: KstDate, timing: MarketCalendarTiming, region: MarketCalendarRegion, kind: MarketCalendarKind, importance: MarketCalendarImportance, name: string, expected: boolean, source: string, marketCapMillionWon?: number, };

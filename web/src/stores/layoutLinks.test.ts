@@ -120,7 +120,7 @@ test("지수(IDX) 차트가 활성일 때 주식 전용 창을 빈 색으로 전
   expect(linkedWindowSymbol(state().layout, windowId("cell-0"), windowId("cell-0"), state().groupSymbols)).toBe("IDX:001");
 });
 
-test("차트 없는 연동 색에서 차트를 더하면 기존 그룹 종목을 덮어쓰지 않고 따른다", () => {
+test("차트 없는 연동 그룹에서 차트를 더하면 기존 그룹 종목을 덮어쓰지 않고 따른다", () => {
   state().load({
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
@@ -148,7 +148,7 @@ test("groupSymbolForLink는 개별 고정 종목이 아니라 그룹에 실존�
   expect(seedSymbolForWindow(state().layout, windowId("order"), windowId("cell-0"), state().groupSymbols)).toBe("035420");
 });
 
-test("DEFAULT_LAYOUT은 삼성전자(005930)와 연동 색 A로 시작하고, resolveNewWindowLink는 활성 창→lastUsedLink→A 순으로 정한다", () => {
+test("DEFAULT_LAYOUT은 삼성전자(005930)와 연동 그룹 A로 시작하고, resolveNewWindowLink는 활성 창→lastUsedLink→A 순으로 정한다", () => {
   expect(DEFAULT_LAYOUT.windows.map((w) => [w.id, w.kind, w.link])).toEqual([
     ["cell-0", "chart", "a"],
     ["watchlist", "watchlist", "a"],

@@ -368,6 +368,17 @@ export const ariaShortcutsOf = (keys: ActionKeys, ids: readonly string[]): strin
 
 export const allShortcutsOf = (keys: ActionKeys, id: string): string => (keys[id] ?? []).map(keyLabel).join(" / ");
 
+const escapeForPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+const KEY_NAME_PATTERN = [...new Set([...Object.values(CODE_LABEL), "?"])]
+  .sort((a, b) => b.length - a.length)
+  .map(escapeForPattern)
+  .concat("Num \\d", "F\\d{1,2}", "[A-Z0-9]")
+  .join("|");
+const ONE_KEY_PATTERN = `(?:(?:Ctrl|Alt|Shift)[+ ])*(?:${KEY_NAME_PATTERN})`;
+const KEYS_IN_TITLE = new RegExp(` \\(${ONE_KEY_PATTERN}(?:(?: / | 또는 )${ONE_KEY_PATTERN})*\\)`, "g");
+
+export const titleWithoutKeys = (title: string): string => title.replace(KEYS_IN_TITLE, "");
+
 export const searchTitle = (keys: ActionKeys): string => {
   const shown = (keys.search ?? []).slice(0, 2).map(keyLabel).join(" 또는 ");
   return shown ? `종목 검색 (${shown})` : "종목 검색";

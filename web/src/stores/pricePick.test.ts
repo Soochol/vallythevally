@@ -5,7 +5,7 @@ import { matchesPricePick, type PriceRoute } from "./pricePick";
 const route = (link: PriceRoute["link"], symbol: string | null): PriceRoute => ({ link, symbol: symbol as SymbolCode | null });
 
 describe("matchesPricePick", () => {
-  test("같은 연동 색과 같은 종목이면 반영한다", () => {
+  test("같은 연동 그룹과 같은 종목이면 반영한다", () => {
     expect(matchesPricePick(route("a", "005930"), route("a", "005930"))).toBe(true);
   });
 
@@ -13,7 +13,7 @@ describe("matchesPricePick", () => {
     expect(matchesPricePick(route(null, "005930"), route(null, "005930"))).toBe(true);
   });
 
-  test("연동 색이 다르면 무시한다", () => {
+  test("연동 그룹이 다르면 무시한다", () => {
     expect(matchesPricePick(route("a", "005930"), route("b", "005930"))).toBe(false);
   });
 
@@ -22,7 +22,7 @@ describe("matchesPricePick", () => {
     expect(matchesPricePick(route("a", "005930"), route(null, "005930"))).toBe(false);
   });
 
-  test("종목이 다르면 연동 색이 같아도 무시한다", () => {
+  test("종목이 다르면 연동 그룹이 같아도 무시한다", () => {
     expect(matchesPricePick(route("a", "000660"), route("a", "005930"))).toBe(false);
   });
 

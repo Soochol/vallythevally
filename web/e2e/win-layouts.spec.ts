@@ -3,6 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { expectSaved, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
+import { serveEmptyProgramTrades, serveEmptyTrades } from "./fixtures/empty-trades";
 import { layoutTrigger, overview, pickedLayoutName, openOverview, closeOverview, addWindow, layoutCards, layoutCard, openLayoutCard, chooseLayout, createLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
@@ -625,6 +626,8 @@ test("변경이 있을 때 다른 레이아웃으로 바꾸면 취소·저장 �
 });
 
 test("이름 바꾸기·새 레이아웃·지우기는 현재 초안을 서버에 저장하지 않고 바로 반영한다", async ({ page, scenario }) => {
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);

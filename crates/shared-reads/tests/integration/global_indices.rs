@@ -197,13 +197,14 @@ async fn shared_reads_serves_the_market_calendar_in_time_order() {
         name: name.to_owned(),
         expected: false,
         source: "한국은행".to_owned(),
+        market_cap_million_won: None,
     };
     let feed = |id, events| MarketCalendarFeed { id, received_at: as_of, events };
     let header = Header::new(DataKind::MarketCalendar, day, as_of, as_of, Vec::new());
     write_snapshot_at(data_path(h.dir.path(), DataKind::MarketCalendar, DAY, "json"), header, MarketCalendarBody { feeds: vec![
         feed(MarketCalendarFeedId::YearlyTable, vec![event("밤 발표", MarketCalendarTiming::At { at: UnixSeconds(at(DAY, 22, 30).unix()) }), event("시각 미정", MarketCalendarTiming::Undecided)]),
         feed(MarketCalendarFeedId::Rules, vec![event("아침 발표", MarketCalendarTiming::At { at: UnixSeconds(at(DAY, 6, 0).unix()) }), event("휴장", MarketCalendarTiming::AllDay)]),
-    ] }).unwrap();
+    ], ..MarketCalendarBody::default() }).unwrap();
     h.refresh().await;
 
     let (status, populated) = h.get("/api/market-overview/calendar").await;

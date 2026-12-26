@@ -308,7 +308,7 @@ test("월별 수익률 표와 쪽으로 나눈 거래 내역을 보인다", asyn
   await expect(pager.getByRole("button", { name: "다음" })).toBeDisabled();
 });
 
-test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선택 연동 색 차트의 종목이 바뀐다", async ({ page, scenario }) => {
+test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선택 연동 그룹 차트의 종목이 바뀐다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
@@ -317,7 +317,7 @@ test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선�
   await page.goto("/chart");
   await cell(page, 2).click();
   await page.goto("/backtest");
-  await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
   await openTable(page);
   const row = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[data-code="000660"]').first();
   await row.click();
@@ -334,7 +334,7 @@ test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
 });
 
-test("차트에서 열기는 작업 영역의 연동 색 차트로 간다", async ({ page, scenario }) => {
+test("차트에서 열기는 작업 영역의 연동 그룹 차트로 간다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await openTable(page);
@@ -1198,7 +1198,7 @@ test("풍선 도움말이 떠 있어도 Ctrl+S로 저장하고 브라우저 저�
   const { puts } = serveStrategies(scenario);
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
-  await page.getByRole("button", { name: "저장", exact: true }).focus();
+  await page.locator('button[title^="종목 검색"]').first().focus();
   await expect(page.locator("[popover]:popover-open")).not.toHaveCount(0);
   await page.keyboard.press("Control+KeyS");
   await expect.poll(() => puts.length).toBe(1);

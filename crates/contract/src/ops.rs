@@ -42,6 +42,7 @@ pub struct OpsStatus {
     pub upstream: OpsCell<OpsUpstream>,
     pub assist: OpsAssist,
     pub hub: OpsCell<OpsHubStatus>,
+    pub visitors: OpsCell<OpsVisitorConnections>,
     #[ts(type = "number")]
     pub generated_at: i64,
 }
@@ -227,5 +228,86 @@ pub struct OpsTapStatus {
 #[serde(rename_all = "camelCase")]
 pub struct OpsHubHealth {
     pub hub: u32,
+    #[serde(default)]
+    pub visitor_connections: Option<u32>,
+    #[serde(default)]
+    pub max_visitor_connections: Option<u32>,
     pub stats: OpsHubStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsVisitorConnections {
+    pub connections: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum VisitorAccess {
+    #[default]
+    Closed,
+    Charts,
+    Realtime,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum SignupGate {
+    #[default]
+    Open,
+    Paused,
+}
+
+impl VisitorAccess {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            VisitorAccess::Closed => "closed",
+            VisitorAccess::Charts => "charts",
+            VisitorAccess::Realtime => "realtime",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [VisitorAccess::Closed, VisitorAccess::Charts, VisitorAccess::Realtime].into_iter().find(|access| access.as_str() == text)
+    }
+}
+
+impl SignupGate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SignupGate::Open => "open",
+            SignupGate::Paused => "paused",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [SignupGate::Open, SignupGate::Paused].into_iter().find(|gate| gate.as_str() == text)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsSignup {
+    pub gate: SignupGate,
+    pub max_accounts: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsVisitorAccessChange {
+    pub visitor_access: VisitorAccess,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsServiceSettings {
+    pub visitor_access: VisitorAccess,
+    pub signup: OpsSignup,
 }

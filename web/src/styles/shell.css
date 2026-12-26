@@ -176,7 +176,7 @@
 .tucked-tag { display:inline-flex; flex:none; align-items:center; gap:var(--s1); height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-s); color:var(--text); }
 .tucked-tag:hover, .tucked-tag[aria-expanded=true] { background:var(--hover); }
 .tucked-tag:focus-visible { background:var(--hover); outline:none; }
-.tucked-tag .link-dot[data-link] { width:var(--s4); height:var(--s4); }
+.tucked-tag .link-dot[data-link] { min-width:var(--s4); height:var(--s4); font-size:var(--fs-xs); }
 .tucked-value:empty { display:none; }
 .status-bar:has(> .tucked-tags) > .status-ticker { min-width:40%; }
 .status-bar:has(> .tucked-tags) > :not(.tucked-tags, .status-ticker) { flex-shrink:0; }

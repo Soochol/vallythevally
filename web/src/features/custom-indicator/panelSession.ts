@@ -16,7 +16,7 @@ import { usedColors } from "../indicator-dialog/indicatorForm";
 import { useIndicatorPreview, type Preview } from "../indicator-command/preview";
 import { builtinSource } from "./builtin";
 import { BUILTIN_ABOUT, type BuiltinKind } from "./builtinAbout";
-import { builtinNow, numberBindings, originalsOf, tunedBuiltin, type BuiltinChange, type BuiltinRef, type SpecCheck } from "./builtinTune";
+import { builtinNow, originalsOf, tunedBuiltin, type BuiltinChange, type BuiltinRef, type SpecCheck } from "./builtinTune";
 import { freshName } from "./code/names";
 import { drawnLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, retuned, shownPlace } from "./panelChart";
@@ -45,7 +45,6 @@ export interface PanelSession {
   edit(change: Change): void;
   write(source: string): void;
   previewParam(key: string, value: number): void;
-  numberKeys(): readonly (string | null)[] | null;
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
   copy(): void;
@@ -93,7 +92,7 @@ function prepare(target: CustomCodeTarget, compiled: (source: string) => Compile
   const builtin = builtinSource(sources, cell.period, clicked.id);
   if (!builtin) return { refused: "gone" };
   const about = BUILTIN_ABOUT[clicked.spec.kind as BuiltinKind];
-  const copy = { id: crypto.randomUUID(), name: freshName(builtin.name, takenNames()), compiled: compiled(builtin.source), look: builtin.look, description: about };
+  const copy = { id: crypto.randomUUID(), name: freshName(builtin.base, takenNames().add(builtin.base)), compiled: compiled(builtin.source), look: builtin.look, description: about };
   return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
 }
 
@@ -372,12 +371,6 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       if (!config || !isCustom(config.spec)) return;
       preview = { kind: "edit", id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
       useIndicatorPreview.getState().set(cellId, preview);
-    },
-    numberKeys() {
-      const ref = builtinRef();
-      const settings = cellOf(cellId)?.chartSettings;
-      if (state().stage !== "original" || !ref || !settings) return null;
-      return numberBindings(originalsOf(settings, originalIds), ref.period, ref.clickedId).map((bound) => bound && `${bound.configId}:${bound.field}`);
     },
     tuneNumber: (index, value) => state().source === state().compiled.source && tune({ type: "number", index, value }, `number:${index}`),
     fill(name, description) {

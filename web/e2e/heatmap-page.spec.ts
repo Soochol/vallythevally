@@ -99,7 +99,7 @@ test("실시간 프레임은 칸 색을 바로 바꾸지만 자리는 1분마다
   expect(await tile(page, "005930").boundingBox()).toEqual(second);
 });
 
-test("칸을 누르면 마지막 선택 연동 색 차트에 그 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
+test("칸을 누르면 마지막 선택 연동 그룹 차트에 그 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
@@ -107,7 +107,7 @@ test("칸을 누르면 마지막 선택 연동 색 차트에 그 종목이 열�
   await page.goto("/chart");
   await cell(page, 2).click();
   await page.goto("/heatmap?view=board");
-  await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
   await tile(page, "028260").click();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);

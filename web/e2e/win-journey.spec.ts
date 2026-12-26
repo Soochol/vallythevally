@@ -77,10 +77,10 @@ async function atSizes(page: Page, testInfo: TestInfo, name: string) {
 }
 
 async function linked(page: Page, id: string) {
-  const actual = head(page, id).getByRole("button", { name: /^연동 색:/ });
-  await expect(actual).toHaveAccessibleName("연동 색: 끔");
-  await chooseLink(page, actual, "A");
-  await expect(actual).toHaveAccessibleName("연동 색: A");
+  const actual = head(page, id).getByRole("button", { name: /^연동 그룹:/ });
+  await expect(actual).toHaveAccessibleName("연동 그룹: 끔");
+  await chooseLink(page, actual, "1");
+  await expect(actual).toHaveAccessibleName("연동 그룹: 1");
 }
 
 async function noScroll(page: Page) {
@@ -123,9 +123,9 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await runCommand(page, "가지런히 놓기");
   await linked(page, "watchlist");
   await linked(page, "cell-0");
-  await expect(head(page, first.id).getByRole("button", { name: /^연동 색:/ })).toHaveAccessibleName("연동 색: A");
-  await chooseLink(page, head(page, second.id).getByRole("button", { name: /^연동 색:/ }), "연동 끄기");
-  await expect(head(page, second.id).getByRole("button", { name: /^연동 색:/ })).toHaveAccessibleName("연동 색: 끔");
+  await expect(head(page, first.id).getByRole("button", { name: /^연동 그룹:/ })).toHaveAccessibleName("연동 그룹: 1");
+  await chooseLink(page, head(page, second.id).getByRole("button", { name: /^연동 그룹:/ }), "연동 끄기");
+  await expect(head(page, second.id).getByRole("button", { name: /^연동 그룹:/ })).toHaveAccessibleName("연동 그룹: 끔");
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="035420"] [data-main]').click();
   await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
@@ -155,7 +155,7 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await expect(cell(page, 3)).toHaveAttribute("aria-label", /삼성전자/);
   expect(scenario.documents.layout(copy.id).windows).toEqual(expected.windows);
   expect(placement(scenario, copy.id)).toEqual(parsePlacement(expected.placement));
-  for (const id of ["watchlist", "cell-0", first.id]) await expect(head(page, id).getByRole("button", { name: "연동 색: A" })).toBeVisible();
+  for (const id of ["watchlist", "cell-0", first.id]) await expect(head(page, id).getByRole("button", { name: "연동 그룹: 1" })).toBeVisible();
   await shot(page, testInfo, "day-restored-canvas");
 });
 
@@ -172,8 +172,8 @@ test("연동 차트와 창 범위 드로잉은 캔버스 이동·겹침과 닫�
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
   await expect(chartOf(cell(page, 2)).locator(".drawing-mirror")).toHaveAttribute("data-drawings", new RegExp(drawingId));
   await expect(chartOf(cell(page)).locator(".drawing-mirror")).not.toHaveAttribute("data-drawings", new RegExp(drawingId));
-  await chooseLink(page, head(page, "cell-1").getByRole("button", { name: "연동 색: A" }), "C");
-  await expect(head(page, "cell-1").getByRole("button", { name: "연동 색: C" })).toBeVisible();
+  await chooseLink(page, head(page, "cell-1").getByRole("button", { name: "연동 그룹: 1" }), "3");
+  await expect(head(page, "cell-1").getByRole("button", { name: "연동 그룹: 3" })).toBeVisible();
   const firstHead = await boxOf(head(page, "cell-0"));
   await drag(page, head(page, "cell-1"), { x: firstHead.x + 100, y: firstHead.y + 65 });
   await atSizes(page, testInfo, "canvas-overlap");
@@ -219,7 +219,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await page.goto("/chart");
   await ready(page);
   const pending = scenario.hold((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT");
-  await chooseLink(page, head(page, "cell-0").getByRole("button", { name: /^연동 색:/ }), "A");
+  await chooseLink(page, head(page, "cell-0").getByRole("button", { name: /^연동 그룹:/ }), "1");
   await page.keyboard.press("Control+s");
   await pending.received;
   const source = head(page, "watchlist");
@@ -418,7 +418,7 @@ for (const media of [
   { motion: "no-preference", transparency: "reduce" },
   { motion: "reduce", transparency: "reduce" },
 ]) {
-  test(`움직임 ${media.motion}·투명도 ${media.transparency}에서도 머리·안내선·연동 색을 읽는다`, async ({ page, scenario, context }, testInfo) => {
+  test(`움직임 ${media.motion}·투명도 ${media.transparency}에서도 머리·안내선·연동 그룹을 읽는다`, async ({ page, scenario, context }, testInfo) => {
     seed(scenario, 2);
     const session = await context.newCDPSession(page);
     await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: media.motion }, { name: "prefers-reduced-transparency", value: media.transparency }] });
@@ -427,7 +427,7 @@ for (const media of [
     expect(await page.evaluate(() => [matchMedia("(prefers-reduced-motion: reduce)").matches, matchMedia("(prefers-reduced-transparency: reduce)").matches])).toEqual([media.motion === "reduce", media.transparency === "reduce"]);
     await linked(page, "cell-0");
     await expect(head(page, "cell-0")).toHaveCSS("backdrop-filter", "none");
-    await expect(head(page, "cell-0").getByRole("button", { name: "연동 색: A" })).toHaveText("A");
+    await expect(head(page, "cell-0").getByRole("button", { name: "연동 그룹: 1" })).toHaveText("1");
     const first = await boxOf(frame(page, "cell-0")), second = await boxOf(frame(page, "cell-1"));
     await drag(page, head(page, "cell-1"), { x: first.x + 22, y: second.y + 47 }, false);
     const guide = page.locator('[data-canvas-guide="x"]');
@@ -561,5 +561,5 @@ test("키보드에서 뒤 창의 크기 조작으로 넘어가 취소해도 순�
 
 async function chooseLink(page: Page, dot: Locator, name: string) {
   await dot.click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: new RegExp(`^${name}( |$)`) }).click();
 }

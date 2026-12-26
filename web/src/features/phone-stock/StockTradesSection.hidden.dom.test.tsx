@@ -93,6 +93,7 @@ function setupTradesHub() {
   };
 
   const hub = new FeedHub({
+    random: () => 0,
     connect: (_url, events) => {
       on = events;
       queueMicrotask(() => events.open());

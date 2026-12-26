@@ -23,10 +23,12 @@
 .indicator-grip[hidden] { display: none; }
 [data-indicator-row]:hover .indicator-grip { opacity: 1; color: var(--text); }
 [data-indicator-row]:hover:has(> .indicator-grip:not([hidden])) > .indicator-swatch { visibility: hidden; }
-:is([data-indicator-row], [data-indicator-group]) [data-indicator-tools] > button[data-fade] { opacity: 0; }
-:is([data-indicator-row], [data-indicator-group]):is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade] { opacity: 1; }
-:is([data-indicator-row], [data-indicator-group]):not(:hover, :focus-within) [data-indicator-tools] > button[data-extra][data-fade] { display: none; }
-[data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade]:disabled { color: var(--text-off); opacity: 1; }
+:is([data-indicator-row], [data-indicator-group]) [data-indicator-tools] > button[data-fade] { display: none; }
+@media (width >= 48rem) and (not ((height < 30rem) and (pointer: coarse))) {
+  :is([data-indicator-row], [data-indicator-group]):is([data-pointed], :has(:focus-visible)) [data-indicator-tools] > button[data-fade]:not([hidden]) { display: grid; }
+  :is([data-indicator-row], [data-indicator-group])[data-pointed] > [data-indicator-values] { display: none; }
+}
+[data-indicator-tools] > button[data-fade]:disabled { color: var(--text-off); }
 [data-indicator-row] [data-indicator-tools] > button[data-fade]:disabled * { color: var(--text-off); }
 .gl { flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .gl .f { fill: currentColor; fill-opacity: 0; }

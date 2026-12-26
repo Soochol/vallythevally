@@ -277,13 +277,13 @@ test("도킹에서 크게 본 채로 탭을 아래 끝에 끌어 넣으면 크�
   await expect.poll(() => shownBoxes(page)).toEqual(tiled);
 });
 
-test("올라온 창의 연동 색 메뉴를 연 동안에는 벗어나도 내려가지 않는다", async ({ page, scenario }) => {
+test("올라온 창의 연동 그룹 메뉴를 연 동안에는 벗어나도 내려가지 않는다", async ({ page, scenario }) => {
   seed(scenario, "canvas");
   await open(page);
   await tuck(page, "canvas", "trades");
   await page.mouse.move(2, 2);
   await tag(page, "trades").hover();
-  const dot = peek(page).getByRole("button", { name: /^연동 색/ });
+  const dot = peek(page).getByRole("button", { name: /^연동 그룹/ });
   await dot.click();
   await expect(dot).toHaveAttribute("aria-expanded", "true");
   await page.mouse.move(2, 2);

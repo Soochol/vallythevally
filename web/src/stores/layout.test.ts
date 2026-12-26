@@ -138,7 +138,7 @@ test("차트의 색을 이미 쓰는 색으로 바꾸면 그 색의 종목을 �
   expect(state().revision).toBe(3);
 });
 
-test("같은 연동 색을 쓰는 다른 창만 센다", () => {
+test("같은 연동 그룹을 쓰는 다른 창만 센다", () => {
   const windows = [{ id: windowId("x"), link: "a" }, { id: windowId("y"), link: "a" }, { id: windowId("z"), link: "b" }, { id: windowId("w"), link: null }, { id: windowId("v"), link: "j" }] as WindowState[];
   expect([linkedWindowCount(windows, "a", windowId("x")), linkedWindowCount(windows, "b", windowId("x")), linkedWindowCount(windows, "c", windowId("x")), linkedWindowCount(windows, "j", windowId("x"))]).toEqual([1, 1, 0, 1]);
   linked();
@@ -215,7 +215,7 @@ test("색을 맞추면 앞선 차트의 종목을 따른다", () => {
   expect(shown().off).toEqual(["005930", "D"]);
 });
 
-test("차트 더하기는 원본 칸의 종목·봉 주기·연동 색만 물려받아 기본 설정으로 원본 옆 묶음에 놓고, 8개가 차면 더하지 않는다", () => {
+test("차트 더하기는 원본 칸의 종목·봉 주기·연동 그룹만 물려받아 기본 설정으로 원본 옆 묶음에 놓고, 8개가 차면 더하지 않는다", () => {
   const source = { ...firstChart(), symbol: "005930", period: "W" as const, link: "b" as const, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const, visibleBars: 120, compare: ["000660"], showOhlcChange: true }, settingsByPeriod: { minute: { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "area" as const } } };
   useLayoutStore.setState({ layout: { ...state().layout, windows: state().layout.windows.map((w) => (w.id === source.id ? source : w)) } });
   const id = state().addChart(source.id, room);
@@ -502,7 +502,7 @@ test("창 보이기는 같은 종류가 여럿이면 창 목록 순서의 첫 �
   expect(state().layout.windows).toHaveLength(windows);
 });
 
-test("복제는 연동 색을 옮긴 새 창을 같은 묶음의 그 탭 바로 오른쪽에 놓고 고른다", () => {
+test("복제는 연동 그룹을 옮긴 새 창을 같은 묶음의 그 탭 바로 오른쪽에 놓고 고른다", () => {
   state().openWindow("order");
   state().setLink(windowId("order"), "a", firstChart().id);
   const group = () => groupOfWindow(state().layout.placement.dock!.root, windowId("order"))!;
@@ -601,7 +601,7 @@ test("복제는 없는 창과 떠 있는 창에서는 아무것도 하지 않는
 
 const tabsOfChartGroup = (id: WindowId) => groupOfWindow(state().layout.placement.dock!.root, id)!;
 
-test("차트 복제는 종목·봉 주기·차트 설정·연동 색을 옮긴 새 차트를 그 탭 바로 오른쪽에 놓고 고르며 한 번 되돌리면 사라진다", () => {
+test("차트 복제는 종목·봉 주기·차트 설정·연동 그룹을 옮긴 새 차트를 그 탭 바로 오른쪽에 놓고 고르며 한 번 되돌리면 사라진다", () => {
   const settings = { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const };
   const source = { ...chart("src", "b", "000660", "W"), chartSettings: settings, settingsByPeriod: { W: extractPeriodSettings(settings) } } satisfies ChartWindowState;
   const layout = structuredClone(DEFAULT_LAYOUT);
@@ -673,7 +673,7 @@ test("창 50개를 모두 따로 묶은 도킹 배치, 일부를 띄운 도킹 �
   }
 });
 
-test("시세 창이 보이는 종목은 고정 종목이 연동 색과 활성 칸보다 먼저이고, 고정이 없으면 지금 규칙과 같다", () => {
+test("시세 창이 보이는 종목은 고정 종목이 연동 그룹과 활성 칸보다 먼저이고, 고정이 없으면 지금 규칙과 같다", () => {
   linked();
   state().openWindow("trades", undefined, { link: null });
   state().openWindow("book", undefined, { link: null });
@@ -691,7 +691,7 @@ test("시세 창이 보이는 종목은 고정 종목이 연동 색과 활성 �
   expect(shownIn("trades", "b1")).toBe("035420");
 });
 
-test("고정된 창에 연동 색을 고르면 고정이 풀리고 그 색을 따르며, 끔을 고르면 고정이 남는다", () => {
+test("고정된 창에 연동 그룹을 고르면 고정이 풀리고 그 색을 따르며, 끔을 고르면 고정이 남는다", () => {
   linked();
   state().openWindow("trades", undefined, { link: null });
   state().pinSymbol(windowId("trades"), "005930");
@@ -713,7 +713,7 @@ test("관심종목·스크리너의 보이는 종목은 창 종목이 아니라 
   expect(watchedSymbol(layout(), null, windowId("off"), state().groupSymbols)).toBe("000660");
 });
 
-test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그룹이거나 없으면 마지막 사용 연동 색, 그것도 없으면 A로 만든다", () => {
+test("새 창은 활성 창의 연동 그룹을 상속하고, 활성 창이 무그룹이거나 없으면 마지막 사용 연동 그룹, 그것도 없으면 A로 만든다", () => {
   linked();
   touchWindow(windowId("b1"));
   const bookId = state().openWindow("book")!;
@@ -742,7 +742,7 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   expect(state().layout.windows.find((w) => w.id === senderFallbackId)?.link).toBe(DEFAULT_LINK_COLOR);
 });
 
-test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 종목을 따르고, 명시적 null은 무그룹을 유지한다", () => {
+test("새 차트는 활성 창의 연동 그룹을 상속해 그 그룹의 현재 종목을 따르고, 명시적 null은 무그룹을 유지한다", () => {
   linked();
   state().openWindow("trades", undefined, { link: "b" });
   touchWindow(windowId("trades"));
@@ -907,7 +907,7 @@ test("되돌린 호가주문창의 기억은 다시 하기로 새 창이 받을 
   expect(useUiStore.getState().prefs.orderEntries[key]).toEqual(closedEntry);
 });
 
-test("종목 원천이 없는 그룹에서는 새 추종 창에 고아 연동 색을 부여하지 않고 활성 칸을 따르게 한다", () => {
+test("종목 원천이 없는 그룹에서는 새 추종 창에 고아 연동 그룹을 부여하지 않고 활성 칸을 따르게 한다", () => {
   const layout = structuredClone(DEFAULT_LAYOUT);
   layout.windows = layout.windows.map((w) => (w.kind === "chart" ? { ...w, link: null, symbol: "005930" } : { ...w, link: null }));
   useLayoutStore.setState({ layout, lastUsedLink: null, groupSymbols: {} });
@@ -1272,7 +1272,7 @@ test("차트 A와 차트 B는 같은 주기 프로필에서도 서로 다른 설
   expect(chartWindow(state().layout, b).chartSettings.style).toBe("bar");
 });
 
-test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기로 완전 복구한다", () => {
+test("같은 주기에 모두 적용은 연동 그룹과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기로 완전 복구한다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const c1 = firstChart().id;
   const c2 = state().addChart(c1, room, undefined, { link: "b" })!;
@@ -1359,7 +1359,7 @@ test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 
   expect(chartWindow(state().layout, c2).chartSettings.style).toBe("line");
 });
 
-test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿의 지표·패널만 교체하고 표시·축·시간 설정과 비교 종목은 보존하며 되돌리기로 완전 복구한다", () => {
+test("지표만 같은 주기에 모두 적용은 연동 그룹과 무관하게 모든 차트와 기본 템플릿의 지표·패널만 교체하고 표시·축·시간 설정과 비교 종목은 보존하며 되돌리기로 완전 복구한다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const c1 = firstChart().id;
   const c2 = state().addChart(c1, room, undefined, { link: "b" })!;

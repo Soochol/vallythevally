@@ -117,7 +117,7 @@ async function screenshot(page: Page, name: string): Promise<void> {
 
 for (const { mode, name } of MODES) {
   for (const side of ["left", "bottom"] as const) {
-    test(`${name}: 관심종목 종목을 ${side === "left" ? "왼쪽" : "아래"}에 놓으면 보던 창이 같은 배치로 새 연동 색에 한 벌 더 생기고 Ctrl+Z 한 번에 돌아온다`, async ({ page, scenario }) => {
+    test(`${name}: 관심종목 종목을 ${side === "left" ? "왼쪽" : "아래"}에 놓으면 보던 창이 같은 배치로 새 연동 그룹에 한 벌 더 생기고 Ctrl+Z 한 번에 돌아온다`, async ({ page, scenario }) => {
       seed(scenario, mode);
       await open(page);
       const before = await shownWindows(page);
@@ -164,7 +164,7 @@ for (const { mode, name } of MODES) {
     });
   }
 
-  test(`${name}: Shift를 누르고 닫으면 같은 연동 색의 한 벌이 닫히고 남은 창이 자리를 채우며 되돌릴 수 있다`, async ({ page, scenario }) => {
+  test(`${name}: Shift를 누르고 닫으면 같은 연동 그룹의 한 벌이 닫히고 남은 창이 자리를 채우며 되돌릴 수 있다`, async ({ page, scenario }) => {
     seed(scenario, mode);
     await open(page);
     const before = await shownWindows(page);
@@ -211,7 +211,7 @@ for (const { mode, name } of MODES) {
   });
 }
 
-test("떠 있는 창의 닫기를 Shift로 눌러도 같은 연동 색의 한 벌이 닫힌다", async ({ page, scenario }) => {
+test("떠 있는 창의 닫기를 Shift로 눌러도 같은 연동 그룹의 한 벌이 닫힌다", async ({ page, scenario }) => {
   const root = { ...DOCK_ROOT, first: { kind: "split", dir: "column", ratio: 0.6, first: group("g1", "cell-0"), second: group("g3", "cell-1") } };
   seed(scenario, "dock", WINDOWS, { v: 1, dock: { root, floats: [{ id: "f1", tabs: ["trades"], active: "trades", rect: { x: 0.3, y: 0.2, w: 0.25, h: 0.5 } }] }, canvas: null });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -276,7 +276,7 @@ test("순위 창의 종목도 놓는 곳에 끌어 한 벌 더 놓는다", async
 const colors: LinkColor[] = ["b", "c", "d", "e", "f", "g", "h", "i", "j"];
 const LIMITS = [
   { title: "차트 창이 8개면", reason: "차트 창은 8개까지 둘 수 있습니다", extra: Array.from({ length: 6 }, (_, index) => chart(`cell-${index + 2}`, "b", "000660")) },
-  { title: "연동 색 열 가지를 모두 쓰면", reason: "연동 색 10가지를 모두 쓰고 있습니다", extra: colors.slice(1).map((link, index): LayoutWindow => ({ id: `news-${index + 1}`, link, kind: "news" })) },
+  { title: "연동 그룹 열 가지를 모두 쓰면", reason: "연동 그룹 10개를 모두 쓰고 있습니다", extra: colors.slice(1).map((link, index): LayoutWindow => ({ id: `news-${index + 1}`, link, kind: "news" })) },
 ];
 
 for (const limit of LIMITS) {

@@ -9,7 +9,7 @@ use axum::routing::get;
 use common::{Browser, Device, Harness, START_SECS};
 use contract::audit::{AuditEvent, AuditPage};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalogPublish};
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsFeedLatency, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsFeedLatency, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, OpsVisitorConnections, Role};
 use contract::session::SessionView;
 use contract::ticket::{AccountId, TicketSigner};
 use contract::SymbolCode;
@@ -275,6 +275,8 @@ const HUB: OpsHubStatus = OpsHubStatus {
     queued_to_written: OpsFeedLatency { within_10_ms: 42, within_50_ms: 0, within_200_ms: 0, within_1000_ms: 0, slower: 0 },
 };
 
+const VISITORS: OpsVisitorConnections = OpsVisitorConnections { connections: 4, limit: 150 };
+
 struct FakeHub {
     url: String,
     calls: Arc<AtomicUsize>,
@@ -292,7 +294,7 @@ async fn fake_hub(delay: Duration, gate: Option<Arc<Semaphore>>) -> FakeHub {
             if let Some(gate) = gate {
                 gate.acquire().await.unwrap().forget();
             }
-            axum::Json(OpsHubHealth { hub: 1, stats: HUB })
+            axum::Json(OpsHubHealth { hub: 1, visitor_connections: Some(VISITORS.connections), max_visitor_connections: Some(VISITORS.limit), stats: HUB })
         }
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -356,6 +358,10 @@ fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
         shared_data: OpsCell::Unknown,
         screener_copy: OpsCell::Known(OpsScreenerCopy { enabled: false, generation: None, modified_at: None }),
         upstream: OpsCell::Unknown,
+        visitors: match hub {
+            OpsCell::Known(_) => OpsCell::Known(VISITORS),
+            OpsCell::Unknown => OpsCell::Unknown,
+        },
         assist: OpsAssist { enabled: false, today: OpsCell::Unknown, month: OpsCell::Unknown },
         hub,
         generated_at,
@@ -371,6 +377,53 @@ async fn status_gathers_what_the_api_holds_and_shows_switched_off_parts_as_off()
     assert_eq!(answer(&mut front.plain, Method::GET, STATUS).await.0, 404);
     assert_eq!(hub.calls.load(Ordering::SeqCst), 0);
     assert_eq!(status_of(&mut front.operator).await, idle_status(OpsCell::Known(HUB), START_SECS));
+}
+
+#[tokio::test]
+async fn status_shows_visitor_connections_only_when_the_hub_reports_both_numbers() {
+    let stats = serde_json::to_value(HUB).unwrap();
+    for (extra, expected) in [
+        (json!({ "visitorConnections": 7, "maxVisitorConnections": 150 }), OpsCell::Known(OpsVisitorConnections { connections: 7, limit: 150 })),
+        (json!({}), OpsCell::Unknown),
+        (json!({ "visitorConnections": 7 }), OpsCell::Unknown),
+        (json!({ "maxVisitorConnections": 150 }), OpsCell::Unknown),
+    ] {
+        let mut body = json!({ "hub": 1, "stats": stats });
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let health = move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(axum::Json(body.clone()))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route("/internal/v1/health", get(health));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut front = front(&FakeHub { url, calls: calls.clone() }, None, None).await;
+        let status = status_of(&mut front.operator).await;
+        assert_eq!((status.hub, status.visitors), (OpsCell::Known(HUB), expected), "{extra}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "{extra}");
+    }
+}
+
+#[tokio::test]
+async fn status_shows_the_stored_account_cap_over_the_configured_one() {
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, None, None).await;
+    front.harness.store.set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(42) }, START_SECS).await.unwrap();
+    assert_eq!(status_of(&mut front.operator).await.accounts, OpsAccounts { count: OpsCell::Known(2), limit: 42 });
+}
+
+#[tokio::test]
+async fn a_new_account_cap_shows_in_the_status_that_is_being_reused() {
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, None, None).await;
+    let first = status_of(&mut front.operator).await;
+    front.harness.store.set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(42) }, START_SECS).await.unwrap();
+    let second = status_of(&mut front.operator).await;
+    assert_eq!((second.accounts.limit, second.generated_at), (42, first.generated_at));
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

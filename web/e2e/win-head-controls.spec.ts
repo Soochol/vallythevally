@@ -34,7 +34,7 @@ test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 포�
   const maximize = head.getByRole("button", { name: "차트 크게 보기", exact: true });
   const close = head.getByRole("button", { name: "차트 닫기", exact: true });
   const linkDot = head.locator(".link-dot");
-  const settings = head.getByRole("button", { name: /차트 설정/ }).first();
+  const settings = head.getByRole("button", { name: "지표·설정", exact: true });
   await restPointer(page);
   for (const hidden of [pin, maximize, close, linkDot]) await expect(hidden).toHaveCSS("opacity", "0");
   await expect(settings).toHaveCSS("opacity", "1");

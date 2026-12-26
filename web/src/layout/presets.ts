@@ -5,20 +5,19 @@ import { addIndicator, type ChartSettings, defaultChartSettings, type PeriodSett
 import type { EditableLayout } from "../stores/layout";
 import { type TemplateWindow, withDefaultChartSettings } from "./chartDefaults";
 import { defaultRanking } from "./ranking";
-import { contentMinSize, windowId, type WindowId, type WindowIdentity } from "./kinds";
+import { contentMinSize, windowId, type WindowId, type WindowIdentity, type WindowKind } from "./kinds";
 import { minWindowSize, WINDOW_GAP, type Size } from "./canvas/geometry";
 import type { DockNode, Placement, Rect } from "./placement";
-import { DEFAULT_LAYOUT_ID } from "../stores/layoutModel";
+import { blankWindow, DEFAULT_LAYOUT_ID, DEFAULT_ORDER_VENUE } from "../stores/layoutModel";
 
 export type LayoutPresetId = "default";
 
 export interface LayoutPreset {
   readonly id: LayoutPresetId;
   readonly name: string;
-  readonly summary: string;
   readonly sync: LayoutSync;
   readonly windows: readonly TemplateWindow[];
-  readonly placement: Placement;
+  readonly placementFor: (screen: Size) => Placement;
 }
 
 const DEFAULT_SYNC: LayoutSync = { crosshair: true, scroll: true, crosshairScope: "all" };
@@ -42,46 +41,24 @@ const DEFAULT_CHART = windowId("cell-0");
 const WATCHLIST = windowId("watchlist");
 const SCREENER = windowId("screener");
 
-export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
-  {
-    id: "default",
-    name: "기본",
-    summary: "차트와 관심종목·스크리너를 나란히 봅니다",
-    sync: DEFAULT_SYNC,
-    windows: [
-      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: "005930", period: "D" },
-      { id: WATCHLIST, link: "a", kind: "watchlist" },
-      { id: SCREENER, link: "a", kind: "screener" },
-    ],
-    placement: {
-      v: 1,
-      dock: {
-        root: split("row", 0.72, group("g1", DEFAULT_CHART), split("column", 0.5, group("g2", WATCHLIST), group("g3", SCREENER))),
-        floats: [],
-      },
-      canvas: canvas([
-        [DEFAULT_CHART, { x: 0, y: 0, w: 0.72, h: 1 }],
-        [SCREENER, { x: 0.728, y: 0.505, w: 0.272, h: 0.495 }],
-        [WATCHLIST, { x: 0.728, y: 0, w: 0.272, h: 0.495 }],
-      ]),
-    },
-  },
-]);
+const THREE_WINDOW_KINDS: ReadonlyMap<WindowId, WindowKind> = new Map([[DEFAULT_CHART, "chart"], [WATCHLIST, "watchlist"], [SCREENER, "screener"]]);
 
-const PRESETS_BY_ID: Readonly<Record<LayoutPresetId, LayoutPreset>> = Object.freeze({
-  default: LAYOUT_PRESETS[0]!,
+export const THREE_WINDOW_PLACEMENT: Placement = Object.freeze({
+  v: 1,
+  dock: {
+    root: split("row", 0.72, group("g1", DEFAULT_CHART), split("column", 0.5, group("g2", WATCHLIST), group("g3", SCREENER))),
+    floats: [],
+  },
+  canvas: canvas([
+    [DEFAULT_CHART, { x: 0, y: 0, w: 0.72, h: 1 }],
+    [SCREENER, { x: 0.728, y: 0.505, w: 0.272, h: 0.495 }],
+    [WATCHLIST, { x: 0.728, y: 0, w: 0.272, h: 0.495 }],
+  ]),
 });
 
-export function presetById(id: LayoutPresetId): LayoutPreset {
-  return PRESETS_BY_ID[id];
-}
-
-const sameWindows = (preset: readonly TemplateWindow[], windows: readonly WindowIdentity[]): boolean =>
-  preset.length === windows.length && preset.every((window) => windows.some((other) => other.id === window.id && other.kind === window.kind));
-
-export function presetPlacementFor(windows: readonly WindowIdentity[]): Placement | null {
-  const preset = LAYOUT_PRESETS.find((candidate) => sameWindows(candidate.windows, windows));
-  return preset ? structuredClone(preset.placement) : null;
+export function placementForUnplaced(windows: readonly WindowIdentity[]): Placement | null {
+  const threeWindows = windows.length === THREE_WINDOW_KINDS.size && windows.every((window) => THREE_WINDOW_KINDS.get(window.id) === window.kind);
+  return threeWindows ? structuredClone(THREE_WINDOW_PLACEMENT) : null;
 }
 
 const VISITOR_FIRST_SYMBOL = "005930";
@@ -156,12 +133,111 @@ export function visitorLayout(venue: Venue, area: Size): EditableLayout {
   };
 }
 
-export function layoutFromPreset(preset: LayoutPreset, id: string, name: string, templates: PeriodSettingsMap): EditableLayout {
+const MEMBER_FIRST_SYMBOL = "005930";
+const MEMBER_ORDER = windowId("order");
+const MEMBER_TRADES = windowId("trades");
+const MEMBER_PROGRAM = windowId("program");
+const MEMBER_MIN_AREA: Size = { w: 1164, h: 628 };
+const MEMBER_ORDER_COLUMN = 0.28;
+const MEMBER_WATCHLIST_COLUMN = 0.18;
+
+type MemberCenter = { readonly width: number; readonly dock: DockNode; readonly rects: (x: number) => readonly (readonly [WindowId, Rect])[] };
+
+function tapeBelowOrder(area: Size, orderHeight: number): MemberCenter {
+  const gapX = WINDOW_GAP / area.w;
+  const gapY = WINDOW_GAP / area.h;
+  const tradesMin = minWindowSize("trades").w;
+  const programMin = minWindowSize("program").w;
+  const width = Math.max(MEMBER_ORDER_COLUMN, (tradesMin + programMin) / area.w + 2 * gapX);
+  const tradesShare = tradesMin / (tradesMin + programMin);
+  const trades = (width - 2 * gapX) * tradesShare;
+  const tape = { y: orderHeight + gapY, h: 1 - orderHeight - gapY };
+  return {
+    width,
+    dock: split("column", orderHeight, group("g2", MEMBER_ORDER), split("row", tradesShare, group("g3", MEMBER_TRADES), group("g4", MEMBER_PROGRAM))),
+    rects: (x) => [
+      [MEMBER_ORDER, { x, y: 0, w: width - gapX, h: orderHeight }],
+      [MEMBER_TRADES, { x, w: trades, ...tape }],
+      [MEMBER_PROGRAM, { x: x + trades + gapX, w: width - 2 * gapX - trades, ...tape }],
+    ],
+  };
+}
+
+function tapeBesideOrder(area: Size): MemberCenter {
+  const gapX = WINDOW_GAP / area.w;
+  const gapY = WINDOW_GAP / area.h;
+  const order = minWindowSize("order").w / area.w;
+  const tape = Math.max(minWindowSize("trades").w, minWindowSize("program").w) / area.w;
+  const width = order + tape + 2 * gapX;
+  const height = (1 - gapY) / 2;
+  return {
+    width,
+    dock: split("row", order / (order + tape), group("g2", MEMBER_ORDER), split("column", 0.5, group("g3", MEMBER_TRADES), group("g4", MEMBER_PROGRAM))),
+    rects: (x) => [
+      [MEMBER_ORDER, { x, y: 0, w: order, h: 1 }],
+      [MEMBER_TRADES, { x: x + order + gapX, y: 0, w: tape, h: height }],
+      [MEMBER_PROGRAM, { x: x + order + gapX, y: height + gapY, w: tape, h: height }],
+    ],
+  };
+}
+
+function memberPlacement(screen: Size): Placement {
+  const area = { w: Math.max(screen.w, MEMBER_MIN_AREA.w), h: Math.max(screen.h, MEMBER_MIN_AREA.h) };
+  const orderMin = minWindowSize("order").h;
+  const tapeMin = Math.max(minWindowSize("trades").h, minWindowSize("program").h);
+  const tallEnough = area.h >= orderMin + WINDOW_GAP + tapeMin;
+  const center = tallEnough ? tapeBelowOrder(area, orderMin / area.h) : tapeBesideOrder(area);
+  const watchlist = Math.max(MEMBER_WATCHLIST_COLUMN, minWindowSize("watchlist").w / area.w);
+  const chart = 1 - center.width - watchlist;
+  return {
+    v: 1,
+    dock: {
+      root: split("row", chart, group("g1", DEFAULT_CHART), split("row", center.width / (center.width + watchlist), center.dock, group("g5", WATCHLIST))),
+      floats: [],
+    },
+    canvas: canvas([
+      [DEFAULT_CHART, { x: 0, y: 0, w: chart - WINDOW_GAP / area.w, h: 1 }],
+      ...center.rects(chart),
+      [WATCHLIST, { x: chart + center.width, y: 0, w: watchlist, h: 1 }],
+    ]),
+  };
+}
+
+export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
+  {
+    id: "default",
+    name: "기본",
+    sync: DEFAULT_SYNC,
+    windows: [
+      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: MEMBER_FIRST_SYMBOL, period: "D" },
+      blankWindow(MEMBER_ORDER, "order", DEFAULT_ORDER_VENUE, "a"),
+      { id: MEMBER_TRADES, link: "a", kind: "trades" },
+      { id: MEMBER_PROGRAM, link: "a", kind: "program" },
+      { id: WATCHLIST, link: "a", kind: "watchlist" },
+    ],
+    placementFor: memberPlacement,
+  },
+]);
+
+const PRESETS_BY_ID: Readonly<Record<LayoutPresetId, LayoutPreset>> = Object.freeze({
+  default: LAYOUT_PRESETS[0]!,
+});
+
+export function presetById(id: LayoutPresetId): LayoutPreset {
+  return PRESETS_BY_ID[id];
+}
+
+export function layoutFromPreset(preset: LayoutPreset, id: string, name: string, templates: PeriodSettingsMap, screen: Size): EditableLayout {
   return {
     id,
     name,
     sync: structuredClone(preset.sync),
     windows: withDefaultChartSettings(structuredClone(preset.windows), templates),
-    placement: structuredClone(preset.placement),
+    placement: preset.placementFor(screen),
   };
+}
+
+export function memberLayout(screen: Size, templates: PeriodSettingsMap): EditableLayout {
+  const preset = presetById("default");
+  return layoutFromPreset(preset, DEFAULT_LAYOUT_ID, preset.name, templates, screen);
 }

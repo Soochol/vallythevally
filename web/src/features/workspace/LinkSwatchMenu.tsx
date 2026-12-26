@@ -63,7 +63,7 @@ export function describeLinkSwatch({
   if (seedSymbolName !== null) {
     return count === 0 ? `${label} · 비어 있음 · ${seedSymbolName} 유지` : `${label} · 창 ${count}개 · ${seedSymbolName} 유지`;
   }
-  return count === 0 ? `${label} · 아직 이 색을 쓰는 창이 없습니다` : `${label} · 창 ${count}개 · 종목 없음`;
+  return count === 0 ? `${label} · 아직 이 그룹을 쓰는 창이 없습니다` : `${label} · 창 ${count}개 · 종목 없음`;
 }
 
 export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; dot: RefObject<HTMLElement | null>; onClose(): void }) {
@@ -135,8 +135,8 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
   ));
 
   return (
-    <Popover anchor={dot} role="menu" aria-label="연동 색" aria-orientation="horizontal" onKeyDown={onKeyDown} onClose={onClose} className="link-swatch-menu z-40">
-      <PopoverFrame head={{ title: "연동 색", aside: <span className="link-swatch-note" title={note}>{note}</span> }}>
+    <Popover anchor={dot} role="menu" aria-label="연동 그룹" aria-orientation="horizontal" onKeyDown={onKeyDown} onClose={onClose} className="link-swatch-menu z-40">
+      <PopoverFrame head={{ title: "연동 그룹", aside: <span className="link-swatch-note" title={note}>{note}</span> }}>
         <div role="presentation" className="link-swatch-grid" onPointerLeave={() => setPointed(undefined)}>
           {colorSwatches}
         </div>

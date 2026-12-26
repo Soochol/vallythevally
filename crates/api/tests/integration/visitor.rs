@@ -21,8 +21,9 @@ use shared_reads::{QuerySettings, Reads, ReadsConfig};
 const DAY: &str = "20261109";
 const IP_HEADER: &str = "x-test-client-ip";
 
-struct Front {
-    harness: Harness,
+pub(crate) struct Front {
+    pub(crate) harness: Harness,
+    pub(crate) reads: std::sync::Arc<Reads>,
     _shared: tempfile::TempDir,
     _sockets: tempfile::TempDir,
 }
@@ -33,7 +34,7 @@ fn serve_fake_query_pool(socket: &Path) {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 }
 
-async fn front(visitor_access: VisitorAccess, client_ip_header: bool) -> Front {
+pub(crate) async fn front(visitor_access: VisitorAccess, client_ip_header: bool) -> Front {
     let shared = tempfile::Builder::new().prefix("api-visitor").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let sockets = tempfile::Builder::new().prefix("vis").tempdir_in("/tmp").unwrap();
     let socket = sockets.path().join("q.sock");
@@ -50,8 +51,8 @@ async fn front(visitor_access: VisitorAccess, client_ip_header: bool) -> Front {
     let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(shared.path()).await;
     let guard = client_ip_header.then(|| GuardSettings { client_ip_header: Some(IP_HEADER.parse().unwrap()), legal_ready: false });
-    let harness = Harness::start_with(Options { reads: Some(reads), visitor_access, guard, ..Options::default() }).await;
-    Front { harness, _shared: shared, _sockets: sockets }
+    let harness = Harness::start_with(Options { reads: Some(reads.clone()), visitor_access, guard, ..Options::default() }).await;
+    Front { harness, reads, _shared: shared, _sockets: sockets }
 }
 
 struct Stranger {
@@ -94,7 +95,7 @@ impl Stranger {
     }
 }
 
-const CHART_READS: [&str; 18] = [
+pub(crate) const CHART_READS: [&str; 18] = [
     "/api/symbols?q=%EC%82%BC%EC%84%B1",
     "/api/symbols/005930",
     "/api/bars?symbol=005930&period=D",
@@ -115,7 +116,7 @@ const CHART_READS: [&str; 18] = [
     "/api/symbols/IDX:001",
 ];
 
-const REALTIME_READS: [&str; 14] = [
+pub(crate) const REALTIME_READS: [&str; 14] = [
     "/api/symbols/005930/order-book?venue=combined",
     "/api/symbols/005930/quote-depth?period=15m",
     "/api/symbols/005930/trades?venue=combined",

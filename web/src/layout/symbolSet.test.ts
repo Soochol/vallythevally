@@ -29,7 +29,7 @@ const shown = { windows, tucked: undefined, area: ROOM };
 describe("종목 한 벌", () => {
   const mixed = [...windows, linked("news", "news"), linked("other", "chart", "b"), linked("tape", "trades"), linked("free", "trades", null)];
 
-  test("같은 연동 색의 종목을 따르는 보이는 창이다", () => {
+  test("같은 연동 그룹의 종목을 따르는 보이는 창이다", () => {
     expect(symbolSetOf(mixed, id("book"), undefined)).toEqual(["chart", "book", "news", "tape"].map(id));
     expect(symbolSetOf(mixed, id("book"), [{ window: id("tape"), filled: [] }])).toEqual(["chart", "book", "news"].map(id));
   });
@@ -39,7 +39,7 @@ describe("종목 한 벌", () => {
     expect(symbolSetOf(mixed, id("list"), undefined)).toEqual([]);
   });
 
-  test("쓰지 않는 첫 연동 색을 고른다", () => {
+  test("쓰지 않는 첫 연동 그룹을 고른다", () => {
     expect(planSetCopy([...windows, linked("w", "screener", "b")], [id("chart"), id("book")])).toEqual({ kind: "planned", link: "c" });
   });
 
@@ -55,7 +55,7 @@ describe("종목 한 벌", () => {
     expect(planSetCopy(many, [id("t0"), id("t1")])).toEqual({ kind: "refused", reason: { kind: "window-limit" } });
   });
 
-  test("연동 색 열 가지를 다 쓰면 거절한다", () => {
+  test("연동 그룹 열 가지를 다 쓰면 거절한다", () => {
     const full = LINK_COLORS.map((color) => linked(color, "screener", color));
     expect(LINK_COLORS).toHaveLength(10);
     expect(planSetCopy(full.slice(0, 9), [id("a")])).toEqual({ kind: "planned", link: "j" });

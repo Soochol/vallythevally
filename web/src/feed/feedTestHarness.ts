@@ -39,6 +39,7 @@ export function createConnectedFeedHarness(options?: {
   const sockets: { readonly sent: FeedClientMessage[]; readonly on: HubSocketEvents }[] = [];
   const pendingTickets = new Set<Promise<void>>();
   const hub = new FeedHub({
+    random: () => 0,
     connect: (_url, on) => {
       const sent: FeedClientMessage[] = [];
       sockets.push({ sent, on });

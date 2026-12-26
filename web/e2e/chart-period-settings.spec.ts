@@ -267,7 +267,7 @@ async function prepareMinuteLineWithMovingAverage(page: Page) {
   return applyAllBtn;
 }
 
-test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
+test("같은 주기에 모두 적용은 연동 그룹과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
   await openThreeLinkedCharts(page, scenario);
   const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
 
@@ -507,10 +507,15 @@ test("지표 창 지표 탭의 모두 적용 버튼 문구는 활성 주기 프�
   await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
+  const toggle = page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true });
+  await toggle.click();
   const rightPanel = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await expect(rightPanel).toBeVisible();
   await expect(rightPanel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
+  const closeWindow = async () => {
+    await page.keyboard.press("Escape");
+    await expect(rightPanel).toBeHidden();
+  };
 
   const cases: readonly [string, string][] = [
     ["일", "모든 일봉에 적용"],
@@ -520,10 +525,14 @@ test("지표 창 지표 탭의 모두 적용 버튼 문구는 활성 주기 프�
     ["년", "모든 연봉에 적용"],
   ];
   for (const [periodBtn, applyLabel] of cases) {
+    await closeWindow();
     await pickPeriod(page, periodBtn, false);
+    await toggle.click();
     await expect(rightPanel.getByRole("button", { name: applyLabel, exact: true })).toBeVisible();
   }
+  await closeWindow();
   await pickMinute(page, "5분", false);
+  await toggle.click();
   await expect(rightPanel.getByRole("button", { name: "모든 분봉에 적용", exact: true })).toBeVisible();
 });
 
@@ -848,7 +857,7 @@ async function openStackedCharts(page: Page, scenario: Scenario, bottomPeriod: "
   return { bottomBox, topBox };
 }
 
-test("세로 도킹에서 단축키는 호버·선택 차트에 적용되고 차트 머리 주기는 오른쪽 패널을 연 아래 차트에도 적용된다", async ({ page, scenario }) => {
+test("세로 도킹에서 단축키는 호버·선택 차트에 적용되고 차트 머리 주기는 위 차트의 지표 창을 닫고 아래 차트에 적용된다", async ({ page, scenario }) => {
   const { bottomBox, topBox } = await openStackedCharts(page, scenario, "M");
 
   await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
@@ -866,6 +875,8 @@ test("세로 도킹에서 단축키는 호버·선택 차트에 적용되고 차
   await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
   await page.locator('[data-chart-panel-toggle="cell-1"]').click();
   await expect(page.locator('[data-indicator-window="cell-1"]')).toBeVisible();
+  await page.mouse.click(bottomBox.x + 20, bottomBox.y + bottomBox.height - 60);
+  await expect(page.locator('[data-indicator-window="cell-1"]')).toBeHidden();
   await pickChartPeriod(page, "월", 2);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);

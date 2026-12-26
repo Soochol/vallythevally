@@ -1,5 +1,5 @@
 import type { Extension } from "@codemirror/state";
-import { EditorView, gutter, GutterMarker } from "@codemirror/view";
+import { EditorView, gutter, GutterMarker, ViewPlugin } from "@codemirror/view";
 import { SPARK_HEIGHT, SPARK_WIDTH, sparkPaths, sparkX, valueText, type ValueRow } from "./lineValues";
 
 export interface ValueBoard {
@@ -11,8 +11,15 @@ export interface ValueBoard {
   readonly stale: boolean;
 }
 
+export interface LineLook {
+  readonly name: string;
+  readonly color: string;
+  readonly hidden: boolean;
+}
+
 export interface ValueColumn {
   readonly extension: Extension;
+  label(looks: ReadonlyMap<number, LineLook>, open: number | null): void;
   show(board: ValueBoard): void;
 }
 
@@ -22,6 +29,7 @@ const SVG = "http://www.w3.org/2000/svg";
 interface Cell {
   readonly line: number;
   readonly view: EditorView;
+  readonly button: HTMLButtonElement;
   readonly svg: SVGSVGElement;
   readonly paths: SVGGElement;
   readonly cursor: SVGLineElement;
@@ -66,8 +74,28 @@ function paint(box: HTMLElement, cell: Cell, board: ValueBoard): void {
   cell.cursor.setAttribute("x2", x);
 }
 
-export function createValueColumn(): ValueColumn {
+function dress(box: HTMLElement, { button, line }: Cell, look: LineLook | undefined, open: boolean): void {
+  box.toggleAttribute("data-look", look !== undefined);
+  box.toggleAttribute("data-hidden-line", look?.hidden === true);
+  button.disabled = look === undefined;
+  button.setAttribute("aria-expanded", String(open));
+  button.setAttribute("aria-label", look ? `${look.name} 색과 모양` : `${line}줄 값`);
+  button.style.setProperty("--look", look?.color ?? "transparent");
+}
+
+function exposeButtons(view: EditorView): void {
+  view.scrollDOM.querySelector(".cm-gutters-after")?.removeAttribute("aria-hidden");
+}
+
+const exposed = ViewPlugin.define((view) => {
+  queueMicrotask(() => exposeButtons(view));
+  return { update: () => exposeButtons(view) };
+});
+
+export function createValueColumn(onPick: (line: number, button: HTMLElement) => void): ValueColumn {
   let board = EMPTY;
+  let looks: ReadonlyMap<number, LineLook> = new Map();
+  let open: number | null = null;
   const cells = new Map<HTMLElement, Cell>();
 
   class Marker extends GutterMarker {
@@ -90,11 +118,19 @@ export function createValueColumn(): ValueColumn {
       cursor.setAttribute("y1", "0");
       cursor.setAttribute("y2", String(SPARK_HEIGHT));
       svg.append(paths, cursor);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ci-look";
+      button.setAttribute("aria-haspopup", "dialog");
+      button.append(document.createElement("i"), svg);
+      button.addEventListener("click", () => onPick(this.line, button));
       const text = document.createElement("span");
-      box.append(svg, text);
-      const cell: Cell = { line: this.line, view, svg, paths, cursor, text, drawn: null };
+      text.setAttribute("aria-hidden", "true");
+      box.append(button, text);
+      const cell: Cell = { line: this.line, view, button, svg, paths, cursor, text, drawn: null };
       cells.set(box, cell);
       paint(box, cell, board);
+      dress(box, cell, looks.get(this.line), open === this.line);
       return box;
     }
 
@@ -104,12 +140,17 @@ export function createValueColumn(): ValueColumn {
   }
 
   return {
-    extension: gutter({
+    extension: [exposed, gutter({
       class: "ci-value-gutter",
       side: "after",
       lineMarker: (view, block) => new Marker(view.state.doc.lineAt(block.from).number),
       lineMarkerChange: (update) => update.docChanged,
-    }),
+    })],
+    label(nextLooks, nextOpen) {
+      looks = nextLooks;
+      open = nextOpen;
+      for (const [box, cell] of cells) dress(box, cell, looks.get(cell.line), open === cell.line);
+    },
     show(next) {
       board = next;
       for (const [box, cell] of cells) paint(box, cell, board);

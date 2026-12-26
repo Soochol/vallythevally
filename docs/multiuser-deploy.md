@@ -25,9 +25,9 @@
 ## api 운영 설정
 
 - `TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 쓴다.
-- `TIKK_API_VISITOR_CHARTS`·`TIKK_API_VISITOR_REALTIME`(`0`·`1`, 기본 `0`): 로그인하지 않은 방문자에게 여는 범위다. `CHARTS`만 켜면 차트 조회가 열리고, 둘 다 켜면 호가·체결·호가 복기 조회와 방문자 입장권(`POST /v1/visitor-tickets`)까지 열린다. `REALTIME`만 켠 것은 쓰지 않는다. 여는 조회는 `crates/api/src/visitor_reads.rs`, 방문자 읽기 한도는 `crates/api/src/read_limit.rs`에 있다.
+- `TIKK_API_VISITOR_CHARTS`·`TIKK_API_VISITOR_REALTIME`(`0`·`1`, 기본 `0`): 운영자가 `/ops`에서 방문자 공개 범위를 고른 적이 없을 때 쓰는 값이다. 한 번 고르면 저장된 값이 앞서고 이 값을 바꿔도 효과가 없다. `CHARTS`만 켜면 차트 조회가 열리고, 둘 다 켜면 호가·체결·호가 복기 조회와 방문자 입장권(`POST /v1/visitor-tickets`)까지 열린다. `REALTIME`만 켠 것은 쓰지 않는다. 여는 조회는 `crates/api/src/visitor_reads.rs`, 방문자 읽기 한도는 `crates/api/src/read_limit.rs`에 있다.
 - 방문자는 `TIKK_API_CLIENT_IP_HEADER`가 알려 준 주소(IPv6는 /64)별로 센다. 이 값이 없으면 모든 방문자를 한 주소로 센다.
-- `TIKK_API_VISITOR_REALTIME=1`은 방문자 입장권을 받는 `feed-hub`가 떠 있어야 한다. 허브를 `api`보다 먼저, 또는 함께 올린다.
+- 방문자에게 실시간을 열려면 방문자 입장권을 받는 `feed-hub`가 떠 있어야 한다. 환경 변수로 열 때도 `/ops`에서 열 때도 같다. 허브를 `api`보다 먼저, 또는 함께 올린다.
 
 ## api DB 백업과 복구
 
@@ -205,7 +205,7 @@ auth | curl --config - -s http://127.0.0.1:8790/internal/v1/signup
 auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"paused"}' http://127.0.0.1:8790/internal/v1/signup
 ```
 
-경로는 `GET·POST /internal/v1/signup`(가입 `open`·`paused`, `maxAccounts`. `maxAccounts: null`은 env의 `TIKK_API_MAX_ACCOUNTS`로 돌아가며 `TIKK_API_LEGAL_READY=1`이 아니면 100 이상은 거절한다)와 `POST /internal/v1/ai/limits`(`crates/api`)다.
+경로는 `GET·POST /internal/v1/signup`(가입 `open`·`paused`, `maxAccounts`. `maxAccounts: null`은 env의 `TIKK_API_MAX_ACCOUNTS`로 돌아가며 `TIKK_API_LEGAL_READY=1`이 아니면 100 이상은 거절한다. 운영자는 같은 설정을 `/ops`에서도 바꾼다)와 `POST /internal/v1/ai/limits`(`crates/api`)다.
 
 ## 배포 되돌리기
 

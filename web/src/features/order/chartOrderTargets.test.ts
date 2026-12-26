@@ -21,7 +21,7 @@ describe("chartOrderTarget", () => {
     expect(chartOrderTarget("005930", null)).toBeNull();
   });
 
-  it("같은 연동 색의 창을 먼저 고른다", () => {
+  it("같은 연동 그룹의 창을 먼저 고른다", () => {
     register("o1", { link: "a" });
     register("o2", { link: "b" });
     expect(chartOrderTarget("005930", "b")).toMatchObject({ windowId: "o2", hasRivals: false });

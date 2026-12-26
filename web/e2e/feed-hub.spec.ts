@@ -473,7 +473,7 @@ test.describe("확장 실시간 채널", () => {
     expect(scenario.live.opened).toBe(0);
   });
 
-  test("허브가 4029 connection_limit으로 닫으면 빠른 재접속을 멈추고 60초 뒤 재시도한다", async ({ page, context, scenario, hub }) => {
+  test("허브가 4029 connection_limit으로 닫으면 빠른 재접속을 멈추고 1~2분 사이에 재시도한다", async ({ page, context, scenario, hub }) => {
     await disableSharedWorker(context);
     hub.rejectConnectionLimit = true;
     marketWindows(scenario);
@@ -491,8 +491,15 @@ test.describe("확장 실시간 채널", () => {
     expect(hub.connections).toHaveLength(1);
 
     hub.rejectConnectionLimit = false;
-    await page.clock.runFor(1_500);
-    await expect.poll(() => hub.connections.length).toBe(2);
+    await expect
+      .poll(
+        async () => {
+          await page.clock.runFor(1_000);
+          return hub.connections.length;
+        },
+        { intervals: [50], timeout: 30_000 },
+      )
+      .toBe(2);
     await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
     await expect(shellAlert(page)).toHaveCount(0);
 

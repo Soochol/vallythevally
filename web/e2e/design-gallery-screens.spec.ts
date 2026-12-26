@@ -283,7 +283,7 @@ const CHART_POPUPS: readonly (readonly [string, (page: Page) => Locator, (page: 
   ["e01-legend-ma", (page) => cell(page).getByRole("button", { name: /이동평균.*설정 열기/ }).first(), (page) => page.getByRole("region", { name: "이동평균 설정" })],
   ["e01-venue", (page) => desktopVenueCombo(page), (page) => page.getByRole("menu", { name: "거래소", exact: true })],
   ["e01-workspace-overview", (page) => layoutTrigger(page), (page) => overview(page)],
-  ["e01-link-swatch", (page) => page.getByRole("button", { name: /^연동 색: / }).nth(1), (page) => page.getByRole("menu", { name: "연동 색" })],
+  ["e01-link-swatch", (page) => page.getByRole("button", { name: /^연동 그룹: / }).nth(1), (page) => page.getByRole("menu", { name: "연동 그룹" })],
   ["e01-watch-columns", (page) => page.getByRole("button", { name: "관심종목 열 설정" }).first(), (page) => page.getByRole("dialog", { name: "관심종목 열 설정" })],
 ];
 

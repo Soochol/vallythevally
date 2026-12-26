@@ -132,7 +132,7 @@ test("누르고 있다가 0.15초 멈추면 떼지 않아도 그 종목으로 �
   await page.keyboard.up("ArrowDown");
 });
 
-test("연동 색이 같은 차트를 누르거나 끌거나 휠로 움직인 뒤에도 방향키로 관심종목을 이어서 넘긴다", async ({ scenario, page }) => {
+test("연동 그룹이 같은 차트를 누르거나 끌거나 휠로 움직인 뒤에도 방향키로 관심종목을 이어서 넘긴다", async ({ scenario, page }) => {
   seed(scenario, FOUR);
   await open(page);
   await expect(row(page, "000660")).toContainText("SK하이닉스");
@@ -165,7 +165,7 @@ test("연동 색이 같은 차트를 누르거나 끌거나 휠로 움직인 뒤
   await showsSymbol(page, "에코프로");
 });
 
-test("호가주문 창이나 연동 색이 다른 차트를 누르면 방향키가 관심종목을 바꾸지 않고 관심종목 탭을 누르면 다시 바꾼다", async ({ scenario, page }) => {
+test("호가주문 창이나 연동 그룹이 다른 차트를 누르면 방향키가 관심종목을 바꾸지 않고 관심종목 탭을 누르면 다시 바꾼다", async ({ scenario, page }) => {
   serveEmptyTrades(scenario);
   seed(scenario, FOUR);
   const layout = scenario.documents.layout();

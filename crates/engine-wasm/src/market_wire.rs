@@ -1,6 +1,6 @@
 use contract::ingest::MarketData;
 
-pub const MARKET_WIRE_VERSION: u8 = 3;
+pub const MARKET_WIRE_VERSION: u8 = 4;
 
 const TAG_TRADES: u8 = 0;
 const TAG_BOOK: u8 = 1;
@@ -9,6 +9,7 @@ const TAG_BROKERS: u8 = 3;
 const TAG_QUOTE: u8 = 4;
 const TAG_INDEX: u8 = 5;
 const TAG_AFTER_HOURS: u8 = 6;
+const TAG_EXPECTED: u8 = 7;
 
 pub struct EncodedBatch {
     pub bytes: Option<Vec<u8>>,
@@ -180,7 +181,15 @@ impl BatchEncoder {
                 self.bytes.extend_from_slice(&(state.total_bid as f64).to_le_bytes());
                 Ok(())
             }
-            MarketData::Bars { .. } | MarketData::Vi { .. } | MarketData::Whales { .. } | MarketData::Expected { .. } => Err(()),
+            MarketData::Expected { symbol, state } => {
+                self.bytes.push(TAG_EXPECTED);
+                push_short_string(&mut self.bytes, symbol.as_str())?;
+                self.bytes.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&state.price.to_le_bytes());
+                self.bytes.extend_from_slice(&state.previous_close.to_le_bytes());
+                Ok(())
+            }
+            MarketData::Bars { .. } | MarketData::Vi { .. } | MarketData::Whales { .. } => Err(()),
         }
     }
 }
@@ -208,7 +217,7 @@ fn push_u8(out: &mut Vec<u8>, value: usize) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use contract::SymbolCode;
-    use contract::feed::{AfterHoursState, BookLevel, BookRange, BookState, ExpectedFill, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
+    use contract::feed::{AfterHoursState, BookLevel, BookRange, BookState, ExpectedFill, ExpectedState, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
 
     use super::*;
 
@@ -306,6 +315,22 @@ mod tests {
         expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
         expected.extend_from_slice(&(state.total_ask as f64).to_le_bytes());
         expected.extend_from_slice(&(state.total_bid as f64).to_le_bytes());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn expected_item_encodes_with_tag_time_price_and_previous_close() {
+        let mut enc = BatchEncoder::new();
+        let state = ExpectedState { at_ms: 1_762_650_000_000, price: 35_700, previous_close: 35_200 };
+        enc.push(&MarketData::Expected { symbol: SymbolCode::parse("069500").unwrap(), state });
+        let batch = enc.finish();
+        assert_eq!(batch.skipped, 0);
+        let bytes = batch.bytes.expect("예상체결 항목은 인코딩된다");
+        let mut expected = vec![MARKET_WIRE_VERSION, 1, 0, TAG_EXPECTED, 6];
+        expected.extend_from_slice(b"069500");
+        expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+        expected.extend_from_slice(&state.price.to_le_bytes());
+        expected.extend_from_slice(&state.previous_close.to_le_bytes());
         assert_eq!(bytes, expected);
     }
 

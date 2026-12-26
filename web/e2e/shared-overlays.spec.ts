@@ -87,7 +87,7 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
   await dialog.getByRole("option", { name: "볼린저 밴드", exact: true }).click();
   await page.keyboard.press("Escape");
   const row = page.locator("[data-indicator-row]").filter({ hasText: "볼린저 밴드" }).first();
-  await expect(row).toBeVisible();
+  await row.locator("[data-indicator-edit]").hover();
   for (const name of ["숨기기", "지우기"]) {
     const button = row.getByRole("button", { name: new RegExp(`${name}$`) });
     await expect(button.locator("svg")).toHaveCount(1);

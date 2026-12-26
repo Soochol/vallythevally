@@ -72,14 +72,6 @@ async function open(target: CustomCodeTarget) {
   await act(async () => {});
 }
 
-it("기본 지표에서 숫자 단추를 한 번 누르고 되돌리기를 한 번 누르면 원본이다", async () => {
-  await open({ kind: "builtin", configId: "m5", cellId: CELL });
-  fireEvent.click(screen.getByRole("button", { name: "5 봉 수 늘리기" }));
-  expect(lines().map((config) => config.spec)).toMatchObject([{ kind: "ma", period: 6 }, { kind: "ma", period: 20 }]);
-  fireEvent.click(screen.getByRole("button", { name: "되돌리기" }));
-  expect(lines().map((config) => config.spec)).toMatchObject([{ kind: "ma", period: 5 }, { kind: "ma", period: 20 }]);
-});
-
 it("고른 숫자보다 좁게 범위를 고치면 조절 막대는 차트가 쓰는 값을 보인다", async () => {
   await saveEntry({ id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] } });
   const configId = useLayoutStore.getState().addIndicator(CELL, { kind: "custom", indicatorId: "mine", params: { n: 50 }, definition: null }, { colors: [], width: 1, plots: {} }, "price")!;
@@ -149,13 +141,15 @@ it("불러오기에서 내 지표를 복사하고 지우고 되돌리며, 지금
 
 it("새로 만들기는 빈 코드를 바로 열고, 복사본 만들기는 기본 지표 자리를 복사본으로 바꾼다", async () => {
   await open({ kind: "builtin", configId: "m5", cellId: CELL });
-  await press("복사본 만들기");
-  await waitFor(() => expect(names()).toEqual(["내 이동평균"]));
+  await press("더 보기");
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "복사본 만들기" })));
+  await waitFor(() => expect(names()).toEqual(["이동평균 2"]));
   expect(lines().map((config) => config.spec.kind)).toEqual(["custom"]);
+  await press("불러오기");
   await press("새로 만들기");
   expect((await screen.findByLabelText<HTMLInputElement>("지표 이름")).value).toBe("새 지표");
   expect(screen.getByRole("status").textContent).toBe("코드를 넣으면 내 지표에 저장됩니다");
-  expect(names()).toEqual(["내 이동평균"]);
+  expect(names()).toEqual(["이동평균 2"]);
 });
 
 it("서버가 지우기를 거절하면 불러오기 목록에 지웠다고 남기지 않는다", async () => {

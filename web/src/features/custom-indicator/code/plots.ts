@@ -105,12 +105,6 @@ export function relabelForNumber(source: string, label: string, from: number, to
 
 export const isOwnNumber = (source: string, at: CodeNumber) => at.plot !== null && ownNumber(codeNumbers(source), at.plot)?.from === at.from;
 
-export function setNumber(source: string, at: CodeNumber, value: number, accepts: Accepts): NumberEdit {
-  const next = applyChanges(source, [{ from: at.from, to: at.to, insert: String(value) }]);
-  if (!keptValid(source, next, accepts)) return { source, renamed: null };
-  return at.plot !== null && isOwnNumber(source, at) ? relabelForNumber(next, at.plot, at.value, value) : { source: next, renamed: null };
-}
-
 function statementOf(source: string, plot: PlotCall): { from: number; to: number } {
   const lines = codeLines(source);
   const first = lines[lineAt(lines, plot.call.from)]!;

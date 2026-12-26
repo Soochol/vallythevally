@@ -146,6 +146,7 @@ test("mouse click focus on input does not open tooltip while subsequent keyboard
   expect(screen.queryByRole("tooltip")).toBeNull();
 
   fireEvent.focusOut(input);
+  fireEvent.keyDown(document.body, { key: "Tab" });
   fireEvent.focusIn(input);
   advanceTooltipDelay();
   expect(screen.getByRole("tooltip").textContent).toBe("종목 코드 입력");
@@ -170,6 +171,7 @@ test("touch tap focus after pointerup and compatibility mousedown does not open 
   expect(screen.queryByRole("tooltip")).toBeNull();
 
   fireEvent.focusOut(input);
+  fireEvent.keyDown(document.body, { key: "Tab" });
   fireEvent.focusIn(input);
   advanceTooltipDelay();
   expect(screen.getByRole("tooltip").textContent).toBe("종목 코드 입력");
@@ -215,6 +217,7 @@ test("pointer click inside stopPropagation ancestor does not open tooltip", () =
 
   fireEvent.pointerUp(btn);
   fireEvent.focusOut(btn);
+  fireEvent.keyDown(document.body, { key: "Tab" });
   fireEvent.focusIn(btn);
   advanceTooltipDelay();
   expect(screen.getByRole("tooltip").textContent).toBe("전 거래일");
@@ -650,5 +653,22 @@ test("이름이 떠 있을 때 옆 아이콘으로 옮기면 기다리지 않고
     vi.advanceTimersByTime(1000);
   });
   fireEvent.pointerOver(pin);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("마우스로 눌러 연 판이 첫 단추에 초점을 옮겨도 툴팁은 뜨지 않는다", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button">열기</button>
+      <button type="button" title="숨기기" aria-label="지표 숨기기" />
+    </>,
+  );
+  const opener = screen.getByRole("button", { name: "열기" });
+  fireEvent.pointerDown(opener);
+  fireEvent.pointerUp(opener);
+  fireEvent.click(opener);
+  fireEvent.focusIn(screen.getByRole("button", { name: "지표 숨기기" }));
+  advanceTooltipDelay();
   expect(screen.queryByRole("tooltip")).toBeNull();
 });

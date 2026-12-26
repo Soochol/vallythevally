@@ -309,8 +309,8 @@ test("overlay-measure e01 분봉·연동색·10호가 @measure", async ({ page, 
   await measureOverlay(page, page.getByRole("menu").first(), "minute", "menu");
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: /^연동 색: / }).nth(1).click();
-  await measureOverlay(page, page.getByRole("menu", { name: "연동 색" }), "link-swatch", "menu");
+  await page.getByRole("button", { name: /^연동 그룹: / }).nth(1).click();
+  await measureOverlay(page, page.getByRole("menu", { name: "연동 그룹" }), "link-swatch", "menu");
   await page.keyboard.press("Escape");
 
   await activateWindowById(page, "book");

@@ -60,8 +60,7 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-const LazyCodePanel = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodePanel")).then((module) => ({ default: module.CodePanel })));
-const LazyCodeStage = lazy(() => loadScreenPart(() => import("./features/workspace/CodeStage")).then((module) => ({ default: module.CodeStage })));
+const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
@@ -124,7 +123,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
     <>
       <WorkspaceSeatKeeper />
       {page === "workspace" ? <Topbar /> : <PageTopbar page={page} />}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {importantBanner !== null && (
             <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
@@ -145,24 +144,23 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>
-            {codeOpen && (
-              <ScreenPartBoundary>
-                <Suspense fallback={null}>
-                  <LazyCodePanel />
-                  {onWorkspace && <LazyCodeStage />}
-                </Suspense>
-              </ScreenPartBoundary>
-            )}
-            {chatOpen && (
-              <ScreenPartBoundary>
-                <Suspense fallback={null}>
-                  <LazyChatWindow containerRef={shellBodyRef} />
-                </Suspense>
-              </ScreenPartBoundary>
-            )}
           </div>
         </div>
         {railShown && <PageRail page={page} />}
+        {codeOpen && (
+          <ScreenPartBoundary>
+            <Suspense fallback={null}>
+              <LazyCodeSplit staged={onWorkspace} />
+            </Suspense>
+          </ScreenPartBoundary>
+        )}
+        {chatOpen && (
+          <ScreenPartBoundary>
+            <Suspense fallback={null}>
+              <LazyChatWindow containerRef={shellBodyRef} />
+            </Suspense>
+          </ScreenPartBoundary>
+        )}
       </div>
       {hasPriceAlerts && (
         <ScreenPartBoundary>

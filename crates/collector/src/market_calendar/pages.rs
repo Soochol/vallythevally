@@ -69,7 +69,7 @@ impl PageClient {
 }
 
 fn released(time: KstTime, region: MarketCalendarRegion, kind: MarketCalendarKind, importance: MarketCalendarImportance, name: String, source: &str) -> MarketCalendarEvent {
-    MarketCalendarEvent { day: ContractDate(time.kst_date()), timing: at(time), region, kind, importance, name, expected: false, source: source.to_owned() }
+    MarketCalendarEvent { day: ContractDate(time.kst_date()), timing: at(time), region, kind, importance, name, expected: false, source: source.to_owned(), market_cap_million_won: None }
 }
 
 fn months_before(month: u8, back: u8) -> u8 {

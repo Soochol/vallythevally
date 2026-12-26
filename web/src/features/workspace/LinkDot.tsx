@@ -13,8 +13,8 @@ export function LinkDot({ window, selected }: { window: WindowState; selected: b
   const name = useSymbolInfo(code ?? "005930").data?.name ?? code ?? "";
   const value = window.link === null ? "끔" : linkLabel(window.link);
   const locked = isWindowLocked(window, lockedWindows);
-  const title = locked ? `연동 색: ${value} · 종목 고정됨 (${name}) · 눌러서 고르기` : `연동 색: ${value} · 눌러서 고르기`;
-  const ariaLabel = locked ? `연동 색: ${value} · 종목 고정됨` : `연동 색: ${value}`;
+  const title = locked ? `연동 그룹: ${value} · 종목 고정됨 (${name}) · 눌러서 고르기` : `연동 그룹: ${value} · 눌러서 고르기`;
+  const ariaLabel = locked ? `연동 그룹: ${value} · 종목 고정됨` : `연동 그룹: ${value}`;
   return (
     <>
       <button ref={dot} type="button" className="link-dot" tabIndex={selected ? 0 : -1} data-link={window.link ?? undefined} data-locked={locked ? "" : undefined} aria-label={ariaLabel} aria-haspopup="menu" aria-expanded={open} title={title}

@@ -102,7 +102,7 @@ test("총 주문 금액과 한도 띠 없이 수량 줄에 가능 수량을 보�
   expect(screen.getByTestId("normal-order-qty-max").textContent).toBe("매도가능 12주");
 });
 
-test("같은 연동 색과 같은 종목의 가격 클릭만 지정가로 전환하며 반영한다", async () => {
+test("같은 연동 그룹과 같은 종목의 가격 클릭만 지정가로 전환하며 반영한다", async () => {
   setupOrderEnv();
   const id = setupNormalOrderLayout("a");
   renderWithProviders(<NormalOrderWindow id={id} />);
