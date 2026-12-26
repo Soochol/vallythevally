@@ -2,6 +2,7 @@ use crate::common;
 
 use api::config::{DEFAULT_OPS_HUB_LIMITS_INTERVAL, DEFAULT_OPS_HUB_TIMEOUT, OperatorConfig};
 use api::store::{SettingsEditor, SignupGate, SignupSettings, Store};
+use axum::Json;
 use axum::extract::Request;
 use axum::middleware::{Next, from_fn};
 use browser_contract::VisitorAccess;
@@ -21,7 +22,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 const SETTINGS: &str = "/v1/ops/service-settings";
@@ -385,6 +386,46 @@ async fn with_the_hub_down_a_chosen_limit_is_saved_and_applied_when_the_hub_retu
     assert_eq!(changes, vec![AuditEvent::RealtimeLimitsChanged { from: BOOT, to: CHOSEN }, AuditEvent::RealtimeLimitsChanged { from: CHOSEN, to: OTHER }]);
     let hub = Hub::start_at(addr).await;
     wait_until_in_use(hub.addr, OTHER).await;
+}
+
+#[tokio::test]
+async fn an_older_value_still_on_its_way_never_ends_up_over_a_newer_one() {
+    let staff = staff().await;
+    let editor = SettingsEditor { account: staff.account, device_key: None };
+    staff.harness.store.set_realtime_limits(CHOSEN, BOOT, editor, START_SECS * 1000).await.unwrap();
+    let applied = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let gate = Arc::new(Semaphore::new(0));
+    let (arrived, mut arrivals) = mpsc::unbounded_channel();
+    let (landing, held) = (applied.clone(), gate.clone());
+    let put = move |Json(limits): Json<OpsRealtimeLimits>| {
+        let (landing, held, arrived) = (landing.clone(), held.clone(), arrived.clone());
+        async move {
+            arrived.send(limits).unwrap();
+            if limits == CHOSEN {
+                held.acquire().await.unwrap().forget();
+            }
+            landing.lock().unwrap().push(limits);
+        }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, axum::Router::new().route("/internal/v1/limits", axum::routing::put(put))).await.unwrap() });
+    let mut api = api(&staff, &url, NEVER_AGAIN).await;
+    assert_eq!(arrivals.recv().await, Some(CHOSEN));
+
+    let choosing = tokio::spawn(async move { choose(&mut api.operator, OTHER).await });
+    let overtook = tokio::time::timeout(Duration::from_millis(300), arrivals.recv()).await.is_ok();
+    gate.add_permits(1);
+    choosing.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while applied.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!((overtook, applied.lock().unwrap().clone()), (false, vec![CHOSEN, OTHER]));
 }
 
 #[tokio::test]

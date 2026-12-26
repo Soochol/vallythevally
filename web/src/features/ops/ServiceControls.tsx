@@ -16,7 +16,7 @@ import { Section } from "../collector-board/parts";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Field } from "../ui/Field";
 import { Segmented } from "../ui/Segmented";
-import { formatConnectionUse, formatCount, parseRealtimeLimits, realtimeLimitsPending, realtimeLimitsRangeText } from "./statusModel";
+import { formatConnectionUse, formatCount, parseRealtimeLimits, realtimeLimitsNote, realtimeLimitsRangeText } from "./statusModel";
 
 const ACCESS_OPTIONS = [
   { value: "closed", label: "닫힘" },
@@ -84,7 +84,7 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
   const ceiling = settings.realtimeConnectionsCeiling;
   const maxConnections = limitsDraft.connections ?? String(settings.realtimeLimits?.maxConnections ?? (use.connections.state === "known" ? use.connections.value.limit : ""));
   const maxVisitors = limitsDraft.visitors ?? String(settings.realtimeLimits?.maxVisitorConnections ?? (use.visitors.state === "known" ? use.visitors.value.limit : ""));
-  const unapplied = pending?.kind !== "realtime_limits" && realtimeLimitsPending(settings.realtimeLimits, use);
+  const limitsNote = pending?.kind === "realtime_limits" ? null : realtimeLimitsNote(settings.realtimeLimits, use);
 
   const editLimits = (patch: LimitsDraft) => {
     setLimitsDraft((current) => ({ ...current, ...patch }));
@@ -195,7 +195,7 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
         <div className="ops-control ops-control-submit">
           <span className="ops-control-label" aria-hidden="true" />
           <button type="submit" className="btn" disabled={save.isPending}>저장</button>
-          {unapplied && <p role="status" className="ops-control-note">아직 적용되지 않았습니다. 1분 안에 다시 적용합니다</p>}
+          {limitsNote !== null && <p role="status" className="ops-control-note">{limitsNote}</p>}
         </div>
         {limitsError !== undefined && <p role="alert" className="ops-control-error">{limitsError}</p>}
       </form>

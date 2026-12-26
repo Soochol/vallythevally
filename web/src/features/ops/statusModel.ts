@@ -144,10 +144,12 @@ export function realtimeLimitsRangeText(ceiling: number): string {
   return `방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 ${formatCount(ceiling)}까지입니다`;
 }
 
-export function realtimeLimitsPending(saved: OpsRealtimeLimits | null, use: Pick<OpsStatus, "connections" | "visitors">): boolean {
-  if (saved === null) return false;
+export function realtimeLimitsNote(saved: OpsRealtimeLimits | null, use: Pick<OpsStatus, "connections" | "visitors">): string | null {
+  if (saved === null) return null;
   const differs = (cell: OpsCell<OpsConnectionUse>, chosen: number) => cell.state === "known" && cell.value.limit !== chosen;
-  return differs(use.connections, saved.maxConnections) || differs(use.visitors, saved.maxVisitorConnections);
+  if (differs(use.connections, saved.maxConnections) || differs(use.visitors, saved.maxVisitorConnections)) return "아직 적용되지 않았습니다. 1분 안에 다시 적용합니다";
+  if (use.connections.state === "unknown" || use.visitors.state === "unknown") return "적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다";
+  return null;
 }
 
 export function formatUsdMicros(micros: number): string {

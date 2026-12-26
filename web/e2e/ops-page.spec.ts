@@ -353,6 +353,16 @@ test("저장한 상한이 허브에 아직 없으면 적용 대기를 알리고 
   await expect(controls.unapplied).toHaveCount(0);
 });
 
+test("허브가 응답하지 않으면 저장한 상한이 적용됐는지 알 수 없다고 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, connections: { state: "unknown" }, visitors: { state: "unknown" } } } });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ realtimeLimits: { maxConnections: 500, maxVisitorConnections: 200 } }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.limit).toHaveValue("500");
+  await expect(controls.unapplied).toHaveText("적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다");
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
 for (const [limit, share] of [["1001", "10"], ["20", "20"], ["20", "0"], ["", "10"]] as const) {
   test(`실시간 상한 "${limit}"과 방문자 몫 "${share}"은 보내지 않고 입력 범위를 알린다`, async ({ page, scenario }) => {
     setupPublicOpsSession(scenario, { roles: ["operator"] });

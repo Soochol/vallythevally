@@ -22,7 +22,7 @@ import {
   parseRealtimeLimits,
   READ_CLASS_LABEL,
   readClassLabel,
-  realtimeLimitsPending,
+  realtimeLimitsNote,
   realtimeLimitsRangeText,
   sameDayTimeText,
   SOURCE_PHASE_META,
@@ -179,12 +179,18 @@ describe("실시간 연결 상한", () => {
     expect(realtimeLimitsRangeText(1000)).toBe("방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 1,000까지입니다");
   });
 
-  test("저장한 값과 허브가 쓰는 값이 다를 때만 적용 대기다", () => {
+  test("저장한 값이 허브에 있는지, 아직 없는지, 알 수 없는지 가른다", () => {
     const saved = { maxConnections: 300, maxVisitorConnections: 200 };
-    expect(realtimeLimitsPending(saved, HEALTHY)).toBe(false);
-    expect(realtimeLimitsPending({ ...saved, maxConnections: 400 }, HEALTHY)).toBe(true);
-    expect(realtimeLimitsPending({ ...saved, maxVisitorConnections: 100 }, HEALTHY)).toBe(true);
-    expect(realtimeLimitsPending(null, HEALTHY)).toBe(false);
-    expect(realtimeLimitsPending(saved, { connections: { state: "unknown" }, visitors: { state: "unknown" } })).toBe(false);
+    const unknown = { state: "unknown" } as const;
+    expect(realtimeLimitsNote(saved, HEALTHY)).toBeNull();
+    expect(realtimeLimitsNote(null, HEALTHY)).toBeNull();
+    expect(realtimeLimitsNote(null, { connections: unknown, visitors: unknown })).toBeNull();
+    const waiting = "아직 적용되지 않았습니다. 1분 안에 다시 적용합니다";
+    expect(realtimeLimitsNote({ ...saved, maxConnections: 400 }, HEALTHY)).toBe(waiting);
+    expect(realtimeLimitsNote({ ...saved, maxVisitorConnections: 100 }, HEALTHY)).toBe(waiting);
+    expect(realtimeLimitsNote({ ...saved, maxConnections: 400 }, { ...HEALTHY, visitors: unknown })).toBe(waiting);
+    const unconfirmed = "적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다";
+    expect(realtimeLimitsNote(saved, { connections: unknown, visitors: unknown })).toBe(unconfirmed);
+    expect(realtimeLimitsNote(saved, { ...HEALTHY, visitors: unknown })).toBe(unconfirmed);
   });
 });
