@@ -1,4 +1,5 @@
 mod collector;
+mod hub_limits;
 mod service_settings;
 mod single_flight;
 mod status;
@@ -25,6 +26,7 @@ use crate::read_limit::{ReadClass, ReadLimits, ReadSubject};
 use crate::roles::RequireRole;
 
 pub use collector::{OPS_COLLECTOR_FILES_CACHE_MS, OPS_COLLECTOR_STATUS_CACHE_MS};
+pub(crate) use hub_limits::{HubLink, spawn_hub_limits};
 pub use status::OPS_STATUS_CACHE_MS;
 
 pub const OPS_CONCURRENCY: usize = 2;
@@ -137,12 +139,12 @@ impl OpsRouter {
 pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
     let operator = app.operator_config();
     let views = Arc::new(collector::CollectorViews::new(operator.socket_timeout));
-    let board = Arc::new(status::StatusBoard::new(views.clone(), operator.hub_timeout));
+    let board = Arc::new(status::StatusBoard::new(views.clone()));
+    let settings = service_settings::routes(app.clone()).layer(Extension(board.clone()));
     let status = move |State(state): Shared| {
         let board = board.clone();
         async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }
     };
-    let settings = service_settings::routes(app.clone());
     let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
     collector::routes(routes, views).router.merge(settings)
 }

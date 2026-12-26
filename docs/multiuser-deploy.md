@@ -183,11 +183,11 @@ tar -xzf litestream-0.5.19-linux-x86_64.tar.gz litestream && install -m 755 lite
 
 ## 감시와 알림
 
-`tikk-watch.timer`가 1분마다 [`deploy/systemd/tikk-watch`](../deploy/systemd/tikk-watch)를 돌리고 수집기와 같은 텔레그램 알림 스크립트로 보낸다. 같은 알림은 한 시간에 한 번이다(원격 보관 꺼짐·AI 예산·설정 파일 문제는 하루에 한 번). 보내지 못하면 다음 실행에서 다시 보낸다. 대상과 기준은 스크립트에 있다(유닛, `api` health, 저장소 점유·크기, 디스크 여유, 스냅샷·원격 보관·복제 지연, 가입·동시 접속·AI 예산).
+`tikk-watch.timer`가 1분마다 [`deploy/systemd/tikk-watch`](../deploy/systemd/tikk-watch)를 돌리고 수집기와 같은 텔레그램 알림 스크립트로 보낸다. 같은 알림은 한 시간에 한 번이다(원격 보관 꺼짐·AI 예산·설정 파일 문제는 하루에 한 번). 보내지 못하면 다음 실행에서 다시 보낸다. 대상과 기준은 스크립트에 있다(유닛, `api` health, 저장소 점유·크기, 디스크 여유, 스냅샷·원격 보관·복제 지연, 가입·동시 접속·AI 예산). 동시 접속 경고는 `TIKK_WATCH_FEED_PORT`의 시세 노드가 `/internal/v1/health`로 답하는 연결 수와 지금 상한으로 판정한다.
 
 **디스크 여유가 10% 아래면 가입을 `paused`로 바꾼다.** 다시 여는 것은 사람이 한다.
 
-`tikk-watch status`는 알림·가입 변경·상태 저장 없이 지금 값을 보여 준다. 기준을 바꾸려면 `tikk-ops.env`에 `TIKK_WATCH_UNITS`, `TIKK_WATCH_SQLITE_UNITS`, `TIKK_WATCH_MAX_CONNECTIONS`, `TIKK_WATCH_FEED_PORT`, `TIKK_WATCH_DB_MB`, `TIKK_WATCH_WAL_MB`, `TIKK_WATCH_DISK_WARN_PERCENT`, `TIKK_WATCH_DISK_PAUSE_PERCENT`를 적는다.
+`tikk-watch status`는 알림·가입 변경·상태 저장 없이 지금 값을 보여 준다. 기준을 바꾸려면 `tikk-ops.env`에 `TIKK_WATCH_UNITS`, `TIKK_WATCH_SQLITE_UNITS`, `TIKK_WATCH_FEED_PORT`, `TIKK_WATCH_DB_MB`, `TIKK_WATCH_WAL_MB`, `TIKK_WATCH_DISK_WARN_PERCENT`, `TIKK_WATCH_DISK_PAUSE_PERCENT`를 적는다.
 
 `tikk-*` 유닛이 실패하면 `OnFailure=`가 `tikk-watch-alert@`로 바로 알린다. 유닛 하나의 알림은 두 경로를 합쳐 한 시간에 한 번이다.
 
@@ -219,7 +219,8 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 - `TIKK_FEED_COLLECTOR_PLAN_DIR`: 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로(필수).
 - `TIKK_FEED_SHARED_DIR`: 수집기가 기록하는 공용 자료 폴더의 절대 경로(선택, 예 `/srv/tikk/shared`). 비워 두면 `WHALE:ALL` 구독을 거절한다.
 - `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 100): 노드 프로세스마다 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
-- `TIKK_FEED_MAX_VISITOR_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS`(기본 10): 방문자 연결의 상한이다. 앞의 것은 `TIKK_FEED_MAX_CONNECTIONS` 안의 몫이고 그보다 작아야 한다. 비우면 150과 전체 상한의 절반 가운데 작은 값이다. 방문자의 종목 상한은 연결마다 `TIKK_FEED_ACCOUNT_SYMBOLS`다. 수는 `/internal/v1/health`의 `visitorConnections`·`rejectedVisitorConnections`로 본다. 규칙은 `crates/feed-hub/src/server.rs`에 있다.
+- 운영자가 `/ops`에서 전체 연결 상한과 방문자 몫을 고르면 저장한 값이 `TIKK_FEED_MAX_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS`보다 앞선다. `tikk-api`가 `TIKK_API_FEED_INTERNAL_URL`의 시세 노드에 적용하고, 어느 쪽을 재시작해도 1분 안에 다시 적용한다. 두 환경 변수는 고른 적이 없을 때와 시세 노드가 뜬 직후의 값이다.
+- `TIKK_FEED_MAX_VISITOR_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS`(기본 10): 방문자 연결의 상한이다. 앞의 것은 `TIKK_FEED_MAX_CONNECTIONS` 안의 몫이고 그보다 작아야 한다. 비우면 150과 전체 상한의 절반 가운데 작은 값이다. 방문자의 종목 상한은 연결마다 `TIKK_FEED_ACCOUNT_SYMBOLS`다. 수는 `/ops`나 `/internal/v1/health`의 `visitorConnections`·`rejectedVisitorConnections`로 본다. 규칙은 `crates/feed-hub/src/server.rs`에 있다.
 - `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 받지 않는다. env에 남아 있으면 노드가 시작을 거부한다.
 
 ### 수집기와 함께 놓는 조건

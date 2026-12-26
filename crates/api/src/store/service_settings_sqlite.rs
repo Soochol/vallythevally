@@ -4,7 +4,7 @@ use super::sqlite_writer::Verdict;
 use super::{SignupGate, SignupSettings};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
-use contract::ops::{OpsSignup, VisitorAccess};
+use contract::ops::{OpsRealtimeLimits, OpsSignup, VisitorAccess};
 use contract::ticket::AccountId;
 use sqlx::SqliteConnection;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -54,6 +54,15 @@ pub(super) async fn visitor_access_in(connection: &mut SqliteConnection) -> Resu
     stored.flatten().map(|text| VisitorAccess::parse(&text).ok_or_else(|| corrupt("service_settings.visitor_access"))).transpose()
 }
 
+async fn realtime_limits_in(connection: &mut SqliteConnection) -> Result<Option<OpsRealtimeLimits>, sqlx::Error> {
+    let row: Option<(Option<i64>, Option<i64>)> = sqlx::query_as("SELECT max_connections, max_visitor_connections FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    let Some((Some(max_connections), Some(max_visitor_connections))) = row else { return Ok(None) };
+    Ok(Some(OpsRealtimeLimits {
+        max_connections: u32::try_from(max_connections).map_err(decode_error)?,
+        max_visitor_connections: u32::try_from(max_visitor_connections).map_err(decode_error)?,
+    }))
+}
+
 async fn write_signup_in(connection: &mut SqliteConnection, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
         .bind(settings.gate.as_str())
@@ -89,6 +98,32 @@ impl SqliteStore {
                     .await?;
                 record_change_in(connection, account, now_ms, device_key, AuditEvent::VisitorAccessChanged { from: stored.unwrap_or(configured), to: access }).await?;
                 Ok(Verdict::CommitAndShow((), access))
+            })
+        })
+        .await
+    }
+
+    pub async fn realtime_limits(&self) -> Result<Option<OpsRealtimeLimits>, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        realtime_limits_in(&mut connection).await
+    }
+
+    pub async fn set_realtime_limits(&self, limits: OpsRealtimeLimits, configured: OpsRealtimeLimits, editor: SettingsEditor, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = realtime_limits_in(connection).await?;
+                if stored == Some(limits) {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, max_connections, max_visitor_connections) VALUES (1, $1, $2, $3, $4) ON CONFLICT (singleton) DO UPDATE SET max_connections = EXCLUDED.max_connections, max_visitor_connections = EXCLUDED.max_visitor_connections, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(i64::from(limits.max_connections))
+                    .bind(i64::from(limits.max_visitor_connections))
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::RealtimeLimitsChanged { from: stored.unwrap_or(configured), to: limits }).await?;
+                Ok(Verdict::Commit(()))
             })
         })
         .await

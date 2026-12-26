@@ -1,5 +1,7 @@
 import type { OpsBoardKind } from "../../api/generated/contract/OpsBoardKind";
 import type { OpsCell } from "../../api/generated/contract/OpsCell";
+import type { OpsConnectionUse } from "../../api/generated/contract/OpsConnectionUse";
+import type { OpsRealtimeLimits } from "../../api/generated/contract/OpsRealtimeLimits";
 import type { OpsReadClass } from "../../api/generated/contract/OpsReadClass";
 import type { OpsBoard } from "../../api/generated/contract/OpsBoard";
 import type { OpsSourcePhase } from "../../api/generated/contract/OpsSourcePhase";
@@ -126,6 +128,30 @@ export function formatCount(value: number): string {
   return Number.isFinite(value) ? value.toLocaleString("ko-KR") : UNKNOWN_LABEL;
 }
 
+export function formatConnectionUse(cell: OpsCell<OpsConnectionUse>): string {
+  return formatCell(cell, (value) => `${formatCount(value.connections)} / ${formatCount(value.limit)} · 거절 ${formatCount(value.rejected)}`);
+}
+
+export function parseRealtimeLimits(connectionsText: string, visitorsText: string, ceiling: number): OpsRealtimeLimits | null {
+  if (!/^\d+$/.test(connectionsText) || !/^\d+$/.test(visitorsText)) return null;
+  const maxConnections = Number(connectionsText);
+  const maxVisitorConnections = Number(visitorsText);
+  const allowed = maxVisitorConnections >= 1 && maxVisitorConnections < maxConnections && maxConnections <= ceiling;
+  return allowed ? { maxConnections, maxVisitorConnections } : null;
+}
+
+export function realtimeLimitsRangeText(ceiling: number): string {
+  return `방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 ${formatCount(ceiling)}까지입니다`;
+}
+
+export function realtimeLimitsNote(saved: OpsRealtimeLimits | null, use: Pick<OpsStatus, "connections" | "visitors">): string | null {
+  if (saved === null) return null;
+  const differs = (cell: OpsCell<OpsConnectionUse>, chosen: number) => cell.state === "known" && cell.value.limit !== chosen;
+  if (differs(use.connections, saved.maxConnections) || differs(use.visitors, saved.maxVisitorConnections)) return "아직 적용되지 않았습니다. 1분 안에 다시 적용합니다";
+  if (use.connections.state === "unknown" || use.visitors.state === "unknown") return "적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다";
+  return null;
+}
+
 export function formatUsdMicros(micros: number): string {
   if (!Number.isFinite(micros)) return UNKNOWN_LABEL;
   const dollars = micros / 1_000_000;
@@ -197,7 +223,7 @@ export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
 export function unknownCount(status: OpsStatus): number {
   const cells = [
     status.accounts.count, status.reads.queryLanes, status.reads.backtest, status.sharedData, status.screenerCopy,
-    status.upstream, status.assist.today, status.assist.month, status.hub, status.visitors,
+    status.upstream, status.assist.today, status.assist.month, status.hub, status.connections, status.visitors,
   ];
   const boards = status.sharedData.state === "known" ? status.sharedData.value.filter((board) => board.asOf === null).length : 0;
   return cells.filter((cell) => cell.state === "unknown").length + boards;

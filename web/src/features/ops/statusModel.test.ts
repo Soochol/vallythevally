@@ -13,13 +13,17 @@ import {
   durationText,
   formatAgeSeconds,
   formatCell,
+  formatConnectionUse,
   formatCount,
   formatFramesPerBatch,
   formatUsdMicros,
   isAgeWarn,
   lateBoardsFirst,
+  parseRealtimeLimits,
   READ_CLASS_LABEL,
   readClassLabel,
+  realtimeLimitsNote,
+  realtimeLimitsRangeText,
   sameDayTimeText,
   SOURCE_PHASE_META,
   sourcePhaseMeta,
@@ -103,7 +107,8 @@ const HEALTHY: OpsStatus = {
   upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
   assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
   hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true, receivedToQueued: NO_LATENCY, queuedToWritten: NO_LATENCY } },
-  visitors: { state: "known", value: { connections: 0, limit: 200 } },
+  connections: { state: "known", value: { connections: 0, limit: 300, rejected: 0 } },
+  visitors: { state: "known", value: { connections: 0, limit: 200, rejected: 0 } },
   generatedAt: NOW,
 };
 
@@ -147,13 +152,45 @@ describe("확인할 것", () => {
   });
 
   test("받지 못한 칸은 정상으로 치지 않고 따로 센다", () => {
-    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, visitors: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null, tradingSecsSince: null }] } };
+    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, connections: { state: "unknown" }, visitors: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null, tradingSecsSince: null }] } };
     expect(attentionItems(status)).toEqual([]);
-    expect(unknownCount(status)).toBe(3);
+    expect(unknownCount(status)).toBe(4);
   });
 
   test("같은 날이면 시각만, 다른 날이면 날짜까지 적는다", () => {
     expect(sameDayTimeText(NOW - 60, NOW)).toBe("09:29:12");
     expect(sameDayTimeText(NOW - 86_400, NOW)).toBe("2026-11-17 09:30:12");
+  });
+});
+
+describe("실시간 연결 상한", () => {
+  test("연결 수와 상한과 거절 수를 함께 보이고 모르면 알 수 없음이다", () => {
+    expect(formatConnectionUse({ state: "known", value: { connections: 1200, limit: 1500, rejected: 3 } })).toBe("1,200 / 1,500 · 거절 3");
+    expect(formatConnectionUse({ state: "unknown" })).toBe(UNKNOWN_LABEL);
+  });
+
+  test("방문자 몫이 1 이상이고 전체보다 작으며 전체가 서버가 준 끝 안일 때만 보낼 값이 된다", () => {
+    expect(parseRealtimeLimits("2", "1", 1000)).toEqual({ maxConnections: 2, maxVisitorConnections: 1 });
+    expect(parseRealtimeLimits("1000", "999", 1000)).toEqual({ maxConnections: 1000, maxVisitorConnections: 999 });
+    for (const [connections, visitors] of [["1001", "1"], ["20", "20"], ["20", "21"], ["20", "0"], ["", "1"], ["20", ""], ["20.5", "1"], ["20", "-1"], ["1e2", "1"]] as const) {
+      expect(parseRealtimeLimits(connections, visitors, 1000), `${connections}/${visitors}`).toBeNull();
+    }
+    expect(parseRealtimeLimits("600", "1", 500)).toBeNull();
+    expect(realtimeLimitsRangeText(1000)).toBe("방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 1,000까지입니다");
+  });
+
+  test("저장한 값이 허브에 있는지, 아직 없는지, 알 수 없는지 가른다", () => {
+    const saved = { maxConnections: 300, maxVisitorConnections: 200 };
+    const unknown = { state: "unknown" } as const;
+    expect(realtimeLimitsNote(saved, HEALTHY)).toBeNull();
+    expect(realtimeLimitsNote(null, HEALTHY)).toBeNull();
+    expect(realtimeLimitsNote(null, { connections: unknown, visitors: unknown })).toBeNull();
+    const waiting = "아직 적용되지 않았습니다. 1분 안에 다시 적용합니다";
+    expect(realtimeLimitsNote({ ...saved, maxConnections: 400 }, HEALTHY)).toBe(waiting);
+    expect(realtimeLimitsNote({ ...saved, maxVisitorConnections: 100 }, HEALTHY)).toBe(waiting);
+    expect(realtimeLimitsNote({ ...saved, maxConnections: 400 }, { ...HEALTHY, visitors: unknown })).toBe(waiting);
+    const unconfirmed = "적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다";
+    expect(realtimeLimitsNote(saved, { connections: unknown, visitors: unknown })).toBe(unconfirmed);
+    expect(realtimeLimitsNote(saved, { ...HEALTHY, visitors: unknown })).toBe(unconfirmed);
   });
 });
