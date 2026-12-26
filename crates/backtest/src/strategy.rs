@@ -4,7 +4,7 @@ use std::fmt;
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
 use script::plan::{CrossKind, CrossNode, Plan};
-use script::program::{Action, Benchmark, Every, Holdout as ScriptHoldout, Period, Program, Sizing};
+use script::program::{Action, Benchmark, Every, FillAt, Holdout as ScriptHoldout, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
 
@@ -33,6 +33,12 @@ pub struct Fills {
 impl Fills {
     pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true, tick: true };
     pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true, tick: false };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeStop {
+    pub bars: usize,
+    pub at: FillAt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,7 +108,8 @@ pub struct Rules {
     pub stop_loss: Option<f64>,
     pub take_profit: Vec<TakeLevel>,
     pub trailing_stop: Option<f64>,
-    pub time_stop: Option<usize>,
+    pub time_stop: Option<TimeStop>,
+    pub buy_at: FillAt,
     pub costs: Costs,
     pub universe: Option<Universe>,
     pub add: Option<AddRule>,
@@ -277,6 +284,7 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
         take_profit: Vec::new(),
         trailing_stop: None,
         time_stop: None,
+        buy_at: FillAt::Open,
         costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: None },
         universe: None,
         add: None,
@@ -301,7 +309,8 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
                 rules.end = end.as_deref().and_then(Date::parse);
                 rules.capital = number(*capital);
             }
-            Action::Buy { when, rank: order, max_positions, size, .. } => {
+            Action::Buy { when, rank: order, max_positions, size, at } => {
+                rules.buy_at = *at;
                 entry = Some(*when);
                 rank = *order;
                 let positions = number(*max_positions);
@@ -343,12 +352,16 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
                 rules.take_profit.sort_by(|a, b| a.pct.total_cmp(&b.pct));
             }
             Action::TrailingStop { pct } => rules.trailing_stop = Some(percent("`trailing_stop`", number(*pct))?),
-            Action::TimeStop { bars, .. } => {
+            Action::TimeStop { bars, at } => {
                 let bars = number(*bars);
-                if !(bars.fract() == 0.0 && bars >= 1.0) {
+                let low = match at {
+                    FillAt::Open => 1.0,
+                    FillAt::Close => 0.0,
+                };
+                if !(bars.fract() == 0.0 && bars >= low) {
                     return Err(StrategyError::BadValue { what: "`time_stop`", value: bars });
                 }
-                rules.time_stop = Some(bars as usize);
+                rules.time_stop = Some(TimeStop { bars: bars as usize, at: *at });
             }
             Action::Costs { commission, slippage, tax } => {
                 rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: tax.map(|t| number(t) / 100.0) };
