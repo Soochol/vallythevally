@@ -1,24 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { create } from "zustand";
 import type { Condition } from "../../api/generated/Condition";
 import type { IndicatorOutput } from "../../api/generated/IndicatorOutput";
 import type { Screen } from "../../api/generated/Screen";
 import { saveScreens, screensQuery } from "../../api/screener";
-import { type BrokenSlot, followRenames, indicatorOfSlot, type IndicatorRefs, isCustomCondition, outputKey, refsOf, type RenameMemory, renamedParams, renamedScreen, type Renames, replacedCondition } from "../../lib/customCondition";
+import { isCustomCondition, outputKey } from "../../lib/customCondition";
+import { type BrokenSlot, followRenames, indicatorOfSlot, type IndicatorRefs, refsOf, type RenameMemory, renamedParams, renamedScreen, type Renames, replacedCondition } from "../../lib/customFollow";
 import { object, toward } from "../../lib/josa";
 import { useCustomIndicators } from "../../stores/customIndicators";
+import { dismissFollowNote, useIndicatorFollow } from "../../stores/indicatorFollow";
 import { useSelectionStore } from "../../stores/selection";
 import type { ConditionDraft, CustomDraft } from "../screen-dialog/screenForm";
 import type { ScreenEditingHub } from "./screenEditing";
-
-export const useIndicatorFollow = create<{ pending: Readonly<Record<string, number>>; notes: Readonly<Record<string, string>> }>()(() => ({ pending: {}, notes: {} }));
-
-export const dismissFollowNote = (indicatorId: string): void => useIndicatorFollow.setState((state) => {
-  if (state.notes[indicatorId] === undefined) return state;
-  const notes = { ...state.notes };
-  delete notes[indicatorId];
-  return { notes };
-});
 
 export interface IndicatorFollow {
   replace(screenId: string, index: number, slot: BrokenSlot, value: string): void;

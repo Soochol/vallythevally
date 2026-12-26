@@ -3,24 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Screen } from "../api/generated/Screen";
 import init, * as script from "../wasm/script/script.js";
 import { customOutputs } from "../chart/indicators/custom";
-import {
-  brokenUses,
-  codeStamp,
-  conditionHold,
-  customClaim,
-  type CustomCondition,
-  defaultChoice,
-  followRenames,
-  pickerChoices,
-  refsOf,
-  renamedScreen,
-  type RenameMemory,
-  replacedCondition,
-  screenHold,
-  type Shelf,
-  type ShelfEntry,
-  usedOutputs,
-} from "./customCondition";
+import { codeStamp, conditionHold, customClaim, type CustomCondition, defaultChoice, pickerChoices, screenHold, type Shelf, type ShelfEntry } from "./customCondition";
+import { brokenUses, followRenames, refsOf, renamedScreen, type RenameMemory, replacedCondition, usedOutputs } from "./customFollow";
 
 beforeAll(async () => {
   await init({ module_or_path: await readFile(new URL("../wasm/script/script_bg.wasm", import.meta.url)) });

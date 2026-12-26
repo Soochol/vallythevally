@@ -3,7 +3,7 @@ import type { Screen } from "../../api/generated/Screen";
 import { codeStamp, type CustomContext, hasCustomConditions, type Hold, isCustomCondition, screenHold } from "../../lib/customCondition";
 import { judgeCustomNow } from "../../lib/customDefiner";
 import { ensureCustomIndicators, useCustomIndicators } from "../../stores/customIndicators";
-import { useIndicatorFollow } from "./indicatorFollow";
+import { useIndicatorFollow } from "../../stores/indicatorFollow";
 
 const FOLLOWING: Hold = { kind: "waiting", message: "지표를 따라 조건식을 고치는 중입니다." };
 

@@ -2,10 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import { useScreens } from "../../api/screener";
-import { brokenUses, type BrokenUse, usedOutputs } from "../../lib/customCondition";
+import { brokenUses, type BrokenUse, usedOutputs } from "../../lib/customFollow";
 import { useCustomIndicators } from "../../stores/customIndicators";
+import { dismissFollowNote, useIndicatorFollow } from "../../stores/indicatorFollow";
 import { Select } from "../menu/Select";
-import { dismissFollowNote, useIndicatorFollow } from "./indicatorFollow";
 import { indicatorFollowFor } from "./useScreenEditing";
 
 const NO_SCREENS: readonly Screen[] = [];
@@ -14,7 +14,7 @@ const UNPICKED = "\n";
 const slotKey = ({ screen, index, slot }: BrokenUse) => `${screen.id}:${index}:${slot.kind}:${slot.kind === "param" ? slot.key : ""}`;
 
 export function useIndicatorScreenUse(indicatorId: string | null): { readonly used: ReadonlySet<string>; readonly notice: ReactNode } {
-  const follow = indicatorFollowFor(useQueryClient());
+  const client = useQueryClient();
   const screens = useScreens().data?.screens ?? NO_SCREENS;
   const entry = useCustomIndicators((state) => state.entries.find((held) => held.id === indicatorId));
   const note = useIndicatorFollow((state) => (indicatorId === null ? undefined : state.notes[indicatorId]));
@@ -39,7 +39,7 @@ export function useIndicatorScreenUse(indicatorId: string | null): { readonly us
                 placement="top"
                 value={UNPICKED}
                 options={[{ value: UNPICKED, label: "바꿀 것 고르기", disabled: true }, ...use.options]}
-                onChange={(value) => follow.replace(use.screen.id, use.index, use.slot, value)}
+                onChange={(value) => void indicatorFollowFor(client).then((follow) => follow.replace(use.screen.id, use.index, use.slot, value), () => undefined)}
               />
             )}
           </div>

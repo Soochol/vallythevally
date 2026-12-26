@@ -6,17 +6,18 @@ import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { confirmAction } from "../overlay/Confirm";
-import { screenHold } from "../../lib/customCondition";
+import { hasCustomConditions, screenHold } from "../../lib/customCondition";
 import { ensureCustomIndicators, useCustomIndicators } from "../../stores/customIndicators";
 import { currentCustomContext } from "./customContext";
-import { followIndicators, type IndicatorFollow } from "./indicatorFollow";
+import { loadScreenPart } from "../shell/screenPart";
+import type { IndicatorFollow } from "./indicatorFollow";
 import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, type ChosenSlot, createScreenEditing, type ScreenEditing, type ScreenEditingHub, type ScreenRunner, type ScreensPort } from "./screenEditing";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const hubs = new WeakMap<QueryClient, ScreenEditingHub>();
 const windowEditings = new WeakMap<ScreenEditingHub, Map<WindowId, ScreenEditing>>();
-const follows = new WeakMap<ScreenEditingHub, IndicatorFollow>();
+const follows = new WeakMap<ScreenEditingHub, Promise<IndicatorFollow>>();
 
 export const queryScreens = (client: QueryClient): ScreensPort => ({
   watch: (see) => {
@@ -66,12 +67,31 @@ const storeRunner = (client: QueryClient): ScreenRunner => ({
   },
 });
 
+const followFor = (client: QueryClient, hub: ScreenEditingHub): Promise<IndicatorFollow> => {
+  const known = follows.get(hub);
+  if (known) return known;
+  const follow = loadScreenPart(() => import("./indicatorFollow")).then((module) => module.followIndicators(client, hub));
+  follows.set(hub, follow);
+  follow.catch(() => follows.delete(hub));
+  return follow;
+};
+
+const followOnceUsed = (client: QueryClient, hub: ScreenEditingHub): void => {
+  const used = () => client.getQueryData(screensQuery.queryKey)?.screens.some(hasCustomConditions) || hub.drafts().some((line) => line.kind === "custom_indicator");
+  if (used()) return void followFor(client, hub);
+  const stop = hub.subscribe(() => {
+    if (!used()) return;
+    stop();
+    void followFor(client, hub);
+  });
+};
+
 const hubFor = (client: QueryClient): ScreenEditingHub => {
   const known = hubs.get(client);
   if (known) return known;
   const hub = createScreenEditing({ screens: queryScreens(client), runner: storeRunner(client), indicators: { current: currentCustomContext, subscribe: (listener) => useCustomIndicators.subscribe(listener) } });
   hubs.set(client, hub);
-  follows.set(hub, followIndicators(client, hub));
+  followOnceUsed(client, hub);
   return hub;
 };
 
@@ -106,7 +126,7 @@ export function screenEditingFor(client: QueryClient, window: WindowId | null = 
   return editing;
 }
 
-export const indicatorFollowFor = (client: QueryClient): IndicatorFollow => follows.get(hubFor(client))!;
+export const indicatorFollowFor = (client: QueryClient): Promise<IndicatorFollow> => followFor(client, hubFor(client));
 
 export const firstScreenerWindow = (): WindowId | null => useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")?.id ?? null;
 

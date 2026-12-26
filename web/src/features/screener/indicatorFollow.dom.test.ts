@@ -6,9 +6,9 @@ import type { Screens } from "../../api/generated/Screens";
 import { screensQuery } from "../../api/screener";
 import type { CustomCondition } from "../../lib/customCondition";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
+import { useIndicatorFollow } from "../../stores/indicatorFollow";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
-import { useIndicatorFollow } from "./indicatorFollow";
 import { indicatorFollowFor, screenEditingFor } from "./useScreenEditing";
 
 beforeAll(async () => {
@@ -53,12 +53,13 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function opened(id: string, screen: Screen) {
+async function opened(id: string, screen: Screen) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   latest = { revision: 1, screens: [screen] };
   client.setQueryData(screensQuery.queryKey, latest);
   useCustomIndicators.setState({ status: "ready", entries: [entryOf(id, SOURCE)] });
   screenEditingFor(client);
+  await indicatorFollowFor(client);
   return client;
 }
 
@@ -71,7 +72,7 @@ describe("이름을 따라 고친 조건식 저장이 실패하면", () => {
     ["목록이 계속 바뀌면", () => refusal("stale_revision", 409), 2],
   ])("%s 한 번 알리고 코드나 목록이 바뀔 때까지 다시 보내지 않는다", async (_, refuse, requests) => {
     const id = `follow-${requests}`;
-    const client = opened(id, screenOf(conditionOf(id, "signal")));
+    const client = await opened(id, screenOf(conditionOf(id, "signal")));
     answer = refuse;
     recode(id, RENAMED);
     await settle();
@@ -97,13 +98,13 @@ describe("충돌 뒤에 바꿔 고를 때", () => {
   const kept = (id: string) => conditionOf(id, "other", 2);
 
   async function replaced(id: string, moved: readonly CustomCondition[]) {
-    const client = opened(id, screenOf(broken(id), kept(id)));
+    const client = await opened(id, screenOf(broken(id), kept(id)));
     answer = (body) => {
       if (sent.length > 1) return reply(body);
       latest = { revision: 2, screens: [screenOf(...moved)] };
       return refusal("stale_revision", 409);
     };
-    indicatorFollowFor(client).replace("s", 0, { kind: "output" }, "variable:signal");
+    (await indicatorFollowFor(client)).replace("s", 0, { kind: "output" }, "variable:signal");
     await settle();
     return client.getQueryData(screensQuery.queryKey)!.screens[0]!;
   }
@@ -125,11 +126,10 @@ describe("이름 없는 숫자 설정이 자리를 옮길 때", () => {
   const sourceOf = (...defaults: number[]) => `${defaults.map((value, at) => `v${at} = sma(close, param(${value}, 2, 90))`).join("\n")}\nsignal = close > v0\nother = close < open`;
 
   async function counting(id: string) {
-    const client = opened(id, screenOf({ ...conditionOf(id, "signal"), params: { "#0": 7 } }));
+    const client = await opened(id, screenOf({ ...conditionOf(id, "signal"), params: { "#0": 7 } }));
     answer = reply;
     recode(id, sourceOf(5));
     await settle();
-    indicatorFollowFor(client);
     return () => client.getQueryData(screensQuery.queryKey)!.screens[0]!.conditions.map((condition) => (condition as CustomCondition).params);
   }
 

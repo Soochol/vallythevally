@@ -23,7 +23,6 @@ import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
 import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
-import { openIndicatorCodeOnDesktop } from "./features/screener/openIndicatorCode";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { loadScreenPart, ScreenPartBoundary } from "./features/shell/screenPart";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
@@ -62,7 +61,9 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-setIndicatorCodeOpener(openIndicatorCodeOnDesktop);
+setIndicatorCodeOpener((indicatorId, reveal) => {
+  loadScreenPart(() => import("./features/screener/openIndicatorCode")).then((module) => module.openIndicatorCodeOnDesktop(indicatorId, reveal), () => undefined);
+});
 const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
