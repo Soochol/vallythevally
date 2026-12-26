@@ -2,7 +2,7 @@ import { AXIS_WIDTH } from "./axisFormat";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { Quote } from "../api/generated/Quote";
-import { type Direction, direction, formatChange, formatPercent, formatPrice } from "../lib/format";
+import { type Direction, direction, formatChange, formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
 import { denserTier, LEGEND_LEFT, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
@@ -12,14 +12,12 @@ import { formatBarTime } from "../lib/time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;
-const OHLC_LINE = `relative z-[var(--z-chart-hud)] flex items-center ${ROW_SURFACE} phone:w-auto`;
+const OHLC_LINE = `w-fit max-w-full relative z-[var(--z-chart-hud)] flex items-center ${ROW_SURFACE} phone:w-auto`;
 const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-xs text-text-2 phone:gap-x-2";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
-const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const LEGEND_INSET = LEGEND_LEFT;
 const LEGEND_AXIS_GAP = 2;
 const LEGEND_MAX_WIDTH = `calc(100% - ${AXIS_WIDTH + LEGEND_INSET + LEGEND_AXIS_GAP}px)`;
-const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STATUS_PILL = "self-center rounded-s px-1 text-xs";
 const FITTED_PILL = "block rounded-s bg-raised px-1 text-text-2";
@@ -35,7 +33,7 @@ export interface LegendBar {
   period: Period;
 }
 
-export interface PrevCloseChange {
+export interface PrevBarChange {
   text: string;
   dir: Direction;
 }
@@ -45,7 +43,7 @@ export interface LegendParts {
   change: string;
   dir: Direction;
   time: string;
-  cells: [label: string, value: string, change: PrevCloseChange | null][];
+  cells: [label: string, value: string, change: PrevBarChange | null][];
 }
 
 export type LegendDisplay = Pick<ChartSettings, "showLegend" | "showOhlcChange">;
@@ -58,10 +56,16 @@ function expectedTitle({ price, change, changeRate }: LegendExpectedQuote, isInd
   return { close: formatPrice(price, isIndex), change: `${formatChange(change, isIndex)}  ${formatPercent(changeRate)}`, dir: direction(change) };
 }
 
-function prevCloseChange(value: number, prev: Bar | null): PrevCloseChange | null {
+function prevCloseChange(value: number, prev: Bar | null): PrevBarChange | null {
   if (!prev || prev.c === 0) return null;
   const chg = value - prev.c;
   return { text: formatPercent((chg / prev.c) * 100), dir: direction(chg) };
+}
+
+function prevVolumeRatio(volume: number, prevVolume: number | undefined): PrevBarChange | null {
+  if (!prevVolume) return null;
+  const dir = direction(volume - prevVolume);
+  return { text: `${dir === "up" ? "+" : ""}${formatUnsignedPercent((volume / prevVolume) * 100)}`, dir };
 }
 
 export function legendParts({ bar, prev, isIndex, period }: LegendBar): LegendParts {
@@ -77,6 +81,7 @@ export function legendParts({ bar, prev, isIndex, period }: LegendBar): LegendPa
       ["고", formatPrice(bar.h, isIndex), prevCloseChange(bar.h, prev)],
       ["저", formatPrice(bar.l, isIndex), prevCloseChange(bar.l, prev)],
       ["종", formatPrice(bar.c, isIndex), prevCloseChange(bar.c, prev)],
+      ["량", formatVolume(bar.v), prevVolumeRatio(bar.v, prev?.v)],
     ],
   };
 }
@@ -116,10 +121,6 @@ function priceFields(includeFuture = true) {
   row.append(fields.close, fields.change, fields.time, fields.fetched);
   if (includeFuture) row.append(fields.future);
   return { row, fields };
-}
-
-function ohlcClasses({ showOhlcChange }: LegendDisplay) {
-  return showOhlcChange ? OHLC_ALONE_WITH_CHANGE : OHLC_ALONE;
 }
 
 interface OhlcCellEls {
@@ -275,9 +276,9 @@ export class Legend {
   private readonly price = priceFields();
   private readonly notice = el("span", `${WARNING_PILL} max-w-full self-start break-keep phone:hidden`);
   readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
-  private readonly ohlcLine = el("div", OHLC_ALONE.line);
-  private readonly venueAndOhlc = el("div", OHLC_ALONE.group);
-  private readonly ohlc = el("div", OHLC_ALONE.values);
+  private readonly ohlcLine = el("div", OHLC_LINE);
+  private readonly venueAndOhlc = el("div", VENUE_AND_OHLC);
+  private readonly ohlc = el("div", OHLC);
   private display: LegendDisplay = { showLegend: true, showOhlcChange: false };
   private ohlcCells: OhlcCellEls[] = [];
   private lastShownBar: Bar | null = null;
@@ -303,9 +304,6 @@ export class Legend {
   private lastPriceHidden: boolean | null = null;
   private lastOhlcHidden: boolean | null = null;
   private lastOhlcLineHidden: boolean | null = null;
-  private lastOhlcLineClass = OHLC_ALONE.line;
-  private lastVenueAndOhlcClass = OHLC_ALONE.group;
-  private lastOhlcClass = OHLC_ALONE.values;
   private layout = emptyAlternatives();
   private readonly seenTailShapes = new Map<string, Set<string>>();
   private active = true;
@@ -519,19 +517,6 @@ export class Legend {
       this.ohlcLine.hidden = lineHidden;
     }
     const { showOhlcChange: withChange } = this.display;
-    const classes = ohlcClasses(this.display);
-    if (this.lastOhlcLineClass !== classes.line) {
-      this.lastOhlcLineClass = classes.line;
-      this.ohlcLine.className = classes.line;
-    }
-    if (this.lastVenueAndOhlcClass !== classes.group) {
-      this.lastVenueAndOhlcClass = classes.group;
-      this.venueAndOhlc.className = classes.group;
-    }
-    if (this.lastOhlcClass !== classes.values) {
-      this.lastOhlcClass = classes.values;
-      this.ohlc.className = classes.values;
-    }
     this.lastShownLegend = this.display.showLegend;
     this.lastShownOhlcChange = withChange;
     this.lastShownExpected = expected;
@@ -818,11 +803,10 @@ export class Legend {
     };
     const fields = headInChart ? [field("close"), field("change"), field("time"), field("fetched")] : [];
     if (headInChart && hasFuture) fields.push(field("future"));
-    const classes = ohlcClasses(this.display);
-    const line = el("div", classes.line);
+    const line = el("div", OHLC_LINE);
     line.dataset.ohlcLine = "";
-    const group = el("div", classes.group);
-    const ohlc = el("div", classes.values);
+    const group = el("div", VENUE_AND_OHLC);
+    const ohlc = el("div", OHLC);
     ohlc.dataset.ohlc = "";
     ohlc.hidden = !this.layout.present;
     line.hidden = !this.layout.present;

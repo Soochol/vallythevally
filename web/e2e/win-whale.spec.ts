@@ -300,7 +300,7 @@ const KEY_DAY: Readonly<Record<string, readonly SampleWhaleTrade[]>> = {
 };
 const selected = (win: Locator) => win.locator("tbody tr[data-selected]");
 
-test("방향키는 목록을 스크롤하지 않고 종목을 옮겨 같은 연동 색의 차트에 열고 탭을 누른 뒤에도 목록이 받는다", async ({ page, scenario }) => {
+test("방향키는 목록을 스크롤하지 않고 종목을 옮겨 같은 연동 그룹의 차트에 열고 탭을 누른 뒤에도 목록이 받는다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario, KEY_DAY);
   const win = whaleWindows(page);
@@ -394,7 +394,7 @@ test("체결 탭에서 방향키는 이어진 같은 종목을 건너뛰고 짚�
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
 });
 
-test("연동 색이 끔이면 방향키는 선택 줄만 옮기고 차트는 그대로 둔다", async ({ page, scenario }) => {
+test("연동 그룹이 끔이면 방향키는 선택 줄만 옮기고 차트는 그대로 둔다", async ({ page, scenario }) => {
   await openWhales(page, scenario, ["whale"], null);
   emitDay(scenario, KEY_DAY);
   const win = whaleWindows(page);

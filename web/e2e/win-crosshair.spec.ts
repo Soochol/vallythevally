@@ -141,7 +141,7 @@ for (const [source, follower, symbol] of [
 const settingsDialog = settingsPanel;
 const crosshairPick = (page: Page) => settingsDialog(page).getByRole("combobox", { name: "십자선 연동", exact: true });
 
-async function pickCrosshair(page: Page, choice: "끔" | "모든 차트" | "같은 종목" | "같은 연동 색") {
+async function pickCrosshair(page: Page, choice: "끔" | "모든 차트" | "같은 종목" | "같은 연동 그룹") {
   await crosshairPick(page).click();
   await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
   await expect(crosshairPick(page)).toHaveText(choice);
@@ -215,7 +215,7 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정에서 �
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await openTimeSettings(page);
   await expect(crosshairPick(page)).toHaveText("끔");
-  await pickCrosshair(page, "같은 연동 색");
+  await pickCrosshair(page, "같은 연동 그룹");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "link" });
   await pickCrosshair(page, "같은 종목");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
@@ -267,7 +267,7 @@ test("같은 종목 범위는 같은 종목의 다른 주기 차트만 따르고
   await markerAt(page, 2, TARGET + 9 * 3600);
 });
 
-test("같은 연동 색 범위는 같은 색 차트만 따르고 연동 색이 꺼진 차트는 보내지도 받지도 않는다", async ({ page, scenario }) => {
+test("같은 연동 그룹 범위는 같은 색 차트만 따르고 연동 그룹이 꺼진 차트는 보내지도 받지도 않는다", async ({ page, scenario }) => {
   seedCharts(scenario, [
     { period: "D", symbol: "005930", link: "a" },
     { period: "5m", symbol: "005930", link: "a" },

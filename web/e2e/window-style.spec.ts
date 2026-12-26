@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { minWindowSize } from "../src/layout/canvas/geometry";
+import { titleWithoutKeys } from "../src/lib/hotkeys";
 import { DENSITY_STORAGE_KEY, DENSITY_SCALE, type Density } from "../src/persist/density";
 import { canvasWidthAt } from "./canvas-width";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
@@ -78,7 +79,7 @@ const LADDER_PROPOSAL = { toolbar: 32, summary: 28, quantityRow: 36, colhead: 22
 
 const SEARCH = '[title*="눌러서 종목 변경"]';
 const search: PopoverOpen = { name: "종목 찾기", open: SEARCH };
-const link: PopoverOpen = { name: "연동 색", open: ".link-dot" };
+const link: PopoverOpen = { name: "연동 그룹", open: ".link-dot" };
 
 const STYLE: Record<string, WindowStyle> = {
   "차트": {
@@ -562,7 +563,7 @@ for (const scene of SCENES) {
         const name = (await button.getAttribute("title")) ?? "";
         expect(name, `${icon.label}: 이름`).not.toBe("");
         await button.hover({ force: true });
-        await expect(tip, icon.label).toHaveText(name.replace(/ \(([^()]+)\)/, "$1"));
+        await expect(tip, icon.label).toHaveText(titleWithoutKeys(name));
         const target = (await button.boundingBox())!;
         const box = (await tip.boundingBox())!;
         expect.soft(Math.min(Math.abs(box.y - target.y - target.height), Math.abs(target.y - box.y - box.height)), `${icon.label}: 단추와의 거리`).toBeCloseTo(8, 0);

@@ -92,7 +92,7 @@ async function selectSymbol(page: Page, code: string) {
   await dialog.getByRole("option").filter({ hasText: code }).first().click();
 }
 
-test("명령 팔레트에서 투자자로 일별 투자자 창을 열고 연동 색 A 차트 종목을 따른다", async ({ page, scenario }) => {
+test("명령 팔레트에서 투자자로 일별 투자자 창을 열고 연동 그룹 A 차트 종목을 따른다", async ({ page, scenario }) => {
   registerInvestorDays(scenario);
   const base = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({

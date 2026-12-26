@@ -1,3 +1,4 @@
+import { windowWorkspaceSize } from "../layout/windowWorkspaceSize";
 import { ApiRequestError, sendJson } from "../api/http";
 import { withReadRetry } from "../api/retry";
 import { fetchLayout, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
@@ -69,6 +70,7 @@ export async function boot() {
       unsaved: readUnsaved,
       layoutDraft: readLayoutDraft,
       firstLayout: () => visitorDraft?.layout ?? null,
+      workspaceSize: windowWorkspaceSize(),
     });
     if (suspended || controller.signal.aborted) return;
     useLayoutStore.getState().load(restored.layout, {

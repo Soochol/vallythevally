@@ -44,24 +44,24 @@ test.beforeEach(async ({ page, scenario }) => {
 });
 
 for (const { kind, name } of KINDS) {
-  test(`${name} 창은 창 더하기에서 열리고 연동 색을 따르며 두 번째가 만들어진다`, async ({ page, scenario }) => {
+  test(`${name} 창은 창 더하기에서 열리고 연동 그룹을 따르며 두 번째가 만들어진다`, async ({ page, scenario }) => {
     twoLinkedCharts(scenario);
     emptyTrades(scenario);
     await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await addWindow(page, name);
-    await expect(headOf(page, kind)).toHaveAccessibleName(new RegExp(`^${name}`));
+    await expect(headOf(page, kind)).toHaveAccessibleName(new RegExp(`^${name}( |$)`));
     if (!(kind in READY_BODIES)) await expect(preparing(page)).toContainText(`${name} 준비 중`);
     if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "005930");
-    await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: A");
+    await expect(dotOf(page, kind)).toHaveAccessibleName("연동 그룹: 1");
     await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind)).toEqual([{ id: kind, link: "a", kind }]);
 
     await dotOf(page, kind).click();
-    await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
-    await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: B");
+    await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: /^2 / }).click();
+    await expect(dotOf(page, kind)).toHaveAccessibleName("연동 그룹: 2");
     if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "000660");
     await saveLayout(page);
@@ -70,13 +70,13 @@ for (const { kind, name } of KINDS) {
     await addWindow(page, name);
     await expect(windowHeader(page, `${name} 1`)).toHaveCount(1);
     await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
-    await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 색: B");
+    await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 그룹: 2");
     await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind).map((w) => [w.id, w.link])).toEqual([[kind, "b"], [`${kind}-2`, "b"]]);
   });
 }
 
-test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 점을 보이며 둘 더하면 보이는 제목은 번호 없이 접근성 이름만 순위 1·순위 2가 되고 기본 순위가 저장된다", async ({ page, scenario }) => {
+test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 그룹 점을 보이며 둘 더하면 보이는 제목은 번호 없이 접근성 이름만 순위 1·순위 2가 되고 기본 순위가 저장된다", async ({ page, scenario }) => {
   const defaultRanking = { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -85,13 +85,13 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(page.getByTestId("ranking-window")).toContainText("거래대금");
-  await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 색: A");
+  await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 그룹: 1");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking")).toEqual([{ id: "ranking", link: "a", kind: "ranking", ranking: defaultRanking }]);
 
   await dotOf(page, "ranking").click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
-  await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 색: B");
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: /^2 / }).click();
+  await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 그룹: 2");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).find((w) => w.kind === "ranking")?.link).toBe("b");
 
@@ -100,7 +100,7 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
   await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
   await expect(headOf(page, "ranking-2").locator(".window-title")).toHaveText("순위");
-  await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 색: B");
+  await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 그룹: 2");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking").map((w) => [w.id, w.link, "ranking" in w ? w.ranking : null])).toEqual([["ranking", "b", defaultRanking], ["ranking-2", "b", defaultRanking]]);
 
@@ -123,7 +123,7 @@ test("지수 종목을 따르는 시세 창은 주식만 보인다고 알린다"
   await expect(preparing(page)).toHaveCount(0);
 });
 
-test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창에서는 마지막 사용 색을 따른다", async ({ page, scenario }) => {
+test("새 창은 활성 창의 연동 그룹을 상속하고 무그룹 활성 창에서는 마지막 사용 색을 따른다", async ({ page, scenario }) => {
   twoLinkedCharts(scenario);
   emptyTrades(scenario);
   await page.goto("/chart");
@@ -131,12 +131,12 @@ test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창�
 
   await clickHead(page, headOf(page, "cell-1"));
   await addWindow(page, "10호가");
-  await expect(dotOf(page, "book")).toHaveAccessibleName("연동 색: B");
+  await expect(dotOf(page, "book")).toHaveAccessibleName("연동 그룹: 2");
   await expect(body(page, "book")).toHaveAttribute("data-symbol", "000660");
 
   await clickHead(page, headOf(page, "watchlist"));
   await addWindow(page, "체결");
-  await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 색: B");
+  await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 그룹: 2");
   await expect(body(page, "trades")).toHaveAttribute("data-symbol", "000660");
 });
 

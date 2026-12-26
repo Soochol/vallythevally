@@ -6,7 +6,7 @@ import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SE
 import { windowId } from "../layout/kinds";
 import { clearGrid, patchTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
 import { toWireWindow } from "./windowStates";
-import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
+import { chartWindows } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
 import { assertGrouped, MAX_WATCH_GROUPS, WATCHLISTS_VERSION } from "../lib/watchlist";
 import { readDraftWindows, restore, restoreLayout, type RestoreSources } from "./restore";
@@ -113,7 +113,7 @@ test.each([
   ["창 id가 겹친다", [{ id: "a", link: null, kind: "watchlist" }, { id: "a", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }]],
   ["모르는 종류가 있다", [{ id: "c", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }, { id: "x", link: null, kind: "nope" }]],
   ["차트 창에 종목이 없다", [{ id: "c", link: null, kind: "chart", venue: "combined", period: "M", chartSettings: {} }]],
-  ["연동 색이 틀렸다", [{ id: "c", link: "k", kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }]],
+  ["연동 그룹이 틀렸다", [{ id: "c", link: "k", kind: "chart", symbol: "005930", venue: "combined", period: "M", chartSettings: {} }]],
 ])("%s면 미저장 본문을 버리고 서버 레이아웃을 연다", async (_, windows) => {
   const draft = { id: "L1", name: "L1", sync: SYNC, windows, placement: {} };
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
@@ -162,7 +162,7 @@ test("없앤 종류 창을 빼도 모르는 다른 종류가 남아 있으면 �
 
 const draftWith = (...windows: unknown[]) => ({ id: "L1", name: "L1", sync: SYNC, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: {} }, ...windows], placement: {} });
 
-test("같은 종류 창 둘이 든 미저장 본문은 그대로 열고 연동 색을 각자 지킨다", async () => {
+test("같은 종류 창 둘이 든 미저장 본문은 그대로 열고 연동 그룹을 각자 지킨다", async () => {
   const draft = draftWith({ id: "trades", link: "a", kind: "trades" }, { id: "trades-2", link: "b", kind: "trades" }, { id: "order", link: null, kind: "order", venue: "krx" }, { id: "order-2", link: "a", kind: "order", venue: "nxt" }, { id: "watchlist", link: null, kind: "watchlist" }, { id: "watchlist-2", link: null, kind: "watchlist" });
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
   expect(r.layout.windows.map((w) => [w.id, w.link])).toEqual([["cell-0", null], ["trades", "a"], ["trades-2", "b"], ["order", null], ["order-2", "a"], ["watchlist", null], ["watchlist-2", null]]);
@@ -246,7 +246,7 @@ test("창이 50개인 미저장 본문은 열고 51개는 열지 않는다", asy
   expect(over.layoutDirty).toBe(false);
 });
 
-test("차트가 아닌 창과 배치를 순서·연동 색 그대로 열고, 마이그레이션이 남긴 빈 배치는 경고 없이 읽는다", async () => {
+test("차트가 아닌 창과 배치를 순서·연동 그룹 그대로 열고, 마이그레이션이 남긴 빈 배치는 경고 없이 읽는다", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const windows: LayoutWindow[] = [cell({ id: "cell-0", link: "a" }), { id: "watchlist", link: "j", kind: "watchlist" }, cell({ id: "cell-1", symbol: "IDX:001", venue: null }), ...SIDE_WINDOWS.slice(1)];
   const stored: Layout = { ...layout("L1"), windows };
@@ -262,7 +262,7 @@ test("차트가 아닌 창과 배치를 순서·연동 색 그대로 열고, 마
   expect(r.layoutDirty).toBe(false);
 });
 
-test("같은 연동 색인데 종목이 다른 차트 창은 창 목록에서 앞선 창의 종목으로 맞춰 연다", async () => {
+test("같은 연동 그룹인데 종목이 다른 차트 창은 창 목록에서 앞선 창의 종목으로 맞춰 연다", async () => {
   const windows: LayoutWindow[] = [
     cell({ id: "cell-0", link: "b", symbol: "IDX:001", venue: null }),
     cell({ id: "cell-1", link: "a", symbol: "005930", venue: "krx", period: "W" }),
@@ -343,7 +343,7 @@ test.each([
 
 test("레이아웃이 하나도 없으면 기본 레이아웃을 초기 생성 대상으로 연다", async () => {
   const r = await restore(sources({ layouts: [] }));
-  expect(r.layout).toEqual(DEFAULT_LAYOUT);
+  expect(r.layout.windows.map((w) => [w.kind, w.link])).toEqual([["chart", "a"], ["order", "a"], ["trades", "a"], ["program", "a"], ["watchlist", "a"]]);
   expect(r.bootstrapLayout).toBe(true);
   expect(r.layoutDirty).toBe(false);
 });

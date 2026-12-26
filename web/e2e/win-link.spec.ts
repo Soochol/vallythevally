@@ -51,21 +51,21 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("관심종목의 연동 색에 따라 종목을 그 색의 차트, 활성 칸으로 보내고 따르는 차트가 없으면 아무것도 바꾸지 않는다", async ({ page, scenario }) => {
+test("관심종목의 연동 그룹에 따라 종목을 그 색의 차트, 활성 칸으로 보내고 따르는 차트가 없으면 아무것도 바꾸지 않는다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   const watchDot = dotOf(page, "watchlist");
-  await expect(watchDot).toHaveAccessibleName("연동 색: 끔");
-  await expect(dotOf(page, "cell-0")).toHaveAccessibleName("연동 색: A");
-  await expect(dotOf(page, "cell-2")).toHaveAccessibleName("연동 색: 끔");
-  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: 끔");
+  await expect(watchDot).toHaveAccessibleName("연동 그룹: 끔");
+  await expect(dotOf(page, "cell-0")).toHaveAccessibleName("연동 그룹: 1");
+  await expect(dotOf(page, "cell-2")).toHaveAccessibleName("연동 그룹: 끔");
+  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 그룹: 끔");
 
   await watchDot.focus();
   await expect(watchDot).toBeFocused();
   await page.keyboard.press("Enter");
-  await page.getByRole("menuitemradio", { name: /^A/ }).click();
-  await expect(watchDot).toHaveAccessibleName("연동 색: A");
-  await expect(watchDot).toHaveText("A");
+  await page.getByRole("menuitemradio", { name: /^1 / }).click();
+  await expect(watchDot).toHaveAccessibleName("연동 그룹: 1");
+  await expect(watchDot).toHaveText("1");
 
   await row(page, "035420").click();
   await drawn(cell(page, 1), /^칸 1: NAVER .* 일$/);
@@ -76,8 +76,8 @@ test("관심종목의 연동 색에 따라 종목을 그 색의 차트, 활성 �
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(SCREENS, { recursive: true }); await page.screenshot({ path: path.join(SCREENS, "win-link-1440x900.png") }); }
 
   await watchDot.press("Space");
-  await page.getByRole("menuitemradio", { name: /^B/ }).click();
-  await expect(watchDot).toHaveAccessibleName("연동 색: B");
+  await page.getByRole("menuitemradio", { name: /^2 / }).click();
+  await expect(watchDot).toHaveAccessibleName("연동 그룹: 2");
   await expect(row(page, "035420")).not.toHaveAttribute("aria-current", "true");
   await row(page, "051910").click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
@@ -86,7 +86,7 @@ test("관심종목의 연동 색에 따라 종목을 그 색의 차트, 활성 �
   await expect(toast(page, "연동")).toHaveCount(0);
 
   await chooseLink(page, watchDot, "끔");
-  await expect(watchDot).toHaveAccessibleName("연동 색: 끔");
+  await expect(watchDot).toHaveAccessibleName("연동 그룹: 끔");
   const third = await cell(page, 3).boundingBox();
   await page.mouse.click(third!.x + third!.width / 2, third!.y + third!.height / 2);
   await expect(frameOf(page, "cell-2")).toHaveAttribute("data-active-cell", "");
@@ -115,14 +115,14 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
   const thirdDot = dotOf(page, "cell-2");
   await thirdDot.focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("menuitemradio", { name: /^A/ }).click();
-  await expect(thirdDot).toHaveAccessibleName("연동 색: A");
+  await page.getByRole("menuitemradio", { name: /^1 / }).click();
+  await expect(thirdDot).toHaveAccessibleName("연동 그룹: 1");
   await drawn(cell(page, 3), /^칸 3: 카카오 .* 일$/);
 
   await page.locator('[data-canvas-window="screener"] .window-panel').dispatchEvent("pointerdown");
   await expect(frameOf(page, "screener")).toHaveAttribute("data-front", "");
-  await chooseLink(page, dotOf(page, "screener"), "A");
-  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: A");
+  await chooseLink(page, dotOf(page, "screener"), "1");
+  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 그룹: 1");
   await saveLayout(page);
   await pollSaved(() => [savedWindow(scenario, "cell-2"), savedWindow(scenario, "screener")?.link]).toEqual([
     expect.objectContaining({ link: "a", symbol: "035720", period: "D" }),
@@ -132,9 +132,9 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
   await drawn(cell(page, 1), /^칸 1: 카카오 .* 일$/);
   await drawn(cell(page, 2), /^칸 2: 카카오 .* 주$/);
   await drawn(cell(page, 3), /^칸 3: 카카오 .* 일$/);
-  await expect(dotOf(page, "cell-2")).toHaveAccessibleName("연동 색: A");
-  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: A");
-  await expect(dotOf(page, "watchlist")).toHaveAccessibleName("연동 색: 끔");
+  await expect(dotOf(page, "cell-2")).toHaveAccessibleName("연동 그룹: 1");
+  await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 그룹: 1");
+  await expect(dotOf(page, "watchlist")).toHaveAccessibleName("연동 그룹: 끔");
 });
 
 test("주소로 연 종목은 같은 색의 차트로 퍼지고, venue는 앱 전체 거래소를 바꾼다", async ({ page, scenario }) => {
@@ -154,16 +154,16 @@ test("주소로 연 종목은 같은 색의 차트로 퍼지고, venue는 앱 �
 
 async function chooseLink(page: Page, dot: Locator, name: string) {
   await dot.click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${name === "끔" ? "연동 끄기" : name}`) }).click();
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: new RegExp(`^${name === "끔" ? "연동 끄기" : name}( |$)`) }).click();
 }
 
 const LINKS = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] as const;
 
-const swatchMenu = (page: Page) => page.getByRole("menu", { name: "연동 색" });
+const swatchMenu = (page: Page) => page.getByRole("menu", { name: "연동 그룹" });
 const swatchNamed = (page: Page, name: string) => swatchMenu(page).getByRole("menuitemradio", { name, exact: true });
 const swatchNote = (page: Page) => swatchMenu(page).locator(".link-swatch-note");
 
-test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수를 이름에 보이고, 색과 지금 값을 표시한다", async ({ page, scenario }) => {
+test("연동 그룹 점은 1~10 견본과 연동 끄기를 열어 같은 그룹 창 수를 이름에 보이고, 색과 지금 값을 표시한다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   const dot = dotOf(page, "watchlist");
@@ -174,17 +174,17 @@ test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수
   const menu = swatchMenu(page);
   await expect(menu).toHaveAttribute("aria-orientation", "horizontal");
   await expect(menu.getByRole("menuitemradio")).toHaveCount(11);
-  const names = ["A · 창 2개", ...LINKS.slice(1).map((link) => `${link.toUpperCase()} · 없음`), "연동 끄기"];
+  const names = ["1 · 창 2개", ...LINKS.slice(1).map((_, index) => `${index + 2} · 없음`), "연동 끄기"];
   for (const [index, name] of names.entries()) await expect(menu.getByRole("menuitemradio").nth(index)).toHaveAccessibleName(name);
   await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("연동 끄기");
 
   const fills = await page.evaluate((links) => {
     const probe = document.createElement("div");
     document.body.append(probe);
-    const expected = links.map((link) => { probe.style.background = `var(--link-${link})`; return getComputedStyle(probe).backgroundColor; });
+    const expected = links.map((link) => { probe.style.color = `var(--link-${link})`; return getComputedStyle(probe).color; });
     probe.remove();
     const swatches = [...document.querySelectorAll<HTMLElement>(".link-swatch")];
-    return { expected, actual: swatches.map((swatch) => getComputedStyle(swatch).backgroundColor), count: swatches.length };
+    return { expected, actual: swatches.map((swatch) => getComputedStyle(swatch).color), count: swatches.length };
   }, LINKS);
   expect(fills.count).toBe(10);
   expect(fills.actual).toEqual(fills.expected);
@@ -192,7 +192,7 @@ test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수
   await expect(swatchNamed(page, "연동 끄기")).toHaveAttribute("data-selected", "");
 
   const boxNamed = (name: string) => boxOf(swatchNamed(page, name));
-  const [off, a, e, f, jj] = [await boxNamed("연동 끄기"), await boxNamed("A · 창 2개"), await boxNamed("E · 없음"), await boxNamed("F · 없음"), await boxNamed("J · 없음")];
+  const [off, a, e, f, jj] = [await boxNamed("연동 끄기"), await boxNamed("1 · 창 2개"), await boxNamed("5 · 없음"), await boxNamed("6 · 없음"), await boxNamed("10 · 없음")];
   expect(off.y).toBeGreaterThan(f.y + f.height - 1);
   expect(e.y).toBe(a.y);
   expect(f.y).toBeGreaterThan(a.y);
@@ -281,7 +281,7 @@ test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않�
 
   for (const target of cases) {
     const dot = dotOf(page, target.id);
-    await expect(dot).toHaveAccessibleName("연동 색: A");
+    await expect(dot).toHaveAccessibleName("연동 그룹: 1");
     await dot.click();
     const menu = swatchMenu(page);
     await expect(menu).toBeVisible();
@@ -317,56 +317,83 @@ test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않�
   }
 });
 
-test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·글자로 초점만 옮기고 Enter로 고르면 점으로 돌아오며 Esc는 바꾸지 않는다", async ({ page, scenario }) => {
+test("그룹 숫자는 평소에 회색이고 창에 포인터를 올리면 같은 그룹 창의 숫자에만 그룹 색이 켜진다", async ({ page, scenario }) => {
+  const windows = [chart("cell-0", "a", "005930", "D"), chart("cell-1", "a", "005930", "W"), chart("cell-2", "b", "000660", "D")];
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  await ready(page);
+  const colorOf = (token: string) => page.evaluate((name) => {
+    const probe = document.createElement("i");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }, token);
+  const [quiet, first, second] = [await colorOf("--text-2"), await colorOf("--link-a"), await colorOf("--link-b")];
+  const expectColors = async (colors: readonly string[]) => {
+    for (const [index, color] of colors.entries()) await expect(dotOf(page, `cell-${index}`)).toHaveCSS("color", color);
+  };
+  await page.mouse.move(0, 0);
+  await expectColors([quiet, quiet, quiet]);
+  await headOf(page, "cell-0").hover();
+  await expectColors([first, first, quiet]);
+  await headOf(page, "cell-2").hover();
+  await expectColors([quiet, quiet, second]);
+  await page.mouse.move(0, 0);
+  await expectColors([quiet, quiet, quiet]);
+});
+
+test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·숫자로 초점만 옮기고 Enter로 고르면 점으로 돌아오며 Esc는 바꾸지 않는다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   const dot = dotOf(page, "cell-0");
   const menu = swatchMenu(page);
-  await expect(dot).toHaveAccessibleName("연동 색: A");
+  await expect(dot).toHaveAccessibleName("연동 그룹: 1");
   await dot.focus();
   await page.keyboard.press("Enter");
-  await expect(swatchNamed(page, "A · 창 1개")).toBeFocused();
-  await expect(swatchNamed(page, "A · 창 1개")).toHaveAttribute("aria-checked", "true");
+  await expect(swatchNamed(page, "1 · 창 1개")).toBeFocused();
+  await expect(swatchNamed(page, "1 · 창 1개")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("ArrowRight");
-  await expect(swatchNamed(page, "B · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "2 · 없음")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(swatchNamed(page, "G · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "7 · 없음")).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(swatchNamed(page, "B · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "2 · 없음")).toBeFocused();
   await page.keyboard.press("End");
   await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(swatchNamed(page, "F · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "6 · 없음")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(swatchNamed(page, "연동 끄기")).toBeFocused();
   await page.keyboard.press("Home");
-  await expect(swatchNamed(page, "A · 창 1개")).toBeFocused();
+  await expect(swatchNamed(page, "1 · 창 1개")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(swatchNamed(page, "A · 창 1개")).toBeFocused();
-  await page.keyboard.press("D");
-  await expect(swatchNamed(page, "D · 없음")).toBeFocused();
-  await expect(swatchNote(page)).toHaveText("D · 비어 있음 · 삼성전자 유지");
-  await expect(dot).toHaveAccessibleName("연동 색: A");
+  await expect(swatchNamed(page, "1 · 창 1개")).toBeFocused();
+  await page.keyboard.press("4");
+  await expect(swatchNamed(page, "4 · 없음")).toBeFocused();
+  await expect(swatchNote(page)).toHaveText("4 · 비어 있음 · 삼성전자 유지");
+  await expect(dot).toHaveAccessibleName("연동 그룹: 1");
 
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(dot).toBeFocused();
-  await expect(dot).toHaveAccessibleName("연동 색: A");
+  await expect(dot).toHaveAccessibleName("연동 그룹: 1");
   expect(savedWindow(scenario, "cell-0")?.link).toBe("a");
 
   await page.keyboard.press("Space");
-  await page.keyboard.press("d");
+  await page.keyboard.press("4");
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(dot).toBeFocused();
-  await expect(dot).toHaveAccessibleName("연동 색: D");
+  await expect(dot).toHaveAccessibleName("연동 그룹: 4");
   await saveLayout(page);
   await pollSaved(() => savedWindow(scenario, "cell-0")?.link).toBe("d");
 
   await page.keyboard.press("Enter");
-  await expect(swatchNamed(page, "D · 없음")).toBeFocused();
+  await expect(swatchNamed(page, "4 · 없음")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(menu).toHaveCount(0);
 });
@@ -379,10 +406,10 @@ test("가리킨 견본의 설명 줄이 바뀌고 팝오버 폭은 그대로다"
   const menu = swatchMenu(page);
   await expect(swatchNote(page)).toHaveText("끔 · 다른 창으로 보내지 않습니다");
   const width = (await boxOf(menu)).width;
-  await swatchNamed(page, "A · 창 2개").hover();
-  await expect(swatchNote(page)).toHaveText("A · 삼성전자 · 창 2개");
-  await swatchNamed(page, "J · 없음").hover();
-  await expect(swatchNote(page)).toHaveText("J · 아직 이 색을 쓰는 창이 없습니다");
+  await swatchNamed(page, "1 · 창 2개").hover();
+  await expect(swatchNote(page)).toHaveText("1 · 삼성전자 · 창 2개");
+  await swatchNamed(page, "10 · 없음").hover();
+  await expect(swatchNote(page)).toHaveText("10 · 아직 이 그룹을 쓰는 창이 없습니다");
   expect((await boxOf(menu)).width).toBe(width);
   await swatchNamed(page, "연동 끄기").hover();
   await expect(swatchNote(page)).toHaveText("끔 · 다른 창으로 보내지 않습니다");
@@ -488,13 +515,13 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   await orderDot.click();
   await swatchNamed(page, "연동 끄기").hover();
   await expect(swatchNote(page)).toHaveText("끔 · 활성 차트 종목을 따릅니다");
-  await swatchNamed(page, "C · 창 1개").hover();
-  await expect(swatchNote(page)).toHaveText("C · 삼성전자 · 창 1개");
-  await swatchNamed(page, "B · 없음").hover();
-  await expect(swatchNote(page)).toHaveText("B · 비어 있음 · SK하이닉스 유지");
-  await swatchNamed(page, "B · 없음").click();
+  await swatchNamed(page, "3 · 창 1개").hover();
+  await expect(swatchNote(page)).toHaveText("3 · 삼성전자 · 창 1개");
+  await swatchNamed(page, "2 · 없음").hover();
+  await expect(swatchNote(page)).toHaveText("2 · 비어 있음 · SK하이닉스 유지");
+  await swatchNamed(page, "2 · 없음").click();
 
-  await expect(orderDot).toHaveAccessibleName("연동 색: B");
+  await expect(orderDot).toHaveAccessibleName("연동 그룹: 2");
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await expect(order).toHaveAttribute("data-symbol", "000660");
   await saveLayout(page);
@@ -506,7 +533,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "000660");
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 
-  await chooseLink(page, dotOf(page, "order"), "C");
+  await chooseLink(page, dotOf(page, "order"), "3");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "005930");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성전자 .* 일$/);
 });
@@ -530,10 +557,10 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   await frameOf(page, "order").locator(".window-panel").dispatchEvent("pointerdown");
   const emptyOrder = frameOf(page, "order").getByTestId("unlinked-empty-state");
   await expect(emptyOrder).toBeVisible();
-  await expect(emptyOrder.getByText("D 색에 연결된 종목이 없습니다.")).toBeVisible();
+  await expect(emptyOrder.getByText("그룹 4에 연결된 종목이 없습니다.")).toBeVisible();
 
   await dotOf(page, "order").click();
-  await expect(swatchNote(page)).toHaveText("D · 이 창만 사용 · 종목 없음");
+  await expect(swatchNote(page)).toHaveText("4 · 이 창만 사용 · 종목 없음");
   await page.keyboard.press("Escape");
 
   await emptyOrder.getByRole("button", { name: "활성 차트 종목 가져오기 (삼성전자)" }).click();
@@ -566,9 +593,9 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
 
   const orderDot = dotOf(page, "order");
   await orderDot.click();
-  await swatchNamed(page, "B · 없음").hover();
-  await expect(swatchNote(page)).toHaveText("B · 아직 이 색을 쓰는 창이 없습니다");
-  await swatchNamed(page, "B · 없음").click();
+  await swatchNamed(page, "2 · 없음").hover();
+  await expect(swatchNote(page)).toHaveText("2 · 아직 이 그룹을 쓰는 창이 없습니다");
+  await swatchNamed(page, "2 · 없음").click();
 
   await expect(page.getByTestId("unlinked-empty-state")).toBeVisible();
   await expect(page.getByText("이 창은 주식만 보입니다")).toHaveCount(0);
@@ -602,7 +629,7 @@ function chartlessGroup(scenario: Scenario) {
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 }
 
-test("묶음 종목 기록이 없는 새 브라우저에서는 차트 없는 연동 색의 창이 첫 차트의 종목으로 열리고 계정 문서를 저장하지 않는다", async ({ page, scenario, browser }) => {
+test("묶음 종목 기록이 없는 새 브라우저에서는 차트 없는 연동 그룹의 창이 첫 차트의 종목으로 열리고 계정 문서를 저장하지 않는다", async ({ page, scenario, browser }) => {
   chartlessGroup(scenario);
   replyOrderFeeds(scenario, ["000660"]);
   await openChart(page);
@@ -624,7 +651,7 @@ test("묶음 종목 기록이 없는 새 브라우저에서는 차트 없는 연
   }
 });
 
-test("묶음 종목 기록이 있는 브라우저에서는 차트 없는 연동 색의 창이 기록한 종목으로 열린다", async ({ page, scenario }) => {
+test("묶음 종목 기록이 있는 브라우저에서는 차트 없는 연동 그룹의 창이 기록한 종목으로 열린다", async ({ page, scenario }) => {
   chartlessGroup(scenario);
   replyOrderFeeds(scenario, ["035420"]);
   await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [GROUP_SYMBOLS_KEY, JSON.stringify({ v: 1, symbols: { c: "035420" } })] as const);

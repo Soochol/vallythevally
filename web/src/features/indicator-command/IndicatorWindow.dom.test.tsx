@@ -72,7 +72,7 @@ function legendRow(indicatorId: string): HTMLElement {
 
 test("머리 단추가 창을 열고 닫으며 안을 누르면 그대로이고 바깥을 누르면 닫힌다", () => {
   renderHarness();
-  expect(opener().textContent).toBe("지표·설정");
+  expect(opener().textContent).toBe("");
 
   open();
   expect(windowDialog()).toBeTruthy();

@@ -41,7 +41,7 @@ async function open(page: Page) {
 
 async function chooseLink(page: Page, id: string, letter: string) {
   await headDot(page, id).dispatchEvent("click");
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${letter}`) }).click();
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: new RegExp(`^${letter}( |$)`) }).click();
 }
 
 const duplicateIds = (page: Page) => page.evaluate(() => {
@@ -94,13 +94,13 @@ test("같은 종목을 보는 10호가 창 둘 가운데 하나를 닫으면 그
   expect(unsubscribed(scenario).filter((sub) => subs.includes(sub))).toEqual([gone]);
 });
 
-test("같은 종류 둘을 저장하고 새로 고침하면 둘 다 같은 연동 색으로 돌아온다", async ({ page, scenario }) => {
+test("같은 종류 둘을 저장하고 새로 고침하면 둘 다 같은 연동 그룹으로 돌아온다", async ({ page, scenario }) => {
   await open(page);
   await addWindow(page, "체결");
   await addWindow(page, "체결");
   await expect(heads(page, /^체결 \d 창 머리$/)).toHaveCount(2);
-  await chooseLink(page, "trades", "B");
-  await chooseLink(page, "trades-2", "B");
+  await chooseLink(page, "trades", "2");
+  await chooseLink(page, "trades-2", "2");
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedWindows(scenario, "trades").map((w) => [w.id, w.link])).toEqual([["trades", "b"], ["trades-2", "b"]]);
 
@@ -108,8 +108,8 @@ test("같은 종류 둘을 저장하고 새로 고침하면 둘 다 같은 연�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(headOf(page, "trades")).toHaveAccessibleName("체결 1 창 머리");
   await expect(headOf(page, "trades-2")).toHaveAccessibleName("체결 2 창 머리");
-  await expect(headDot(page, "trades")).toHaveAccessibleName("연동 색: B");
-  await expect(headDot(page, "trades-2")).toHaveAccessibleName("연동 색: B");
+  await expect(headDot(page, "trades")).toHaveAccessibleName("연동 그룹: 2");
+  await expect(headDot(page, "trades-2")).toHaveAccessibleName("연동 그룹: 2");
 });
 
 test("닫기 단추 접근성 이름은 번호가 붙고 하나를 닫으면 남은 창 이름이 번호 없이 돌아온다", async ({ page }) => {
@@ -223,11 +223,11 @@ test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 
   await pollSaved(() => pinned(scenario, "book")).toEqual([["book", null], ["book-2", null]]);
 });
 
-test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의 차트 종목을 따른다", async ({ page, scenario }) => {
+test("고정된 창에서 연동 그룹을 고르면 고정이 풀리고 그 색의 차트 종목을 따른다", async ({ page, scenario }) => {
   saveWindows(scenario, [{ id: "book", link: "b", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
-  await chooseLink(page, "book", "A");
+  await chooseLink(page, "book", "1");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
   await page.keyboard.press("Control+s");
   await pollSaved(() => pinned(scenario, "book")).toEqual([["book", null]]);
@@ -273,7 +273,7 @@ function seedWatch(scenario: Scenario, windows: { id: string; grid?: typeof ONLY
 
 async function pickListIn(page: Page, index: number, name: string) {
   await watchFrame(page, index).locator('[data-watch-list-picker="0"]').dispatchEvent("click");
-  await page.getByRole("menu", { name: "관심종목 목록" }).getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).dispatchEvent("click");
+  await page.getByRole("menu", { name: "관심종목 목록" }).getByRole("menuitemradio", { name: new RegExp(`^${name}( |$)`) }).dispatchEvent("click");
 }
 
 test("관심종목 창 둘에서 각자 다른 목록을 고르면 창마다 저장되고 새로 고쳐도 그대로다", async ({ page, scenario }) => {

@@ -32,6 +32,7 @@ import { SymbolDragOverlay } from "./SymbolDragOverlay";
 import { chooseDockWindow, floatPanelId, useDockInteraction } from "./dockInteraction";
 import { enlargedDockRects } from "./enlargedDock";
 import { peekRect } from "./peekRect";
+import { usePointedLink } from "./pointedLink";
 import { TuckedPeek } from "./TuckedPeek";
 import { TUCK_PEEK_PANEL_ID, useTuckPeek } from "./tuckPeek";
 import { floatKey, groupKey, useDockMaximize } from "./useDockMaximize";
@@ -81,6 +82,7 @@ export function Workspace() {
   const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active), ...(staged === null ? [] : [staged])].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, staged]);
   const folded = drawn.folds > 0;
   const watchNoticeRef = useRef<{ session: number; availableW: number; undersized: number } | null>(null);
+  usePointedLink();
   const commitRatios = (next: DockPlacement, from: DockPlacement) => useLayoutStore.getState().setDock(carryRatios(dock, from, next));
 
   useEffect(() => {

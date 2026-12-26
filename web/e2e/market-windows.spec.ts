@@ -290,7 +290,7 @@ test("키움 연결 전 시세 창에는 연결 버튼이 있고 누르면 키�
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창을 열면 고아 연동 색 없이 활성 차트 종목을 바로 보인다", async ({ page, scenario }) => {
+test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창을 열면 고아 연동 그룹 없이 활성 차트 종목을 바로 보인다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -306,18 +306,18 @@ test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창�
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await expect(program).toHaveAttribute("data-symbol", CODE);
   await expect(headSymbol(page, "program")).toHaveText(NAME);
-  await expect(canvasWindow(page, "program").locator(".link-dot")).toHaveAccessibleName("연동 색: 끔");
+  await expect(canvasWindow(page, "program").locator(".link-dot")).toHaveAccessibleName("연동 그룹: 끔");
   await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "program")).toEqual([{ id: "program", link: null, kind: "program" }]);
 });
 
-test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 새로고침해도 고아 연동 색 없이 종목을 유지한다", async ({ page, scenario }) => {
+test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 새로고침해도 고아 연동 그룹 없이 종목을 유지한다", async ({ page, scenario }) => {
   layoutWith(scenario);
   serve(scenario);
   await start(page);
 
   await canvasWindow(page, "cell-0").locator(".link-dot").click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: "연동 끄기" }).click();
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: "연동 끄기" }).click();
   await addMarketWindow(page, "program");
 
   const program = page.getByTestId("program-window");
@@ -332,7 +332,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", CODE);
 });
 
-test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로그램 체결 창에 남는다", async ({ page, scenario }) => {
+test("차트 없는 연동 그룹에 보낸 종목은 새로고침 뒤에도 프로그램 체결 창에 남는다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS },

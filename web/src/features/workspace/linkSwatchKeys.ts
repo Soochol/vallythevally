@@ -22,6 +22,6 @@ export function swatchIndexAfterKey(index: number, key: string): number | null {
     case "Home": return FIRST_COLOR;
     case "End": return OFF_INDEX;
   }
-  const letter = LINK_COLORS.find((link) => link === key.toLowerCase());
-  return key.length === 1 && letter !== undefined ? swatchIndexOfLink(letter) : null;
+  if (!/^[0-9]$/.test(key)) return null;
+  return key === "0" ? LAST_COLOR : Number(key);
 }

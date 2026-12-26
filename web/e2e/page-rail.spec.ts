@@ -515,11 +515,11 @@ test.describe("종목 보내기", () => {
     scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   });
 
-  test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page }) => {
+  test("마지막으로 선택한 연동 그룹의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page }) => {
     await page.goto("/chart");
     await cell(page, 2).click();
     await railLink(page, "시장").click();
-    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
     await page.reload();
     await clickDisclosureOf(page, "196170");
     await expect(page).toHaveURL(/\/chart$/);
@@ -529,10 +529,10 @@ test.describe("종목 보내기", () => {
     await expect(page).toHaveURL(/\/(\?[^#]*view=disclosures[^#]*)?$/);
   });
 
-  test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page }) => {
+  test("마지막으로 기억된 연동 그룹의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("vally.lastUsedLink", "c"));
     await page.goto("/");
-    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
     await clickDisclosureOf(page, "196170");
     await expect(page).toHaveURL(/\/chart$/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 알테오젠/);

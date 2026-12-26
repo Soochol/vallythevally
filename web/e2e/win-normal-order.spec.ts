@@ -82,7 +82,7 @@ test("미체결 탭에서 인라인 정정을 실행한다", async ({ page, scen
   expect(api.kiwoomOrders[0]!.body.mdfy_uv).toBe(String(BASE));
 });
 
-test("같은 연동 색의 10호가 가격을 누르면 시장가가 지정가로 바뀌며 입력된다", async ({ page, scenario }) => {
+test("같은 연동 그룹의 10호가 가격을 누르면 시장가가 지정가로 바뀌며 입력된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   const win = await openNormalOrderRig(page, scenario, true, "a", "a");
@@ -100,7 +100,7 @@ test("같은 연동 색의 10호가 가격을 누르면 시장가가 지정가�
   await expect(win.getByTestId("normal-order-price-input")).toHaveValue("70,200");
 });
 
-test("다른 연동 색의 10호가 가격 클릭은 무시된다", async ({ page, scenario }) => {
+test("다른 연동 그룹의 10호가 가격 클릭은 무시된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   const win = await openNormalOrderRig(page, scenario, true, "b", "a");

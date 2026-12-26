@@ -149,7 +149,7 @@ test.describe("메뉴", () => {
     await expect(menu(page).locator("[data-menu-label]")).toHaveText(["크게 보기", "띄우기", "복제", "닫기"]);
   });
 
-  test("차트 복제는 같은 종목·봉 주기·차트 설정·연동 색의 차트를 바로 오른쪽 탭으로 만들어 고르고 배치 되돌리기 한 번으로 지운다", async ({ page, scenario }) => {
+  test("차트 복제는 같은 종목·봉 주기·차트 설정·연동 그룹의 차트를 바로 오른쪽 탭으로 만들어 고르고 배치 되돌리기 한 번으로 지운다", async ({ page, scenario }) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
     await tabButton(page, "cell-1").click({ button: "right" });

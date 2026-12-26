@@ -4,6 +4,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
+import { formatVolume } from "../src/lib/format";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
@@ -448,8 +449,10 @@ async function reload(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
+const volumeRatio = (from: number, to: number) => `${to > from ? "+" : ""}${(Math.round(to / from * 10000) / 100).toFixed(2)}%`;
+
 const ohlcCells = (bar: Bar, prev: Bar | null) =>
-  ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`);
+  ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`).concat(`량${formatVolume(bar.v)}${prev?.v ? ` (${volumeRatio(prev.v, bar.v)})` : ""}`);
 
 const PRICE_MA: IndicatorConfig = { id: "ma-price", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
 const VOLUME_ID = SAVED_CHART_BASE_SETTINGS.indicators[0]!.id;
@@ -608,7 +611,7 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
   scenario.live.emit({ type: "sub_error", sub: scenario.live.subscriptions().find((s) => s.symbol === "005930")!.sub, code: "realtime_limit" });
   await expect(cell(page).locator(".chart-legend").getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true })).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(ohlc(page).locator(":scope > span")).toHaveCount(4);
+  await expect(ohlc(page).locator(":scope > span")).toHaveCount(5);
   await ohlc(page).evaluate((line) => {
     const rebuilt: string[] = [];
     let shown = line.textContent;

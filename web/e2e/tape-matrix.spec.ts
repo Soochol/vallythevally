@@ -480,7 +480,7 @@ test("360×260 최소 창에서 상단 바와 칸 가로 넘침이 없고 종목
   expect(metrics.titleWidth).toBeGreaterThan(20);
 });
 
-test("같은 연동 색 칸 클릭은 10호가창 종목을 바꾸고 고른 칸은 테두리 없이 이름 줄 면과 굵은 이름으로 나타난다", async ({ page, scenario }) => {
+test("같은 연동 그룹 칸 클릭은 10호가창 종목을 바꾸고 고른 칸은 테두리 없이 이름 줄 면과 굵은 이름으로 나타난다", async ({ page, scenario }) => {
   seedTape(scenario, { link: "a", grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

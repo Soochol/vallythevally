@@ -81,7 +81,7 @@ async function switchCellSymbol(page: Page, id: string, code: string): Promise<v
   await input.press("Enter");
 }
 
-test("다른 종목으로 고정된 호가주문창은 같은 연동 색 복기 중에도 잠기지 않고 주문이 나간다", async ({ page, scenario }) => {
+test("다른 종목으로 고정된 호가주문창은 같은 연동 그룹 복기 중에도 잠기지 않고 주문이 나간다", async ({ page, scenario }) => {
   const api = await openPlan(page, scenario, FIXED_SYMBOL_PLAN);
   const orderA = orderOf(page, "order-a");
   const orderA2 = orderOf(page, "order-a2");

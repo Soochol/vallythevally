@@ -139,7 +139,7 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   expect(savedRanking(scenario)).toEqual(expected);
 });
 
-test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 색의 차트가 즉시 바뀌고 연동 차트가 없으면 바꾸지 않는다", async ({ page, scenario }) => {
+test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 그룹의 차트가 즉시 바뀌고 연동 차트가 없으면 바꾸지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);
@@ -178,7 +178,7 @@ test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 색의
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
   await canvasWindow(page, "ranking").locator(".link-dot").click();
-  await page.getByRole("menuitemradio", { name: /^B/ }).click();
+  await page.getByRole("menuitemradio", { name: /^2 / }).click();
   await rowOf(page, "000270").click();
   await expect(rowOf(page, "000270")).toHaveAttribute("aria-current", "true");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
@@ -995,7 +995,7 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 순위 창
   await expect.poll(() => server.calls().length).toBe(beforeHide + 1);
 });
 
-test("순위 창에서 방향키로 넘기다가 연동 색이 같은 차트를 만진 뒤에도 방향키로 이어서 넘긴다", async ({ page, scenario }) => {
+test("순위 창에서 방향키로 넘기다가 연동 그룹이 같은 차트를 만진 뒤에도 방향키로 이어서 넘긴다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);

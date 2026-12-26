@@ -209,7 +209,7 @@ test("행 선택 저장소는 처음 선택과 이동 모두 이전·새 줄 구
   for (const stop of unsubs) stop();
 });
 
-test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 groupSymbols의 현재 종목을 기준으로 다음·이전 줄을 고른다", () => {
+test("차트 없는 연동 그룹에 묶인 관심종목의 방향키 이동은 groupSymbols의 현재 종목을 기준으로 다음·이전 줄을 고른다", () => {
   const cell = windowId("cell-0");
   const watchlist = windowId("watchlist");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
