@@ -238,6 +238,26 @@ test("순위 본문은 손가락을 따라 움직이고 이름 줄 표시가 함
   await expect(page).toHaveURL(/section=tradeAmount/);
 });
 
+test("관심 본문을 옆으로 밀어도 목록은 바뀌지 않는다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: ["반도체", "2차전지"].map((name, index) => ({
+      id: `list-${index}`,
+      name,
+      symbols: ["005930"],
+      groups: [{ id: `group-${index}`, name: "", symbols: ["005930"] }],
+    })),
+  });
+  await page.goto("/?screen=watch");
+  await expect(page.locator("li[data-code='005930']")).toBeVisible();
+
+  await swipe(page, [340, 600], [40, 604]);
+  await swipe(page, [40, 600], [340, 604]);
+  await fixedWait(page, 300, "넘김 전환 260ms가 지나도 목록이 그대로인지 본다");
+  await expect(phoneView(page, "반도체")).toHaveAttribute("aria-selected", "true");
+});
+
 test("세로로 먼저 움직인 손가락과 첫 보기의 바깥쪽 밀기는 보기를 넘기지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   await page.goto("/?screen=rank&section=tradeAmount");
