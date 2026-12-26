@@ -1,4 +1,4 @@
-use script::builtins::{Builtin, DrawFunction, SeriesField, StrategyFunction};
+use script::builtins::{Builtin, DrawFunction, PRICE_AVERAGES, SeriesField, StrategyFunction};
 use script::catalog;
 use script_wasm::service;
 use serde_json::json;
@@ -18,7 +18,7 @@ fn every_language_name_has_a_description() {
         assert!(entry.signature.starts_with(name), "{name}: {}", entry.signature);
         assert!(!entry.doc.is_empty());
     }
-    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + DrawFunction::ALL.len() + 5);
+    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + DrawFunction::ALL.len() + PRICE_AVERAGES.len() + 2 + 5);
 }
 
 #[test]
@@ -102,4 +102,32 @@ fn the_analysis_names_the_strategy_period_range_and_where_each_param_default_is(
     assert_eq!(analysis["source"]["period"]["line"], 1);
     let daily = service::analyze("buy(when=close > open)\n");
     assert_eq!(daily["strategy"], json!({"period": "1D", "minute": false, "start": null, "end": null}));
+}
+
+fn completed(source: &str, prefix: &str) -> Vec<(String, String)> {
+    service::complete_indicator(source, prefix).as_array().unwrap().iter().map(|e| (e["name"].as_str().unwrap().to_string(), e["kind"].as_str().unwrap().to_string())).collect()
+}
+
+#[test]
+fn completion_knows_the_names_every_kind_of_assignment_makes() {
+    let source = "zz_first, zz_second = close, open\nif close > open:\n    zz_branch = 1\nelse:\n    zz_branch = 2\nfor zz_step in range(2):\n    zz_loop = zz_step\nzz_total = 0\nzz_total += 1\n";
+    let mut found: Vec<String> = completed(source, "zz_").into_iter().filter(|(_, kind)| kind == "user_variable").map(|(name, _)| name).collect();
+    found.sort();
+    assert_eq!(found, ["zz_branch", "zz_first", "zz_loop", "zz_second", "zz_step", "zz_total"]);
+}
+
+#[test]
+fn a_new_name_the_code_takes_over_is_not_explained_as_the_built_in() {
+    for name in ["hl2", "hlc3", "ohlc4", "bb", "stoch"] {
+        let taken = [format!("{name} = close\n"), format!("{name}, other = close, open\n"), format!("for {name} in range(2):\n    x = 1\n")];
+        for source in &taken {
+            assert_eq!(service::describe_indicator(source, name), serde_json::Value::Null, "{source}");
+            assert!(completed(source, &name[..1]).iter().all(|(found, kind)| found != name || kind.starts_with("user_")), "{source}");
+        }
+        for source in ["x = close\n".to_string(), format!("def f({name}):\n    return {name}\n"), format!("def f(x):\n    {name} = x\n    return {name}\n")] {
+            assert_eq!(service::describe_indicator(&source, name)["name"], json!(name), "{source}");
+        }
+        assert!(completed("x = close\n", &name[..1]).iter().any(|(found, _)| found == name), "{name}");
+    }
+    assert_eq!(service::describe_indicator("def bb(x):\n    return x\n", "bb")["kind"], json!("user_function"));
 }

@@ -24,7 +24,7 @@ const lines = StateField.define<readonly number[]>({
   create: () => [],
   update: (held, transaction) => transaction.effects.reduce((next, effect) => (effect.is(showUsedLines) ? effect.value : next), held),
   provide: (field) => EditorView.decorations.compute([field, "doc"], (state) => Decoration.set(
-    state.field(field).filter((line) => line >= 1 && line <= state.doc.lines).map((line) => mark.range(state.doc.line(line).to)),
+    [...new Set(state.field(field))].filter((line) => line >= 1 && line <= state.doc.lines).map((line) => mark.range(state.doc.line(line).to)),
     true,
   )),
 });

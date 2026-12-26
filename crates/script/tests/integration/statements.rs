@@ -78,8 +78,7 @@ fn an_if_on_a_param_picks_the_branch_value_at_run_time() {
 fn an_if_on_a_param_must_assign_in_every_branch_and_cannot_call_strategy_functions() {
     has("p = param(5, 1, 10)\nif p > 5:\n    extra = sma(close, 20)\nbuy(when=close > open)\n", Category::Invalid, "`extra`는 `param`에 따라 갈리는 `if`의 일부 갈래에서만 대입됩니다");
     has("p = param(5, 1, 10)\nif p > 5:\n    stop_loss(5)\nbuy(when=close > open)\n", Category::Invalid, "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다");
-    let error = has("if close > open:\n    x = 1\nbuy(when=close > open)\n", Category::Invalid, "`if` 문장의 조건은 숫자·`param`으로 정해지는 참거짓이어야 하는데 참거짓 계열(`close > open`)입니다.");
-    assert!(error.message.ends_with("봉마다 달라지는 조건은 `a if 조건 else b` 식으로 쓰세요."), "{}", error.message);
+    has("if close > open:\n    x = 1\nbuy(when=close > open)\n", Category::Invalid, "`x`는 봉마다 갈리는 `if`의 일부 갈래에서만 대입됩니다");
     has("n = 3\nif n:\n    x = 1\nbuy(when=close > open)\n", Category::Invalid, "참거짓이어야 하는데 숫자(`n`)입니다");
     has("for i in range(2):\n    def f():\n        return close\nbuy(when=close > open)\n", Category::OutsideSubset, "함수를 만드는 문법은 전략 코드에서 쓰지 않습니다");
     has("def f():\n    for i in range(2):\n        return close\n    return open\nbuy(when=close > f())\n", Category::Invalid, "`return`은 함수 끝에 하나만 씁니다");

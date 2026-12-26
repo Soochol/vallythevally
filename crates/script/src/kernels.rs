@@ -459,8 +459,9 @@ impl Streak {
     }
 
     pub(crate) fn step(&mut self, x: &[f64], t: usize) -> bool {
-        let step = t > 0 && if self.up { x[t] > x[t - 1] } else { x[t] < x[t - 1] };
-        self.run = if step { self.run + 1 } else { 0 };
+        let last = if t > 0 { x[t - 1] } else { NAN };
+        let step = if self.up { x[t] > last } else { x[t] < last };
+        self.run = (self.run + 1) * usize::from(step);
         self.run >= self.n
     }
 }
@@ -777,6 +778,120 @@ fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
     Some(Levels { busiest: bottom + (busiest as f64 + 0.5) * width, high: edge(last + 1), low: edge(first) })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bands {
+    lower: f64,
+    upper: f64,
+    up: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Supertrend {
+    range: Recursive,
+    factor: f64,
+    previous_close: f64,
+    bands: Option<Bands>,
+}
+
+impl Supertrend {
+    fn new(n: usize, factor: f64) -> Self {
+        Supertrend { range: Recursive::wilder(n), factor, previous_close: NAN, bands: None }
+    }
+
+    #[inline(never)]
+    fn step(&mut self, high: f64, low: f64, close: f64) -> Option<Bands> {
+        if high.is_nan() || low.is_nan() || close.is_nan() {
+            return None;
+        }
+        let previous = std::mem::replace(&mut self.previous_close, close);
+        let spread = (high - low).max((high - previous).abs()).max((low - previous).abs());
+        let width = self.factor * self.range.step(spread);
+        if width.is_nan() {
+            return None;
+        }
+        let middle = (high + low) / 2.0;
+        let (lower, upper) = (middle - width, middle + width);
+        let next = match self.bands {
+            None => Bands { lower, upper, up: false },
+            Some(held) => {
+                let lower = if lower > held.lower || previous < held.lower { lower } else { held.lower };
+                let upper = if upper < held.upper || previous > held.upper { upper } else { held.upper };
+                let up = if held.up { close >= lower } else { close > upper };
+                Bands { lower, upper, up }
+            }
+        };
+        self.bands = Some(next);
+        Some(next)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Extent {
+    high: f64,
+    low: f64,
+    close: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Stop {
+    level: f64,
+    extreme: f64,
+    speed: f64,
+    up: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Psar {
+    start: f64,
+    increment: f64,
+    limit: f64,
+    stop: Option<Stop>,
+    last: Option<Extent>,
+    before: Option<Extent>,
+}
+
+impl Psar {
+    fn new([start, increment, limit]: [f64; 3]) -> Self {
+        Psar { start, increment, limit, stop: None, last: None, before: None }
+    }
+
+    #[inline(never)]
+    fn step(&mut self, high: f64, low: f64, close: f64) -> f64 {
+        if high.is_nan() || low.is_nan() || close.is_nan() {
+            return NAN;
+        }
+        let now = Extent { high, low, close };
+        let Some(last) = self.last else {
+            self.last = Some(now);
+            return NAN;
+        };
+        let (mut stop, mut turned) = match self.stop {
+            Some(stop) => (stop, false),
+            None => {
+                let up = close > last.close;
+                let (level, extreme) = if up { (last.low, high) } else { (last.high, low) };
+                (Stop { level, extreme, speed: self.start, up }, true)
+            }
+        };
+        stop.level += stop.speed * (stop.extreme - stop.level);
+        if stop.up && stop.level > low {
+            (stop, turned) = (Stop { level: high.max(stop.extreme), extreme: low, speed: self.start, up: false }, true);
+        } else if !stop.up && stop.level < high {
+            (stop, turned) = (Stop { level: low.min(stop.extreme), extreme: high, speed: self.start, up: true }, true);
+        }
+        let reached = if stop.up { high } else { low };
+        if !turned && (if stop.up { reached > stop.extreme } else { reached < stop.extreme }) {
+            stop.extreme = reached;
+            stop.speed = (stop.speed + self.increment).min(self.limit);
+        }
+        for earlier in [Some(last), self.before].into_iter().flatten() {
+            stop.level = if stop.up { stop.level.min(earlier.low) } else { stop.level.max(earlier.high) };
+        }
+        (self.stop, self.before, self.last) = (Some(stop), self.last, Some(now));
+        stop.level
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Study {
     DayTotal(Running),
@@ -794,10 +909,12 @@ pub(crate) enum Study {
     Correlation(Comoment),
     Beta(Comoment),
     Profile(usize),
+    Supertrend(Supertrend),
+    Psar(Psar),
 }
 
 impl Study {
-    pub(crate) fn new(builtin: Builtin, n: usize, factor: f64) -> Option<Study> {
+    pub(crate) fn new(builtin: Builtin, n: usize, factors: [f64; 3]) -> Option<Study> {
         let extremes = || (Extreme::new(n, Side::Highest), Extreme::new(n, Side::Lowest));
         Some(match builtin {
             Builtin::CumDay => Study::DayTotal(Running::default()),
@@ -811,7 +928,7 @@ impl Study {
                 Study::Williams(high, low)
             }
             Builtin::Adx | Builtin::DiPlus | Builtin::DiMinus => Study::Directional(Directional::new(n)),
-            Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower => Study::Keltner(Recursive::exponential(n), Recursive::wilder(n), factor),
+            Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower => Study::Keltner(Recursive::exponential(n), Recursive::wilder(n), factors[0]),
             Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower => {
                 let (high, low) = extremes();
                 Study::Donchian(high, low)
@@ -821,6 +938,8 @@ impl Study {
             Builtin::Correlation => Study::Correlation(Comoment::new(n)),
             Builtin::Beta => Study::Beta(Comoment::new(n)),
             Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => Study::Profile(n),
+            Builtin::Supertrend | Builtin::SupertrendUp => Study::Supertrend(Supertrend::new(n, factors[0])),
+            Builtin::Psar => Study::Psar(Psar::new(factors)),
             _ => return None,
         })
     }
@@ -928,6 +1047,14 @@ impl Study {
                 Builtin::VaLow => levels.low,
                 _ => levels.busiest,
             }),
+            Study::Supertrend(trend) => {
+                let at = trend.step(high[t], low[t], close[t]);
+                match builtin {
+                    Builtin::SupertrendUp => f64::from(u8::from(at.is_some_and(|bands| bands.up))),
+                    _ => at.map_or(NAN, |bands| if bands.up { bands.lower } else { bands.upper }),
+                }
+            }
+            Study::Psar(psar) => psar.step(high[t], low[t], close[t]),
         }
     }
 }

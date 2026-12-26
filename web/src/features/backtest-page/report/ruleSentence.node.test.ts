@@ -280,6 +280,25 @@ test("조사는 괄호로 덧붙인 폭과 봉 단위가 아니라 바로 앞말
   expect(waited("1D")).toContain("3일이 안 됐으면");
 });
 
+test("첨자는 지난 봉의 값으로, 대입 연산과 여러 이름 담기는 담긴 값으로 말한다", () => {
+  expect(said("buy(when=close > close[1])\n")).toBe("종가가 전날 종가보다 높으면 [다음날 시가]에 삽니다. 한 번에 10종목까지 담습니다.");
+  expect(said("fast, slow = sma(close, 5), sma(close, 20)\nbuy(when=fast > slow)\n")).toContain("5일선이 20일선보다 높으면 [다음날 시가]에 삽니다.");
+  expect(said("level = sma(close, 20)\nlevel *= 1.1\nbuy(when=close > level)\n")).toContain("종가가 20일선의 1.1배보다 높으면 [다음날 시가]에 삽니다.");
+});
+
+test.each([
+  "fast, slow = ema(close, 5), ema(close, 20)",
+  "fast = fast[1]",
+  "fast, mid, slow = bb(close, 20, 2)",
+  "fast += sma(close, 20)[1] / 2",
+])("다시 담은 뒤에는 앞의 값으로 말하지 않는다: %s", (again) => {
+  expect(said(`fast = sma(close, 5)\n${again}\nbuy(when=close > fast)\n`)).not.toContain("종가가 5일선보다 높으면");
+});
+
+test("인수가 셋인 max는 일목 구름으로 말하지 않는다", () => {
+  expect(said("buy(when=close > max(ichimoku_span_a(), ichimoku_span_b(), high))\n")).toMatch(/^매수: /);
+});
+
 const timed = (buy: string, stop: string, period = "1D") => `strategy("x", period="${period}")\nbuy(when=close > sma(close, 20)${buy})\ntime_stop(${stop})\nstop_loss(8)\n`;
 const AT = ', at="close"';
 

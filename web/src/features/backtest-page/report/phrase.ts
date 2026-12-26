@@ -206,7 +206,7 @@ export function phraser({ bar, paramAt }: Speaker) {
         return first && (first.kind !== "number" || first.value !== 26) ? [periods(first), text(" 일목 기준선")] : [text("일목 기준선")];
       case "max": {
         const span = (side: Expr | undefined, name: string, defaults: number[]) => side?.kind === "call" && side.name === name && side.args.every((value, at) => value.kind === "number" && value.value === defaults[at]);
-        return span(first, "ichimoku_span_a", [9, 26]) && span(second, "ichimoku_span_b", [52]) ? [text("일목 구름 위쪽")] : no();
+        return expr.args.length === 2 && span(first, "ichimoku_span_a", [9, 26]) && span(second, "ichimoku_span_b", [52]) ? [text("일목 구름 위쪽")] : no();
       }
       default:
         return no();

@@ -54,6 +54,22 @@ describe("함수의 인자 자리", () => {
     expect(active("sma(close, ", 11)).toEqual([false, true]);
   });
 
+  it("인수를 몇 개든 받는 함수는 셋째부터 마지막 자리를 가리킨다", () => {
+    const source = "plot(max(open, close, high), \"큰 값\")";
+    expect(active(source, source.indexOf("high"))).toEqual([false, true]);
+  });
+
+  it("묶음으로 받는 함수도 자리를 알려 준다", () => {
+    const source = "위, 가운데, 아래 = bb(close, 20, 2)";
+    expect(argHelpAt(source, source.indexOf("20"))?.ko).toBe("볼린저 밴드 세 선");
+    expect(active(source, source.indexOf("20"))).toEqual([false, true, false]);
+  });
+
+  it("사용자가 같은 이름을 쓰면 내장 함수 대신 바깥 함수의 자리를 알려 준다", () => {
+    const source = "def bb(a, n):\n    return a\nplot(bb(close, 20), \"내 밴드\")";
+    expect(argHelpAt(source, source.lastIndexOf("20"))?.ko).toBe("차트에 그리기");
+  });
+
   it("함수 괄호 밖이거나 함수가 없으면 비운다", () => {
     expect(argHelpAt("a = sma(close, 5)", 0)).toBeNull();
     expect(argHelpAt("a = close", 3)).toBeNull();

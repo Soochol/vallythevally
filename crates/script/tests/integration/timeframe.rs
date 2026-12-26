@@ -9,12 +9,12 @@ use support::has;
 
 const WEEK: usize = 5;
 const OUTSIDE: &str = "바깥에서 만든 계열 변수는 쓸 수 없으니";
-const CALLS_WITHOUT_SERIES: [&str; 31] = [
-    "atr(3)", "true_range()", "stoch_k(3, 2, 2)", "stoch_d(3, 2, 2)", "ichimoku_conversion(3)", "ichimoku_base(3)", "ichimoku_span_a(2, 3)", "ichimoku_span_b(4)",
+const CALLS_WITHOUT_SERIES: [&str; 33] = [
+    "atr(3)", "supertrend(3)", "psar()", "true_range()", "stoch_k(3, 2, 2)", "stoch_d(3, 2, 2)", "ichimoku_conversion(3)", "ichimoku_base(3)", "ichimoku_span_a(2, 3)", "ichimoku_span_b(4)",
     "obv()", "mfi(3)", "vwap_n(3)", "cci(3)", "williams_r(3)", "adx(3)", "di_plus(3)", "di_minus(3)", "keltner_upper(3)", "keltner_mid(3)", "keltner_lower(3)",
     "donchian_upper(3)", "donchian_mid(3)", "donchian_lower(3)", "body()", "upper_wick()", "lower_wick()", "poc(3)", "va_high(3)", "va_low(3)", "cum(1)", "cum_day(1)", "sum(1, 3)",
 ];
-const CONDITIONS_WITHOUT_SERIES: [&str; 2] = ["gap_up()", "gap_down()"];
+const CONDITIONS_WITHOUT_SERIES: [&str; 3] = ["gap_up()", "gap_down()", "supertrend_up(3)"];
 
 fn weekly(days: &Synthetic) -> Synthetic {
     let mut week = days.clone();
@@ -169,7 +169,7 @@ fn every_function_that_needs_no_series_argument_is_in_the_refusal_list() {
             found += 1;
         }
     }
-    assert_eq!(found, 30);
+    assert_eq!(found, 33);
 }
 
 #[test]

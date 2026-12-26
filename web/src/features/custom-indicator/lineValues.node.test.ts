@@ -49,6 +49,19 @@ describe("줄별 값", () => {
     expect(sparkPaths(rows.get(1)!, 0, 6)).toHaveLength(2);
   });
 
+  it("한 줄에 셋을 받으면 두 줄에 나눠 적고, 둘을 담으면 위아래로 적는다", () => {
+    const rows = rowsOf('위, 가운데, 아래 = bb(close, 2, 1)\nfast, slow = close, open\nplot(가운데)\nplot(fast)');
+    expect(rows.get(1)!.traces).toHaveLength(3);
+    expect(valueText(rows.get(1)!, 5)).toBe("110 · 109\n108");
+    expect(valueText(rows.get(2)!, 5)).toBe("108\n108");
+  });
+
+  it("이름을 뺀 선의 줄은 그린 선의 모양으로 읽는다", () => {
+    const rows = rowsOf("ma = sma(close, 2)\nplot(ma)");
+    expect(valueText(rows.get(2)!, 5)).toBe("109");
+    expect(rows.get(2)!.shape).toBe("line");
+  });
+
   it("숫자를 바꾸면 그 값으로 다시 계산한다", () => {
     const source = 'n = param(1, 1, 5, label="배수")\nplot(close * n, "곱")';
     expect(valueText(rowsOf(source).get(2)!, 5)).toBe("108");

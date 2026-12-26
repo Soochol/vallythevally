@@ -13,10 +13,11 @@ impl Rng {
     }
 }
 
-const PIECES: [&str; 72] = [
+const PIECES: [&str; 95] = [
     "def", "return", "if", "else", "elif", "for", "in", "range", "while", "import", "and", "or", "not", "True", "False", "None", "lambda", "class", "param", "buy", "sell", "strategy", "plot", "stop_loss", "shift",
     "sma", "rsi", "highest", "close", "open", "high", "x", "f", "n", "__x", ".shift", ".mean", "(", ")", "[", "]", "{", "}", ",", ":", "=", "==", "+", "-", "*", "**", "/", "//", "%", "<", ">", "&", "|", "~", "@",
     "\n", "\n    ", "\n\t", " ", "#", "\"", "'", "\\", "1", "-1", "1e9", "가",
+    "+=", "-=", "*=", "/=", "%=", ":=", "++", "--", ", ", "a, b", "macd", "bb", "stoch", "hl2", "ohlc4", "min", "max", "supertrend", "supertrend_up", "psar", "if close > open:\n    ", "else if", "x[1]",
 ];
 
 fn random_source(rng: &mut Rng) -> String {

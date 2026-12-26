@@ -363,7 +363,7 @@ fn units(graph: &Graph) -> Vec<Unit> {
                 Builtin::Sqrt => of(args[0]).root(),
                 Builtin::TrueRange | Builtin::Atr => PRICE.spread(),
                 Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB => PRICE,
-                Builtin::VwapN | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => PRICE,
+                Builtin::VwapN | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::Psar => PRICE,
                 Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => PRICE.spread(),
                 Builtin::Obv => VOLUME.spread(),
                 Builtin::Min | Builtin::Max => of(args[0]).either(of(args[1])),

@@ -365,7 +365,7 @@ fn nothing_has_to_be_drawn_and_drawn_names_cannot_repeat() {
     refused_once("plot(close, \"선\")\nplot(open, \"선\")\n", 2, &["\"선\"이 이미", "다른 이름"]);
     refused_once("for i in range(2):\n    plot(sma(close, i + 1), \"선\")\n", 2, &["이미"]);
     refused_once("plot(close, \" \")\n", 1, &["이름이 비었습니다"]);
-    refused_once("plot(close)\n", 1, &["label"]);
+    refused_once("plot(close + 1)\n", 1, &["label"]);
     let too_many: String = (0..17).map(|i| format!("plot(close, \"{i}\")\n")).collect();
     refused_once(&too_many, 17, &["17 / 16"]);
 }
@@ -383,7 +383,7 @@ fn shift_takes_a_whole_number_of_bars_within_the_limit() {
 
 #[test]
 fn mistakes_point_at_their_line_in_words_about_indicator_code() {
-    refused_once("plot(close, \"a\")\nx = close[1]\n", 2, &["지표 코드", "shift(x, 1)"]);
+    refused_once("plot(close, \"a\")\nx = close[1:2]\n", 2, &["지표 코드", "sum(x, 3)"]);
     refused_once("plot(close, \"a\")\nimport os\n", 2, &["지표 코드"]);
     refused_once("x = close\nx + 1\nplot(x, \"a\")\n", 2, &["plot(값"]);
     refused_once("plot(clos, \"a\")\n", 1, &["`close`를 뜻했나요"]);

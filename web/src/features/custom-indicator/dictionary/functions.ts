@@ -7,10 +7,19 @@ const series = (initial = "close", help = "계산할 값. 보통 종가 close", 
 const bars = (help: string, initial: string) => required("n", "봉 수", help, initial);
 const macdArgs = [series(), optional("fast", "빠른 봉 수", "보통 12", "12"), optional("slow", "느린 봉 수", "보통 26", "26"), optional("signal", "신호 봉 수", "보통 9", "9")];
 const stochArgs = [optional("k", "%K 봉 수", "최고·최저를 볼 봉 수. 보통 14", "14"), optional("d", "%D 봉 수", "%D를 만들 봉 수. 보통 3", "3"), optional("smooth", "부드럽게", "부드럽게 할 봉 수. 보통 3", "3")];
-const bandArgs = (widthHelp: string) => [series(), optional("n", "봉 수", "보통 20", "20"), optional("k", "배수", widthHelp, "2")];
+const stepped = (arg: DictionaryArg, step: number): DictionaryArg => ({ ...arg, step });
+const bandArgs = (widthHelp: string) => [series(), optional("n", "봉 수", "보통 20", "20"), stepped(optional("k", "배수", widthHelp, "2"), 0.1)];
 const period = (help: string, initial: string) => optional("n", "봉 수", help, initial);
 const keltnerArgs = [period("보통 20", "20"), optional("k", "배수", "띠의 폭. 보통 2", "2")];
 const moveArgs = (help: string) => [series("close", "견줄 값. 보통 종가 close", "a", "값"), series("kospi", help, "b", "기준"), bars("보통 20, 60", "20")];
+const supertrendArgs = [period("보통 10", "10"), stepped(optional("k", "배수", "평균 진폭의 몇 배만큼 떨어뜨릴지. 보통 3", "3"), 0.1)];
+const psarRate = (name: string, label: string, help: string, initial: string) => stepped(optional(name, label, help, initial), 0.01);
+const psarArgs = [
+  psarRate("start", "시작", "처음 가속값. 0~1, 보통 0.02", "0.02"),
+  psarRate("step", "간격", "새 고점·저점마다 더하는 값. 0~1, 보통 0.02", "0.02"),
+  psarRate("limit", "한도", "가속값이 커지는 끝. 0~1, 보통 0.2", "0.2"),
+];
+const extremeArgs = [series("close", "첫째 값", "a", "값 1"), series("open", "둘째 값. 뒤에 몇 개든 더 넣습니다", "b", "값 2")];
 const pair = (first: string, second: string) => [series("sma(close, 5)", first, "a", "값 1"), series("sma(close, 20)", second, "b", "값 2")];
 
 interface Spec {
@@ -24,19 +33,21 @@ interface Spec {
   onPrice?: boolean;
   condition?: boolean;
   example?: string;
+  variadic?: boolean;
 }
 
 const NAMED_AS_WRITTEN = new Set(["n", "k", "d", "smooth"]);
 
 const shortLabel = ({ name, label }: DictionaryArg) => (NAMED_AS_WRITTEN.has(name) || label.startsWith("값 ") ? name : label.replace(/ 봉 수$/, ""));
 
-function signatureOf(name: string, args: readonly DictionaryArg[]): string {
-  return `${name}(${args.map((arg) => (arg.optional ? `${shortLabel(arg)}=${arg.initial}` : shortLabel(arg))).join(", ")})`;
+function signatureOf(name: string, args: readonly DictionaryArg[], variadic: boolean): string {
+  const written = args.map((arg) => (arg.optional ? `${shortLabel(arg)}=${arg.initial}` : shortLabel(arg)));
+  return `${name}(${[...written, ...(variadic ? ["…"] : [])].join(", ")})`;
 }
 
 function define({ synonyms, onPrice = false, condition = false, example, ...spec }: Spec): DictionaryEntry {
   const drawn = condition ? `1 if ${spec.insert} else 0` : spec.insert;
-  return { ...spec, kind: "function", signature: signatureOf(spec.name, spec.args), example: example ?? `plot(${drawn}, "${spec.ko}")`, synonyms: synonyms === "" ? [] : synonyms.split(" "), covers: [spec.name], condition, onPrice };
+  return { ...spec, kind: "function", signature: signatureOf(spec.name, spec.args, spec.variadic ?? false), example: example ?? `plot(${drawn}, "${spec.ko}")`, synonyms: synonyms === "" ? [] : synonyms.split(" "), covers: [spec.name], condition, onPrice };
 }
 
 const crossExample = (name: string, ko: string) => `plot(sma(close, 5), "5일")\nplot(sma(close, 20), "20일")\nplot(1 if ${name}(sma(close, 5), sma(close, 20)) else 0, "${ko}")`;
@@ -59,11 +70,13 @@ export const FUNCTIONS: readonly DictionaryEntry[] = [
   define({ name: "rsi", ko: "RSI", group: "힘과 속도", insert: "rsi(close, 14)", args: [series(), optional("n", "봉 수", "보통 14. 작을수록 크게 출렁입니다", "14")],
     description: "최근 움직임에서 오른 폭의 비율. 0~100", synonyms: "상대강도 과매수 과매도 과열 침체" }),
   define({ name: "macd", ko: "MACD", group: "힘과 속도", insert: "macd(close)", args: macdArgs,
-    description: "빠른 지수 평균 − 느린 지수 평균", synonyms: "추세 이평차이" }),
+    description: "빠른 지수 평균 − 느린 지수 평균. `선, 신호, 막대 = macd(close)`로 세 값을 한 번에 받음", synonyms: "추세 이평차이" }),
   define({ name: "macd_signal", ko: "MACD 신호선", group: "힘과 속도", insert: "macd_signal(close)", args: macdArgs,
     description: "MACD를 지수 평균한 선", synonyms: "시그널" }),
   define({ name: "macd_hist", ko: "MACD 막대", group: "힘과 속도", insert: "macd_hist(close)", args: macdArgs,
     description: "MACD − 신호선", synonyms: "오실레이터 히스토그램" }),
+  define({ name: "stoch", ko: "스토캐스틱 두 선", group: "힘과 속도", insert: "k, d = stoch(14, 3, 3)", args: stochArgs, example: "k, d = stoch(14, 3, 3)\nplot(k)\nplot(d)",
+    description: "%K와 %D를 한 번에 받음", synonyms: "스토캐스틱 과매수 과매도" }),
   define({ name: "stoch_k", ko: "스토캐스틱 %K", group: "힘과 속도", insert: "stoch_k(14, 3, 3)", args: stochArgs,
     description: "최근 k봉 가격 범위에서 종가의 위치. 0~100", synonyms: "스토캐스틱 과매수 과매도" }),
   define({ name: "stoch_d", ko: "스토캐스틱 %D", group: "힘과 속도", insert: "stoch_d(14, 3, 3)", args: stochArgs,
@@ -78,12 +91,20 @@ export const FUNCTIONS: readonly DictionaryEntry[] = [
     description: "앞 봉 종가와의 틈까지 넣은 봉의 움직임 폭", synonyms: "변동폭 갭 tr" }),
   define({ name: "atr", ko: "평균 진폭", group: "흔들림", insert: "atr(14)", args: [optional("n", "봉 수", "보통 14", "14")],
     description: "진폭의 n봉 평균", synonyms: "변동성 손절 흔들림" }),
+  define({ name: "bb", ko: "볼린저 밴드 세 선", group: "흔들림", insert: "위, 가운데, 아래 = bb(close, 20, 2)", args: bandArgs("띠의 폭. 보통 2"), onPrice: true, example: "위, 가운데, 아래 = bb(close, 20, 2)\nplot(위)\nplot(가운데)\nplot(아래)",
+    description: "위·가운데·아래 선을 한 번에 받음", synonyms: "볼밴 밴드 띠" }),
   define({ name: "bb_upper", ko: "볼린저 밴드 위", group: "흔들림", insert: "bb_upper(close, 20, 2)", args: bandArgs("띠의 폭. 보통 2"), onPrice: true,
     description: "n봉 평균 + 표준편차 × k", synonyms: "볼밴 밴드 띠 상단" }),
   define({ name: "bb_mid", ko: "볼린저 밴드 가운데", group: "흔들림", insert: "bb_mid(close, 20)", args: bandArgs("가운데 선에는 영향이 없습니다"), onPrice: true,
     description: "n봉 평균", synonyms: "볼밴 밴드 중심선" }),
   define({ name: "bb_lower", ko: "볼린저 밴드 아래", group: "흔들림", insert: "bb_lower(close, 20, 2)", args: bandArgs("띠의 폭. 보통 2"), onPrice: true,
     description: "n봉 평균 − 표준편차 × k", synonyms: "볼밴 밴드 띠 하단" }),
+  define({ name: "supertrend", ko: "슈퍼트렌드", group: "흔들림", insert: "supertrend(10, 3)", args: supertrendArgs, onPrice: true,
+    description: "평균 진폭만큼 떨어진 띠를 좇는 추세선. 오름 추세면 가격 아래, 내림 추세면 위", synonyms: "추세선 손절선" }),
+  define({ name: "supertrend_up", ko: "슈퍼트렌드 오름 추세", group: "신호", insert: "supertrend_up(10, 3)", args: supertrendArgs, condition: true, onPrice: true,
+    description: "슈퍼트렌드가 오름 추세인 봉이면 참", synonyms: "추세전환 매수신호" }),
+  define({ name: "psar", ko: "파라볼릭 SAR", group: "흔들림", insert: "psar(0.02, 0.02, 0.2)", args: psarArgs, onPrice: true,
+    description: "추세를 따라 점점 빨리 좁혀 오는 손절 기준선", synonyms: "파라볼릭 SAR 추세전환 손절" }),
   define({ name: "shift", ko: "몇 봉 전 값", group: "지난 값과 변화", insert: "shift(close, 1)", args: [series(), bars("0부터. 앞으로 올 봉은 볼 수 없습니다", "1")], onPrice: true,
     description: "n봉 전 값", synonyms: "어제 전일 과거 이전" }),
   define({ name: "change", ko: "전과의 차이", group: "지난 값과 변화", insert: "change(close, 1)", args: [series(), optional("n", "봉 수", "비교할 봉이 몇 봉 전인지", "1")],
@@ -114,10 +135,10 @@ export const FUNCTIONS: readonly DictionaryEntry[] = [
     description: "최근 n봉 최고가와 최저가의 가운데. 앞으로 옮기기 전 값", synonyms: "일목 구름 구름대" }),
   define({ name: "abs", ko: "절댓값", group: "계산", insert: "abs(change(close, 1))", args: [series("change(close, 1)", "크기만 볼 값")],
     description: "부호를 뗀 값", synonyms: "크기 부호" }),
-  define({ name: "max", ko: "둘 중 큰 값", group: "계산", insert: "max(close, open)", args: [series("close", "첫째 값", "a", "값 1"), series("open", "둘째 값", "b", "값 2")], onPrice: true,
-    description: "둘 중 큰 값", synonyms: "최대" }),
-  define({ name: "min", ko: "둘 중 작은 값", group: "계산", insert: "min(close, open)", args: [series("close", "첫째 값", "a", "값 1"), series("open", "둘째 값", "b", "값 2")], onPrice: true,
-    description: "둘 중 작은 값", synonyms: "최소" }),
+  define({ name: "max", ko: "큰 값", group: "계산", insert: "max(close, open)", args: extremeArgs, variadic: true, onPrice: true, example: 'plot(max(close, open), "둘 중 큰 값")',
+    description: "넣은 값 가운데 가장 큰 값. 셋 이상도 넣을 수 있음", synonyms: "최대" }),
+  define({ name: "min", ko: "작은 값", group: "계산", insert: "min(close, open)", args: extremeArgs, variadic: true, onPrice: true, example: 'plot(min(close, open), "둘 중 작은 값")',
+    description: "넣은 값 가운데 가장 작은 값. 셋 이상도 넣을 수 있음", synonyms: "최소" }),
   define({ name: "round", ko: "반올림", group: "계산", insert: "round(rsi(close, 14), 0)", args: [series("rsi(close, 14)", "반올림할 값"), optional("d", "자릿수", "남길 소수 자리", "0")],
     description: "소수 d자리로 반올림", synonyms: "소수점" }),
   define({ name: "log", ko: "로그", group: "계산", insert: "log(volume)", args: [series("volume", "줄여 볼 값")],

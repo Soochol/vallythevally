@@ -88,7 +88,17 @@ impl SeriesField {
         SeriesField::Session,
     ];
 
-    pub fn name(self) -> &'static str {
+    const NAMES: [&'static str; SeriesField::ALL.len()] = {
+        let mut names = [""; SeriesField::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            names[at] = SeriesField::ALL[at].name();
+            at += 1;
+        }
+        names
+    };
+
+    pub const fn name(self) -> &'static str {
         match self {
             SeriesField::Open => "open",
             SeriesField::High => "high",
@@ -154,7 +164,7 @@ impl SeriesField {
     }
 
     pub fn from_name(name: &str) -> Option<SeriesField> {
-        SeriesField::ALL.into_iter().find(|f| f.name() == name)
+        SeriesField::NAMES.iter().position(|held| *held == name).map(|at| SeriesField::ALL[at])
     }
 }
 
@@ -230,6 +240,9 @@ pub enum Builtin {
     Poc,
     VaHigh,
     VaLow,
+    Supertrend,
+    SupertrendUp,
+    Psar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +252,7 @@ pub(crate) enum ArgKind {
     Length,
     Lag,
     Number,
+    Rate,
     Digits,
 }
 
@@ -258,6 +272,7 @@ pub(crate) enum Returns {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Signature {
+    pub name: &'static str,
     pub builtin: Builtin,
     pub params: &'static [ParamSpec],
     pub returns: Returns,
@@ -271,7 +286,7 @@ const fn opt(name: &'static str, kind: ArgKind, default: f64) -> ParamSpec {
     ParamSpec { name, kind, default: Some(default) }
 }
 
-use ArgKind::{Condition, Digits, Lag, Length, Number, Series};
+use ArgKind::{Condition, Digits, Lag, Length, Number, Rate, Series};
 
 const X_N: &[ParamSpec] = &[req("x", Series), req("n", Length)];
 const RSI: &[ParamSpec] = &[req("x", Series), opt("n", Length, 14.0)];
@@ -296,14 +311,16 @@ const SINCE: &[ParamSpec] = &[req("c", Condition), req("x", Series)];
 const N20: &[ParamSpec] = &[opt("n", Length, 20.0)];
 const N60: &[ParamSpec] = &[opt("n", Length, 60.0)];
 const KELTNER: &[ParamSpec] = &[opt("n", Length, 20.0), opt("k", Number, 2.0)];
+const SUPERTREND: &[ParamSpec] = &[opt("n", Length, 10.0), opt("k", Number, 3.0)];
+const PSAR: &[ParamSpec] = &[opt("start", Rate, 0.02), opt("step", Rate, 0.02), opt("limit", Rate, 0.2)];
 const ZSCORE: &[ParamSpec] = &[req("x", Series), opt("n", Length, 20.0)];
 const PAIR_N: &[ParamSpec] = &[req("a", Series), req("b", Series), req("n", Length)];
 
 const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -> Signature {
-    Signature { builtin, params, returns }
+    Signature { name: builtin.name(), builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 70] = [
+const SIGNATURES: [Signature; 73] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -374,10 +391,13 @@ const SIGNATURES: [Signature; 70] = [
     sig(Builtin::Poc, N60, Returns::Series),
     sig(Builtin::VaHigh, N60, Returns::Series),
     sig(Builtin::VaLow, N60, Returns::Series),
+    sig(Builtin::Supertrend, SUPERTREND, Returns::Series),
+    sig(Builtin::SupertrendUp, SUPERTREND, Returns::Condition),
+    sig(Builtin::Psar, PSAR, Returns::Series),
 ];
 
 impl Builtin {
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Builtin::Sma => "sma",
             Builtin::Ema => "ema",
@@ -449,6 +469,9 @@ impl Builtin {
             Builtin::Poc => "poc",
             Builtin::VaHigh => "va_high",
             Builtin::VaLow => "va_low",
+            Builtin::Supertrend => "supertrend",
+            Builtin::SupertrendUp => "supertrend_up",
+            Builtin::Psar => "psar",
         }
     }
 
@@ -457,11 +480,12 @@ impl Builtin {
     }
 
     fn yields_to_user(self) -> bool {
-        matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow)
+        matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::SupertrendUp | Builtin::Psar)
     }
 
     pub(crate) fn operands(self, args: &[ExprId]) -> Operands {
         let mut operands = Operands::default();
+        let mut factors = 0;
         let params = SIGNATURES.iter().find(|s| s.builtin == self).map_or(NONE, |s| s.params);
         for (spec, &arg) in params.iter().zip(args) {
             match spec.kind {
@@ -470,7 +494,10 @@ impl Builtin {
                     *slot = Some(arg);
                 }
                 ArgKind::Length => operands.length = Some(arg),
-                ArgKind::Number => operands.factor = Some(arg),
+                ArgKind::Number | ArgKind::Rate => {
+                    operands.factors[factors] = Some(arg);
+                    factors += 1;
+                }
                 ArgKind::Lag | ArgKind::Digits => {}
             }
         }
@@ -482,16 +509,51 @@ impl Builtin {
     }
 }
 
+pub(crate) struct Bundle {
+    pub name: &'static str,
+    pub outputs: &'static [Builtin],
+    pub example: &'static str,
+}
+
+const BUNDLES: [Bundle; 3] = [
+    Bundle { name: "macd", outputs: &[Builtin::Macd, Builtin::MacdSignal, Builtin::MacdHist], example: "선, 신호, 막대 = macd(close)" },
+    Bundle { name: "bb", outputs: &[Builtin::BbUpper, Builtin::BbMid, Builtin::BbLower], example: "위, 가운데, 아래 = bb(close, 20, 2)" },
+    Bundle { name: "stoch", outputs: &[Builtin::StochK, Builtin::StochD], example: "k, d = stoch()" },
+];
+
+pub(crate) fn bundle_only_names() -> impl Iterator<Item = &'static str> {
+    BUNDLES.iter().filter(|bundle| bundle.outputs[0].name() != bundle.name).map(|bundle| bundle.name)
+}
+
+pub(crate) fn bundle(name: &str) -> Option<&'static Bundle> {
+    BUNDLES.iter().find(|bundle| bundle.name == name)
+}
+
+pub struct PriceAverage {
+    pub name: &'static str,
+    pub fields: &'static [SeriesField],
+}
+
+pub const PRICE_AVERAGES: [PriceAverage; 3] = [
+    PriceAverage { name: "hl2", fields: &[SeriesField::High, SeriesField::Low] },
+    PriceAverage { name: "hlc3", fields: &[SeriesField::High, SeriesField::Low, SeriesField::Close] },
+    PriceAverage { name: "ohlc4", fields: &[SeriesField::Open, SeriesField::High, SeriesField::Low, SeriesField::Close] },
+];
+
+pub(crate) fn price_average(name: &str) -> Option<&'static PriceAverage> {
+    PRICE_AVERAGES.iter().find(|average| average.name == name)
+}
+
 pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
-    SIGNATURES.iter().find(|s| s.builtin.name() == name)
+    SIGNATURES.iter().find(|s| s.name == name)
 }
 
 pub(crate) fn shift_signature() -> &'static Signature {
     signature(Builtin::Shift.name()).expect("`shift`는 서명표에 있다")
 }
 
-pub(crate) fn can_be_renamed(name: &str) -> bool {
-    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only)
+pub fn can_be_renamed(name: &str) -> bool {
+    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -499,7 +561,7 @@ pub(crate) struct Operands {
     pub a: Option<ExprId>,
     pub b: Option<ExprId>,
     pub length: Option<ExprId>,
-    pub factor: Option<ExprId>,
+    pub factors: [Option<ExprId>; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

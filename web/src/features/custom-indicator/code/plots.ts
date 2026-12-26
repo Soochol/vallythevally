@@ -2,7 +2,7 @@ import type { ScrubField } from "../../../chart/indicators/scrubValue";
 import { FUNCTIONS } from "../dictionary/functions";
 import { keptValid, type Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
-import { blockEnd, codeCalls, codeLines, lineAt, type CodeArg, type CodeCall } from "./lexer";
+import { blockEnd, codeCalls, codeLines, lineAt, targetsOf, userNames, type CodeArg, type CodeCall, type CodeToken } from "./lexer";
 import { freshName } from "./names";
 
 export const MAX_PLOTS = 16;
@@ -14,7 +14,7 @@ const PERIOD_STEP = 10;
 export interface PlotCall {
   readonly call: CodeCall;
   readonly label: string;
-  readonly labelArg: CodeArg;
+  readonly labelSlot: { readonly from: number; readonly to: number; readonly prefix: string };
 }
 
 export interface CodeNumber {
@@ -33,16 +33,32 @@ const WRITE_ESCAPES: Readonly<Record<string, string>> = { "\n": "\\n", "\t": "\\
 export const quoted = (text: string) => `"${text.replace(/[\n\t\\"]/g, (char) => WRITE_ESCAPES[char]!)}"`;
 const unquoted = (text: string) => text.slice(1, -1).replace(/\\(.)/g, (written, char: string) => READ_ESCAPES[char] ?? written);
 
+function loneName(tokens: readonly CodeToken[]): string | null {
+  let inner = tokens;
+  while (inner[0]?.text === "(" && inner.at(-1)?.text === ")") inner = inner.slice(1, -1);
+  const [token] = inner;
+  return inner.length === 1 && token?.kind === "name" && token.text !== "True" && token.text !== "False" ? token.text : null;
+}
+
+function namedByValue(call: CodeCall, value: CodeArg | undefined): PlotCall[] {
+  const label = value ? loneName(value.tokens) : null;
+  if (!value || label === null) return [];
+  return [{ call, label, labelSlot: { from: value.to, to: value.to, prefix: value.keyword === null ? ", " : ", label=" } }];
+}
+
 export function drawCalls(source: string): PlotCall[] {
-  return codeCalls(source).flatMap((call) => {
+  return codeCalls(source).flatMap((call): PlotCall[] => {
     const at = Object.hasOwn(LABEL_AT, call.name) ? LABEL_AT[call.name]! : null;
     if (at === null) return [];
     const positional = call.args.filter((arg) => arg.keyword === null);
     const labelArg = call.args.find((arg) => arg.keyword === "label") ?? positional[at];
-    const token = labelArg?.tokens[0];
-    return labelArg && token?.kind === "string" ? [{ call, label: unquoted(token.text), labelArg }] : [];
+    if (!labelArg) return call.name === "plot" ? namedByValue(call, call.args.find((arg) => arg.keyword === "x") ?? positional[0]) : [];
+    const token = labelArg.tokens[0];
+    return token?.kind === "string" ? [{ call, label: unquoted(token.text), labelSlot: { from: labelArg.from, to: labelArg.to, prefix: "" } }] : [];
   });
 }
+
+export const labelChange = ({ labelSlot: { from, to, prefix } }: PlotCall, label: string): CodeChange => ({ from, to, insert: `${prefix}${quoted(label)}` });
 
 export const plotCalls = (source: string): PlotCall[] => drawCalls(source).filter((drawn) => drawn.call.name === "plot");
 
@@ -51,23 +67,24 @@ const drawLabels = (calls: readonly PlotCall[]): Set<string> => new Set(calls.ma
 export function codeNumbers(source: string): CodeNumber[] {
   const plots = plotCalls(source);
   const lines = codeLines(source);
+  const own = userNames(source);
   return codeCalls(source).flatMap((call) => {
-    const entry = FUNCTIONS.find((one) => one.name === call.name);
+    const entry = own.at(call.from).has(call.name) ? undefined : FUNCTIONS.find((one) => one.name === call.name);
     if (!entry) return [];
     return call.args.flatMap((arg, index) => {
       const spec = arg.keyword === null ? entry.args[index] : entry.args.find((one) => one.name === arg.keyword);
       const token = arg.tokens.length === 1 ? arg.tokens[0] : undefined;
       if (!spec || SERIES_ARGS.has(spec.name) || token?.kind !== "number") return [];
-      const type = token.text.includes(".") || (spec.name === "k" && call.name.startsWith("bb_")) ? "float" : "int";
-      const head = lines[lineAt(lines, token.from)]!.tokens;
+      const type = token.text.includes(".") || spec.step !== undefined ? "float" : "int";
+      const [target, ...others] = targetsOf(lines[lineAt(lines, token.from)]!);
       return [{
         from: token.from,
         to: token.to,
         value: Number(token.text.replaceAll("_", "")),
-        field: { key: spec.name, label: spec.label, type } satisfies ScrubField,
+        field: { key: spec.name, label: spec.label, type, ...(spec.step === undefined ? {} : { step: spec.step }) } satisfies ScrubField,
         of: entry.ko,
         plot: plots.find((plot) => plot.call.from <= token.from && token.to <= plot.call.to)?.label ?? null,
-        variable: head[0]?.kind === "name" && head[1]?.text === "=" ? head[0].text : null,
+        variable: target && others.length === 0 ? target.text : null,
       }];
     });
   }).sort((a, b) => a.from - b.from);
@@ -93,13 +110,14 @@ export function renamePlot(source: string, from: string, to: string): NumberEdit
   const plot = drawn.find((one) => one.label === from);
   if (!plot || to.trim() === "" || to === from) return { source, renamed: null };
   const name = freshName(to, drawLabels(drawn.filter((one) => one !== plot)));
-  return { source: applyChanges(source, [{ from: plot.labelArg.from, to: plot.labelArg.to, insert: quoted(name) }]), renamed: { from, to: name } };
+  return { source: applyChanges(source, [labelChange(plot, name)]), renamed: { from, to: name } };
 }
 
 const numberInLabel = (value: number) => new RegExp(`(?<![\\d.])${String(value).replace(".", "\\.")}(?![\\d.])`);
 
 export function relabelForNumber(source: string, label: string, from: number, to: number): NumberEdit {
-  if (!numberInLabel(from).test(label)) return { source, renamed: null };
+  const written = drawCalls(source).find((one) => one.label === label)?.labelSlot.prefix === "";
+  if (!written || !numberInLabel(from).test(label)) return { source, renamed: null };
   return renamePlot(source, label, label.replace(numberInLabel(from), String(to)));
 }
 
@@ -139,9 +157,10 @@ export function addPlotLine(source: string, accepts: Accepts): AddedPlot | null 
   const wanted = numberInLabel(number.value).test(plot.label) ? plot.label.replace(numberInLabel(number.value), String(value)) : `${plot.label} ${value}`;
   const label = freshName(wanted, drawLabels(drawn));
   const { from, to } = statementOf(source, plot);
+  const named = labelChange(plot, label);
   const copy = applyChanges(source.slice(from, to), [
     { from: number.from - from, to: number.to - from, insert: String(value) },
-    { from: plot.labelArg.from - from, to: plot.labelArg.to - from, insert: quoted(label) },
+    { ...named, from: named.from - from, to: named.to - from },
   ]);
   const lines = codeLines(source);
   const end = blockEnd(lines, lineAt(lines, to));

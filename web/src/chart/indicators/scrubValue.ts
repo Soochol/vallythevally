@@ -1,6 +1,6 @@
 import { KINDS, type IndicatorSpec, type SpecField } from "./kinds";
 
-export type ScrubField = Extract<SpecField, { type: "int" | "float" | "optionalInt" }>;
+export type ScrubField = Extract<SpecField, { type: "int" | "float" | "optionalInt" }> & { readonly step?: number };
 export type StepDirection = 1 | -1;
 
 const PX_PER_STEP = 6;
@@ -12,8 +12,8 @@ const FLOAT_DECIMALS = 6;
 const SLIDER_INT_MAX = 200;
 const SLIDER_FLOAT_MAX = 10;
 
-const stepSize = (field: ScrubField): number => (field.type === "float" ? FLOAT_STEP : 1);
-const lowest = (field: ScrubField): number => (field.type === "float" ? FLOAT_STEP : INT_MIN);
+const stepSize = (field: ScrubField): number => field.step ?? (field.type === "float" ? FLOAT_STEP : 1);
+const lowest = (field: ScrubField): number => (field.type === "float" ? stepSize(field) : INT_MIN);
 const highest = (field: ScrubField): number => (field.type === "float" ? Number.POSITIVE_INFINITY : field.type === "optionalInt" ? field.max ?? INT_MAX : INT_MAX);
 
 function movedBy(field: ScrubField, from: number, steps: number): number {

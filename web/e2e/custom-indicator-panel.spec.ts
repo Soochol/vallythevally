@@ -601,3 +601,92 @@ test("옮긴 적 없는 채팅 창은 코드 판이 열리면 판 왼쪽으로 �
   await expect(chatWindow).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
 });
+
+const SHORT_NOTATION = [
+  "fast, slow = sma(close, 5), sma(close, 20)",
+  "if close > open:",
+  "    base = close",
+  "else:",
+  "    base = open",
+  "위, 가운데, 아래 = bb(close, 20, 2)",
+  "score = 0",
+  "score += 1 if close > close[1] else 0",
+  "plot(fast)",
+  'plot(base, "몸통")',
+  "plot(가운데)",
+  'plot(supertrend(10, 3), "추세")',
+  'plot(psar(0.02, 0.02, 0.2), "반전")',
+  "plot(score, own_scale=True)",
+].join("\n");
+
+const lookButton = (page: Page, name: string) => panel(page).getByRole("button", { name: `${name} 색과 모양`, exact: true });
+const codeText = (page: Page) => () => code(page).evaluate((element) => Array.from(element.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n").replaceAll("스크리너에서 사용 중", ""));
+
+test("짧은 표기로 적은 지표가 선을 그리고, 이름을 뺀 선은 변수 이름으로 다루며, 한 줄의 값 셋을 옆에 적는다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  await open(page);
+  await startNew(page);
+
+  await code(page).fill(SHORT_NOTATION);
+  for (const name of ["fast", "몸통", "가운데", "추세", "반전", "score"]) await expect(legend(page).filter({ hasText: name }), name).toHaveCount(1);
+  await expect(panel(page).getByRole("button", { name: /^\d+줄: / })).toHaveCount(0);
+  await expect.poll(names(held)).toEqual(["새 지표"]);
+  for (const name of ["fast", "몸통", "가운데", "추세", "반전", "score"]) await expect(lookButton(page, name), name).toBeEnabled();
+  const three = panel(page).locator('.ci-value[data-line="6"] span');
+  await expect(three).toHaveText(/^[\d,.]+ · [\d,.]+\n[\d,.]+$/, { useInnerText: true });
+  await expect(dictionary(page)).toBeVisible();
+  await expect.poll(() => three.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(panel(page).locator('.ci-value[data-line="9"] path').first()).toHaveAttribute("d", /^M/);
+
+  await lookButton(page, "fast").click();
+  await page.getByRole("button", { name: "fast 선 지우기" }).click();
+  await expect(legend(page).filter({ hasText: "fast" })).toHaveCount(0);
+  await expect.poll(codeText(page)).not.toContain("plot(fast)");
+  await expect.poll(codeText(page)).toContain("plot(가운데)");
+});
+
+test("짧은 표기의 틀린 코드는 맞는 줄과 자리에 이유를 보인다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page);
+  await startNew(page);
+  const problem = panel(page).getByRole("button", { name: /^\d+줄: / });
+  const marked = code(page).locator(".cm-lintRange-error");
+
+  await code(page).fill('fast = close\nif close > open:\n    plot(fast)\nplot(fast)');
+  await expect(problem).toHaveAccessibleName(/^3줄: /);
+  await code(page).fill("line, signal = macd(close)\nplot(line)");
+  await expect(problem).toHaveAccessibleName(/^1줄: /);
+  await code(page).fill("x = close[-1]\nplot(x)");
+  await expect(problem).toHaveAccessibleName(/^1줄: /);
+  await expect(marked).toHaveText("-1");
+});
+
+test("새 이름은 자동 완성과 함수 사전으로 넣고, 같은 이름을 변수로 쓰면 내장으로 색칠하지 않는다", async ({ page, scenario }) => {
+  library(scenario);
+  await page.clock.install();
+  await open(page);
+  await startNew(page);
+
+  await code(page).pressSequentially("x = close[1] + supert");
+  const list = page.getByRole("listbox", { name: "자동 완성" });
+  await expect(list.getByRole("option")).toHaveText([/^supertrendsupertrend\(n=10, k=3\)/, /^supertrend_upsupertrend_up\(n=10, k=3\)/]);
+  await page.clock.runFor(80);
+  await page.keyboard.press("Enter");
+  await expect.poll(codeText(page)).toBe("x = close[1] + supertrend(");
+
+  await code(page).fill("");
+  const search = dictionary(page).getByRole("searchbox");
+  await search.fill("볼린저 밴드 세 선");
+  await dictionary(page).getByRole("button", { name: "볼린저 밴드 세 선 넣기" }).click();
+  await expect.poll(codeText(page)).toContain("위, 가운데, 아래 = bb(close, 20, 2)");
+  for (const name of ["위", "가운데", "아래"]) await expect(legend(page).filter({ hasText: name }), name).toHaveCount(1);
+  await search.fill("지난 봉의 값");
+  await dictionary(page).getByRole("button", { name: "지난 봉의 값 넣기" }).click();
+  await expect.poll(codeText(page)).toContain('plot(close[1], "1봉 전 종가")');
+
+  const builtins = code(page).locator(".bt-tok-builtin");
+  await code(page).fill("plot(hl2)");
+  await expect(builtins).toHaveText(["hl2"]);
+  await code(page).fill("hl2 = close\nplot(hl2)");
+  await expect(builtins).toHaveText(["close"]);
+});

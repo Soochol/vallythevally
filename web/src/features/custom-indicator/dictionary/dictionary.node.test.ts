@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it } from "vitest";
 import { highlightLine } from "../../backtest-page/codeText";
 import init, * as script from "../../../wasm/script/script.js";
+import { definedNames } from "../code/lexer";
+import { codeNumbers } from "../code/plots";
 import { indicatorLanguage } from "../indicatorLanguage";
 import { dictionaryNames, ENTRIES, LANGUAGE_ENTRIES } from "./dictionary";
 import { UNAVAILABLE } from "./unavailable";
@@ -26,6 +28,18 @@ describe("함수 사전과 지표 언어", () => {
     expect(dictionaryNames().filter((name) => highlightLine(name)[0]!.kind === "plain")).toEqual([]);
   });
 
+  it("사용자가 가린 이름은 내장 색을 입히지 않는다", () => {
+    const own = definedNames("bb = close\nplot(bb)");
+    expect(highlightLine("plot(bb)", own).filter((token) => token.kind !== "plain").map((token) => token.text)).toEqual(["plot"]);
+    expect(highlightLine("plot(bb)").filter((token) => token.kind !== "plain").map((token) => token.text)).toEqual(["plot", "bb"]);
+  });
+
+  it("새 함수의 숫자를 끌 수 있고 소수 인수는 제 간격을 갖는다", () => {
+    expect(codeNumbers("위, 가운데, 아래 = bb(close, 20, 2)").map((number) => [number.value, number.variable, number.field.type])).toEqual([[20, null, "int"], [2, null, "float"]]);
+    expect(codeNumbers("plot(supertrend(10, 3))").map((number) => [number.field.type, number.field.step])).toEqual([["int", undefined], ["float", 0.1]]);
+    expect(codeNumbers("plot(psar(0.02, 0.02, 0.2))").map((number) => number.field.step)).toEqual([0.01, 0.01, 0.01]);
+  });
+
   it("쓸 수 없는 이름은 모두 이유가 있다", () => {
     expect(names(UNAVAILABLE)).toEqual(names(catalog.unavailable));
     expect(UNAVAILABLE.filter((one) => one.ko === "" || one.reason === "")).toEqual([]);
@@ -35,7 +49,8 @@ describe("함수 사전과 지표 언어", () => {
     for (const entry of LANGUAGE_ENTRIES.filter((one) => one.kind === "function")) {
       const signature = catalog.available.find((one) => one.name === entry.name)!.signature;
       const declared = signature.slice(signature.indexOf("(") + 1, -1).split(", ").filter(Boolean).map((part) => part.split("="));
-      expect([entry.name, entry.args.map((arg) => (arg.optional ? [arg.name, arg.initial] : [arg.name]))]).toEqual([entry.name, declared]);
+      const written = entry.args.map((arg) => (arg.optional ? [arg.name, arg.initial] : [arg.name]));
+      expect([entry.name, [...written, ...(entry.variadic ? [["…"]] : [])]]).toEqual([entry.name, declared]);
     }
   });
 });

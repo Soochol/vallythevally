@@ -33,7 +33,7 @@ fn every_builtin_program() -> script::Program {
     let exprs = every_builtin();
     assert_eq!(exprs.len(), Builtin::all().filter(|b| !b.is_cross_sectional()).count() + 1);
     let body: String = exprs.iter().enumerate().map(|(i, e)| format!("v{i} = {e}\n")).collect();
-    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") || e.starts_with("gap") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
+    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") || e.starts_with("gap") || e.starts_with("supertrend_up") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
     compiled(&format!("{body}buy(when={condition})\n"))
 }
 

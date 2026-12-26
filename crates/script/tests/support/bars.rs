@@ -109,7 +109,7 @@ pub fn every_function() -> Vec<String> {
                 Builtin::Obv | Builtin::Mfi | Builtin::VwapN | Builtin::Cci | Builtin::WilliamsR | Builtin::Adx | Builtin::DiPlus | Builtin::DiMinus => format!("{name}()"),
                 Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower => format!("{name}()"),
                 Builtin::GapUp | Builtin::GapDown | Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => format!("{name}()"),
-                Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => format!("{name}()"),
+                Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::SupertrendUp | Builtin::Psar => format!("{name}()"),
                 Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum | Builtin::CumDay | Builtin::Zscore | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{name}(close)"),
                 Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{name}(sma(close, 5), sma(close, 20))"),
                 Builtin::Since => "since(close > open, volume)".to_string(),

@@ -46,16 +46,21 @@ function programOf(statements: Statement[]): Program {
   const definitions = new Map<string, Definition>();
   const calls: Program["calls"] = new Map();
   const counts = new Map<string, number>();
+  const expanded = (value: Expr): Expr | null => {
+    try {
+      return expand(value, scope, definitions);
+    } catch (error) {
+      if (!(error instanceof NoPhrase)) throw error;
+      return null;
+    }
+  };
   for (const statement of statements) {
     if (statement.kind === "define") definitions.set(statement.name, definitions.has(statement.name) ? { params: statement.params, body: null } : statement);
-    else if (statement.kind === "unreadable" && statement.assigns !== null) scope.set(statement.assigns, null);
-    else if (statement.kind === "assign") {
-      try {
-        scope.set(statement.name, expand(statement.value, scope, definitions));
-      } catch (error) {
-        if (!(error instanceof NoPhrase)) throw error;
-        scope.set(statement.name, null);
-      }
+    else if (statement.kind === "unreadable") for (const name of statement.assigns) scope.set(name, null);
+    else if (statement.kind === "assign") scope.set(statement.name, expanded(statement.value));
+    else if (statement.kind === "unpack") {
+      const values = statement.values.length === statement.names.length ? statement.values.map(expanded) : [];
+      statement.names.forEach((name, at) => scope.set(name, values[at] ?? null));
     } else if (statement.kind === "call") {
       calls.set(statement.line, { statement, scope: new Map(scope) });
       counts.set(statement.call.name, (counts.get(statement.call.name) ?? 0) + 1);

@@ -31,6 +31,8 @@ input.ci-title:hover, input.ci-about:hover { background: var(--hover); }
 .ci-value line { stroke: var(--text-3); stroke-width: 1; }
 .ci-value span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ci-value[data-pair] span { font-size: var(--fs-row-sub); line-height: 1.2; }
+.ci-value[data-many] { grid-template-columns: minmax(0, 1fr); }
+.ci-value[data-many] .ci-look { display: none; }
 .ci-value[data-empty]:not([data-look]) { visibility: hidden; }
 .ci-value[data-look][data-empty] svg { display: none; }
 .ci-value[data-look][data-empty] i { display: block; }

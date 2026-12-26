@@ -257,11 +257,11 @@ fn lengths_of(builtin: Builtin) -> (&'static [&'static [usize]], i64) {
         Builtin::MacdSignal | Builtin::MacdHist => (&[&[1, 2], &[3]], -2),
         Builtin::StochK => (&[&[0], &[2]], -2),
         Builtin::StochD => (&[&[0], &[1], &[2]], -3),
-        Builtin::Atr | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanB | Builtin::VwapN | Builtin::Cci | Builtin::WilliamsR | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => (&[&[0]], -1),
+        Builtin::Atr | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanB | Builtin::VwapN | Builtin::Cci | Builtin::WilliamsR | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::SupertrendUp => (&[&[0]], -1),
         Builtin::IchimokuSpanA => (&[&[0, 1]], -1),
         Builtin::Mfi | Builtin::DiPlus | Builtin::DiMinus => (&[&[0]], 0),
         Builtin::Adx => (&[&[0], &[0]], -1),
-        Builtin::CrossUp | Builtin::CrossDown | Builtin::GapUp | Builtin::GapDown => (&[], 1),
+        Builtin::CrossUp | Builtin::CrossDown | Builtin::GapUp | Builtin::GapDown | Builtin::Psar => (&[], 1),
         Builtin::TrueRange | Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::BarsSince | Builtin::Defined | Builtin::Abs | Builtin::Min | Builtin::Max | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::RankTop | Builtin::RankPct | Builtin::Obv | Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => (&[], 0),
     }
 }

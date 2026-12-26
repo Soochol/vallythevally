@@ -89,6 +89,7 @@ fn kind_name(kind: &ExprKind) -> &'static str {
         ExprKind::Conditional { .. } => "conditional",
         ExprKind::Call { .. } => "call",
         ExprKind::Attribute { .. } => "attribute",
+        ExprKind::Subscript { .. } => "subscript",
     }
 }
 

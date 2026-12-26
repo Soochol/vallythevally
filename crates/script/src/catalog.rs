@@ -40,6 +40,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("close", S, "close", "종가(수정주가)."),
     entry("volume", S, "volume", "거래량."),
     entry("value", S, "value", "거래대금(원)."),
+    entry("hl2", S, "hl2", "(고가 + 저가) / 2."),
+    entry("hlc3", S, "hlc3", "(고가 + 저가 + 종가) / 3."),
+    entry("ohlc4", S, "ohlc4", "(시가 + 고가 + 저가 + 종가) / 4."),
     entry("kospi", S, "kospi", "코스피 지수 종가(포인트). 봉의 마지막 날 값이고 서버 백테스트에서만 계산한다."),
     entry("kosdaq", S, "kosdaq", "코스닥 지수 종가(포인트). 서버 백테스트에서만 계산한다."),
     entry("market_cap", S, "market_cap", "시가총액(원) = 종가 × 오늘 상장주식수. 과거 증자·감자는 반영하지 않는 근사값이다."),
@@ -80,14 +83,16 @@ pub const ENTRIES: &[Entry] = &[
     entry("rsi", F, "rsi(x, n=14)", "RSI. Wilder 방식, 0~100."),
     entry("roc", F, "roc(x, n)", "n봉 변화율(%)."),
     entry("momentum", F, "momentum(x, n)", "x - shift(x, n)."),
-    entry("macd", F, "macd(x, fast=12, slow=26, signal=9)", "MACD 선(빠른 지수평균 - 느린 지수평균)."),
+    entry("macd", F, "macd(x, fast=12, slow=26, signal=9)", "MACD 선(빠른 지수평균 - 느린 지수평균). `선, 신호, 막대 = macd(close)`로 셋을 함께 받는다."),
     entry("macd_signal", F, "macd_signal(x, fast=12, slow=26, signal=9)", "MACD 신호선."),
     entry("macd_hist", F, "macd_hist(x, fast=12, slow=26, signal=9)", "MACD 막대(선 - 신호선)."),
+    entry("stoch", F, "stoch(k=14, d=3, smooth=3)", "스토캐스틱 %K와 %D. `k, d = stoch()`처럼 둘을 함께 받는다."),
     entry("stoch_k", F, "stoch_k(k=14, d=3, smooth=3)", "스토캐스틱 슬로 %K."),
     entry("stoch_d", F, "stoch_d(k=14, d=3, smooth=3)", "스토캐스틱 슬로 %D."),
     entry("stdev", F, "stdev(x, n)", "n봉 표준편차(모집단)."),
     entry("true_range", F, "true_range()", "진폭. 고가-저가와 전 봉 종가 대비 차이 가운데 큰 값."),
     entry("atr", F, "atr(n=14)", "평균 진폭(Wilder)."),
+    entry("bb", F, "bb(x, n=20, k=2)", "볼린저 밴드 세 선. `위, 가운데, 아래 = bb(close, 20, 2)`처럼 함께 받는다."),
     entry("bb_upper", F, "bb_upper(x, n=20, k=2)", "볼린저 밴드 위 선."),
     entry("bb_mid", F, "bb_mid(x, n=20, k=2)", "볼린저 밴드 가운데 선(단순 평균)."),
     entry("bb_lower", F, "bb_lower(x, n=20, k=2)", "볼린저 밴드 아래 선."),
@@ -101,7 +106,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("cum", F, "cum(x)", "차트의 첫 봉부터 더한 값. 값이 없는 봉은 건너뛴다."),
     entry("change", F, "change(x, n=1)", "n봉 전과의 차이."),
     entry("pct_change", F, "pct_change(x, n=1)", "n봉 전 대비 변화율(%)."),
-    entry("shift", F, "shift(x, n)", "n봉 전 값. n은 0 이상이고, 음수는 미래참조라 막는다. x.shift(n)으로도 쓴다."),
+    entry("shift", F, "shift(x, n)", "n봉 전 값. n은 0 이상이고, 음수는 미래참조라 막는다. x[n], x.shift(n)으로도 쓴다."),
     entry("cross_up", F, "cross_up(a, b)", "직전 봉에 a ≤ b였고 이번 봉에 a > b."),
     entry("cross_down", F, "cross_down(a, b)", "직전 봉에 a ≥ b였고 이번 봉에 a < b."),
     entry("rising", F, "rising(x, n)", "n봉 연속 오름."),
@@ -139,9 +144,12 @@ pub const ENTRIES: &[Entry] = &[
     entry("poc", F, "poc(n=60)", "최근 n봉에서 거래가 가장 많았던 가격. 봉 안의 거래를 고가와 저가 사이에 고르게 나눠 40칸으로 어림한 값이다."),
     entry("va_high", F, "va_high(n=60)", "최근 n봉 거래의 70%가 모인 가격 구간의 위. poc와 같은 방식의 어림이다."),
     entry("va_low", F, "va_low(n=60)", "최근 n봉 거래의 70%가 모인 가격 구간의 아래. poc와 같은 방식의 어림이다."),
+    entry("supertrend", F, "supertrend(n=10, k=3)", "슈퍼트렌드 선. (고가 + 저가) / 2에서 평균 진폭 n의 k배만큼 떨어진 띠를 좇는다. 오름 추세면 아래 띠, 내림 추세면 위 띠다."),
+    entry("supertrend_up", F, "supertrend_up(n=10, k=3)", "슈퍼트렌드가 오름 추세인 봉에서 참. 값이 생기기 전 봉은 거짓이다."),
+    entry("psar", F, "psar(start=0.02, step=0.02, limit=0.2)", "파라볼릭 SAR. 가속값은 start에서 시작해 새 고점·저점마다 step씩 limit까지 커진다. 셋 다 0~1이다."),
     entry("abs", F, "abs(x)", "절댓값."),
-    entry("min", F, "min(a, b)", "둘 중 작은 값. 한쪽이 결측이면 결측."),
-    entry("max", F, "max(a, b)", "둘 중 큰 값. 한쪽이 결측이면 결측."),
+    entry("min", F, "min(a, b, …)", "값들 가운데 작은 값. 둘 이상을 받고, 하나라도 결측이면 결측."),
+    entry("max", F, "max(a, b, …)", "값들 가운데 큰 값. 둘 이상을 받고, 하나라도 결측이면 결측."),
     entry("log", F, "log(x)", "자연로그. 0 이하는 결측."),
     entry("sqrt", F, "sqrt(x)", "제곱근. 음수는 결측."),
     entry("round", F, "round(x, d=0)", "소수 d자리 반올림."),
@@ -162,7 +170,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("size_volatility", T, "size_volatility(target=15)", "자산 ÷ max_positions × min(1, 목표 연 변동성 ÷ 종목의 20봉 연 변동성). buy의 size=에 쓴다."),
     entry("fills", T, "fills(volume_share=5, price_limits=True, halted=True, tick=True)", "체결 제약. 그 봉 거래량의 volume_share%까지만 사고, 상·하한가에 갇힌 봉에서는 사지(상한가)·팔지(하한가) 않으며, 거래량 0 봉에서는 체결하지 않고, 호가단위에 맞춰 체결한다(매수 올림·매도 내림). 쓰지 않아도 이 기본값이 적용된다."),
     entry("holdout", T, "holdout(pct) / holdout(from=\"YYYY-MM-DD\")", "표본 밖 검증 구간을 봉인한다. 비율(%)을 주면 마지막 그만큼의 봉을, from=을 주면 그 날짜부터를 봉인 구간으로 나눈다."),
-    entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
+    entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다. x가 변수 하나면 label 없이 그 이름을 쓴다."),
     entry("mark", T, "mark(c, label, at=\"below\")", "c가 참인 봉 아래에 표시와 이름을 붙인다. at=\"above\"면 봉 위에 붙인다."),
     entry("fill", T, "fill(a, b, label)", "a와 b 사이를 칠한다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
@@ -231,7 +239,7 @@ const INDICATOR_ENTRIES: &[Entry] = &[
     entry("ichimoku_span_a", F, "ichimoku_span_a(conversion=9, base=26)", "일목 선행스팬 A. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("param", T, "param(default, lo, hi, step=, label=)", "차트 설정에서 바꿀 수 있는 숫자. 바꾼 값은 그 차트에만 적용한다."),
-    entry("plot", T, "plot(x, label, shift=0, own_scale=False, color=)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓰고, color=조건이면 조건에 따라 색을 바꾼다."),
+    entry("plot", T, "plot(x, label, shift=0, own_scale=False, color=)", "차트에 x를 선이나 막대로 그린다. x가 변수 하나면 label 없이 그 이름을 쓴다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓰고, color=조건이면 조건에 따라 색을 바꾼다."),
     entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1D\"·\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽고, 끝난 상위 봉의 값만 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
 ];
 
@@ -271,6 +279,13 @@ impl Mode {
         }
     }
 
+    pub(crate) fn call_in_bar_branch(self) -> &'static str {
+        match self {
+            Mode::Strategy => "봉마다 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 조건을 이름에 담아 `buy(when=조건)`처럼 넘기고, 선은 `plot(값 if 조건 else 다른값, \"이름\")`으로 `if` 밖에서 그리세요.",
+            Mode::Indicator => "봉마다 갈리는 `if` 안에서는 `plot`·`mark`·`fill`을 부를 수 없습니다. 조건을 이름에 담아 `mark(조건, \"이름\")`, `plot(값 if 조건 else 다른값, \"이름\")`처럼 `if` 밖에서 부르세요.",
+        }
+    }
+
     pub(crate) fn lookahead_hint(self) -> &'static str {
         match self {
             Mode::Strategy => "",
@@ -287,5 +302,5 @@ impl Mode {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name()))
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name())).chain(crate::builtins::PRICE_AVERAGES.iter().map(|a| a.name)).chain(crate::builtins::bundle_only_names())
 }

@@ -32,7 +32,7 @@ export interface CodeLine {
   readonly tokens: readonly CodeToken[];
 }
 
-const PATTERN = new RegExp(String.raw`(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|(` + NAME_PATTERN + String.raw`)|(\*\*|\/\/|==|!=|<=|>=|[^])`, "g");
+const PATTERN = new RegExp(String.raw`(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|(` + NAME_PATTERN + String.raw`)|(\*\*|\/\/|==|!=|<=|>=|\+=|-=|\*=|\/=|[^])`, "g");
 const KINDS: readonly (CodeTokenKind | null)[] = ["newline", null, "comment", "string", "number", "name", "op"];
 
 export function tokenize(source: string): CodeToken[] {
@@ -106,7 +106,7 @@ export function lineAt(lines: readonly CodeLine[], offset: number): number {
   return index < 0 ? lines.length - 1 : index;
 }
 
-const continuesBlock = (line: CodeLine) => line.indented || line.tokens[0]?.text === "elif" || line.tokens[0]?.text === "else";
+export const continuesBlock = (line: CodeLine) => line.indented || line.tokens[0]?.text === "elif" || line.tokens[0]?.text === "else";
 const hasCode = (line: CodeLine) => line.tokens.some(isCode);
 
 export function blockEnd(lines: readonly CodeLine[], index: number): number {
@@ -120,3 +120,83 @@ export function blockEnd(lines: readonly CodeLine[], index: number): number {
 }
 
 export const isBlankLine = (line: CodeLine) => line.tokens.length === 0;
+
+export const ASSIGN_OPS: readonly string[] = ["=", "+=", "-=", "*=", "/="];
+
+function assignedIn(tokens: readonly CodeToken[]): CodeToken[] {
+  const names: CodeToken[] = [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (depth === 0 && ASSIGN_OPS.includes(token.text)) return names;
+    if (depth === 0 && token.kind === "name") names.push(token);
+    depth += depthStep(token);
+  }
+  return [];
+}
+
+function afterColon(tokens: readonly CodeToken[]): readonly CodeToken[] {
+  let depth = 0;
+  const colon = tokens.findIndex((token) => {
+    depth += depthStep(token);
+    return depth === 0 && token.text === ":";
+  });
+  return colon < 0 ? [] : tokens.slice(colon + 1);
+}
+
+export function targetsOf(line: CodeLine): CodeToken[] {
+  const tokens = line.tokens.filter(isCode);
+  const head = tokens[0]?.text ?? "";
+  if (!["if", "elif", "else", "for", "def"].includes(head)) return assignedIn(tokens);
+  return [...(head === "for" ? tokens.slice(1, 2) : []), ...assignedIn(afterColon(tokens))];
+}
+
+function paramsOf(line: CodeLine): string[] {
+  let depth = 0;
+  return line.tokens.filter(isCode).flatMap((token, index, tokens) => {
+    const before = tokens[index - 1]?.text;
+    const named = token.kind === "name" && depth === 1 && (before === "(" || before === ",");
+    depth += depthStep(token);
+    return named ? [token.text] : [];
+  });
+}
+
+interface DefScope {
+  readonly from: number;
+  readonly to: number;
+  readonly names: ReadonlySet<string>;
+}
+
+export interface UserNames {
+  readonly outside: ReadonlySet<string>;
+  at(offset: number): ReadonlySet<string>;
+}
+
+export function userNames(source: string): UserNames {
+  const lines = codeLines(source);
+  const outside = new Set<string>();
+  const defs: DefScope[] = [];
+  for (const [index, line] of lines.entries()) {
+    const [first, name] = line.tokens.filter(isCode);
+    const inside = defs.at(-1);
+    const targets = targetsOf(line).map((token) => token.text);
+    if (first?.text === "def") {
+      if (name?.kind === "name") outside.add(name.text);
+      defs.push({ from: line.from, to: blockEnd(lines, index), names: new Set([...paramsOf(line), ...targets]) });
+    } else if (inside && line.from < inside.to) {
+      defs[defs.length - 1] = { ...inside, names: new Set([...inside.names, ...targets]) };
+    } else {
+      targets.forEach((target) => outside.add(target));
+    }
+  }
+  return {
+    outside,
+    at(offset) {
+      const scope = defs.find((def) => def.from <= offset && offset <= def.to);
+      return scope ? new Set([...outside, ...scope.names]) : outside;
+    },
+  };
+}
+
+export const definedNames = (source: string): ReadonlySet<string> => userNames(source).outside;
+
+export const isStatement = (source: string) => codeLines(source).some((line) => targetsOf(line).length > 0 || ["def", "if", "for"].includes(line.tokens[0]?.text ?? ""));
