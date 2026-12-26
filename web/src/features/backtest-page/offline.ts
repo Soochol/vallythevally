@@ -217,9 +217,10 @@ function setCallLine(lines: string[], name: string, text: string): string[] {
 }
 
 function setHoldLine(lines: string[], bars: number): string[] {
-  const at = lines.findIndex((line) => CALL_LINE("time_stop").test(line));
-  if (at < 0) return appendAction(lines, `time_stop(${wholeNumber(bars)})`);
-  return lines.map((line, i) => (i === at ? setCallArg(line, callSpans(line, "time_stop")[0]!, { name: "bars", position: 0 }, wholeNumber(bars)) : line));
+  const source = lines.join("\n");
+  const span = callSpans(source, "time_stop")[0];
+  if (!span) return appendAction(lines, `time_stop(${wholeNumber(bars)})`);
+  return setCallArg(source, span, { name: "bars", position: 0 }, wholeNumber(bars)).split("\n");
 }
 
 function appendAction(lines: string[], text: string): string[] {

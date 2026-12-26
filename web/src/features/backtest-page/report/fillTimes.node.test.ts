@@ -85,3 +85,15 @@ test("나눠 익절하면 바꾸지 않는다", () => {
   expect(profit(source, 10)).toBeNull();
   expect(takeProfitsOf(source, [])).toEqual({ count: 2, pct: null });
 });
+
+test.each([
+  ["매수 조건", "n = param(5, 1, 60)\nbuy(when=close > sma(close, n))\ntime_stop(n)\n", "n = param(5, 1, 60)\nbuy(when=close > sma(close, n))\ntime_stop(1)\n"],
+  ["다른 변수", "n = param(5, 1, 60)\nm = n * 2\nbuy(when=close > sma(close, m))\ntime_stop(n)\n", "n = param(5, 1, 60)\nm = n * 2\nbuy(when=close > sma(close, m))\ntime_stop(1)\n"],
+])("%s에도 쓰는 param은 두고 time_stop의 숫자만 바꾼다", (_, before, after) => {
+  expect(retime(before, times("open", 1, "open"))).toBe(after);
+});
+
+test("손절에도 쓰는 param은 두고 익절의 숫자만 바꾼다", () => {
+  const before = "p = param(8, 1, 30)\nbuy(when=close > open)\nstop_loss(p)\ntake_profit(p)\n";
+  expect(withTakeProfit(locatedOf(before), 3, script.analyze)?.source).toBe("p = param(8, 1, 30)\nbuy(when=close > open)\nstop_loss(p)\ntake_profit(3)\n");
+});

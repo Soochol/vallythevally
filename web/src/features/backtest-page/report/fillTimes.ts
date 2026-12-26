@@ -1,7 +1,7 @@
 import type { BacktestFillAt } from "../../../api/generated/BacktestFillAt";
 import type { ScriptAnalysis, ScriptSummaryLine } from "../../../wasm/script/script";
 import { NAME_PATTERN } from "../../../lib/codeName";
-import { appendStatement, callArgRange, callSpans, formatNumber, locate, setCallArg, setParamValue, type ArgName, type Located } from "../codeText";
+import { appendStatement, callArgRange, callSpans, formatNumber, locate, nameUses, setCallArg, setParamValue, type ArgName, type Located } from "../codeText";
 import type { BarUnit } from "./phrase";
 
 export type FillAt = BacktestFillAt;
@@ -51,7 +51,7 @@ function numberEdits(located: Located, call: string, arg: ArgName, value: number
   if (!span) return [];
   const range = callArgRange(located.source, span, arg);
   const written = range ? located.source.slice(range.start, range.end) : "";
-  const param = range && located.params.find((item) => (item.range.start >= range.start && item.range.end <= range.end) || (BARE_NAME.test(written) && item.name === written));
+  const param = range && located.params.find((item) => (item.range.start >= range.start && item.range.end <= range.end) || (BARE_NAME.test(written) && item.name === written && nameUses(located.source, written) === 2));
   const tuned = param && value >= param.low && value <= param.high ? [setParamValue(located, param.id, value).source] : [];
   return [...tuned, setCallArg(located.source, span, arg, formatNumber(value))];
 }

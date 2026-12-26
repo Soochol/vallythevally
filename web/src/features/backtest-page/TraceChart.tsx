@@ -14,6 +14,7 @@ export interface TradePoint {
   date: string;
   price: number;
   label: string | null;
+  tone: "text" | "up" | "down";
 }
 
 const won = (price: number) => Math.round(price).toLocaleString("ko-KR");
@@ -21,15 +22,15 @@ const won = (price: number) => Math.round(price).toLocaleString("ko-KR");
 export function tradePoints(trace: BacktestTrace, trades: readonly BacktestTrade[], focus: BacktestTrade): TradePoint[] {
   const days = new Set(trace.bars.map((b) => b.date));
   const points = new Map<string, TradePoint>();
-  const add = (side: TradePoint["side"], date: string, price: number, chosen: boolean) => {
+  const add = (side: TradePoint["side"], date: string, price: number, chosen: boolean, tone: TradePoint["tone"]) => {
     if (!days.has(date)) return;
     const key = `${side}|${date}|${price}`;
-    if (chosen || !points.has(key)) points.set(key, { side, date, price, label: chosen ? `${side === "buy" ? "산" : "판"} 값 ${won(price)}` : null });
+    if (chosen || !points.has(key)) points.set(key, { side, date, price, label: chosen ? `${side === "buy" ? "산" : "판"} 값 ${won(price)}` : null, tone });
   };
   for (const t of trades) {
     const chosen = t.entryDate === focus.entryDate && t.exitDate === focus.exitDate && t.exitPrice === focus.exitPrice;
-    add("buy", t.entryDate, t.entryPrice, chosen);
-    if (t.exitDate && t.exitPrice !== null) add("sell", t.exitDate, t.exitPrice, chosen);
+    add("buy", t.entryDate, t.entryPrice, chosen, "text");
+    if (t.exitDate && t.exitPrice !== null) add("sell", t.exitDate, t.exitPrice, chosen, (t.returnPct ?? 0) < 0 ? "down" : "up");
   }
   return [...points.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -68,7 +69,6 @@ export function TraceChart({ trace, trades, focus, holding = false }: { trace: B
       const line = chart.addSeries(LineSeries, { color, lineWidth: 2, priceFormat: WON, priceLineVisible: false, lastValueVisible: false, title: plot.label });
       line.setData(trace.bars.flatMap((b, i) => (plot.values[i] === null || plot.values[i] === undefined ? [] : [{ time: b.date as Time, value: plot.values[i]! }])));
     });
-    const toneOf = (side: TradePoint["side"]) => (side === "buy" ? tokens.text : (focus.returnPct ?? 0) < 0 ? tokens.down : tokens.up);
     if (focus.exitDate && focus.exitPrice !== null && focus.exitDate > focus.entryDate && bought && sold) {
       const link = chart.addSeries(LineSeries, { color: tokens.text, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       link.setData([
@@ -78,11 +78,11 @@ export function TraceChart({ trace, trades, focus, holding = false }: { trace: B
     }
     createSeriesMarkers(
       candles,
-      points.map((point) => ({ time: point.date as Time, position: "atPriceMiddle" as const, price: point.price, shape: "circle" as const, color: toneOf(point.side) })),
+      points.map((point) => ({ time: point.date as Time, position: "atPriceMiddle" as const, price: point.price, shape: "circle" as const, color: tokens[point.tone] })),
     );
     candles.attachPrimitive(
       tradeLabels(
-        points.flatMap((point) => (point.label === null ? [] : [{ side: point.side, time: point.date as Time, price: point.price, text: point.label, color: toneOf(point.side) }])),
+        points.flatMap((point) => (point.label === null ? [] : [{ side: point.side, time: point.date as Time, price: point.price, text: point.label, color: tokens[point.tone] }])),
         { family: tokens.fontFamily, size: tokens.fontSize, halo: tokens.chartBg },
       ),
     );

@@ -234,9 +234,12 @@ function scanCall(source: string, from: number, to: number): Call | null {
 
 const QUOTED_OR_REMARK = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g;
 
+const bareCode = (source: string) => source.replace(QUOTED_OR_REMARK, (hidden) => " ".repeat(hidden.length));
+
+export const nameUses = (source: string, name: string) => [...bareCode(source).matchAll(new RegExp(`(?<![${NAME_CHAR}])${name}(?![${NAME_CHAR}])`, "g"))].length;
+
 export function callSpans(source: string, name: string): Range[] {
-  const code = source.replace(QUOTED_OR_REMARK, (hidden) => " ".repeat(hidden.length));
-  return [...code.matchAll(new RegExp(String.raw`(?<![.${NAME_CHAR}])(?<!\bdef\s+)${name}\s*\(`, "g"))].flatMap((match) => {
+  return [...bareCode(source).matchAll(new RegExp(String.raw`(?<![.${NAME_CHAR}])(?<!\bdef\s+)${name}\s*\(`, "g"))].flatMap((match) => {
     const call = scanCall(source, match.index, source.length);
     return call ? [{ start: match.index, end: call.close + 1 }] : [];
   });
