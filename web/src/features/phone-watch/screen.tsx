@@ -9,12 +9,9 @@ import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
-import { BookIcon, HeatmapIcon, ListIcon, PenIcon } from "../../ui/icons";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import {
   isPhoneWatchTabId,
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
   PhoneHeaderPortal,
   type PhoneScreenProps,
   type PhoneWatchTabId,
@@ -46,13 +43,6 @@ import { LONG_PRESS_MOVE_PX, useLongPress } from "./useLongPress";
 import "./phoneWatch.css";
 
 const MANUAL_SORT: PhoneWatchSortState = { key: "manual", direction: "asc" };
-
-const WATCH_BOTTOM_TABS = [
-  { id: "list", label: "목록", icon: <ListIcon size={20} /> },
-  { id: "table", label: "표", icon: <BookIcon size={20} /> },
-  { id: "map", label: "지도", icon: <HeatmapIcon size={20} /> },
-  { id: "edit", label: "편집", icon: <PenIcon size={20} /> },
-] as const satisfies PhoneBottomBarItems<PhoneWatchTabId>;
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const { active, liveActive, scrollRef, symbol, section, onOpenStock, onSetSection } = props;
@@ -546,6 +536,10 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         actions={
           <PhoneWatchHeaderActions
             editing={editing}
+            view={activeTab === "table" || activeTab === "map" ? activeTab : "list"}
+            onSelectView={handleSelectTab}
+            onEdit={() => handleSelectTab("edit")}
+            onEndEdit={() => handleSelectTab("list")}
             sort={effectiveSort}
             onSortChange={setSort}
             onOpenPutSearch={openPutSearch}
@@ -660,13 +654,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           />
         </div>
       )}
-
-      <PhoneBottomBar
-        label="관심종목 하단 메뉴"
-        items={WATCH_BOTTOM_TABS}
-        activeId={activeTab}
-        onSelect={handleSelectTab}
-      />
 
       <PhoneWatchSettingsSheet
         open={settingsOpen}

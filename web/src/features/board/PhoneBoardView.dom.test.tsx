@@ -10,7 +10,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { stubQuoteBook } from "../../test/stubQuoteBook";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { PhoneShellChromeProvider } from "../phone-shell";
+import { PhoneFrame } from "../../test/phoneFrame";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { BoardPage } from "./BoardPage";
 
@@ -56,33 +56,20 @@ function renderBoard(initialEntry = "/board") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const onOpenMenu = vi.fn();
-  const onOpenSearch = vi.fn();
-  const onOpenHome = vi.fn();
-  const menuButtonRef = { current: null };
-
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <PhoneShellChromeProvider
-          value={{
-            menuOpen: false,
-            menuButtonRef,
-            onOpenMenu,
-            onOpenSearch,
-            onOpenHome,
-          }}
-        >
+        <PhoneFrame title="게시판">
           <Routes>
             <Route path="/board" element={<BoardPage />} />
             <Route path="/board/:postId" element={<BoardPage />} />
           </Routes>
-        </PhoneShellChromeProvider>
+        </PhoneFrame>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 
-  return { ...utils, queryClient, onOpenMenu, onOpenSearch };
+  return { ...utils, queryClient };
 }
 
 beforeEach(() => {
@@ -113,7 +100,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("휴대폰 커뮤니티 목록은 하단 2탭(인기·최신), 종목명+등락률 배지, 글 찾기를 제공하고 분류 필터는 숨긴다", async () => {
+test("휴대폰 게시판 목록은 이름 줄(인기·최신), 종목명+등락률 배지, 글 찾기를 제공하고 분류 필터는 숨긴다", async () => {
   const seenFeeds: string[] = [];
   const seenCats: (string | null)[] = [];
 
@@ -170,11 +157,11 @@ test("휴대폰 커뮤니티 목록은 하단 2탭(인기·최신), 종목명+�
 
   renderBoard("/board");
 
-  expect(screen.getByTestId("phone-header-title").textContent).toBe("커뮤니티");
+  expect(screen.getByTestId("phone-header-title").textContent).toBe("게시판");
   expect(screen.getByTestId("phone-board-write")).toBeTruthy();
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  const tabs = within(bottomBar).getAllByRole("tab");
+  const viewRow = screen.getByTestId("phone-view-row");
+  const tabs = within(viewRow).getAllByRole("tab");
   expect(tabs.map((t) => t.textContent)).toEqual(["인기", "최신"]);
   expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
   expect(screen.queryByTestId("phone-board-category-btn")).toBeNull();
@@ -196,9 +183,9 @@ test("휴대폰 커뮤니티 목록은 하단 2탭(인기·최신), 종목명+�
   expect(skRate?.getAttribute("data-tone")).toBe("up");
   expect(ssRate?.getAttribute("data-tone")).toBe("down");
 
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "최신" }));
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "최신" }));
   await waitFor(() => {
-    expect(within(bottomBar).getByRole("tab", { name: "최신" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(viewRow).getByRole("tab", { name: "최신" }).getAttribute("aria-selected")).toBe("true");
     expect(seenFeeds).toContain("latest");
   });
   expect(seenCats.every((c) => c === null)).toBe(true);
@@ -235,10 +222,10 @@ test("휴대폰에서 /board?feed=picks&cat=analysis로 진입하면 인기 탭�
 
   renderBoard("/board?feed=picks&cat=analysis");
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  const tabs = within(bottomBar).getAllByRole("tab");
+  const viewRow = screen.getByTestId("phone-view-row");
+  const tabs = within(viewRow).getAllByRole("tab");
   expect(tabs.map((t) => t.textContent)).toEqual(["인기", "최신"]);
-  expect(within(bottomBar).getByRole("tab", { name: "인기" }).getAttribute("aria-selected")).toBe("true");
+  expect(within(viewRow).getByRole("tab", { name: "인기" }).getAttribute("aria-selected")).toBe("true");
 
   await screen.findByTestId("phone-board-post");
   expect(requests).toEqual([{ feed: "popular", cat: null }]);
@@ -261,7 +248,7 @@ test("정렬을 바꿔도 아직 보내지 않은 검색어를 지우지 않는�
   const searchInput = screen.getByRole<HTMLInputElement>("textbox", { name: "게시판 검색" });
   fireEvent.change(searchInput, { target: { value: "하이닉스" } });
 
-  const latestTab = within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "최신" });
+  const latestTab = within(screen.getByTestId("phone-view-row")).getByRole("tab", { name: "최신" });
   fireEvent.click(latestTab);
   await waitFor(() => expect(latestTab.getAttribute("aria-selected")).toBe("true"));
 
@@ -367,7 +354,7 @@ test("휴대폰 글 상세의 종목 카드는 예상체결가에 *를 붙이고
   expect(priceOf("005930")).toBe("215,000");
 });
 
-test("휴대폰 글 상세는 하단 탭 없이 댓글 입력 바, 종목 카드 클릭, 더 보기 시트를 제공한다", async () => {
+test("휴대폰 글 상세는 이름 줄 없이 댓글 입력 바, 종목 카드 클릭, 더 보기 시트를 제공한다", async () => {
   const openStockSpy = vi.fn();
   const unregister = registerPhoneSurface({
     openStock: openStockSpy,
@@ -433,8 +420,7 @@ test("휴대폰 글 상세는 하단 탭 없이 댓글 입력 바, 종목 카드
   try {
     renderBoard("/board/post-1");
 
-    expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();
-    expect(screen.queryByRole("button", { name: "종목 검색" })).toBeNull();
+    expect(screen.queryByTestId("phone-view-row")).toBeNull();
     expect(screen.getByTestId("phone-board-more")).toBeTruthy();
 
     await waitFor(() => {
@@ -479,7 +465,7 @@ test("휴대폰 글 상세는 하단 탭 없이 댓글 입력 바, 종목 카드
   }
 });
 
-test("데스크톱 폭에서는 기존 게시판 페이지 틀을 유지하고 휴대폰 하단 바를 그리지 않는다", async () => {
+test("데스크톱 폭에서는 기존 게시판 페이지 틀을 유지하고 휴대폰 이름 줄을 그리지 않는다", async () => {
   layout.desktop = true;
   stubFetch(({ pathname }) => {
     if (pathname === "/v1/community/posts") {
@@ -490,7 +476,7 @@ test("데스크톱 폭에서는 기존 게시판 페이지 틀을 유지하고 �
 
   renderBoard("/board");
 
-  expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();
+  expect(screen.queryByTestId("phone-view-row")).toBeNull();
   expect(screen.queryByTestId("phone-board-screen")).toBeNull();
   await waitFor(() => {
     expect(screen.getByText("HBM 수요 분석")).toBeTruthy();

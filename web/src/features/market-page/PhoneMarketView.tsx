@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useServerCalendarStore } from "../../api/serverMode";
 import { assessDataAge } from "../../lib/dataAge";
@@ -9,9 +9,7 @@ import { useFeedLink } from "../../stores/kiwoomLink";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { EmptyState } from "../overlay/State";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneMarketBar } from "../phone-shell/PhoneMarketBar";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneMarketTabId } from "../phone-shell/routes";
 import { linkUserText } from "../status/linkText";
@@ -168,10 +166,8 @@ const PHONE_TAB_OF_VIEW: Record<MarketView, PhoneMarketTabId> = {
 };
 
 export function PhoneMarketView() {
-  const chrome = usePhoneShellChrome();
   const [params, setParams] = useSearchParams();
   const storeTab = usePhoneShellStore((state) => state.marketTab);
-  const setMarketTab = usePhoneShellStore((state) => state.setMarketTab);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false);
 
@@ -185,12 +181,6 @@ export function PhoneMarketView() {
   const activeTab: PhoneMarketTabId = urlView ?? storeTab;
   const selection = useTopSelection();
 
-  useEffect(() => {
-    if (urlView !== null && urlView !== storeTab) {
-      setMarketTab(urlView);
-    }
-  }, [urlView, storeTab, setMarketTab]);
-
   const change = useCallback(
     (patch: MarketUrlPatch) => {
       setParams((current) => applyMarketUrlPatch(current, patch), { replace: true });
@@ -198,20 +188,9 @@ export function PhoneMarketView() {
     [setParams],
   );
 
-  const handleTabSelect = useCallback(
-    (next: PhoneMarketTabId) => {
-      setMarketTab(next);
-      change({ view: next });
-      scrollRef.current?.scrollTo({ top: 0 });
-    },
-    [setMarketTab, change],
-  );
-
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled });
   const resolved = resolveFreshness(kospiQuery, kosdaqQuery);
-
-  const noop = () => {};
 
   return (
     <div
@@ -219,15 +198,7 @@ export function PhoneMarketView() {
       data-testid="phone-market-screen"
       data-market-tab={activeTab}
     >
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
-        showBrand
-        statusSlot={<PhoneMarketStatus resolved={resolved} connected={connected} />}
-        onOpenMenu={chrome?.onOpenMenu ?? noop}
-        onOpenHome={chrome?.onOpenHome ?? noop}
-        onOpenSearch={chrome?.onOpenSearch ?? noop}
-      />
+      <PhoneHeaderPortal owner="market" statusSlot={<PhoneMarketStatus resolved={resolved} connected={connected} />} />
 
       <div ref={scrollRef} className="phone-shell-scroll">
         {!connected ? (
@@ -258,12 +229,6 @@ export function PhoneMarketView() {
           </div>
         )}
       </div>
-
-      <PhoneMarketBar
-        activeId={activeTab}
-        onOpenToday={chrome?.onOpenToday ?? noop}
-        onOpenTab={handleTabSelect}
-      />
 
       <PhoneMarketPeriodSheet
         open={periodSheetOpen}

@@ -1,11 +1,10 @@
 import { scrollBehavior } from "../../lib/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
-import { ChevronIcon, FunnelIcon, ListIcon, RankingIcon } from "../../ui/icons";
+import { ChevronIcon, FunnelIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { usePhoneViews } from "../phone-shell/phoneViews";
 import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import {
@@ -52,9 +51,9 @@ import type { NoteSaveState } from "./usePublicJournalNotes";
 
 export type PhoneJournalTab = "trades" | "analytics";
 
-export const PHONE_JOURNAL_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneJournalTab> = [
-  { id: "trades", label: "거래", icon: <ListIcon size={18} /> },
-  { id: "analytics", label: "분석", icon: <RankingIcon size={18} /> },
+export const PHONE_JOURNAL_VIEWS: readonly { readonly id: PhoneJournalTab; readonly label: string }[] = [
+  { id: "trades", label: "거래" },
+  { id: "analytics", label: "분석" },
 ];
 
 export type PhoneJournalSheet =
@@ -164,7 +163,6 @@ export function PhoneJournalView({
   forensicsItems = [],
   forensicsLoading = false,
 }: PhoneJournalViewProps) {
-  const chrome = usePhoneShellChrome();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<PhoneJournalTab>(initialTab);
   const [sheet, setSheet] = useState<PhoneJournalSheet>(null);
@@ -173,6 +171,12 @@ export function PhoneJournalView({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+  usePhoneViews({
+    label: "매매 복기 보기",
+    items: PHONE_JOURNAL_VIEWS,
+    activeId: activeTab,
+    onSelect: (id) => setActiveTab(id === "analytics" ? "analytics" : "trades"),
+  });
 
   useEffect(() => {
     setSelectedDay(null);
@@ -371,7 +375,6 @@ export function PhoneJournalView({
   const maxWhenAbs = useMemo(() => Math.max(1, ...whenRows.map((row) => Math.abs(row.pnl))), [whenRows]);
   const maxStyleAbs = useMemo(() => Math.max(1, ...styleRows.map((row) => Math.abs(row.pnl))), [styleRows]);
 
-  const noop = () => {};
   const scrollTop = () => {
     scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
@@ -412,9 +415,8 @@ export function PhoneJournalView({
 
   return (
     <div className="phone-shell-screen phone-jrn-root" data-testid="journal-page">
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
+      <PhoneHeaderPortal
+        owner="journal"
         titleSlot={
           <button
             type="button"
@@ -441,9 +443,6 @@ export function PhoneJournalView({
             <FunnelIcon size={18} />
           </button>
         }
-        onOpenMenu={chrome?.onOpenMenu ?? noop}
-        onOpenHome={chrome?.onOpenHome ?? noop}
-        onOpenSearch={chrome?.onOpenSearch ?? noop}
       />
 
       <div ref={scrollRef} className="phone-shell-scroll">
@@ -812,13 +811,6 @@ export function PhoneJournalView({
           </>
         )}
       </div>
-
-      <PhoneBottomBar
-        label="매매 복기 보기"
-        items={PHONE_JOURNAL_BOTTOM_ITEMS}
-        activeId={activeTab}
-        onSelect={setActiveTab}
-      />
 
       <PhoneJournalPeriodSheet
         open={sheet?.kind === "period"}

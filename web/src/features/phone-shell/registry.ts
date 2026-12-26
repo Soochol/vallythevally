@@ -1,5 +1,6 @@
 import { type ComponentType, lazy, type LazyExoticComponent, type RefObject } from "react";
-import { isPhoneScreenName, type PhoneMarketTabId, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
+import type { PhonePlaceId } from "./places";
+import { isPhoneScreenName, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
 
 export interface PhoneStockContext {
   readonly listSymbols?: readonly string[];
@@ -15,8 +16,6 @@ export interface PhoneScreenProps {
   readonly symbol: string;
   readonly section: string | null;
   readonly stockContext: PhoneStockContext | null;
-  readonly menuOpen?: boolean;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly forcePortrait?: boolean;
   readonly onSetForcePortrait?: (value: boolean) => void;
   readonly onOpenStock: (
@@ -25,9 +24,8 @@ export interface PhoneScreenProps {
   ) => void;
   readonly onSelectStockSymbol?: (symbol: string) => void;
   readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;
+  readonly onOpenPlace?: (place: PhonePlaceId) => void;
   readonly onOpenFlow: (section?: string) => void;
-  readonly onOpenMarketTab?: (tab: PhoneMarketTabId) => void;
-  readonly onOpenMenu: () => void;
   readonly onSetSection: (section: string) => void;
   readonly onBack: () => void;
   readonly onOpenSearch: () => void;

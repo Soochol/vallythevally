@@ -6,12 +6,11 @@ import { formatPercent } from "../../lib/format";
 import { heatmapBoardRefreshMs } from "../../session/heatmapBoard";
 import { COLOR_RANGES, legendStops, rateSide } from "../../lib/heat/colors";
 import { useMarketDayState } from "../../stores/marketClosed";
-import { CloseIcon, HeatmapIcon, ListIcon, MoreIcon, PlusIcon, SearchIcon } from "../../ui/icons";
+import { CloseIcon, MoreIcon, PlusIcon, SearchIcon } from "../../ui/icons";
 import { ErrorState } from "../overlay/State";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
 import type { PhoneHeatmapTabId } from "../phone-shell/routes";
 import { useServerTime } from "../status/useServerTime";
 import { Notice } from "../ui/Notice";
@@ -49,9 +48,9 @@ import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import "./phoneHeatmap.css";
 
-const PHONE_HEATMAP_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneHeatmapTabId> = [
-  { id: "board", label: "지도", icon: <HeatmapIcon size={18} /> },
-  { id: "list", label: "목록", icon: <ListIcon size={18} /> },
+const PHONE_HEATMAP_VIEWS: readonly { readonly value: PhoneHeatmapTabId; readonly label: string }[] = [
+  { value: "board", label: "지도" },
+  { value: "list", label: "목록" },
 ];
 
 export interface PhoneHeatmapViewProps {
@@ -238,7 +237,6 @@ export function PhoneHeatmapView({
   autoUpdate,
   onImportWatchlist,
 }: PhoneHeatmapViewProps) {
-  const chrome = usePhoneShellChrome();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -301,8 +299,6 @@ export function PhoneHeatmapView({
     onZoom(themeId);
   };
 
-  const noop = () => {};
-
   return (
     <div
       ref={scopeRef}
@@ -311,10 +307,8 @@ export function PhoneHeatmapView({
       data-testid="phone-heatmap-screen"
       data-heatmap-view={activeView}
     >
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
-        title="히트맵"
+      <PhoneHeaderPortal
+        owner="heatmap"
         statusSlot={
           status !== null ? (
             <span
@@ -342,10 +336,9 @@ export function PhoneHeatmapView({
             <MoreIcon size={20} />
           </button>
         }
-        onOpenMenu={chrome?.onOpenMenu ?? noop}
-        onOpenHome={chrome?.onOpenHome ?? noop}
-        onOpenSearch={chrome?.onOpenSearch ?? noop}
       />
+
+      <PhoneViewChoice label="히트맵 보기" options={PHONE_HEATMAP_VIEWS} value={activeView} onChange={onSelectView} />
 
       {showChips && (
         <div className="phone-hm-chips" role="list" aria-label="테마 빠른 이동">
@@ -495,13 +488,6 @@ export function PhoneHeatmapView({
           </div>
         )}
       </div>
-
-      <PhoneBottomBar
-        label="히트맵 하단 메뉴"
-        items={PHONE_HEATMAP_BOTTOM_ITEMS}
-        activeId={activeView}
-        onSelect={onSelectView}
-      />
 
       <PhoneBottomSheet
         open={settingsOpen}

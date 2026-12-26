@@ -459,3 +459,14 @@
   gap: var(--s1);
   min-width: 0;
 }
+
+.phone-me-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.phone-me-menu-icon {
+  display: inline-flex;
+  color: var(--text-3);
+}

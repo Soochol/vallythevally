@@ -85,12 +85,10 @@ function StockUnderTest() {
       symbol={CODE}
       section={section}
       stockContext={null}
-      menuOpen={false}
       onOpenStock={vi.fn()}
       onSelectStockSymbol={vi.fn()}
       onOpenScreen={vi.fn()}
       onOpenFlow={vi.fn()}
-      onOpenMenu={vi.fn()}
       onSetSection={setSection}
       onBack={vi.fn()}
       onOpenSearch={vi.fn()}

@@ -61,13 +61,10 @@ export default function PhoneStockScreen({
   symbol,
   section,
   stockContext,
-  menuOpen = false,
-  menuButtonRef,
   forcePortrait: forcePortraitProp,
   onSetForcePortrait,
   onOpenStock,
   onSelectStockSymbol,
-  onOpenMenu,
   onSetSection,
   onOpenSearch,
 }: PhoneScreenProps) {
@@ -342,14 +339,11 @@ export default function PhoneStockScreen({
           {...stockHead}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
-          menuOpen={menuOpen}
-          menuButtonRef={menuButtonRef}
           alertLineCount={symbolAlertCount}
           indicatorCount={chartSettings.indicators.length}
           swipeEnabled={listContext.swipeEnabled}
           listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
-          onOpenMenu={onOpenMenu}
           onOpenSearch={onOpenSearch}
           onOpenSymbolSwitch={() => setSymbolSwitchOpen(true)}
           onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}

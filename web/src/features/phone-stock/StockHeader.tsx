@@ -1,4 +1,4 @@
-import { type PointerEvent, type RefObject, useEffect, useRef } from "react";
+import { type PointerEvent, useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo } from "../../api/queries";
@@ -49,14 +49,11 @@ export interface StockHeaderProps {
   readonly barTime: string | null;
   readonly dayRange: DayRange | null;
   readonly previewName?: string;
-  readonly menuOpen: boolean;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly alertLineCount: number;
   readonly indicatorCount: number;
   readonly swipeEnabled?: boolean;
   readonly listPositionLabel?: string | null;
   readonly onSwipeStep?: (delta: -1 | 1) => void;
-  readonly onOpenMenu: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenSymbolSwitch: () => void;
   readonly onOpenPriceAlert: () => void;
@@ -109,14 +106,11 @@ export function StockHeader({
   barTime,
   dayRange,
   previewName,
-  menuOpen,
-  menuButtonRef,
   alertLineCount,
   indicatorCount,
   swipeEnabled = false,
   listPositionLabel = null,
   onSwipeStep,
-  onOpenMenu,
   onOpenSearch,
   onOpenSymbolSwitch,
   onOpenPriceAlert,
@@ -288,9 +282,6 @@ export function StockHeader({
       }}
     >
       <PhoneShellHeader
-        menuOpen={menuOpen}
-        menuButtonRef={menuButtonRef}
-        onOpenMenu={onOpenMenu}
         onOpenSearch={onOpenSearch}
         titleSlot={
           <button

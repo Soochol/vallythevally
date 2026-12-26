@@ -1,8 +1,9 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { defaultPutGroup } from "../../lib/watchlist";
-import { ChevronIcon, MoreIcon, PlusIcon } from "../../ui/icons";
+import { BookIcon, ChevronIcon, HeatmapIcon, ListIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import type { PhonePersistedWatchTabId } from "../phone-shell/routes";
 import type { SortDirection } from "../phone-ui";
 import type { PhoneWatchSortKey, PhoneWatchSortState } from "./model";
 
@@ -92,8 +93,75 @@ export function PhoneWatchListPicker({
   );
 }
 
+const WATCH_VIEWS = [
+  { id: "list", label: "목록", Icon: ListIcon },
+  { id: "table", label: "표", Icon: BookIcon },
+  { id: "map", label: "지도", Icon: HeatmapIcon },
+] as const satisfies readonly { readonly id: PhonePersistedWatchTabId; readonly label: string; readonly Icon: typeof ListIcon }[];
+
+function PhoneWatchViewButton({
+  view,
+  onSelectView,
+  onEdit,
+}: {
+  readonly view: PhonePersistedWatchTabId;
+  readonly onSelectView: (view: PhonePersistedWatchTabId) => void;
+  readonly onEdit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback((restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) button.current?.focus();
+  }, []);
+  const current = WATCH_VIEWS.find((item) => item.id === view) ?? WATCH_VIEWS[0];
+
+  return (
+    <div ref={root} className="relative flex-none">
+      <button
+        ref={button}
+        type="button"
+        className="phone-shell-icon-btn"
+        aria-label={`보기: ${current.label}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="phone-watch-view-btn"
+        onClick={() => setOpen((previous) => !previous)}
+      >
+        <current.Icon size={20} />
+      </button>
+      {open && (
+        <Menu
+          label="보기와 편집"
+          items={[
+            ...WATCH_VIEWS.map(
+              (item): MenuItem => ({
+                kind: "radio",
+                label: item.label,
+                value: item.id,
+                checked: item.id === view,
+                onSelect: () => onSelectView(item.id),
+              }),
+            ),
+            { kind: "separator" },
+            { kind: "action", label: "목록 편집", onSelect: onEdit },
+          ]}
+          onClose={close}
+          root={root}
+          className="fixed overflow-auto"
+        />
+      )}
+    </div>
+  );
+}
+
 export interface PhoneWatchHeaderActionsProps {
   readonly editing: boolean;
+  readonly view: PhonePersistedWatchTabId;
+  readonly onSelectView: (view: PhonePersistedWatchTabId) => void;
+  readonly onEdit: () => void;
+  readonly onEndEdit: () => void;
   readonly sort: PhoneWatchSortState;
   readonly onSortChange: (next: PhoneWatchSortState) => void;
   readonly onOpenPutSearch: () => void;
@@ -104,6 +172,10 @@ export interface PhoneWatchHeaderActionsProps {
 
 export function PhoneWatchHeaderActions({
   editing,
+  view,
+  onSelectView,
+  onEdit,
+  onEndEdit,
   sort,
   onSortChange,
   onOpenPutSearch,
@@ -126,15 +198,20 @@ export function PhoneWatchHeaderActions({
 
   if (editing) {
     return (
-      <button
-        type="button"
-        className="phone-shell-icon-btn"
-        aria-label="관심종목에 넣기"
-        aria-haspopup="dialog"
-        onClick={onOpenPutSearch}
-      >
-        <PlusIcon size={20} />
-      </button>
+      <>
+        <button type="button" className="phone-watch-sort-btn" onClick={onEndEdit}>
+          편집 끝내기
+        </button>
+        <button
+          type="button"
+          className="phone-shell-icon-btn"
+          aria-label="관심종목에 넣기"
+          aria-haspopup="dialog"
+          onClick={onOpenPutSearch}
+        >
+          <PlusIcon size={20} />
+        </button>
+      </>
     );
   }
 
@@ -199,6 +276,7 @@ export function PhoneWatchHeaderActions({
           />
         )}
       </div>
+      <PhoneWatchViewButton view={view} onSelectView={onSelectView} onEdit={onEdit} />
       <button
         type="button"
         className="phone-shell-icon-btn"

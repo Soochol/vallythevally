@@ -6,19 +6,6 @@ export {
   usePhoneHeaderSlots,
 } from "./headerPortal";
 export {
-  activePhoneMenuId,
-  buildPhoneMenuGroups,
-  buildPhoneMenuItems,
-  type PhoneHeaderTitle,
-  type PhoneMenuGroup,
-  type PhoneMenuGroupId,
-  type PhoneMenuItem,
-  type PhoneMenuItemId,
-  type PhoneMenuTarget,
-  type PhoneMenuTileId,
-  resolvePhoneHeaderTitle,
-} from "./menuModel";
-export {
   PhoneBottomBar,
   type PhoneBottomBarItem,
   type PhoneBottomBarItems,
@@ -29,12 +16,22 @@ export {
   type PhoneBottomSheetProps,
 } from "./PhoneBottomSheet";
 export {
-  PhoneShellChromeProvider,
-  type PhoneShellChromeValue,
-  usePhoneShellChrome,
-} from "./phoneChromeContext";
-export { PhoneMenuSheet, type PhoneMenuSheetProps } from "./PhoneMenuSheet";
+  isPlaceShown,
+  PHONE_FLOW_VIEWS,
+  PHONE_PLACES,
+  PHONE_TABS,
+  type PhoneFlowViewId,
+  type PhoneLocation,
+  type PhonePlace,
+  type PhonePlaceId,
+  type PhoneTabId,
+  placeById,
+  phoneHeaderTitle,
+  placesOfTab,
+  resolvePhoneLocation,
+} from "./places";
 export { PhoneShell, type PhoneShellProps } from "./PhoneShell";
+export { type PhoneViewItem, type PhoneViews, usePhoneViews } from "./phoneViews";
 export { PhoneShellHeader, type PhoneShellHeaderProps } from "./PhoneShellHeader";
 export {
   type PhoneLastStockQuote,

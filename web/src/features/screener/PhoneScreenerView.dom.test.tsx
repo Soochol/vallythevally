@@ -156,7 +156,7 @@ function setupPhoneScreener(initialScreens: Screen[] = [SCREEN_A, SCREEN_B]) {
   renderWithProviders(
     <PhoneHeaderSlotsProvider>
       <HeaderHarness />
-      <PhoneScreener open={true} onOpenStock={onOpenStock} />
+      <PhoneScreener onOpenStock={onOpenStock} />
     </PhoneHeaderSlotsProvider>,
   );
 
@@ -179,15 +179,15 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("3-tab bottom bar, single-line condition summary, PhoneStockRow rendering, and options sheet", async () => {
+test("3-choice top chooser, single-line condition summary, PhoneStockRow rendering, and options sheet", async () => {
   const { onOpenStock } = setupPhoneScreener();
 
   await screen.findByText("삼성전자");
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  const tabs = within(bottomBar).getAllByRole("tab");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["결과", "조건", "내 조건식"]);
-  expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+  const chooser = screen.getByRole("radiogroup", { name: "스크리너 보기" });
+  const choices = within(chooser).getAllByRole("radio");
+  expect(choices.map((choice) => choice.textContent)).toEqual(["결과", "조건", "내 조건식"]);
+  expect(choices[0]?.getAttribute("aria-checked")).toBe("true");
 
   expect(screen.getByTestId("phone-header-title").textContent).toBe("신고가 돌파");
 
@@ -253,7 +253,7 @@ test("saved tab lists screens, switches selected screen, and supports creating a
 
   await screen.findByText("삼성전자");
 
-  const savedTab = within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "내 조건식" });
+  const savedTab = within(screen.getByRole("radiogroup", { name: "스크리너 보기" })).getByRole("radio", { name: "내 조건식" });
   fireEvent.click(savedTab);
 
   expect(screen.getByTestId("phone-header-title").textContent).toBe("내 조건식");
@@ -268,7 +268,7 @@ test("saved tab lists screens, switches selected screen, and supports creating a
     expect(screen.getByTestId("phone-header-title").textContent).toBe("눌림 대기");
   });
 
-  fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "내 조건식" }));
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "스크리너 보기" })).getByRole("radio", { name: "내 조건식" }));
   fireEvent.click(await screen.findByTestId("phone-screener-new-btn"));
   await waitFor(() => {
     expect(usePhoneShellStore.getState().screenerTab).toBe("conditions");

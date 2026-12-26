@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { ChartIcon, ChevronIcon, ListIcon, MoreIcon, SlidersIcon } from "../../ui/icons";
+import { ChevronIcon, MoreIcon } from "../../ui/icons";
 import type { ScriptAnalysis } from "../../wasm/script/script";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { usePhoneViews } from "../phone-shell/phoneViews";
 import {
   formatNumber,
   locate,
@@ -38,10 +37,10 @@ import type { WindowReturn } from "./workbench";
 
 export type PhoneBacktestTab = "result" | "trades" | "params";
 
-export const PHONE_BACKTEST_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneBacktestTab> = [
-  { id: "result", label: "결과", icon: <ChartIcon size={18} /> },
-  { id: "trades", label: "거래", icon: <ListIcon size={18} /> },
-  { id: "params", label: "조건", icon: <SlidersIcon size={18} /> },
+export const PHONE_BACKTEST_VIEWS: readonly { readonly id: PhoneBacktestTab; readonly label: string }[] = [
+  { id: "result", label: "결과" },
+  { id: "trades", label: "거래" },
+  { id: "params", label: "조건" },
 ];
 
 export type PhoneBacktestSheet =
@@ -197,8 +196,16 @@ export function PhoneBacktestView({
   onLoadCandidates,
   onCloseCandidates,
 }: PhoneBacktestViewProps) {
-  const chrome = usePhoneShellChrome();
   const [activeTab, setActiveTab] = useState<PhoneBacktestTab>("result");
+  usePhoneViews({
+    label: "백테스트 보기",
+    items: PHONE_BACKTEST_VIEWS,
+    activeId: activeTab,
+    onSelect: (id) => {
+      const next = PHONE_BACKTEST_VIEWS.find((view) => view.id === id);
+      if (next) setActiveTab(next.id);
+    },
+  });
   const [sheet, setSheet] = useState<PhoneBacktestSheet>(null);
   const [draft, setDraft] = useState<{ readonly baseSource: string; readonly located: Located } | null>(null);
 
@@ -220,8 +227,6 @@ export function PhoneBacktestView({
     () => (verdictReport ? verdictReport.signals.filter((sig) => sig.tone === "ok").length : 0),
     [verdictReport],
   );
-
-  const noop = () => {};
 
   const handleParamChange = (paramId: number, value: number) => {
     if (activeLocated === null) return;
@@ -269,9 +274,8 @@ export function PhoneBacktestView({
 
   return (
     <div className="phone-shell-screen phone-bt-root" data-testid="backtest-page">
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
+      <PhoneHeaderPortal
+        owner="backtest"
         titleSlot={
           <button
             type="button"
@@ -296,9 +300,6 @@ export function PhoneBacktestView({
             <MoreIcon size={20} />
           </button>
         }
-        onOpenMenu={chrome?.onOpenMenu ?? noop}
-        onOpenHome={chrome?.onOpenHome ?? noop}
-        onOpenSearch={chrome?.onOpenSearch ?? noop}
       />
 
       <div className="phone-shell-scroll">
@@ -541,13 +542,6 @@ export function PhoneBacktestView({
           )}
         </div>
       </div>
-
-      <PhoneBottomBar
-        label="백테스트 보기"
-        items={PHONE_BACKTEST_BOTTOM_ITEMS}
-        activeId={activeTab}
-        onSelect={setActiveTab}
-      />
 
       <PhoneBacktestStrategySheet
         open={sheet?.kind === "strategy"}

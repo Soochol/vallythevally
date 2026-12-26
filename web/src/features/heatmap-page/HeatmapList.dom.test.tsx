@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS, type HeatmapSettings } from "./settings";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { stubFetch } from "../../test/domHarness";
 import { DESKTOP_QUERY, PHONE_QUERY, TOUCH_QUERY } from "../../lib/media";
-import { PhoneShellChromeProvider } from "../phone-shell/phoneChromeContext";
+import { PhoneFrame } from "../../test/phoneFrame";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
@@ -174,7 +174,7 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
     client.clear();
   });
 
-  test("PhoneHeatmapView는 하단 2탭(지도·목록), 상단 보기 세그먼트 없음, ⋯ 시트 설정을 제공한다", () => {
+  test("PhoneHeatmapView는 본문 위 지도·목록 고르기, 머리 상태, ⋯ 시트 설정을 제공한다", () => {
     stubMedia((q) => q === PHONE_QUERY || q === TOUCH_QUERY);
     const receivedAt = Date.UTC(2026, 10, 9, 1, 0, 0) / 1000;
     const nowMs = (receivedAt + 30 * 60) * 1000;
@@ -186,22 +186,13 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
     const onChangeSettings = vi.fn();
     const onQueryChange = vi.fn();
     const scopeRef = { current: null };
-    const menuButtonRef = { current: null };
     const settings: HeatmapSettings = { ...DEFAULT_SETTINGS, view: "board", map: "themes" };
     const client = new QueryClient();
 
     render(
       <MemoryRouter>
         <QueryClientProvider client={client}>
-          <PhoneShellChromeProvider
-            value={{
-              menuOpen: false,
-              menuButtonRef,
-              onOpenMenu: () => {},
-              onOpenSearch: () => {},
-              onOpenHome: () => {},
-            }}
-          >
+          <PhoneFrame>
             <PhoneHeatmapView
               scopeRef={scopeRef}
               activeView="board"
@@ -231,7 +222,7 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
               autoUpdate={IDLE_AUTO_UPDATE}
               onImportWatchlist={() => []}
             />
-          </PhoneShellChromeProvider>
+          </PhoneFrame>
         </QueryClientProvider>
       </MemoryRouter>,
     );
@@ -240,11 +231,11 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
     expect(screen.queryByRole("tablist", { name: "보기" })).toBeNull();
     expect(screen.queryByTestId("phone-heatmap-search-bar")).toBeNull();
 
-    const bottomBar = screen.getByRole("tablist", { name: "히트맵 하단 메뉴" });
-    const tabs = within(bottomBar).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["지도", "목록"]);
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(tabs[1]!);
+    const chooser = screen.getByRole("radiogroup", { name: "히트맵 보기" });
+    const choices = within(chooser).getAllByRole("radio");
+    expect(choices.map((choice) => choice.textContent)).toEqual(["지도", "목록"]);
+    expect(choices[0]?.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(choices[1]!);
     expect(onSelectView).toHaveBeenCalledWith("list");
 
     const status = screen.getByTestId("phone-heatmap-status");
@@ -307,7 +298,7 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
 
     const screenEl = await screen.findByTestId("phone-heatmap-screen");
     expect(screenEl.getAttribute("data-heatmap-view")).toBe("list");
-    fireEvent.click(screen.getByRole("tab", { name: "지도" }));
+    fireEvent.click(screen.getByRole("radio", { name: "지도" }));
     expect(usePhoneShellStore.getState().heatmapTab).toBe("board");
     expect(screenEl.getAttribute("data-heatmap-view")).toBe("board");
     phoneView.unmount();

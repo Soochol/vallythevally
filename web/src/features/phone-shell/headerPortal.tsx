@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { usePhoneLive } from "./usePhoneVisibility";
 
 interface PhoneHeaderSlotNodes {
   readonly titleEl: HTMLDivElement | null;
@@ -81,7 +82,7 @@ export function usePhoneHeaderSlots(): PhoneHeaderSlotsValue | null {
 
 export interface PhoneHeaderPortalProps {
   readonly owner: string;
-  readonly active: boolean;
+  readonly active?: boolean;
   readonly titleSlot?: ReactNode;
   readonly statusSlot?: ReactNode;
   readonly actions?: ReactNode;
@@ -89,11 +90,13 @@ export interface PhoneHeaderPortalProps {
 
 export function PhoneHeaderPortal({
   owner,
-  active,
+  active: requested,
   titleSlot,
   statusSlot,
   actions,
 }: PhoneHeaderPortalProps) {
+  const live = usePhoneLive();
+  const active = requested ?? live.active;
   const slots = usePhoneHeaderSlots();
   const claimTitle = slots?.claimTitle;
   const hasTitle = active && titleSlot !== undefined && titleSlot !== null;

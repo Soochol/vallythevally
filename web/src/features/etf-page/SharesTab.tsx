@@ -207,6 +207,7 @@ function SharesComboChart({
 
       <div
         className="etf-shares-stage"
+        data-phone-swipe="off"
         ref={stageRef}
         tabIndex={0}
         role="group"

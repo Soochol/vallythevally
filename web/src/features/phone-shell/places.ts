@@ -1,5 +1,11 @@
 import { viewOf, type MarketView } from "../market-page/marketSections";
-import { type ContentPageId, isPageShown, pageOfPath, type PageVisibility } from "../page-rail/pages";
+import {
+  type ContentPageId,
+  isPageShown,
+  JOURNAL_ANALYTICS_PATH,
+  pageOfPath,
+  type PageVisibility,
+} from "../page-rail/pages";
 import {
   isPhoneFlowTabId,
   normalizeRankTab,
@@ -94,6 +100,27 @@ export function placesOfTab(
   visibility: PageVisibility = {},
 ): readonly PhonePlace[] {
   return PHONE_PLACES.filter((place) => place.tab === tab && isPlaceShown(place, publicMode, visibility));
+}
+
+const TITLE_OF_PLACE: Partial<Record<PhonePlaceId, string>> = {
+  watch: "관심종목",
+  search: "찾기",
+  screener: "찾기",
+  menu: "내 것",
+  journal: "매매 복기",
+  backtest: "백테스트",
+  chat: "채팅",
+  board: "게시판",
+  requests: "요청사항",
+  ops: "운영",
+  settings: "설정",
+};
+
+export function phoneHeaderTitle(place: PhonePlace, pathname: string): string | undefined {
+  if (place.tab === "market") return undefined;
+  if (place.tab === "rank") return "순위";
+  if (place.id === "journal" && pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH) return "수익 분석";
+  return TITLE_OF_PLACE[place.id];
 }
 
 export type PhoneStockRoute = Extract<PhoneRoute, { readonly kind: "stock" }>;

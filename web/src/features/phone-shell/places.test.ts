@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PHONE_PLACES,
   PHONE_TABS,
+  phoneHeaderTitle,
   type PhoneLocationFallbacks,
   type PhonePlaceId,
   type PhoneTabId,
@@ -121,5 +122,27 @@ describe("휴대폰 자리 표", () => {
   ])("요청사항과 운영은 공개 %s, 권한 %o에서 %o만 보인다", (publicMode, visibility, shown) => {
     const labels = placesOfTab("me", publicMode, visibility).map((place) => place.label);
     expect(labels.filter((label) => label === "요청사항" || label === "운영")).toEqual(shown);
+  });
+
+  it.each<[PhonePlaceId, string, string | undefined]>([
+    ["today", "/", undefined],
+    ["heatmap", "/heatmap", undefined],
+    ["etf", "/etf", undefined],
+    ["flow", "/market", undefined],
+    ["watch", "/", "관심종목"],
+    ["search", "/", "찾기"],
+    ["screener", "/", "찾기"],
+    ["tradeAmount", "/", "순위"],
+    ["menu", "/", "내 것"],
+    ["chat", "/", "채팅"],
+    ["journal", "/journal", "매매 복기"],
+    ["journal", "/journal/analytics", "수익 분석"],
+    ["backtest", "/backtest", "백테스트"],
+    ["board", "/board", "게시판"],
+    ["requests", "/requests", "요청사항"],
+    ["ops", "/ops", "운영"],
+    ["settings", "/", "설정"],
+  ])("%s 자리(%s)의 머리 제목은 %s이고 시장 자리는 로고를 낸다", (place, pathname, title) => {
+    expect(phoneHeaderTitle(placeById(place), pathname)).toBe(title);
   });
 });

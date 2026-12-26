@@ -33,8 +33,7 @@ import { RichSymbolText } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
 import { ExpectedMark } from "../phone-ui";
 import { Badge } from "../ui/Badge";
 import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";
@@ -46,7 +45,6 @@ export interface PhonePostDetailViewProps {
 }
 
 export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps) {
-  const chrome = usePhoneShellChrome();
   const queryClient = useQueryClient();
   const sendSymbol = useSendSymbol();
   const isOp = useIsOperator();
@@ -226,14 +224,8 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
 
   return (
     <div className="phone-shell-screen" data-testid="phone-board-detail-screen">
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
-        title="커뮤니티"
-        hideSearch
-        onOpenMenu={chrome?.onOpenMenu ?? (() => {})}
-        onOpenHome={chrome?.onOpenHome}
-        onOpenSearch={chrome?.onOpenSearch ?? (() => useSelectionStore.getState().openSearch("page"))}
+      <PhoneHeaderPortal
+        owner="board-post"
         actions={
           <button
             type="button"
