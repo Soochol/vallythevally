@@ -9,6 +9,24 @@ use contract::ticket::AccountId;
 use sqlx::SqliteConnection;
 use std::sync::{Arc, PoisonError, RwLock};
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SignupSettingsChange {
+    pub gate: Option<SignupGate>,
+    pub max_accounts: Option<Option<u32>>,
+}
+
+impl SignupSettingsChange {
+    fn applied_to(self, current: SignupSettings) -> SignupSettings {
+        SignupSettings { gate: self.gate.unwrap_or(current.gate), max_accounts: self.max_accounts.unwrap_or(current.max_accounts) }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SettingsEditor {
+    pub account: AccountId,
+    pub device_key: Option<DeviceKeyFingerprint>,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct VisitorAccessCell(Arc<RwLock<Option<VisitorAccess>>>);
 
@@ -91,17 +109,23 @@ impl SqliteStore {
         .await
     }
 
-    pub async fn set_signup_settings_by(&self, settings: SignupSettings, configured_max_accounts: u32, account: AccountId, device_key: Option<DeviceKeyFingerprint>, now_ms: i64) -> Result<(), sqlx::Error> {
+    pub async fn change_signup_settings(&self, change: SignupSettingsChange, configured_max_accounts: u32, refused: impl Fn(SignupSettings) -> bool + Send + 'static, editor: Option<SettingsEditor>, now_ms: i64) -> Result<Option<SignupSettings>, sqlx::Error> {
         self.synced(move |connection| {
             Box::pin(async move {
                 let current = signup_settings_in(connection).await?;
-                if current == settings {
-                    return Ok(Verdict::Commit(()));
+                let next = change.applied_to(current);
+                if refused(next) {
+                    return Ok(Verdict::Rollback(None));
                 }
-                write_signup_in(connection, settings, now_ms.div_euclid(1000)).await?;
-                let shown = |settings: SignupSettings| OpsSignup { gate: settings.gate, max_accounts: settings.max_accounts.unwrap_or(configured_max_accounts) };
-                record_change_in(connection, account, now_ms, device_key, AuditEvent::SignupChanged { from: shown(current), to: shown(settings) }).await?;
-                Ok(Verdict::Commit(()))
+                if current == next {
+                    return Ok(Verdict::Commit(Some(next)));
+                }
+                write_signup_in(connection, next, now_ms.div_euclid(1000)).await?;
+                if let Some(SettingsEditor { account, device_key }) = editor {
+                    let shown = |settings: SignupSettings| OpsSignup { gate: settings.gate, max_accounts: settings.max_accounts.unwrap_or(configured_max_accounts) };
+                    record_change_in(connection, account, now_ms, device_key, AuditEvent::SignupChanged { from: shown(current), to: shown(next) }).await?;
+                }
+                Ok(Verdict::Commit(Some(next)))
             })
         })
         .await

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useServerModeStore } from "../api/serverMode";
+import { useAccountStore } from "../stores/account";
 import { usePersistStore } from "../stores/persist";
 import { startVisitorAccessWatch, VISITOR_ACCESS_WATCH_MS } from "./visitorAccessWatch";
 
@@ -32,6 +33,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   useServerModeStore.setState({ kind: "local", marketClosedToday: null, visitorAccess: "closed" });
   usePersistStore.setState({ phase: { kind: "restoring" } });
+  useAccountStore.setState({ status: null });
 });
 
 describe("방문자 공개 범위 지켜보기", () => {
@@ -63,6 +65,17 @@ describe("방문자 공개 범위 지켜보기", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(useServerModeStore.getState()).toMatchObject({ kind: "public", marketClosedToday: false, visitorAccess: "realtime" });
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("작업 화면을 연 적 없는 로그아웃 화면도 묻고 범위를 따른다", async () => {
+    const { read } = watch(async () => ({ mode: "public", visitorAccess: "closed" }));
+    usePersistStore.setState({ phase: { kind: "restoring" } });
+    useAccountStore.setState({ status: { state: "signed_out" } });
+
+    await elapse(VISITOR_ACCESS_WATCH_MS);
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(access()).toBe("closed");
   });
 
   test("방문자가 아니면 묻지 않고 범위가 바뀌어도 알리지 않는다", async () => {

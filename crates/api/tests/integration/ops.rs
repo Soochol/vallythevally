@@ -416,6 +416,17 @@ async fn status_shows_the_stored_account_cap_over_the_configured_one() {
 }
 
 #[tokio::test]
+async fn a_new_account_cap_shows_in_the_status_that_is_being_reused() {
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, None, None).await;
+    let first = status_of(&mut front.operator).await;
+    front.harness.store.set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(42) }, START_SECS).await.unwrap();
+    let second = status_of(&mut front.operator).await;
+    assert_eq!((second.accounts.limit, second.generated_at), (42, first.generated_at));
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn status_is_reused_for_five_seconds_without_asking_the_hub_again() {
     let hub = fake_hub(Duration::ZERO, None).await;
     let mut front = front(&hub, None, None).await;

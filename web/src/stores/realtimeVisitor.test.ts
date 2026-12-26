@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { useServerModeStore } from "../api/serverMode";
 import { windowId } from "../layout/kinds";
 import { usePersistStore } from "./persist";
-import { startRealtime, startVisitorRealtime } from "./realtime";
+import { marketSocket, startRealtime, startVisitorRealtime } from "./realtime";
 import { useReplayStore } from "./replay";
 
 const hubs = vi.hoisted(() => {
@@ -46,6 +46,18 @@ describe("방문자 범위에 따른 실시간 연결", () => {
 
     expect(hubs.visitor.close).toHaveBeenCalled();
     expect(useReplayStore.getState().replays.size).toBe(0);
+  });
+
+  test.each(["charts", "closed"] as const)("%s로 낮춰도 살아 있는 구독을 로그인 계정용 허브로 옮기지 않는다", (access) => {
+    visitorReplaying();
+    const stop = marketSocket.subscribeFeed({ kind: "trades", symbol: "005930", venue: "krx" }, () => {});
+    hubs.member.subscribe.mockClear();
+
+    useServerModeStore.setState({ visitorAccess: access });
+    startRealtime("public");
+
+    expect(hubs.member.subscribe).not.toHaveBeenCalled();
+    stop();
   });
 
   test("실시간으로 다시 올리면 방문자 허브를 연다", () => {

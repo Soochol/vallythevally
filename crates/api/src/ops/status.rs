@@ -54,8 +54,11 @@ impl StatusBoard {
     pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> Option<OpsStatus> {
         let now_ms = state.clock.now_ms();
         let board = self.clone();
-        let gather = async move { board.gather(&state, now_ms).await };
-        self.cache.get(now_ms, |_| OPS_STATUS_CACHE_MS, gather).await.map(|(_, status)| status)
+        let gathering = state.clone();
+        let gather = async move { board.gather(&gathering, now_ms).await };
+        let (_, mut status) = self.cache.get(now_ms, |_| OPS_STATUS_CACHE_MS, gather).await?;
+        status.accounts.limit = account_limit(&state).await;
+        Some(status)
     }
 
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {

@@ -1,7 +1,7 @@
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
 use crate::roles::RequireRole;
-use crate::store::{IdentityEntry, SignupGate, SignupSettings, TermsVersion};
+use crate::store::{IdentityEntry, SettingsEditor, SignupGate, SignupSettings, SignupSettingsChange, TermsVersion};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
@@ -73,21 +73,15 @@ async fn read(State(state): Shared, headers: HeaderMap) -> Result<Json<SignupVie
 }
 
 pub(crate) async fn apply_change(state: &AppState, body: &Bytes, operator: Option<&RequireRole>) -> Result<SignupSettings, ApiError> {
-    let change: SignupChange = parse_body(body)?;
-    let gate = change.signup.as_deref().map(|text| SignupGate::parse(text).ok_or_else(|| ApiError::invalid_request("signup은 open 또는 paused입니다"))).transpose()?;
-    let _one_change_at_a_time = state.admission.signup_changes.lock().await;
-    let current = state.store.signup_settings().await?;
-    let next = SignupSettings { gate: gate.unwrap_or(current.gate), max_accounts: change.max_accounts.unwrap_or(current.max_accounts) };
-    let blocked_by_legal = !state.admission.legal_ready()
-        && state.effective_max_accounts(next) >= ACCOUNTS_NEEDING_LEGAL_NOTICE
-        && (change.max_accounts.is_some() || next.gate == SignupGate::Open);
-    if blocked_by_legal {
-        return Err(ApiError::legal_not_ready());
-    }
-    match operator {
-        None => state.store.set_signup_settings(next, state.clock.now_secs()).await?,
-        Some(operator) => state.store.set_signup_settings_by(next, state.configured_max_accounts(), operator.account, operator.device_key, state.clock.now_ms()).await?,
-    }
+    let request: SignupChange = parse_body(body)?;
+    let gate = request.signup.as_deref().map(|text| SignupGate::parse(text).ok_or_else(|| ApiError::invalid_request("signup은 open 또는 paused입니다"))).transpose()?;
+    let change = SignupSettingsChange { gate, max_accounts: request.max_accounts };
+    let (legal_ready, configured_max) = (state.admission.legal_ready(), state.configured_max_accounts());
+    let blocked_by_legal = move |next: SignupSettings| {
+        !legal_ready && next.max_accounts.unwrap_or(configured_max) >= ACCOUNTS_NEEDING_LEGAL_NOTICE && (change.max_accounts.is_some() || next.gate == SignupGate::Open)
+    };
+    let editor = operator.map(|operator| SettingsEditor { account: operator.account, device_key: operator.device_key });
+    let next = state.store.change_signup_settings(change, configured_max, blocked_by_legal, editor, state.clock.now_ms()).await?.ok_or_else(ApiError::legal_not_ready)?;
     tracing::info!(signup = next.gate.as_str(), max_accounts = ?next.max_accounts, "가입 설정 변경");
     Ok(next)
 }

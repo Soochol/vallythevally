@@ -2,7 +2,7 @@ use crate::common;
 use crate::visitor::{CHART_READS, Front, REALTIME_READS, front};
 
 use api::admission::GuardSettings;
-use api::store::{SignupGate, SignupSettings, Store};
+use api::store::{SettingsEditor, SignupGate, SignupSettings, SignupSettingsChange, Store};
 use browser_contract::VisitorAccess;
 use common::{Browser, Harness, Options, START_SECS, TICKET_SEED};
 use contract::audit::{AuditEvent, AuditPage};
@@ -303,7 +303,7 @@ async fn e_a_change_that_cannot_be_recorded_is_not_made() {
     let harness = plain_harness().await;
     let nobody = AccountId::from_bytes([9; 16]);
     assert!(harness.store.set_visitor_access(VisitorAccess::Realtime, VisitorAccess::Closed, nobody, None, START_SECS * 1000).await.is_err());
-    assert!(harness.store.set_signup_settings_by(SignupSettings { gate: SignupGate::Paused, max_accounts: Some(1) }, 10, nobody, None, START_SECS * 1000).await.is_err());
+    assert!(harness.store.change_signup_settings(SignupSettingsChange { gate: Some(SignupGate::Paused), max_accounts: Some(Some(1)) }, 10, |_| false, Some(SettingsEditor { account: nobody, device_key: None }), START_SECS * 1000).await.is_err());
     assert_eq!(harness.store.visitor_access(), None);
     assert_eq!(harness.store.signup_settings().await.unwrap(), SignupSettings::default());
     assert_eq!(shown_access(&restarted(&harness, VisitorAccess::Closed).await).await, None);
@@ -345,6 +345,18 @@ async fn f_a_cap_of_a_hundred_needs_the_legal_notice() {
     let mut ready = site(&harness, Setup { legal_ready: true, ..Setup::default() }).await;
     assert_eq!(change_signup(&mut ready.operator, r#"{"maxAccounts":100}"#).await.signup.max_accounts, 100);
     assert_eq!(ready.operator_account, unready.operator_account);
+}
+
+#[tokio::test]
+async fn a_cap_only_change_never_reopens_a_signup_paused_at_the_same_time() {
+    let harness = plain_harness().await;
+    let mut pausing = site(&harness, Setup::default()).await;
+    let mut capping = site(&harness, Setup::default()).await;
+    for round in 0..20 {
+        change_signup(&mut pausing.operator, r#"{"signup":"open","maxAccounts":20}"#).await;
+        tokio::join!(change_signup(&mut pausing.operator, r#"{"signup":"paused"}"#), change_signup(&mut capping.operator, r#"{"maxAccounts":30}"#));
+        assert_eq!(current(&mut pausing.operator).await.signup, OpsSignup { gate: SignupGate::Paused, max_accounts: 30 }, "{round}");
+    }
 }
 
 #[tokio::test]

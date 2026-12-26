@@ -39,6 +39,7 @@ pub(crate) use audit_sqlite::append_audit_in;
 pub use change_hub::{ACCOUNT_CHANGE_CAPACITY, ChangeHub, ChangeSubscription};
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
+pub use service_settings_sqlite::{SettingsEditor, SignupSettingsChange};
 pub use session_cache::{SESSION_CACHE_SECONDS, SessionCacheStats};
 pub use sqlite::SqliteStore as Store;
 pub(crate) use sqlite::encode_error;

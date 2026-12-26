@@ -205,11 +205,7 @@ export function keepWorkspaceSeats(seats: WorkspaceSeats): void {
 }
 
 export function startRealtime(mode: ServerModeKind): void {
-  const { visitorAccess } = useServerModeStore.getState();
-  if (mode === "public" && isVisitor()) {
-    if (visitorAccess !== "closed") return startVisitorRealtime(visitorAccess);
-    closeVisitorRealtime();
-  }
+  if (mode === "public" && isVisitor()) return startVisitorRealtime(useServerModeStore.getState().visitorAccess);
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
   if (mode === "local") {
@@ -261,7 +257,7 @@ function closeVisitorRealtime(): void {
   useReplayStore.getState().closeAll();
 }
 
-export function startVisitorRealtime(access: Exclude<VisitorAccess, "closed">): void {
+export function startVisitorRealtime(access: VisitorAccess): void {
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
   if (access === "realtime") visitorHubFeed?.open();

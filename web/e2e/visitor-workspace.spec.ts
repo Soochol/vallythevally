@@ -710,3 +710,23 @@ for (const lowered of ["charts", "closed"] as const) {
     expect(pathsOf(scenario).filter((path) => path === "/v1/visitor-tickets")).toHaveLength(1);
   });
 }
+
+test("차트를 연 적 없는 시장 화면도 범위가 닫히면 60초 안에 차트 진입을 닫는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: scenario.now });
+  scenario.publicMode.enable(null);
+  scenario.publicMode.visitorAccess = "realtime";
+  serveMarket(scenario);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "상단 메뉴" });
+  await expect(nav.getByRole("link", { name: "차트" })).toBeVisible();
+
+  scenario.publicMode.visitorAccess = "closed";
+  await page.clock.runFor(60_000);
+
+  await expect(nav.getByRole("link", { name: "차트" })).toHaveCount(0);
+  scenario.requests.length = 0;
+  await nav.getByRole("button", { name: "차트" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(closedReads(scenario, "closed")).toEqual([]);
+});
