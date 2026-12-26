@@ -6,12 +6,14 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { MORNING } from "./fixtures/book-time";
+import { daySummariesAfterChart } from "./day-summary";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved, windowHeaderById } from "./harness";
 import { ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { daySummaryOf } from "./fixtures/scenario";
 import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoDots, infoFlip, infoLabels, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
 import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
 import { tokenColor } from "./window-probes";
+import { openWindowPicker, windowKind } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -970,8 +972,22 @@ async function openWithQuote(page: Page, scenario: Scenario, base: number, quote
 
 test("10호가창의 당일 요약 조회는 한 번이고 /api/quotes는 부르지 않으며 5초 새로 고침도 한 번이다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
-  await openWithQuote(page, scenario, 70000, () => quoteAt(scenario, 70000, scenario.now / 1000));
-  const summaries = () => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${CODE}/day-summary`).length;
+  bookWindow(scenario, CODE);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, windows: layout.windows.filter((w) => w.kind !== "book"), revision: layout.revision + 1 });
+  replyBook(scenario, 70000);
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, () => ({ body: daySummaryOf(quoteAt(scenario, 70000, scenario.now / 1000)) }));
+  const summaries = await daySummariesAfterChart(page, scenario, CODE, async () => {
+    await page.goto("/chart");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await openWindowPicker(page);
+    await expect(windowKind(page, /^10호가/)).toBeVisible();
+  });
+  await windowKind(page, /^10호가/).click();
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await expect(page.getByTestId("book-window")).toBeVisible({ timeout: 500 });
+  }).toPass();
   const quotes = () =>
     scenario.requests.filter((r) => {
       const url = new URL(r.url());

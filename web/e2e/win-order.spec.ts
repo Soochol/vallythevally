@@ -4,6 +4,7 @@ import { MORNING } from "./fixtures/book-time";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
+import { daySummariesAfterChart } from "./day-summary";
 import { addWindow } from "./workspace-overview";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {
@@ -511,22 +512,34 @@ test("답을 못 받은 신규를 다시 보내는 동안 또 누른 신규는 �
   expect(fresh).not.toBe(first);
 });
 
-const daySummaryRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${symbol}/day-summary`).length;
 const quotesRequests = (scenario: Scenario, symbol: string) => scenario.requests.filter((r) => {
   const url = new URL(r.url());
   return url.pathname === "/api/quotes" && (url.searchParams.get("symbols") ?? "").split(",").includes(symbol);
 }).length;
 
-test("종목을 바꾸면 호가주문창의 당일 요약 조회는 실시간이 이어지는 1분 동안 한 번이고 /api/quotes는 부르지 않는다", async ({ page, scenario }) => {
-  await page.clock.install({ time: new Date("2026-11-18T10:00:00+09:00") });
-  await openOrderWindow(page, scenario, true);
-  await cell(page, 2).click();
-  await expect(win(page)).toHaveAttribute("data-symbol", "000660");
-  await pollSaved(() => daySummaryRequests(scenario, "000660")).toBe(1);
-  expect(quotesRequests(scenario, "000660")).toBe(0);
-  await page.clock.runFor(60_000);
-  expect(daySummaryRequests(scenario, "000660")).toBe(1);
-  expect(quotesRequests(scenario, "000660")).toBe(0);
+test.describe("실시간이 이어지는 정규장", () => {
+  test.use({ clockStart: "20261118100000" });
+
+  test("종목을 바꾸면 호가주문창의 당일 요약 조회는 실시간이 이어지는 1분 동안 한 번이고 /api/quotes는 부르지 않는다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    const summaries = await daySummariesAfterChart(page, scenario, "000660", () => openOrderWindow(page, scenario, true));
+    await cell(page, 2).click();
+    await expect(win(page)).toHaveAttribute("data-symbol", "000660");
+    await pollSaved(summaries).toBe(1);
+    expect(quotesRequests(scenario, "000660")).toBe(0);
+    const sub = "trades:combined:000660";
+    await pollSaved(() => scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.sub === sub)).toBe(true);
+    let seq = 0;
+    await expect(async () => {
+      seq += 1;
+      scenario.live.emit({ type: "feed_trades", sub, seq, trades: [{ t: scenario.now / 1000 + seq, price: 70_100, qty: 3, venue: "krx", strength: 101.5 }] });
+      await expect(win(page).locator('[data-testid="ladder-info"][data-label="거래량"] b')).toHaveText("1,000", { timeout: 500 });
+    }).toPass();
+    await page.clock.fastForward(60_000);
+    await page.evaluate(() => fetch("/api/server-mode").then((response) => response.text()));
+    expect(summaries()).toBe(1);
+    expect(quotesRequests(scenario, "000660")).toBe(0);
+  });
 });
 
 test("위 막대를 NXT로 바꾸면 호가주문창의 호가·체결 구독이 nxt이고 사다리가 NXT 장면이며 주문 경로 SOR은 그대로다", async ({ page, scenario }) => {
