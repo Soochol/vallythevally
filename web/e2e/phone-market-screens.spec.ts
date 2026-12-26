@@ -315,6 +315,11 @@ test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가
   await expect(page.getByTestId("phone-market-rotation")).toBeHidden();
   await maybeShot(page, "market-breadth.png");
 
+  const barHeights = await page.locator(".phone-mk-hist-btn").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+  console.log(`MEASURE_BREADTH_BAR_HEIGHTS=${JSON.stringify(barHeights)}`);
+  expect(barHeights).toHaveLength(9);
+  expect(Math.min(...barHeights)).toBeGreaterThanOrEqual(44);
+
   const tickMetrics = await page.getByTestId("phone-breadth-tick").evaluateAll((nodes) => {
     const parentRect = nodes[0]?.parentElement?.getBoundingClientRect();
     return nodes.map((node) => {
