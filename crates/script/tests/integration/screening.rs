@@ -5,9 +5,9 @@ use script::builtins::Builtin;
 use script::exec::{Bars, Column, Evaluation};
 use script::plan::Plan;
 use script::screening::{Choice, Comparison, Judge, JudgeError, Operand, Output, OutputKind, Overlong, OverlongAt, Rule, Test};
-use script::stream::IndicatorTrace;
+use script::stream::{Bar, IndicatorTrace, Materials};
 
-use crate::support::bars::{Synthetic, chart_bar, drawn};
+use crate::support::bars::{Synthetic, chart_bar, drawn, every_function};
 
 fn variable(name: &str) -> Output {
     Output { from: OutputKind::Variable, name: name.to_string() }
@@ -345,4 +345,64 @@ fn a_long_source_whose_length_is_not_written_gives_up_after_bounded_work() {
 fn a_judge_can_be_shared_between_threads() {
     fn shared<T: Send + Sync>() {}
     shared::<Judge>();
+}
+
+fn stream_bar(bars: &Synthetic, i: usize) -> Bar {
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], value: bars.value[i], materials: Materials::default() }
+}
+
+fn column_with_last(judge: &Judge, history: &Synthetic, last: &Synthetic, at: usize) -> bool {
+    let mut cut = history.clone();
+    for (column, from) in [(&mut cut.open, &last.open), (&mut cut.high, &last.high), (&mut cut.low, &last.low), (&mut cut.close, &last.close), (&mut cut.volume, &last.volume), (&mut cut.value, &last.value)] {
+        column.truncate(at);
+        column.push(from[at]);
+    }
+    cut.t.truncate(at + 1);
+    let days = cut.korean_days();
+    judge.column(cut.bars().with_days(&days).unwrap())[at]
+}
+
+type StreamedCase = (String, Rule, Vec<(&'static str, f64)>);
+
+fn streamed_cases() -> Vec<StreamedCase> {
+    let mut cases = Vec::new();
+    for expr in every_function() {
+        let alone = format!("x = {expr}\n");
+        if drawn(&alone).choices()[0].boolean {
+            cases.push((alone, holds("x"), Vec::new()));
+            continue;
+        }
+        for op in Comparison::ALL {
+            let against = Operand::Output(variable("y"));
+            cases.push((format!("x = {expr}\ny = shift(x, 3)\n"), Rule { output: variable("x"), test: Test::Compare { op, against } }, Vec::new()));
+        }
+    }
+    let tuned = "n = param(3, 2, 30)\nup = close > ema(close, n) and count(close > open, n) >= 2\n";
+    cases.push((tuned.to_string(), holds("up"), vec![("n", 11.0)]));
+    cases.push(("v = cum_day(volume)\n".to_string(), compare("v", Comparison::Above, 1_000_000.0), Vec::new()));
+    cases.push(("v = rsi(close, 5)\n".to_string(), compare("v", Comparison::CrossUp, 50.0), Vec::new()));
+    let looped = "times = param(1.4, 1, 5, step=0.1)\nday = 1 if volume >= shift(volume, 1) * times and shift(volume, 1) > 0 else 0\nbroke = False\nfor k in range(1, 6):\n    broke = broke or (shift(day, k) > 0 and high > shift(high, k) and volume > shift(volume, k))\nsignal = sma(close, 5) > sma(close, 20) and broke\n";
+    cases.push((looped.to_string(), holds("signal"), vec![("times", 1.1)]));
+    cases
+}
+
+#[test]
+fn a_streamed_judge_answers_as_the_column_does_on_confirmed_and_previewed_bars() {
+    let bars = Synthetic::new(160, 17).spaced(6 * 3600);
+    let other = Synthetic::new(160, 91).spaced(6 * 3600);
+    let days = bars.korean_days();
+    let (mut matched, mut unmatched) = (0_usize, 0_usize);
+    for (source, rule, params) in streamed_cases() {
+        let judge = judge(&source, &rule, &params);
+        let column = judge.column(bars.bars().with_days(&days).unwrap());
+        let mut run = judge.start();
+        for (at, &held) in column.iter().enumerate() {
+            let previewed = column_with_last(&judge, &bars, &other, at);
+            assert_eq!(run.preview(stream_bar(&other, at)), previewed, "preview {at}: {source} {rule:?}");
+            assert_eq!(run.push(stream_bar(&bars, at)), held, "push {at}: {source} {rule:?}");
+        }
+        matched += column.iter().filter(|&&held| held).count();
+        unmatched += column.iter().filter(|&&held| !held).count();
+    }
+    assert!(matched > 1_000 && unmatched > 1_000, "{matched} {unmatched}");
 }

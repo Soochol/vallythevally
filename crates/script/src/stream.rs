@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 
 use crate::ast::CompareOp;
 use crate::builtins::{Builtin, SeriesField};
@@ -123,7 +124,7 @@ struct Higher {
 
 #[derive(Debug)]
 struct Script {
-    indicator: Indicator,
+    indicator: Arc<Indicator>,
     params: Vec<f64>,
 }
 
@@ -149,10 +150,10 @@ impl IndicatorRun {
     }
 
     pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        Self::computing(indicator.outputs(), indicator, params, base, frames, bars)
+        Self::computing(indicator.outputs(), Arc::new(indicator), params, base, frames, bars)
     }
 
-    fn computing(outputs: Vec<ExprId>, indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub(crate) fn computing(outputs: Vec<ExprId>, indicator: Arc<Indicator>, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
         let used = reachable(&indicator.graph, outputs.iter().copied());
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let script = Script { indicator, params };
@@ -256,7 +257,7 @@ impl IndicatorTrace {
 
     pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
         let values = indicator.steps.iter().map(|s| s.value).collect();
-        IndicatorRun::computing(values, indicator, params, base, frames, bars).map(|run| IndicatorTrace { run })
+        IndicatorRun::computing(values, Arc::new(indicator), params, base, frames, bars).map(|run| IndicatorTrace { run })
     }
 
     pub fn steps(&self) -> &[Step] {
