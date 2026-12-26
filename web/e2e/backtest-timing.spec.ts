@@ -84,16 +84,16 @@ test("신호일 종가에 사면 어림값 안내가 보이고 다음날 시가�
 
 test("격자에 다섯 값이 나오고 누르면 그 때로 바뀐다", async ({ page, scenario }) => {
   await openWith(page, scenario, source("", "1"));
-  await expect(cells(page)).toHaveText(["−0.4%", "0.2%", "0.6%", "1.1%", "1.5%"]);
+  await expect(cells(page)).toHaveText(["−0.40%", "+0.20%", "+0.60%", "+1.10%", "+1.50%"]);
   await expect(grid(page).getByRole("columnheader")).toHaveText(["산 날 종가", "1일 뒤 시가", "1일 뒤 종가"]);
   await expect(grid(page).getByRole("rowheader")).toHaveText(["다음날 시가", "신호일 종가"]);
-  await expect(grid(page).getByRole("button", { pressed: true })).toHaveText("0.2%");
+  await expect(grid(page).getByRole("button", { pressed: true })).toHaveText("+0.20%");
 
-  await grid(page).getByRole("button", { name: "신호일 종가에 사서 1일 뒤 종가에 팔기: 1.5%" }).click();
+  await grid(page).getByRole("button", { name: "신호일 종가에 사서 1일 뒤 종가에 팔기: +1.50%" }).click();
   await expectCode(page).toBe(source(AT, '1, at="close"'));
-  await expect(grid(page).getByRole("button", { pressed: true })).toHaveText("1.5%");
+  await expect(grid(page).getByRole("button", { pressed: true })).toHaveText("+1.50%");
 
-  await grid(page).getByRole("button", { name: "다음날 시가에 사서 산 날 종가에 팔기: −0.4%" }).click();
+  await grid(page).getByRole("button", { name: "다음날 시가에 사서 산 날 종가에 팔기: −0.40%" }).click();
   await expectCode(page).toBe(source("", '0, at="close"'));
 });
 

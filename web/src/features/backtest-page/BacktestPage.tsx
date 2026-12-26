@@ -522,32 +522,32 @@ export function BacktestPage() {
                   </div>
                   {(sweepShown || timingShown) && (
                     <div className="bt-curve-side">
-                  {timingShown && times && timing && (
-                    <TimingPanel
-                      times={times}
-                      bar={barUnit}
-                      timing={timing}
-                      disabled={!current || outdated || !spelled || !service}
-                      onPick={(cell) => spelled && service && applyCode(retimed(spelled, { buyAt: cell.buyAt, hold: { bars: cell.bars, at: cell.sellAt } }, (text) => service.analyze(text)))}
-                    />
-                  )}
-                  {sweepShown && run.located && (
-                    <SweepPanel
-                      source={source}
-                      written={spelled}
-                      params={(spelled ?? run.located).params}
-                      neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
-                      neighborParams={(run.resultLocated ?? run.located).params}
-                      outdated={outdated}
-                      checking={!serverVerdict || serverVerdict.status === "loading"}
-                      onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
-                      onApply={(x, y) => {
-                        if (!spelled) return;
-                        const moved = setParamValue(spelled, x.id, x.value);
-                        edit(y ? setParamValue(moved, y.id, y.value) : moved);
-                      }}
-                    />
-                  )}
+                      {timingShown && times && timing && (
+                        <TimingPanel
+                          times={times}
+                          bar={barUnit}
+                          timing={timing}
+                          disabled={!current || outdated || !spelled || !service}
+                          onPick={(cell) => spelled && service && applyCode(retimed(spelled, { buyAt: cell.buyAt, hold: { bars: cell.bars, at: cell.sellAt } }, (text) => service.analyze(text)))}
+                        />
+                      )}
+                      {sweepShown && run.located && (
+                        <SweepPanel
+                          source={source}
+                          written={spelled}
+                          params={(spelled ?? run.located).params}
+                          neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
+                          neighborParams={(run.resultLocated ?? run.located).params}
+                          outdated={outdated}
+                          checking={!serverVerdict || serverVerdict.status === "loading"}
+                          onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
+                          onApply={(x, y) => {
+                            if (!spelled) return;
+                            const moved = setParamValue(spelled, x.id, x.value);
+                            edit(y ? setParamValue(moved, y.id, y.value) : moved);
+                          }}
+                        />
+                      )}
                     </div>
                   )}
                 </div>

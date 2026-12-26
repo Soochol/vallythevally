@@ -1,6 +1,6 @@
 import { TableHead } from "../ui/ColHead";
 import type { BacktestTimingCell } from "../../api/generated/BacktestTimingCell";
-import { direction, formatPercent } from "./compare";
+import { direction, formatSignedPercent } from "./compare";
 import { AT_LABEL, fillWords, type FillAt, type FillTimes } from "./report/fillTimes";
 import type { BarUnit } from "./report/phrase";
 import type { TimingState } from "./useTiming";
@@ -63,11 +63,11 @@ export function TimingPanel({ times, bar, timing, disabled, onPick }: Props) {
                           className="bt-timing-cell bt-num"
                           data-dir={direction(cell.averageReturn)}
                           aria-pressed={here}
-                          aria-label={`${words.buy[buyAt]}에 사서 ${headOf(hold)}에 팔기: ${formatPercent(cell.averageReturn)}`}
+                          aria-label={`${words.buy[buyAt]}에 사서 ${headOf(hold)}에 팔기: ${formatSignedPercent(cell.averageReturn)}`}
                           disabled={disabled}
                           onClick={() => !here && onPick(cell)}
                         >
-                          {formatPercent(cell.averageReturn)}
+                          {formatSignedPercent(cell.averageReturn)}
                         </button>
                       ) : (
                         <span className="bt-muted">·</span>
