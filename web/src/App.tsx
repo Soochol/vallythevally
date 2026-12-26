@@ -60,7 +60,6 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
 const LazyCodePanel = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodePanel")).then((module) => ({ default: module.CodePanel })));
 const LazyCodeStage = lazy(() => loadScreenPart(() => import("./features/workspace/CodeStage")).then((module) => ({ default: module.CodeStage })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
@@ -103,7 +102,6 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
   const visitor = useIsVisitor();
-  const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page) && !visitor;
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
@@ -113,10 +111,6 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const hasEtfAlerts = useEtfAlertsStore((s) => s.rules.length > 0) && !visitor;
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const { open, tab, close } = useCommPanelStore.getState();
-    if (open && tab === page) close();
-  }, [page]);
   useEffect(() => preloadWhenIdle([() => { preloadWorkspaceOverview().catch(() => {}); }]), []);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
@@ -151,13 +145,6 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>
-            {commPanelOpen && (
-              <ScreenPartBoundary>
-                <Suspense fallback={null}>
-                  <LazyCommPanel page={page} containerRef={shellBodyRef} />
-                </Suspense>
-              </ScreenPartBoundary>
-            )}
             {codeOpen && (
               <ScreenPartBoundary>
                 <Suspense fallback={null}>
@@ -191,7 +178,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
           </Suspense>
         </ScreenPartBoundary>
       )}
-      <StatusBar sheetVisible={commPanelOpen} railShown={railShown} sheetContainerRef={shellBodyRef} workspaceShown={onWorkspace} />
+      <StatusBar railShown={railShown} workspaceShown={onWorkspace} />
     </>
   );
 }

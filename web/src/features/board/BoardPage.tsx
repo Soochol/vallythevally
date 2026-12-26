@@ -6,7 +6,6 @@ import { useSymbolInfos } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
-import { useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon, PenIcon, SearchIcon } from "../../ui/icons";
 import { usePageLayerEscape } from "../community/communityEscape";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
@@ -165,7 +164,7 @@ function DesktopBoardView({
   }, [postId, combinedItems.length]);
 
   const canHandleEscape = useCallback(
-    () => !useCommPanelStore.getState().open && !modalOpen,
+    () => !modalOpen,
     [modalOpen],
   );
   usePageLayerEscape(postId !== null, onClosePost, canHandleEscape);

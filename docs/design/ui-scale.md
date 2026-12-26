@@ -66,7 +66,7 @@
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 시장 첫 구획의 코스피·코스닥 지수(`.rv-market-level`)만 `river.css`의 더 큰 크기와 굵기 500을 쓰고, 고른 지수는 크기와 등락 색, 아래로 번지는 옅은 빛(`.rv-light`)으로 나타낸다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커진다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 시장 첫 구획의 코스피·코스닥 지수(`.rv-market-level`)만 `river.css`의 더 큰 크기와 굵기 500을 쓰고, 고른 지수는 크기와 등락 색, 아래로 번지는 옅은 빛(`.rv-light`)으로 나타낸다. |
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트는 코드 편집 칸을 열면 결과 왼쪽에 24px 간격으로만 나누어 놓는다([ADR 0132](../adr/0132-backtest-page-reads-as-one-report-without-tabs.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
@@ -126,5 +126,5 @@
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
 | `e2e/design-audit.spec.ts` | 작업 영역과 일곱 페이지 27개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 하나 |
-| `e2e/cardless-page.spec.ts` | 카드 없는 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭, 목록과 내용 사이 세로선, 히트맵 크게 보기의 요약 줄 높이, 매매 복기와 백테스트의 옅은 면, 요청사항 두 제목의 높이, 옆에 연 소통 판의 제목 크기 |
+| `e2e/cardless-page.spec.ts` | 카드 없는 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭, 목록과 내용 사이 세로선, 히트맵 크게 보기의 요약 줄 높이, 매매 복기와 백테스트의 옅은 면, 요청사항 두 제목의 높이 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

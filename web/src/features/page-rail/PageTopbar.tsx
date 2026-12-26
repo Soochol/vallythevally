@@ -1,7 +1,7 @@
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { ShellAlertButton } from "../status/ShellAlertButton";
-import { AlertBell } from "../price-alerts/AlertBell";
+import { AlertBell } from "../alert-center/AlertBell";
 import { FindButton } from "../topbar/FindButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
@@ -32,8 +32,8 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
         {navOnTop && <TopbarSlot />}
         <FindButton label="종목 찾기" onClick={() => openSearch("page")} />
         <TopbarClock />
-        <AlertBell />
         <ShellAlertButton variant="desktop" />
+        <AlertBell />
         <AccountMenuButton siteControls={navOnTop} />
       </div>
     </header>

@@ -69,7 +69,7 @@ test("커뮤니티는 마우스를 올리면 열리고 벗어나면 닫히며, �
   await expect(communityButton(page)).toBeFocused();
 });
 
-test("커뮤니티에서 채팅은 떠 있는 창, 소식은 옆 판으로 열고 게시판과 요청사항은 페이지로 간다", async ({ page, scenario }) => {
+test("커뮤니티에서 채팅은 떠 있는 창, 알림은 종 팝오버로 열고 게시판과 요청사항은 페이지로 간다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   void new CommunityFixture(scenario);
   await page.goto("/");
@@ -80,8 +80,8 @@ test("커뮤니티에서 채팅은 떠 있는 창, 소식은 옆 판으로 열�
   await expect(communityMenu(page)).toHaveCount(0);
 
   await communityButton(page).click();
-  await communityMenu(page).getByRole("menuitem", { name: /^소식/ }).click();
-  await expect(page.locator(".comm-sheet")).toBeVisible();
+  await communityMenu(page).getByRole("menuitem", { name: /^알림/ }).click();
+  await expect(page.getByRole("dialog", { name: "알림", exact: true })).toBeVisible();
   await expect(page).toHaveURL((url) => url.pathname === "/");
 
   await communityButton(page).click();

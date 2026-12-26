@@ -22,6 +22,7 @@ BROAD_IMPORT_THRESHOLD = 20
 FEATURE_SPEC_PREFIXES = {
     "account": ("account-",),
     "account-menu": ("account-menu", "account-band", "direct-logout", "level-badge"),
+    "alert-center": ("alert-center", "price-alerts", "community", "requests", "page-rail"),
     "array-picker": ("tape-matrix", "watchlist-board"),
     "backtest-page": ("backtest-",),
     "board": ("community", "level-badge", "page-rail", "page-frame"),

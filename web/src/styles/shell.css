@@ -65,7 +65,6 @@
 .replay-skip-btn:hover { color:var(--text); background:var(--hover); }
 .replay-skip-btn[aria-pressed="true"] { background:var(--accent-soft); color:var(--text); }
 .topbar-clock { position:relative; display:inline-flex; flex:none; align-items:center; height:var(--ctl-m); padding-inline:var(--s3); border-radius:var(--r-s); color:var(--text); white-space:nowrap; user-select:none; }
-.topbar-alert-bell { display:inline-flex; flex:none; align-items:center; gap:var(--s1); height:var(--ctl-m); padding-inline:var(--s2); border-radius:var(--r-round); background:var(--accent-soft); color:var(--warning); font-size:var(--fs-s); font-weight:600; }
 .topbar-clock-line { display:flex; align-items:baseline; gap:var(--s2); line-height:1; font-variant-numeric:tabular-nums; }
 .topbar-clock-time { font-size:var(--fs-h); font-weight:600; }
 .topbar-clock-seconds { font-weight:400; color:var(--text-3); }
@@ -170,7 +169,7 @@
     transition:none;
   }
 }
-.status-bar { height:var(--ctl-s); padding-right:calc(var(--s3) + var(--status-rail, 0px) + var(--status-comm, 0px)); }
+.status-bar { height:var(--ctl-s); padding-right:calc(var(--s3) + var(--status-rail, 0px)); }
 .status-bar[data-rail] { --status-rail:calc(var(--page-rail-w) + var(--island-gap)); }
 .status-bar .conn-dot[data-tone="mint"]:not([data-pulse-count])::after { content:none; }
 .tucked-tags { display:flex; flex:0 1 auto; align-items:center; gap:var(--s1); min-width:0; overflow-x:auto; scrollbar-width:none; }

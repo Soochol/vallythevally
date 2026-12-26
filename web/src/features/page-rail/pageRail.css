@@ -99,4 +99,3 @@
 
 .app-shell[data-page-bg] { background: var(--page-bg); }
 [data-page-bg] :is(.ui-island, .page-stage) { --bg: var(--page-bg); }
-[data-cardless] .comm-sheet:not([data-sheet-mode="overlay"]) { box-shadow: var(--ring-line); }

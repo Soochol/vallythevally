@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { EtfStockNews } from "../api/generated/EtfStockNews";
 import type { EtfStockNewsItem } from "../api/generated/EtfStockNewsItem";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { deviceStorage } from "../lib/deviceStorage";
 
 export const ETF_ALERTS_STORAGE_KEY = "vally.etfAlerts";
@@ -29,6 +30,7 @@ export interface EtfAlertRing {
   readonly kind: EtfAlertKind;
   readonly fundCount: number;
   readonly fundName: string | null;
+  readonly rungAtMs: number;
   readonly seen: boolean;
 }
 
@@ -52,9 +54,9 @@ function parseRule(raw: unknown): EtfAlertRule | null {
 
 function parseRing(raw: unknown): EtfAlertRing | null {
   if (!isRecord(raw)) return null;
-  const { id, day, code, name, kind, fundCount, fundName, seen } = raw;
+  const { id, day, code, name, kind, fundCount, fundName, rungAtMs, seen } = raw;
   if (typeof id !== "string" || !isDay(day) || typeof code !== "string" || typeof name !== "string" || !isKind(kind) || typeof fundCount !== "number") return null;
-  return { id, day, code, name, kind, fundCount, fundName: typeof fundName === "string" ? fundName : null, seen: seen === true };
+  return { id, day, code, name, kind, fundCount, fundName: typeof fundName === "string" ? fundName : null, rungAtMs: typeof rungAtMs === "number" ? rungAtMs : Date.parse(`${day}T00:00:00+09:00`), seen: seen === true };
 }
 
 export function parseEtfAlerts(text: string | null): EtfAlerts {
@@ -109,10 +111,11 @@ export function setEtfAlertKinds({ code, name }: { readonly code: string; readon
 
 export const isUnseenRing = (ring: EtfAlertRing): boolean => !ring.seen;
 
-export function markEtfRingsSeen(): void {
-  if (!useEtfAlertsStore.getState().rings.some(isUnseenRing)) return;
+export function markEtfRingsSeen(ids?: ReadonlySet<string>): void {
+  const picked = (ring: EtfAlertRing): boolean => isUnseenRing(ring) && (ids === undefined || ids.has(ring.id));
+  if (!useEtfAlertsStore.getState().rings.some(picked)) return;
   const stored = readStored();
-  save({ ...stored, rings: stored.rings.map((ring) => ({ ...ring, seen: true })) });
+  save({ ...stored, rings: stored.rings.map((ring) => (picked(ring) ? { ...ring, seen: true } : ring)) });
 }
 
 export function removeEtfRing(id: string): void {
@@ -127,7 +130,7 @@ interface FreshRing {
 
 function freshRing(rule: EtfAlertRule, item: EtfStockNewsItem, kind: EtfAlertKind, rungKeys: ReadonlySet<string>): FreshRing | null {
   const about = `${item.day}/${item.code}/${kind}`;
-  const ringOf = (id: string, fundCount: number, fundName: string | null): EtfAlertRing => ({ id, day: item.day, code: item.code, name: rule.name, kind, fundCount, fundName, seen: false });
+  const ringOf = (id: string, fundCount: number, fundName: string | null): EtfAlertRing => ({ id, day: item.day, code: item.code, name: rule.name, kind, fundCount, fundName, rungAtMs: serverNow(useServerClock.getState().serverTimeOrigin), seen: false });
   if (kind === "many-buying" || kind === "many-selling") {
     const count = kind === "many-buying" ? item.buyingEtfCount : item.sellingEtfCount;
     return count < MANY_FUNDS || rungKeys.has(about) ? null : { ring: ringOf(about, count, null), keys: [about] };

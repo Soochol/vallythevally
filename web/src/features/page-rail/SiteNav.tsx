@@ -3,13 +3,13 @@ import { usePublicMode } from "../../api/serverMode";
 import { passVisitorGate } from "../../stores/visitorGate";
 import { CommunityMenu } from "./CommunityMenu";
 import type { PageId } from "./pages";
-import { railNavPagesFor } from "./railModel";
+import { siteNavPagesFor } from "./railModel";
 
 export function SiteNav({ page }: { readonly page: PageId }) {
   const publicMode = usePublicMode();
   return (
     <nav aria-label="상단 메뉴" className="site-nav">
-      {railNavPagesFor(publicMode).map(({ id, path, label }) => (
+      {siteNavPagesFor(publicMode).map(({ id, path, label }) => (
         <Link
           key={id}
           to={path}

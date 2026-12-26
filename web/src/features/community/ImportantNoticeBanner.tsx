@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissBroadcast, fetchInbox } from "../../api/community";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
-import { syncInboxToCommPanel, useCommPanelStore } from "../../stores/commPanel";
+import { useAlertCenterStore } from "../../stores/alertCenter";
+import { syncImportantBanner, useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import "./community.css";
@@ -12,7 +13,7 @@ export function ImportantNoticeBanner() {
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const banner = useCommPanelStore((s) => s.importantBanner);
-  const openNewsItem = useCommPanelStore((s) => s.openNewsItem);
+  const showBroadcast = useAlertCenterStore((s) => s.showBroadcast);
   const setImportantBanner = useCommPanelStore((s) => s.setImportantBanner);
   const queryClient = useQueryClient();
   const [dismissing, setDismissing] = useState(false);
@@ -25,7 +26,7 @@ export function ImportantNoticeBanner() {
   });
 
   useEffect(() => {
-    if (inboxQuery.data) syncInboxToCommPanel(inboxQuery.data);
+    if (inboxQuery.data) syncImportantBanner(inboxQuery.data);
   }, [inboxQuery.data]);
 
   if (banner === null) return null;
@@ -52,8 +53,8 @@ export function ImportantNoticeBanner() {
         {banner.body && <span className="comm-notice-banner-body">{banner.body}</span>}
       </div>
       <div className="comm-notice-banner-actions">
-        <button type="button" className="btn-ghost btn-sm" onClick={() => openNewsItem(banner.id)}>
-          소식에서 보기
+        <button type="button" className="btn-ghost btn-sm" onClick={() => showBroadcast(banner.id)}>
+          알림에서 보기
         </button>
         <button
           type="button"
