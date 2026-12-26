@@ -1,6 +1,6 @@
 use browser_contract::UnixSeconds;
 use browser_contract::market_overview::MarketCalendarTiming;
-use domain::{KstDate, KstTime, Weekday};
+use domain::{KstDate, KstTime, TimeOfDay, Weekday};
 use market_time::kst;
 
 const KST_UTC_OFFSET_HOURS: i64 = 9;
@@ -27,6 +27,12 @@ impl Zone {
 
     pub fn time(self, day: KstDate, hour: u32, minute: u32) -> KstTime {
         kst(day, hour, minute, 0).plus_secs((KST_UTC_OFFSET_HOURS - self.utc_offset_hours(day)) * 3600)
+    }
+
+    pub fn local(self, at: KstTime) -> (KstDate, TimeOfDay) {
+        let civil = |day: KstDate| at.plus_secs((self.utc_offset_hours(day) - KST_UTC_OFFSET_HOURS) * 3600);
+        let local = civil(civil(at.kst_date()).kst_date());
+        (local.kst_date(), local.kst_time_of_day())
     }
 }
 
@@ -77,6 +83,18 @@ mod tests {
             (Zone::Frankfurt, d(2027, 11, 1), 14, 15, kst(d(2027, 11, 1), 22, 15, 0)),
         ] {
             assert_eq!(zone.time(day, hour, minute), expected);
+        }
+    }
+
+    #[test]
+    fn new_york_local_time_follows_summer_time_and_crosses_the_date_line() {
+        for (at, day, hour, minute) in [
+            (kst(d(2027, 1, 13), 22, 30, 0), d(2027, 1, 13), 8, 30),
+            (kst(d(2027, 3, 13), 6, 0, 0), d(2027, 3, 12), 16, 0),
+            (kst(d(2027, 3, 15), 22, 30, 0), d(2027, 3, 15), 9, 30),
+            (kst(d(2027, 11, 8), 22, 30, 0), d(2027, 11, 8), 8, 30),
+        ] {
+            assert_eq!(Zone::NewYork.local(at), (day, TimeOfDay::hms(hour, minute, 0).unwrap()));
         }
     }
 

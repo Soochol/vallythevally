@@ -22,7 +22,7 @@ mod offerings;
 mod pages;
 mod rules;
 mod yearly;
-mod zone;
+pub(crate) mod zone;
 
 use pages::{Page, PageClient, official_pages};
 use rules::{KoreanMarket, rule_events};
