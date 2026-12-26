@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it } from "vitest";
+import { highlightLine } from "../../backtest-page/codeText";
 import init, * as script from "../../../wasm/script/script.js";
 import { indicatorLanguage } from "../indicatorLanguage";
 import { dictionaryNames, ENTRIES, LANGUAGE_ENTRIES } from "./dictionary";
@@ -19,6 +20,10 @@ describe("함수 사전과 지표 언어", () => {
   it("사전 이름이 지표에서 쓸 수 있는 이름과 정확히 같다", () => {
     expect([...dictionaryNames()].sort()).toEqual([...names(catalog.available), ...keywords].sort());
     expect(keywords.sort()).toEqual(["and", "def", "if", "not", "or", "return"]);
+  });
+
+  it("사전 이름은 편집기에서 모두 색을 입는다", () => {
+    expect(dictionaryNames().filter((name) => highlightLine(name)[0]!.kind === "plain")).toEqual([]);
   });
 
   it("쓸 수 없는 이름은 모두 이유가 있다", () => {

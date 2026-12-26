@@ -7,7 +7,8 @@ import { plainMessage } from "../backtest-page/report/plainMessage";
 import { useLasting } from "../backtest-page/useLasting";
 import { changeBetween } from "./code/change";
 import { fixFor } from "./code/fix";
-import { addPlotLine, codeNumbers, MAX_PLOTS, ownNumber, removePlot, setNumber, type CodeNumber, type NumberEdit } from "./code/plots";
+import { addPlotLine, codeNumbers, MAX_PLOTS, ownNumber, removeDrawn, setNumber, type CodeNumber, type NumberEdit } from "./code/plots";
+import { drawnLabels } from "./drawnLabels";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
 import type { DictionaryEntry } from "./dictionary/types";
@@ -164,7 +165,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
         </div>
       );
     }
-    if (refusedAt === source) return <p>{(drawn?.indicator.plots.length ?? 0) >= MAX_PLOTS ? `선은 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
+    if (refusedAt === source) return <p>{(drawn ? drawnLabels(drawn.indicator).length : 0) >= MAX_PLOTS ? `선·표시·채움은 합쳐 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
     if (meaning) return <p><span>이 줄의 뜻</span> {meaning}</p>;
     return <p>{source.trim() === "" ? "함수 사전에서 하나를 골라 넣으면 바로 그려집니다" : "재료와 함수는 한글로 쳐도 찾습니다"}</p>;
   };
@@ -200,13 +201,15 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
             <Knobs params={drawn?.indicator.params ?? []} values={props.params} loose={loose} frozen={broken} onParam={props.onParam} onNumber={changeNumber} />
             <PlotRows
               plots={drawn?.indicator.plots ?? []}
+              marks={drawn?.indicator.marks ?? []}
+              fills={drawn?.indicator.fills ?? []}
               looks={plots}
               numbers={numbers}
               frozen={broken}
               place={props.place}
               onPlotLook={props.onPlotLook}
               onNumber={changeNumber}
-              onRemove={(label) => language && apply(removePlot(source, label, language.accepts))}
+              onRemove={(label) => language && apply(removeDrawn(source, label, language.accepts))}
               onAdd={growable ? addLine : null}
               onPlace={props.onPlace}
             />

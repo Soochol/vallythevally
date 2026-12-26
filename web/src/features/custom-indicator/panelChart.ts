@@ -78,12 +78,18 @@ export function followedCode(config: IndicatorConfig, spec: CustomSpec, from: Sc
 }
 
 export function plotLooks(indicator: ScriptIndicator, look: CustomIndicatorLook, config: IndicatorConfig | null): PlotLook[] {
-  return indicator.plots.map((plot, slot) => {
-    const held = config ? plotStyleOf(config.style.plots, plot.label) : look.plots.find((entry) => entry.label === plot.label);
+  const heldBy = (label: string) => (config ? plotStyleOf(config.style.plots, label) : look.plots.find((entry) => entry.label === label));
+  const lines = indicator.plots.map((plot, slot) => {
+    const held = heldBy(plot.label);
     const view = held?.view ?? null;
-    const toned = coloredByValue(plot, view ?? plot.view);
+    const toned = plot.colored || coloredByValue(plot, view ?? plot.view);
     return { label: plot.label, color: held?.color ?? (toned ? null : defaultPlotColor(slot)), width: held?.width ?? null, view, ...(held?.dashed ? { dashed: true } : {}) };
   });
+  const shapes = [...indicator.marks, ...indicator.fills].map(({ label }) => {
+    const held = heldBy(label);
+    return { label, color: held?.color ?? null, width: null, view: held?.view ?? null };
+  });
+  return [...lines, ...shapes];
 }
 
 export function shownPlace(look: CustomIndicatorLook, config: IndicatorConfig | null): Place {

@@ -1,11 +1,14 @@
-import type { ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
+import type { ScriptFillSpec, ScriptMarkSpec, ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
 
 export interface CustomDefinition {
   name: string;
   source: string;
   params: ScriptParamSpec[];
   plots: ScriptPlotSpec[];
+  marks: ScriptMarkSpec[];
+  fills: ScriptFillSpec[];
   series: string[];
+  frames: string[];
   place: "price" | "own";
   cloud: [number, number] | null;
 }

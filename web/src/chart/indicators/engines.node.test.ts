@@ -30,12 +30,12 @@ beforeAll(async () => {
   const csv = await readFile(new URL("../../../../crates/indicators/tests/reference/input.csv", import.meta.url), "utf8");
   const [, ...rows] = csv.trim().split("\n").filter((l) => !l.startsWith("#"));
   const times = weekdays("2025-01-06", rows.length);
-  bars = rows.map((r, i) => [times[i]!, ...r.split(",").map(Number)] as BarTuple);
+  bars = rows.map((r, i) => [times[i]!, ...r.split(",").map(Number), Number.NaN] as BarTuple);
 });
 
 function columns(bs: BarTuple[]): Columns {
   const col = (k: number) => Float64Array.from(bs, (b) => b[k]!);
-  return { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5) };
+  return { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5), value: col(6) };
 }
 
 const ICHIMOKU: IndicatorSpec = { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 };
@@ -95,7 +95,7 @@ test("체결을 흘려도 모든 선의 update는 그 선의 마지막 점만 �
   };
   for (let i = start; i < start + 30; i++) {
     const b = bars[i]!;
-    const ticks: BarTuple[] = [[b[0], b[1], b[1], b[1], b[1], 1], [b[0], b[1], b[2], b[3], b[4] - 1, b[5] - 1], b];
+    const ticks: BarTuple[] = [[b[0], b[1], b[1], b[1], b[1], 1, Number.NaN], [b[0], b[1], b[2], b[3], b[4] - 1, b[5] - 1, Number.NaN], b];
     for (const tick of ticks) feed(bar(engines, "preview", tick));
     feed(bar(engines, "confirm", b));
   }
@@ -170,7 +170,7 @@ test("kinds.ts의 선 순서는 wasm 엔진의 선 순서와 같다", () => {
 for (const period of ["Q", "Y"] as const) {
   test(`${period}의 모든 기술지표는 해당 봉으로 계산하고 일목 선행스팬은 달력 봉만큼 이동한다`, () => {
     const specs = KIND_ORDER.map((kind) => KINDS[kind].defaults).filter((s) => isTechnical(s));
-    const calendarBars: BarTuple[] = bars.slice(0, 100).map(([, o, h, l, c, v], i) => [Date.UTC(1900, i * (period === "Q" ? 3 : 12), 1) / 1000 - 32400, o, h, l, c, v]);
+    const calendarBars: BarTuple[] = bars.slice(0, 100).map(([, ...rest], i) => [Date.UTC(1900, i * (period === "Q" ? 3 : 12), 1) / 1000 - 32400, ...rest]);
     const results = create(new Engines(real), specs, calendarBars.slice(0, -1), calendarBars.at(-1)!, period);
     for (const result of results) {
       const draws = okDraws(result);

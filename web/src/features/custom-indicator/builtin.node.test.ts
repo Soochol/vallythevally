@@ -5,6 +5,9 @@ import type { IndicatorConfig } from "../../chart/settings";
 import initEngine, * as engine from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import { computeAnchoredVwap } from "../../chart/indicators/anchoredVwap";
+import { viCountColumn } from "../../chart/indicators/materialSeries";
+import { computeAnchoredVwapForBars } from "../../chart/indicators/replayFuture";
+import { kstDay } from "../../lib/kst";
 import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
 import { opensAsCode } from "../indicator-command/codeTarget";
 import { builtinNotice, builtinSource } from "./builtin";
@@ -35,11 +38,13 @@ const MATERIAL_VALUES: Readonly<Record<string, number>> = { program_net: 2, prog
 const closeTimes = (factor: number) => Array.from(columns.close, (value) => value * factor);
 const read = (configs: readonly IndicatorConfig[], clickedId?: string) => builtinSource(configs, "D", clickedId);
 
-function scriptLines(source: string) {
+function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>> = {}) {
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics[0]!.message);
   const { t, open, high, low, close, volume } = columns;
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, analysis.indicator.series.filter((name) => Object.hasOwn(MATERIAL_VALUES, name)), Float64Array.from(analysis.indicator.series.flatMap((name) => (Object.hasOwn(MATERIAL_VALUES, name) ? closeTimes(MATERIAL_VALUES[name]!) : []))));
+  const materials = { ...Object.fromEntries(Object.entries(MATERIAL_VALUES).map(([name, factor]) => [name, Float64Array.from(closeTimes(factor))])), ...fed };
+  const names = analysis.indicator.series.filter((name) => Object.hasOwn(materials, name));
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(BARS).fill(Number.NaN), names, Float64Array.from(names.flatMap((name) => Array.from(materials[name]!))), "D", [], new Uint32Array(), new Float64Array());
   const lines = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, shift: plot.shift, values: Array.from(run.line(index)) }));
   run.free();
   return { indicator: analysis.indicator, lines };
@@ -160,7 +165,6 @@ describe("기본 지표의 코드", () => {
     const specs: AnySpec[] = [
       { kind: "foreignBrokerFlow", view: "area", source: "top5", displayMode: "both" },
       { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "low", anchorTime: null },
-      { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "vi", anchorTime: null },
     ];
     for (const spec of specs) expect([opensAsCode(spec), read([config(spec)])]).toEqual([false, null]);
     expect(read([])).toBeNull();
@@ -177,6 +181,20 @@ describe("기본 지표의 코드", () => {
     };
     expect([near("vwap", 0), near("upper1", 1), near("lower1", 2), near("upper2", 3), near("lower2", 4)]).toEqual([true, true, true, true, true]);
     expect(lines[0]!.values.slice(0, from ?? 0).every(Number.isNaN)).toBe(true);
+    expect(indicator.place).toBe("price");
+  });
+
+  it.each(["hlc3", "close"] as const)("VI 기준점 VWAP은 마지막 VI 뒤 모든 봉에서 원본과 값이 같다: %s", (priceSource) => {
+    const spec: AnySpec = { kind: "anchoredVwap", priceSource, showBands: true, anchorPreset: "vi", anchorTime: null };
+    const bars = Array.from(columns.t, (t, i) => ({ t, o: columns.open[i]!, h: columns.high[i]!, l: columns.low[i]!, c: columns.close[i]!, v: columns.volume[i]! }));
+    const triggers = [bars[40]!.t + 60, bars[150]!.t, bars[300]!.t + 3_600];
+    const { indicator, lines } = scriptLines(read([config(spec)])!.source, { vi_count: viCountColumn(bars, "D", triggers, new Set(bars.map((bar) => kstDay(bar.t)))) });
+    const wanted = computeAnchoredVwapForBars(spec, bars, triggers);
+    const keys = ["vwap", "upper1", "lower1", "upper2", "lower2"] as const;
+    expect(opensAsCode(spec)).toBe(true);
+    expect(wanted.map((point) => point.t)).toEqual(bars.slice(301).map((bar) => bar.t));
+    expect(keys.map((_, line) => lines[line]!.values.slice(301))).toEqual(keys.map((key) => wanted.map((point) => point[key])));
+    expect(lines[0]!.values.slice(0, 41).every(Number.isNaN)).toBe(true);
     expect(indicator.place).toBe("price");
   });
 

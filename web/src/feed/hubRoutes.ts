@@ -722,6 +722,7 @@ interface OhlcvFold {
   readonly low: number;
   readonly close: number;
   readonly volume: number;
+  readonly traded: number;
 }
 
 function combinePeriodBar(period: DayPeriod, seed: Seed, closed: OhlcvFold | null, tail: MinuteBar | null): Bar | null {
@@ -744,18 +745,20 @@ function combinePeriodBar(period: DayPeriod, seed: Seed, closed: OhlcvFold | nul
     l: low,
     c: tail?.close ?? closed?.close ?? base!.c,
     v: (base?.v ?? 0) + (closed?.volume ?? 0) + (tail?.volume ?? 0),
+    ...(base?.a === undefined ? {} : { a: Math.round(base.a + (closed?.traded ?? 0) + (tail === null ? 0 : tail.close * tail.volume)) }),
   };
 }
 
 function foldOhlcv(acc: OhlcvFold | null, bar: MinuteBar): OhlcvFold {
   return acc === null
-    ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume }
+    ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume, traded: bar.close * bar.volume }
     : {
         open: acc.open,
         high: Math.max(acc.high, bar.high),
         low: Math.min(acc.low, bar.low),
         close: bar.close,
         volume: acc.volume + bar.volume,
+        traded: acc.traded + bar.close * bar.volume,
       };
 }
 function isAscendingMinutes(bars: readonly MinuteBar[]): boolean {
@@ -765,7 +768,7 @@ function isAscendingMinutes(bars: readonly MinuteBar[]): boolean {
   return true;
 }
 
-const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v);
+const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.a === b.a);
 
 export class HubPeriodEvents {
   private seed: Seed | null = null;

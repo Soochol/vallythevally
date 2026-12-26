@@ -1,8 +1,9 @@
+import { customOutputs } from "../../chart/indicators/custom";
 import type { ScriptEntry, ScriptIndicatorAnalysis } from "../../wasm/script/script";
 import { tokenize } from "./code/lexer";
 import { searchDictionary } from "./dictionary/dictionary";
-import { EXAMPLE_BARS } from "./dictionary/exampleBars";
-import type { RunExample } from "./dictionary/types";
+import { EXAMPLE_BARS, EXAMPLE_WEEKS } from "./dictionary/exampleBars";
+import type { ExampleSeries, RunExample } from "./dictionary/types";
 
 type ScriptModule = Pick<typeof import("../../wasm/script/script.js"), "analyzeIndicator" | "completeIndicator" | "describeIndicator" | "IndicatorRun">;
 
@@ -41,9 +42,20 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
     runExample(source) {
       const analysis = analyze(source);
       if (!analysis.ok) return [];
+      const { indicator } = analysis;
       const { t, open, high, low, close, volume, materialNames, materials } = EXAMPLE_BARS;
-      const run = new module.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, materialNames, materials);
-      const series = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, view: plot.view, values: run.line(index) }));
+      const weekly = indicator.frames.includes("1W");
+      const run = new module.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), materialNames, materials, "D", weekly ? ["1W"] : [], weekly ? Uint32Array.of(EXAMPLE_WEEKS.length) : new Uint32Array(), weekly ? EXAMPLE_WEEKS.flat : new Float64Array());
+      const columns = new Map(customOutputs(indicator).map((output) => [output.id, output]));
+      const valuesOf = (id: Parameters<typeof columns.get>[0]) => run.line(columns.get(id)!.column);
+      const series: ExampleSeries[] = [
+        ...indicator.plots.map((plot): ExampleSeries => {
+          const { column, color } = columns.get(`plot:${plot.label}`)!;
+          return { label: plot.label, view: plot.view, values: run.line(column), ...(color === null ? {} : { tones: run.line(color) }) };
+        }),
+        ...indicator.marks.map((mark): ExampleSeries => ({ label: mark.label, view: mark.side, values: valuesOf(`mark:${mark.label}`) })),
+        ...indicator.fills.map((fill): ExampleSeries => ({ label: fill.label, view: "fill", values: valuesOf(`fill:${fill.label}:a`), other: valuesOf(`fill:${fill.label}:b`) })),
+      ];
       run.free();
       return series;
     },

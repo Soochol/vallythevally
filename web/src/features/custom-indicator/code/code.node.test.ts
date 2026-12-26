@@ -6,7 +6,7 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
-import { addPlotLine, codeNumbers, plotCalls, removePlot, renamePlot, setNumber } from "./plots";
+import { addPlotLine, codeNumbers, plotCalls, removeDrawn, renamePlot, setNumber } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
 const accepts = (source: string) => script.analyzeIndicator(source).ok;
@@ -157,12 +157,12 @@ describe("선과 숫자", () => {
   });
 
   it("선을 지운다", () => {
-    expect(removePlot(source, "5", accepts)).toBe('plot(sma(close, 20), "20")');
-    expect(removePlot(source, "20", accepts)).toBe('plot(sma(close, 5), "5")');
+    expect(removeDrawn(source, "5", accepts)).toBe('plot(sma(close, 20), "20")');
+    expect(removeDrawn(source, "20", accepts)).toBe('plot(sma(close, 5), "5")');
   });
 
   it("마지막 선과, 지우면 깨지는 선은 지우지 않는다", () => {
-    expect(removePlot('plot(close, "종가")', "종가", accepts)).toBe('plot(close, "종가")');
+    expect(removeDrawn('plot(close, "종가")', "종가", accepts)).toBe('plot(close, "종가")');
   });
 
   it("이름을 바꾸고 겹치면 번호를 붙인다", () => {
@@ -230,7 +230,7 @@ describe("역슬래시가 든 선 이름", () => {
   it.each(['"a\\d"', '"a\\n"', '"a\\t"', '"a\\\\b"', '"a\\"b"'])("%s 을 언어와 똑같이 읽어 그 선을 지운다", (written) => {
     const source = `plot(close, ${written})\nplot(open, "b")`;
     expect(plotCalls(source).map((plot) => plot.label)).toEqual(labels(source));
-    expect(removePlot(source, labels(source)![0]!, accepts)).toBe('plot(open, "b")');
+    expect(removeDrawn(source, labels(source)![0]!, accepts)).toBe('plot(open, "b")');
   });
 
   it("이름을 다시 적어도 언어가 같은 이름으로 읽는다", () => {

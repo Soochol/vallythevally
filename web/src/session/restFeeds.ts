@@ -215,7 +215,7 @@ export function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): RestPoll {
   };
 }
 
-export const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v);
+export const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.a === b.a);
 
 export function latestBarsPath(key: SeriesKey): string {
   const params = new URLSearchParams({ symbol: key.symbol, period: key.period, limit: "2" });

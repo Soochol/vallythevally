@@ -1,4 +1,6 @@
-import type { IChartApi, ISeriesApi, SeriesType, Time } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, ISeriesPrimitive, SeriesType, Time } from "lightweight-charts";
+import type { MaterialFeedDeps } from "./materialFeeds";
+import type { LineInfo, OutputId } from "./protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { FinancialPoint } from "../../api/generated/FinancialPoint";
@@ -8,7 +10,7 @@ import { normalizeHex, PALETTE_HEX } from "../../lib/colors";
 import type { History } from "../barFeed";
 import { trackedValuesOf } from "../legendShapes";
 import { DEFAULT_FLOW_BAR_OPACITY, type IndicatorConfig, type Panel } from "../settings";
-import { type ThemeTokens, withAlpha } from "../theme";
+import { mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
 import { toChartTime } from "../../lib/time";
 import { createHub, type PortListener, type WorkerLike } from "./client";
 import { formatPrice, formatVolume } from "../../lib/format";
@@ -77,8 +79,8 @@ class FakeSeries {
   createPriceLine() {
     return { applyOptions() {} };
   }
-  attachPrimitive() {}
-  detachPrimitive() {}
+  attachPrimitive(_primitive?: ISeriesPrimitive<Time>) {}
+  detachPrimitive(_primitive?: ISeriesPrimitive<Time>) {}
   seriesOrder(): number {
     return this.order ?? -1;
   }
@@ -101,6 +103,8 @@ const TOKENS = {
   chartBg: "#15181C",
   text2: "text2",
   line: "line",
+  fontSize: 11,
+  fontFamily: "sans",
   up: "#FF6B78",
   down: "#5B9BFF",
   upVol: "upVol",
@@ -152,7 +156,7 @@ const tail = (gen: number, draws: Draws): Exclude<FromWorker, { type: "fatal" }>
   results: [{ id: ICHIMOKU.id, gen, ok: true, draws: inLineOrder(draws) }],
 });
 
-function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [ICHIMOKU], panels: Panel[] = [], isIndex = false, isPercentScale?: () => boolean, microDeps: MicroFamilyDeps = {}) {
+function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [ICHIMOKU], panels: Panel[] = [], isIndex = false, isPercentScale?: () => boolean, microDeps: MicroFamilyDeps = {}, materialDeps: MaterialFeedDeps = {}) {
   expect(specLines(ICHIMOKU.spec)).toEqual(LINES);
   const series: FakeSeries[] = [];
   const active: FakeSeries[] = [];
@@ -174,13 +178,15 @@ function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [
     panes: () => [],
   };
   const layer = new IndicatorLayer(
-    { chart: chart as unknown as IChartApi, tokens: () => theme.tokens, isIndex: () => isIndex, period: () => period, requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw(), ...(isPercentScale ? { isPercentScale } : {}) },
+    { chart: chart as unknown as IChartApi, tokens: () => theme.tokens, isIndex: () => isIndex, period: () => period, requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw(), seriesKey: (p) => ({ symbol: "005930", venue: "krx", period: p }), ...(isPercentScale ? { isPercentScale } : {}) },
     (listener) => {
       port.listener = listener;
       return { chart: 1, post: (m) => sent.push(m), close: () => {} };
     },
     undefined,
     microDeps,
+    undefined,
+    materialDeps,
   );
   layer.setConfigs(configs, panels);
   const reply = (m: Exclude<FromWorker, { type: "fatal" }>) => port.listener?.message(structuredClone(m));
@@ -675,7 +681,7 @@ test("기본 거래량에 MA를 켜면 worker 결과를 기다리고 다시 끄�
   expect(f.active.map(s => s.data.map(d => d.value))).toEqual([[1200, 1200], [600]]);
   const current = { ...bar(2), v: 3000 };
   f.layer.advance(history(bars, current), current, "live");
-  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", bar: [current.t, current.o, current.h, current.l, current.c, current.v] });
+  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", bar: [current.t, current.o, current.h, current.l, current.c, current.v, Number.NaN] });
   f.layer.setConfigs([VOLUME], VOLUME_PANELS);
   expect(f.active.map(s => s.data)).toEqual([volumeRows([...bars, current])]);
   f.reply({ type: "tail", chart: 1, results: [{ id: VOLUME.id, gen: request.gen, ok: false, error: "calc", message: "late failure" }] });
@@ -2590,7 +2596,7 @@ test("프로그램 매매 선은 실시간 값과 새 봉마다 전체를 다시
   f.layer.dispose();
 });
 
-function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" | "none"; view?: "line" | "bar"; ownScale?: boolean }[], extra: { series?: string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]> } = {}): IndicatorConfig {
+function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" | "none"; view?: "line" | "bar"; ownScale?: boolean }[], extra: { series?: string[]; frames?: string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]> } = {}): IndicatorConfig {
   return {
     id: "mine",
     spec: {
@@ -2601,8 +2607,11 @@ function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" 
         name: "내 힘",
         source: "plot(close, \"힘\")",
         params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: { line: 1, col: 1, endLine: 1, endCol: 1 } }],
-        plots: plots.map(({ label, tone = "none", view = "line", ownScale = false }) => ({ label, shift: 0, ownScale, scale: "other" as const, tone, view, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
+        plots: plots.map(({ label, tone = "none", view = "line", ownScale = false }) => ({ label, shift: 0, ownScale, scale: "other" as const, tone, view, colored: false, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
+        marks: [],
+        fills: [],
         series: extra.series ?? ["close"],
+        frames: extra.frames ?? [],
         place: "own",
         cloud: null,
       },
@@ -2740,4 +2749,256 @@ test("내 지표의 막대는 그 선에 정한 진하기로 그린다", () => {
   f.reply(customCreated(1, [{ label: "차이", draw: { op: "set", points: [{ t: at(18), v: 2 }, { t: at(19), v: -2 }] } }]));
   f.layer.flush();
   expect(f.active[0]!.data.map((point) => point.color)).toEqual([withAlpha(TOKENS.up, 0.32), withAlpha(TOKENS.down, 0.32)]);
+});
+
+test("지수·긴 봉·VI를 쓰지 않는 차트는 요청이 없고 쓰는 차트만 각각 받는다", async () => {
+  const requests = async (series: string[], frames: string[] = []) => {
+    const fetchPage = vi.fn<NonNullable<MaterialFeedDeps["fetchPage"]>>(() => Promise.resolve({ symbol: "005930", venue: "krx", period: "1m", bars: CONFIRMED, current: null, nextBefore: null, seq: 0 }));
+    const fetchVi = vi.fn(() => Promise.resolve({ code: "005930", covered: [], days: [] }));
+    const f = fixture("1m", [customConfig([{ label: "값" }], { series, frames })], CUSTOM_PANELS, false, undefined, {}, { fetchPage, fetchVi });
+    f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+    await vi.dynamicImportSettled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    f.layer.dispose();
+    return { bars: fetchPage.mock.calls.map(([q]) => `${q.symbol} ${q.period}`), vi: fetchVi.mock.calls.length };
+  };
+  expect(await requests(["close", "session"])).toEqual({ bars: [], vi: 0 });
+  expect(await requests(["kospi"])).toEqual({ bars: ["IDX:001 1m"], vi: 0 });
+  expect(await requests(["close"], ["1D"])).toEqual({ bars: ["005930 D"], vi: 0 });
+  expect(await requests(["vi_count"])).toEqual({ bars: [], vi: 1 });
+});
+
+test("색·표시·채움 열은 선이 아닌 결과 열로 들고 있는다", () => {
+  const config = customConfig([{ label: "힘" }]);
+  const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+  const at = { line: 1, col: 1, endLine: 1, endCol: 1 };
+  const marked = { ...config, spec: { ...spec, definition: { ...spec.definition!, marks: [{ label: "돌파", side: "above" as const, at }], fills: [{ label: "구름", scale: "price" as const, at }] } } };
+  const f = fixture("1m", [marked], CUSTOM_PANELS);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  expect(latestCreate(f).engines.map((engine) => ("script" in engine ? engine.script.lines.map((line) => [line.id, line.column]) : []))).toEqual([[["plot:힘", 0], ["mark:돌파", 1], ["fill:구름:a", 2], ["fill:구름:b", 3]]]);
+  f.reply(customCreated(1, [{ label: "힘", draw: set(range(0, 19), 3) }]));
+  const message = customCreated(1, [{ label: "힘", draw: set(range(0, 19), 3) }]) as Extract<FromWorker, { type: "created" }>;
+  const result = message.results[0] as Extract<(typeof message.results)[number], { ok: true }>;
+  const extra = (id: OutputId, v: number) => ({ line: { id, shift: 0 }, draw: set(range(0, 19), v) });
+  const extras = [extra("mark:돌파", 1), extra("fill:구름:a", 8), extra("fill:구름:b", 6)];
+  f.reply({ ...message, results: [{ ...result, lines: [...(result as { lines: LineInfo[] }).lines, ...extras.map((one) => one.line)], draws: [...result.draws, ...extras.map((one) => one.draw)] }] } as Extract<FromWorker, { type: "created" }>);
+  const outputs = f.layer.outputPoints("mine");
+  expect([...outputs.keys()]).toEqual(["mark:돌파", "fill:구름:a", "fill:구름:b"]);
+  expect([...outputs.values()].map((points) => points.at(-1)?.v)).toEqual([1, 8, 6]);
+  expect(f.active).toHaveLength(1);
+});
+
+const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };
+
+function signalConfig(shown: { plots?: readonly { label: string; colored?: boolean; view?: "line" | "bar" }[]; marks?: readonly { label: string; side: "above" | "below" }[]; fills?: readonly string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]>; visible?: boolean; panel?: string }): IndicatorConfig {
+  const config = customConfig(shown.plots ?? [], { styles: shown.styles ?? {} });
+  const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+  return {
+    ...config,
+    panel: shown.panel ?? "price",
+    visible: shown.visible ?? true,
+    spec: {
+      ...spec,
+      definition: {
+        ...spec.definition!,
+        plots: spec.definition!.plots.map((plot, i) => ({ ...plot, colored: shown.plots![i]!.colored ?? false })),
+        marks: (shown.marks ?? []).map((mark) => ({ ...mark, at: SPAN })),
+        fills: (shown.fills ?? []).map((label) => ({ label, scale: "price" as const, at: SPAN })),
+        place: "price",
+      },
+    },
+  };
+}
+
+interface Painted {
+  text: string[];
+  triangles: { color: string; apex: number }[];
+}
+
+class FakeMain extends FakeSeries {
+  readonly primitives: ISeriesPrimitive<Time>[] = [];
+
+  override attachPrimitive(primitive?: ISeriesPrimitive<Time>) {
+    if (!primitive) return;
+    this.primitives.push(primitive);
+    primitive.attached?.({
+      chart: { timeScale: () => ({ timeToCoordinate: (time: number) => (time - toChartTime(at(0))) / 6 }), panes: () => [{ getHeight: () => 400 }] },
+      series: { priceToCoordinate: (price: number) => 200 - price },
+      requestUpdate: () => {},
+    } as never);
+  }
+  override detachPrimitive(primitive?: ISeriesPrimitive<Time>) {
+    const found = this.primitives.indexOf(primitive!);
+    if (found >= 0) this.primitives.splice(found, 1)[0]!.detached?.();
+  }
+  paint(): Painted {
+    const painted: Painted = { text: [], triangles: [] };
+    let color = "";
+    let apex = 0;
+    const context = {
+      save() {}, restore() {}, beginPath() {}, closePath() {}, strokeText() {}, lineTo() {},
+      moveTo: (_x: number, y: number) => (apex = y),
+      fill: () => painted.triangles.push({ color, apex }),
+      fillText: (text: string) => painted.text.push(text),
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      set fillStyle(value: string) {
+        color = value;
+      },
+    };
+    const target = { useMediaCoordinateSpace: (draw: (scope: unknown) => void) => draw({ context, mediaSize: { width: 800, height: 400 } }) };
+    for (const primitive of this.primitives) {
+      if (!primitive.autoscaleInfo) continue;
+      primitive.updateAllViews?.();
+      for (const view of primitive.paneViews?.() ?? []) view.renderer()?.draw(target as never);
+    }
+    return painted;
+  }
+}
+
+const outputsReply = (gen: number, lines: readonly { id: string; draw: LineDraw }[]): Exclude<FromWorker, { type: "fatal" }> => ({
+  type: "created",
+  chart: 1,
+  results: [{ id: "mine", gen, ok: true, lines: lines.map(({ id }) => ({ id: id as LineInfo["id"], shift: 0 })), draws: lines.map(({ draw }) => draw) }],
+});
+
+const points = (values: readonly (readonly [number, number])[], up?: boolean): LineDraw => ({ op: "set", points: values.map(([minute, v]) => ({ t: at(minute), v, ...(up === undefined ? {} : { up }) })) });
+
+async function signalFixture(config: IndicatorConfig, lines: readonly { id: string; draw: LineDraw }[], bars = CONFIRMED) {
+  const f = fixture("1m", [config]);
+  const main = new FakeMain();
+  f.layer.attachMainSeries(Object.assign(main, { options: () => ({ priceFormat: { type: "price" } }) }) as unknown as ISeriesApi<SeriesType, Time>);
+  f.layer.reset({ bars, current: null, nextBefore: null });
+  f.reply(outputsReply(1, lines));
+  f.layer.flush();
+  await vi.dynamicImportSettled();
+  f.layer.flush();
+  return { ...f, main };
+}
+
+test("표시만 있는 지표는 패널을 만들지 않고 참인 봉에 이름을 찍으며, 숨기거나 지우면 남는 그림이 없다", async () => {
+  const marks = [{ label: "돌파", side: "below" as const }, { label: "이탈", side: "above" as const }];
+  const lines = [{ id: "mark:돌파", draw: points([[2, 1], [3, 0], [12, 1]]) }, { id: "mark:이탈", draw: points([[18, 1]]) }];
+  const config = signalConfig({ marks });
+  const f = await signalFixture(config, lines);
+
+  expect(f.active).toHaveLength(0);
+  expect(f.layer.rows(at(19)).map((row) => [row.name, row.values])).toEqual([["내 힘 20", []]]);
+  expect(f.main.paint().text).toEqual(["돌파", "돌파", "이탈"]);
+  const [first, , above] = f.main.paint().triangles;
+  expect([first!.color, first!.apex > 200 - 90, above!.apex < 200 - 110]).toEqual([TOKENS.text2, true, true]);
+
+  const hidden = { ...config, style: { ...config.style, plots: { 이탈: { view: "hidden" as const } } } };
+  f.layer.setConfigs([hidden], []);
+  f.layer.flush();
+  expect(f.main.paint().text).toEqual(["돌파", "돌파"]);
+
+  f.layer.setConfigs([{ ...hidden, visible: false }], []);
+  f.layer.flush();
+  expect(f.main.paint()).toEqual({ text: [], triangles: [] });
+
+  f.layer.setConfigs([], []);
+  f.layer.flush();
+  expect(f.main.paint().triangles).toEqual([]);
+  f.layer.dispose();
+});
+
+test("한 봉에 겹친 표시는 바깥으로 쌓고, 옆 봉과 겹치는 이름만 숨긴다", async () => {
+  const config = signalConfig({ marks: [{ label: "가", side: "below" }, { label: "나", side: "below" }] });
+  const f = await signalFixture(config, [{ id: "mark:가", draw: points([[5, 1], [6, 1]]) }, { id: "mark:나", draw: points([[5, 1]]) }]);
+  const painted = f.main.paint();
+
+  expect(painted.triangles).toHaveLength(3);
+  expect(painted.text).toEqual(["나"]);
+  const apexes = painted.triangles.map((triangle) => triangle.apex);
+  expect(apexes[2]! - apexes[0]!).toBeGreaterThan(6);
+  f.layer.dispose();
+});
+
+test("채움은 값이 빈 구간을 잇지 않고, 고른 색과 실시간 값을 따르며, 지우면 시리즈가 남지 않는다", async () => {
+  const lines = (a: readonly (readonly [number, number])[]) => [{ id: "fill:구름:a", draw: points(a) }, { id: "fill:구름:b", draw: points(a.map(([m]) => [m, 100] as const)) }];
+  const config = signalConfig({ fills: ["구름"] });
+  const styled = (plots: NonNullable<IndicatorConfig["style"]["plots"]>) => ({ ...config, style: { ...config.style, plots } });
+  const f = await signalFixture(config, lines([[1, 101], [2, 102], [4, 104]]));
+  const [cloud] = f.active;
+  const spans = () => cloud!.data.map((row) => (row as { spanA?: number }).spanA);
+
+  expect(spans().slice(0, 6)).toEqual([undefined, 101, 102, undefined, 104, undefined]);
+  expect(cloud!.data.map((row) => row.base)).toEqual(CONFIRMED.map((b) => b.c));
+  expect(optionsOf(cloud!)).toMatchObject({ bullColor: TOKENS.up, bearColor: TOKENS.down });
+
+  f.reply({ type: "tail", chart: 1, results: [{ id: "mine", gen: 1, ok: true, draws: [{ op: "update", point: { t: at(19), v: 130 } }, { op: "update", point: { t: at(19), v: 100 } }] }] });
+  f.layer.flush();
+  expect(spans().at(-1)).toBe(130);
+
+  f.layer.setConfigs([styled({ 구름: { color: "ind-1" } })], []);
+  f.layer.flush();
+  expect(f.active).toHaveLength(1);
+  expect(optionsOf(f.active[0]!)).toMatchObject({ bullColor: TOKENS.ind["ind-1"], bearColor: TOKENS.ind["ind-1"] });
+
+  f.layer.setConfigs([styled({ 구름: { view: "hidden" } })], []);
+  f.layer.flush();
+  expect(f.active).toHaveLength(0);
+  f.layer.dispose();
+});
+
+test("리플레이 미래 구간의 표시와 채움은 흐리게 그린다", async () => {
+  const config = signalConfig({ marks: [{ label: "돌파", side: "below" }], fills: ["구름"] });
+  const lines = [
+    { id: "mark:돌파", draw: points([[5, 1], [15, 1]]) },
+    { id: "fill:구름:a", draw: points(range(0, 19).map((m) => [m, 101] as const)) },
+    { id: "fill:구름:b", draw: points(range(0, 19).map((m) => [m, 100] as const)) },
+  ];
+  const f = await signalFixture(config, lines, CONFIRMED.slice(0, 11));
+  const tokens = { ...TOKENS, text2: "#AAB0B8" };
+  f.theme.tokens = tokens;
+  f.layer.setReplayFuture({ fullBars: CONFIRMED, dimAfterT: at(10), formingFull: null, hasFormingCurrent: false });
+  f.reply(outputsReply(1, lines));
+  f.layer.flush();
+
+  const [past, future] = f.main.paint().triangles;
+  expect(past!.color).toBe(tokens.text2);
+  expect(future!.color).toBe(mixOpaqueHex(tokens.text2, tokens.chartBg, SERIES_DIM_MIX));
+  expect(f.active).toHaveLength(1);
+  expect(optionsOf(f.active[0]!)).toMatchObject({ dimAfterTime: toChartTime(at(10)) });
+  f.layer.dispose();
+});
+
+test("색 조건이 있는 선은 참이면 상승 색·거짓이면 하락 색이고, 고른 색은 참에 쓴다", () => {
+  const colored = (styles: NonNullable<IndicatorConfig["style"]["plots"]> = {}) => signalConfig({ plots: [{ label: "선" }, { label: "막대", view: "bar" }], styles });
+  const config = colored();
+  const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+  const toned = (base: IndicatorConfig): IndicatorConfig => ({ ...base, spec: { ...spec, definition: { ...spec.definition!, plots: spec.definition!.plots.map((plot, i) => ({ ...plot, view: i === 0 ? "line" as const : "bar" as const, colored: true })) } } });
+  const f = fixture("1m", [toned(config)]);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  const draw: LineDraw = { op: "set", points: [{ t: at(17), v: 5, up: true }, { t: at(18), v: 6, up: false }, { t: at(19), v: 7 }] };
+  f.reply(outputsReply(1, [{ id: "plot:선", draw }, { id: "plot:막대", draw }]));
+  f.layer.flush();
+  const [line, bars] = f.active;
+  const tones = () => line!.data.slice(-3).map((row) => (row as { tone?: string }).tone);
+
+  expect(tones()).toEqual([TOKENS.up, TOKENS.down, undefined]);
+  expect(bars!.data.slice(0, 2).map((row) => row.color)).toEqual([withAlpha(TOKENS.up, DEFAULT_FLOW_BAR_OPACITY), withAlpha(TOKENS.down, DEFAULT_FLOW_BAR_OPACITY)]);
+
+  f.layer.setConfigs([toned(colored({ 선: { color: "ind-1" } }))], []);
+  f.layer.flush();
+  expect(tones()).toEqual([TOKENS.ind["ind-1"], TOKENS.down, undefined]);
+  f.layer.dispose();
+});
+
+test("whale_net은 화면 왼쪽 끝이 장중이거나 앞 봉이 가려져도 그 봉의 순매수만 낸다", async () => {
+  const totals = Array.from({ length: 20 }, (_, i) => ({ t: at(i), whaleNetMillionWon: 1_000 + i, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 }));
+  const fetchTickCvd: MicroFamilyDeps["fetchTickCvd"] = async () => ({ symbol: "005930", period: "1m", state: "ready", points: totals });
+  const column = async (bars: Bar[]) => {
+    const f = fixture("1m", [customConfig([{ label: "값" }], { series: ["whale_net"] })], CUSTOM_PANELS, false, undefined, { fetchTickCvd });
+    f.layer.setMicroTarget({ symbol: "005930", period: "1m" }, true);
+    f.layer.reset({ bars, current: null, nextBefore: null });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    f.layer.flush();
+    const sent = Array.from(latestCreate(f).materials!.cols.whale_net!);
+    f.layer.dispose();
+    return sent;
+  };
+  const whole = await column(CONFIRMED);
+  expect(whole.slice(0, 3)).toEqual([1_000_000_000, 1_000_000, 1_000_000]);
+  expect(await column(CONFIRMED.slice(10))).toEqual(whole.slice(10));
 });

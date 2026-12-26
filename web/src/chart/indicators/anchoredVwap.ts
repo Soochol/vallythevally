@@ -74,6 +74,6 @@ export function resolveQuickAnchor(
   }
   if (viTimes.length === 0) return null;
   const lastVi = viTimes[viTimes.length - 1]!;
-  const matched = bars.find((b) => b.t >= lastVi);
+  const matched = bars.find((b) => b.t > lastVi);
   return matched ? matched.t : null;
 }

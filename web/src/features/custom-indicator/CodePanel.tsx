@@ -22,6 +22,7 @@ import type { IndicatorLanguage } from "./indicatorLanguage";
 import { loadIndicatorLanguage } from "./language";
 import { plotLooks, shownPlace } from "./panelChart";
 import { openPanelSession, type Opened, type PanelSession } from "./panelSession";
+import { drawnLabels } from "./drawnLabels";
 import { canUndo } from "./panelState";
 import "../community/community.css";
 import "./codePanel.css";
@@ -121,7 +122,7 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
       const plan = dropOnChart(session.snapshot().panel.source, event.dataTransfer!, language.accepts);
       if (!plan) return;
       const analysis = language.analyze(plan.source);
-      session.edit({ type: "source", source: plan.source, labels: analysis.ok ? analysis.indicator.plots.map((plot) => plot.label) : null });
+      session.edit({ type: "source", source: plan.source, labels: analysis.ok ? drawnLabels(analysis.indicator) : null });
     };
     document.addEventListener("dragover", over);
     document.addEventListener("drop", drop);
@@ -150,7 +151,7 @@ function SessionEditor({ session, language }: { session: PanelSession; language:
       source={panel.source}
       onSource={(source) => {
         const read = language.analyze(source);
-        session.edit({ type: "source", source, labels: read.ok ? read.indicator.plots.map((plot) => plot.label) : null });
+        session.edit({ type: "source", source, labels: read.ok ? drawnLabels(read.indicator) : null });
       }}
       notice={panel.stage === "original" ? session.notice : null}
       analysis={analysis}

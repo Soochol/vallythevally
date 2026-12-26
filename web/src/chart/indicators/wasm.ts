@@ -2,7 +2,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SpecValidation, WasmEngine } from "../../wasm/indicators/indicators";
 import type { IndicatorRun } from "../../wasm/script/script";
 import type { MaterialColumns, MaterialValues } from "./materials";
-import type { BarTuple, Columns, EngineBar, ScriptRequest } from "./protocol";
+import type { Columns, EngineBar, ScriptRequest } from "./protocol";
 import type { ScriptRuntime, Wasm } from "./engines";
 
 export interface WasmModule {
@@ -11,8 +11,10 @@ export interface WasmModule {
   futureBarStarts(period: string, lastStart: number, n: number): Float64Array;
 }
 
-function splitBar([t, o, h, l, c, v, materials]: EngineBar): { candle: BarTuple; materials: MaterialValues } {
-  return { candle: [t, o, h, l, c, v], materials };
+const FRAME_COLUMNS = ["t", "o", "h", "l", "c", "v", "value"] as const satisfies readonly (keyof Columns)[];
+
+function splitBar([t, o, h, l, c, v, value, materials]: EngineBar) {
+  return { candle: [t, o, h, l, c, v] as const, value, materials };
 }
 
 export function sideBySide(names: ScriptRequest["materials"], columns: MaterialColumns, bars: number): Float64Array {
@@ -22,6 +24,20 @@ export function sideBySide(names: ScriptRequest["materials"], columns: MaterialC
     if (column) flat.set(column, index * bars);
   });
   return flat;
+}
+
+function frameColumns(frames: Record<string, Columns>) {
+  const periods = Object.keys(frames);
+  const lengths = Uint32Array.from(periods, (period) => frames[period]!.t.length);
+  const flat = new Float64Array(lengths.reduce((sum, length) => sum + length * FRAME_COLUMNS.length, 0));
+  let at = 0;
+  for (const period of periods) {
+    for (const column of FRAME_COLUMNS) {
+      flat.set(frames[period]![column], at);
+      at += frames[period]!.t.length;
+    }
+  }
+  return { periods, lengths, flat };
 }
 
 export function wasmAdapter(m: WasmModule): Wasm {
@@ -47,21 +63,22 @@ export function wasmAdapter(m: WasmModule): Wasm {
 
 export function scriptAdapter(m: { IndicatorRun: typeof IndicatorRun }): ScriptRuntime {
   return {
-    newEngine: (request: ScriptRequest, c: Columns, columns: MaterialColumns) => {
+    newEngine: (request: ScriptRequest, c: Columns, columns: MaterialColumns, base: Period, frames: Record<string, Columns>) => {
       const names = request.materials;
       const valuesOf = (materials: MaterialValues) => Float64Array.from(names, (name) => materials[name] ?? Number.NaN);
-      const run = new m.IndicatorRun(request.source, Object.keys(request.params), Float64Array.from(Object.values(request.params)), c.t, c.o, c.h, c.l, c.c, c.v, names, sideBySide(names, columns, c.t.length));
+      const higher = frameColumns(frames);
+      const run = new m.IndicatorRun(request.source, Object.keys(request.params), Float64Array.from(Object.values(request.params)), c.t, c.o, c.h, c.l, c.c, c.v, c.value, names, sideBySide(names, columns, c.t.length), base, higher.periods, higher.lengths, higher.flat);
       return {
         lines: () => request.lines.map((line) => line.id),
         shift: (index) => request.lines[index]!.shift,
         line: (index) => run.line(index),
         preview: (...bar) => {
-          const { candle, materials } = splitBar(bar);
-          return run.preview(...candle, valuesOf(materials));
+          const { candle, value, materials } = splitBar(bar);
+          return run.preview(...candle, value, valuesOf(materials));
         },
         pushConfirmed: (...bar) => {
-          const { candle, materials } = splitBar(bar);
-          return run.pushConfirmed(...candle, valuesOf(materials));
+          const { candle, value, materials } = splitBar(bar);
+          return run.pushConfirmed(...candle, value, valuesOf(materials));
         },
         free: () => run.free(),
       };

@@ -10,7 +10,7 @@ describe("함수 사전 찾기", () => {
     expect(names("신고가")[0]).toBe("highest");
     expect(names("ㅊㄱㄱ")[0]).toBe("highest");
     expect(names("골든크로스")).toEqual(["cross_up"]);
-    expect(searchDictionary("골든크로스").recipes.map((entry) => entry.name)).toEqual(["golden-cross"]);
+    expect(searchDictionary("골든크로스").recipes.map((entry) => entry.name)).toEqual(["golden-cross", "trend-fill"]);
     expect(names("평균")).toEqual(expect.arrayContaining(["sma", "ema", "wma"]));
   });
 
@@ -24,8 +24,8 @@ describe("함수 사전 찾기", () => {
   });
 
   it("지표에서 쓸 수 없는 이름은 이유와 함께 따로 돌려준다", () => {
-    const found = searchDictionary("코스피");
-    expect(found.unavailable.map((entry) => entry.name)).toEqual(["kospi"]);
+    const found = searchDictionary("시가총액");
+    expect(found.unavailable.map((entry) => entry.name)).toEqual(["market_cap"]);
     expect(found.unavailable[0]!.reason).toContain("서버 백테스트");
     expect(searchDictionary("손절").unavailable.map((entry) => entry.name)).toContain("stop_loss");
   });

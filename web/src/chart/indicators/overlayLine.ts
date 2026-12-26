@@ -12,6 +12,7 @@ import {
   type Time,
   type WhitespaceData,
 } from "lightweight-charts";
+import { withAlpha } from "../theme";
 
 export interface OverlayPoint extends CustomData<Time> {
   value?: number;
@@ -19,10 +20,12 @@ export interface OverlayPoint extends CustomData<Time> {
   connect?: boolean;
   break?: true;
   dim?: true;
+  tone?: string;
 }
 
 const HALO_WIDTH = 8;
 const HALO_ALPHA = 0.18;
+const TONE_FILL_ALPHA = 0.18;
 
 export type OverlayLineStyle = "solid" | "dashed";
 
@@ -51,8 +54,10 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
 
           const fillPass = (color: string): void => {
             let run: { x: number; y: number }[] = [];
+            let tone: string | undefined;
             const flush = () => {
               if (run.length > 1) {
+                ctx.fillStyle = tone === undefined ? color : withAlpha(tone, TONE_FILL_ALPHA);
                 ctx.beginPath();
                 ctx.moveTo(run[0]!.x, mediaSize.height);
                 for (const point of run) ctx.lineTo(point.x, point.y);
@@ -63,20 +68,25 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
               run = [];
             };
             ctx.save();
-            ctx.fillStyle = color;
             for (let i = data.visibleRange!.from; i < data.visibleRange!.to; i++) {
               const bar = data.bars[i];
               const value = bar?.originalData.value;
               const y = bar === undefined || value === undefined ? null : toY(value);
               if (bar === undefined || y === null) continue;
               if (bar.originalData.break) flush();
+              else if (bar.originalData.tone !== tone && run.length > 0) {
+                const joint = run.at(-1)!;
+                flush();
+                run.push(joint);
+              }
+              tone = bar.originalData.tone;
               run.push({ x: bar.x, y });
             }
             flush();
             ctx.restore();
           };
 
-          const strokePass = (wantDim: boolean, color: string, withHalo: boolean): void => {
+          const strokePass = (wantDim: boolean, color: string, withHalo: boolean, tone: string | undefined): void => {
             ctx.beginPath();
             let hasDraw = false;
             let prevX: number | null = null;
@@ -95,7 +105,7 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
                 penAtPrev = false;
               }
               const isDim = bar.originalData.dim === true;
-              if (isDim === wantDim) {
+              if (isDim === wantDim && bar.originalData.tone === tone) {
                 if (prevX !== null && prevY !== null) {
                   if (!penAtPrev) ctx.moveTo(prevX, prevY);
                   ctx.lineTo(bar.x, y);
@@ -138,8 +148,12 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
           };
 
           if (options.fillColor !== undefined) fillPass(options.fillColor);
-          strokePass(false, options.color, options.halo);
-          strokePass(true, options.dimColor ?? options.color, false);
+          const tones = new Set<string | undefined>();
+          for (let i = data.visibleRange.from; i < data.visibleRange.to; i++) tones.add(data.bars[i]?.originalData.tone);
+          for (const tone of tones) {
+            strokePass(false, tone ?? options.color, options.halo, tone);
+            strokePass(true, tone ?? options.dimColor ?? options.color, false, tone);
+          }
         }),
     };
   }
