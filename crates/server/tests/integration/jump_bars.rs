@@ -383,6 +383,42 @@ async fn an_empty_answer_ends_with_no_bars_and_no_cursor() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_date_before_the_first_minute_bar_answers_no_bars_for_a_listed_symbol() {
+    let chart = Chart::default().reply(MINUTE_API, "20250102", None, fixture("ka10080_005935_NX_1"), None);
+    let h = harness(&chart);
+
+    let page = h.bars.jump_page(minute_key(), day(2025, 1, 2), None, 500).await.unwrap();
+
+    assert_eq!((page.bars.len(), page.next_before, page.unadjusted_days.len()), (0, None, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blank_row_after_received_bars_ends_the_jump_history() {
+    let chart = Chart::default()
+        .reply(MINUTE_API, "20260714", None, minute_body(&[("20260714100000", 1_000, 1_000, 1_000, 1_000, 5)]), Some("p2"))
+        .reply(MINUTE_API, "20260714", Some("p2"), fixture("ka10080_005935_NX_1"), None)
+        .reply(DAILY_API, "20260714", None, daily_body(&[("20260714", 1_000)]), None)
+        .reply(DAILY_API, "20261109", None, daily_body(&[("20261106", 1_000), ("20260714", 1_000)]), None);
+    let h = harness(&chart);
+
+    let page = h.bars.jump_page(minute_key(), day(2026, 7, 14), None, 500).await.unwrap();
+
+    assert_eq!((page.bars.len(), page.next_before), (1, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blank_row_after_received_bars_ends_the_regular_history() {
+    let chart = Chart::default()
+        .reply(MINUTE_API, "20261109", None, minute_body(&[("20261106100000", 1_000, 1_000, 1_000, 1_000, 5)]), Some("p2"))
+        .reply(MINUTE_API, "20261109", Some("p2"), fixture("ka10080_005935_NX_1"), None);
+    let h = harness(&chart);
+
+    let page = h.bars.page(minute_key(), None, 500).await.unwrap();
+
+    assert_eq!((page.bars.len(), page.next_before), (1, None));
+}
+
+#[tokio::test(start_paused = true)]
 async fn clearing_and_idle_eviction_drop_the_jump_columns_so_the_next_query_asks_kiwoom_again() {
     let chart = two_day_chart(daily_body(&[("20260714", 1_000), ("20260713", 2_000)]), daily_body(&[("20261106", 1_000), ("20260714", 1_000), ("20260713", 1_000)]));
     let h = harness(&chart);
@@ -418,6 +454,34 @@ async fn get(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
     let status = resp.status().as_u16();
     let text = resp.text().await.unwrap();
     (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+#[tokio::test]
+async fn the_route_answers_no_bars_before_the_history_and_rejects_only_unlisted_symbols() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10099", 200, fake_listing());
+    fake.respond_with(MINUTE_API, 200, fixture("ka10080_005935_NX_1"));
+    let tmp = tempfile::tempdir().unwrap();
+    let dist = tmp.path().join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(dist.join("index.html"), "<!doctype html>").unwrap();
+    let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), &dist, &[("VALLY_CLOCK_START", std::ffi::OsStr::new("20261109023900"))]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+
+    let mut answer = (0, Value::Null);
+    for _ in 0..100 {
+        answer = get(&client, &base, "/api/bars/jump?symbol=196170&venue=krx&period=1m&date=2025-01-02&limit=1000").await;
+        if answer.0 != 503 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (status, page) = answer;
+    assert_eq!((status, &page["bars"], &page["nextBefore"]), (200, &json!([]), &Value::Null), "{page}");
+
+    let (status, body) = get(&client, &base, "/api/bars/jump?symbol=005930&venue=krx&period=1m&date=2025-01-02").await;
+    assert_eq!((status, body["error"]["code"].as_str()), (404, Some("unknown_symbol")), "{body}");
 }
 
 #[tokio::test]
