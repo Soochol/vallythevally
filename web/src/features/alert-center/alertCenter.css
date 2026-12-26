@@ -1,0 +1,50 @@
+.al-bell-anchor { display: inline-flex; flex: none; align-items: center; }
+.al-bell { position: relative; display: inline-grid; place-items: center; width: var(--ctl-m); height: var(--ctl-m); border-radius: var(--r-m); color: var(--text-2); cursor: pointer; }
+.al-bell:hover, .al-bell[aria-expanded="true"] { background: var(--raised); color: var(--text); }
+.al-bell-count { position: absolute; top: calc(-1 * var(--s0)); right: calc(-1 * var(--s0)); display: inline-flex; align-items: center; justify-content: center; min-width: var(--s4); height: var(--s4); padding: 0 var(--s1); border-radius: var(--r-round); background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 var(--s0) var(--page-bg); font-size: var(--fs-xs); font-weight: 600; line-height: 1; }
+
+.ui-popover.al-pop { width: 380px; max-height: min(560px, calc(100dvh - 64px)); overflow: hidden; }
+.ui-popover.al-pop:popover-open { display: flex; flex-direction: column; }
+.al-pop .pop-frame-head { align-items: center; padding-inline: var(--s4); }
+.al-pop .pop-frame-body { padding: 0 var(--s2) var(--s2); }
+.al-pop .pop-frame-foot { padding-inline: var(--s4); }
+.al-pop .ui-tabs.al-tabs { gap: var(--s4); padding: 0; border: 0; }
+.al-pop .ui-tabs.al-tabs button { min-height: var(--ctl-m); padding: 0; border: 0; background: none; color: var(--text-3); font-size: var(--fs-m); font-weight: 400; }
+.al-pop .ui-tabs.al-tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; }
+.al-hint { color: var(--text-3); font-size: var(--fs-xs); }
+
+.al-list { margin: 0; padding: 0; list-style: none; }
+.al-empty { margin: 0; padding: var(--s3) var(--s2); color: var(--text-2); font-size: var(--fs-s); }
+.al-remove { visibility: hidden; }
+.al-row:is(:hover, :focus-within) .al-remove, .al-wait:is(:hover, :focus-within) .al-remove { visibility: visible; }
+
+.al-row { position: relative; display: flex; flex-direction: column; align-items: flex-start; border-radius: var(--r-m); }
+.al-row:hover { background: var(--hover); }
+.al-row-main { display: grid; grid-template-columns: var(--s5) minmax(0, 1fr) auto; gap: var(--s3); width: 100%; padding: var(--s2); color: var(--text-2); text-align: left; cursor: pointer; }
+.al-row[data-actions] .al-row-main { grid-template-columns: var(--s5) minmax(0, 1fr) 96px; }
+.al-row-icon { position: relative; align-self: start; justify-self: center; padding-top: var(--s0); color: var(--text-3); }
+.al-row[data-unseen] .al-row-icon { color: var(--text); }
+.al-row[data-unseen] .al-row-icon::after { content: ""; position: absolute; top: 0; right: calc(-1 * var(--s0)); width: var(--s1); height: var(--s1); border-radius: var(--r-round); background: var(--warning); }
+.al-row-text { display: flex; flex-direction: column; gap: var(--s0); min-width: 0; }
+.al-row-lead, .al-row-detail, .al-row-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-row-lead { font-size: var(--fs-b); }
+.al-row[data-unseen] .al-row-lead { color: var(--text); font-weight: 600; }
+.al-row-detail { font-size: var(--fs-s); }
+.al-row-body, .al-row-time { color: var(--text-3); font-size: var(--fs-xs); }
+.al-row-time { justify-self: end; padding-top: var(--s0); }
+.al-important { color: var(--warning); font-weight: 600; }
+.al-row[data-expanded] :is(.al-row-lead, .al-row-detail) { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.al-row-actions { position: absolute; right: var(--s1); bottom: var(--s1); display: flex; align-items: center; gap: var(--s0); }
+.al-notice-link { margin: 0 0 var(--s2) calc(var(--s5) + var(--s3)); }
+
+.al-wait { padding: var(--s3) var(--s2); }
+.al-wait-head { display: flex; align-items: flex-end; gap: var(--s1); }
+.al-wait-name { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-m); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.al-wait-price { margin-left: auto; font-size: var(--fs-xl); font-weight: 500; line-height: 1.2; }
+.al-near { --al-c: var(--up); position: relative; height: var(--s0); margin-block: var(--s2); border-radius: var(--r-round); background: linear-gradient(90deg, var(--al-c) calc(var(--al-near, 0) * 100%), var(--line-strong) 0); }
+.al-wait[data-side="down"] .al-near { --al-c: var(--down); }
+.al-near-dot { position: absolute; top: 50%; left: calc(var(--al-near) * 100%); width: var(--s2); height: var(--s2); border-radius: var(--r-round); background: var(--al-c); transform: translate(-50%, -50%); }
+.al-wait-foot { display: flex; justify-content: space-between; gap: var(--s2); min-height: 1lh; color: var(--text-3); font-size: var(--fs-xs); }
+
+.al-switches { display: flex; flex: 1; flex-direction: column; gap: var(--s1); }
+.al-sound-link { align-self: flex-start; margin-inline-start: calc(-1 * var(--s2)); }
