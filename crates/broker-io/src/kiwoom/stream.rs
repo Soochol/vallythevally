@@ -1659,6 +1659,32 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_session_closed_by_a_renewal_waits_for_the_new_token_and_logs_in_with_it() {
+        let peer = Peer::ok();
+        let clock = clock();
+        let (rest, transport) = rest(&clock);
+        holding_unrecorded(&rest, &clock);
+        let (_stream, mut events) = peer.start_rest(rest.clone(), clock, fast(), &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        let revoke = transport.hold(crate::kiwoom::api::Endpoint::REVOKE);
+        let renewal = tokio::spawn({
+            let rest = rest.clone();
+            async move { rest.renew_token().await }
+        });
+        revoke.arrived().await;
+        peer.drop_session(0);
+        assert!(matches!(next(&mut events).await, StreamEvent::Down { .. }));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(peer.logins(), 1, "새 토큰을 받기 전에는 LOGIN을 보내지 않는다");
+        revoke.release();
+        renewal.await.unwrap().unwrap();
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        assert_eq!(peer.messages(1)[0]["token"], "tok-1");
+        let sent: Vec<_> = transport.sent().iter().map(|sent| sent.api_id).collect();
+        assert_eq!(sent, [crate::kiwoom::api::Endpoint::REVOKE, crate::kiwoom::api::Endpoint::ISSUE]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn dropping_the_handle_ends_the_session() {
         let peer = Peer::ok();
         let (stream, mut events, _) = peer.start(fast(), &[samsung()]);

@@ -267,6 +267,12 @@ impl RateWindows {
     }
 }
 
+pub(super) struct IssueWaiter {
+    pub(super) rebind_gen: u64,
+    pub(super) kind: IssueKind,
+    pub(super) reply: oneshot::Sender<Result<TokenGen, KiwoomError>>,
+}
+
 #[derive(Default)]
 pub(super) struct Queue {
     #[cfg(any(test, feature = "testing"))]
@@ -280,7 +286,7 @@ pub(super) struct Queue {
     pub(super) lanes: [VecDeque<u64>; 5],
     pub(super) jobs: HashMap<u64, Job>,
     pub(super) by_key: HashMap<DedupeKey, u64>,
-    pub(super) issue_waiters: Vec<(u64, oneshot::Sender<Result<TokenGen, KiwoomError>>)>,
+    pub(super) issue_waiters: Vec<IssueWaiter>,
     pub(super) last_send: Option<Instant>,
     pub(super) rate_windows: RateWindows,
     pub(super) counters: HashMap<Endpoint, TrCounter>,
@@ -339,19 +345,23 @@ impl Queue {
         }
     }
 
+    pub(super) fn wanted_issue(&self) -> IssueKind {
+        self.issue_waiters.iter().map(|waiter| waiter.kind).max().unwrap_or(IssueKind::Plain)
+    }
+
     pub(super) fn drain_all_issue_waiters(&mut self, outcome: &Result<TokenGen, KiwoomError>) {
-        for (_, w) in self.issue_waiters.drain(..) {
-            let _ = w.send(outcome.clone());
+        for waiter in self.issue_waiters.drain(..) {
+            let _ = waiter.reply.send(outcome.clone());
         }
     }
 
     pub(super) fn drain_issue_waiters_for(&mut self, expected_gen: u64, outcome: &Result<TokenGen, KiwoomError>) {
         let mut remaining = Vec::new();
-        for (rebind_gen, w) in self.issue_waiters.drain(..) {
-            if rebind_gen == expected_gen {
-                let _ = w.send(outcome.clone());
+        for waiter in self.issue_waiters.drain(..) {
+            if waiter.rebind_gen == expected_gen {
+                let _ = waiter.reply.send(outcome.clone());
             } else {
-                remaining.push((rebind_gen, w));
+                remaining.push(waiter);
             }
         }
         self.issue_waiters = remaining;
@@ -359,11 +369,11 @@ impl Queue {
 
     pub(super) fn fail_stale_issue_waiters(&mut self, current_gen: u64) {
         let mut remaining = Vec::new();
-        for (rebind_gen, w) in self.issue_waiters.drain(..) {
-            if rebind_gen == current_gen {
-                remaining.push((rebind_gen, w));
+        for waiter in self.issue_waiters.drain(..) {
+            if waiter.rebind_gen == current_gen {
+                remaining.push(waiter);
             } else {
-                let _ = w.send(Err(KiwoomError::NotConnected));
+                let _ = waiter.reply.send(Err(KiwoomError::NotConnected));
             }
         }
         self.issue_waiters = remaining;

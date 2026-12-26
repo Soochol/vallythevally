@@ -3,6 +3,7 @@ mod storage;
 mod tests;
 
 use std::fmt;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::{KstTime, TimeOfDay};
@@ -23,6 +24,8 @@ pub struct KiwoomCredentials {
 pub struct TokenGen(pub u64);
 
 const EXPIRY_MARGIN_SECS: i64 = 10 * 60;
+const DAILY_RENEWAL_EXPIRY_MARGIN_SECS: i64 = 60;
+const DAILY_RENEWAL_MIN_LIFE_SECS: i64 = 24 * 60 * 60 - 5 * 60;
 pub const MIN_ISSUE_INTERVAL_SECS: i64 = 10 * 60;
 pub const DAILY_REISSUE_AT: TimeOfDay = match TimeOfDay::hms(20, 5, 0) {
     Some(t) => t,
@@ -60,6 +63,7 @@ pub enum BeginIssueError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BeginRevokeError {
+    Aborted,
     Halted(Halt),
     File(FileError),
 }
@@ -205,6 +209,7 @@ pub(super) struct AuthInner {
     pub(super) file_lock: Mutex<()>,
     pub(super) halted: watch::Sender<Option<Halt>>,
     pub(super) token_updates: watch::Sender<u64>,
+    pub(super) expiry_margin_secs: AtomicI64,
 }
 
 impl AuthInner {
@@ -267,6 +272,7 @@ impl KiwoomAuth {
                 file_lock: Mutex::new(()),
                 halted: watch::channel(halt).0,
                 token_updates: watch::channel(0).0,
+                expiry_margin_secs: AtomicI64::new(EXPIRY_MARGIN_SECS),
             }),
         }
     }
@@ -552,8 +558,8 @@ impl KiwoomAuth {
         self.lock().issue_blocked_until(now)
     }
 
-    pub async fn begin_revoke_async(&self) -> Result<Option<Secret<String>>, BeginRevokeError> {
-        match self.off_worker(AuthInner::begin_revoke_blocking).await {
+    pub async fn begin_revoke_async(&self, expected_rebind_gen: u64) -> Result<Option<Secret<String>>, BeginRevokeError> {
+        match self.off_worker(move |inner| inner.begin_revoke_blocking(expected_rebind_gen)).await {
             Ok(result) => result,
             Err(e) => Err(BeginRevokeError::File(FileError::other(format_args!("토큰 폐기 준비 작업이 멈췄습니다: {e}")))),
         }
@@ -565,7 +571,7 @@ impl KiwoomAuth {
             return None;
         }
         let i = st.issued.as_ref()?;
-        (i.expires_at.unix() - now.unix() >= EXPIRY_MARGIN_SECS).then(|| (i.token.clone(), i.generation))
+        (i.expires_at.unix() - now.unix() >= self.inner.expiry_margin_secs.load(Ordering::Relaxed)).then(|| (i.token.clone(), i.generation))
     }
 
     pub fn issued_generation(&self) -> Option<TokenGen> {
@@ -645,6 +651,14 @@ impl KiwoomAuth {
             st.stale = true;
         }
         Ok(())
+    }
+
+    pub fn keep_token_until_daily_renewal(&self) {
+        self.inner.expiry_margin_secs.store(DAILY_RENEWAL_EXPIRY_MARGIN_SECS, Ordering::Relaxed);
+    }
+
+    pub fn renewed_for_a_day_since(&self, cutoff: KstTime) -> bool {
+        self.lock().issued.as_ref().is_some_and(|i| i.issued_at >= cutoff && i.expires_at >= cutoff.plus_secs(DAILY_RENEWAL_MIN_LIFE_SECS))
     }
 
     pub fn due_daily_reissue(&self, now: KstTime) -> bool {

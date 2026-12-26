@@ -53,6 +53,7 @@ mod kiwoom_keys;
 mod kiwoom_link;
 mod kiwoom_spec_contract;
 mod kiwoom_themes;
+mod kiwoom_token_renewal;
 mod kiwoom_transport;
 mod krx_close_bars;
 mod layout_window_state;

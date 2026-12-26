@@ -247,6 +247,12 @@ pub(super) enum IssueRun {
     OnWire { rebind_gen: u64 },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum IssueKind {
+    Plain,
+    RevokeFirst,
+}
+
 pub(super) struct IssueSlot(pub(super) Arc<Inner>);
 
 impl IssueSlot {
@@ -304,8 +310,13 @@ impl Inner {
         self.auth.halted().map_or(KiwoomError::NotConnected, KiwoomError::from)
     }
 
-    pub(super) async fn issue(self: Arc<Self>, expected_rebind_gen: u64) {
+    pub(super) async fn issue(self: Arc<Self>, expected_rebind_gen: u64, kind: IssueKind) {
         let slot = IssueSlot(self.clone());
+        if kind == IssueKind::RevokeFirst
+            && let Err(error) = self.clone().revoke_current(expected_rebind_gen).await
+        {
+            tracing::warn!(%error, "토큰을 폐기하지 못했습니다. 그대로 발급을 요청합니다");
+        }
         let access = self.access.subscribe();
         let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || !access.borrow().is_closed()).await {
             Ok(body) => {
@@ -375,7 +386,21 @@ impl Inner {
     }
 
 
-    pub(super) async fn revoke(self: Arc<Self>, body: Secret<String>) -> Result<(), KiwoomError> {
+    pub(super) async fn revoke_current(self: Arc<Self>, expected_rebind_gen: u64) -> Result<(), KiwoomError> {
+        if let Some(refusal) = self.access_refusal() {
+            return Err(refusal);
+        }
+        let body = match self.auth.begin_revoke_async(expected_rebind_gen).await {
+            Ok(Some(body)) => body,
+            Ok(None) => return Ok(()),
+            Err(BeginRevokeError::Aborted) => return Err(KiwoomError::NotConnected),
+            Err(BeginRevokeError::Halted(halt)) => return Err(halt.into()),
+            Err(BeginRevokeError::File(error)) => return Err(KiwoomError::TokenFile(error)),
+        };
+        self.revoke(body, expected_rebind_gen).await
+    }
+
+    async fn revoke(self: Arc<Self>, body: Secret<String>, expected_rebind_gen: u64) -> Result<(), KiwoomError> {
         let started = Instant::now();
         let res = self.transport.send(HttpRequest { api_id: Endpoint::REVOKE, token: None, cont: None, body }).await;
         let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -393,6 +418,7 @@ impl Inner {
         tracing::warn!(api_id = "au10002", elapsed_ms, category = ?failure.category(), return_code = ?failure.return_code(), detail = ?failure.detail(), "토큰 폐기 응답");
         match failure.category() {
             Category::TokenInvalid => Ok(()),
+            _ if self.auth.rebind_gen() != expected_rebind_gen => Err(KiwoomError::NotConnected),
             Category::AuthBlocked => {
                 let (error, pending_halt) = self.settle(&mut self.lock(), failure);
                 if let Some(pending) = pending_halt {
@@ -450,7 +476,7 @@ impl Inner {
             return false;
         }
         matches!(q.issue, IssueRun::OnWire { rebind_gen } if rebind_gen == current_rebind)
-            || self.auth.issued_generation().is_some_and(|issued_gen| issued_gen > sent_with.token)
+            || self.auth.issued_generation().is_none_or(|issued_gen| issued_gen > sent_with.token)
     }
 
 }

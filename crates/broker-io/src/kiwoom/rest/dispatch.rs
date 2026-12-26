@@ -24,7 +24,7 @@ struct StepScan {
 pub(super) enum Step {
     Idle,
     Wait(Instant),
-    Issue { expected_rebind_gen: u64 },
+    Issue { expected_rebind_gen: u64, kind: IssueKind },
     Send { id: u64, req: HttpRequest, priority: Priority },
     Again,
 }
@@ -81,8 +81,8 @@ pub(super) async fn run(inner: Arc<Inner>) {
                     _ = inner.wake.notified() => {}
                 }
             }
-            Step::Issue { expected_rebind_gen } => {
-                tokio::spawn(inner.clone().issue(expected_rebind_gen));
+            Step::Issue { expected_rebind_gen, kind } => {
+                tokio::spawn(inner.clone().issue(expected_rebind_gen, kind));
             }
             Step::Send { id, req, priority } => {
                 tokio::spawn(inner.clone().send_market(id, req, priority));
@@ -244,8 +244,12 @@ impl Inner {
             } else {
                 q.last_send = Some(now);
                 self.record_send(&mut q, Endpoint::ISSUE, false, now, (None, None), false);
-                q.issue = IssueRun::Preparing { rebind_gen: current_gen };
-                return Step::Issue { expected_rebind_gen: current_gen };
+                let kind = q.wanted_issue();
+                q.issue = match kind {
+                    IssueKind::Plain => IssueRun::Preparing { rebind_gen: current_gen },
+                    IssueKind::RevokeFirst => IssueRun::OnWire { rebind_gen: current_gen },
+                };
+                return Step::Issue { expected_rebind_gen: current_gen, kind };
             }
         }
         if !(has_market && token_usable && !matches!(q.issue, IssueRun::OnWire { .. })) {
