@@ -152,7 +152,8 @@ fn property_indicator_history_matches_the_latest_run_on_every_day_with_its_signa
             seen.rows += got.len();
             seen.screens_with_rows += usize::from(!got.is_empty());
             seen.screens_with_ordinary_rows += usize::from(!got.is_empty() && screen.conditions.iter().any(|c| !matches!(c, Condition::CustomIndicator { .. })));
-            for ((day, _), signals) in &got {
+            for ((day, code), signals) in &got {
+                let bars = &stocks.iter().find(|stock| stock.code == *code).unwrap().bars;
                 for signal in signals {
                     let period = PERIODS.iter().position(|&p| p == signal.period).unwrap();
                     seen.by_period[period] += 1;
@@ -161,8 +162,16 @@ fn property_indicator_history_matches_the_latest_run_on_every_day_with_its_signa
                         ScreenPeriod::Month => KstDate::new(day.year(), day.month(), 1).unwrap(),
                         _ => *day,
                     };
-                    assert!(signal.date.0 <= row_bar_start && signal.at.is_none(), "{signal:?} {day}");
-                    seen.earlier_bar[period] += usize::from(signal.date.0 < row_bar_start);
+                    let earlier = signal.date.0 < row_bar_start;
+                    let next_bar = bars.iter().map(|bar| bar.day).find(|&next| next > signal.date.0).unwrap_or(last_day.add_days(1));
+                    let ends_its_bar = match signal.period {
+                        ScreenPeriod::Week => next_bar.add_days(-i64::from(next_bar.weekday() as u8 - Weekday::Mon as u8)) > signal.date.0,
+                        ScreenPeriod::Month => next_bar.month() != signal.date.0.month(),
+                        _ => true,
+                    };
+                    assert!(bars.iter().any(|bar| bar.day == signal.date.0) && signal.at.is_none(), "{signal:?} {day}");
+                    assert!(if earlier { ends_its_bar } else { signal.date.0 == *day }, "{signal:?} {day}");
+                    seen.earlier_bar[period] += usize::from(earlier);
                 }
             }
         }
@@ -255,4 +264,37 @@ fn an_indicator_lookback_counts_short_histories_as_the_latest_run_does() {
         (sum.0 + excluded.listed_too_short, sum.1 + excluded.history_short)
     });
     assert_eq!(latest, (4, 4));
+}
+
+#[test]
+fn a_week_or_month_signal_carries_the_last_traded_day_of_its_bar_when_the_bar_opens_on_a_holiday() {
+    let days = [day(2026, 9, 29), day(2026, 9, 30), day(2026, 10, 2), day(2026, 10, 6), day(2026, 10, 7), day(2026, 10, 8)];
+    let bars = days
+        .iter()
+        .zip([90, 90, 90, 90, 110, 110])
+        .map(|(&day, close)| {
+            let price = Price::from_centi(close * 100).unwrap();
+            DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded: MillionWon(1) }
+        })
+        .collect();
+    let stocks = [SyntheticStock { code: StockCode::parse("300000").unwrap(), name: "가상".into(), listed_on: Some(days[0]), complete: true, listed_shares: NonZeroU64::new(1_000), bars, micro: Vec::new() }];
+    let sources = IndicatorSources::Account([("high".to_owned(), "up = close > 100\nlow_close = close < 100\n".to_owned())].into_iter().collect());
+    for (period, recent, name, cut, expected_signal) in [
+        ("W", 1, "up", days[4], days[4]),
+        ("M", 1, "up", days[4], days[4]),
+        ("W", 2, "low_close", days[3], days[3]),
+        ("W", 2, "low_close", days[5], days[2]),
+        ("M", 2, "low_close", days[5], days[1]),
+    ] {
+        let condition = json!({"kind": "custom_indicator", "period": period, "recentBars": recent, "indicatorId": "high", "output": {"from": "variable", "name": name}, "test": {"kind": "holds"}});
+        let screen = Screen { id: "C3".into(), name: "휴일".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed };
+        let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패"));
+        let (_dir, store, edition) = build_store_up_to(&stocks, &days[..=days.iter().position(|&d| d == cut).unwrap()], cut);
+        let latest: Vec<KstDate> = latest_picks(&edition, &store, &runnable).into_values().map(|signals| signals[0].date.0).collect();
+        assert_eq!(latest, [expected_signal], "{period} {name} {cut}");
+        if name == "up" {
+            let past: Vec<(KstDate, KstDate)> = history_of(&edition, &runnable, days[0], cut).into_iter().map(|row| (row.day.0, row.signals[0].date.0)).collect();
+            assert_eq!(past, [(cut, expected_signal)], "{period} {name} {cut}");
+        }
+    }
 }

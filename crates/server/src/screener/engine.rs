@@ -92,6 +92,10 @@ impl Cells {
         self.start_days[cell as usize]
     }
 
+    pub(super) fn end_day(&self, cell: u32) -> KstDate {
+        self.end_days[cell as usize]
+    }
+
     pub(super) fn bar_times(&self) -> Vec<f64> {
         self.first_observation_days.iter().map(|&day| bar_time(day)).collect()
     }
@@ -158,6 +162,10 @@ impl CalendarView<'_> {
         } else {
             self.extra.expect("추가 달력 칸").0
         }
+    }
+
+    fn end_day(&self, cell: Cell) -> KstDate {
+        self.base.end_days.get(cell as usize).copied().unwrap_or_else(|| self.extra.expect("추가 달력 칸").1)
     }
 
     fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
@@ -610,9 +618,21 @@ fn retain_custom(survivors: &mut Vec<Survivor>, matched: &[Option<Cell>], found:
     });
 }
 
-fn custom_signal(custom: &CustomLine, calendars: &Calendars<'_>, cell: Cell) -> ScreenerSignal {
+pub(super) fn last_traded_day_before(end: KstDate, day_cells: &[u32], calendar: &[KstDate]) -> Option<KstDate> {
+    let traded = day_cells.partition_point(|&cell| calendar[cell as usize] < end);
+    traded.checked_sub(1).map(|last| calendar[day_cells[last] as usize])
+}
+
+fn custom_signal(custom: &CustomLine, edition: &Edition, calendars: &Calendars<'_>, stock: &Stock<'_>, today: Option<KstDate>, cell: Cell) -> ScreenerSignal {
     let (date, at) = match CalendarPeriod::of(custom.period) {
-        Some(period) => (calendars.of(period).start_day(cell), None),
+        Some(period) => {
+            let cells = calendars.of(period);
+            let end = cells.end_day(cell);
+            let traded_today = today.filter(|&today| today < end && stock.today.is_some_and(|bar| bar.volume > 0));
+            let days = edition.bars(CalendarPeriod::Day);
+            let stored = || last_traded_day_before(end, days.cells(days.range(stock.stored)), &edition.calendar_days);
+            (traded_today.or_else(stored).unwrap_or_else(|| cells.start_day(cell)), None)
+        }
         None => (KstTime::from_unix(cell).kst_date(), Some(api::UnixSeconds(cell))),
     };
     ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(date), at }
@@ -875,7 +895,7 @@ fn matched(
             };
             let matched_at = custom_first_minute.map_or(first_minute_cell, |c| found[c][idx]);
             if !customs.is_empty() {
-                signals.insert(idx, customs.iter().zip(&found).filter_map(|(custom, found)| found[idx].map(|cell| custom_signal(custom, calendars, cell))).collect());
+                signals.insert(idx, customs.iter().zip(&found).filter_map(|(custom, found)| found[idx].map(|cell| custom_signal(custom, edition, calendars, judged[idx], with_today_bars.then_some(as_of), cell))).collect());
             }
             (idx, matched_on, matched_at.map(api::UnixSeconds))
         })

@@ -10,7 +10,7 @@ use domain::KstDate;
 
 use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
 use super::custom::{CustomLine, Customs, StockSeries};
-use super::engine::{Cells, Lookback, change_rate};
+use super::engine::{Cells, Lookback, change_rate, last_traded_day_before};
 use super::line::{Cell, Kind, Line};
 use super::memory::fold::PreviewBuf;
 use super::memory::{Edition, StoredStock};
@@ -596,7 +596,8 @@ fn eval_stock(
                         }
                         None => (day_cal, cells[at]),
                     };
-                    ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(calendar.start_day(cell)), at: None }
+                    let date = last_traded_day_before(calendar.end_day(cell), &cells[..=i], cal).unwrap_or_else(|| calendar.start_day(cell));
+                    ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(date), at: None }
                 })
                 .collect();
             out.rows.push(ScreenerHistoryRow {

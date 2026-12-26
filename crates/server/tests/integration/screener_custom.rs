@@ -255,6 +255,10 @@ async fn an_indicator_condition_mixes_with_other_conditions_and_reports_its_matc
     }
     let two = rig.run(vec![compared("cross_up", slow_line()), holds(5, "mid")], mine()).await;
     assert_eq!(two.rows[0].signals.iter().map(|signal| (signal.name.as_str(), signal.date.0)).collect::<Vec<_>>(), [("fast", rig.today), ("mid", days[5])]);
+    for period in ["W", "M"] {
+        let open_bar = rig.run(vec![custom_on(period, 1, "mine", "fast", json!({"kind": "compare", "op": "above", "against": {"kind": "value", "value": 0.0}}))], mine()).await;
+        assert!(!open_bar.rows.is_empty() && open_bar.rows.iter().all(|row| row.signals[0].date.0 == rig.today), "{period} {:?}", open_bar.rows);
+    }
     assert_eq!(codes(&rig.run(vec![close_at_least(190.0), holds(5, "mid")], mine()).await), vec![TURNING_UP]);
 }
 
@@ -383,7 +387,7 @@ async fn the_past_search_returns_the_days_an_indicator_first_matched_with_the_va
     assert_eq!(status, 200, "{body}");
     assert_eq!(history_rows(&body), [(RISING, days[7].as_str()), (FALLING, days[5].as_str()), (TURNING_UP, days[5].as_str()), (TURNING_DOWN, days[7].as_str())]);
     for row in body["rows"].as_array().unwrap() {
-        assert_eq!(row["signals"], json!([{"name": "fast", "period": "W", "date": "2026-11-30"}, {"name": "mid", "period": "D", "date": days[5]}]));
+        assert_eq!(row["signals"], json!([{"name": "fast", "period": "W", "date": row["day"]}, {"name": "mid", "period": "D", "date": days[5]}]));
     }
     let (status, body) = history_of(&rig.screener, screen_of(vec![close_at_least(150.0)]), IndicatorSources::SignedOut, "me").await;
     assert_eq!(status, 200, "{body}");
