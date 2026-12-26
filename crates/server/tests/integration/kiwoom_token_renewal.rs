@@ -184,3 +184,52 @@ async fn the_evening_renewal_gives_a_full_day_so_no_token_ends_or_is_issued_in_m
     assert_eq!(failures, Vec::new());
     assert_eq!(desk.link.state(), LinkState::Connected);
 }
+
+fn gaps(times: &[KstTime]) -> Vec<i64> {
+    times.windows(2).map(|pair| pair[1].unix() - pair[0].unix()).collect()
+}
+
+async fn assert_renewed_and_healthy(desk: &Desk, seed: &str) {
+    let expires = desk.expires_at().expect("새 토큰");
+    let last_issue = *desk.kiwoom.times_of("au10001").last().unwrap();
+    assert_eq!(expires.unix() - last_issue.unix(), DAY_SECS);
+    assert!(gaps(&desk.kiwoom.times_of("au10001")).iter().all(|gap| *gap >= ISSUE_INTERVAL_SECS));
+    desk.query().await.unwrap();
+    let used = desk.kiwoom.market_tokens_between(last_issue.plus_secs(1), desk.clock.now().plus_secs(1));
+    assert!(!used.is_empty() && used.iter().all(|token| token != seed), "{used:?}");
+    assert_eq!(desk.link.state(), LinkState::Connected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_whose_answer_is_lost_still_stops_the_old_token_and_issues_a_new_one() {
+    let outage = Outage { api: "au10002", fault: Fault::AnswerLost, from: at(9, 20, 5), until: at(9, 20, 6) };
+    let desk = Desk::connected_at(at(9, 10, 0), vec![outage]).await;
+    let failures = desk.query_every_minute_until(at(9, 21, 0)).await;
+    assert_eq!(failures, Vec::new());
+    assert_eq!((desk.kiwoom.times_of("au10002").len(), desk.kiwoom.times_of("au10001").len()), (1, 2));
+    assert_renewed_and_healthy(&desk, "FAKE-TOKEN-1").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_revoke_that_never_reached_kiwoom_is_noticed_by_the_unmoved_expiry_and_renewed_after_the_issue_interval() {
+    let outage = Outage { api: "au10002", fault: Fault::Unreachable, from: at(9, 20, 5), until: at(9, 20, 6) };
+    let desk = Desk::connected_at(at(9, 10, 0), vec![outage]).await;
+    let failures = desk.query_every_minute_until(at(9, 21, 0)).await;
+    assert_eq!(failures, Vec::new());
+    assert_eq!((desk.kiwoom.times_of("au10002").len(), desk.kiwoom.times_of("au10001").len()), (2, 3));
+    assert_renewed_and_healthy(&desk, "FAKE-TOKEN-1").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_issue_that_fails_after_the_revoke_is_retried_alone_and_the_old_token_is_never_sent_again() {
+    let outage = Outage { api: "au10001", fault: Fault::Maintenance, from: at(9, 20, 5), until: at(9, 20, 12) };
+    let desk = Desk::connected_at(at(9, 10, 0), vec![outage]).await;
+    let failures = desk.query_every_minute_until(at(9, 21, 0)).await;
+    let revoked_at = desk.kiwoom.times_of("au10002");
+    assert_eq!(revoked_at.len(), 1, "다시 폐기하지 않는다: {revoked_at:?}");
+    assert_eq!(desk.kiwoom.times_of("au10001").len(), 3, "{:?}", desk.kiwoom.times_of("au10001"));
+    let after_revoke = desk.kiwoom.market_tokens_between(revoked_at[0].plus_secs(1), at(9, 21, 0));
+    assert!(after_revoke.iter().all(|token| token != "FAKE-TOKEN-1"), "{after_revoke:?}");
+    assert!(!failures.is_empty() && failures.iter().all(|(asked_at, _)| *asked_at >= at(9, 20, 5) && *asked_at < at(9, 20, 17)), "{failures:?}");
+    assert_renewed_and_healthy(&desk, "FAKE-TOKEN-1").await;
+}

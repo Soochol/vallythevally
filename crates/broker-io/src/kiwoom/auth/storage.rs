@@ -267,13 +267,16 @@ impl AuthInner {
         Ok(body)
     }
 
-    pub(super) fn begin_revoke_blocking(&self) -> Result<Option<Secret<String>>, BeginRevokeError> {
+    pub(super) fn begin_revoke_blocking(&self, expected_rebind_gen: u64) -> Result<Option<Secret<String>>, BeginRevokeError> {
         let _io = self.lock_file();
         if let Some(halt) = self.halted() {
             return Err(BeginRevokeError::Halted(halt));
         }
         let (body, held, rebind_gen, token) = {
             let mut st = self.lock();
+            if st.rebind_gen != expected_rebind_gen {
+                return Err(BeginRevokeError::Aborted);
+            }
             let (Some(credentials), Some(issued)) = (&st.credentials, &st.issued) else { return Ok(None) };
             let body = Secret::new(kiwoom_core::wire::revoke_request_body(credentials.app_key.expose(), credentials.app_secret.expose(), issued.token.expose()));
             let held = st.issued.take();
