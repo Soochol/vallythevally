@@ -234,7 +234,7 @@ fn stock_bars<'b>(stock: &Stock<'b>) -> Result<Bars<'b>, ExecError> {
 }
 
 fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames: &[FrameInput<'b>], params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
-    let mut evaluation = Evaluation::new(program, plan, bars);
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, plan, bars);
     for frame in frames {
         evaluation.add_frame(frame.period, with_market(Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value)?, frame.market)?, frame.visible)?;
     }

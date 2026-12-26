@@ -4,12 +4,12 @@ use std::fmt;
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
-use crate::graph::{ExprId, Frame, Node, ParamId, Ty, arith};
+use crate::graph::{ExprId, Frame, Graph, Node, ParamId, Ty, arith};
 use josa::particle;
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::Plan;
-use crate::program::{Period, Program};
+use crate::program::{Param, Period};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Column {
@@ -161,7 +161,8 @@ struct FrameBars<'b> {
 }
 
 pub struct Evaluation<'p, 'b> {
-    program: &'p Program,
+    graph: &'p Graph,
+    declared: &'p [Param],
     plan: &'p Plan,
     bars: Bars<'b>,
     frames: Vec<FrameBars<'b>>,
@@ -170,8 +171,8 @@ pub struct Evaluation<'p, 'b> {
 }
 
 impl<'p, 'b> Evaluation<'p, 'b> {
-    pub fn new(program: &'p Program, plan: &'p Plan, bars: Bars<'b>) -> Self {
-        Evaluation { program, plan, bars, frames: Vec::new(), params: program.params.iter().map(|p| p.default).collect(), columns: vec![None; program.graph.len()] }
+    pub fn new(graph: &'p Graph, declared: &'p [Param], plan: &'p Plan, bars: Bars<'b>) -> Self {
+        Evaluation { graph, declared, plan, bars, frames: Vec::new(), params: declared.iter().map(|p| p.default).collect(), columns: vec![None; graph.len()] }
     }
 
     pub fn add_frame(&mut self, period: Period, bars: Bars<'b>, visible: &'b [Option<u32>]) -> Result<(), ExecError> {
@@ -202,7 +203,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
     }
 
     pub fn set_param(&mut self, id: ParamId, value: f64) -> Result<(), ExecError> {
-        let Some(param) = self.program.params.get(usize::from(id.0)) else { return Err(ExecError::UnknownParam(id)) };
+        let Some(param) = self.declared.get(usize::from(id.0)) else { return Err(ExecError::UnknownParam(id)) };
         if !(param.low..=param.high).contains(&value) {
             return Err(ExecError::ParamOutOfRange { param: id, value, low: param.low, high: param.high });
         }
@@ -232,7 +233,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
     pub fn run_scalars(&mut self) -> Result<usize, ExecError> {
         let mut computed = 0;
         for &id in self.plan.order() {
-            if self.columns[id.index()].is_some() || self.program.graph.ty(id).is_series() {
+            if self.columns[id.index()].is_some() || self.graph.ty(id).is_series() {
                 continue;
             }
             let column = self.compute(id)?;
@@ -331,7 +332,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
     }
 
     fn compute(&self, id: ExprId) -> Result<Column, ExecError> {
-        let graph = &self.program.graph;
+        let graph = self.graph;
         let ty = graph.ty(id);
         let bars = self.bars_of(graph.frame(id))?;
         let len = bars.len();

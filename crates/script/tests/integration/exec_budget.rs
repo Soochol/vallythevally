@@ -20,12 +20,12 @@ fn ten_years_of_daily_bars_for_the_whole_market() {
     let started = Instant::now();
     let mut nodes = 0;
     for i in 0..stocks {
-        let mut evaluation = Evaluation::new(&program, &plan, universe[i % universe.len()].bars());
+        let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, universe[i % universe.len()].bars());
         nodes += evaluation.run().unwrap();
         std::hint::black_box(&evaluation);
     }
     let full = started.elapsed();
-    let mut evaluations: Vec<Evaluation> = universe.iter().map(|bars| Evaluation::new(&program, &plan, bars.bars())).collect();
+    let mut evaluations: Vec<Evaluation> = universe.iter().map(|bars| Evaluation::new(&program.graph, &program.params, &plan, bars.bars())).collect();
     for evaluation in &mut evaluations {
         evaluation.run().unwrap();
     }

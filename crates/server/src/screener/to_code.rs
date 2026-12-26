@@ -343,7 +343,7 @@ mod tests {
             }
             let c = crate::backtest_run::columns(bars, range);
             let input = script::exec::Bars::new(&c.open, &c.high, &c.low, &c.close, &c.volume, &c.value).unwrap();
-            let mut evaluation = script::exec::Evaluation::new(&program, &plan, input);
+            let mut evaluation = script::exec::Evaluation::new(&program.graph, &program.params, &plan, input);
             evaluation.run().unwrap();
             let last = match evaluation.column(when) {
                 Some(script::exec::Column::Condition(v)) => v.last().copied().unwrap_or(false),

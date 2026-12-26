@@ -42,12 +42,12 @@ fn every_builtin_ignores_bars_after_the_one_it_answers_for() {
     let original = Synthetic::new(1_200, 0xfeed);
     let program = every_builtin_program();
     let plan = Plan::new(&program);
-    let mut base = Evaluation::new(&program, &plan, original.bars());
+    let mut base = Evaluation::new(&program.graph, &program.params, &plan, original.bars());
     base.run().unwrap();
     for (keep, seed) in [(1usize, 3u64), (30, 5), (257, 7), (600, 11), (1_199, 13)] {
         let changed = original.with_new_future(keep, seed);
         assert_ne!(changed.close[keep..], original.close[keep..]);
-        let mut other = Evaluation::new(&program, &plan, changed.bars());
+        let mut other = Evaluation::new(&program.graph, &program.params, &plan, changed.bars());
         other.run().unwrap();
         for &id in plan.order() {
             let (a, b) = (base.column(id).unwrap(), other.column(id).unwrap());
@@ -63,7 +63,7 @@ fn identical_expressions_are_computed_once() {
     let plan = Plan::new(&program);
     let sma_nodes = plan.order().iter().filter(|id| program.graph.describe(**id) == "sma(close, 20)").count();
     assert_eq!(sma_nodes, 1);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     assert_eq!(evaluation.run().unwrap(), plan.order().len());
     assert_eq!(plan.order().len(), 6);
     assert_eq!(evaluation.run().unwrap(), 0);
@@ -82,7 +82,7 @@ fn changing_one_param_recomputes_only_its_dependents() {
     assert!(plan.depends_on(calm).is_empty());
     assert_eq!(plan.depends_on(*when).ids().collect::<Vec<_>>(), [ParamId(0), ParamId(1)]);
 
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     evaluation.run().unwrap();
     let calm_before = evaluation.column(calm).unwrap().clone();
     evaluation.set_param(ParamId(0), 8.0).unwrap();
@@ -93,7 +93,7 @@ fn changing_one_param_recomputes_only_its_dependents() {
 
     let rewritten = compiled(&source.replace("param(5, 2, 30)", "param(8, 2, 30)"));
     let rewritten_plan = Plan::new(&rewritten);
-    let mut fresh = Evaluation::new(&rewritten, &rewritten_plan, bars.bars());
+    let mut fresh = Evaluation::new(&rewritten.graph, &rewritten.params, &rewritten_plan, bars.bars());
     fresh.run().unwrap();
     let Some(Action::Buy { when: fresh_when, .. }) = rewritten.buy() else { panic!() };
     assert!(same(evaluation.column(*when).unwrap(), fresh.column(*fresh_when).unwrap()));
@@ -104,7 +104,7 @@ fn params_outside_their_range_or_lengths_that_become_invalid_are_errors() {
     let bars = Synthetic::new(100, 5);
     let program = compiled("n = param(10, 2, 30)\nm = param(1, 0, 2)\nbuy(when=sma(close, n - m * 5) > 0)\n");
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     assert!(matches!(evaluation.set_param(ParamId(0), 31.0), Err(ExecError::ParamOutOfRange { .. })));
     evaluation.set_param(ParamId(0), 2.0).unwrap();
     let error = evaluation.run().unwrap_err();
@@ -142,6 +142,6 @@ fn empty_bars_run_without_panicking() {
     let bars = Synthetic::new(0, 1);
     let program = every_builtin_program();
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     evaluation.run().unwrap();
 }

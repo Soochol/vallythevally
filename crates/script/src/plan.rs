@@ -61,10 +61,13 @@ pub struct CrossNode {
 
 impl Plan {
     pub fn new(program: &Program) -> Plan {
-        let graph = &program.graph;
+        Plan::rooted(&program.graph, program.actions.iter().flat_map(|a| a.action.exprs()))
+    }
+
+    pub fn rooted(graph: &Graph, roots: impl IntoIterator<Item = ExprId>) -> Plan {
         let mut depends = vec![ParamSet::default(); graph.len()];
         let mut after_cross = vec![false; graph.len()];
-        let order = reachable(graph, program.actions.iter().flat_map(|a| a.action.exprs()));
+        let order = reachable(graph, roots);
         for &id in &order {
             let index = id.index();
             let node = graph.node(id);

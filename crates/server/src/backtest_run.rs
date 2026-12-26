@@ -898,7 +898,7 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str, should_stop: &(
     if let Some(market) = prepared.stock(position, &data).market {
         script_bars = script_bars.with_market(market).map_err(internal)?;
     }
-    let mut evaluation = script::exec::Evaluation::new(program, &plan, script_bars);
+    let mut evaluation = script::exec::Evaluation::new(&program.graph, &program.params, &plan, script_bars);
     let frames = data.frames();
     for frame in &frames {
         let mut frame_bars = script::exec::Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value).map_err(internal)?;

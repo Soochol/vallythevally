@@ -124,7 +124,7 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
         .expect("plot");
     let plan = Plan::new(&program);
     let days = bars.korean_days();
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars().with_days(&days).unwrap());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars().with_days(&days).unwrap());
     evaluation.run().unwrap();
     match evaluation.column(id) {
         Some(Column::Series(values)) => values.clone(),
