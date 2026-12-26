@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRequest } from "../../api/generated/ScreenerHistoryRequest";
@@ -9,7 +9,9 @@ import type { Screens } from "../../api/generated/Screens";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useServerModeStore } from "../../api/serverMode";
 import { windowId } from "../../layout/kinds";
+import { DELETED_INDICATOR } from "../../lib/customCondition";
 import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
+import { useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -548,6 +550,7 @@ test("서버 422 거부 뒤 조건을 고치면 거부 띠가 바로 사라지�
         selected: null,
         run: {
           kind: "refused",
+          stamp: "",
           screen: DAILY_SCREEN,
           from: "2025-12-19",
           to: "2026-12-18",
@@ -602,4 +605,44 @@ test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행만 �
   const renderedRows = document.querySelectorAll("tbody tr[data-row-key]");
   expect(renderedRows.length).toBeLessThan(80);
   expect(document.querySelector("tr.scr-day")).toBeNull();
+});
+
+const CUSTOM_SCREEN: Screen = {
+  id: "custom",
+  name: "내 지표 조건식",
+  markets: [],
+  exclude: [],
+  conditions: [{ kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "breakout", output: { from: "variable", name: "매수신호" }, test: { kind: "holds" } }],
+};
+
+const holdIndicator = (source: string) => useCustomIndicators.setState({
+  status: "ready",
+  entries: [{ id: "breakout", name: "돌파", source, look: { place: null, plots: [] }, revision: 1, definition: { choices: [{ from: "variable", name: "매수신호", boolean: true }], params: [], unscreenable: null } as never }],
+});
+
+test("지표를 지우면 과거 탭도 오늘 탭과 같은 이유를 보이고 검색하지 않으며, 지표 코드가 바뀌면 옛 결과를 거둔다", async () => {
+  const env = setupServer([CUSTOM_SCREEN]);
+  useCustomIndicators.setState({ status: "ready", entries: [] });
+  renderWindowedPanel();
+  await screen.findByText("내 지표 조건식");
+  expect(await screen.findByText(`조건 1: ${DELETED_INDICATOR}`)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  const past = await screen.findByRole("region", { name: "과거 결과" });
+  expect(within(past).getByText("찾지 않았습니다")).toBeTruthy();
+  expect(within(past).getByText(`조건 1: ${DELETED_INDICATOR}`)).toBeTruthy();
+  const search = within(document.querySelector<HTMLElement>('[data-slot="period"]')!).getByRole<HTMLButtonElement>("button", { name: "검색" });
+  expect(search.disabled).toBe(true);
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  expect(env.historyReqs).toHaveLength(0);
+
+  act(() => holdIndicator("매수신호 = close > open"));
+  expect(search.disabled).toBe(false);
+  fireEvent.click(search);
+  await within(past).findByRole("table");
+  expect(env.historyReqs).toHaveLength(1);
+
+  act(() => holdIndicator("매수신호 = close < open"));
+  expect(within(past).queryByRole("table")).toBeNull();
+  expect(within(past).getByText("기간을 고르고 검색을 누르세요")).toBeTruthy();
 });
