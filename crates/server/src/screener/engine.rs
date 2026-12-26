@@ -48,6 +48,10 @@ fn midnight(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, TimeOfDay::MIDNIGHT)
 }
 
+fn bar_time(first_observation_day: KstDate) -> f64 {
+    midnight(first_observation_day).unix() as f64
+}
+
 impl Cells {
     pub(super) fn new(period: Period, days: &[KstDate]) -> Cells {
         let mut start_days = Vec::new();
@@ -82,6 +86,18 @@ impl Cells {
 
     pub(super) fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
         usize::try_from(cell).ok().and_then(|i| self.first_observation_days.get(i).copied())
+    }
+
+    pub(super) fn start_day(&self, cell: u32) -> KstDate {
+        self.start_days[cell as usize]
+    }
+
+    pub(super) fn bar_times(&self) -> Vec<f64> {
+        self.first_observation_days.iter().map(|&day| bar_time(day)).collect()
+    }
+
+    pub(super) fn day_numbers(&self) -> Vec<u32> {
+        cell_days(&CalendarView { base: self, extra: None })
     }
 
     fn view<'a>(&'a self, period: Period, extra_day: Option<KstDate>) -> CalendarView<'a> {
@@ -220,17 +236,17 @@ fn standing(line: &Line, stock: &Stock<'_>, cells: &CalendarView<'_>, series: &S
 }
 
 #[derive(Clone, Copy)]
-struct Lookback {
-    bars: i64,
-    recent: u64,
+pub(super) struct Lookback {
+    pub(super) bars: i64,
+    pub(super) recent: u64,
 }
 
 impl Lookback {
-    fn of_line(line: &Line) -> Lookback {
+    pub(super) fn of_line(line: &Line) -> Lookback {
         Lookback { bars: line.needed_bars(), recent: u64::from(line.recent_bars) }
     }
 
-    fn of_custom(custom: &CustomLine) -> Lookback {
+    pub(super) fn of_custom(custom: &CustomLine) -> Lookback {
         Lookback { bars: i64::try_from(custom.judge.needed_bars()).unwrap_or(i64::MAX), recent: custom.recent_bars }
     }
 }
@@ -567,7 +583,7 @@ struct Survivor {
 
 fn cell_days(cells: &CalendarView<'_>) -> Vec<u32> {
     (0..cells.len() as Cell)
-        .map(|cell| day_number(midnight(cells.first_observation_day(cell).expect("달력 칸의 첫 관측일")).unix() as f64))
+        .map(|cell| day_number(bar_time(cells.first_observation_day(cell).expect("달력 칸의 첫 관측일"))))
         .collect()
 }
 

@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use domain::KstDate;
 
 use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
-use super::engine::{Cells, change_rate};
+use super::custom::{CustomLine, Customs, StockSeries};
+use super::engine::{Cells, Lookback, change_rate};
 use super::line::{Cell, Kind, Line};
 use super::memory::fold::PreviewBuf;
 use super::memory::{Edition, StoredStock};
@@ -18,7 +19,7 @@ use super::rules::{Invalid, RunnableScreen};
 use super::store::{MicroSums, StoreError, exclusion_mask, price_of};
 use crate::api::{
     self, BarField, Condition, ExcludeKind, Screen, ScreenPeriod, ScreenerHistoryExcluded, ScreenerHistoryRefusal,
-    ScreenerHistoryRefusalTarget, ScreenerHistoryResult, ScreenerHistoryRow, ScreenerHistorySort, SymbolCode,
+    ScreenerHistoryRefusalTarget, ScreenerHistoryResult, ScreenerHistoryRow, ScreenerHistorySort, ScreenerSignal, SymbolCode,
 };
 use crate::compute_gate::Stop;
 
@@ -35,12 +36,12 @@ const WORK_CHUNK_STOCKS: usize = 32;
 const RANK_REASON: &str = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 const QUOTE_REASON: &str = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 const MINUTE_PERIOD_REASON: &str = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
-const CUSTOM_INDICATOR_REASON: &str = "내 지표 조건은 지난 날짜에는 실행할 수 없습니다";
 
 #[derive(Debug)]
 pub(crate) enum HistoryRunError {
     Stopped(Stop),
     Store(StoreError),
+    Unbound,
 }
 
 impl From<StoreError> for HistoryRunError {
@@ -114,8 +115,8 @@ fn condition_refusal(condition: &Condition) -> Option<&'static str> {
     match *condition {
         Condition::Rank { .. } => Some(RANK_REASON),
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => Some(QUOTE_REASON),
-        Condition::CustomIndicator { .. } => Some(CUSTOM_INDICATOR_REASON),
-        Condition::NewHigh { period, .. }
+        Condition::CustomIndicator { period, .. }
+        | Condition::NewHigh { period, .. }
         | Condition::NewLow { period, .. }
         | Condition::ValueRange { period, .. }
         | Condition::Change { period, .. }
@@ -167,7 +168,7 @@ fn merge_standing(current: Standing, next: Standing) -> Standing {
 }
 
 fn standing_at_bar(
-    line: &Line,
+    lookback: Lookback,
     stock: &StoredStock,
     cal: &Cells,
     start: Option<Cell>,
@@ -175,19 +176,19 @@ fn standing_at_bar(
     bar_idx: usize,
 ) -> Standing {
     let as_of_cell = Cell::from(cells[bar_idx]);
-    if start.is_some_and(|s| as_of_cell - s + 1 < line.needed_bars()) {
+    if start.is_some_and(|s| as_of_cell - s + 1 < lookback.bars) {
         return Standing::ListedTooShort;
     }
     let total_len = bar_idx + 1;
     let stored_from_listing = stock.first_day.zip(stock.listed_on).is_some_and(|(stored, listed)| stored <= listed);
     if stock.complete || stored_from_listing {
-        return if (total_len as i64) < line.needed_bars() {
+        return if (total_len as i64) < lookback.bars {
             Standing::ListedTooShort
         } else {
             Standing::Judged
         };
     }
-    let needed = (u64::from(line.recent_bars) - 1) + line.needed_bars() as u64;
+    let needed = (lookback.recent - 1).saturating_add(lookback.bars as u64);
     let Some(first_idx) = (total_len as u64).checked_sub(needed) else {
         return Standing::HistoryShort;
     };
@@ -272,6 +273,7 @@ struct WorkerScratch {
     window: VecDeque<(usize, u128)>,
     higher: [PeriodScratch; 2],
     preview_buf: PreviewBuf,
+    matched: Vec<Vec<u32>>,
 }
 
 #[derive(Default)]
@@ -283,17 +285,25 @@ struct WorkerOutput {
     history_short: u32,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn eval_stock(
-    edition: &Edition,
-    screen: &RunnableScreen,
-    ordered_lines: &[&Line],
-    stock_idx: usize,
+struct HistoryPlan<'a> {
+    edition: &'a Edition,
+    screen: &'a RunnableScreen,
+    lines: Vec<&'a Line>,
+    customs: &'a [CustomLine],
+    lookbacks: Vec<(ScreenPeriod, Lookback)>,
+    day_numbers: Vec<u32>,
+    bar_times: [Vec<f64>; 2],
     from: KstDate,
     to: KstDate,
+}
+
+fn eval_stock(
+    plan: &HistoryPlan<'_>,
+    stock_idx: usize,
     scratch: &mut WorkerScratch,
     out: &mut WorkerOutput,
 ) -> Result<(), StoreError> {
+    let &HistoryPlan { edition, screen, from, to, .. } = plan;
     let stock = &edition.stocks[stock_idx];
     let bars = edition.bars(CalendarPeriod::Day);
     let range = bars.range(stock_idx);
@@ -312,8 +322,8 @@ fn eval_stock(
     scratch.eligible.resize(check_len, false);
 
     let mut need_higher = [false; 2];
-    for &line in ordered_lines {
-        if let Some(hp) = HigherPeriod::of(line.period) {
+    for &(period, _) in &plan.lookbacks {
+        if let Some(hp) = HigherPeriod::of(period) {
             need_higher[hp.index()] = true;
         }
     }
@@ -358,13 +368,13 @@ fn eval_stock(
         }
         let off = i - check_start;
         let mut st = Standing::Judged;
-        for &line in ordered_lines {
-            let line_st = if line.period == ScreenPeriod::Day {
-                standing_at_bar(line, stock, day_cal, day_start, cells, i)
-            } else if let Some(hp) = HigherPeriod::of(line.period) {
+        for &(period, lookback) in &plan.lookbacks {
+            let line_st = if period == ScreenPeriod::Day {
+                standing_at_bar(lookback, stock, day_cal, day_start, cells, i)
+            } else if let Some(hp) = HigherPeriod::of(period) {
                 let idx = hp.index();
                 let slot = higher_slots[idx].as_ref().unwrap();
-                standing_at_bar(line, stock, slot.cal, slot.start, slot.series.cells, scratch.higher[idx].indices[off] as usize)
+                standing_at_bar(lookback, stock, slot.cal, slot.start, slot.series.cells, scratch.higher[idx].indices[off] as usize)
             } else {
                 Standing::HistoryShort
             };
@@ -492,7 +502,7 @@ fn eval_stock(
     }
 
     let day_series = PeriodSeries { bars, range: range.clone(), cells };
-    for &line in ordered_lines {
+    for &line in &plan.lines {
         let alive = if line.period == ScreenPeriod::Day {
             eval::apply_line(
                 line,
@@ -527,6 +537,38 @@ fn eval_stock(
         }
     }
 
+    let mut day_judged: Option<StockSeries> = None;
+    scratch.matched.resize_with(plan.customs.len(), Vec::new);
+    for (custom, matched) in plan.customs.iter().zip(&mut scratch.matched) {
+        if let Some(pace) = &screen.tuning.pace {
+            pace(&custom.indicator_id);
+        }
+        matched.clear();
+        matched.resize(check_len, 0);
+        let alive = if custom.period == ScreenPeriod::Day {
+            let needed = check_start + scratch.eligible.iter().rposition(|&b| b).map_or(0, |last| last + 1);
+            let series = day_judged.get_or_insert_with(|| {
+                StockSeries::calendar(bars, range.start..range.start + needed, &plan.day_numbers, None)
+            });
+            eval::apply_custom_daily(custom, series, check_start, &mut scratch.eligible, matched)
+        } else if let Some(hp) = HigherPeriod::of(custom.period) {
+            let idx = hp.index();
+            let slot = higher_slots[idx].as_ref().unwrap();
+            let period_scratch = &mut scratch.higher[idx];
+            if !period_scratch.active_ready {
+                eval::build_active_bars(bars, range.clone(), cells, slot.cal, check_start, hi_idx, period_scratch);
+                period_scratch.active_ready = true;
+            }
+            eval::apply_custom_higher(custom, &slot.series, &plan.bar_times[idx], period_scratch, &mut scratch.eligible, matched)
+        } else {
+            scratch.eligible.fill(false);
+            false
+        };
+        if !alive {
+            return Ok(());
+        }
+    }
+
     let traded_col = bars.column(BarField::TradedValue);
     let mut emitted_for_stock = false;
     for i in lo_idx..hi_idx {
@@ -541,6 +583,22 @@ fn eval_stock(
                 None
             };
             let traded_million_won = Some(traded_col.at(range.start + i) as u64);
+            let signals = plan
+                .customs
+                .iter()
+                .zip(&scratch.matched)
+                .map(|(custom, matched)| {
+                    let at = matched[i - check_start] as usize;
+                    let (calendar, cell) = match HigherPeriod::of(custom.period) {
+                        Some(hp) => {
+                            let slot = higher_slots[hp.index()].as_ref().unwrap();
+                            (slot.cal, slot.series.cells[at])
+                        }
+                        None => (day_cal, cells[at]),
+                    };
+                    ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(calendar.start_day(cell)), at: None }
+                })
+                .collect();
             out.rows.push(ScreenerHistoryRow {
                 symbol: SymbolCode(stock.code.as_str().to_owned()),
                 name: stock.name.clone(),
@@ -548,6 +606,7 @@ fn eval_stock(
                 close: close_price.to_f64(),
                 change_rate: rate,
                 traded_million_won,
+                signals,
             });
             emitted_for_stock = true;
         }
@@ -628,8 +687,31 @@ pub(crate) fn run_history(
         .map(|(idx, _)| idx)
         .collect();
 
+    let Customs::Bound { lines: customs, .. } = &screen.customs else {
+        return Err(HistoryRunError::Unbound);
+    };
     let mut ordered_lines: Vec<&Line> = screen.lines.iter().collect();
     ordered_lines.sort_by_key(|line| (line_cost(line), period_rank(line.period)));
+    let lookbacks = ordered_lines
+        .iter()
+        .map(|&line| (line.period, Lookback::of_line(line)))
+        .chain(customs.iter().map(|custom| (custom.period, Lookback::of_custom(custom))))
+        .collect();
+    let judges = |period: ScreenPeriod| customs.iter().any(|custom| custom.period == period);
+    let times_of = |period: ScreenPeriod, calendar: CalendarPeriod| {
+        if judges(period) { edition.base_cells(calendar).bar_times() } else { Vec::new() }
+    };
+    let plan = HistoryPlan {
+        edition,
+        screen,
+        lines: ordered_lines,
+        customs,
+        lookbacks,
+        day_numbers: if judges(ScreenPeriod::Day) { edition.base_cells(CalendarPeriod::Day).day_numbers() } else { Vec::new() },
+        bar_times: [times_of(ScreenPeriod::Week, CalendarPeriod::Week), times_of(ScreenPeriod::Month, CalendarPeriod::Month)],
+        from,
+        to,
+    };
 
     let threads = if candidates.len() < PARALLEL_MIN_STOCKS {
         1
@@ -644,14 +726,12 @@ pub(crate) fn run_history(
         let mut scratch = WorkerScratch::default();
         let mut out = WorkerOutput::default();
         let mut err = None;
-        for (pos, &stock_idx) in candidates.iter().enumerate() {
-            if pos % WORK_CHUNK_STOCKS == 0
-                && let Some(stop) = check_stop(cancel, deadline)
-            {
+        for &stock_idx in &candidates {
+            if let Some(stop) = check_stop(cancel, deadline) {
                 err = Some(HistoryRunError::Stopped(stop));
                 break;
             }
-            if let Err(e) = eval_stock(edition, screen, &ordered_lines, stock_idx, from, to, &mut scratch, &mut out) {
+            if let Err(e) = eval_stock(&plan, stock_idx, &mut scratch, &mut out) {
                 err = Some(HistoryRunError::Store(e));
                 break;
             }
@@ -662,7 +742,7 @@ pub(crate) fn run_history(
         }]
     } else {
         let next = AtomicUsize::new(0);
-        let ordered_ref = &ordered_lines;
+        let plan_ref = &plan;
         let candidates_ref = &candidates;
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..threads)
@@ -671,16 +751,16 @@ pub(crate) fn run_history(
                         let mut scratch = WorkerScratch::default();
                         let mut out = WorkerOutput::default();
                         loop {
-                            if let Some(stop) = check_stop(cancel, deadline) {
-                                return Err(HistoryRunError::Stopped(stop));
-                            }
                             let start = next.fetch_add(WORK_CHUNK_STOCKS, AtomicOrdering::Relaxed);
                             if start >= candidates_ref.len() {
                                 break;
                             }
                             let end = (start + WORK_CHUNK_STOCKS).min(candidates_ref.len());
                             for &stock_idx in &candidates_ref[start..end] {
-                                eval_stock(edition, screen, ordered_ref, stock_idx, from, to, &mut scratch, &mut out)?;
+                                if let Some(stop) = check_stop(cancel, deadline) {
+                                    return Err(HistoryRunError::Stopped(stop));
+                                }
+                                eval_stock(plan_ref, stock_idx, &mut scratch, &mut out)?;
                             }
                         }
                         Ok(out)

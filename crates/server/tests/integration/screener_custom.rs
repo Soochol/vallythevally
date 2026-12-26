@@ -13,12 +13,12 @@ use common::{ScriptedTransport, Server};
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume, Weekday};
 use market_time::{Clock, kst};
 use serde_json::{Value, json};
-use server::api::{ExcludeKind, Market, Screen, ScreenerLiveRequest, ScreenerResult};
+use server::api::{ExcludeKind, Market, Screen, ScreenerHistoryRequest, ScreenerLiveRequest, ScreenerResult};
 use server::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::minute::{ClosedPeriodEdition, MemoryClosedProvider};
 use server::screener::period::MinutePeriod;
 use server::screener::store::{DayBar, Store, Write};
-use server::screener::{CustomTuning, IndicatorSources, Screener};
+use server::screener::{CUSTOM_TIME_LIMIT, CustomTuning, HistoryFailure, IndicatorSources, Screener};
 use server::shared_data::{DataKind, Header, MinuteBar, MinuteInstrument, MinuteVenue, SharedData, SnapshotBody, SnapshotRow, write_snapshot};
 use server::shared_reads::ReadFailure;
 
@@ -166,6 +166,29 @@ fn codes(result: &ScreenerResult) -> Vec<&str> {
     let mut codes: Vec<&str> = result.rows.iter().map(|row| row.symbol.0.as_str()).collect();
     codes.sort_unstable();
     codes
+}
+
+async fn history_of(screener: &Screener, screen: Screen, sources: IndicatorSources, owner: &str) -> (u16, Value) {
+    let days = days();
+    let request: ScreenerHistoryRequest = serde_json::from_value(json!({"screen": screen, "from": days[0].to_string(), "to": days[8].to_string()})).unwrap();
+    match screener.run_history_screen(request, sources, owner).await {
+        Ok(result) => (200, serde_json::to_value(result).unwrap()),
+        Err(failure) => {
+            let response = match failure {
+                HistoryFailure::Api(failure) => failure.into_response(),
+                refused => refused.into_response(),
+            };
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&body).unwrap())
+        }
+    }
+}
+
+fn history_rows(body: &Value) -> Vec<(&str, &str)> {
+    let mut rows: Vec<(&str, &str)> = body["rows"].as_array().unwrap_or_else(|| panic!("{body}")).iter().map(|row| (row["symbol"].as_str().unwrap(), row["day"].as_str().unwrap())).collect();
+    rows.sort_unstable();
+    rows
 }
 
 async fn refusal(failure: ReadFailure) -> (u16, String) {
@@ -345,6 +368,80 @@ async fn a_screen_over_the_time_limit_fails_alone_and_is_not_remembered() {
     assert_eq!(codes(&rig.run(slow_screen, sources()).await), vec![RISING, TURNING_UP]);
 }
 
+#[tokio::test]
+async fn the_past_search_returns_the_days_an_indicator_first_matched_with_the_variable_and_bar() {
+    let rig = rig().await;
+    let days: Vec<String> = days().iter().map(ToString::to_string).collect();
+    let (status, body) = history_of(&rig.screener, screen_of(vec![holds(5, "mid"), close_at_least(160.0)]), mine(), "me").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(history_rows(&body), [(RISING, days[6].as_str()), (TURNING_DOWN, days[6].as_str())]);
+    for row in body["rows"].as_array().unwrap() {
+        assert_eq!(row["signals"], json!([{"name": "mid", "period": "D", "date": days[5]}]));
+    }
+    let week = custom_on("W", 1, "mine", "fast", json!({"kind": "compare", "op": "above", "against": {"kind": "value", "value": 150.0}}));
+    let (status, body) = history_of(&rig.screener, screen_of(vec![week, holds(5, "mid")]), mine(), "me").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(history_rows(&body), [(RISING, days[7].as_str()), (FALLING, days[5].as_str()), (TURNING_UP, days[5].as_str()), (TURNING_DOWN, days[7].as_str())]);
+    for row in body["rows"].as_array().unwrap() {
+        assert_eq!(row["signals"], json!([{"name": "fast", "period": "W", "date": "2026-11-30"}, {"name": "mid", "period": "D", "date": days[5]}]));
+    }
+    let (status, body) = history_of(&rig.screener, screen_of(vec![close_at_least(150.0)]), IndicatorSources::SignedOut, "me").await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["rows"].as_array().unwrap().iter().all(|row| row.get("signals").is_none()), "{body}");
+}
+
+#[tokio::test]
+async fn the_past_search_refuses_an_indicator_it_cannot_judge_as_the_latest_search_does() {
+    let rig = rig().await;
+    let cases = [
+        (vec![holds(1, "up")], owned(&[])),
+        (vec![holds(1, "up")], owned(&[("other", AVERAGES)])),
+        (vec![holds(1, "nothing")], mine()),
+        (vec![holds(1, "up")], owned(&[("mine", "up = (close\n")])),
+        (vec![holds(1, "up")], IndicatorSources::SignedOut),
+    ];
+    for (conditions, sources) in cases {
+        let latest = refusal(rig.screener.run_shared_with(&screen_of(conditions.clone()), sources.clone()).await.unwrap_err()).await;
+        let (status, body) = history_of(&rig.screener, screen_of(conditions), sources, "me").await;
+        assert_eq!((status, body["error"]["message"].as_str().unwrap()), (latest.0, latest.1.as_str()), "{body}");
+    }
+    let (status, body) = history_of(&rig.screener, screen_of(vec![custom_on("5m", 1, "mine", "up", json!({"kind": "holds"}))]), mine(), "me").await;
+    assert_eq!((status, body["refused"][0]["reason"].as_str()), (422, Some("분봉 조건은 지난 날짜에는 실행할 수 없습니다")), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_past_search_over_the_indicator_time_limit_fails_alone() {
+    let rig = rig().await;
+    let slowed = Arc::new(AtomicBool::new(true));
+    let (entered, waiting) = std::sync::mpsc::channel::<()>();
+    let pace = {
+        let slowed = slowed.clone();
+        move |id: &str| {
+            if id == "slow" && slowed.load(Ordering::SeqCst) {
+                let _ = entered.send(());
+                std::thread::sleep(Duration::from_millis(1_500));
+            }
+        }
+    };
+    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(1), pace: Some(Arc::new(pace)) });
+    let slow_screen = || screen_of(vec![custom_on("D", 1, "slow", "up", json!({"kind": "holds"}))]);
+    let sources = || owned(&[("slow", "up = close > 150\n"), ("mine", AVERAGES)]);
+    let slow = {
+        let (screener, screen, sources) = (rig.screener.clone(), slow_screen(), sources());
+        tokio::spawn(async move { history_of(&screener, screen, sources, "slow").await })
+    };
+    tokio::task::spawn_blocking(move || waiting.recv_timeout(Duration::from_secs(10)).unwrap()).await.unwrap();
+    let (status, body) = history_of(&rig.screener, screen_of(vec![close_at_least(150.0)]), sources(), "other").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(codes(&rig.run(vec![holds(1, "up")], sources()).await), vec![RISING, TURNING_UP]);
+    let (status, body) = slow.await.unwrap();
+    assert_eq!((status, body["error"]["message"].as_str()), (400, Some("과거 실행 시간 한도 1초를 넘어 실행을 멈췄습니다. 기간이나 종목 범위를 줄이세요")), "{body}");
+    slowed.store(false, Ordering::SeqCst);
+    let (status, body) = history_of(&rig.screener, slow_screen(), sources(), "slow").await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!history_rows(&body).is_empty(), "{body}");
+}
+
 fn flat_stock(code: &str, days: &[KstDate], closes: &[u64]) -> KrxStock {
     let bars = days.iter().zip(closes).map(|(&day, &price)| KrxBar { day, open: price, high: price, low: price, close: price, volume: 1_000, traded_million_won: 10, base: price, adjustment_rate: None }).collect();
     KrxStock { code: code.into(), name: format!("가상{code}"), market_code: "0".into(), company_class_name: String::new(), reg_day: days[0], audit_info: "정상".into(), listed_shares: Some(1_000_000), quoted: true, daily: DailyAnswer::Bars, bars }
@@ -398,8 +495,8 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     let (status, body) = operator.run(condition()).await;
     assert_eq!((status, body["error"]["message"].as_str()), (400, Some(missing)));
     let history = json!({"screen": screen_of(condition()), "from": days[0].to_string(), "to": days[8].to_string()});
-    let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history).await;
-    assert_eq!((status, body["refused"][0]["reason"].as_str()), (422, Some("내 지표 조건은 지난 날짜에는 실행할 수 없습니다")), "{body}");
+    let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history.clone()).await;
+    assert_eq!((status, body["error"]["message"].as_str()), (400, Some(missing)), "{body}");
     let (status, body) = operator.send(reqwest::Method::POST, "/api/backtest/from-screen", serde_json::to_value(screen_of(condition())).unwrap()).await;
     assert_eq!((status, body["conditions"].as_u64()), (200, Some(0)), "{body}");
     assert!(body["unsupported"].to_string().contains("내 지표 조건은 전략 코드로 옮길 수 없습니다"), "{body}");
@@ -407,6 +504,9 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     operator.save("up = close > 150\n", 1).await;
     let (status, body) = operator.run(condition()).await;
     assert_eq!((status, operator_hits(&body)), (200, vec!["500001"]), "{body}");
+    let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history.clone()).await;
+    assert_eq!((status, history_rows(&body)), (200, vec![("500001", days[6].to_string().as_str()), ("500002", days[0].to_string().as_str())]), "{body}");
+    assert_eq!(body["rows"][0]["signals"], json!([{"name": "up", "period": "D", "date": days[6].to_string()}]));
     let live = |known: Value| json!({"screen": screen_of(vec![holds(1, "up")]), "known": known});
     let (_, first) = operator.send(reqwest::Method::POST, "/api/screener/live", live(Value::Null)).await;
     operator.save("up = close < 150\n", 2).await;
@@ -442,9 +542,16 @@ fn bench_closes(seed: usize, days: usize) -> Vec<u64> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "전 종목 4,000 × 일봉 2,500 내 지표 조건 시간 계측: VALLY_CARGO_TARGET_DIR=target/bench CARGO_PROFILE_DEV_OPT_LEVEL=3"]
-async fn an_indicator_screen_over_the_whole_market_and_its_history_is_timed_without_reuse() {
+struct BenchStore {
+    dir: tempfile::TempDir,
+    store: Store,
+    codes: Vec<StockCode>,
+    last_closes: Vec<u64>,
+    last_day: KstDate,
+    today: KstDate,
+}
+
+fn bench_store() -> BenchStore {
     let through = day(2026, 12, 3);
     let all: Vec<KstDate> = std::iter::successors(Some(day(2014, 1, 1)), |d| Some(d.add_days(1))).take_while(|d| *d <= through).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)).collect();
     let days = &all[all.len() - BENCH_DAYS - 1..];
@@ -479,6 +586,13 @@ async fn an_indicator_screen_over_the_whole_market_and_its_history_is_timed_with
     }
     store.set_last_day(stored_days[BENCH_DAYS - 1]).unwrap();
 
+    BenchStore { dir, store, codes, last_closes, last_day: stored_days[BENCH_DAYS - 1], today }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "전 종목 4,000 × 일봉 2,500 내 지표 조건 시간 계측: VALLY_CARGO_TARGET_DIR=target/bench CARGO_PROFILE_DEV_OPT_LEVEL=3"]
+async fn an_indicator_screen_over_the_whole_market_and_its_history_is_timed_without_reuse() {
+    let BenchStore { dir, store, codes, last_closes, today, .. } = bench_store();
     let now = kst(today, 10, 0, 0);
     let shared_dir = dir.path().join("shared");
     let rows: Vec<SnapshotRow> = codes
@@ -531,4 +645,50 @@ async fn an_indicator_screen_over_the_whole_market_and_its_history_is_timed_with
         std::thread::available_parallelism().map_or(0, |n| n.get()),
     );
     eprintln!("[계측] 모든 값(ms): {:?}", took.iter().map(|ms| ms.round()).collect::<Vec<_>>());
+}
+
+const PAST_BENCH_SOURCE: &str = "배수 = param(1.4, 1, 5, step=0.1, label=\"거래량 배수\")\n이평20 = sma(close, 20)\n이평60 = sma(close, 60)\n이평120 = sma(close, 120)\n정배열 = 이평20 > 이평60 and 이평60 > 이평120\n디데이 = 1 if volume >= shift(volume, 1) * 배수 and shift(volume, 1) > 0 else 0\n돌파 = False\nfor k in range(1, 6):\n    돌파 = 돌파 or (shift(디데이, k) > 0 and high > shift(high, k) and volume > shift(volume, k))\n신호 = 정배열 and 돌파\n";
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "전 종목 4,000 × 일봉 2,500 내 지표 과거 찾기 2년 시간 계측: VALLY_CARGO_TARGET_DIR=target/bench CARGO_PROFILE_DEV_OPT_LEVEL=3"]
+async fn a_two_year_past_search_with_an_indicator_over_the_whole_market_is_timed() {
+    let BenchStore { dir: _dir, store, last_day, today, .. } = bench_store();
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(kst(today, 10, 0, 0)));
+    let judged = Arc::new(AtomicUsize::new(0));
+    let counter = judged.clone();
+    screener.tune_custom(CustomTuning { limit: CUSTOM_TIME_LIMIT, pace: Some(Arc::new(move |_| {
+        counter.fetch_add(1, Ordering::Relaxed);
+    })) });
+    let from = KstDate::new(last_day.year() - 2, last_day.month(), last_day.day()).unwrap();
+
+    for (period, name) in [("D", "일봉"), ("W", "주봉")] {
+        let screen = screen_of(vec![custom_on(period, 1, "mine", "신호", json!({"kind": "holds"}))]);
+        let request: ScreenerHistoryRequest = serde_json::from_value(json!({"screen": screen, "from": from.to_string(), "to": last_day.to_string()})).unwrap();
+        let mut took = Vec::with_capacity(BENCH_RUNS);
+        let (mut total, mut symbols, mut returned) = (0, 0, 0);
+        for round in 0..=BENCH_RUNS {
+            judged.store(0, Ordering::Relaxed);
+            let started = Instant::now();
+            let Ok(result) = screener.run_history_screen(request.clone(), owned(&[("mine", PAST_BENCH_SOURCE)]), "bench").await else {
+                panic!("{name} {round}번째 과거 찾기가 실패했습니다({:.0}ms, 판정 종목 {})", started.elapsed().as_secs_f64() * 1_000.0, judged.load(Ordering::Relaxed));
+            };
+            let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
+            assert_eq!(judged.load(Ordering::Relaxed), BENCH_STOCKS);
+            (total, symbols, returned) = (result.total, result.symbols, result.rows.len());
+            if round > 0 {
+                took.push(elapsed);
+            }
+        }
+        took.sort_by(f64::total_cmp);
+        eprintln!(
+            "[계측] 과거 찾기 {name} 내 지표 조건, 종목 {BENCH_STOCKS} × 일봉 {BENCH_DAYS}, {from}~{last_day}, {BENCH_RUNS}회: 중앙값 {:.0}ms, 최소 {:.0}ms, 최대 {:.0}ms, 맞은 줄 {total}(돌려준 {returned}), 종목 {symbols}, 코어 {}",
+            took[BENCH_RUNS / 2],
+            took[0],
+            took[BENCH_RUNS - 1],
+            std::thread::available_parallelism().map_or(0, |n| n.get()),
+        );
+        eprintln!("[계측] {name} 모든 값(ms): {:?}", took.iter().map(|ms| ms.round()).collect::<Vec<_>>());
+        assert!(total > 0);
+        assert!(took[BENCH_RUNS / 2] < 5_000.0);
+    }
 }
