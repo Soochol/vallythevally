@@ -197,6 +197,12 @@ impl PageProgress {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlankFirstPage {
+    UnknownSymbol,
+    NoBars,
+}
+
 pub(crate) struct ExtendGuard {
     steps: usize,
 }
@@ -579,8 +585,16 @@ impl BarService {
     }
 
     pub(crate) async fn fetch(&self, key: SeriesKey, base: KstDate, cont: Option<&Cont>, prio: Priority) -> Result<Fetched, BarError> {
+        self.fetch_rolled(key, base, cont, prio, BlankFirstPage::UnknownSymbol).await
+    }
+
+    pub(crate) async fn fetch_past(&self, key: SeriesKey, past: KstDate, cont: Option<&Cont>, prio: Priority) -> Result<Fetched, BarError> {
+        self.fetch_rolled(key, past, cont, prio, BlankFirstPage::NoBars).await
+    }
+
+    async fn fetch_rolled(&self, key: SeriesKey, base: KstDate, cont: Option<&Cont>, prio: Priority, blank_first: BlankFirstPage) -> Result<Fetched, BarError> {
         let Some(source_period) = key.period.rollup_source() else {
-            return self.fetch_direct(key, base, cont.map(|c| &c.key), prio).await;
+            return self.fetch_direct(key, base, cont.map(|c| &c.key), prio, blank_first).await;
         };
         let target = key.period;
         let source_key = SeriesKey { period: source_period, ..key };
@@ -592,7 +606,7 @@ impl BarService {
             cont.map(|c| c.key.as_str()),
         );
         loop {
-            let page = self.fetch_direct(source_key, base, cursor.as_ref().map(|c| &c.key), prio).await?;
+            let page = self.fetch_direct(source_key, base, cursor.as_ref().map(|c| &c.key), prio, blank_first).await?;
             let can_split_oldest = page.next.as_ref().is_some_and(|next| !(target.is_intraday() && next.key.as_str() == crate::shared_reads::BEFORE_COLLECTED_DAY));
             match rollup.push_page(page.rows, page.next.as_ref().map(|c| c.key.as_str()), can_split_oldest) {
                 Ok(RollupStep::Ready { rows, carry, next_before }) => {
@@ -611,9 +625,12 @@ impl BarService {
         }
     }
 
-    async fn fetch_direct(&self, key: SeriesKey, base: KstDate, cont: Option<&Cursor>, prio: Priority) -> Result<Fetched, BarError> {
+    async fn fetch_direct(&self, key: SeriesKey, base: KstDate, cont: Option<&Cursor>, prio: Priority, blank_first: BlankFirstPage) -> Result<Fetched, BarError> {
         let scope = MergeScope::Bars(self.resets.load(Ordering::SeqCst));
-        let page = self.source.chart_page(key, base, cont.cloned(), prio, scope).await?;
+        let page = match self.source.chart_page(key, base, cont.cloned(), prio, scope).await {
+            Err(SourceError::UnknownSymbol) if cont.is_some() || blank_first == BlankFirstPage::NoBars => return Ok(Fetched { rows: Vec::new(), next: None }),
+            answer => answer?,
+        };
         Ok(Fetched { rows: page.bars, next: page.next.map(|key| Cont { key, base, received_at: self.clock.now(), pending_source: Vec::new(), source_before: None }) })
     }
 }

@@ -5,6 +5,7 @@ import {
   dayInterval,
   formatKstDate,
   parseKstDate,
+  reachesIntradayYear,
   shiftCalendarMonth,
   stepTradingWeekday,
 } from "./jumpDate";
@@ -93,5 +94,16 @@ describe("shiftCalendarMonth와 canStepNextMonth", () => {
     expect(canStepNextMonth(2026, 11, "2026-11-19")).toBe(false);
     expect(canStepNextMonth(2025, 12, "2026-01-05")).toBe(true);
     expect(canStepNextMonth(2026, 1, "2026-01-05")).toBe(false);
+  });
+});
+
+describe("reachesIntradayYear", () => {
+  test.each([
+    ["2025-12-01", true],
+    ["2026-01-05", true],
+    ["2026-01-06", false],
+    ["2026-02-02", false],
+  ])("2026-12-26에 가장 이른 봉이 %s이면 %s", (oldest, reached) => {
+    expect(reachesIntradayYear(oldest, "2026-12-26")).toBe(reached);
   });
 });

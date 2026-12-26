@@ -1062,6 +1062,25 @@ fn bars_0745_rollover_mid_flight_restarts_cleanly_without_writing_stale_page() {
 }
 
 #[test]
+fn a_blank_row_ends_the_bars_after_received_ones_and_means_unknown_symbol_on_the_first_page() {
+    let mut rig = Rig::at(kst_ms(2026, 11, 9, 10, 1, 0));
+    rig.add_authed_key(1);
+    let blank = minute_bars_json(&[("", "")]);
+    let bars = |symbol: &str| MarketQuery::Bars { symbol: symbol.into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 500, regular_hours: false };
+
+    let first = http_calls(&rig.query(1, bars("005930"))).pop().unwrap();
+    rig.reply(first.id, answer_next(&minute_bars_json(&[("20261106152000", "71200")]), "P2"));
+    let older = http_calls(&rig.tick_at(rig.now_ms + 2_000)).pop().unwrap();
+    assert_eq!(older.continue_key.as_deref(), Some("P2"));
+    let page: BarsPage = ok_dto(&rig.reply(older.id, answer(&blank)), 1);
+    assert_eq!((page.bars.len(), page.next_before), (1, None));
+
+    rig.now_ms += 2_000;
+    let first = http_calls(&rig.query(2, bars("005935"))).pop().unwrap();
+    assert_eq!(market_results(&rig.reply(first.id, answer(&blank))), vec![(2, MarketQueryOutcome::Err { reason: MarketQueryError::UnknownSymbol })]);
+}
+
+#[test]
 fn nxt_empty_responses_return_unknown_symbol_while_combined_returns_ok() {
     let base_ms = kst_ms(2026, 11, 9, 9, 30, 0);
     let mut rig = Rig::at(base_ms);
