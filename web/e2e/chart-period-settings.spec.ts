@@ -267,7 +267,7 @@ async function prepareMinuteLineWithMovingAverage(page: Page) {
   return applyAllBtn;
 }
 
-test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
+test("같은 주기에 모두 적용은 연동 그룹과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
   await openThreeLinkedCharts(page, scenario);
   const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
 

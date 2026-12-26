@@ -40,7 +40,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("현재 세션의 마지막 선택 연동 색 차트에 종목을 열고 작업 영역으로 이동한다", () => {
+test("현재 세션의 마지막 선택 연동 그룹 차트에 종목을 열고 작업 영역으로 이동한다", () => {
   chartsLinked(null, "a", "b");
   useLayoutStore.getState().setLink(windowId("c2"), "b", windowId("c0"));
   expect(readLastLink()).toBe("b");
@@ -51,7 +51,7 @@ test("현재 세션의 마지막 선택 연동 색 차트에 종목을 열고 �
   expect(visited).toEqual(["/chart"]);
 });
 
-test("새로고침 뒤 load()가 localStorage의 직전 연동 색을 스토어에 하이드레이션해 SearchDialog·sendSymbol이 같은 색을 쓴다", () => {
+test("새로고침 뒤 load()가 localStorage의 직전 연동 그룹을 스토어에 하이드레이션해 SearchDialog·sendSymbol이 같은 색을 쓴다", () => {
   chartsLinked("a", "b");
   writeLastLink("b");
   useLayoutStore.getState().load(buildLayout(DEFAULT_LAYOUT.id, "a", "b"));
@@ -63,7 +63,7 @@ test("새로고침 뒤 load()가 localStorage의 직전 연동 색을 스토어�
   expect(visited).toEqual(["/chart"]);
 });
 
-test("다른 레이아웃으로 전환하면 이전 레이아웃의 마지막 연동 색이 초기화되어 새 레이아웃 활성 차트를 가로채지 않는다", () => {
+test("다른 레이아웃으로 전환하면 이전 레이아웃의 마지막 연동 그룹이 초기화되어 새 레이아웃 활성 차트를 가로채지 않는다", () => {
   chartsLinked("a", "b");
   useLayoutStore.getState().load(buildLayout("layout-1", "a", "b"));
   useLayoutStore.getState().setLink(windowId("c1"), "b", windowId("c0"));
@@ -79,7 +79,7 @@ test("다른 레이아웃으로 전환하면 이전 레이아웃의 마지막 �
   expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
 });
 
-test("저장된 마지막 연동 색이 없거나 레이아웃에 없는 색이면 활성 차트의 연동 색을 따른다", () => {
+test("저장된 마지막 연동 그룹이 없거나 레이아웃에 없는 색이면 활성 차트의 연동 그룹을 따른다", () => {
   chartsLinked("a", "b");
   activate(windowId("c1"));
   expect(resolvePageTargetLink()).toBe("b");

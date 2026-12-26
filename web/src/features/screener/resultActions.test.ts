@@ -65,7 +65,7 @@ test.each(["chart", "unmount"])("정보 대기 중 다른 선택은 늦은 응�
   expect(cell().symbol).toBe(change === "chart" ? "035420" : "005930");
 });
 
-test("연동 색이 켜진 스크리너 창은 그 색의 차트로 결과를 열고, 그 색의 차트가 없으면 아무것도 바꾸지 않고 알리지 않는다", async () => {
+test("연동 그룹이 켜진 스크리너 창은 그 색의 차트로 결과를 열고, 그 색의 차트가 없으면 아무것도 바꾸지 않고 알리지 않는다", async () => {
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
@@ -90,7 +90,7 @@ test("연동이 꺼진 창에서 openResultInCell은 활성 칸 차트의 종목
   expect(cell()).toMatchObject({ symbol: "000660", period: "W" });
 });
 
-test("차트 없는 연동 색에서 종목 정보를 기다리는 동안 다른 종목으로 바뀌면 늦은 응답을 버린다", async () => {
+test("차트 없는 연동 그룹에서 종목 정보를 기다리는 동안 다른 종목으로 바뀌면 늦은 응답을 버린다", async () => {
   let resolve: (response: Response) => void = () => {};
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => { resolve = done; })));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
@@ -188,7 +188,7 @@ test("호가비 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 
   expect(cell().chartSettings.indicators.filter((ind) => ind.spec.kind === "quoteRatio")).toHaveLength(1);
 });
 
-test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차트에 jumpCellToDate를 호출하며 차트 주기를 바꾸지 않고 잠긴 창·다른 연동 색은 건드리지 않는다", async () => {
+test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차트에 jumpCellToDate를 호출하며 차트 주기를 바꾸지 않고 잠긴 창·다른 연동 그룹은 건드리지 않는다", async () => {
   const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
   const layoutStore = useLayoutStore.getState();
   const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;

@@ -14,7 +14,7 @@ async function openGroupPalette(page: Page) {
 }
 
 const filterInput = (page: Page) => palette(page).getByRole("textbox", { name: "창 종류 찾기" });
-const kindItem = (page: Page, name: string) => palette(page).getByRole("menuitem", { name: new RegExp(`^${name}`) });
+const kindItem = (page: Page, name: string) => palette(page).getByRole("menuitem", { name: new RegExp(`^${name}( |$)`) });
 
 test.beforeEach(async ({ page, scenario }) => {
   const uiState = scenario.documents.uiState();
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 색 안내가 없다", async ({ page }) => {
+test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 그룹 안내가 없다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -32,7 +32,7 @@ test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 �
   await expect(groupMenu.locator(".window-palette-link")).toHaveCount(0);
   await expect(groupMenu).not.toContainText("↙");
   await expect(groupMenu).not.toContainText("↗");
-  await expect(groupMenu).not.toContainText("연동 색");
+  await expect(groupMenu).not.toContainText("연동 그룹");
   await expect(groupMenu).not.toContainText("종목을 따름");
   await expect(groupMenu).not.toContainText("종목을 보냄");
   await expect(groupMenu).toContainText("누른 채 고르면 열어 둠");

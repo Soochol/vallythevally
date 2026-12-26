@@ -38,7 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("차트 없는 연동 색의 종목만 저장·복원하고 차트·발신 전용·고아 색은 걸러낸다", () => {
+test("차트 없는 연동 그룹의 종목만 저장·복원하고 차트·발신 전용·고아 색은 걸러낸다", () => {
   const layout = chartlessLayout();
   writeGroupSymbols(layout, { a: "000660", c: "035420", d: "IDX:001", e: "005380", f: "051910" });
   expect(JSON.parse(memory.get(groupSymbolsKey(layout.id))!)).toEqual({ v: 1, symbols: { c: "035420", d: "IDX:001" } });
@@ -114,7 +114,7 @@ test("스토어 변경은 차트 없는 연동 종목을 자동 저장·정리�
   expect(readGroupSymbols(state().layout)).toEqual({ f: "000660" });
 });
 
-test("기록이 없는 차트 없는 연동 색만 첫 차트의 종목으로 채우고 레이아웃은 바꾸지 않는다", () => {
+test("기록이 없는 차트 없는 연동 그룹만 첫 차트의 종목으로 채우고 레이아웃은 바꾸지 않는다", () => {
   const layout = chartlessLayout("layout-a");
   memory.set(groupSymbolsKey("layout-a"), JSON.stringify({ v: 1, symbols: { c: "035420" } }));
   state().load(layout);

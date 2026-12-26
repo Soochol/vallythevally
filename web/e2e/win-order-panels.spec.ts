@@ -1423,7 +1423,7 @@ function linkedArrangement(orderLink: LinkColor | null, orderSymbol?: string): (
   ];
 }
 
-test("보유종목 이름을 누르면 같은 연동 색의 차트와 따르는 창이 모두 그 종목으로 바뀐다", async ({ page, scenario }) => {
+test("보유종목 이름을 누르면 같은 연동 그룹의 차트와 따르는 창이 모두 그 종목으로 바뀐다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.holdings = [HOLDING, OTHER_HOLDING];

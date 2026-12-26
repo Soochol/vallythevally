@@ -188,7 +188,7 @@ test("15분봉에는 거래량·총잔량·프로그램 수급이 켜져 있고 
   expect(hub.connections).toHaveLength(0);
 });
 
-test("순위에서 종목을 누르면 같은 연동 색의 모든 창이 그 종목으로 바뀐다", async ({ page, scenario, hub }) => {
+test("순위에서 종목을 누르면 같은 연동 그룹의 모든 창이 그 종목으로 바뀐다", async ({ page, scenario, hub }) => {
   await visit(page, scenario, "realtime");
   const picked = rankingRows(3)[1]!;
 
@@ -252,17 +252,17 @@ test("차트만 연 등급은 허브에 붙지 않고 10호가·체결·프로�
   await expect(loginDialog(page)).toBeVisible();
 });
 
-test("연동 색을 나눠 세 종목을 함께 열어도 로그인 창 없이 모두 실시간으로 바뀐다", async ({ page, scenario, hub }) => {
+test("연동 그룹을 나눠 세 종목을 함께 열어도 로그인 창 없이 모두 실시간으로 바뀐다", async ({ page, scenario, hub }) => {
   await visit(page, scenario, "realtime");
   const linkTo = async (id: string, color: RegExp) => {
     await canvasWindow(page, id).locator(".link-dot").click();
-    await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: color }).click();
-    await expect(page.getByRole("menu", { name: "연동 색" })).toHaveCount(0);
+    await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: color }).click();
+    await expect(page.getByRole("menu", { name: "연동 그룹" })).toHaveCount(0);
   };
-  await linkTo("cell-1", /^B /);
+  await linkTo("cell-1", /^2 /);
   await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
   await typeSymbol(page, HYNIX);
-  await linkTo("book", /^C /);
+  await linkTo("book", /^3 /);
   await headSymbol(page, "book").click();
   await typeSymbol(page, FIRE);
   await expect(chartSymbol(page, 1)).toContainText("삼성전자");
@@ -580,11 +580,11 @@ test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열�
   await expect(chartSymbol(page, 1)).toContainText("분포 ");
 });
 
-test("연동 색을 나눈 방문자 배치를 새 계정이 그대로 이어받는다", async ({ page, scenario }) => {
+test("연동 그룹을 나눈 방문자 배치를 새 계정이 그대로 이어받는다", async ({ page, scenario }) => {
   scenario.publicMode.documents.omitLayouts();
   await visit(page, scenario, "charts");
   await canvasWindow(page, "cell-1").locator(".link-dot").click();
-  await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B / }).click();
+  await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: /^2 / }).click();
   await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
   await typeSymbol(page, HYNIX);
   await expect(chartSymbol(page, 1)).toContainText("삼성전자");

@@ -128,7 +128,7 @@ test("차트가 없는 한 벌에 일반주문 창이 있으면 미리 보기 �
   await moveOnto(page, cell(page));
   const zone = page.locator('[data-symbol-set-zone="left"]');
   await moveOnto(page, zone);
-  const reason = "일반주문 창은 놓은 종목을 저장할 수 없습니다. 같은 색 차트를 꺼내거나 더한 뒤 다시 놓으세요";
+  const reason = "일반주문 창은 놓은 종목을 저장할 수 없습니다. 같은 그룹 차트를 꺼내거나 더한 뒤 다시 놓으세요";
   await expect(page.locator("[data-symbol-set-refusal]")).toHaveText(reason);
   await expect(page.locator("[data-symbol-set-refusal]")).toBeInViewport({ ratio: 1 });
   await expect(page.locator("[data-symbol-set-preview]")).toHaveCount(0);

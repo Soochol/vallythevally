@@ -40,7 +40,7 @@
 
 ## 창 안 줄 순서와 높이
 
-창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이다. 창 머리는 연동 글자, 종목 이름, 창 이름, 도구를 한 줄에 놓고 본문에 종목 줄을 따로 두지 않는다. 창 안의 단추·조각·카드는 면과 테두리 없이 글자색과 굵기로 나타내고(차트 머리의 등락 이유 뱃지만 `--up-soft`·`--down-soft` 면을 가진다) 줄 사이 구분선을 그리지 않는다([ADR 0128](../adr/0128-window-heads-are-one-line-that-starts-with-the-symbol.md), [`window-look.css`](../../web/src/styles/window-look.css)). 좁은 창에서는 사다리 가로 여백이 `--win-pad-x` 아래로 줄어, 호가주문창은 컨테이너 폭 300px 미만([`web/src/styles/order-window.css`](../../web/src/styles/order-window.css)), 10호가창은 240px 미만([`web/src/styles/market-window.css`](../../web/src/styles/market-window.css))에서 2px를 쓴다.
+창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이다. 창 머리는 연동 그룹 숫자, 종목 이름, 창 이름, 도구를 한 줄에 놓고 본문에 종목 줄을 따로 두지 않는다. 창 안의 단추·조각·카드는 면과 테두리 없이 글자색과 굵기로 나타내고(차트 머리의 등락 이유 뱃지는 `--up-soft`·`--down-soft` 면을, 연동 그룹 숫자는 가격 숫자와 구별되게 `--hover` 면을 가진다) 줄 사이 구분선을 그리지 않는다([ADR 0128](../adr/0128-window-heads-are-one-line-that-starts-with-the-symbol.md), [`window-look.css`](../../web/src/styles/window-look.css)). 좁은 창에서는 사다리 가로 여백이 `--win-pad-x` 아래로 줄어, 호가주문창은 컨테이너 폭 300px 미만([`web/src/styles/order-window.css`](../../web/src/styles/order-window.css)), 10호가창은 240px 미만([`web/src/styles/market-window.css`](../../web/src/styles/market-window.css))에서 2px를 쓴다.
 
 | 줄 | 높이 | 부품 |
 | --- | --- | --- |
