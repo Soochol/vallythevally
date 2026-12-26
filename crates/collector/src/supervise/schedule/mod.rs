@@ -27,11 +27,15 @@ use crate::finalize::{COMPLETE_FILE_NAME, recover_all_interrupted_quote_swaps, r
 use crate::keys::{ActiveKey, KeyRole};
 use crate::protocol::QueryLane;
 use crate::shared::{AssignmentPath, AssignmentStore, NightFuturesCollector};
+use key_desk::KeyDesk;
 use report::{Reporter, SharedJobsNotice};
+use rotation::TokenRotation;
 
 mod finalizer;
+mod key_desk;
 mod report;
 mod rest;
+mod rotation;
 mod settings;
 mod stages;
 
@@ -99,6 +103,7 @@ pub struct Daemon {
     finalizer: Arc<dyn FinalizeRunner>,
     clock: Clock,
     lane: IssueLane,
+    desk: KeyDesk,
     reporter: Reporter,
     socket: Option<StatusSocket>,
     query_pool: bool,
@@ -164,7 +169,9 @@ impl Daemon {
         let shared_dir = data_dir.join("shared");
         let today = date_number(injected.clock.now().kst_date());
         let reporter = Reporter::new(injected.clock.clone(), data_dir.clone(), today);
+        let desk = KeyDesk::new(keys.iter().map(|key| key.identity.name.clone()));
         Ok(Daemon {
+            desk,
             keys,
             rest_keys,
             shared: None,
@@ -264,6 +271,7 @@ impl Daemon {
             let api = StatusApi { status: self.reporter.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.supervisor.watch_every };
             tokio::spawn(serve(socket, api, api_shutdown))
         });
+        let rotation_task = tokio::spawn(self.token_rotation().run(shutdown.clone()));
         loop {
             let today = self.clock.now().kst_date();
             if self.run_day(today, &mut shutdown).await.is_err() {
@@ -273,6 +281,9 @@ impl Daemon {
             if stoppable(&mut shutdown, self.clock.sleep_until(midnight)).await.is_err() {
                 break;
             }
+        }
+        if let Err(error) = rotation_task.await {
+            tracing::error!(%error, "토큰 재발급 태스크가 비정상으로 끝났습니다");
         }
         let _ = query_stop.send(true);
         let _ = night_stop.send(true);
@@ -291,28 +302,35 @@ impl Daemon {
         }
     }
 
+    fn token_rotation(&self) -> TokenRotation {
+        let mut keys = self.keys.clone();
+        keys.sort_by(|first, second| first.identity.name.cmp(&second.identity.name));
+        TokenRotation {
+            keys,
+            desk: self.desk.clone(),
+            transport: self.transport.clone(),
+            clock: self.clock.clone(),
+            schedule: self.schedule.clone(),
+            data_dir: self.data_dir.clone(),
+            alerts: self.reporter.alert_handle(),
+        }
+    }
+
     async fn run_day(&mut self, today: KstDate, shutdown: &mut watch::Receiver<bool>) -> Result<(), Halt> {
         let date = date_number(today);
         self.reporter.begin_day(date);
         let times = self.schedule.times_of(today);
-        let mut journal = match Journal::open(journal_path(&self.data_dir, date)) {
+        match Journal::open(journal_path(&self.data_dir, date)) {
             Ok(journal) => {
                 let mut day = DayRun { day: today, date, times, journal, calendar: None, judgment: None, open_minute: None };
                 if let Err(DayEnd::Stopped) = self.stages(&mut day, shutdown).await {
                     return Err(Halt::Stopped);
                 }
-                Some(day.journal)
             }
-            Err(error) => {
-                self.reporter.alert(AlertKind::StageFailed, format!("사건 기록 파일을 열 수 없어 {date}일 일정은 건너뛰고 20:05 토큰 재발급만 합니다: {error}"));
-                None
-            }
-        };
-        self.end_day();
-        match self.daily_reissue(times.close, journal.as_mut(), shutdown).await {
-            Err(DayEnd::Stopped) => Err(Halt::Stopped),
-            Ok(()) | Err(DayEnd::Done) => Ok(()),
+            Err(error) => self.reporter.alert(AlertKind::StageFailed, format!("사건 기록 파일을 열 수 없어 {date}일 일정은 건너뜁니다: {error}")),
         }
+        self.end_day();
+        Ok(())
     }
 
     fn end_day(&mut self) {

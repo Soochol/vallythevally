@@ -4,13 +4,15 @@ use std::time::Duration;
 use broker_io::instance::InstanceLock;
 use broker_io::kiwoom::api::StockQuotes;
 use broker_io::kiwoom::rest::{MergeScope, Priority};
-use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile};
+use broker_io::kiwoom::error::CodeKey;
+use broker_io::kiwoom::token_file::{Saved, SavedAuthBlock, SavedToken, TokenFile, credential_id};
+use broker_io::kiwoom::token_watch::{TokenChange, TokenFileWatch};
 use collector::keys::KeyRole;
 use domain::{KstDate, KstTime, StockCode, Venue};
 use market_time::kst;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
 
-use crate::supervise_day::{Config, Harness, TokenEnd, TokenLife, active_keys, app_key_of, expires_dt};
+use crate::supervise_day::{Config, Harness, Outage, TokenEnd, TokenLife, active_keys, app_key_of, expires_dt};
 
 const KEYS: [&str; 3] = ["collect-01", "collect-02", "spare-01"];
 const SAMPLE_SECS: i64 = 20;
@@ -165,4 +167,236 @@ async fn the_query_pool_keeps_a_token_over_a_trading_day_a_weekend_and_the_next_
     violations.extend(tokenless_overlaps(&lives, start, end));
     assert!(violations.is_empty(), "조회 차선이 모두 토큰 없음인 시간 {gap_secs}초, 위반 {}건\n{}", violations.len(), violations.join("\n"));
     harness.finish().await;
+}
+
+#[derive(Clone, Copy)]
+struct SeedKey {
+    born: KstTime,
+    requested: KstTime,
+    revoked: bool,
+    halted: bool,
+}
+
+impl SeedKey {
+    fn born(at: KstTime) -> SeedKey {
+        SeedKey { born: at, requested: at, revoked: false, halted: false }
+    }
+}
+
+fn seed_value(name: &str) -> String {
+    format!("FAKE-TOKEN-seed-{name}")
+}
+
+fn saturday(hour: u32, minute: u32, second: u32) -> KstTime {
+    kst(day(21), hour, minute, second)
+}
+
+fn friday_evening() -> KstTime {
+    kst(day(20), 20, 5, 0)
+}
+
+fn start_day_off(start: KstTime, outages: Vec<Outage>, seed: impl Fn(&str) -> SeedKey) -> Harness {
+    let config = Config { start, outages, seed_history: false, seed_today_raw: false, ..Config::default() };
+    let harness = Harness::start_with(config, |data| {
+        for key in active_keys(data.parent().unwrap()) {
+            let name = key.identity.name.to_string();
+            let seeded = seed(&name);
+            let lock = InstanceLock::acquire(&key.lock_path).unwrap();
+            let token = (!seeded.revoked).then(|| SavedToken { value: seed_value(&name), expires_dt: expires_dt(seeded.born.plus_secs(DAY_SECS)), issued_at: seeded.born.unix() });
+            let auth_block = seeded.halted.then(|| SavedAuthBlock { detail: CodeKey::Rest(8050), credential: Some(key.identity.app_key_hash.clone()), at: seeded.born.unix() });
+            let saved = Saved { credential: Some(key.identity.app_key_hash), token, last_request_at: seeded.requested.unix(), auth_block, ..Saved::default() };
+            TokenFile::new(key.token_path, &lock).save(&saved).unwrap();
+        }
+    });
+    let mut book = harness.kiwoom.tokens.lock().unwrap();
+    for name in KEYS {
+        let seeded = seed(name);
+        book.born(&app_key_of(name), seed_value(name), seeded.born);
+        if seeded.revoked {
+            book.lives.last_mut().unwrap().ended = Some((seeded.born.plus_secs(1), TokenEnd::Revoked));
+        }
+    }
+    drop(book);
+    harness
+}
+
+fn file_token(harness: &Harness, name: &str) -> Option<String> {
+    let key = active_keys(harness.folder.path()).into_iter().find(|key| key.identity.name.as_str() == name).unwrap();
+    let mut watch = TokenFileWatch::new(key.token_path, credential_id(key.app_key.expose()));
+    match watch.poll().unwrap() {
+        TokenChange::Replaced(token) => token.map(|token| token.value.expose().clone()),
+        TokenChange::Unchanged => unreachable!("처음 읽는다"),
+    }
+}
+
+fn revoked_names(harness: &Harness) -> Vec<String> {
+    let lives = harness.kiwoom.tokens.lock().unwrap().lives.clone();
+    let mut revoked: Vec<(KstTime, String)> = lives.iter().filter_map(|life| life.ended.filter(|(_, cause)| *cause == TokenEnd::Revoked).map(|(at, _)| (at, name_of(&life.app_key).to_owned()))).collect();
+    revoked.sort();
+    revoked.into_iter().map(|(_, name)| name).collect()
+}
+
+fn rotation_alerts(harness: &Harness) -> Vec<String> {
+    harness.status_now().alerts.into_iter().map(|alert| alert.message).filter(|message| message.starts_with("토큰 재발급")).collect()
+}
+
+fn gaps_between(times: &[KstTime]) -> Vec<i64> {
+    times.windows(2).map(|pair| pair[1].unix() - pair[0].unix()).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_revoke_reissues_that_key_alerts_once_and_leaves_the_other_keys_alone() {
+    let outage = Outage { api: "au10002", from: saturday(6, 0, 0), until: saturday(6, 1, 0) };
+    let harness = start_day_off(saturday(6, 0, 0), vec![outage], |_| SeedKey::born(friday_evening()));
+    harness.until(saturday(8, 0, 0)).await;
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (1, 1));
+    let alerts = rotation_alerts(&harness);
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 토큰을 폐기하지 못했습니다"), "{alerts:?}");
+    assert_eq!(file_token(&harness, "collect-01"), Some(seed_value("collect-01")), "키움이 폐기를 못 받았으면 같은 토큰이 돌아온다");
+    assert_eq!(file_token(&harness, "collect-02"), Some(seed_value("collect-02")));
+    assert_eq!(file_token(&harness, "spare-01"), Some(seed_value("spare-01")));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_issue_after_a_revoke_is_retried_after_the_issue_interval_without_revoking_again() {
+    let outage = Outage { api: "au10001", from: saturday(6, 0, 0), until: saturday(6, 5, 0) };
+    let harness = start_day_off(saturday(6, 0, 0), vec![outage], |_| SeedKey::born(friday_evening()));
+    harness.until(saturday(8, 0, 0)).await;
+    assert_eq!(revoked_names(&harness), ["collect-01"]);
+    assert_eq!(harness.recorder.count("au10002"), 1);
+    let issues = harness.recorder.times_of("au10001");
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert!((600..=661).contains(&gaps_between(&issues)[0]), "{issues:?}");
+    let alerts = rotation_alerts(&harness);
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 토큰을 받지 못했습니다"), "{alerts:?}");
+    let token = file_token(&harness, "collect-01").expect("되살린 토큰");
+    assert_ne!(token, seed_value("collect-01"));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_kiwoom_outage_costs_one_key_its_token_until_kiwoom_answers_again() {
+    let outages = ["au10001", "au10002"].map(|api| Outage { api, from: saturday(6, 0, 0), until: saturday(6, 25, 0) }).to_vec();
+    let harness = start_day_off(saturday(6, 0, 0), outages, |_| SeedKey::born(friday_evening()));
+    harness.until(saturday(6, 15, 0)).await;
+    assert_eq!(file_token(&harness, "collect-01"), None);
+    assert_eq!(file_token(&harness, "collect-02"), Some(seed_value("collect-02")));
+    assert_eq!(file_token(&harness, "spare-01"), Some(seed_value("spare-01")));
+    harness.until(saturday(8, 0, 0)).await;
+    assert_eq!(harness.recorder.count("au10002"), 1, "되살릴 때는 폐기하지 않는다");
+    let issues = harness.recorder.times_of("au10001");
+    assert_eq!(issues.len(), 4, "{issues:?}");
+    assert!(gaps_between(&issues).iter().all(|gap| (600..=661).contains(gap)), "{issues:?}");
+    assert_eq!(rotation_alerts(&harness).len(), 1, "{:?}", rotation_alerts(&harness));
+    assert!(file_token(&harness, "collect-01").is_some());
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_after_a_revoke_without_an_issue_gives_that_key_a_token_first_and_never_uses_the_old_one() {
+    let harness = start_day_off(saturday(6, 0, 30), Vec::new(), |name| SeedKey { revoked: name == "collect-02", ..SeedKey::born(friday_evening()) });
+    harness.until(saturday(6, 5, 0)).await;
+    assert_eq!(harness.kiwoom.tokens.lock().unwrap().lives[3].app_key, app_key_of("collect-02"), "토큰이 없는 키가 먼저다");
+    assert_eq!(revoked_names(&harness), ["collect-02", "collect-01", "spare-01"]);
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (2, 3), "토큰이 없는 키는 폐기 요청 없이 발급만 받는다");
+    let token = file_token(&harness, "collect-02").expect("새 토큰");
+    assert_ne!(token, seed_value("collect-02"));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_in_the_daytime_gives_a_tokenless_key_a_token_and_touches_no_other_key() {
+    let harness = start_day_off(saturday(12, 0, 0), Vec::new(), |name| SeedKey { revoked: name == "collect-02", ..SeedKey::born(friday_evening()) });
+    harness.until(saturday(12, 5, 0)).await;
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (0, 1));
+    assert!(file_token(&harness, "collect-02").is_some_and(|token| token != seed_value("collect-02")));
+    assert!(rotation_alerts(&harness).is_empty());
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_daemon_started_after_the_morning_round_began_runs_it_at_once() {
+    let harness = start_day_off(saturday(6, 30, 0), Vec::new(), |_| SeedKey::born(friday_evening()));
+    harness.until(saturday(6, 35, 0)).await;
+    assert_eq!(revoked_names(&harness), KEYS);
+    let issues = harness.recorder.times_of("au10001");
+    assert_eq!(issues.len(), 3, "{issues:?}");
+    assert!(issues[0] < saturday(6, 30, 2), "{issues:?}");
+    assert_eq!(gaps_between(&issues), [30, 30]);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_inside_a_round_does_not_rotate_the_keys_that_are_done() {
+    let harness = start_day_off(saturday(6, 1, 0), Vec::new(), |name| SeedKey::born(if name == "collect-01" { saturday(6, 0, 1) } else { friday_evening() }));
+    harness.until(saturday(8, 0, 0)).await;
+    assert_eq!(revoked_names(&harness), ["collect-02", "spare-01"]);
+    assert_eq!(harness.recorder.count("au10001"), 2);
+    assert_eq!(file_token(&harness, "collect-01"), Some(seed_value("collect-01")));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_daemon_started_after_the_morning_round_closed_runs_no_late_round() {
+    for start in [saturday(7, 21, 0), saturday(8, 0, 0)] {
+        let harness = start_day_off(start, Vec::new(), |_| SeedKey::born(friday_evening()));
+        harness.until(saturday(19, 50, 0)).await;
+        assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (0, 0), "{start}");
+        harness.finish().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_key_inside_its_issue_interval_keeps_its_token_until_it_can_be_issued_again() {
+    let harness = start_day_off(saturday(6, 0, 0), Vec::new(), |name| {
+        let seeded = SeedKey::born(friday_evening());
+        if name == "collect-01" { SeedKey { requested: saturday(5, 55, 0), ..seeded } } else { seeded }
+    });
+    harness.until(saturday(6, 4, 50)).await;
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (0, 0));
+    assert_eq!(file_token(&harness, "collect-01"), Some(seed_value("collect-01")));
+    harness.until(saturday(6, 7, 0)).await;
+    assert_eq!(revoked_names(&harness), KEYS);
+    let revokes = harness.recorder.times_of("au10002");
+    assert!(revokes[0] >= saturday(6, 5, 0), "{revokes:?}");
+    assert!(rotation_alerts(&harness).is_empty());
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halted_key_is_alerted_and_skipped_while_the_other_keys_are_rotated() {
+    let harness = start_day_off(saturday(6, 0, 0), Vec::new(), |name| SeedKey { halted: name == "collect-01", ..SeedKey::born(friday_evening()) });
+    harness.until(saturday(8, 0, 0)).await;
+    assert_eq!(revoked_names(&harness), ["collect-02", "spare-01"]);
+    assert_eq!(harness.recorder.count("au10001"), 2);
+    let alerts = rotation_alerts(&harness);
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 멈춘 키라 건너뜁니다"), "{alerts:?}");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_finalize_still_running_at_the_morning_round_does_not_delay_it() {
+    let config = Config { start: kst(day(18), 21, 0, 0), hold_finalize: Duration::from_secs(12 * 60 * 60), seed_history: false, ..Config::default() };
+    let harness = Harness::start_with(config, |_| {});
+    harness.until(kst(day(19), 6, 2, 0)).await;
+    assert_eq!(harness.finalize_runs(), (1, 0), "전날 정리가 아직 돌고 있다");
+    let revokes = harness.recorder.times_of("au10002");
+    assert_eq!(revokes.len(), 3, "{revokes:?}");
+    assert!(revokes.iter().all(|at| *at >= kst(day(19), 6, 0, 0)), "{revokes:?}");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shutdown_between_a_revoke_and_its_issue_still_issues_the_token() {
+    let mut harness = start_day_off(saturday(5, 59, 0), Vec::new(), |_| SeedKey::born(friday_evening()));
+    *harness.kiwoom.token_latency.lock().unwrap() = TOKEN_LATENCY;
+    harness.until(saturday(6, 0, 1)).await;
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (1, 0));
+    harness.stop().await;
+    assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (1, 1));
+    assert!(file_token(&harness, "collect-01").is_some_and(|token| token != seed_value("collect-01")));
 }

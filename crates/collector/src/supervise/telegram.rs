@@ -168,7 +168,7 @@ fn classify_stage_failed(date: u32, message: &str) -> (AlertCode, String, String
         return (
             AlertCode::StageDegraded,
             target,
-            "마감 뒤 토큰 재발급 실패".to_owned(),
+            "정기 토큰 재발급 실패".to_owned(),
             "collector status --state ~/.local/state/vallythevally/collector".to_owned(),
         );
     }

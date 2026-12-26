@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use server::alert::MarketContext;
 use market_time::Clock;
@@ -28,7 +29,7 @@ pub(super) struct Reporter {
     phase: DayPhase,
     universe_changes: Option<Diff>,
     observation_day: Option<ObservationDay>,
-    own_alerts: Vec<Alert>,
+    own_alerts: Arc<Mutex<Vec<Alert>>>,
     supervised: Option<DaemonStatus>,
     shared: SharedReport,
     shared_jobs: Option<SharedJobsState>,
@@ -40,10 +41,40 @@ pub(super) struct Reporter {
     context: watch::Sender<MarketContext>,
 }
 
+fn raised(clock: &Clock, kind: AlertKind, message: String) -> Alert {
+    tracing::warn!(?kind, %message, "데몬 경보");
+    Alert { at: kst_stamp(clock.now()), kind, message }
+}
+
+fn lock(alerts: &Mutex<Vec<Alert>>) -> MutexGuard<'_, Vec<Alert>> {
+    alerts.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) struct AlertHandle {
+    own_alerts: Arc<Mutex<Vec<Alert>>>,
+    sender: watch::Sender<DaemonStatus>,
+    clock: Clock,
+    telegram: Option<AlertTelegram>,
+    context: watch::Receiver<MarketContext>,
+}
+
+impl AlertHandle {
+    pub(super) fn alert(&self, kind: AlertKind, message: String) {
+        let alert = raised(&self.clock, kind, message);
+        if let Some(telegram) = &self.telegram {
+            let ctx = *self.context.borrow();
+            telegram.alert(ctx, &alert);
+        }
+        let mut own_alerts = lock(&self.own_alerts);
+        own_alerts.push(alert.clone());
+        self.sender.send_modify(|status| status.alerts.push(alert));
+    }
+}
+
 impl Reporter {
     pub(super) fn new(clock: Clock, data_dir: PathBuf, date: u32) -> Reporter {
         let sender = watch::channel(DaemonStatus { date, phase: DayPhase::OffHours, ..DaemonStatus::default() }).0;
-        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Vec::new(), supervised: None, shared: SharedReport::default(), shared_jobs: None, shared_jobs_warning: None, announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false, context: watch::channel(MarketContext::new(date, market_phase(DayPhase::OffHours), market_observation(None))).0 }
+        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Arc::default(), supervised: None, shared: SharedReport::default(), shared_jobs: None, shared_jobs_warning: None, announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false, context: watch::channel(MarketContext::new(date, market_phase(DayPhase::OffHours), market_observation(None))).0 }
     }
 
     pub(super) fn use_telegram(&mut self, telegram: Option<AlertTelegram>) {
@@ -86,12 +117,17 @@ impl Reporter {
         })
     }
 
+    pub(super) fn alert_handle(&self) -> AlertHandle {
+        AlertHandle { own_alerts: self.own_alerts.clone(), sender: self.sender.clone(), clock: self.clock.clone(), telegram: self.telegram.clone(), context: self.context.subscribe() }
+    }
+
     pub(super) fn begin_day(&mut self, date: u32) {
         self.date = date;
         self.phase = DayPhase::OffHours;
         self.universe_changes = None;
         self.observation_day = None;
-        self.own_alerts.clear();
+        let today = format!("{:04}-{:02}-{:02}", date / 10_000, date / 100 % 100, date % 100);
+        lock(&self.own_alerts).retain(|alert| alert.at.starts_with(&today));
         self.supervised = None;
         self.shared = SharedReport::default();
         self.announced_shared.clear();
@@ -196,12 +232,11 @@ impl Reporter {
     }
 
     pub(super) fn alert(&mut self, kind: AlertKind, message: String) {
-        tracing::warn!(?kind, %message, "데몬 경보");
-        let alert = Alert { at: kst_stamp(self.clock.now()), kind, message };
+        let alert = raised(&self.clock, kind, message);
         if let Some(telegram) = &self.telegram {
             telegram.alert(self.market_context(), &alert);
         }
-        self.own_alerts.push(alert);
+        lock(&self.own_alerts).push(alert);
         self.publish();
     }
 
@@ -212,7 +247,8 @@ impl Reporter {
         };
         let mut keys = keys;
         keys.extend(self.shared.keys.iter().cloned());
-        let mut alerts = self.own_alerts.clone();
+        let own_alerts = lock(&self.own_alerts);
+        let mut alerts = own_alerts.clone();
         alerts.extend(supervised_alerts);
         alerts.extend(self.shared.alerts.iter().cloned());
         alerts.sort_by(|first, second| first.at.cmp(&second.at));

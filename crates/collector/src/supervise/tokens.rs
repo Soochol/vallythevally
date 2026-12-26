@@ -32,6 +32,12 @@ pub enum Issue {
     UpstreamDown(Duration),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renewal {
+    pub revoke_failure: Option<String>,
+    pub issue: Issue,
+}
+
 pub struct KeyTokens {
     rest: KiwoomRest,
     clock: Clock,
@@ -79,10 +85,9 @@ impl KeyTokens {
         let _ = self.rest.auth().invalidate(TokenGen(generation));
     }
 
-    pub fn mark_current_stale(&self) {
-        if let Some(generation) = self.rest.auth().issued_generation() {
-            let _ = self.rest.auth().invalidate(generation);
-        }
+    pub async fn renew(&self) -> Renewal {
+        let revoke_failure = self.rest.revoke_token().await.err().map(|error| error.to_string());
+        Renewal { revoke_failure, issue: self.issue().await }
     }
 
     pub async fn issue(&self) -> Issue {

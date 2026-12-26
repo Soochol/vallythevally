@@ -90,15 +90,10 @@ pub struct Control {
 
 #[derive(Debug)]
 enum ControlCommand {
-    ReissueToken { key: KeyName, at: KstTime },
     EnterPhase(DayPhase),
 }
 
 impl Control {
-    pub fn reissue_token_at(&self, key: KeyName, at: KstTime) {
-        let _ = self.commands.send(ControlCommand::ReissueToken { key, at });
-    }
-
     pub fn enter_phase(&self, phase: DayPhase) {
         let _ = self.commands.send(ControlCommand::EnterPhase(phase));
     }
@@ -154,7 +149,6 @@ struct KeyRuntime {
     sent_generation: Option<u64>,
     issuing: bool,
     issue_at: Option<Instant>,
-    reissue_at: Option<Instant>,
     batches: BTreeMap<(String, u32, u32), bool>,
     messages_per_second: Option<f64>,
     hub: HubTapLine,
@@ -295,7 +289,6 @@ impl Supervisor {
                 sent_generation: None,
                 issuing: false,
                 issue_at: None,
-                reissue_at: None,
                 batches: BTreeMap::new(),
                 messages_per_second: None,
                 hub: HubTapLine::default(),
@@ -479,9 +472,6 @@ impl Supervisor {
             if let Some(at) = key.issue_at {
                 earliest = earliest.min(at);
             }
-            if let Some(at) = key.reissue_at {
-                earliest = earliest.min(at);
-            }
         }
         earliest
     }
@@ -503,17 +493,6 @@ impl Supervisor {
                 self.keys[index].issue_at = None;
                 self.acquire_token(index);
             }
-            if self.keys[index].reissue_at.is_some_and(|at| at <= now) {
-                let wait = self.keys[index].tokens.wait_before_issue();
-                if wait.is_zero() {
-                    self.keys[index].reissue_at = None;
-                    self.keys[index].tokens.mark_current_stale();
-                    self.keys[index].sent_generation = None;
-                    self.acquire_token(index);
-                } else {
-                    self.keys[index].reissue_at = Some(now + wait);
-                }
-            }
         }
         if self.housekeeping_at <= now {
             self.housekeeping_at = now + self.settings.housekeeping_every;
@@ -526,14 +505,6 @@ impl Supervisor {
 
     fn on_control(&mut self, command: ControlCommand) {
         match command {
-            ControlCommand::ReissueToken { key, at } => {
-                let Some(index) = self.keys.iter().position(|runtime| runtime.name == key) else {
-                    tracing::warn!(%key, "재발급할 키를 찾지 못했습니다");
-                    return;
-                };
-                let wait = (at.unix() - self.clock.now().unix()).max(0) as u64;
-                self.keys[index].reissue_at = Some(Instant::now() + Duration::from_secs(wait));
-            }
             ControlCommand::EnterPhase(phase) => self.phase = phase,
         }
     }

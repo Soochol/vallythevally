@@ -215,6 +215,7 @@ pub(crate) struct FakeKiwoom {
     issued: Mutex<Vec<(String, KstTime)>>,
     pub(crate) tokens: Arc<Mutex<TokenBook>>,
     pub(crate) token_latency: Mutex<Duration>,
+    market_latency: Mutex<Duration>,
 }
 
 impl FakeKiwoom {
@@ -280,7 +281,14 @@ impl Transport for FakeKiwoom {
             },
             other => panic!("데몬이 부르지 않는 API: {other}"),
         };
-        Box::pin(async move { reply })
+        let latency = *self.market_latency.lock().unwrap();
+        if latency.is_zero() {
+            return Box::pin(async move { reply });
+        }
+        Box::pin(async move {
+            sleep(latency).await;
+            reply
+        })
     }
 }
 
@@ -649,6 +657,7 @@ impl Harness {
             issued: Mutex::default(),
             tokens: Arc::default(),
             token_latency: Mutex::default(),
+            market_latency: Mutex::default(),
         });
         let launcher = Arc::new(FakeLauncher { recorder: recorder.clone(), open_at: config.open_at, spawned: Mutex::default() });
         let holidays = Arc::new(FakeHolidays { kind: config.holidays, calls: Mutex::default() });
@@ -749,9 +758,17 @@ impl Harness {
         self.data().join("store").join(DATE.to_string()).join("complete.json").is_file()
     }
 
-    pub(crate) async fn finish(self) {
+    pub(crate) fn finalize_runs(&self) -> (usize, usize) {
+        (self.finalizer.runs.lock().unwrap().len(), self.finalizer.finished.load(Ordering::SeqCst))
+    }
+
+    pub(crate) async fn stop(&mut self) {
         self.stop.send(true).unwrap();
-        timeout(Duration::from_secs(120), self.done).await.expect("데몬이 끝나지 않았다").unwrap();
+        timeout(Duration::from_secs(120), &mut self.done).await.expect("데몬이 끝나지 않았다").unwrap();
+    }
+
+    pub(crate) async fn finish(mut self) {
+        self.stop().await;
     }
 }
 
@@ -770,7 +787,7 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
     let harness = Harness::start(Config::default());
     harness.until(at(7, 19, 0)).await;
     assert_eq!(harness.status_now().phase, DayPhase::OffHours);
-    assert_eq!(harness.kiwoom.calls(), 0);
+    assert_eq!((harness.kiwoom.calls(), harness.recorder.count("au10001")), (3, 3), "07:00에 떠서 놓친 06:00 재발급만 한다");
     assert!(!harness.data().join("plan").join(format!("{DATE}.json")).exists());
 
     harness.until(at(7, 34, 0)).await;
@@ -799,7 +816,7 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
         .sum();
     assert!(registered > 0, "자식에게 등록 명령이 간다");
     assert_eq!(harness.status_now().phase, DayPhase::Collecting);
-    assert_eq!(harness.kiwoom.issue_times("spare-01").len(), 1, "아침 목록 때 받은 토큰을 Supervisor가 다시 쓴다");
+    assert_eq!(harness.kiwoom.issue_times("spare-01").len(), 1, "아침에 받은 토큰을 목록과 Supervisor가 다시 쓴다");
 
     harness.until(at(9, 5, 0)).await;
     let seen = harness.journal_of("market_open_seen");
@@ -823,6 +840,7 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
     let index_calls = harness.recorder.times_of("ka20006");
     assert_eq!(index_calls.len(), 1);
     assert!(index_calls[0] >= after_close_lists[3], "지수 일봉 대조는 마감 뒤 목록 다음이다");
+    harness.until(at(20, 7, 0)).await;
     let reissue: Vec<(KstTime, KstTime)> = ["collect-01", "collect-02", "spare-01"]
         .iter()
         .map(|key| {
@@ -831,14 +849,14 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
             (times[0], times[1])
         })
         .collect();
-    assert!(reissue[0].1 >= index_calls[0]);
+    assert!(reissue[0].1 >= at(20, 5, 0) && reissue[0].1 < minute_after(at(20, 5, 0)), "{reissue:?}");
     for pair in reissue.windows(2) {
         let gap = pair[1].1.unix() - pair[0].1.unix();
         assert!((30..=31).contains(&gap), "재발급 간격 {gap}초");
     }
     let finalize_times = harness.recorder.times_of("finalize");
     assert_eq!(finalize_times.len(), 1);
-    assert!(finalize_times[0] >= reissue[2].1, "정리는 재발급 뒤다");
+    assert!(finalize_times[0] < reissue[2].1, "정리는 재발급을 기다리지 않는다");
 
     let arguments = harness.finalizer.runs.lock().unwrap()[0].clone();
     assert!(arguments.windows(2).any(|pair| pair == ["--date", "20261118"]) && arguments.contains(&"--prune".to_owned()), "{arguments:?}");
@@ -858,7 +876,7 @@ async fn a_weekday_runs_every_stage_in_order_and_ends_with_the_complete_file() {
     assert!(position("observation_judged") < position("child_started"));
     assert!(position("child_started") < position("market_open_seen"));
     assert!(position("market_open_seen") < position("index_checked"));
-    assert!(position("index_checked") < events.iter().rposition(|event| event == "token_issued").unwrap());
+    assert_eq!(events.iter().filter(|event| *event == "token_issued").count(), 6, "{events:?}");
     harness.finish().await;
 }
 
@@ -905,18 +923,21 @@ async fn a_holiday_runs_no_stage_and_the_status_shows_why() {
     harness.finish().await;
 }
 
-fn assert_reissued_once_each_from(harness: &Harness, close: KstTime) {
-    let times: Vec<KstTime> = ["collect-01", "collect-02", "spare-01"]
+fn assert_reissued_once_each_in_rounds(harness: &Harness, rounds: &[KstTime]) {
+    let by_key: Vec<Vec<KstTime>> = ["collect-01", "collect-02", "spare-01"]
         .iter()
         .map(|key| {
             let times = harness.kiwoom.issue_times(key);
-            assert_eq!(times.len(), 1, "{key}: {times:?}");
-            times[0]
+            assert_eq!(times.len(), rounds.len(), "{key}: {times:?}");
+            times
         })
         .collect();
-    assert!(times[0] >= close && times[0] < minute_after(close), "{times:?}");
-    for pair in times.windows(2) {
-        assert_eq!(pair[1].unix() - pair[0].unix(), 30, "재발급은 키마다 엇갈린다: {times:?}");
+    for (round, &start) in rounds.iter().enumerate() {
+        let times: Vec<KstTime> = by_key.iter().map(|times| times[round]).collect();
+        assert!(times[0] >= start && times[0] < minute_after(start), "{times:?}");
+        for pair in times.windows(2) {
+            assert_eq!(pair[1].unix() - pair[0].unix(), 30, "재발급은 키마다 엇갈린다: {times:?}");
+        }
     }
 }
 
@@ -924,11 +945,11 @@ fn assert_reissued_once_each_from(harness: &Harness, close: KstTime) {
 async fn a_holiday_still_reissues_every_token_at_the_close_time() {
     let harness = Harness::start(Config { holidays: Holidays::Listed(vec![(20261118, "임시공휴일")]), ..Config::default() });
     harness.until(at(20, 4, 0)).await;
-    assert_eq!(harness.kiwoom.calls(), 0);
+    assert_eq!((harness.kiwoom.calls(), harness.recorder.count("au10002")), (3, 0), "07:00에 떠서 놓친 06:00 재발급만 했고 폐기할 토큰은 없었다");
     harness.until(at(20, 7, 0)).await;
-    assert_reissued_once_each_from(&harness, at(20, 5, 0));
-    assert_eq!(harness.journal_of("token_issued").len(), 3);
-    assert_eq!(harness.kiwoom.calls(), 3);
+    assert_reissued_once_each_in_rounds(&harness, &[at(7, 0, 0), at(20, 5, 0)]);
+    assert_eq!(harness.journal_of("token_issued").len(), 6);
+    assert_eq!((harness.kiwoom.calls(), harness.recorder.count("au10002")), (6, 3));
     assert!(harness.status_now().alerts.is_empty(), "{:?}", harness.status_now().alerts);
     harness.finish().await;
 }
@@ -939,7 +960,7 @@ async fn a_day_whose_journal_cannot_open_still_reissues_every_token() {
         std::fs::create_dir_all(journal_path(data, DATE)).unwrap();
     });
     harness.until(at(20, 7, 0)).await;
-    assert_reissued_once_each_from(&harness, at(20, 5, 0));
+    assert_reissued_once_each_in_rounds(&harness, &[at(7, 0, 0), at(20, 5, 0)]);
     assert!(harness.status_now().alerts.iter().any(|alert| alert.message.contains("사건 기록 파일")), "{:?}", harness.status_now().alerts);
     harness.finish().await;
 }
@@ -949,9 +970,10 @@ async fn a_weekend_day_still_reissues_every_token_at_the_close_time() {
     let saturday = KstDate::new(2026, 11, 21).unwrap();
     let harness = Harness::start(Config { start: kst(saturday, 7, 0, 0), seed_history: false, ..Config::default() });
     harness.until(kst(saturday, 20, 4, 0)).await;
-    assert_eq!(harness.kiwoom.calls(), 0);
+    assert_eq!((harness.kiwoom.calls(), harness.recorder.count("au10002")), (3, 0));
     harness.until(kst(saturday, 20, 7, 0)).await;
-    assert_reissued_once_each_from(&harness, kst(saturday, 20, 5, 0));
+    assert_reissued_once_each_in_rounds(&harness, &[kst(saturday, 7, 0, 0), kst(saturday, 20, 5, 0)]);
+    assert_eq!((harness.kiwoom.calls(), harness.recorder.count("au10002")), (6, 3));
     assert_eq!(harness.launcher.launched(), 0);
     harness.finish().await;
 }
@@ -1078,7 +1100,8 @@ async fn a_morning_whose_token_cannot_be_issued_goes_on_with_the_previous_list()
     assert_eq!(universe["stocks"].as_array().unwrap().len(), PREVIOUS_CODES.len());
     assert!(read_plan(&harness.data(), DATE).is_ok(), "이전 목록으로 계획을 세운다");
     assert_eq!(harness.launcher.launched(), 3, "그날 수신이 이어진다");
-    assert!(harness.alert_kinds().contains(&"stage_failed".to_owned()));
+    let alerts = harness.status_now().alerts;
+    assert!(alerts.iter().any(|alert| alert.message.starts_with("종목 목록: 원천이 응답하지 않아")), "{alerts:?}");
     harness.until_finalize_finished(1).await;
     assert!(harness.complete_exists());
     harness.finish().await;
@@ -1223,7 +1246,7 @@ async fn a_daemon_started_after_the_close_with_a_complete_file_only_reissues_tok
     let before = std::fs::read(harness.data().join("store").join(DATE.to_string()).join("complete.json")).unwrap();
     harness.until(at(23, 0, 0)).await;
     assert_eq!(harness.launcher.launched(), 0);
-    assert_reissued_once_each_from(&harness, at(21, 0, 0));
+    assert_reissued_once_each_in_rounds(&harness, &[at(21, 0, 0)]);
     assert_eq!(harness.kiwoom.calls(), 3);
     assert_eq!(harness.finalizer.runs.lock().unwrap().len(), 0);
     assert_eq!(harness.holidays.calls.lock().unwrap().len(), 0);
@@ -1268,6 +1291,7 @@ async fn a_supervisor_started_after_its_end_time_launches_nothing_and_asks_for_n
         issued: Mutex::default(),
         tokens: Arc::default(),
         token_latency: Mutex::default(),
+        market_latency: Mutex::default(),
     });
     let launcher = Arc::new(FakeLauncher { recorder: recorder.clone(), open_at: None, spawned: Mutex::default() });
     let supervisor = Supervisor::start(
@@ -1616,6 +1640,7 @@ async fn the_status_socket_answers_in_every_phase_with_the_contract_shape() {
     same_shape(&shape_reference, &with_alert, "장중 수신");
     phases.push(reply["status"]["phase"].clone());
 
+    *harness.kiwoom.market_latency.lock().unwrap() = Duration::from_secs(10);
     harness.until(at(20, 5, 20)).await;
     let reply = client.status().await;
     assert_eq!(reply["status"]["phase"], "after_close");
