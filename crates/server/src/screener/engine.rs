@@ -456,6 +456,7 @@ pub(super) fn screen(
             whale_net_million_won,
             vi_count,
             ranks: rank_table.places_of(&stock.code),
+            signals: Vec::new(),
         });
     }
     rows.sort_by(|a, b| {

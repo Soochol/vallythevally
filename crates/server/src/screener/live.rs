@@ -560,6 +560,7 @@ mod tests {
                 whale_net_million_won: None,
                 vi_count: None,
                 ranks: Default::default(),
+                signals: Vec::new(),
             }],
         }
     }

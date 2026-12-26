@@ -259,6 +259,48 @@ pub enum ExcludeKind {
     MutualFund,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum IndicatorOutputKind {
+    Variable,
+    Mark,
+    Plot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct IndicatorOutput {
+    pub from: IndicatorOutputKind,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum IndicatorCompare {
+    CrossUp,
+    CrossDown,
+    Above,
+    Below,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum IndicatorOperand {
+    Value { value: f64 },
+    Output { output: IndicatorOutput },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum IndicatorTest {
+    Holds,
+    Compare { op: IndicatorCompare, against: IndicatorOperand },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(try_from = "u64", into = "u64")]
 #[ts(export, type = "number")]
@@ -361,6 +403,16 @@ pub enum Condition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         streak: Option<u32>,
+    },
+    CustomIndicator {
+        period: ScreenPeriod,
+        recent_bars: RecentBars,
+        indicator_id: String,
+        output: IndicatorOutput,
+        test: IndicatorTest,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[ts(as = "Option<BTreeMap<String, f64>>", optional)]
+        params: BTreeMap<String, f64>,
     },
 }
 
@@ -477,6 +529,21 @@ pub struct ScreenerRow {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(as = "Option<BTreeMap<ScreenRankBy, u32>>", optional)]
     pub ranks: BTreeMap<ScreenRankBy, u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ScreenerSignal>>", optional)]
+    pub signals: Vec<ScreenerSignal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerSignal {
+    pub name: String,
+    pub period: ScreenPeriod,
+    pub date: KstDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

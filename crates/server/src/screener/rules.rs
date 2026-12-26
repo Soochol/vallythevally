@@ -203,6 +203,7 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
     };
     let indicator = |period, recent_bars, built: Result<Indicator, &'static str>| line(period, recent_bars, Kind::Indicator(built?));
     match *condition {
+        Condition::CustomIndicator { .. } => Err("내 지표 조건은 아직 실행할 수 없습니다".to_string()),
         Condition::NewHigh { period, recent_bars, field, n } => {
             at_least_one("n", n)?;
             line(period, recent_bars, Kind::NewExtreme { extreme: Extreme::High, field, n })

@@ -95,6 +95,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::QuoteWall { .. } => "호가벽 도달",
         Condition::QuoteTotals { .. } => "호가 총잔량 우위",
         Condition::QuoteRatio { .. } => "호가비",
+        Condition::CustomIndicator { .. } => "내 지표",
     }
 }
 
@@ -118,7 +119,8 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::Ichimoku { period, .. }
         | Condition::QuoteWall { period, .. }
         | Condition::QuoteTotals { period, .. }
-        | Condition::QuoteRatio { period, .. } => Some(*period),
+        | Condition::QuoteRatio { period, .. }
+        | Condition::CustomIndicator { period, .. } => Some(*period),
         Condition::Rank { .. } | Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
     }
 }
@@ -143,7 +145,8 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::Ichimoku { recent_bars, .. }
         | Condition::QuoteWall { recent_bars, .. }
         | Condition::QuoteTotals { recent_bars, .. }
-        | Condition::QuoteRatio { recent_bars, .. } => u64::from(*recent_bars),
+        | Condition::QuoteRatio { recent_bars, .. }
+        | Condition::CustomIndicator { recent_bars, .. } => u64::from(*recent_bars),
         _ => 1,
     }
 }
@@ -153,6 +156,9 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match condition {
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => {
             return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
+        }
+        Condition::CustomIndicator { .. } => {
+            return Err(format!("{name} 조건은 전략 코드로 옮길 수 없습니다"));
         }
         Condition::Rank { .. } => {
             return Err(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다"));
@@ -253,7 +259,8 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         | Condition::VolumePivotBreakout { .. }
         | Condition::QuoteWall { .. }
         | Condition::QuoteTotals { .. }
-        | Condition::QuoteRatio { .. } => unreachable!("앞에서 거른다"),
+        | Condition::QuoteRatio { .. }
+        | Condition::CustomIndicator { .. } => unreachable!("앞에서 거른다"),
     })
 }
 

@@ -35,6 +35,7 @@ const WORK_CHUNK_STOCKS: usize = 32;
 const RANK_REASON: &str = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 const QUOTE_REASON: &str = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 const MINUTE_PERIOD_REASON: &str = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
+const CUSTOM_INDICATOR_REASON: &str = "내 지표 조건은 지난 날짜에는 실행할 수 없습니다";
 
 #[derive(Debug)]
 pub(crate) enum HistoryRunError {
@@ -113,6 +114,7 @@ fn condition_refusal(condition: &Condition) -> Option<&'static str> {
     match *condition {
         Condition::Rank { .. } => Some(RANK_REASON),
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => Some(QUOTE_REASON),
+        Condition::CustomIndicator { .. } => Some(CUSTOM_INDICATOR_REASON),
         Condition::NewHigh { period, .. }
         | Condition::NewLow { period, .. }
         | Condition::ValueRange { period, .. }
