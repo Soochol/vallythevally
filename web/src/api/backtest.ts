@@ -3,6 +3,7 @@ import type { BacktestRequest } from "./generated/BacktestRequest";
 import type { BacktestResponse } from "./generated/BacktestResponse";
 import type { BacktestTrace } from "./generated/BacktestTrace";
 import type { BacktestTraceRequest } from "./generated/BacktestTraceRequest";
+import type { BacktestTiming } from "./generated/BacktestTiming";
 import type { BacktestVerdict } from "./generated/BacktestVerdict";
 import type { BacktestVi } from "./generated/BacktestVi";
 import type { SweepEvent } from "./generated/SweepEvent";
@@ -20,6 +21,9 @@ async function retryOnceWhenCancelled<T>(send: () => Promise<T>, signal: AbortSi
     return send();
   }
 }
+
+export const fetchBacktestTiming = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestTiming> =>
+  retryOnceWhenCancelled(() => sendJson<BacktestTiming>("POST", "/api/backtest/timing", JSON.stringify(request), { signal }), signal);
 
 export const fetchBacktestVerdict = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestVerdict> =>
   retryOnceWhenCancelled(() => sendJson<BacktestVerdict>("POST", "/api/backtest/verdict", JSON.stringify(request), { signal }), signal);

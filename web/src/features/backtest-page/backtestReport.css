@@ -1402,3 +1402,150 @@ li[data-tone="bad"] .bt-trust-mark {
   font-size: var(--fs-s);
   word-break: keep-all;
 }
+
+.bt-curve-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+  min-width: 0;
+}
+
+.bt-timing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.bt-timing p {
+  margin: 0;
+}
+
+.bt-timing-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: var(--s1);
+  font-size: var(--fs-s);
+  text-align: center;
+  word-break: keep-all;
+}
+
+.bt-timing-grid tbody th {
+  color: var(--text-3);
+  font-weight: 400;
+  text-align: start;
+}
+
+.bt-timing-cell {
+  width: 100%;
+  height: var(--ctl-l);
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--page-well);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-m);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.bt-timing-cell[data-dir="up"] {
+  color: var(--up);
+}
+
+.bt-timing-cell[data-dir="down"] {
+  color: var(--down);
+}
+
+.bt-timing-cell:hover:enabled {
+  background: var(--hover);
+}
+
+.bt-timing-cell:disabled {
+  cursor: default;
+}
+
+.bt-timing-cell[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--text);
+  font-weight: 600;
+}
+
+.bt-timing[data-stale] .bt-timing-grid,
+.bt-reach[data-stale] .bt-reach-rows {
+  filter: saturate(0.35);
+}
+
+.bt-reach {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.bt-reach p {
+  margin: 0;
+}
+
+.bt-reach-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-width: 52rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-reach-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) 3rem 9rem;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--ctl-l);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-m);
+  text-align: start;
+  cursor: pointer;
+}
+
+.bt-reach-row:hover:enabled {
+  background: var(--hover);
+}
+
+.bt-reach-row:disabled {
+  cursor: default;
+}
+
+.bt-reach-row b {
+  font-weight: 500;
+  text-align: end;
+}
+
+.bt-reach-row[aria-pressed="true"] b {
+  font-weight: 600;
+}
+
+.bt-reach-bar {
+  height: var(--s3);
+  overflow: hidden;
+  border-radius: var(--r-s);
+  background: var(--page-well);
+}
+
+.bt-reach-bar i {
+  display: block;
+  height: 100%;
+  background: var(--up);
+}
+
+.bt-reach-act {
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}

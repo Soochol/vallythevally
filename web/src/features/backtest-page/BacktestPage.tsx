@@ -3,7 +3,7 @@ import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { PageFrame } from "../pages/PageFrame";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { locate, setParamValue, type Located } from "./codeText";
+import { locate, periodIn, setParamValue, type Located } from "./codeText";
 import { useLanguageService } from "./languageService";
 import { ALL, curvesOf, focusFits, monthOf, type Focus } from "./curves";
 import { EquityChart } from "./EquityChart";
@@ -11,6 +11,11 @@ import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel, type SpeechRequest } from "./SpeechPanel";
 import { SweepPanel } from "./SweepPanel";
+import { TimingPanel } from "./TimingPanel";
+import { ReachSection } from "./ReachSection";
+import { useTiming } from "./useTiming";
+import { canFillAtClose, fillTimesOf, retimed, takeProfitsOf, withTakeProfit } from "./report/fillTimes";
+import { barUnitOf } from "./report/ruleSentence";
 import { nameOf, newId, readOpened, setName, type Opened } from "./drawer";
 import type { SpeechMode } from "./offline";
 import { fetchBacktestCandidates, fetchBacktestVerdict, runBacktest } from "../../api/backtest";
@@ -168,6 +173,7 @@ export function BacktestPage() {
     if (verdictFetch && verdictFetch.source === verdictSource && verdictFetch.generation === verdictGeneration) return verdictFetch.state;
     return { status: "loading" };
   }, [verdictSource, verdictGeneration, verdictFetch]);
+  const timing = useTiming(desktop ? verdictSource : null, verdictGeneration);
   const [candidatesFetch, setCandidatesFetch] = useState<{ source: string; generation: number; state: CandidatesState } | null>(null);
   const candidatesAbort = useRef<AbortController | null>(null);
   useEffect(() => () => candidatesAbort.current?.abort(), []);
@@ -383,6 +389,11 @@ export function BacktestPage() {
   const firstProblem = diagnostics[0];
   const pinned = compareTarget !== null;
   const hasTrades = result !== null && result.tradeCount > 0;
+  const times = analysis?.ok ? fillTimesOf(analysis.summary) : null;
+  const barUnit = barUnitOf(spelled ? (periodIn(spelled) ?? "1D") : "1D", minute);
+  const timingShown = times?.hold != null && canFillAtClose(source, minute) && !(timing?.status === "ready" && timing.data?.cells.length === 0);
+  const sweepShown = !minute && run.located !== null && run.located.params.length > 0;
+  const applyCode = (next: Located | null) => next && edit(next);
   return (
     <PageFrame title="백테스트" titleDisplay="sr-only" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -480,7 +491,7 @@ export function BacktestPage() {
                 )}
               </div>
               {result && curves && (
-                <div className="bt-curve-split" data-map={!minute && run.located && run.located.params.length > 0 ? "" : undefined} data-stale={stale ? "" : undefined}>
+                <div className="bt-curve-split" data-map={sweepShown || timingShown ? "" : undefined} data-stale={stale ? "" : undefined}>
                   <div className="bt-curve">
                     <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null, traded: hasTrades }} />
                     <div className="bt-curve-tools">
@@ -509,7 +520,18 @@ export function BacktestPage() {
                       />
                     )}
                   </div>
-                  {!minute && run.located && (
+                  {(sweepShown || timingShown) && (
+                    <div className="bt-curve-side">
+                  {timingShown && times && timing && (
+                    <TimingPanel
+                      times={times}
+                      bar={barUnit}
+                      timing={timing}
+                      disabled={!current || outdated || !spelled || !service}
+                      onPick={(cell) => spelled && service && applyCode(retimed(spelled, { buyAt: cell.buyAt, hold: { bars: cell.bars, at: cell.sellAt } }, (text) => service.analyze(text)))}
+                    />
+                  )}
+                  {sweepShown && run.located && (
                     <SweepPanel
                       source={source}
                       written={spelled}
@@ -526,7 +548,20 @@ export function BacktestPage() {
                       }}
                     />
                   )}
+                    </div>
+                  )}
                 </div>
+              )}
+              {result && !minute && times && timing && (
+                <ReachSection
+                  buyAt={times.buyAt}
+                  bar={barUnit}
+                  timing={timing}
+                  reportsFailure={!timingShown}
+                  takeProfit={takeProfitsOf(source, analysis?.ok ? analysis.summary : [])}
+                  disabled={!current || !spelled || !service}
+                  onPick={(pct) => spelled && service && applyCode(withTakeProfit(spelled, pct, (text) => service.analyze(text)))}
+                />
               )}
               {result && verdictReport && hasTrades && <TrustSection result={result} report={verdictReport} server={serverVerdict} windows={windows} />}
               {result && <TradeSection result={result} minute={minute} source={run.resultSource} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} />}
