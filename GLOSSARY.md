@@ -1014,7 +1014,7 @@ _Avoid_: 임시 조건식, 세션, 드래프트
 _Avoid_: 규칙, 필터, 룰
 
 **내 지표 조건**:
-저장한 **내 지표**의 변수나 이름 붙인 `mark`·`plot` 하나를 골라 따지는 조건. 숫자는 기준값이나 같은 코드의 다른 숫자와 견준다. 코드는 담지 않고 지표를 가리키기만 한다([ADR 0151](docs/adr/0151-custom-indicator-variables-are-screener-conditions-judged-by-the-same-engine.md)).
+저장한 **내 지표**의 변수나 이름 붙인 `mark`·`plot` 하나를 골라 따지는 조건. 숫자는 기준값이나 같은 코드의 다른 숫자와 견준다. 코드는 담지 않고 지표를 가리키기만 한다([ADR 0152](docs/adr/0152-custom-indicator-variables-are-screener-conditions-judged-by-the-same-engine.md)).
 _Avoid_: 코드 조건, 스크립트 조건, 신호 조건
 
 **조건 종류**:
