@@ -1556,7 +1556,7 @@ test("응답 전에 코드에서 param 기본값을 고쳐도 처음 값으로 �
   const extra = ["a", "b", "c", "d"].map((name, i) => `${name} = param(${i + 1}, 0, 10, label="추가 ${name}")`).join("\n");
   await writeCode(page, `${await readCode(page)}\n${extra}\n`);
   const rules = page.locator(".bt-rules");
-  await expect(rules.getByRole("button", { name: /바꾸기$/ })).toHaveCount(10);
+  await expect(rules.getByRole("button", { name: /바꾸기$/ })).toHaveCount(12);
   await expect(rules).toContainText("그 밖의 숫자");
 });
 

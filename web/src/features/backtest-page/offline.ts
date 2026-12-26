@@ -1,4 +1,5 @@
 import { object, subject } from "../../lib/josa";
+import { callSpans, setCallArg } from "./codeText";
 
 export type SpeechMode = "new" | "edit";
 
@@ -215,6 +216,12 @@ function setCallLine(lines: string[], name: string, text: string): string[] {
   return appendAction(lines, text);
 }
 
+function setHoldLine(lines: string[], bars: number): string[] {
+  const at = lines.findIndex((line) => CALL_LINE("time_stop").test(line));
+  if (at < 0) return appendAction(lines, `time_stop(${wholeNumber(bars)})`);
+  return lines.map((line, i) => (i === at ? setCallArg(line, callSpans(line, "time_stop")[0]!, { name: "bars", position: 0 }, wholeNumber(bars)) : line));
+}
+
 function appendAction(lines: string[], text: string): string[] {
   let end = lines.length;
   while (end > 0 && lines[end - 1]!.trim() === "") end -= 1;
@@ -294,7 +301,7 @@ function edit(source: string, draft: Draft): { source: string; failures: string[
   if (draft.stop !== null) lines = setCallLine(lines, "stop_loss", `stop_loss(${wholeNumber(draft.stop)})`);
   if (draft.take !== null) lines = setCallLine(lines, "take_profit", `take_profit(${wholeNumber(draft.take)})`);
   if (draft.trail !== null) lines = setCallLine(lines, "trailing_stop", `trailing_stop(${wholeNumber(draft.trail)})`);
-  if (draft.time !== null) lines = setCallLine(lines, "time_stop", `time_stop(${wholeNumber(draft.time)})`);
+  if (draft.time !== null) lines = setHoldLine(lines, draft.time);
   for (const name of draft.removals) {
     const before = lines.length;
     lines = lines.filter((line) => !CALL_LINE(name).test(line));

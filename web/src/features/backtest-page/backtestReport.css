@@ -1395,3 +1395,10 @@ li[data-tone="bad"] .bt-trust-mark {
 .bt-report .bt-sweep-grid tbody td[data-dir="size"][data-level="4"] {
   background-color: color-mix(in srgb, var(--text) 18%, var(--bg));
 }
+
+.bt-approx {
+  margin: 0;
+  color: var(--warning);
+  font-size: var(--fs-s);
+  word-break: keep-all;
+}

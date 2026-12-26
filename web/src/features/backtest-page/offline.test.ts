@@ -69,3 +69,12 @@ describe("0층 오프라인 해석기", () => {
     ]);
   });
 });
+
+describe("종가에 사고파는 코드", () => {
+  it("보유 봉 수를 고쳐도 at을 지키고 buy의 at 뒤에 조건과 종목 수를 넣는다", () => {
+    const source = 'buy(when=close > open, at="close")\ntime_stop(3, at="close")  # 사흘\n';
+    expect(interpret("5일 보유", source, "edit").source).toBe('buy(when=close > open, at="close")\ntime_stop(5, at="close")  # 사흘\n');
+    expect(interpret("RSI 70 이하 조건 추가", source, "edit").source).toContain('buy(when=close > open and (rsi(close, 14) <= 70), at="close")');
+    expect(interpret("최대 3종목", source, "edit").source).toContain('buy(when=close > open, at="close", max_positions=3)');
+  });
+});
