@@ -72,7 +72,7 @@ interface RealtimeSituation {
 
 function realtimeStopText(stops: ConfirmedStops, { browserOffline, canOrder }: RealtimeSituation): string {
   if (browserOffline) return "인터넷에 연결되어 있지 않습니다. 화면에는 마지막 값이 보입니다.";
-  if (stops.connectionLimited) return "동시 연결 상한을 넘었습니다. 다른 탭을 닫으면 60초 안에 다시 연결합니다.";
+  if (stops.connectionLimited) return "동시 연결 상한을 넘었습니다. 2분 안에 다시 연결을 시도합니다. 열어 둔 다른 탭이 많으면 닫아 주세요.";
   return canOrder ? "주문은 할 수 있습니다. 호가주문창의 호가는 1초마다 새로 받습니다." : "화면에는 마지막 값이 보입니다.";
 }
 

@@ -13,6 +13,7 @@ afterEach(() => vi.useRealTimers());
 function browser() {
   const sockets: { sent: FeedClientMessage[]; closed: boolean }[] = [];
   const hub = new FeedHub({
+    random: () => 0,
     connect: (_url, on) => {
       const socket = { sent: [] as FeedClientMessage[], closed: false };
       sockets.push(socket);

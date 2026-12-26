@@ -14,7 +14,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS, UnknownFrameVersionError } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, spreadDelay, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -37,6 +37,7 @@ export interface HubDeps {
   connect(url: string, on: HubSocketEvents): HubSocket;
   now(): number;
   later(run: () => void, ms: number): () => void;
+  random(): number;
 }
 
 interface Tab {
@@ -754,7 +755,7 @@ export class FeedHub {
       if (this.link.kind !== "backoff") return;
       this.link = { kind: "idle" };
       this.ensureLink();
-    }, delayMs);
+    }, spreadDelay(delayMs, this.deps.random()));
     this.link = reason !== undefined ? { kind: "backoff", cancel, reason } : { kind: "backoff", cancel };
   }
 

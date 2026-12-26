@@ -307,7 +307,7 @@ async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<Feed
         }
         Err(AcquireError::Global { active, max_connections, rejected }) => {
             tracing::warn!(active, max_connections, rejected, "전체 동시 접속 상한에 닿아 연결을 거절했다");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            return ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(reject_limit);
         }
     };
     let hub = state.hub.clone();

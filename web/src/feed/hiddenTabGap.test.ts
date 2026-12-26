@@ -188,6 +188,7 @@ function createHubWorld() {
   };
 
   const hub = new FeedHub({
+    random: () => 0,
     connect: (_url, events) => {
       on = events;
       queueMicrotask(() => events.open());
@@ -403,6 +404,7 @@ describe("허브 경로 가린 탭 체결·프로그램 연속성", () => {
     let now = START;
     const sent: FeedClientMessage[] = [];
     const hub = new FeedHub({
+      random: () => 0,
       connect: (_url, on) => {
         queueMicrotask(() => on.open());
         return { send: (text) => void sent.push(JSON.parse(text) as FeedClientMessage), close: () => {} };

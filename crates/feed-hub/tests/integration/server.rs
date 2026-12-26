@@ -506,7 +506,7 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
 }
 
 #[tokio::test]
-async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
+async fn global_connection_cap_closes_excess_with_4029_and_releases_slots_on_disconnect() {
     let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5), ..ConnectionLimits::default() }).await;
     assert_health_counts(&running.base, 0, 2, 0).await;
 
@@ -521,7 +521,7 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     wait_demand(&mut running.demand, |keys| keys.len() == 2).await;
     assert_health_counts(&running.base, 2, 2, 0).await;
 
-    assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
+    assert_closed_for_connection_limit(&mut connect(&running, &ticket_c).await.unwrap()).await;
     assert_health_counts(&running.base, 2, 2, 1).await;
 
     let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
@@ -558,15 +558,18 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
     let results = futures_util::future::join_all(tickets.iter().map(|ticket| connect(&running, ticket))).await;
 
     let mut sockets = Vec::new();
-    let mut rejected = Vec::new();
+    let mut rejected = 0;
     for result in results {
-        match result {
-            Ok(socket) => sockets.push(socket),
-            Err(status) => rejected.push(status),
+        let mut socket = result.unwrap();
+        match timeout(Duration::from_millis(500), socket.next()).await {
+            Err(_) => sockets.push(socket),
+            Ok(message) => {
+                assert!(matches!(message, Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
+                rejected += 1;
+            }
         }
     }
-    assert_eq!(sockets.len(), 2);
-    assert_eq!(rejected, vec![503; 6]);
+    assert_eq!((sockets.len(), rejected), (2, 6));
     assert_health_counts(&running.base, 2, 2, 6).await;
 
     for (socket, symbol) in sockets.iter_mut().zip(["005930", "000660"]) {
@@ -604,14 +607,14 @@ async fn account_limit_4029_rejection_releases_its_global_slot() {
     assert!(matches!(subscribe_trades(&mut first_b).await, FeedServerMessage::Subscribed { .. }));
     assert_health_counts(&running.base, 2, 2, 0).await;
 
-    assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
+    assert_closed_for_connection_limit(&mut connect(&running, &ticket_c).await.unwrap()).await;
     assert_health_counts(&running.base, 2, 2, 1).await;
     drop(first_a);
     drop(first_b);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
+async fn concurrent_4029_reconnect_burst_never_fills_the_node_for_other_accounts() {
     let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1), ..ConnectionLimits::default() }).await;
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
@@ -623,11 +626,11 @@ async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
         let b_connect = connect(&running, &ticket_b);
         let (a_results, b_result) = tokio::join!(a_burst, b_connect);
 
-        let mut b_socket = b_result.expect("여유 슬롯이 있어 다른 계정은 503이 아니어야 한다");
+        let mut b_socket = b_result.expect("여유 슬롯이 있어 다른 계정은 붙어야 한다");
         assert!(matches!(subscribe_to(&mut b_socket, "005930").await, FeedServerMessage::Subscribed { .. }));
         wait_demand(&mut running.demand, |keys| keys.len() == 1).await;
         for result in a_results {
-            let mut sock = result.expect("계정 상한 초과는 503이 아니라 4029로 닫혀야 한다");
+            let mut sock = result.expect("계정 상한 초과는 업그레이드한 뒤 4029로 닫혀야 한다");
             let close = timeout(Duration::from_secs(5), sock.next()).await.unwrap().unwrap().unwrap();
             assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
         }
@@ -920,7 +923,7 @@ async fn visitors_take_at_most_half_of_a_small_node_by_default_and_a_full_node_c
     let _second = connect(&full, &ticket(Audience::Rt, NOW)).await.unwrap();
     let mut visitor = connect(&full, &visitor_ticket(1)).await.unwrap();
     assert_closed_for_connection_limit(&mut visitor).await;
-    assert_eq!(connect(&full, &ticket(Audience::Rt, NOW)).await.err(), Some(503));
+    assert_closed_for_connection_limit(&mut connect(&full, &ticket(Audience::Rt, NOW)).await.unwrap()).await;
 }
 
 #[tokio::test]
