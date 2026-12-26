@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useServerClock } from "../api/serverClock";
 import type { DeviceSigner } from "../feed/ticket";
-import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, resetSyncBlob, VaultSyncError, vaultSyncProblemText } from "./sync";
+import { deviceKeyFingerprint } from "../orders/signing";
+import { MAX_AUDIT_PAGE } from "./audit";
+import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, rememberedVersion, rememberVersion, resetSyncBlob, VaultSyncError, vaultSyncProblemText } from "./sync";
+import { otherDeviceDownload } from "./VaultSyncControls";
 
 const BLOB = { format: 1, version: 2, kdf: { kind: "pbkdf2_sha256" as const, iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA", iv: "AAAAAAAAAAAAAAAA", ciphertext: "eA" };
 const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
@@ -132,7 +135,6 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
   test("판 번호는 계정마다 따로 남고 예전 공용 키는 지운다", async () => {
     const values = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) });
-    const { rememberVersion, rememberedVersion } = await import("./sync");
     localStorage.setItem("tikk.vault-sync.version", "9");
     rememberVersion("account-a", 3);
     expect(rememberedVersion("account-a")).toBe(3);
@@ -143,9 +145,6 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
   });
 
   test("다른 기기 내려받기는 감사 기록의 마지막 쪽부터 거슬러 처음까지 찾는다", async () => {
-    const { otherDeviceDownload } = await import("./VaultSyncControls");
-    const { MAX_AUDIT_PAGE } = await import("./audit");
-    const { deviceKeyFingerprint } = await import("../orders/signing");
     const own = await deviceKeyFingerprint(new Uint8Array(65));
     const asked: (number | null)[] = [];
     const entry = (seq: number, deviceKey: string) => ({ seq, prevHash: "", hash: "", entry: JSON.stringify({ seq, atMs: seq, deviceKey, event: { type: "vault_sync", action: "downloaded" } }) });
@@ -160,5 +159,5 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
     expect(asked).toEqual([null, 1200 - MAX_AUDIT_PAGE, 1200 - 2 * MAX_AUDIT_PAGE]);
     expect(found?.seq).toBe(300);
     expect(await otherDeviceDownload(signer, async (after, limit) => (limit === 1 ? { account: "account-a", records: [], cursor: 0, more: false, headSeq: 900, headHash: "" } : { account: "account-a", records: [entry(Math.min(900, (after ?? 0) + limit), own)], cursor: 0, more: false, headSeq: 900, headHash: "" }))).toBeNull();
-  }, 15_000);
+  });
 });

@@ -14,7 +14,9 @@ import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
+import "../home/HomePage";
 import { RouteShell } from "./RouteShell";
+import "./SignedOutHomeShell";
 
 const direct = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../../feed/direct/config", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../feed/direct/config")>()), readDirectEnabled: () => direct.enabled }));
@@ -23,6 +25,8 @@ vi.mock("../system-settings/SystemSettingsDialog", async (importOriginal) => {
   if (settingsGate.wait) await settingsGate.wait;
   return await importOriginal<typeof import("../system-settings/SystemSettingsDialog")>();
 });
+
+await vi.importActual("../system-settings/SystemSettingsDialog");
 
 const NO_KEY_LINK: KiwoomLinkStatus = {
   environment: "real",

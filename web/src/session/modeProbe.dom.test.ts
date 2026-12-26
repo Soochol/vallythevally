@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import "./modeProbe";
 
 const NOW_MS = 1_800_000_000_000;
 

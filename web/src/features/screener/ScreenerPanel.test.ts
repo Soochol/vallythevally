@@ -6,6 +6,7 @@ import { handleResultKey, type ScreenerKeyEvent } from "./ScreenerPanel";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
 import { SentenceEditor } from "./SentenceEditor";
 import { createScreenEditing } from "./screenEditing";
+import "./SentenceFields";
 
 class KeyTarget extends EventTarget {
   constructor(readonly tagName = "BUTTON", readonly popover = false, readonly isContentEditable = false) { super(); }
