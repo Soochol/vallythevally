@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { canUndo, openFresh, openMine, openOriginal, transition, type Change, type PanelEffect, type PanelEvent, type PanelState } from "./panelState";
 
 const look = { place: null, plots: [] };
-const doc = { id: "one", name: "내 이동평균", compiled: { source: "a", labels: ["5"] }, look };
+const doc = { id: "one", name: "이동평균 2", compiled: { source: "a", labels: ["5"] }, look };
 const write = (source: string, labels: string[] | null): Change => ({ type: "source", source, labels });
 const event = (change: Change, before: Change, at = 0): PanelEvent => ({ type: "edit", change, before, at });
 const types = (effects: readonly PanelEffect[]) => effects.map((effect) => effect.type);
@@ -33,7 +33,7 @@ describe("기본 지표의 코드를 연 판", () => {
     const { state, effects } = play(openOriginal(doc), event(write("b", ["6"]), write("a", ["5"])));
     expect(state.stage).toBe("copy");
     expect(types(effects)).toEqual(["save", "copy"]);
-    expect(effects[0]).toMatchObject({ id: "one", name: "내 이동평균", source: "b" });
+    expect(effects[0]).toMatchObject({ id: "one", name: "이동평균 2", source: "b" });
   });
 
   it("차트 설정으로 옮길 수 없는 모양 변경은 복사본이 된다", () => {

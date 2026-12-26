@@ -76,6 +76,7 @@ const valuesBox = (): HTMLSpanElement => {
 const toolsBox = (): HTMLSpanElement => {
   const tools = el("span", "flex flex-none gap-0.5");
   tools.dataset.indicatorTools = "";
+  tools.dataset.iconTooltips = "";
   return tools;
 };
 
@@ -87,6 +88,17 @@ const toolButton = (command: string): HTMLButtonElement => {
   button.dataset.chartHoverHide = "";
   button.dataset.indicatorCommand = command;
   return button;
+};
+
+const trackPointed = (root: HTMLElement): void => {
+  root.addEventListener("pointerenter", () => {
+    root.style.minWidth = `${root.getBoundingClientRect().width}px`;
+    root.dataset.pointed = "";
+  });
+  root.addEventListener("pointerleave", () => {
+    root.style.minWidth = "";
+    delete root.dataset.pointed;
+  });
 };
 
 const showIcon = (button: HTMLButtonElement, key: string, markup: () => string): void => {
@@ -482,6 +494,7 @@ export class IndicatorLegend {
         button.setAttribute("aria-label", `${item.label} ${name}`);
       }
       if (interactive) {
+        trackPointed(root);
         label.addEventListener("click", () => this.onCommand(created.firstId, "editGroup", label));
         created.add.addEventListener("click", () => this.onCommand(created.firstId, "addLine", created.add));
         created.toggle.addEventListener("click", () => this.onCommand(created.firstId, "toggleGroup", created.toggle));
@@ -905,7 +918,7 @@ export class IndicatorLegend {
     const text = el("dl", "financial-detail-rows text-xs");
     box.append(select, text);
     detail.append(summary, box);
-    root.append(grip, swatch, name, tokens, add, detail, values, badge, axis, tools);
+    root.append(grip, swatch, name, tokens, add, detail, axis, values, badge, tools);
     const row: RowEls = {
       root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, badge, axis, toggle, settings, code, remove,
       commandButtons,
@@ -919,6 +932,7 @@ export class IndicatorLegend {
       lastPaneTop: null, lastPaneHeight: null, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
     };
     if (interactive) {
+      trackPointed(root);
       name.addEventListener("keydown", (event) => {
         if (row.key !== "price") return;
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

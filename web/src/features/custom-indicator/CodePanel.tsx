@@ -4,12 +4,14 @@ import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
 import { REOPEN_CODE_KEY, useCustomIndicatorPanel, type CustomCodeTarget } from "../../stores/customIndicatorPanel";
+import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
 import { toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
@@ -218,6 +220,10 @@ function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps
         close();
         openItem(cellId, item);
       }}
+      onNew={() => {
+        close();
+        openNew(cellId);
+      }}
       onCopy={copyItem}
       onRemove={(item) => {
         const removed = useCustomIndicators.getState().entries.find((held) => held.id === item.id) ?? null;
@@ -271,16 +277,31 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
       onPlotLook={(label, patch) => session.edit({ type: "look", label, patch })}
       place={shownPlace(panel.look, line)}
       onPlace={(place) => session.edit({ type: "place", place })}
-      numberKeys={session.numberKeys()}
       onTune={session.tuneNumber}
       onFill={session.fill}
-      onNew={() => openNew(cellId)}
       loading={menu !== null}
       onLoading={(open) => onMenu(open ? { removed: null } : null)}
       load={(anchor) => menu && <SessionLoadMenu session={session} anchor={anchor} menu={menu} onMenu={onMenu} />}
       onClose={() => useCustomIndicatorPanel.getState().close()}
     />
   );
+}
+
+const clearsSearch = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement && target.type === "search" && target.value !== "";
+
+function useEscapeToClose(open: boolean): void {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || ownsChartKeyboard(event) || clearsSearch(event.target)) return;
+      if (useSelectionStore.getState().dialog) return;
+      event.preventDefault();
+      useCustomIndicatorPanel.getState().close();
+    };
+    document.body.addEventListener("keydown", onKeyDown);
+    return () => document.body.removeEventListener("keydown", onKeyDown);
+  }, [open]);
 }
 
 export function CodePanel() {
@@ -321,6 +342,7 @@ export function CodePanel() {
   const live = opened && opened.target === target ? opened : null;
   const session = live && "session" in live.result ? live.result.session : null;
   useChartDrop(session, language);
+  useEscapeToClose(target !== null);
 
   if (!target) return null;
   const body = () => {
@@ -337,7 +359,7 @@ export function CodePanel() {
   };
 
   return (
-    <aside className="comm-sheet code-sheet phone:hidden" aria-label="지표 코드 판" data-sheet-mode="overlay">
+    <aside ref={holdCodeSheet} className="code-sheet" aria-label="지표 코드 판">
       {body()}
     </aside>
   );

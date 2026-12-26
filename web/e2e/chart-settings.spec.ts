@@ -993,7 +993,7 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
   }).toPass();
 });
 
-test("지표와 차트 설정 창은 내부 조작과 차트 캔버스 클릭으로 닫히지 않고 단추·Esc·닫기로 닫힌다", async ({ page }) => {
+test("지표와 차트 설정 창은 내부 조작으로는 남고 차트 캔버스 클릭·단추·Esc·닫기로 닫힌다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
@@ -1010,8 +1010,10 @@ test("지표와 차트 설정 창은 내부 조작과 차트 캔버스 클릭으
 
   const canvasBox = (await chartOf(cell(page)).locator("canvas").first().boundingBox())!;
   await page.mouse.click(canvasBox.x + 40, canvasBox.y + canvasBox.height - 40);
-  await expect(rightPanel(page)).toBeVisible();
+  await expect(rightPanel(page)).toBeHidden();
 
+  await toggle.click();
+  await expect(rightPanel(page)).toBeVisible();
   await toggle.click();
   await expect(rightPanel(page)).toBeHidden();
 
@@ -1049,12 +1051,12 @@ test("지표 설정 카드에서 연 색 창을 Esc로 닫아도 카드는 남�
   await expect(rsiDetail).toBeVisible();
 });
 
-test("지표와 차트 설정 창은 다른 창을 클릭해도 닫히지 않는다", async ({ page }) => {
+test("지표와 차트 설정 창은 다른 창을 클릭하면 닫힌다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
   await openSettings(page);
   await popover(page).getByRole("switch", { name: /^가로 격자선/ }).click();
   await clickOutsideOnWatchlist(page);
-  await expect(popover(page)).toBeVisible();
+  await expect(popover(page)).toBeHidden();
 });

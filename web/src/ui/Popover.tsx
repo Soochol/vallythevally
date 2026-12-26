@@ -42,12 +42,13 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
   minTop?(): number;
   backdrop?: boolean;
   blockChartKeys?: boolean;
+  consumeOutside?: boolean;
   solid?: boolean;
   settings?: boolean;
   sharesParentEscape?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
-export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, solid, settings, sharesParentEscape = false, onClose, className = "", ...props }: Props) {
+export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, consumeOutside, solid, settings, sharesParentEscape = false, onClose, className = "", ...props }: Props) {
   const parentEscape = useContext(LayerEscapeContext);
   const localPanel = useRef<HTMLDivElement>(null);
   const panel = panelRef ?? localPanel;
@@ -61,7 +62,7 @@ export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget
       if (index >= 0) escapeHandlers.current.splice(index, 1);
     };
   }, []);
-  const initial = useRef({ isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys });
+  const initial = useRef({ isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, consumeOutside });
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node) return;

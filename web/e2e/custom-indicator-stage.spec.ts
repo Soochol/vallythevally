@@ -47,7 +47,7 @@ const onTop = (target: Locator) =>
   });
 
 for (const mode of ["dock", "canvas"] as const) {
-  test(`${mode}: 코드 판이 열리면 차트가 왼쪽 절반에 가려지지 않고 서며, 닫으면 처음 자리로 돌아오고 배치는 그대로다`, async ({ page, scenario }) => {
+  test(`${mode}: 코드 판이 열리면 차트가 왼쪽에 가려지지 않고 서며, 닫으면 처음 자리로 돌아오고 배치는 그대로다`, async ({ page, scenario }) => {
     library(scenario);
     scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: mode });
     await open(page);
@@ -61,8 +61,8 @@ for (const mode of ["dock", "canvas"] as const) {
       await page.setViewportSize({ width, height });
       await expect.poll(async () => {
         const [chart, sheet, held] = [await boxOf(cell(page)), await boxOf(panel(page)), await boxOf(stage(page))];
-        return { stage: [held.x, held.width], inside: chart.x >= held.x && chart.x + chart.width <= sheet.x && chart.y + chart.height <= held.y + held.height, wide: chart.width > width / 2 - 40 };
-      }).toEqual({ stage: [0, width / 2], inside: true, wide: true });
+        return { stage: held.x, inside: chart.x >= held.x && chart.x + chart.width <= sheet.x && chart.y + chart.height <= held.y + held.height, wide: chart.width > width / 2 - 40, half: Math.abs(held.width - sheet.width) <= 1 };
+      }).toEqual({ stage: 8, inside: true, wide: true, half: true });
       expect(await onTop(cell(page))).toBe(true);
     }
     await expect(stage(page).getByRole("group", { name: "봉 주기", exact: true })).toBeVisible();

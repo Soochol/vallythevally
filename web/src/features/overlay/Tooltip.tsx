@@ -103,7 +103,7 @@ export function TooltipHost() {
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active: ActiveTip | null = null;
-    let focusFromPointer = false;
+    let lastInputWasPointer = false;
     let iconTipLeftAt = -Infinity;
 
     const titleOf = (el: HTMLElement): string | null => suppressedTitles.get(el)?.() ?? el.getAttribute("title");
@@ -216,24 +216,18 @@ export function TooltipHost() {
     };
 
     const onPointerDown = () => {
-      focusFromPointer = true;
+      lastInputWasPointer = true;
       hide();
     };
 
-    const onPointerUp = () => {
-      focusFromPointer = false;
-    };
-
     const onKeyDown = () => {
-      focusFromPointer = false;
+      lastInputWasPointer = false;
       hide();
     };
 
     const onFocusIn = (e: Event) => {
-      const fromPointer = focusFromPointer;
-      focusFromPointer = false;
       hide();
-      if (fromPointer || !(e.target instanceof Element)) return;
+      if (lastInputWasPointer || !(e.target instanceof Element)) return;
       const next = findTitledAncestor(e.target);
       if (!next || next.hasAttribute("data-own-tooltip")) return;
       const text = titleOf(next);
@@ -248,10 +242,7 @@ export function TooltipHost() {
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("pointerup", onPointerUp, true);
-    document.addEventListener("pointercancel", onPointerUp, true);
     document.addEventListener("mousedown", onPointerDown, true);
-    document.addEventListener("mouseup", onPointerUp, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("focusout", onFocusOut, true);
     document.addEventListener("keydown", onKeyDown, true);
@@ -261,10 +252,7 @@ export function TooltipHost() {
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("pointerup", onPointerUp, true);
-      document.removeEventListener("pointercancel", onPointerUp, true);
       document.removeEventListener("mousedown", onPointerDown, true);
-      document.removeEventListener("mouseup", onPointerUp, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("focusout", onFocusOut, true);
       document.removeEventListener("keydown", onKeyDown, true);

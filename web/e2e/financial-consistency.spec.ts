@@ -100,7 +100,8 @@ test.describe("재무 시각과 가격 시각", () => {
     expect(after.drawX).toBeCloseTo(after.candleX!, 2);
     const right = await page.evaluate(() => window.chartProbe.chart.timeScale().width()) - after.candleX!;
     for (const title of ["숨기기", "보이기"]) {
-      await row(page).getByRole("button", { name: new RegExp(` ${title}$`) }).click({ force: true }); await frames(page);
+      await row(page).locator("[data-indicator-edit]").first().hover();
+      await row(page).getByRole("button", { name: new RegExp(` ${title}$`) }).click(); await frames(page);
       const restored = await coordinates(page);
       expect(restored.drawX).toBeCloseTo(restored.candleX!, 2);
       expect(await page.evaluate(() => window.chartProbe.chart.timeScale().width()) - restored.candleX!).toBeCloseTo(right, 2);

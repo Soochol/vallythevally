@@ -45,7 +45,7 @@ async function saveLayout(page: Page) {
   await page.keyboard.press("Control+s");
 }
 
-test("창은 가운데에 열리고 머리를 끌어 옮기되 화면 밖으로 나가지 않으며 바깥을 눌러도 닫히지 않는다", async ({ page, scenario }) => {
+test("창은 가운데에 열리고 머리를 끌어 옮기되 화면 밖으로 나가지 않으며 바깥을 누르면 닫힌다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await headerToggle(page).click();
@@ -79,6 +79,8 @@ test("창은 가운데에 열리고 머리를 끌어 옮기되 화면 밖으로 
   expect(clamped.y + clamped.height).toBeLessThanOrEqual(viewport.height);
 
   await page.mouse.click(20, viewport.height - 20);
+  await expect(dialog).toBeHidden();
+  await headerToggle(page).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(dialog).toBeHidden();

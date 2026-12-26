@@ -128,7 +128,7 @@ const onDown = (event: PointerEvent) => {
   if (!top || !(event.target instanceof Node)) return;
   const outside = !top.panel.contains(event.target) && !top.options.trigger?.contains(event.target) && !top.options.isInside?.(event.target) && !(event.target instanceof Element && event.target.closest(PASSTHROUGH) !== null);
   if (outside || (top.options.backdrop && event.target === top.panel)) {
-    if (top.options.blockChartKeys !== false) consumeOutsidePointer(event, event.button === 0 && top.options.releasesClick?.(event.target) ? (event.target instanceof Element ? event.target.closest("button") ?? event.target : event.target) : undefined);
+    if (top.options.consumeOutside ?? top.options.blockChartKeys !== false) consumeOutsidePointer(event, event.button === 0 && top.options.releasesClick?.(event.target) ? (event.target instanceof Element ? event.target.closest("button") ?? event.target : event.target) : undefined);
     if (pressedLayer === top) pressedLayer = null;
     top.options.onClose("outside");
   }
@@ -147,6 +147,7 @@ export interface LayerOptions {
   minTop?(): number;
   backdrop?: boolean;
   blockChartKeys?: boolean;
+  consumeOutside?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
 interface SavedScrollPosition {

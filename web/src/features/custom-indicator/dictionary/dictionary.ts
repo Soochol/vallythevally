@@ -59,7 +59,7 @@ export interface SearchResults {
 
 export function searchDictionary(input: string): SearchResults {
   const query = normalizeQuery(input);
-  const prose = (entry: DictionaryEntry) => [entry.description, entry.use];
+  const prose = (entry: DictionaryEntry) => [entry.description];
   return {
     recipes: ranked(RECIPES, (entry) => rankOf(query, [entry.ko], entry.synonyms, prose(entry))),
     entries: ranked(LANGUAGE_ENTRIES, (entry) => rankOf(query, [entry.name, entry.ko, ...entry.covers], entry.synonyms, prose(entry))),

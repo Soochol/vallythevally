@@ -286,7 +286,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   await page.mouse.move(2, 2);
 
   const vpRow = page.locator('[data-indicator-row="vp1"]');
-  await vpRow.hover();
+  await cell(page).hover();
   await expect(vpRow).toContainText("매물대 (VRVP 32단)");
   await expect(vpRow).toContainText(/POC \d/);
   await expect(vpRow).toContainText(/VAH \d/);

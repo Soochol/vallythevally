@@ -46,8 +46,7 @@ function Knob({ param, value, onParam }: { param: ScriptParamSpec; value: number
 export function Knobs({ params, values, onParam }: KnobsProps) {
   if (params.length === 0) return null;
   return (
-    <section className="ci-group" aria-label="조절값">
-      <h3>조절값</h3>
+    <section className="ci-knobs" aria-label="조절값">
       {params.map((param) => <Knob key={keyOf(param)} param={param} value={paramValue(param, values)} onParam={onParam} />)}
     </section>
   );

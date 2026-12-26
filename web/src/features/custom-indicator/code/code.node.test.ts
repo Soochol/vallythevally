@@ -6,7 +6,7 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
-import { addPlotLine, codeNumbers, plotCalls, removeDrawn, renamePlot, setNumber } from "./plots";
+import { addPlotLine, codeNumbers, isOwnNumber, plotCalls, relabelForNumber, removeDrawn, renamePlot } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
 const analyzed = new Map<string, boolean>();
@@ -176,20 +176,14 @@ describe("선과 숫자", () => {
   });
 
   it("선의 숫자를 바꾸면 그 숫자가 든 이름도 바뀐다", () => {
-    const [first] = codeNumbers(source);
-    const edit = setNumber(source, first!, 7, accepts);
-    expect([edit.source, edit.renamed]).toEqual([source.replace('close, 5), "5"', 'close, 7), "7"'), { from: "5", to: "7" }]);
+    const tuned = source.replace("close, 5)", "close, 7)");
+    const edit = relabelForNumber(tuned, "5", 5, 7);
+    expect([edit.source, edit.renamed]).toEqual([tuned.replace('"5"', '"7"'), { from: "5", to: "7" }]);
   });
 
-  it("한 선에 숫자가 여럿이면 이름은 그대로 둔다", () => {
+  it("한 선에 숫자가 여럿이면 어느 것도 이름을 정하지 않는다", () => {
     const macd = 'plot(macd(close, 12, 26, 9), "12")';
-    const edit = setNumber(macd, codeNumbers(macd)[0]!, 10, accepts);
-    expect([edit.source, edit.renamed]).toEqual(['plot(macd(close, 10, 26, 9), "12")', null]);
-  });
-
-  it("컴파일이 깨지는 숫자는 넣지 않는다", () => {
-    const [first] = codeNumbers(source);
-    expect(setNumber(source, first!, 1_000_000, accepts).source).toBe(source);
+    expect(codeNumbers(macd).map((number) => isOwnNumber(macd, number))).toEqual([false, false, false]);
   });
 
   it("바뀐 부분만 고치는 변경을 만든다", () => {

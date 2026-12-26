@@ -332,7 +332,7 @@ test("지표 계산이 늦게 도착하거나 접혔다가 다시 펼쳐져 범�
   await expect(cell(page).locator('[data-indicator-row="ma240"] > span.font-medium')).toBeEmpty();
   await expect.poll(() => page.evaluate(() => window.legendSources.pendingWorkers.length)).toBeGreaterThan(0);
 
-  await cell(page).locator('[data-indicator-row="ma240"]').hover();
+  await cell(page).hover({ position: { x: 600, y: 400 } });
   const beforeValues = await stable(page);
   const beforeRowBox = (await cell(page).locator('[data-indicator-row="ma240"]').boundingBox())!;
   const beforeExtreme = await extremeLabel(page);
@@ -705,7 +705,7 @@ test("좁은 폭에서 넘쳐 최소 단계가 된 3개 지표를 드롭다운�
   for (const id of ["ma5", "ma10", "bb20"]) {
     const row = current.locator(`[data-indicator-row="${id}"]`);
     await expect(row).toBeVisible();
-    await row.hover();
+    await row.locator("[data-indicator-edit]").hover();
     await row.getByRole("button", { name: /숨기기/ }).click();
     await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
   }
