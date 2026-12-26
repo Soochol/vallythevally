@@ -141,16 +141,17 @@ export async function openResult(
     const followPastDay = useScreenerStore.getState().followPastDay;
     for (const chart of targetCharts(sender, cellId, { fallbackToActiveCell: true })) {
       const chartId = chart.id;
+      const intraday = isIntraday(chart.period);
       if (followPastDay) {
-        if (isIntraday(chart.period)) {
+        if (intraday) {
           scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, pastDay));
         } else {
           scheduleAfterOpen(seq, () => focusCellMatchedDay(chartId, pastDay));
         }
-      } else if (!isIntraday(chart.period)) {
+      } else if (!intraday) {
         scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
       }
-      scheduleAfterOpen(seq, () => showSignals(chartId, false));
+      scheduleAfterOpen(seq, () => showSignals(chartId, followPastDay && !intraday));
     }
   } else if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
     if (minuteSync.venue === "krx") useUiStore.getState().setVenue("krx");

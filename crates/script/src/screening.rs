@@ -9,6 +9,7 @@ use josa::particle;
 use crate::Indicator;
 use crate::ast::CompareOp;
 use crate::builtins::Builtin;
+use crate::calendar::ChartBase;
 use crate::diagnostic::{Diagnostics, Pos, Span};
 use crate::exec::{Bars, Column, ExecError, Evaluation};
 use crate::graph::{ExprId, Graph, Node, ParamId, Ty};
@@ -16,6 +17,7 @@ use crate::lexer::{self, TokenKind};
 use crate::limits;
 use crate::plan::{Plan, reachable};
 use crate::program::Param;
+use crate::stream::{self, IndicatorRun, RunError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputKind {
@@ -318,11 +320,9 @@ fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId)
 
 #[derive(Debug, Clone)]
 pub struct Judge {
-    source: Arc<str>,
+    indicator: Arc<Indicator>,
     rule: Rule,
     values: BTreeMap<String, f64>,
-    graph: Graph,
-    params: Vec<Param>,
     chosen: Vec<(ParamId, f64)>,
     plan: Plan,
     root: ExprId,
@@ -394,7 +394,8 @@ impl Judge {
                 chosen.push((param.id, value));
             }
         }
-        let mut graph = indicator.graph.clone();
+        let mut judged = indicator.clone();
+        let graph = &mut judged.graph;
         let find = |output: &Output| indicator.value_of(output).ok_or_else(|| JudgeError::UnknownOutput(output.clone()));
         let left = find(&rule.output)?;
         let root = match &rule.test {
@@ -422,23 +423,35 @@ impl Judge {
                 graph.add(op.node(left, right), Ty::Condition).map_err(|_| JudgeError::TooLarge)?
             }
         };
-        let plan = Plan::rooted(&graph, [root]);
-        let params_declared = indicator.params.clone();
+        let graph = &judged.graph;
+        let params_declared = &judged.params;
+        let plan = Plan::rooted(graph, [root]);
         let refused = |error: ExecError| {
             let fails_alone = |key: &&String| {
                 let alone: Vec<(ParamId, f64)> = chosen.iter().copied().filter(|(id, _)| params_declared[usize::from(id.0)].key() == **key).collect();
-                evaluated(&graph, &params_declared, &plan, &alone).is_err()
+                evaluated(graph, params_declared, &plan, &alone).is_err()
             };
-            let key = evaluated(&graph, &params_declared, &plan, &[]).ok().and_then(|_| params.keys().find(fails_alone).cloned());
+            let key = evaluated(graph, params_declared, &plan, &[]).ok().and_then(|_| params.keys().find(fails_alone).cloned());
             JudgeError::Exec { key, error }
         };
-        let Reach { needed, critical } = lookback(&graph, plan.order(), &evaluated(&graph, &params_declared, &plan, &chosen).map_err(refused)?, root);
-        Ok(Judge { source: indicator.source.clone(), rule: rule.clone(), values: params.clone(), graph, params: params_declared, chosen, plan, root, needed, critical })
+        let Reach { needed, critical } = lookback(graph, plan.order(), &evaluated(graph, params_declared, &plan, &chosen).map_err(refused)?, root);
+        Ok(Judge { indicator: Arc::new(judged), rule: rule.clone(), values: params.clone(), chosen, plan, root, needed, critical })
+    }
+
+    pub fn start(&self) -> JudgeRun {
+        let params: Vec<f64> = self
+            .indicator
+            .params
+            .iter()
+            .map(|declared| self.chosen.iter().find(|(id, _)| *id == declared.id).map_or(declared.default, |&(_, value)| value))
+            .collect();
+        let run = IndicatorRun::computing(vec![self.root], self.indicator.clone(), &params, ChartBase::Day, Vec::new(), std::iter::empty()).expect("만들 때 같은 식을 확인했다");
+        JudgeRun { run }
     }
 
     pub fn column(&self, bars: Bars<'_>) -> Vec<bool> {
         let len = bars.len();
-        let mut evaluation = Evaluation::new(&self.graph, &self.params, &self.plan, bars);
+        let mut evaluation = Evaluation::new(&self.indicator.graph, &self.indicator.params, &self.plan, bars);
         for &(id, value) in &self.chosen {
             evaluation.set_param(id, value).expect("만들 때 범위를 확인했다");
         }
@@ -462,7 +475,7 @@ impl Judge {
 
     fn lengths(&self) -> Vec<Length> {
         let mut lengths = Vec::new();
-        for param in &self.params {
+        for param in &self.indicator.params {
             let key = param.key();
             let value = self.values.get(&key).copied().unwrap_or(param.default);
             if value.fract() == 0.0 && (2.0..=limits::LENGTH_MAX).contains(&value) {
@@ -470,23 +483,23 @@ impl Judge {
             }
         }
         let mut ignored = Diagnostics::default();
-        let tokens = lexer::lex(&self.source, &mut ignored).map(|lexed| lexed.tokens).unwrap_or_default();
+        let tokens = lexer::lex(&self.indicator.source, &mut ignored).map(|lexed| lexed.tokens).unwrap_or_default();
         for token in tokens {
             let TokenKind::Number { value, .. } = token.kind else { continue };
-            let declared = self.params.iter().any(|p| p.span.start <= token.span.start && token.span.end <= p.span.end);
+            let declared = self.indicator.params.iter().any(|p| p.span.start <= token.span.start && token.span.end <= p.span.end);
             if !declared && value.fract() == 0.0 && (2.0..=limits::LENGTH_MAX).contains(&value) {
                 lengths.push(Length { value: value as u64, floor: 1, knob: Knob::Code { span: token.span } });
             }
         }
-        let wide = lengths.len().saturating_mul(self.source.len()) > limits::OVERLONG_SEARCH_BYTES / 2;
+        let wide = lengths.len().saturating_mul(self.indicator.source.len()) > limits::OVERLONG_SEARCH_BYTES / 2;
         lengths.sort_by_key(|length| Reverse((wide && self.critical.contains(&length.value), length.value)));
         lengths
     }
 
     fn needed_with(&self, left: &Cell<Option<usize>>, changes: &[(&Length, u64)]) -> Option<u64> {
-        left.set(left.get().and_then(|left| left.checked_sub(self.source.len())));
+        left.set(left.get().and_then(|left| left.checked_sub(self.indicator.source.len())));
         left.get()?;
-        let text = written(&self.source);
+        let text = written(&self.indicator.source);
         let mut values = self.values.clone();
         let mut edits = Vec::new();
         for &(length, value) in changes {
@@ -543,4 +556,23 @@ impl Judge {
         };
         largest(1, top.value - 1, fits).map(|max| Overlong { at: at(top), max: saturated(max) })
     }
+}
+
+#[derive(Debug)]
+pub struct JudgeRun {
+    run: IndicatorRun,
+}
+
+impl JudgeRun {
+    pub fn push(&mut self, bar: stream::Bar) -> bool {
+        holds(self.run.push_confirmed(bar))
+    }
+
+    pub fn preview(&mut self, bar: stream::Bar) -> bool {
+        holds(self.run.preview(bar))
+    }
+}
+
+fn holds(row: Result<Vec<f64>, RunError>) -> bool {
+    row.expect("시각이 오름차순이고 값이 유한한 봉")[0] != 0.0
 }

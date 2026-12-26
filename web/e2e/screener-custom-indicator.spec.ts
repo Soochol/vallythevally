@@ -1,10 +1,14 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import type { ScreenerHistoryResult } from "../src/api/generated/ScreenerHistoryResult";
 import type { IndicatorConfig } from "../src/chart/settings";
-import { readyStatus } from "./fixtures/screener";
+import { defaultHistoryResult, readyStatus } from "./fixtures/screener";
 import { BREAKOUT, BREAKOUT_SOURCE, breakoutScreen, indicatorLibrary, signalledResult } from "./fixtures/screener-custom-indicator";
 import { DEFAULT_LAYOUT_ID, withFirstChart } from "./harness";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo } from "./screener-page";
+import { openSystemSettings } from "./system-menu";
 import { addCondition, expandEditor, fillNumber, numberToken, renameScreen, savedEditor } from "./sentence-editor";
 
 const code = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
@@ -185,4 +189,131 @@ test("분봉 내 지표 조건은 현재 봉 포함으로 저장하고 분봉 �
   await rows(page).first().getByRole("button").click();
   await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 통합 5분/);
   await expect(cell(page).locator("[data-screener-signals]")).toHaveAttribute("data-screener-signals", /매수신호@2026-11-09/);
+});
+
+const PAST_SIGNALS: ScreenerHistoryResult = defaultHistoryResult(
+  [
+    { symbol: "110010", name: "가상전자", day: "2026-10-14", close: 64_000, changeRate: 4.1, tradedMillionWon: 74_000, signals: [{ name: "매수신호", period: "D", date: "2026-10-14" }] },
+    { symbol: "110030", name: "가상분할", day: "2026-10-08", close: 198_000, changeRate: 2.8, tradedMillionWon: 95_000, signals: [{ name: "매수신호", period: "D", date: "2026-10-07" }] },
+  ],
+  { from: "2025-11-07", to: "2026-11-06", total: 2, symbols: 2 },
+);
+
+const pastTab = (page: Page) => page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" });
+const pastResults = (page: Page) => panel(page).getByRole("region", { name: "과거 결과" });
+const pastSearch = (page: Page) => panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
+
+async function switchTheme(page: Page, theme: "dark" | "light") {
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await dialog.getByRole("tab", { name: /^화면/ }).click();
+  await dialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: theme === "light" ? "화이트" : "다크", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+}
+
+async function maybeThemeShots(page: Page, name: string) {
+  const dir = process.env.VALLY_SHOT_DIR;
+  if (!dir) return;
+  await mkdir(dir, { recursive: true });
+  for (const theme of ["light", "dark"] as const) {
+    await switchTheme(page, theme);
+    await page.screenshot({ path: join(dir, `${name}-${theme}.png`) });
+  }
+}
+
+test("과거 탭에서 내 지표 조건으로 찾고, 고른 행의 종목과 날로 차트를 옮겨 지표를 넣지 않고 맞은 봉에 이름을 보인다", async ({ scenario, screener, page }) => {
+  indicatorLibrary(scenario, BREAKOUT);
+  linkChartAndScreener(scenario);
+  const mixed = breakoutScreen();
+  scenario.documents.saveScreens({ screens: [{ ...mixed, conditions: [...mixed.conditions, { kind: "new_high", period: "D", recentBars: 1, field: "high", n: 20 }] }], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(signalledResult());
+  screener.showHistory(PAST_SIGNALS);
+  await openChart(page);
+  await pastTab(page).click();
+  await pastSearch(page).click();
+
+  const first = pastResults(page).locator('tr[data-row-key="110010@2026-10-14"]');
+  await expect(first).toContainText("가상전자");
+  await expect(first.locator('[data-cell="tradedMillionWon"]')).toContainText("억");
+  await expect(first.locator('[data-cell="day"]')).toHaveText("10-14");
+  await expect(first.locator('[data-cell="close"]')).toContainText("64,000");
+  await expect(first.locator('[data-cell="changeRate"]')).toContainText("4.1");
+  expect(screener.historyRequests()[0]!.screen.conditions).toMatchObject([
+    { kind: "custom_indicator", indicatorId: BREAKOUT.id, output: { from: "variable", name: "매수신호" } },
+    { kind: "new_high" },
+  ]);
+
+  await first.click();
+  const marks = cell(page).locator("[data-screener-signals]");
+  const legend = cell(page).locator("[data-indicator-row]").filter({ hasText: BREAKOUT.name });
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상전자/);
+  await expect(page.locator('[data-matched-day="2026-10-14"]')).toBeVisible();
+  await expect(marks).toHaveAttribute("data-screener-signals", "매수신호@2026-10-14");
+  await expect(legend).toHaveCount(0);
+  await maybeThemeShots(page, "past-custom-indicator");
+
+  await first.getByRole("button").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(pastResults(page).locator('tr[data-row-key="110030@2026-10-08"]')).toHaveAttribute("aria-selected", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상분할/);
+  await expect(page.locator('[data-matched-day="2026-10-08"]')).toBeVisible();
+  await expect(marks).toHaveAttribute("data-screener-signals", "매수신호@2026-10-07");
+  await expect(legend).toHaveCount(0);
+});
+
+test("분봉 내 지표 조건은 과거 탭에서 이유를 보이고 검색하지 않는다", async ({ scenario, screener, page }) => {
+  indicatorLibrary(scenario, BREAKOUT);
+  scenario.documents.saveScreens({ screens: [breakoutScreen("5m")], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(signalledResult(MINUTE_AT_0950));
+  await openChart(page);
+  await pastTab(page).click();
+
+  await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toContainText("분봉 조건은 지난 날짜에는 실행할 수 없습니다");
+  await expect(pastSearch(page)).toBeDisabled();
+  await page.keyboard.press("Control+Enter");
+  expect(screener.historyRequests()).toEqual([]);
+});
+
+const HELD_PAST = [
+  { title: "지운 내 지표", held: [], message: "조건 1: 지운 내 지표라 찾지 않습니다. 지표를 되살리거나 다른 지표를 고르세요." },
+  { title: "값이 없어진 내 지표", held: [{ ...BREAKOUT, source: BREAKOUT_SOURCE.replace("매수신호", "진입") }], message: "조건 1: 지표 코드에 ‘매수신호’ 변수가 없습니다." },
+];
+
+for (const { title, held, message } of HELD_PAST) {
+  test(`${title}를 쓰는 조건식은 과거 탭에서도 오늘 탭과 같은 이유를 보이고 검색하지 않는다`, async ({ scenario, screener, page }) => {
+    indicatorLibrary(scenario, ...held);
+    scenario.documents.saveScreens({ screens: [breakoutScreen()], revision: 1 });
+    screener.showStatus(readyStatus());
+    await openChart(page);
+    await expect(results(page).or(panel(page)).getByText(message)).toBeVisible();
+    await pastTab(page).click();
+
+    await expect(pastResults(page).getByText("찾지 않았습니다")).toBeVisible();
+    await expect(pastResults(page).getByText(message)).toBeVisible();
+    await expect(pastSearch(page)).toBeDisabled();
+    await page.keyboard.press("Control+Enter");
+    expect(screener.historyRequests()).toEqual([]);
+  });
+}
+
+test("내 지표 과거 검색이 시간 한도를 넘으면 서버의 이유를 보이고 다음 검색은 된다", async ({ scenario, screener, page }) => {
+  indicatorLibrary(scenario, BREAKOUT);
+  scenario.documents.saveScreens({ screens: [breakoutScreen()], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(signalledResult());
+  const message = "과거 실행 시간 한도 5초를 넘어 실행을 멈췄습니다. 기간이나 종목 범위를 줄이세요";
+  screener.failHistory({ error: { code: "bad_request", message, reason: null, retryAt: null, manualActionRequired: false } }, 400);
+  await openChart(page);
+  await pastTab(page).click();
+  await pastSearch(page).click();
+  await expect(pastResults(page)).toContainText(message);
+
+  screener.showHistory(PAST_SIGNALS);
+  await pastSearch(page).click();
+  await expect(pastResults(page).locator("tr[data-row-key]")).toHaveCount(2);
+  await expect(pastResults(page)).not.toContainText(message);
 });

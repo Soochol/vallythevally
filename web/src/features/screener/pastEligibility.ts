@@ -14,7 +14,6 @@ export const PAST_STATUS_EXCLUDE_NOTE = "오늘 지정 상태라 지난 날짜�
 export const PAST_RANK_REASON = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_QUOTE_REASON = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MINUTE_REASON = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
-export const PAST_CUSTOM_REASON = "내 지표 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MARKET_CAP_NOTE = "그날 종가 × 지금 상장주식수 근사";
 
 export interface PastBlock {
@@ -35,7 +34,6 @@ function checkConditionReason(
   period: ScreenPeriod | null,
 ): string | null {
   if (kind === "rank") return PAST_RANK_REASON;
-  if (kind === "custom_indicator") return PAST_CUSTOM_REASON;
   if (kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio") return PAST_QUOTE_REASON;
   if (period !== null) return isMinutePeriod(period) ? PAST_MINUTE_REASON : null;
   return null;
@@ -51,7 +49,7 @@ function conditionDetail(
   rankBy?: keyof typeof RANK_LABEL,
 ): string {
   if (kind === "rank" && rankBy !== undefined) return RANK_LABEL[rankBy];
-  if (kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio" || kind === "custom_indicator") return KIND_LABEL[kind];
+  if (kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio") return KIND_LABEL[kind];
   if (period !== null) return PERIOD_NAME[period];
   return KIND_LABEL[kind];
 }

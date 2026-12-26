@@ -29,7 +29,7 @@ import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../stat
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import type { ResultTableDiff } from "./resultDiff";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
-import { RetryButton, StatePanel } from "./ScreenerStatusBands";
+import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
 import type { LivePhase } from "./useScreenerLive";
 import { showUpdateCommandError } from "./useScreenerStatusHooks";
 
@@ -202,11 +202,7 @@ export function Results({
       </div>
     );
   };
-  if (hold && (hold.kind === "broken" || !result)) return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <StatePanel title={hold.kind === "broken" ? "찾지 않았습니다" : "아직 찾지 않았습니다"} tone={hold.kind === "broken" ? "warning" : undefined}>{hold.message}</StatePanel>
-    </div>
-  );
+  if (hold && holdReplacesResult(hold, result !== null)) return <HoldPanel hold={hold} />;
   if (result) return (
     <>
       {renderFailureBanner()}

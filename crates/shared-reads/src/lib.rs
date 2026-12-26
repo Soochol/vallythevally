@@ -334,13 +334,13 @@ impl Reads {
             router = router.merge(
                 Router::new()
                     .route("/api/screener/status", get(|State(screener): State<Arc<Screener>>| async move { screener.shared_status().await.map(Json) }))
-                    .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(screener.clone()),
             );
             router = router.merge(
                 Router::new()
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(ScreenState { screener: screener.clone(), documents: documents.clone() }),
             );
             router = router.merge(
@@ -547,7 +547,7 @@ async fn live_screen(State(state): State<ScreenState>, account: Option<Extension
 }
 
 async fn history_screen(
-    State(screener): State<Arc<Screener>>,
+    State(state): State<ScreenState>,
     account: Option<Extension<ReadAccount>>,
     body: Body,
 ) -> Response {
@@ -559,11 +559,15 @@ async fn history_screen(
         Ok(request) => request,
         Err(error) => return reads::invalid(format!("과거 실행 본문을 읽지 못했습니다: {error}")).into_response(),
     };
-    let owner = match account {
+    let owner = match &account {
         Some(Extension(account)) => format!("account:{}", account.0.to_base64url()),
         None => "operator".to_owned(),
     };
-    match screener.run_history_screen(request, &owner).await {
+    let indicators = match state.indicators(account, &request.screen).await {
+        Ok(indicators) => indicators,
+        Err(failure) => return failure.into_response(),
+    };
+    match state.screener.run_history_screen(request, indicators, &owner).await {
         Ok(result) => Json(result).into_response(),
         Err(failure) => failure.into_response(),
     }

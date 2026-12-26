@@ -11,7 +11,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { ApiRequestError } from "../api/http";
 import { runScreen, runScreenHistory, ScreenerHistoryRefusedError } from "../api/screener";
 import type { WindowId } from "../layout/kinds";
-import { screenHold } from "../lib/customCondition";
+import { codeStamp, screenHold } from "../lib/customCondition";
 import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type PastDateRange, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
 import { useCustomIndicators } from "./customIndicators";
 
@@ -24,12 +24,20 @@ export interface PastSelection {
   readonly day: KstDate;
 }
 
+interface PastSearch {
+  readonly screen: Screen;
+  readonly stamp: string;
+  readonly from: KstDate;
+  readonly to: KstDate;
+  readonly sort: ScreenerHistorySort;
+}
+
 export type PastRun =
   | { kind: "idle" }
-  | { kind: "running"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null }
-  | { kind: "done"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; result: ScreenerHistoryResult }
-  | { kind: "refused"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null; message: string; refused: readonly ScreenerHistoryRefusal[] }
-  | { kind: "failed"; screen: Screen; from: KstDate; to: KstDate; sort: ScreenerHistorySort; shown: ScreenerHistoryResult | null; error: ApiRequestError };
+  | (PastSearch & { kind: "running"; shown: ScreenerHistoryResult | null })
+  | (PastSearch & { kind: "done"; result: ScreenerHistoryResult })
+  | (PastSearch & { kind: "refused"; shown: ScreenerHistoryResult | null; message: string; refused: readonly ScreenerHistoryRefusal[] })
+  | (PastSearch & { kind: "failed"; shown: ScreenerHistoryResult | null; error: ApiRequestError });
 
 export interface PastWindowState {
   readonly mode: ScreenerMode;
@@ -207,13 +215,17 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       updatePastWindow(windowKey, (current) => ({ ...current, run: { kind: "idle" }, selected: null }));
     },
     runHistory: async (windowKey, req) => {
+      const shelf = useCustomIndicators.getState();
+      if (screenHold(req.screen, shelf)) return;
       abortPastRequest(windowKey);
       const controller = new AbortController();
       pastControllers.set(windowKey, controller);
       const snapshot = structuredClone(req.screen);
       const sort = req.sort ?? pastWindowOf(get().pastWindows, windowKey).sort;
-      const shown = pastShownResult(pastWindowOf(get().pastWindows, windowKey).run);
-      const pending: PastRun = { kind: "running", screen: snapshot, from: req.from, to: req.to, sort, shown };
+      const searched: PastSearch = { screen: snapshot, stamp: codeStamp(snapshot, shelf), from: req.from, to: req.to, sort };
+      const previous = pastWindowOf(get().pastWindows, windowKey).run;
+      const shown = previous.kind !== "idle" && previous.stamp === searched.stamp ? pastShownResult(previous) : null;
+      const pending: PastRun = { ...searched, kind: "running", shown };
       updatePastWindow(windowKey, (current) => ({ ...current, run: pending }));
       try {
         const result = await runScreenHistory({ ...req, screen: snapshot, sort }, controller.signal);
@@ -221,7 +233,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
         pastControllers.delete(windowKey);
         updatePastWindow(windowKey, (current) => ({
           ...current,
-          run: { kind: "done", screen: snapshot, from: req.from, to: req.to, sort, result },
+          run: { ...searched, kind: "done", result },
           selected: null,
         }));
       } catch (e) {
@@ -231,30 +243,13 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
         if (e instanceof ScreenerHistoryRefusedError) {
           updatePastWindow(windowKey, (current) => ({
             ...current,
-            run: {
-              kind: "refused",
-              screen: snapshot,
-              from: req.from,
-              to: req.to,
-              sort,
-              shown: pending.shown,
-              message: e.message,
-              refused: e.refused,
-            },
+            run: { ...searched, kind: "refused", shown, message: e.message, refused: e.refused },
           }));
           return;
         }
         updatePastWindow(windowKey, (current) => ({
           ...current,
-          run: {
-            kind: "failed",
-            screen: snapshot,
-            from: req.from,
-            to: req.to,
-            sort,
-            shown: pending.shown,
-            error: asApiError(e),
-          },
+          run: { ...searched, kind: "failed", shown, error: asApiError(e) },
         }));
       }
     },

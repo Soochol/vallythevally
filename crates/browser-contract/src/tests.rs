@@ -591,6 +591,7 @@ fn screener_history_dtos_json_shape() {
             close: 75_000.0,
             change_rate: Some(2.5),
             traded_million_won: Some(150_000),
+            signals: vec![],
         }],
         truncated: false,
         excluded: ScreenerHistoryExcluded {
