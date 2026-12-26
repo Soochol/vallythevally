@@ -1,7 +1,10 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { OpsServiceSettings } from "./generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "./generated/contract/OpsStatus";
+import type { SignupGate } from "./generated/contract/SignupGate";
+import type { VisitorAccess } from "./generated/contract/VisitorAccess";
 import { useDocumentHidden } from "../lib/documentHidden";
-import { ApiRequestError, getJson } from "./http";
+import { ApiRequestError, getJson, sendJson } from "./http";
 
 export const OPS_STATUS_PATH = "/v1/ops/status";
 export const OPS_STATUS_REFRESH_MS = 10_000;
@@ -37,4 +40,60 @@ export function useOpsStatus(enabled = true) {
     ...opsStatusQuery(hidden),
     enabled,
   });
+}
+
+export const OPS_SERVICE_SETTINGS_PATH = "/v1/ops/service-settings";
+
+export type OpsServiceSettingsResult =
+  | { readonly kind: "ok"; readonly settings: OpsServiceSettings }
+  | { readonly kind: "denied" };
+
+export async function fetchOpsServiceSettings(signal?: AbortSignal): Promise<OpsServiceSettingsResult> {
+  try {
+    const settings = await getJson<OpsServiceSettings>(OPS_SERVICE_SETTINGS_PATH, signal);
+    return { kind: "ok", settings };
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.code === "not_found") {
+      return { kind: "denied" };
+    }
+    throw error;
+  }
+}
+
+export function opsServiceSettingsQuery(hidden: boolean) {
+  return queryOptions({
+    queryKey: ["ops", "service-settings"] as const,
+    queryFn: ({ signal }) => fetchOpsServiceSettings(signal),
+    refetchInterval: (query) => (hidden || query.state.data?.kind === "denied" ? false : OPS_STATUS_REFRESH_MS),
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useOpsServiceSettings() {
+  return useQuery(opsServiceSettingsQuery(useDocumentHidden()));
+}
+
+export type OpsServiceChange =
+  | { readonly kind: "visitor_access"; readonly visitorAccess: VisitorAccess }
+  | { readonly kind: "signup_gate"; readonly gate: SignupGate }
+  | { readonly kind: "max_accounts"; readonly maxAccounts: number };
+
+function serviceChangeRequest(change: OpsServiceChange): { readonly path: string; readonly body: object } {
+  switch (change.kind) {
+    case "visitor_access":
+      return { path: "/v1/ops/visitor-access", body: { visitorAccess: change.visitorAccess } };
+    case "signup_gate":
+      return { path: "/v1/ops/signup", body: { signup: change.gate } };
+    case "max_accounts":
+      return { path: "/v1/ops/signup", body: { maxAccounts: change.maxAccounts } };
+    default: {
+      const _exhaustive: never = change;
+      return _exhaustive;
+    }
+  }
+}
+
+export function saveOpsServiceChange(change: OpsServiceChange): Promise<OpsServiceSettings> {
+  const { path, body } = serviceChangeRequest(change);
+  return sendJson<OpsServiceSettings>("POST", path, JSON.stringify(body));
 }

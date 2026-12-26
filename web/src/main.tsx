@@ -2,6 +2,7 @@ import "./styles/index.css";
 import { installAppApiSession } from "./session/apiSession";
 import { serverModeProbe } from "./session/modeProbe";
 import { startServerModeMidnightRefresh } from "./session/serverModeLoad";
+import { startVisitorAccessWatch } from "./session/visitorAccessWatch";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -56,6 +57,7 @@ installBrowserContextMenuGuard();
 void start();
 initJournalHistoryCacheLifecycle();
 startRealtime(serverMode);
+startVisitorAccessWatch(() => startRealtime("public"));
 startServerModeMidnightRefresh(undefined, {
   onModeChange: (kind) => {
     startRealtime(kind);

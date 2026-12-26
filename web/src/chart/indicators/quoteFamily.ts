@@ -16,6 +16,7 @@ import type { ScreenFeedEvent } from "../../feed/lossGate";
 import { formatPrice, formatVolume } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import type { ShownVenue } from "../../lib/venue";
+import { useServerModeStore } from "../../api/serverMode";
 import { marketSocket } from "../../stores/realtime";
 import { visitorRealtimeClosed } from "../../stores/visitorGate";
 import { TrackedValues } from "../legendShapes";
@@ -170,6 +171,7 @@ export class QuoteIndicatorController {
   private active = true;
   private replayCursorMs: number | null = null;
   private disposed = false;
+  private readonly stopAccessWatch: () => void;
 
   setActive(active: boolean): void {
     if (this.disposed || this.active === active) return;
@@ -217,6 +219,12 @@ export class QuoteIndicatorController {
       tokens: () => this.host.tokens(),
       period: () => this.host.period?.() ?? this.target?.period ?? "1m",
       layers: () => this.freshWallLayers(),
+    });
+    this.stopAccessWatch = useServerModeStore.subscribe((state, previous) => {
+      if (state.visitorAccess === previous.visitorAccess) return;
+      this.syncFeeds();
+      this.markDepthLegendsDirty();
+      this.host.onDepthChanged();
     });
   }
 
@@ -562,6 +570,7 @@ export class QuoteIndicatorController {
 
   dispose(): void {
     this.disposed = true;
+    this.stopAccessWatch();
     for (const feed of this.wallFeeds.values()) feed.dispose();
     this.wallFeeds.clear();
     if (this.mainSeries !== null) {

@@ -1,6 +1,8 @@
+import type { Page } from "@playwright/test";
+import type { OpsServiceSettings } from "../src/api/generated/contract/OpsServiceSettings";
 import { toasts } from "./fixtures/toasts";
-import { expect, test } from "./harness";
-import { assertNoForbiddenCopy, OPS_GENERATED_AT, SAMPLE_OPS_STATUS, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { expect, fixedWait, test } from "./harness";
+import { assertNoForbiddenCopy, OPS_GENERATED_AT, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -142,4 +144,170 @@ test("공개 모드 시스템 설정 대화상자는 시세 수신 현황판 메
   await expect(dialog.getByRole("tab", { name: "화면" })).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "시세 수신 현황판" })).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname === "/api/collector/access")).toEqual([]);
+});
+
+const LEGAL_REFUSAL = "운영 주체 정보가 채워지기 전에는 가입 상한을 100 이상으로 올릴 수 없습니다";
+
+async function openServiceControls(page: Page) {
+  await page.goto("/ops");
+  const section = page.getByRole("main", { name: "운영" }).getByRole("region", { name: "공개와 가입" });
+  return {
+    section,
+    access: (name: string) => section.getByRole("radiogroup", { name: "방문자 공개 범위" }).getByRole("radio", { name, exact: true }),
+    gate: (name: string) => section.getByRole("radiogroup", { name: "가입" }).getByRole("radio", { name, exact: true }),
+    cap: section.getByRole("spinbutton", { name: "가입 상한" }),
+    save: section.getByRole("button", { name: "저장" }),
+  };
+}
+
+const settingsWith = (patch: Partial<OpsServiceSettings>): OpsServiceSettings => ({ ...SAMPLE_SERVICE_SETTINGS, ...patch });
+
+test("운영자는 지금 공개 범위·가입 설정과 방문자 실시간 연결 수·상한을 본다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.access("차트와 실시간")).toBeChecked();
+  await expect(controls.gate("열림")).toBeChecked();
+  await expect(controls.cap).toHaveValue("50");
+  await expect(controls.section).toContainText("방문자 실시간 연결 12 / 200");
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
+test("연결 수를 모르면 알 수 없음으로 보이고 알 수 없는 항목에 센다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, visitors: { state: "unknown" } } } });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.section).toContainText("방문자 실시간 연결 알 수 없음");
+  await expect(page.getByRole("status", { name: "확인할 것" })).toContainText("알 수 없는 항목 5개");
+});
+
+test("가입 상한 0은 없음이 아니라 0으로 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, accounts: { ...SAMPLE_OPS_STATUS.accounts, limit: 0 } } } });
+  await page.goto("/ops");
+
+  await expect(page.getByRole("group", { name: "핵심 숫자" })).toContainText("가입 상한 0");
+});
+
+test("공개 범위를 고르면 곧바로 보이고 저장 중에는 막으며 서버가 돌려준 값을 쓰고 상태를 다시 읽는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+  await expect(controls.access("차트와 실시간")).toBeChecked();
+  const held = scenario.hold("/v1/ops/visitor-access");
+  const statusReads = () => scenario.requests.filter((request) => new URL(request.url()).pathname === "/v1/ops/status").length;
+
+  await controls.access("차트만").click();
+
+  await expect(controls.access("차트만")).toBeChecked();
+  await expect(controls.access("닫힘")).toBeDisabled();
+  expect((await held.received).postDataJSON()).toEqual({ visitorAccess: "charts" });
+  const before = statusReads();
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ visitorAccess: "charts" }) });
+  held.reply({ body: settingsWith({ visitorAccess: "charts" }) });
+
+  await expect(controls.access("닫힘")).toBeEnabled();
+  await expect(controls.access("차트만")).toBeChecked();
+  await expect.poll(statusReads).toBeGreaterThan(before);
+  await expect(controls.section.getByRole("alert")).toHaveCount(0);
+});
+
+test("저장 전에 시작한 조회가 늦게 와도 저장한 값을 덮지 않는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/visitor-access", { body: settingsWith({ visitorAccess: "charts" }) });
+  const controls = await openServiceControls(page);
+  await expect(controls.access("차트와 실시간")).toBeChecked();
+  const stale = scenario.hold("/v1/ops/service-settings");
+  await page.clock.runFor(11_000);
+  await stale.received;
+
+  await controls.access("차트만").click();
+  await expect(controls.access("닫힘")).toBeEnabled();
+  stale.reply({ body: SAMPLE_SERVICE_SETTINGS });
+
+  await fixedWait(page, 500, "늦게 온 옛 응답이 화면을 되돌리지 않는 것을 본다");
+  await expect(controls.access("차트만")).toBeChecked();
+});
+
+test("저장에 실패하면 이전 값으로 돌아가고 이유를 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+  await expect(controls.access("차트와 실시간")).toBeChecked();
+  const held = scenario.hold("/v1/ops/visitor-access");
+
+  await controls.access("닫힘").click();
+  await expect(controls.access("닫힘")).toBeChecked();
+  held.reply({ status: 503, body: { code: "writer_busy", message: "지금은 저장할 수 없습니다" } });
+
+  await expect(controls.section.getByRole("alert")).toHaveText("저장하지 못했습니다. 지금은 저장할 수 없습니다");
+  await expect(controls.access("차트와 실시간")).toBeChecked();
+});
+
+test("법정 고지 전에 상한 100 이상을 저장하면 거절 이유를 보이고 이전 상한으로 돌아간다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/signup", { status: 409, body: { code: "legal_not_ready", message: LEGAL_REFUSAL } });
+  const controls = await openServiceControls(page);
+
+  await controls.cap.fill("100");
+  await controls.save.click();
+
+  await expect(controls.section.getByRole("alert")).toHaveText(`저장하지 못했습니다. ${LEGAL_REFUSAL}`);
+  await expect(controls.cap).toHaveValue("50");
+});
+
+test("가입을 멈추고 열며 상한을 저장한다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const bodies: unknown[] = [];
+  const saved = [SAMPLE_SERVICE_SETTINGS.signup];
+  scenario.on("/v1/ops/signup", (request) => {
+    const body = request.postDataJSON() as { signup?: "open" | "paused"; maxAccounts?: number };
+    bodies.push(body);
+    const last = saved.at(-1)!;
+    saved.push({ gate: body.signup ?? last.gate, maxAccounts: body.maxAccounts ?? last.maxAccounts });
+    return { body: settingsWith({ signup: saved.at(-1)! }) };
+  });
+  scenario.on("/v1/ops/service-settings", () => ({ body: settingsWith({ signup: saved.at(-1)! }) }));
+  const controls = await openServiceControls(page);
+
+  await controls.gate("멈춤").click();
+  await expect(controls.gate("열림")).toBeEnabled();
+  await expect(controls.gate("멈춤")).toBeChecked();
+  await controls.gate("열림").click();
+  await expect(controls.gate("멈춤")).toBeEnabled();
+  await expect(controls.gate("열림")).toBeChecked();
+  await controls.cap.fill("80");
+  await controls.cap.press("Enter");
+
+  await expect(controls.save).toBeEnabled();
+  await expect(controls.cap).toHaveValue("80");
+  expect(bodies).toEqual([{ signup: "paused" }, { signup: "open" }, { maxAccounts: 80 }]);
+});
+
+for (const text of ["", "-1", "1.5", "4294967296"]) {
+  test(`가입 상한 "${text}"는 보내지 않고 입력 범위를 알린다`, async ({ page, scenario }) => {
+    setupPublicOpsSession(scenario, { roles: ["operator"] });
+    const controls = await openServiceControls(page);
+
+    await controls.cap.fill(text);
+    await controls.save.click();
+
+    await expect(controls.section.getByRole("alert")).toHaveText("0부터 4,294,967,295까지의 정수를 입력하세요");
+    expect(scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
+  });
+}
+
+test("설정을 받지 못해도 상태판은 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/service-settings", { status: 500, body: { code: "internal", message: "실패" } });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.section).toContainText("공개와 가입 설정을 불러오지 못했습니다");
+  await expect(page.getByRole("region", { name: "공용 자료" })).toBeVisible();
+});
+
+test("설정 조회가 404면 작업 영역으로 조용히 이동한다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/service-settings", { status: 404, body: { code: "not_found", message: "없는 경로입니다" } });
+  await page.goto("/ops");
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(toasts(page)).toHaveCount(0);
 });

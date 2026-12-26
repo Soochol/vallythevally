@@ -1,5 +1,5 @@
 import { expect, test } from "./harness";
-import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
+import { SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { RequestsFixture, type SeedRequest } from "./fixtures/requests";
 import {
   expectInputsReadable,
@@ -285,6 +285,7 @@ test("운영자 페이지 요청사항 탭과 옆 막대 배지가 답할 것을
     requests: sampleSeeds(scenario.now),
   });
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
+  scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ops");

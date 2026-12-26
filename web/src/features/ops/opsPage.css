@@ -19,6 +19,17 @@
 .ops-figure dd > span { vertical-align: top; }
 .ops-figure dd[data-unknown] { color: var(--text-3); font-size: var(--fs-m); font-weight: 500; }
 .ops-figure .ops-figure-note { color: var(--text-3); font-size: var(--fs-s); font-weight: 400; }
+.ops-control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); font-size: var(--fs-b); }
+.ops-control-label { flex: 0 0 8rem; color: var(--text-2); }
+.ops-control-note { margin: 0; color: var(--text-2); }
+.ops-control-note .num { color: var(--text); font-weight: 500; }
+.ops-control-note .num[data-unknown] { color: var(--text-3); }
+.ops-control-cap { flex-wrap: nowrap; align-items: flex-start; gap: var(--s2); }
+.ops-control-cap .ui-field-wrap { flex: 0 1 19rem; grid-template-columns: 8rem minmax(0, 1fr); column-gap: var(--s4); min-width: 0; }
+.ops-control-cap .ui-field-label { color: var(--text-2); font-size: var(--fs-b); line-height: var(--ctl-l); }
+.ops-control-cap .ui-field { min-height: var(--ctl-l); }
+.ops-control-cap > button { flex: none; min-height: var(--ctl-l); }
+.ops-control-error { margin: 0; color: var(--warning); font-size: var(--fs-b); }
 .ops-facts { margin: 0; font-size: var(--fs-b); }
 .ops-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--ctl-l); border-top: 1px solid var(--line-subtle); }
 .ops-facts > div:first-child { border-top: 0; }

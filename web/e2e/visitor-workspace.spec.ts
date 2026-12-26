@@ -617,3 +617,96 @@ test("실시간에서 켠 호가 지표가 남아도 차트만 연 등급은 닫
   await expect(chartFrame(page, 2).locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" })).toContainText("로그인 필요");
   expect(closedReads(scenario, "charts")).toEqual([]);
 });
+
+const LOGIN_NOTICE = "로그인하면 실시간으로 볼 수 있습니다";
+
+async function visitLive(page: Page, scenario: Scenario, hub: FakeFeedHub): Promise<void> {
+  await page.clock.install({ time: scenario.now });
+  await visit(page, scenario, "realtime");
+  await expect(page.getByTestId("ranking-row").first()).toBeVisible();
+  await expect.poll(() => hub.open().length).toBe(1);
+}
+
+async function expectNoClosedReads(page: Page, scenario: Scenario, hub: FakeFeedHub, access: VisitorAccess): Promise<void> {
+  scenario.requests.length = 0;
+  await page.clock.runFor(90_000);
+  expect(closedReads(scenario, access)).toEqual([]);
+  expect(pathsOf(scenario)).not.toContain("/v1/visitor-tickets");
+  expect(hub.open()).toHaveLength(0);
+}
+
+test("열린 화면은 범위를 차트만으로 낮추면 60초 안에 로그인 안내를 보이고 허브를 끊고, 다시 올리면 다시 잇는다", async ({ page, scenario, hub }) => {
+  scenario.on(symbolRead("fresh-walls"), (request) => {
+    const url = new URL(request.url());
+    return { body: { symbol: symbolOf(url), date: url.searchParams.get("date") ?? "", source: "store", windowMs: 600_000, walls: [] } satisfies FreshWallsPage };
+  });
+  await visitLive(page, scenario, hub);
+  await chartFrame(page, 2).click({ position: { x: 300, y: 200 } });
+  await switchOn(page, "새 호가 벽");
+  await switchOn(page, "호가 잔량 히트맵");
+  await closeAdd(page);
+  await expect.poll(() => pathsOf(scenario).some((path) => path.endsWith("/fresh-walls"))).toBe(true);
+
+  scenario.publicMode.visitorAccess = "charts";
+  await page.clock.runFor(60_000);
+
+  for (const id of ["book", "trades", "program"]) await expect(canvasWindow(page, id)).toContainText(LOGIN_NOTICE);
+  await expect(chartFrame(page, 2).locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" })).toContainText("로그인 필요");
+  await expect.poll(() => hub.open().length).toBe(0);
+  await expectNoClosedReads(page, scenario, hub, "charts");
+
+  scenario.publicMode.visitorAccess = "realtime";
+  await page.clock.runFor(60_000);
+
+  await expect(canvasWindow(page, "book")).not.toContainText(LOGIN_NOTICE);
+  await expect.poll(() => hub.open().length).toBe(1);
+  await expect.poll(() => hub.open()[0]?.streams.has(`book|combined|${SAMSUNG}`)).toBe(true);
+});
+
+test("호가 복기를 재생하는 중에 범위를 낮추면 복기를 끝내고 닫힌 조회를 되풀이하지 않는다", async ({ page, scenario, hub }) => {
+  await page.addInitScript(installChartProbe);
+  seedReplayScenario(scenario);
+  await visitLive(page, scenario, hub);
+  await pickChartPeriod(page, "1분", 2);
+  await chartFrame(page, 2).hover();
+  await chartFrame(page, 2).getByRole("button", { name: "호가 복기" }).click();
+  const bar = chartReplayBar(page);
+  await hoverCollectedBar(page, replayAt(9, 2), 2);
+  await expect(bar.getByTestId("tick-replay-play")).toBeEnabled();
+  await page.keyboard.press("Space");
+  await expect(bar).toHaveAttribute("data-mode", "tick");
+
+  scenario.publicMode.visitorAccess = "charts";
+  await page.clock.runFor(60_000);
+
+  await expect(bar).toHaveCount(0);
+  await expect(canvasWindow(page, "book")).toContainText(LOGIN_NOTICE);
+  await expectNoClosedReads(page, scenario, hub, "charts");
+});
+
+test("열린 화면은 범위를 닫힘으로 낮추면 첫 화면으로 가고 허브를 끊는다", async ({ page, scenario, hub }) => {
+  await visitLive(page, scenario, hub);
+
+  scenario.publicMode.visitorAccess = "closed";
+  await page.clock.runFor(60_000);
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect.poll(() => hub.open().length).toBe(0);
+  await expectNoClosedReads(page, scenario, hub, "closed");
+});
+
+for (const lowered of ["charts", "closed"] as const) {
+  test(`시장 화면에 있는 방문자도 범위가 ${lowered}로 낮아지면 허브 연결을 잃는다`, async ({ page, scenario, hub }) => {
+    await visitLive(page, scenario, hub);
+    await page.getByRole("link", { name: "retrading" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    expect(hub.open()).toHaveLength(1);
+
+    scenario.publicMode.visitorAccess = lowered;
+    await page.clock.runFor(60_000);
+
+    await expect.poll(() => hub.open().length).toBe(0);
+    expect(pathsOf(scenario).filter((path) => path === "/v1/visitor-tickets")).toHaveLength(1);
+  });
+}

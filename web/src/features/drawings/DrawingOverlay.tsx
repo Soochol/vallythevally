@@ -62,8 +62,9 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
     if (editorHidden) keepDrawingEditor(cellId, false);
   }, [cellId, editorHidden, cell.editor]);
   const isMinuteStock = view !== null && isMinutePeriod(view.period) && !isIndexCode(view.symbol);
-  const access = useBookReplayAccess(!useVisitorRealtimeClosed());
-  const available = bookReplayAvailable(access);
+  const replayClosed = useVisitorRealtimeClosed();
+  const access = useBookReplayAccess(!replayClosed);
+  const available = !replayClosed && bookReplayAvailable(access);
   const daysQuery = useBookReplayDays(view?.symbol ?? "", desktop && available && isMinuteStock);
   const blockedGroupCode = useLayoutStore((s) => replayBlockedGroupSymbol(s.layout, cellId, s.groupSymbols, s.lockedWindows));
   const blockedGroupInfo = useSymbolInfo(desktop && available && isMinuteStock ? blockedGroupCode : null);
