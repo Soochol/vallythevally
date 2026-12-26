@@ -367,7 +367,11 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                     Self::boolean(ty, len, same, || same(0))
                 } else {
                     let (a, b) = (self.num(*a), self.num(*b));
-                    Self::boolean(ty, len, |t| compare(op, a.at(t), b.at(t)), || compare(op, a.at(0), b.at(0)))
+                    match op {
+                        CompareOp::Gt => Self::boolean(ty, len, |t| a.at(t) > b.at(t), || a.at(0) > b.at(0)),
+                        CompareOp::Lt => Self::boolean(ty, len, |t| a.at(t) < b.at(t), || a.at(0) < b.at(0)),
+                        _ => Self::boolean(ty, len, |t| compare(op, a.at(t), b.at(t)), || compare(op, a.at(0), b.at(0))),
+                    }
                 }
             }
             Node::And(a, b) => {

@@ -459,8 +459,9 @@ impl Streak {
     }
 
     pub(crate) fn step(&mut self, x: &[f64], t: usize) -> bool {
-        let step = t > 0 && if self.up { x[t] > x[t - 1] } else { x[t] < x[t - 1] };
-        self.run = if step { self.run + 1 } else { 0 };
+        let last = if t > 0 { x[t - 1] } else { NAN };
+        let step = if self.up { x[t] > last } else { x[t] < last };
+        self.run = (self.run + 1) * usize::from(step);
         self.run >= self.n
     }
 }
