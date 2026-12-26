@@ -15,7 +15,7 @@ describe("가리킨 가격", () => {
     expect(priceFromOtherWindow(pointedPrice.get(), B, "000660")).toBeNull();
   });
 
-  it("차트에는 호가·체결 창에서 가리킨 가격만 보인다", () => {
+  it("차트에는 호가 줄에서 가리킨 가격만 보인다", () => {
     pointPrice(A, "005930", 70_000, "chart");
     expect(priceFromQuotes(pointedPrice.get(), "005930")).toBeNull();
     pointPrice(B, "005930", 70_000, "quotes");
