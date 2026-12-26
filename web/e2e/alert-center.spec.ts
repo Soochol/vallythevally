@@ -334,6 +334,27 @@ test("걸어 둔 가격은 정한 가격과 지금 가격과 남은 비율을 �
   await expect(pop(page)).toContainText("차트 가격축 옆 +를 눌러 알림을 겁니다");
 });
 
+test("현재가가 정한 가격을 이미 지났으면 더 움직여야 한다고 말하지 않고 점을 끝에 둔다", async ({ page, scenario }) => {
+  serveChart(scenario);
+  await seedStorage(page, PRICE_KEY, [
+    waitingAlert(scenario.now, "passed-up", CODE, "삼성전자", 68_000, "up"),
+    waitingAlert(scenario.now, "passed-down", CODE, "삼성전자", 72_000, "down"),
+  ]);
+  await openChart(page);
+  await openBell(page);
+  await pop(page).getByRole("tab", { name: "걸어 둔 가격 2", exact: true }).click();
+
+  const waits = pop(page).locator("li.al-wait");
+  for (const [price, passed] of [["68,000", "2.86% 지남"], ["72,000", "2.86% 지남"]] as const) {
+    const wait = waits.filter({ hasText: price });
+    await expect(wait).toContainText(passed);
+    await expect(wait).not.toContainText("더");
+    const line = (await wait.locator(".al-near").boundingBox())!;
+    const dot = (await wait.getByTestId("alert-near-dot").boundingBox())!;
+    expect(Math.abs(dot.x + dot.width / 2 - (line.x + line.width))).toBeLessThanOrEqual(1);
+  }
+});
+
 test("옛 판의 지우기·다시 걸기·소리·브라우저 알림·소리 바꾸기를 팝오버에서 쓴다", async ({ page, scenario }) => {
   serveChart(scenario);
   await seedAlerts(page, scenario);
