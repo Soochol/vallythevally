@@ -13,7 +13,7 @@ import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace, openPhoneChartMore } from "./phone";
 
 const CODE = "005930";
 const ALT_CODE = "000660";
@@ -484,20 +484,24 @@ test("AC2·AC3 하단 4탭 순서·행동 막대 제거·별표·복기·가격 
   await expect(starBtn).toHaveAttribute("aria-pressed", "false");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols.includes(CODE)).toBe(false);
 
-  const replayBtn = page.getByTestId("phone-replay-toggle");
-  await expect(replayBtn).toBeEnabled();
-  await replayBtn.click();
+  const toggleReplay = async () => {
+    const replay = (await openPhoneChartMore(page)).getByRole("menuitemcheckbox", { name: "복기" });
+    await expect(replay).toBeEnabled();
+    await replay.click();
+  };
+  await toggleReplay();
   await expect(page.getByRole("toolbar", { name: "호가 복기 툴바" })).toBeVisible();
-  await replayBtn.click();
+  await toggleReplay();
   await expect(page.getByRole("toolbar", { name: "호가 복기 툴바" })).toHaveCount(0);
 
-  await page.getByTestId("phone-stock-alert-btn").click();
+  await (await openPhoneChartMore(page)).getByRole("menuitem", { name: "가격 알림선", exact: true }).click();
   const alertDialog = page.getByRole("dialog", { name: "가격 알림선" });
   await expect(alertDialog).toBeVisible();
   await alertDialog.getByRole("textbox").fill("74000");
   await alertDialog.getByRole("button", { name: "추가", exact: true }).click();
   await expect(alertDialog).toHaveCount(0);
-  await expect(page.getByTestId("phone-stock-alert-btn")).toHaveAttribute("aria-label", "가격 알림선 (1)");
+  await expect((await openPhoneChartMore(page)).getByRole("menuitem", { name: "가격 알림선 (1)", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await bottomBar.getByRole("tab", { name: "호가", exact: true }).click();
   const priceBtn = page.locator("button.phone-stock-book-price-btn[data-price='70200']");
@@ -509,7 +513,7 @@ test("AC2·AC3 하단 4탭 순서·행동 막대 제거·별표·복기·가격 
   await expect(alertDialog).toHaveCount(0);
 
   await bottomBar.getByRole("tab", { name: "차트", exact: true }).click();
-  await expect(page.getByTestId("phone-stock-alert-btn")).toHaveAttribute("aria-label", "가격 알림선 (2)");
+  await expect((await openPhoneChartMore(page)).getByRole("menuitem", { name: "가격 알림선 (2)", exact: true })).toBeVisible();
 });
 
 test("AC4·AC5 탭 전환은 히스토리를 덮어써 뒤로 1번에 이전 화면으로 돌아오고 마지막 본 탭을 기억한다", async ({ page, scenario }) => {

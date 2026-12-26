@@ -412,7 +412,6 @@
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--s0);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -425,7 +424,7 @@
   justify-content: center;
   min-width: var(--touch-min);
   min-height: var(--touch-min);
-  padding: 0 var(--s2);
+  padding: 0 var(--s0);
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
@@ -455,7 +454,8 @@
   align-items: center;
 }
 
-.phone-chart-tool-btn[aria-pressed="true"] {
+.phone-chart-tool-btn[aria-pressed="true"],
+.phone-chart-tool-btn[data-active] {
   background: var(--raised);
   color: var(--text);
 }

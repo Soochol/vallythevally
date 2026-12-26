@@ -20,9 +20,9 @@ import {
   CalendarIcon,
   CameraIcon,
   ChevronIcon,
-  ClockIcon,
   CollapseIcon,
   IndicatorIcon,
+  MoreIcon,
   PenIcon,
   TargetIcon,
 } from "../../ui/icons";
@@ -81,6 +81,8 @@ export function PhoneChartToolbar({
   onToggleDrawing,
 }: PhoneChartToolbarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsWrapRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const periodNavRef = useRef<HTMLElement | null>(null);
@@ -158,6 +160,23 @@ export function PhoneChartToolbar({
     useReplayStore.getState().open(PHONE_SCOPE_KEY, targetCellId, symbol);
     useUiStore.getState().setBookReplay(true);
   };
+
+  const alertLabel = alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선";
+  const downloadImage = () => void saveSnapshot(cellId, "download");
+  const toolItems: readonly MenuItem[] = [
+    { kind: "action", label: alertLabel, icon: <TargetIcon size={16} />, onSelect: onOpenPriceAlert },
+    {
+      kind: "check",
+      label: "복기",
+      checked: replayActive,
+      disabled: !replayAvailable,
+      onSelect: () => {
+        setToolsOpen(false);
+        toggleReplay();
+      },
+    },
+    { kind: "action", label: "차트 이미지 내려받기", icon: <CameraIcon size={16} />, onSelect: downloadImage },
+  ];
 
   return (
     <div className="phone-chart-toolbar" data-testid="phone-chart-toolbar">
@@ -244,37 +263,46 @@ export function PhoneChartToolbar({
         >
           <PenIcon size={16} />
         </button>
-        <button
-          type="button"
-          className="phone-stock-icon-btn phone-stock-tool-btn"
-          data-testid="phone-stock-alert-btn"
-          aria-label={alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선"}
-          aria-pressed={alertLineCount > 0}
-          onClick={onOpenPriceAlert}
-        >
-          <TargetIcon size={18} />
-        </button>
-        {landscape === null && (
-          <button
-            type="button"
-            className="phone-stock-icon-btn phone-chart-tool-btn"
-            data-testid="phone-replay-toggle"
-            aria-label="복기"
-            aria-pressed={replayActive}
-            disabled={!replayAvailable}
-            onClick={toggleReplay}
-          >
-            <ClockIcon size={16} />
-          </button>
+        {landscape === null ? (
+          <div ref={toolsWrapRef}>
+            <button
+              type="button"
+              className="phone-stock-icon-btn phone-chart-tool-btn"
+              data-testid="phone-chart-more-tools"
+              data-active={replayActive ? "" : undefined}
+              aria-label={replayActive ? "더 보기 (복기 중)" : "더 보기"}
+              aria-haspopup="menu"
+              aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen((open) => !open)}
+            >
+              <MoreIcon size={18} />
+            </button>
+            {toolsOpen && (
+              <Menu root={toolsWrapRef} placement="top" label="더 보기" items={toolItems} onClose={() => setToolsOpen(false)} />
+            )}
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="phone-stock-icon-btn phone-stock-tool-btn"
+              data-testid="phone-stock-alert-btn"
+              aria-label={alertLabel}
+              aria-pressed={alertLineCount > 0}
+              onClick={onOpenPriceAlert}
+            >
+              <TargetIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="phone-stock-icon-btn phone-chart-tool-btn"
+              aria-label="차트 이미지 내려받기"
+              onClick={downloadImage}
+            >
+              <CameraIcon size={16} />
+            </button>
+          </>
         )}
-        <button
-          type="button"
-          className="phone-stock-icon-btn phone-chart-tool-btn"
-          aria-label="차트 이미지 내려받기"
-          onClick={() => void saveSnapshot(cellId, "download")}
-        >
-          <CameraIcon size={16} />
-        </button>
         {landscape !== null && landscape.book !== null && (
           <button
             type="button"

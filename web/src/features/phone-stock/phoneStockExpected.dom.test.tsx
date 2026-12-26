@@ -166,7 +166,11 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
     expect(usePhoneShellStore.getState().lastStockQuote).toMatchObject({ symbol: CODE, price: 35_400 });
     expect(usePhoneShellStore.getState().lastStockQuote!.changeRate!.toFixed(2)).toBe("1.14");
 
-    await press("가격 알림선");
+    await press("더 보기");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "가격 알림선" }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "KODEX 200 기준 가격" }).value).toBe("35400");
   });
 

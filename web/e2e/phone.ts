@@ -121,6 +121,13 @@ export async function openPhoneWatchView(page: Page, name: "목록" | "표" | "�
   await expect(menu).toHaveCount(0);
 }
 
+export async function openPhoneChartMore(page: Page): Promise<Locator> {
+  await page.getByTestId("phone-chart-more-tools").click();
+  const menu = page.getByRole("menu", { name: "더 보기" });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 export async function openPhoneSearch(page: Page): Promise<void> {
   const trigger = page
     .getByTestId("phone-site-header")

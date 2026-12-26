@@ -467,91 +467,6 @@ test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으
   expect(page.url()).toBe(url);
 });
 
-type Finger = Point & { readonly id: number };
-
-const touch = (session: CDPSession, type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: Finger[]) =>
-  session.send("Input.dispatchTouchEvent", { type, touchPoints });
-
-async function startHeaderDrag(page: Page): Promise<{ session: CDPSession; finger: (dy: number) => Finger }> {
-  const from = await headerGrip(page);
-  const session = await page.context().newCDPSession(page);
-  const finger = (dy: number): Finger => ({ x: from.x, y: from.y + dy, id: 1 });
-  await touch(session, "touchStart", [finger(0)]);
-  for (const dy of [15, 30, 45, 60]) await touch(session, "touchMove", [finger(dy)]);
-  await expect(sheet(page)).toHaveAttribute("data-phase", "dragging");
-  return { session, finger };
-}
-
-async function expectRested(page: Page): Promise<void> {
-  await expectOpen(page);
-  await expect.poll(async () => Math.round((await sheet(page).boundingBox())!.y)).toBe(0);
-}
-
-for (const [name, travel] of [["덜 끌었으면 제자리고", 60], ["넉넉히 끌었으면 닫힌다", 260]] as const) {
-  test(`끄는 중 머리에 둘째 손가락이 닿아도 먼저 끈 손가락이 끌기의 주인이라 ${name}`, async ({ page, scenario }) => {
-    seedWatchlist(scenario);
-    await page.goto("/?screen=watch");
-    await openFromWatch(page);
-    const { session, finger } = await startHeaderDrag(page);
-    const second: Finger = { x: finger(0).x + 140, y: finger(60).y, id: 2 };
-    await touch(session, "touchStart", [finger(60), second]);
-    for (const dy of [90, travel]) await touch(session, "touchMove", [finger(dy), second]);
-    await touch(session, "touchEnd", []);
-    if (travel >= 130) await expectClosed(page);
-    else await expectRested(page);
-  });
-}
-
-const INTERRUPTIONS: readonly { readonly name: string; readonly interrupt: (page: Page, session: CDPSession) => Promise<void> }[] = [
-  { name: "포인터가 취소되면", interrupt: async (_page, session) => { await touch(session, "touchCancel", []); } },
-  {
-    name: "종목이 바뀐 뒤 손을 떼면",
-    interrupt: async (page, session) => {
-      await page.evaluate(() => {
-        history.replaceState(history.state, "", "/?screen=stock&code=000660");
-        dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-      });
-      await expect(stockName(page)).toHaveText("SK하이닉스");
-      await touch(session, "touchEnd", []);
-    },
-  },
-  {
-    name: "화면이 가로로 돈 뒤 손을 떼면",
-    interrupt: async (page, session) => {
-      await page.setViewportSize(PHONE_LANDSCAPE.viewport);
-      await expect(sheet(page).getByTestId("phone-stock-header")).toHaveCount(0);
-      await touch(session, "touchEnd", []);
-    },
-  },
-];
-
-for (const { name, interrupt } of INTERRUPTIONS) {
-  test(`끄는 중 ${name} 한 장은 끄는 상태에 남지 않는다`, async ({ page, scenario }) => {
-    seedWatchlist(scenario);
-    await page.goto("/?screen=watch");
-    await openFromWatch(page);
-    const { session } = await startHeaderDrag(page);
-    await interrupt(page, session);
-    await expectRested(page);
-  });
-}
-
-test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으면 목록이다", async ({ page, scenario }) => {
-  seedWatchlist(scenario);
-  await page.goto("/?screen=watch");
-  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
-  await expect(row).toBeVisible();
-  const url = page.url();
-  const entries = await page.evaluate(() => history.length);
-  const box = (await row.boundingBox())!;
-  await page.mouse.dblclick(box.x + 80, box.y + box.height / 2);
-  await expectOpen(page);
-  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
-  await handle(page).click();
-  await expectClosed(page);
-  expect(page.url()).toBe(url);
-});
-
 test("덮인 채 오래 지나도 바탕의 자료는 남아 닫으면 스크롤이 그대로고 덮인 동안에는 다시 받지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize(SHORT_PHONE);
   await page.clock.install({ time: scenario.now });
@@ -699,7 +614,7 @@ test("동작 줄이기에서는 열기·닫기·종목명 옮기기가 바로 �
 
 for (const width of [360, 390] as const) {
   for (const theme of ["dark", "light"] as const) {
-    test(`${width} 폭 ${theme}의 한 장은 가로로 넘치지 않고 누를 자리와 안전 영역을 지키며 차트 도구가 늘 닿는다`, async ({ page }) => {
+    test(`${width} 폭 ${theme}의 한 장은 가로로 넘치지 않고 누를 자리와 안전 영역을 지킨다`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
       await page.goto("/?screen=stock&code=005930");
       await page.evaluate((next) => {
@@ -713,20 +628,60 @@ for (const width of [360, 390] as const) {
       const grip = (await handle(page).boundingBox())!;
       expect(grip.height).toBeGreaterThanOrEqual(44);
       expect(grip.width).toBeGreaterThanOrEqual(44);
-      const toolbar = sheet(page).locator(".phone-chart-toolbar");
-      for (const name of ["지표", "가격 알림선", "그리기", "복기", "차트 이미지 내려받기"]) {
-        const box = (await toolbar.getByRole("button", { name, exact: true }).boundingBox())!;
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(width);
-      }
-      const periods = toolbar.locator(".phone-chart-period-nav");
-      await periods.evaluate((el) => {
-        el.scrollLeft = el.scrollWidth;
-      });
-      await expect(periods.getByRole("button").last()).toBeInViewport({ ratio: 1 });
     });
   }
 }
+
+for (const width of [360, 390] as const) {
+  for (const period of ["D", "240m"] as const) {
+    test(`${width} 폭 ${period} 차트의 주기 칸과 도구 세 단추는 밀지 않고 44px 이상으로 눌린다`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 });
+      await page.addInitScript((p) => localStorage.setItem("vally.phone.state", JSON.stringify({ period: p, lastMinute: "240m" })), period);
+      await page.goto("/?screen=stock&code=005930");
+      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+      const toolbar = sheet(page).getByTestId("phone-chart-toolbar");
+      const periods = toolbar.getByRole("navigation", { name: "봉 주기" });
+      await expect(periods.getByRole("button")).toHaveText(["240분", "일", "주", "월", ""]);
+      const reachable = (buttons: Locator) =>
+        buttons.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= window.innerWidth + 0.5 && hit !== null && node.contains(hit);
+          }),
+        );
+      await expect.poll(() => reachable(periods.getByRole("button"))).toEqual(Array(5).fill(true));
+      expect(await periods.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const tools = toolbar.locator(".phone-chart-toolbar-actions").getByRole("button");
+      await expect.poll(() => reachable(tools)).toEqual([true, true, true]);
+      expect(await tools.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))).toEqual(["지표", "그리기", "더 보기"]);
+    });
+  }
+}
+
+test("360 폭의 더 보기에는 가격 알림선·복기·차트 이미지가 이름과 함께 있고 복기 중이면 단추가 알린다", async ({ page, scenario }) => {
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/?screen=stock&code=005930");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  const toolbar = sheet(page).getByTestId("phone-chart-toolbar");
+  const more = toolbar.getByRole("button", { name: "더 보기", exact: true });
+  await more.click();
+  const menu = page.getByRole("menu", { name: "더 보기" });
+  await expect(menu.getByRole("menuitem", { name: "가격 알림선" })).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("menuitem", { name: "차트 이미지 내려받기" })).toBeInViewport({ ratio: 1 });
+  await expectTouchTargets(page, { allow: [".chart-legend button", "[data-indicator-row] button"] });
+  const replay = menu.getByRole("menuitemcheckbox", { name: "복기" });
+  await expect(replay).toHaveAttribute("aria-checked", "false");
+  await replay.click();
+  await expect(menu).toHaveCount(0);
+  const busy = toolbar.getByRole("button", { name: "더 보기 (복기 중)", exact: true });
+  await expect(busy).toHaveAttribute("data-active", "");
+  await busy.click();
+  await expect(replay).toHaveAttribute("aria-checked", "true");
+  await replay.click();
+  await expect(more).not.toHaveAttribute("data-active", "");
+});
 
 test("저장된 주기의 칸은 360 폭에서 열자마자 보인다", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });

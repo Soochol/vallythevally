@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import type { Download, Locator, Page } from "@playwright/test";
 import { type Scenario, cell, chartOf, expect, test } from "./harness";
+import { openPhoneChartMore } from "./phone";
 
 async function downloadFromPhoneMenu(page: Page) {
-  await page.getByRole("button", { name: "차트 이미지 내려받기", exact: true }).click();
+  await (await openPhoneChartMore(page)).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true }).click();
 }
 
 const HEAD_LINE = 22;

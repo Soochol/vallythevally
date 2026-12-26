@@ -1,7 +1,7 @@
 import { indexCardWithoutBreadth } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, chartOf, expect, test } from "./harness";
-import { expectNoHorizontalScroll, openPhonePlace, openPhoneSearch, openPhoneSettings, PHONE, phoneTab, phoneView } from "./phone";
+import { expectNoHorizontalScroll, openPhonePlace, openPhoneSearch, openPhoneSettings, PHONE, phoneTab, phoneView, openPhoneChartMore } from "./phone";
 
 const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 
@@ -116,7 +116,7 @@ test("로그아웃 시장에는 사이트 머리와 하단 다섯 칸이 없다"
   await expect(page.getByTestId("phone-tab-bar")).toBeVisible();
 });
 
-test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있고 종목 머리에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
+test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있고 종목 차트의 더 보기에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
@@ -130,7 +130,7 @@ test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있�
   await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toHaveCount(0);
 
   await page.goto("/?screen=stock");
-  await expect(page.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
+  await expect((await openPhoneChartMore(page)).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
 });
 
 test("페이지 자료가 늦게 도착해도 사이트 머리 위치가 밀리지 않는다", async ({ page, scenario }) => {

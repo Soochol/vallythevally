@@ -147,7 +147,7 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
     expect(within(header).queryByRole("button", { name: "메뉴" })).toBeNull();
     expect(screen.getByTestId("phone-stock-name").textContent).toBe("삼성전자");
     expect(screen.getByTestId("phone-stock-star")).toBeTruthy();
-    expect(screen.getByTestId("phone-stock-alert-btn")).toBeTruthy();
+    expect(screen.getByTestId("phone-chart-more-tools")).toBeTruthy();
     expect(screen.getByTestId("phone-stock-indicator-btn")).toBeTruthy();
     expect(screen.getByTestId("phone-chart-legend-bar")).toBeTruthy();
     expect(screen.getByTestId("phone-chart-toolbar")).toBeTruthy();
@@ -209,7 +209,7 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
 
     expect(screen.getByTestId("mock-book-section").getAttribute("data-show-all-trades")).toBe("true");
     expect(screen.queryByTestId("mock-stock-chart")).toBeNull();
-    expect(screen.queryByTestId("phone-stock-alert-btn")).toBeNull();
+    expect(screen.queryByTestId("phone-chart-more-tools")).toBeNull();
 
     fireEvent.click(screen.getByTestId("mock-back-from-trades"));
     expect(props.onSetSection).toHaveBeenCalledWith("book");
