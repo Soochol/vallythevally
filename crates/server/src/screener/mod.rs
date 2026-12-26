@@ -1669,13 +1669,18 @@ async fn run_screen(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<
 }
 
 async fn bound_for_operator(st: &AppState, runnable: RunnableScreen) -> Result<RunnableScreen, ApiFailure> {
+    let sources = operator_indicators(st, runnable.custom_indicator_ids()).await?;
+    bound(runnable, sources).await
+}
+
+async fn operator_indicators(st: &AppState, ids: BTreeSet<String>) -> Result<IndicatorSources, ApiFailure> {
     let mut owned = BTreeMap::new();
-    for id in runnable.custom_indicator_ids() {
+    for id in ids {
         if let Some(found) = get_custom_indicator(&st.db, &id).await? {
             owned.insert(id, found.source);
         }
     }
-    bound(runnable, IndicatorSources::Account(owned)).await
+    Ok(IndicatorSources::Account(owned))
 }
 
 async fn bound(runnable: RunnableScreen, sources: IndicatorSources) -> Result<RunnableScreen, ApiFailure> {
@@ -1714,7 +1719,12 @@ async fn history_screen(State(st): State<Arc<AppState>>, body: Body) -> Response
         Ok(request) => request,
         Err(failure) => return failure.into_response(),
     };
-    match st.screener.run_history_screen(request, OPERATOR_LANE).await {
+    let ids = custom_indicator_ids(&request.screen).unwrap_or_default();
+    let sources = match operator_indicators(&st, ids).await {
+        Ok(sources) => sources,
+        Err(failure) => return failure.into_response(),
+    };
+    match st.screener.run_history_screen(request, sources, OPERATOR_LANE).await {
         Ok(result) => Json(result).into_response(),
         Err(failure) => failure.into_response(),
     }
@@ -1751,7 +1761,7 @@ impl Drop for HistoryWaiter<'_> {
 fn history_stopped(stop: Stop, limit: Duration) -> ApiFailure {
     match stop {
         Stop::Cancelled => ApiFailure::new(api::ApiErrorCode::Conflict, "새 과거 실행이 들어와 이전 실행을 멈췄습니다"),
-        Stop::TimeLimit => ApiFailure::bad_request(format!("과거 실행 시간 한도 {}초를 넘어 실행을 멈췄습니다. 기간이나 종목 범위를 줄이세요", limit.as_secs())),
+        Stop::TimeLimit => ApiFailure::bad_request(format!("과거 실행 시간 한도 {}초를 넘어 실행을 멈췄습니다. 기간이나 종목 범위를 줄이세요", limit.as_secs_f64())),
     }
 }
 
@@ -1788,6 +1798,7 @@ impl Screener {
     pub async fn run_history_screen(
         &self,
         request: ScreenerHistoryRequest,
+        sources: IndicatorSources,
         owner: &str,
     ) -> Result<ScreenerHistoryResult, HistoryFailure> {
         let from = request.from.0;
@@ -1809,6 +1820,12 @@ impl Screener {
                 refused,
             }));
         }
+        let runnable = self.tuned(bound(runnable, sources).await?);
+        let time_limit = if runnable.custom_indicator_ids().is_empty() {
+            history::HISTORY_TIME_LIMIT
+        } else {
+            history::HISTORY_TIME_LIMIT.min(runnable.tuning.limit)
+        };
         let edition = self.current_edition().await?;
         self.history_waiters
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| {
@@ -1816,22 +1833,22 @@ impl Screener {
             })
             .map_err(|_| ApiFailure::rate_limited("과거 실행 대기 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요"))?;
         let waiter_guard = HistoryWaiter(&self.history_waiters);
-        let deadline_at = tokio::time::Instant::now() + history::HISTORY_TIME_LIMIT;
+        let deadline_at = tokio::time::Instant::now() + time_limit;
         let deadline = deadline_at.into_std();
         let ticket = self.history_lanes.enter(owner);
         let _turn = tokio::time::timeout_at(deadline_at, ticket.wait_turn())
             .await
-            .map_err(|_| history_stopped(Stop::TimeLimit, history::HISTORY_TIME_LIMIT))?;
+            .map_err(|_| history_stopped(Stop::TimeLimit, time_limit))?;
         if ticket.is_cancelled() {
-            return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
+            return Err(history_stopped(Stop::Cancelled, time_limit).into());
         }
         let _permit = tokio::time::timeout_at(deadline_at, self.history_permits.acquire())
             .await
-            .map_err(|_| history_stopped(Stop::TimeLimit, history::HISTORY_TIME_LIMIT))?
+            .map_err(|_| history_stopped(Stop::TimeLimit, time_limit))?
             .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "과거 실행 자리를 얻지 못했습니다"))?;
         drop(waiter_guard);
         if ticket.is_cancelled() {
-            return Err(history_stopped(Stop::Cancelled, history::HISTORY_TIME_LIMIT).into());
+            return Err(history_stopped(Stop::Cancelled, time_limit).into());
         }
         let flag = ticket.cancel_flag().clone();
         let sort = request.sort;
@@ -1842,8 +1859,9 @@ impl Screener {
         .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("과거 실행 작업이 끝나지 못했습니다: {e}")))?;
         match outcome {
             Ok(result) => Ok(result),
-            Err(history::HistoryRunError::Stopped(stop)) => Err(history_stopped(stop, history::HISTORY_TIME_LIMIT).into()),
+            Err(history::HistoryRunError::Stopped(stop)) => Err(history_stopped(stop, time_limit).into()),
             Err(history::HistoryRunError::Store(err)) => Err(ApiFailure::from(err).into()),
+            Err(history::HistoryRunError::Unbound) => Err(ApiFailure::new(api::ApiErrorCode::Internal, "내 지표 조건을 읽지 않은 채 과거 실행을 시작했습니다").into()),
         }
     }
 
@@ -2030,7 +2048,7 @@ mod refetch_message_tests {
         screener.history_waiters.store(history::MAX_HISTORY_WAITERS, Ordering::SeqCst);
 
         let err = screener
-            .run_history_screen(empty_history_request(d1), "cap-test")
+            .run_history_screen(empty_history_request(d1), IndicatorSources::SignedOut, "cap-test")
             .await
             .expect_err("대기열 상한 초과 시 429를 돌려준다");
         let HistoryFailure::Api(failure) = err else {
@@ -2055,7 +2073,7 @@ mod refetch_message_tests {
 
         tokio::time::pause();
         let err = screener
-            .run_history_screen(empty_history_request(d1), "timeout-test")
+            .run_history_screen(empty_history_request(d1), IndicatorSources::SignedOut, "timeout-test")
             .await
             .expect_err("허가를 시간 한도 안에 얻지 못하면 시간 초과로 실패한다");
         let HistoryFailure::Api(failure) = err else {

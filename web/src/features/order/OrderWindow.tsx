@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { SIDE_LABEL } from "../../lib/orderSide";
@@ -6,7 +6,6 @@ import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { tickSize, withinBounds } from "../../lib/tick";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
@@ -39,7 +38,6 @@ import { AfterHoursTotalCell, type AfterHoursCellProps, OrderTotalCell } from ".
 import { afterHoursBasis, afterHoursName, afterHoursQuantityReference, closePriceOf } from "./afterHoursOrder";
 import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
 import { afterHoursPriceBlock } from "./orderCheck";
-import { type ChartOrderTarget, registerChartOrderTarget } from "./chartOrderTargets";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { REPLAY_LOCKED_TEXT } from "./statusText";
@@ -64,19 +62,20 @@ interface OrderFooterProps {
   readonly footer: LadderFooterModel;
   readonly afterHours: AfterHoursFooter | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly stops: ReadonlyMap<string, PriceGroup>;
   readonly writable: boolean;
   readonly replayLocked: boolean;
   readonly actions: { cancelOne(orderNo: string): void; cancelGroups(keys: readonly PriceKey[]): void };
   readonly drag: OrderDrag;
 }
 
-function FooterTotalCell({ side, afterHours, groups, writable, actions, drag }: { side: OrderSide; afterHours: AfterHoursFooter | null; groups: ReadonlyMap<string, PriceGroup>; writable: boolean; actions: OrderFooterProps["actions"]; drag: OrderDrag }) {
-  if (afterHours === null) return <OrderTotalCell side={side} groups={groups} writable={writable} actions={actions} drag={drag} />;
+function FooterTotalCell({ side, afterHours, groups, stops, writable, actions, drag }: { side: OrderSide; afterHours: AfterHoursFooter | null; groups: ReadonlyMap<string, PriceGroup>; stops: ReadonlyMap<string, PriceGroup>; writable: boolean; actions: OrderFooterProps["actions"]; drag: OrderDrag }) {
+  if (afterHours === null) return <OrderTotalCell side={side} groups={groups} stops={stops} writable={writable} actions={actions} drag={drag} />;
   const { orderTitle, place, ...cell } = afterHours;
   return <AfterHoursTotalCell side={side} orderTitle={orderTitle(side)} onPlace={place} drag={drag} {...cell} />;
 }
 
-const OrderFooter = memo(function OrderFooter({ footer, afterHours, groups, writable, replayLocked, actions, drag }: OrderFooterProps) {
+const OrderFooter = memo(function OrderFooter({ footer, afterHours, groups, stops, writable, replayLocked, actions, drag }: OrderFooterProps) {
   return (
     <LadderFooter
       className="od-footer"
@@ -87,14 +86,14 @@ const OrderFooter = memo(function OrderFooter({ footer, afterHours, groups, writ
       onToggle={footer.toggle}
       left={(
         <>
-          {!replayLocked && <FooterTotalCell side="sell" afterHours={afterHours} groups={groups} writable={writable} actions={actions} drag={drag} />}
+          {!replayLocked && <FooterTotalCell side="sell" afterHours={afterHours} groups={groups} stops={stops} writable={writable} actions={actions} drag={drag} />}
           <TotalFigure testId="order-total-ask" side="ask" view={footer.view} value={footer.totals.ask} description={footer.totals.description} />
         </>
       )}
       right={(
         <>
           <TotalFigure testId="order-total-bid" side="bid" view={footer.view} value={footer.totals.bid} description={footer.totals.description} />
-          {!replayLocked && <FooterTotalCell side="buy" afterHours={afterHours} groups={groups} writable={writable} actions={actions} drag={drag} />}
+          {!replayLocked && <FooterTotalCell side="buy" afterHours={afterHours} groups={groups} stops={stops} writable={writable} actions={actions} drag={drag} />}
         </>
       )}
     />
@@ -228,22 +227,6 @@ function OrderBody({
       },
     };
   }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
-  const link = useLayoutStore((s) => s.layout.windows.find((win) => win.id === id)?.link ?? null);
-  const readChartOrderTarget = useStableCallback((): ChartOrderTarget => ({
-    code,
-    link,
-    accountRef,
-    accountText,
-    blockAt: (price) => {
-      if (replayLocked) return REPLAY_LOCKED_TEXT;
-      if (!canOrder) return access.reason ?? "지금은 주문할 수 없습니다";
-      if (!withinBounds(price, market.bounds)) return "상·하한가를 벗어난 가격";
-      return price % tickSize(price, market.tickRule) === 0 ? null : "호가 단위에 맞지 않는 가격";
-    },
-    quantityAt: (side, price) => orderQuantityForPrice(side, price, quantity, buying, buyRatioActive),
-    place: commands.place,
-  }));
-  useEffect(() => (windowVisible ? registerChartOrderTarget(id, readChartOrderTarget) : undefined), [windowVisible, id, readChartOrderTarget]);
   const hasHolding = holding !== null;
   const settingsPopover = useMemo(
     () => <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />,
@@ -321,7 +304,7 @@ function OrderBody({
         {body.kind === "replayNone" ? (
           <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
         ) : body.kind === "past" || body.kind === "live" ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replaying={replayViewingPast} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} checkPriced={session.checkPriced} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} stops={data.stopGroups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replaying={replayViewingPast} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} checkPriced={session.checkPriced} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
         ) : body.failed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
         ) : (
@@ -333,6 +316,7 @@ function OrderBody({
         footer={footer}
         afterHours={afterHoursFooter}
         groups={data.groups}
+        stops={data.stopGroups}
         writable={writable}
         replayLocked={replayLocked}
         actions={totalsActions}

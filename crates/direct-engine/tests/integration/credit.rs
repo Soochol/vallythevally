@@ -1146,3 +1146,74 @@ fn split_credit_sell_unknown_hands_to_user_immediately_and_never_auto_resolves_a
         vec![GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: true } }],
     );
 }
+
+fn stop_order(target: BrokerAccountRef, side: OrderSide, quantity: u32, funding: OrderFunding) -> OrderCommand {
+    OrderCommand::Place { target, symbol: samsung(), side, venue: OrderVenue::Sor, price: OrderPrice::StopLimit { trigger: 60_000, limit: 72_000 }, quantity, funding }
+}
+
+#[test]
+fn a_stop_limit_buy_is_checked_and_deducted_at_its_limit_price() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+
+    let over = rig.order("stop-over", stop_order(kiwoom_target(), OrderSide::Buy, 130, OrderFunding::Cash));
+    assert!(calls(&over).is_empty());
+    assert_eq!(results(&over, &idem("stop-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let first = rig.order("stop-first", stop_order(kiwoom_target(), OrderSide::Buy, 100, OrderFunding::Cash));
+    assert_eq!(calls(&first)[0].api_id, "kt10000");
+
+    let while_inflight = rig.order("stop-inflight", stop_order(kiwoom_target(), OrderSide::Buy, 30, OrderFunding::Cash));
+    assert!(calls(&while_inflight).is_empty());
+    assert_eq!(results(&while_inflight, &idem("stop-inflight")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    rig.reply(calls(&first)[0].id, kiwoom_ack("0000701"));
+    let after = rig.order("stop-after", stop_order(kiwoom_target(), OrderSide::Buy, 20, OrderFunding::Cash));
+    assert!(calls(&after).is_empty());
+    assert_eq!(results(&after, &idem("stop-after")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+    let fits = rig.order("stop-fits", stop_order(kiwoom_target(), OrderSide::Buy, 19, OrderFunding::Cash));
+    assert_eq!(calls(&fits)[0].api_id, "kt10000");
+}
+
+#[test]
+fn a_stop_limit_buy_after_a_balance_notice_rereads_the_buying_power_at_its_limit_price() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+    let balance_frame = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000001","9001":"A005930","930":"100","931":"72000","933":"100","10":"72000","8019":"0"}}]}"#;
+    rig.send(Input::WsFrame { key: kiwoom_key_id(), text: balance_frame.to_owned() });
+    let asked = rig.order("stop-reread", stop_order(kiwoom_target(), OrderSide::Buy, 10, OrderFunding::Cash));
+    assert_eq!(calls(&asked)[0].api_id, "kt00011");
+    assert_eq!(body_json(calls(&asked)[0]), json!({"stk_cd": "005930", "uv": "72000"}));
+    let sent = rig.reply(calls(&asked)[0].id, answer(&kiwoom_buying_page("40", "40", true)));
+    assert_eq!(body_json(calls(&sent)[0])["cond_uv"], "60000");
+}
+
+#[test]
+fn a_split_credit_stop_limit_sell_keeps_the_trigger_and_limit_on_every_leg() {
+    let mut rig = Rig::kiwoom();
+    let started = rig.order("stop-split", stop_order(kiwoom_target(), OrderSide::Sell, 70, OrderFunding::Credit));
+    let holdings = kiwoom_balance_body(&[
+        kiwoom_credit_row("005930", 50, "20261205"),
+        kiwoom_credit_row("005930", 40, "20261201"),
+        kiwoom_credit_row("000660", 10, "20261201"),
+        kiwoom_credit_row("035420", 10, "20261202"),
+        kiwoom_credit_row("035720", 10, "20261203"),
+        kiwoom_credit_row("051910", 10, "20261204"),
+    ]);
+    let leg1 = rig.reply(calls(&started)[0].id, answer(&holdings));
+    let leg = |quantity: &str, loan_date: &str| json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": quantity, "ord_uv": "72000", "trde_tp": "28", "cond_uv": "60000", "crd_deal_tp": "33", "crd_loan_dt": loan_date});
+    assert_eq!(body_json(calls(&leg1)[0]), leg("40", "20261201"));
+    let leg2 = rig.reply(calls(&leg1)[0].id, kiwoom_ack("0003101"));
+    assert_eq!(body_json(calls(&leg2)[0]), leg("30", "20261205"));
+}
+
+#[test]
+fn kis_refuses_a_stop_limit_place_and_amend_before_sending() {
+    let mut rig = Rig::kis();
+    let amend = OrderCommand::Amend { target: kis_target(), symbol: samsung(), original_order_no: order_no("0000123"), price: OrderPrice::StopLimit { trigger: 60_000, limit: 72_000 }, quantity: 1 };
+    for (tag, command) in [("kis-stop", stop_order(kis_target(), OrderSide::Buy, 1, OrderFunding::Cash)), ("kis-stop-amend", amend)] {
+        let out = rig.order(tag, command);
+        assert!(calls(&out).is_empty(), "{tag}");
+        assert_eq!(results(&out, &idem(tag)), vec![refused(GatewayErrorCode::Unsupported)], "{tag}");
+    }
+}

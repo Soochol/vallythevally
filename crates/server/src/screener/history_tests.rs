@@ -36,6 +36,7 @@ fn row(symbol: &str, d: KstDate, close: f64, change_rate: Option<f64>, traded_mi
         close,
         change_rate,
         traded_million_won,
+        signals: Vec::new(),
     }
 }
 
@@ -724,3 +725,6 @@ fn property_history_matches_today_run_difference_on_contiguous_and_halted_market
 
 #[path = "history_higher_tests.rs"]
 mod higher_tests;
+
+#[path = "history_custom_tests.rs"]
+mod custom_tests;

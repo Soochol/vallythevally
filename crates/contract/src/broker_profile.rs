@@ -84,6 +84,7 @@ pub enum PriceKind {
     Market,
     BestLimit,
     AfterHoursClose,
+    StopLimit,
 }
 
 impl PriceKind {
@@ -93,6 +94,7 @@ impl PriceKind {
             OrderPrice::Market => PriceKind::Market,
             OrderPrice::BestLimit => PriceKind::BestLimit,
             OrderPrice::AfterHoursClose { .. } => PriceKind::AfterHoursClose,
+            OrderPrice::StopLimit { .. } => PriceKind::StopLimit,
         }
     }
 
@@ -102,10 +104,11 @@ impl PriceKind {
             PriceKind::Market => 2,
             PriceKind::BestLimit => 4,
             PriceKind::AfterHoursClose => 8,
+            PriceKind::StopLimit => 16,
         }
     }
 
-    const ALL: [PriceKind; 4] = [PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose];
+    const ALL: [PriceKind; 5] = [PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose, PriceKind::StopLimit];
 }
 
 const fn venue_bit(venue: OrderVenue) -> u8 {
@@ -196,7 +199,7 @@ impl TradingCapabilities {
     pub fn allows(&self, command: &OrderCommand) -> bool {
         match command {
             OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (!funding.is_credit() || self.credit),
-            OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. }) && self.prices.allows(*price),
+            OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. } | OrderPrice::StopLimit { .. }) && self.prices.allows(*price),
             OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
         }
     }
@@ -259,7 +262,7 @@ const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
     egress: EgressRule::MustRegister,
     client_order_id: ClientOrderId::None,
     trading: TradingCapabilities {
-        prices: PriceKinds::of(&[PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose]),
+        prices: PriceKinds::of(&[PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose, PriceKind::StopLimit]),
         venues: VenueSet::of(&[OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor]),
         amend: AmendRule::PriceAndQuantity,
         partial_cancel: true,
@@ -536,6 +539,17 @@ mod tests {
     }
 
     #[test]
+    fn stop_limit_is_placed_and_amended_at_kiwoom_only() {
+        let stop = OrderPrice::StopLimit { trigger: 70_000, limit: 70_500 };
+        let amend = OrderCommand::Amend { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), price: stop, quantity: 1 };
+        for profile in &BROKER_PROFILES {
+            let kiwoom = profile.broker == Broker::Kiwoom;
+            assert_eq!(profile.trading.allows(&place(OrderVenue::Sor, stop)), kiwoom, "{:?}", profile.broker);
+            assert_eq!(profile.trading.allows(&amend), kiwoom, "{:?}", profile.broker);
+        }
+    }
+
+    #[test]
     fn every_listed_profile_allows_the_commands_it_lists() {
         for profile in &BROKER_PROFILES {
             for venue in profile.trading.venues.iter() {
@@ -545,6 +559,7 @@ mod tests {
                         PriceKind::Market => OrderPrice::Market,
                         PriceKind::BestLimit => OrderPrice::BestLimit,
                         PriceKind::AfterHoursClose => OrderPrice::AfterHoursClose { session: crate::gateway::AfterHoursSession::Post },
+                        PriceKind::StopLimit => OrderPrice::StopLimit { trigger: 70_000, limit: 70_500 },
                     };
                     assert!(profile.trading.allows(&place(venue, price)), "{:?}", profile.broker);
                 }

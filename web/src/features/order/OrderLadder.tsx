@@ -21,8 +21,9 @@ import { SIDE_LABEL } from "../../lib/orderSide";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_ORDER_TITLE } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
+import { stopWord } from "./priceReach";
 import { useFilledGhosts } from "./useFilledGhosts";
-import { departureOf, dropQuantityAt, dropText } from "./dragView";
+import { departureOf, dragVerdict, dropQuantityAt, dropText } from "./dragView";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 import { FillMark } from "../replay-fills/FillMark";
@@ -48,6 +49,7 @@ interface Props {
   readonly rows: readonly LadderRow[];
   readonly previousClose: number | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly stops?: ReadonlyMap<string, PriceGroup>;
   readonly replayGroups?: ReadonlyMap<string, PriceGroup> | null;
   readonly replayGhosts?: ReadonlyMap<string, PriceGroup> | null;
   readonly writable: boolean;
@@ -97,6 +99,7 @@ interface CellProps {
   readonly side: OrderSide;
   readonly price: number;
   readonly group: PriceGroup | undefined;
+  readonly stop: PriceGroup | undefined;
   readonly writable: boolean;
   readonly replayLocked: boolean;
   readonly previewQuantity: number;
@@ -213,6 +216,7 @@ function OrderLadderHead({
 const EMPTY_GROUPS: ReadonlyMap<string, PriceGroup> = new Map();
 
 const CHIP_TITLE = "끌어서 정정 · 밖에 놓으면 취소 · 우클릭 목록";
+const STOP_CHIP_TITLE = "발동 대기 · 눌러서 취소 목록";
 
 function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu: (state: MenuState) => void): void {
   const rect = element.getBoundingClientRect();
@@ -225,7 +229,27 @@ function cellPreviewTone(checkPriced: CheckPricedOrder | null, side: OrderSide, 
   return side === "buy" || check.block?.kind === "nxt_not_traded" ? previewToneOf(check) : null;
 }
 
-const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, checkPriced, fill, fillCell, fillNote, api }: CellProps) {
+function StopChip({ side, price, stop, api }: { readonly side: OrderSide; readonly price: number; readonly stop: PriceGroup; readonly api: CellApi }) {
+  const departing = useStoreValue(api.drag.views, (view) => view !== null && view.source.kind === "total" && view.source.side === side && dragVerdict(view) === "cancel");
+  return (
+    <button type="button" className="od-chip" data-testid="order-stop-chip" data-stop="" data-side={side} data-price={price} data-departing={departing ? "" : undefined} data-failed={stop.failed ? "" : undefined} data-pending={stop.pending}
+      title={STOP_CHIP_TITLE}
+      aria-label={`${SIDE_LABEL[side]} ${stopWord(side)} ${formatPrice(price, false)}원 ${formatShares(stop.quantity)} 주문${stop.pending ? ` ${PENDING_TEXT[stop.pending]}` : ""}`}
+      aria-haspopup="menu"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (stop.pending) return;
+        if (e.detail === 0) openChipMenuAt(e.currentTarget, stop, api.openMenu);
+        else api.openMenu({ x: e.clientX, y: e.clientY, group: stop });
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!stop.pending) api.openMenu({ x: e.clientX, y: e.clientY, group: stop }); }}>
+      {stop.quantity.toLocaleString("ko-KR")}{stop.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[stop.pending]}</span>}
+    </button>
+  );
+}
+
+const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, writable, replayLocked, previewQuantity, buyRatio, buying, checkPriced, fill, fillCell, fillNote, api }: CellProps) {
   const settled = useSettled(group?.pending, group !== undefined);
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
@@ -234,7 +258,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   const departure = useStoreValue(api.drag.views, (view) => (group === undefined ? null : departureOf(view?.source, side, price, group.quantity)));
   const cellQuantity = orderQuantityForPrice(side, price, previewQuantity, buying, buyRatio);
   const buyRatioZero = side === "buy" && buyRatio !== null && buying !== null && cellQuantity === 0;
-  const showsPreview = hovered && canEdit && group === undefined && (cellQuantity > 0 || buyRatioZero);
+  const showsPreview = hovered && canEdit && group === undefined && stop === undefined && (cellQuantity > 0 || buyRatioZero);
   const previewTone = !showsPreview ? null : buyRatioZero ? "over" : cellPreviewTone(checkPriced, side, price, cellQuantity);
   return (
     <div
@@ -289,13 +313,14 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
           </button>
         : showsPreview
           ? <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>
-          : fillCell !== null && <FillMark side={side} price={price} quantity={fillCell.quantity} opacity={fillCell.opacity} note={fillNote} />}
+          : stop === undefined && fillCell !== null && <FillMark side={side} price={price} quantity={fillCell.quantity} opacity={fillCell.opacity} note={fillNote} />}
+      {stop !== undefined && <StopChip side={side} price={price} stop={stop} api={api} />}
       {dropLabel !== null && <span className="od-drop" data-testid="order-drop" aria-hidden="true">{dropLabel}</span>}
     </div>
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, stops = EMPTY_GROUPS, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -316,6 +341,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const filledGhosts = useFilledGhosts(groups);
   const shownGroups = replayLocked ? EMPTY_GROUPS : groups;
   const cellGroups = replayLocked ? (replayGroups ?? EMPTY_GROUPS) : groups;
+  const shownStops = replayLocked ? EMPTY_GROUPS : stops;
   const repeated = repeatedPrices(rows);
   const cell = (slot: "left" | "right") => (row: LadderRow): ReactNode => {
     const side = SIDE_OF_SLOT[slot];
@@ -325,26 +351,33 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     const ghost = live === undefined && chipVisible(side, row, repeated) ? (replayLocked ? replayGhosts?.get(key) : filledGhosts.get(key)) : undefined;
     const group = live ?? ghost;
     const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);
-    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} checkPriced={checkPriced} fill={fill} fillCell={fillAt(fills, side, row, repeated)} fillNote={fills?.note ?? null} api={api} />;
+    const stop = chipVisible(side, row, repeated) ? shownStops.get(key) : undefined;
+    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} stop={stop} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} checkPriced={checkPriced} fill={fill} fillCell={fillAt(fills, side, row, repeated)} fillNote={fills?.note ?? null} api={api} />;
   };
   const slots = { left: cell("left"), right: cell("right") };
 
-  const all = [...shownGroups.values()].filter((group) => !group.pending || group.pending === "sending");
+  const all = [...shownGroups.values(), ...shownStops.values()].filter((group) => !group.pending || group.pending === "sending");
   const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
   const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
   const orderMenu = (state: MenuState): Pick<ComponentProps<typeof OrderList>, "head" | "items" | "footer"> => {
     const { group } = state;
     if (group) {
-      const keys = [group];
-      const orders = shownGroups.get(groupKey(group.side, group.price))?.orders ?? [];
+      const key = groupKey(group.side, group.price);
+      const resting = shownGroups.get(key);
+      const waiting = shownStops.get(key);
+      const keys = [resting, waiting].filter((found) => found !== undefined);
+      const orders = keys.flatMap((found) => found.orders);
       const quantity = orders.reduce((sum, order) => sum + order.openQuantity, 0);
       return {
         head: {
-          title: <><span className="od-list-side" data-side={group.side}>{SIDE_LABEL[group.side]}</span> {formatPrice(group.price, false)}원</>,
+          title: <><span className="od-list-side" data-side={group.side}>{SIDE_LABEL[group.side]}</span> {resting === undefined && waiting !== undefined ? `${stopWord(group.side)} ` : ""}{formatPrice(group.price, false)}원</>,
           aside: `${orders.length}건 · ${quantity.toLocaleString("ko-KR")}주`,
         },
-        items: orders.map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
-        footer: { hint: amendable && canEdit ? "끌면 가격 정정" : undefined, label: "이 가격 모두 취소", disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
+        items: [
+          ...(resting?.orders ?? []).map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
+          ...(waiting?.orders ?? []).map((order): OrderListItem => ({ kind: "cancelRow", order, disabled: !canEdit, title: disabledTitle, onSelect: () => actions.cancelOne(order.orderNo) })),
+        ],
+        footer: { hint: amendable && canEdit && resting !== undefined ? "끌면 가격 정정" : undefined, label: "이 가격 모두 취소", disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
       };
     }
     const side = (s: OrderSide) => all.filter((g) => g.side === s);

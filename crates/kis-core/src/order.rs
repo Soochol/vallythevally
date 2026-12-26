@@ -16,7 +16,7 @@ fn kis_price_fields(price: OrderPrice) -> Option<(&'static str, String)> {
         OrderPrice::Limit { price } => Some((KIS_LIMIT, price.to_string())),
         OrderPrice::Market => Some((KIS_MARKET, "0".to_owned())),
         OrderPrice::BestLimit => Some((KIS_BEST_LIMIT, "0".to_owned())),
-        OrderPrice::AfterHoursClose { .. } => None,
+        OrderPrice::AfterHoursClose { .. } | OrderPrice::StopLimit { .. } => None,
     }
 }
 

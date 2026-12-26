@@ -122,6 +122,7 @@ function commandContext(ctx: OrderCheckContext): OrderCommandContext {
     capacity: { sellableQuantity: ctx.sellable, buying: ctx.buying },
     quotes: ctx.quotes,
     groups: new Map(),
+    stopGroups: new Map(),
     openOrdersListedAt: 0,
   };
 }
@@ -141,6 +142,9 @@ function recordingSink() {
     readPending: () => [],
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
+    lastPriceNow: () => null,
+    krxLastNow: () => null,
+    stopGateNow: () => ({ kind: "open" }),
   };
   return sink;
 }

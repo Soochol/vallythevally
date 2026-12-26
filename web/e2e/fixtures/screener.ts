@@ -115,6 +115,7 @@ export function screenerScenario(
     showResult(value: ScreenerResult) { run = { body: clone(value) }; },
     showHistory(value: ScreenerHistoryResult) { history = { body: clone(value) }; },
     refuseHistory(value: ScreenerHistoryRefused, httpStatus = 422) { history = { status: httpStatus, body: clone(value) }; },
+    failHistory(body: ApiError, httpStatus: number) { history = { status: httpStatus, body: clone(body) }; },
     historyRequests(): readonly ScreenerHistoryRequest[] { return clone(historyRequests); },
     failRun(body = runError(), httpStatus = 503) { run = { status: httpStatus, body: clone(body) }; },
     updateTo(value: ScreenerStatus) { update = clone(value); },

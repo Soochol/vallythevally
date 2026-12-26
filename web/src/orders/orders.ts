@@ -284,12 +284,25 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
 
 const venueOf = (venue: Venue | null): OrderVenue => (venue === null ? "krx" : orderVenueOf(venue));
 
-const limitPrice = (price: OrderPrice): number => (price.kind === "limit" ? price.price : 0);
+function limitPrice(price: OrderPrice): number {
+  switch (price.kind) {
+    case "limit":
+      return price.price;
+    case "stop_limit":
+      return price.limit;
+    case "market":
+    case "best_limit":
+    case "after_hours_close":
+      return 0;
+  }
+}
 
 function placePrice(kind: PriceKind, input: OrderPlaceInput): OrderPrice {
   switch (kind) {
     case "limit":
       return { kind, price: input.price! };
+    case "stop_limit":
+      return { kind, trigger: input.stopPrice!, limit: input.price! };
     case "after_hours_close":
       return { kind, session: input.afterHours! };
     case "market":
@@ -487,6 +500,7 @@ export class DirectOrders {
       venue: "krx",
       credit: order.credit,
       ...(order.price.kind === "after_hours_close" ? { afterHours: order.price.session } : {}),
+      ...(order.price.kind === "stop_limit" ? { stopPrice: order.price.trigger } : {}),
     };
   }
 
@@ -757,13 +771,14 @@ export class DirectOrders {
 
   async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<NotedCommand> {
     const target = await this.target(input.account);
-    const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
+    const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === "stop_limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     const kind: PriceKind = input.afterHours === undefined ? input.orderType ?? "limit" : "after_hours_close";
     const capabilities = this.capabilitiesOfTarget(target);
     if (!priceKindSupported(capabilities, kind) || !routeSupported(capabilities, input.venue ?? "krx")) return this.rejectNow(input.commandId, target, base, "invalid_order");
     if (input.funding === "credit" && !capabilities.credit) return this.rejectNow(input.commandId, target, base, "invalid_order");
-    if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if ((kind === "limit" || kind === "stop_limit") && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (kind === "stop_limit" ? !validPrice(input.stopPrice) : input.stopPrice !== undefined) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price = placePrice(kind, input);
     const funding = input.funding === undefined || input.funding === "cash" ? {} : { funding: input.funding };
     return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity, ...funding }, base, handOver, input.confirmHighValue);
@@ -781,7 +796,10 @@ export class DirectOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
     if (!validPrice(input.price) || !canAmend(this.capabilitiesOfTarget(target))) return this.rejectNow(input.commandId, target, base, "invalid_order");
-    return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base, undefined, input.confirmHighValue);
+    const stop = order.price.kind === "stop_limit";
+    if (stop ? !validPrice(input.stopPrice) : input.stopPrice !== undefined) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    const price: OrderPrice = stop ? { kind: "stop_limit", trigger: input.stopPrice!, limit: input.price } : { kind: "limit", price: input.price };
+    return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price, quantity: order.remainingQuantity }, base, undefined, input.confirmHighValue);
   }
 
   async cancel(input: OrderCancelInput): Promise<NotedCommand> {
@@ -806,7 +824,7 @@ export class DirectOrders {
   async cancelBatch(input: CancelPricesInput, watch?: CancelBatchWatch): Promise<CancelBatchResult> {
     const target = await this.target(input.account);
     const matching = (await this.fetchOpen(target)).filter(
-      (order) => order.symbol === input.code && input.prices.some((at) => at.side === order.side && at.price === limitPrice(order.price)) && (watch?.claim(order.orderNo) ?? true),
+      (order) => order.symbol === input.code && order.price.kind !== "stop_limit" && input.prices.some((at) => at.side === order.side && at.price === limitPrice(order.price)) && (watch?.claim(order.orderNo) ?? true),
     );
     watch?.progress(null, 0, matching.length);
     let done = 0;

@@ -695,6 +695,9 @@ pub struct ScreenerHistoryRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(type = "number", optional)]
     pub traded_million_won: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ScreenerSignal>>", optional)]
+    pub signals: Vec<ScreenerSignal>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

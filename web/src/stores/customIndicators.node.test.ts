@@ -5,8 +5,8 @@ import type { CustomIndicator } from "../api/generated/CustomIndicator";
 import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
 import { ApiRequestError } from "../api/http";
 import initScript from "../wasm/script/script.js";
-import { discardDocument, flushDocuments, readLocalCustomIndicators, resetCustomIndicators } from "./customIndicatorLibrary";
-import { ensureCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, removeEntry, saveEntry, useCustomIndicators } from "./customIndicators";
+import { discardDocument, flushDocuments, readLocalCustomIndicators, refreshLibrary, resetCustomIndicators } from "./customIndicatorLibrary";
+import { ensureCustomIndicators, followCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, removeEntry, saveEntry, useCustomIndicators } from "./customIndicators";
 import { usePersistStore } from "./persist";
 import { runLatestToastUndo, useSelectionStore, visibleToasts } from "./selection";
 
@@ -237,4 +237,125 @@ test("계정에 저장하지 못한 지표는 저장 실패로 남는다", async
   flushDocuments();
   await expect(saving).rejects.toThrow();
   expect(useCustomIndicators.getState().entries).toMatchObject([{ unsaved: "failed" }]);
+});
+
+function accountServer(...initial: CustomIndicator[]) {
+  const held = new Map(initial.map((document) => [document.id, document]));
+  const read = vi.spyOn(api, "fetchCustomIndicators").mockImplementation(async () => [...held.values()]);
+  const put = vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => {
+    held.set(input.id, { ...input, updatedAt: 1 });
+    return held.get(input.id)!;
+  });
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  return { held, read, put };
+}
+const document = (id: string, source: string, revision = 1): CustomIndicator => ({ ...draft(id), source, revision, updatedAt: revision });
+const sources = () => useCustomIndicators.getState().entries.map((entry) => entry.source);
+const OLD = 'plot(close, "옛것")';
+const NEW = 'plot(open, "새것")';
+
+test("탭으로 돌아오면 다른 탭에서 고치고 지우고 되살린 지표가 반영된다", async () => {
+  const { held } = accountServer(document("a", OLD));
+  await ensureCustomIndicators();
+
+  held.set("a", document("a", NEW, 2));
+  await refreshLibrary();
+  expect(sources()).toEqual([NEW]);
+  expect(useCustomIndicators.getState().entries[0]?.definition?.plots.map((plot) => plot.label)).toEqual(["새것"]);
+
+  held.delete("a");
+  await refreshLibrary();
+  expect(sources()).toEqual([]);
+
+  held.set("a", document("a", NEW, 3));
+  await refreshLibrary();
+  expect(sources()).toEqual([NEW]);
+});
+
+test("바뀐 것이 없으면 다시 읽어도 목록을 새로 내보내지 않는다", async () => {
+  accountServer(document("a", OLD));
+  await ensureCustomIndicators();
+  const { entries } = useCustomIndicators.getState();
+  await refreshLibrary();
+  expect(useCustomIndicators.getState().entries).toBe(entries);
+});
+
+test("저장을 기다리는 코드와 저장에 실패한 코드는 다시 읽은 목록이 덮지 않는다", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { put } = accountServer(document("a", OLD));
+  await ensureCustomIndicators();
+  put.mockRejectedValue(new ApiRequestError("network", "연결할 수 없습니다"));
+  const saving = saveEntry({ ...draft("a"), source: NEW });
+  await vi.waitFor(() => expect(sources()).toEqual([NEW]));
+
+  await refreshLibrary();
+  expect(useCustomIndicators.getState().entries).toMatchObject([{ source: NEW, unsaved: "saving" }]);
+
+  flushDocuments();
+  await expect(saving).rejects.toThrow();
+  await refreshLibrary();
+  expect(useCustomIndicators.getState().entries).toMatchObject([{ source: NEW, unsaved: "failed" }]);
+});
+
+test("다시 읽는 사이에 저장하거나 지운 지표는 먼저 떠난 목록이 되돌리지 않는다", async () => {
+  const { read } = accountServer(document("a", OLD), document("b", OLD));
+  vi.spyOn(api, "deleteCustomIndicator").mockResolvedValue(undefined);
+  await ensureCustomIndicators();
+  let answer!: (list: CustomIndicator[]) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  const refreshed = refreshLibrary();
+
+  const saved = saveEntry({ ...draft("a"), source: NEW });
+  await vi.waitFor(() => expect(sources()).toContain(NEW));
+  flushDocuments();
+  await saved;
+  await discardDocument("b");
+  answer([document("a", OLD), document("b", OLD)]);
+  await refreshed;
+  expect(sources()).toEqual([NEW]);
+});
+
+test("다시 읽지 못하면 보던 지표를 그대로 둔다", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { read } = accountServer(document("a", OLD));
+  await ensureCustomIndicators();
+  read.mockRejectedValueOnce(new ApiRequestError("internal", "저장소를 열지 못했습니다"));
+  await refreshLibrary();
+  expect(useCustomIndicators.getState()).toMatchObject({ status: "ready", entries: [{ source: OLD }] });
+});
+
+test("내 지표를 쓰지 않으면 지표 목록을 열어 본 뒤에도 탭으로 돌아올 때 요청하지 않는다", async () => {
+  const { read } = accountServer();
+  await refreshLibrary();
+  expect(read).toHaveBeenCalledTimes(0);
+  await ensureCustomIndicators();
+  for (let visit = 0; visit < 3; visit += 1) await refreshLibrary();
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("차트나 조건식이 가리키는 지표가 목록에 없으면 돌아올 때 다시 읽어 되살린 지표를 찾는다", async () => {
+  const { held } = accountServer();
+  await followCustomIndicators();
+  expect(sources()).toEqual([]);
+  held.set("a", document("a", NEW, 3));
+  await refreshLibrary();
+  expect(sources()).toEqual([NEW]);
+});
+
+test("로그인 전에도 다른 탭이 이 브라우저에 저장한 코드를 돌아올 때 읽는다", async () => {
+  await saveEntry({ ...draft("a"), source: OLD });
+  const [held] = readLocalCustomIndicators();
+  localStorage.setItem(LOCAL_CUSTOM_INDICATORS_KEY, JSON.stringify([{ ...held, source: NEW, revision: held!.revision + 1 }]));
+  await refreshLibrary();
+  expect(sources()).toEqual([NEW]);
+});
+
+test("계정으로 옮기지 못한 지표는 다시 읽어도 남는다", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await saveEntry(draft("a", "못 옮김"));
+  const { put } = accountServer();
+  put.mockRejectedValue(new ApiRequestError("network", "연결할 수 없습니다"));
+  await ensureCustomIndicators();
+  await refreshLibrary();
+  expect(names()).toEqual(["못 옮김"]);
 });

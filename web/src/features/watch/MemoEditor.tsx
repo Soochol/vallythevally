@@ -12,7 +12,7 @@ import {
   readLastMemoStyle,
   writeLastMemoStyle,
 } from "../../lib/memoStyle";
-import { MAX_WATCH_MEMO } from "../../lib/watchlist";
+import { MAX_WATCH_MEMO, memoText } from "../../lib/watchlist";
 import { rememberColor } from "../../persist/recentColors";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { Popover } from "../../ui/Popover";
@@ -39,6 +39,11 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const [typed, setTyped] = useState(group.name);
+  const [shownName, setShownName] = useState(group.name);
+  if (group.name !== shownName) {
+    setShownName(group.name);
+    if (memoText(typed) !== group.name) setTyped(group.name);
+  }
   const [fallbackStyle, setFallbackStyle] = useState(() => readLastMemoStyle());
   const [row] = useState<RefObject<HTMLElement | null>>(() => ({
     get current() {

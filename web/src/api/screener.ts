@@ -79,7 +79,7 @@ export async function runScreenHistory(req: ScreenerHistoryRequest, signal?: Abo
 export const pollScreenLive = (screen: Screen, known: LiveToken | null, signal?: AbortSignal) =>
   sendJson<ScreenerLive>("POST", "/api/screener/live", JSON.stringify({ screen, known } satisfies ScreenerLiveRequest), { signal });
 
-export const screensQuery = queryOptions({ queryKey: SCREENS_KEY, queryFn: ({ signal }) => getJson<Screens>("/api/screens", signal) });
+export const screensQuery = queryOptions({ queryKey: SCREENS_KEY, queryFn: ({ signal }) => getJson<Screens>("/api/screens", signal), refetchOnWindowFocus: ({ state }) => state.data !== undefined });
 
 export const useScreens = () => useQuery(screensQuery);
 

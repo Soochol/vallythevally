@@ -15,11 +15,12 @@ const fetcher = vi.fn<typeof fetch>();
 const sentHeader = () => new Headers(fetcher.mock.calls[0]![1]?.headers).get("x-vally-account");
 
 let accountFetch: typeof fetch;
+let forgetAccountRead: () => void;
 let useAccountStore: typeof import("../stores/account").useAccountStore;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ accountFetch } = await import("./accountFetch"));
+  ({ accountFetch, forgetAccountRead } = await import("./accountFetch"));
   ({ useAccountStore } = await import("../stores/account"));
   vi.stubGlobal("fetch", fetcher);
   useAccountStore.setState({ status: SIGNED_IN, screenAccount: "screen-account" });
@@ -45,6 +46,26 @@ describe("문서 요청", () => {
     fetcher.mockResolvedValue(Response.json({}));
     await accountFetch("/v1/documents/settings/main", { method: "PUT" });
     expect(sentHeader()).toBe(SIGNED_IN.accountId);
+  });
+
+  test("끝나지 않는 계정 읽기를 잊으면 다음 요청은 새로 읽고, 늦게 끝난 앞 읽기가 새 읽기를 지우지 않는다", async () => {
+    useAccountStore.setState({ status: null, screenAccount: null });
+    let finishOld = () => {};
+    let finishNew = () => {};
+    loadAccount.mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }));
+    loadAccount.mockImplementationOnce(() => new Promise((resolve) => { finishNew = resolve; }));
+    fetcher.mockImplementation(async () => Response.json({}));
+    const first = accountFetch("/a");
+    forgetAccountRead();
+    const second = accountFetch("/b");
+    expect(loadAccount).toHaveBeenCalledTimes(2);
+    finishOld();
+    await first;
+    const third = accountFetch("/c");
+    expect(loadAccount).toHaveBeenCalledTimes(2);
+    finishNew();
+    await Promise.all([second, third]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   test("계정을 읽지 못하면 문서 요청을 보내지 않는다", async () => {

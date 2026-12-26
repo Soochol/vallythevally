@@ -2,10 +2,12 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use indicators::{Folded, Memory};
+use script::stream::{self, Materials};
 
+use super::super::custom::{CustomLine, StockSeries};
 use super::super::engine::Cells;
 use super::super::exact::Exact;
-use super::super::line::{Cell, Kind, Line, PivotWindow, extreme_field, near, stored_exponent, surges, within};
+use super::super::line::{Cell, Kind, Line, PivotWindow, extreme_field, natural_value, near, stored_exponent, surges, within};
 use super::super::memory::PeriodBars;
 use super::super::memory::fold::{ActiveBar, PreviewBuf, build_bar_input, max_positive_shift};
 use crate::api::{BarField, Extreme};
@@ -105,12 +107,32 @@ impl<'a> PeriodCursor<'a> {
     }
 
     #[inline]
+    fn recent_hit(&self, bar_idx: usize) -> Option<usize> {
+        self.last_hit.filter(|&hit| bar_idx - hit < self.recent_bars)
+    }
+
+    #[inline]
     fn eval_active_bucket(&mut self, bar_idx: usize, mut preview: impl FnMut(&ActiveBar) -> bool) {
+        let covered = self.recent_hit(bar_idx).is_some();
         if let CursorMode::Higher { indices, active, cursor, last_off } = &mut self.mode {
-            let covered = self.last_hit.is_some_and(|h| bar_idx - h < self.recent_bars);
             while *cursor <= *last_off && indices[*cursor] as usize == bar_idx {
                 if self.eligible[*cursor] && !covered && !preview(&active[*cursor]) {
                     self.eligible[*cursor] = false;
+                }
+                *cursor += 1;
+            }
+        }
+    }
+
+    fn match_active_bucket(&mut self, bar_idx: usize, matched: &mut [u32], mut preview: impl FnMut(&ActiveBar) -> bool) {
+        let earlier = self.recent_hit(bar_idx);
+        if let CursorMode::Higher { indices, active, cursor, last_off } = &mut self.mode {
+            while *cursor <= *last_off && indices[*cursor] as usize == bar_idx {
+                if self.eligible[*cursor] {
+                    match preview(&active[*cursor]).then_some(bar_idx).or(earlier) {
+                        Some(at) => matched[*cursor] = at as u32,
+                        None => self.eligible[*cursor] = false,
+                    }
                 }
                 *cursor += 1;
             }
@@ -141,8 +163,7 @@ impl<'a> PeriodCursor<'a> {
                     self.last_hit = Some(bar_idx);
                 }
                 if bar_idx >= self.first_bar {
-                    self.eligible[bar_idx - check_start] &=
-                        self.last_hit.is_some_and(|h| bar_idx - h < self.recent_bars);
+                    self.eligible[bar_idx - check_start] &= self.recent_hit(bar_idx).is_some();
                 }
             }
             CursorMode::Higher { .. } => {
@@ -441,5 +462,66 @@ pub(super) fn apply_line(
         }
     }
 
+    eligible.iter().any(|&b| b)
+}
+
+fn stream_bar(t: f64, stored: impl Fn(BarField) -> u128) -> stream::Bar {
+    let natural = |field: BarField| natural_value(field, stored(field), false);
+    stream::Bar {
+        t,
+        open: natural(BarField::Open),
+        high: natural(BarField::High),
+        low: natural(BarField::Low),
+        close: natural(BarField::Close),
+        volume: natural(BarField::Volume),
+        value: natural(BarField::TradedValue),
+        materials: Materials::default(),
+    }
+}
+
+pub(super) fn apply_custom_daily(
+    custom: &CustomLine,
+    series: &StockSeries,
+    check_start: usize,
+    eligible: &mut [bool],
+    matched: &mut [u32],
+) -> bool {
+    let recent_bars = usize::try_from(custom.recent_bars).unwrap_or(usize::MAX);
+    let Some(mut cursor) = PeriodCursor::new(eligible, EvalTarget::Daily { check_start }, recent_bars) else {
+        return false;
+    };
+    let column = custom.judge.column(series.bars());
+    for (w, &hit) in column.iter().enumerate().take(cursor.last_bar + 1).skip(cursor.hit_start) {
+        cursor.record_closed_step(w, hit);
+        if w >= cursor.first_bar
+            && let Some(at) = cursor.recent_hit(w)
+        {
+            matched[w - check_start] = at as u32;
+        }
+    }
+    eligible.iter().any(|&b| b)
+}
+
+pub(super) fn apply_custom_higher(
+    custom: &CustomLine,
+    series: &PeriodSeries<'_>,
+    bar_times: &[f64],
+    period: &PeriodScratch,
+    eligible: &mut [bool],
+    matched: &mut [u32],
+) -> bool {
+    let recent_bars = usize::try_from(custom.recent_bars).unwrap_or(usize::MAX);
+    let target = EvalTarget::Higher { indices: &period.indices, active: &period.active };
+    let Some(mut cursor) = PeriodCursor::new(eligible, target, recent_bars) else {
+        return false;
+    };
+    let mut run = custom.judge.start();
+    for (w, &cell) in series.cells.iter().enumerate().take(cursor.last_bar + 1) {
+        let t = bar_times[cell as usize];
+        cursor.match_active_bucket(w, matched, |active| run.preview(stream_bar(t, |field| active.field(field))));
+        if w < cursor.last_bar && run.push(stream_bar(t, |field| series.bars.column(field).at(series.range.start + w))) {
+            cursor.last_hit = Some(w);
+        }
+    }
     eligible.iter().any(|&b| b)
 }

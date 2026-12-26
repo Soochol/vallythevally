@@ -8,7 +8,7 @@ use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
 use contract::broker_profile::ClientOrderId;
-use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice};
+use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderCommand, OrderFunding, OrderNo};
 use contract::secret::SecretText;
 use kis_core::account::kis_account_parts;
 use kiwoom_core::account::KIWOOM_OPEN_ORDERS_BODY;
@@ -52,8 +52,8 @@ impl Engine {
         }
         matches!(
             command,
-            OrderCommand::Place { price: OrderPrice::Limit { price }, quantity, .. }
-                if u64::from(*price).saturating_mul(u64::from(*quantity)) >= HIGH_VALUE_THRESHOLD_WON
+            OrderCommand::Place { price, quantity, .. }
+                if price.limit_price().is_some_and(|price| u64::from(price).saturating_mul(u64::from(*quantity)) >= HIGH_VALUE_THRESHOLD_WON)
         )
     }
 

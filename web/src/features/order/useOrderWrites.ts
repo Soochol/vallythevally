@@ -24,7 +24,7 @@ import { noticesOf } from "./orderLive";
 import { ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import type { AfterHoursPlacement } from "./afterHoursOrder";
-import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
+import { bookPriceOf, needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { openOrderOf, placePlanOf } from "./placePlan";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "../../stores/orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
@@ -127,6 +127,7 @@ export interface PlaceRequest {
   readonly price: number;
   readonly quantity: number;
   readonly orderType?: OrderType;
+  readonly stopPrice?: number;
   readonly afterHours?: AfterHoursPlacement;
   readonly confirmHighValue: boolean;
   readonly listedWhenIn: number;
@@ -144,7 +145,7 @@ export interface OrderWrites {
   readonly status: OrderStatus | null;
   readonly queued: number;
   place(request: PlaceRequest): void;
-  modifyAll(orders: readonly TradingOpenOrder[], price: number): void;
+  modifyAll(orders: readonly TradingOpenOrder[], price: number, stopPrice?: number): void;
   amendAll(batch: AmendBatch): void;
   cancelOne(orderNo: string, afterHours?: AfterHoursSession): void;
   cancelPrices(targets: readonly PriceGroup[]): void;
@@ -158,9 +159,9 @@ const afterHoursStamp = (afterHours: AfterHoursSession | undefined): { readonly 
 const amendKey = (orderNo: string): string => `amend|${orderNo}`;
 const failedKey = (orderNo: string): string => `failed|${orderNo}`;
 
-function amendedDrafts(code: string, order: TradingOpenOrder, price: number, newOrderNo: string | null): readonly PendingDraft[] {
+function amendedDrafts(code: string, order: TradingOpenOrder, price: number, newOrderNo: string | null, stopPrice?: number): readonly PendingDraft[] {
   const replaced: PendingDraft = { kind: "gone", code, orderNo: order.orderNo };
-  return newOrderNo === null ? [replaced] : [replaced, { kind: "placed", code, replaces: order.orderNo, order: openOrderOf(newOrderNo, code, order.venue, order.side, price, order.openQuantity, order.credit) }];
+  return newOrderNo === null ? [replaced] : [replaced, { kind: "placed", code, replaces: order.orderNo, order: openOrderOf(newOrderNo, code, order.venue, order.side, price, order.openQuantity, order.credit, undefined, stopPrice) }];
 }
 
 export function useOrderWrites(
@@ -398,10 +399,10 @@ export function useOrderWrites(
       coalesce: false,
       cashNeeded: r.funding === "credit" ? 0 : r.requiredAmount,
       cashTaken: (command) => command.state === "accepted" || command.state === "unknown",
-      mark: { kind: "sending", key: `${plan.action}|${++placeSequence}`, code, side: r.side, price: plan.flightPrice, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit", ...afterHoursStamp(plan.afterHours) },
+      mark: { kind: "sending", key: `${plan.action}|${++placeSequence}`, code, side: r.side, price: plan.flightPrice, stopPrice: plan.stopPrice, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit", ...afterHoursStamp(plan.afterHours) },
       starting: plan.starting,
       call: async (commandId) => {
-        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: plan.flightPrice });
+        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: plan.flightPrice, stopPrice: plan.stopPrice });
         flight = mine;
         try {
           const funding = r.funding === undefined || r.funding === "cash" ? {} : { funding: r.funding };
@@ -446,10 +447,10 @@ export function useOrderWrites(
     });
   }, [code, symbolName, venue, enqueue, accountRef, broker, queryClient, cancelListed]);
 
-  const modifyAll = useCallback((targets: readonly TradingOpenOrder[], price: number) => {
+  const modifyAll = useCallback((targets: readonly TradingOpenOrder[], price: number, stopPrice?: number) => {
     for (const order of targets) {
       pendingWrites.resolve(failedKey(order.orderNo), []);
-      const action = modifyAction(order.orderNo, price);
+      const action = modifyAction(order.orderNo, price, stopPrice);
       enqueue<OrderCommand>({
         action,
         symbolCode: code,
@@ -457,10 +458,10 @@ export function useOrderWrites(
         coalesce: true,
         lanes: [order.orderNo],
         mark: { kind: "modifying", key: action, code, orderNo: order.orderNo },
-        starting: statusOfModifying(order.price, price),
-        call: (commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price, confirmHighValue: needsHighValueConfirm(price, order.openQuantity) }),
+        starting: statusOfModifying(bookPriceOf(order), stopPrice ?? price),
+        call: (commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price, confirmHighValue: needsHighValueConfirm(price, order.openQuantity), stopPrice }),
         describe: (command) => statusOfAmendOrCancel(command),
-        settled: (command) => command.state === "accepted" ? amendedDrafts(code, order, price, command.orderNo) : [],
+        settled: (command) => command.state === "accepted" ? amendedDrafts(code, order, price, command.orderNo, stopPrice) : [],
         onResult: (command) => {
           if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
         },
@@ -595,9 +596,12 @@ export function useOrderWrites(
   }, [code, symbolName, enqueue, accountRef, holdKeyOf, windowId, writeScope, queryClient]);
 
   const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
-    const flying = guardRef.current?.isBlocked() ? [] : placeFlights.unswept(accountRef, code, targets);
+    const blocked = guardRef.current?.isBlocked() ?? false;
+    const flying = blocked ? [] : placeFlights.unswept(accountRef, code, targets);
+    const waiting = targets.flatMap((group) => (group.stop ? group.orders : []));
+    const resting = targets.filter((group) => !group.stop);
     const route = cancelRoute();
-    const sweep = flying.length === 0 ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
+    const sweep = blocked || (flying.length === 0 && waiting.length === 0) ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
       followSweep(renewed);
       setStatusEntry({ status: renewed.status(), symbolCode: code, symbolName, sweep: renewed });
     });
@@ -605,14 +609,16 @@ export function useOrderWrites(
       sweep.expect(flying.length);
       followSweep(sweep);
     }
-    if (route !== null) cancelAsBatch(targets, sweep, route.cancelPrices);
+    if (route !== null) cancelAsBatch(resting, sweep, route.cancelPrices);
+    sweep?.expect(waiting.length);
+    for (const order of waiting) cancelListed(sweep, order.orderNo, order.openQuantity, "gone");
     if (sweep === null) {
       if (guardRef.current?.isBlocked()) say(guardRef.current.onBlocked());
       return;
     }
     for (const flight of flying) flight.ask(sweep);
     setStatusEntry({ status: sweep.status(), symbolCode: code, symbolName, sweep });
-  }, [accountRef, accountText, code, symbolName, cancelAsBatch, followSweep, say]);
+  }, [accountRef, accountText, code, symbolName, cancelAsBatch, cancelListed, followSweep, say]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;

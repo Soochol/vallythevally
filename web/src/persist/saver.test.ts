@@ -588,3 +588,90 @@ test("저장 장벽을 기다리는 중 종료해도 다음 PUT을 보내지 않
   await vi.advanceTimersByTimeAsync(100_000);
   expect(t.ns()).toEqual([1]);
 });
+
+test("다시 읽기는 서버가 더 새 판일 때만 받아들이고, 다음 편집을 그 판보다 새 revision으로 보낸다", async () => {
+  const t = setup();
+  const accept = vi.fn();
+  await t.saver.refresh(async () => ({ value: { n: 1 }, revision: 100 }), accept);
+  expect(accept).not.toHaveBeenCalled();
+  await t.saver.refresh(async () => latestOf(500), accept);
+  expect(accept).toHaveBeenCalledExactlyOnceWith({ n: 5 });
+  expect(t.send).not.toHaveBeenCalled();
+  t.edit({ n: 6 });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(t.revisions()[0]).toBeGreaterThan(500);
+});
+
+test("아직 보내지 않았거나 저장에 실패한 편집이 있으면 다시 읽지 않는다", async () => {
+  const t = setup({ send: async () => { throw new ApiRequestError("internal", "실패"); } });
+  const read = vi.fn(async () => latestOf(500));
+  const accept = vi.fn();
+  t.edit({ n: 1 });
+  await t.saver.refresh(read, accept);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(t.state().kind).toBe("failed");
+  await t.saver.refresh(read, accept);
+  expect(read).not.toHaveBeenCalled();
+  expect(accept).not.toHaveBeenCalled();
+  expect(t.unsaved()).not.toBeNull();
+});
+
+test("다시 읽기는 보내던 저장이 끝난 뒤에 읽는다", async () => {
+  const put = deferred<void>();
+  const t = setup({ send: () => put.promise });
+  const read = vi.fn(async () => latestOf(500));
+  const accept = vi.fn();
+  t.edit({ n: 1 });
+  t.saver.flush();
+  const refreshed = t.saver.refresh(read, accept);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).not.toHaveBeenCalled();
+  put.resolve();
+  await refreshed;
+  expect(read).toHaveBeenCalledOnce();
+  expect(accept).toHaveBeenCalledOnce();
+});
+
+test.each([["저장된", false], ["저장에 실패한", true]])("다시 읽는 사이에 고쳐 %s 편집은 읽은 값이 덮지 않는다", async (_, fails) => {
+  const t = setup({ send: async () => { if (fails) throw new ApiRequestError("internal", "실패"); } });
+  const answer = deferred<Latest>();
+  const accept = vi.fn();
+  const refreshed = t.saver.refresh(() => answer.promise, accept);
+  await vi.advanceTimersByTimeAsync(0);
+  t.edit({ n: 1 });
+  await vi.advanceTimersByTimeAsync(1000);
+  answer.resolve(latestOf(fails ? 500 : 100));
+  await refreshed;
+  expect(accept).not.toHaveBeenCalled();
+});
+
+test("다시 읽는 사이에 시작한 되돌리기가 끝나야 읽은 값을 견주어, 되돌린 값을 덮지 않는다", async () => {
+  const put = deferred<void>();
+  const t = setup({ send: () => put.promise });
+  const answer = deferred<Latest>();
+  const accept = vi.fn();
+  const refreshed = t.saver.refresh(() => answer.promise, accept);
+  const c = conditions();
+  const committed = t.saver.commitConditional(c);
+  await vi.advanceTimersByTimeAsync(0);
+  answer.resolve(latestOf(500));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(accept).not.toHaveBeenCalled();
+  put.resolve();
+  expect(await committed).toBe("committed");
+  await refreshed;
+  expect(c.accept).toHaveBeenCalledOnce();
+  expect(accept).not.toHaveBeenCalled();
+});
+
+test("다시 읽는 사이에 멈춘 저장기는 읽은 값을 받아들이지 않는다", async () => {
+  const t = setup();
+  const answer = deferred<Latest>();
+  const accept = vi.fn();
+  const refreshed = t.saver.refresh(() => answer.promise, accept);
+  await vi.advanceTimersByTimeAsync(0);
+  await t.saver.stop();
+  answer.resolve(latestOf(500));
+  await refreshed;
+  expect(accept).not.toHaveBeenCalled();
+});

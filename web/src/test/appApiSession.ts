@@ -1,4 +1,5 @@
 import { afterAll, vi } from "vitest";
+import { forgetAccountRead } from "../session/accountFetch";
 import { installAppApiSession } from "../session/apiSession";
 import { getGlobalRealTimerTracker } from "./realTimerTracker";
 import { resetRegisteredState } from "./sharedReset";
@@ -6,6 +7,7 @@ import { resetRegisteredState } from "./sharedReset";
 const tracker = getGlobalRealTimerTracker();
 tracker.install();
 
+forgetAccountRead();
 installAppApiSession(async () => true);
 
 afterAll(() => {

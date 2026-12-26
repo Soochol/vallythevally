@@ -106,8 +106,8 @@ fn check_cached_buying_power(entry: &Entry, command: &OrderCommand, in_flight: u
     };
     match funding {
         OrderFunding::Cash => {
-            if let OrderPrice::Limit { price } = price {
-                let order_won = u64::from(*price) * u64::from(*quantity);
+            if let Some(price) = price.limit_price() {
+                let order_won = u64::from(price) * u64::from(*quantity);
                 match entry.buying_powers.get(symbol) {
                     Some(BuyingPowerState::Fresh(power)) => {
                         if order_won > power.cash_won.saturating_sub(in_flight) {
@@ -120,16 +120,16 @@ fn check_cached_buying_power(entry: &Entry, command: &OrderCommand, in_flight: u
                         }
                     }
                     Some(BuyingPowerState::NeedsRefresh) => {
-                        return BuyingPowerCheck::RefreshCashLimit { symbol: symbol.clone(), price: *price, order_won };
+                        return BuyingPowerCheck::RefreshCashLimit { symbol: symbol.clone(), price, order_won };
                     }
                     None => {}
                 }
             }
         }
         OrderFunding::CashMargin => {
-            if let OrderPrice::Limit { price } = price
+            if let Some(price) = price.limit_price()
                 && let Some(BuyingPowerState::Fresh(power)) = entry.buying_powers.get(symbol)
-                && u64::from(*price) * u64::from(*quantity) > power.cash_margin_limit_won()
+                && u64::from(price) * u64::from(*quantity) > power.cash_margin_limit_won()
             {
                 return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
             }
@@ -140,8 +140,8 @@ fn check_cached_buying_power(entry: &Entry, command: &OrderCommand, in_flight: u
                     let text = credit.reason.clone().unwrap_or_else(|| CREDIT_INELIGIBLE_TEXT.to_owned());
                     return BuyingPowerCheck::Refuse(GatewayErrorCode::BusinessRejected, Some(text));
                 }
-                if let OrderPrice::Limit { price } = price
-                    && u64::from(*price) * u64::from(*quantity) > credit.amount_won
+                if let Some(price) = price.limit_price()
+                    && u64::from(price) * u64::from(*quantity) > credit.amount_won
                 {
                     return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
                 }
@@ -168,7 +168,7 @@ impl Engine {
                 Err(_) => return self.refuse_unsent(&key, failed(GatewayErrorCode::UnknownBrokerAccount), out),
             },
         };
-        if matches!(&command, OrderCommand::Amend { price, .. } if !matches!(price, OrderPrice::Limit { .. })) {
+        if matches!(&command, OrderCommand::Amend { price, .. } if price.limit_price().is_none()) {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
         }
         let quantity = match &command {
@@ -194,7 +194,8 @@ impl Engine {
         {
             return self.refuse_unsent(&key, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual } }, out);
         }
-        if quantity == Some(0) {
+        let zero_stop = matches!(&command, OrderCommand::Place { price: OrderPrice::StopLimit { trigger, limit }, .. } | OrderCommand::Amend { price: OrderPrice::StopLimit { trigger, limit }, .. } if *trigger == 0 || *limit == 0);
+        if quantity == Some(0) || zero_stop {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::BusinessRejected), out);
         }
         if self.states.awaits_ip_registration(target.broker) {
@@ -307,11 +308,11 @@ impl Engine {
             .filter_map(|record| match &record.command {
                 OrderCommand::Place {
                     side: OrderSide::Buy,
-                    price: OrderPrice::Limit { price },
+                    price,
                     quantity,
                     funding: OrderFunding::Cash | OrderFunding::CashMargin,
                     ..
-                } => Some(u64::from(*price) * u64::from(*quantity)),
+                } => price.limit_price().map(|price| u64::from(price) * u64::from(*quantity)),
                 _ => None,
             })
             .fold(0u64, u64::saturating_add)
@@ -573,11 +574,14 @@ impl Engine {
                 OrderCommand::Place {
                     symbol,
                     side: OrderSide::Buy,
-                    price: OrderPrice::Limit { price },
+                    price,
                     quantity,
                     funding: OrderFunding::Cash | OrderFunding::CashMargin,
                     ..
-                } => entry.deduct_buying_power(u64::from(*price) * u64::from(*quantity), symbol),
+                } => match price.limit_price() {
+                    Some(price) => entry.deduct_buying_power(u64::from(price) * u64::from(*quantity), symbol),
+                    None => entry.invalidate_buying_power(),
+                },
                 OrderCommand::Place { .. } | OrderCommand::Amend { .. } | OrderCommand::Cancel { .. } => entry.invalidate_buying_power(),
             }
         }

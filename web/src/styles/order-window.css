@@ -59,6 +59,7 @@
 .od-chip[data-side=buy] { background:color-mix(in srgb, var(--up) 20%, transparent); color:var(--up); font-weight:600; box-shadow:none; }
 .od-chip[data-departing] { border-style:dashed; border-color:currentColor; opacity:.6; }
 .od-chip[data-failed] { box-shadow:0 0 0 var(--size-2) var(--danger); }
+.od-chip[data-stop] { border-style:dashed; border-color:currentColor; background:var(--bg); cursor:pointer; }
 .od-ladder-wrap[data-orders-stale] .od-chip { border-style:dashed; border-color:var(--line-strong); color:var(--text-3); }
 .od-chip[data-disabled] { cursor:not-allowed; }
 .od-chip-state { font-weight:500; }

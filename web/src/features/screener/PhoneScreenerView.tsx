@@ -163,8 +163,9 @@ export function PhoneScreenerView({
   const [sheet, setSheet] = useState<PhoneScreenerSheet | null>(null);
 
   const custom = useCustomContext(
-    entries.some((entry) => hasCustomConditions(entry.source)) ||
-      (chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ?? false),
+    entries.some((entry) => hasCustomConditions(entry.source)) || chosen?.draft.conditions.some((line) => line.kind === "custom_indicator")
+      ? "used"
+      : "none",
   );
 
   const closeSheet = useCallback(() => setSheet(null), []);

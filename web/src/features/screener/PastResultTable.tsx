@@ -3,6 +3,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryResult } from "../../api/generated/ScreenerHistoryResult";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
 import type { WindowId } from "../../layout/kinds";
+import type { Hold } from "../../lib/customCondition";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice } from "../../lib/format";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { EXCLUDE_LABEL, excludedInOrder } from "../../lib/screener";
@@ -26,7 +27,7 @@ import { SymbolMark } from "../list/SymbolMark";
 import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
-import { RetryButton, StatePanel } from "./ScreenerStatusBands";
+import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
   PAST_STATUS_EXCLUDE_NOTE,
   type PastBlock,
@@ -299,6 +300,7 @@ export interface PastResultsProps {
   readonly windowId: WindowId | null;
   readonly screen: Screen;
   readonly run: PastRun;
+  readonly hold: Hold | null;
   readonly rows: readonly ScreenerHistoryRow[];
   readonly blocks: readonly PastBlock[];
   readonly selectedKey: string | null;
@@ -360,7 +362,7 @@ function renderPastBody(
         <StatePanel
           title="검색하지 못했습니다"
           tone="danger"
-          action={<RetryButton disabled={props.blocks.length > 0} onClick={props.onSearch} />}
+          action={<RetryButton disabled={props.blocks.length > 0 || props.hold !== null} onClick={props.onSearch} />}
         >
           {failed.error.message}
         </StatePanel>
@@ -409,6 +411,15 @@ export function PastResults(props: PastResultsProps) {
     : [];
   const skippedLabels = orderedSkipped.map((kind) => EXCLUDE_LABEL[kind] ?? kind).join("·");
 
+  if (props.hold && holdReplacesResult(props.hold, result !== null)) {
+    return (
+      <section aria-label="과거 결과" className="relative flex min-h-0 flex-1 flex-col">
+        <PastBlockBand blocks={props.blocks} onEdit={props.onEdit} />
+        <HoldPanel hold={props.hold} />
+      </section>
+    );
+  }
+
   return (
     <section aria-label="과거 결과" aria-busy={searching} className="relative flex min-h-0 flex-1 flex-col">
       <PastBlockBand blocks={props.blocks} onEdit={props.onEdit} />
@@ -418,7 +429,7 @@ export function PastResults(props: PastResultsProps) {
             <span className="block text-danger">검색하지 못했습니다: {failed.error.message}</span>
             <span className="block text-xs text-text-3">이전 결과를 그대로 보입니다</span>
           </span>
-          <RetryButton disabled={props.blocks.length > 0} onClick={props.onSearch} />
+          <RetryButton disabled={props.blocks.length > 0 || props.hold !== null} onClick={props.onSearch} />
         </div>
       )}
       {orderedSkipped.length > 0 && (

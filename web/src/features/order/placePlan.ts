@@ -4,22 +4,25 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderType } from "../../api/generated/OrderType";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
+import { formatPrice } from "../../lib/format";
 import { afterHoursAcceptedText } from "./afterHoursOrder";
 import { placeAction } from "./commandLedger";
 import { orderSideLabel } from "./orderRules";
-import { type OrderStatus, statusOfSending, statusOfSendingAfterHours } from "./statusText";
+import { stopWord } from "./priceReach";
+import { type OrderStatus, statusOfSending, statusOfSendingAfterHours, statusOfSendingStop } from "./statusText";
 import type { PlaceRequest } from "./useOrderWrites";
 
-export const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false, afterHours?: AfterHoursSession): TradingOpenOrder =>
-  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit, ...(afterHours === undefined ? {} : { afterHours }) });
+export const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false, afterHours?: AfterHoursSession, stopPrice?: number): TradingOpenOrder =>
+  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit, ...(afterHours === undefined ? {} : { afterHours }), ...(stopPrice === undefined ? {} : { stopPrice }) });
 
 export interface PlacePlan {
   readonly venue: Venue;
   readonly action: string;
   readonly flightPrice: number;
+  readonly stopPrice?: number;
   readonly afterHours: AfterHoursSession | undefined;
   readonly starting: OrderStatus;
-  readonly typeFields: Pick<OrderPlaceInput, "price" | "orderType" | "afterHours">;
+  readonly typeFields: Pick<OrderPlaceInput, "price" | "stopPrice" | "orderType" | "afterHours">;
   readonly accepted: (reported: OrderStatus) => OrderStatus;
   readonly listed: (orderNo: string) => TradingOpenOrder | null;
 }
@@ -55,4 +58,23 @@ function regularPlan(r: PlaceRequest, code: string, venue: Venue): PlacePlan {
   };
 }
 
-export const placePlanOf = (r: PlaceRequest, code: string, venue: Venue): PlacePlan => (r.afterHours === undefined ? regularPlan(r, code, venue) : afterHoursPlan(r, code));
+function stopPlan(r: PlaceRequest, code: string, trigger: number): PlacePlan {
+  const venue: Venue = "krx";
+  const reached = `${stopWord(r.side)} ${formatPrice(trigger, false)}원`;
+  return {
+    venue,
+    action: placeAction(code, r.side, r.price, r.quantity, venue, `stop_limit:${trigger}:${r.price}`),
+    flightPrice: r.price,
+    stopPrice: trigger,
+    afterHours: undefined,
+    starting: statusOfSendingStop(r.side, r.quantity, reached),
+    typeFields: { price: r.price, stopPrice: trigger, orderType: "stop_limit" },
+    accepted: (reported) => ({ ...reported, text: `접수 · ${orderSideLabel(r.side, r.funding === "credit")} ${r.quantity.toLocaleString("ko-KR")} · ${reached}` }),
+    listed: (orderNo) => openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit", undefined, trigger),
+  };
+}
+
+export function placePlanOf(r: PlaceRequest, code: string, venue: Venue): PlacePlan {
+  if (r.afterHours !== undefined) return afterHoursPlan(r, code);
+  return r.stopPrice === undefined ? regularPlan(r, code, venue) : stopPlan(r, code, r.stopPrice);
+}

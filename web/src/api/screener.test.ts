@@ -191,6 +191,37 @@ test("편집을 연 뒤 재연결로 목록을 다시 읽어도 연 때의 목�
   stop();
 });
 
+const returnToTab = () => {
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  focusManager.setFocused(undefined);
+};
+const mine: Screen = { ...high, id: "d", conditions: [{ kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "a", output: { from: "variable", name: "신호" }, test: { kind: "holds" } }] };
+
+test.each([["있는", mine], ["없는", high]])("내 지표 조건이 %s 목록도 탭으로 돌아올 때 한 번 다시 읽어 다른 탭이 고친 조건식을 보인다", async (_, screen) => {
+  const server = screensServer({ screens: [screen], revision: 1 });
+  const { stop } = await watchScreens();
+  const second = await watchScreens();
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  const before = vi.mocked(fetch).mock.calls.length;
+  server.saveElsewhere([{ ...screen, name: "고친 이름" }]);
+  returnToTab();
+  await vi.waitFor(() => expect(client.getQueryData(screensQuery.queryKey)).toEqual(server.stored()));
+  expect(vi.mocked(fetch).mock.calls.length - before).toBe(1);
+  second.stop();
+  stop();
+});
+
+test("로그인 전이라 거절된 조건식 목록은 탭으로 돌아와도 다시 요청하지 않는다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "signed_out", message: "로그인이 필요합니다" } }), { status: 401 })));
+  const stop = new QueryObserver(client, screensQuery).subscribe(() => {});
+  await vi.waitFor(() => expect(client.getQueryState(screensQuery.queryKey)?.status).toBe("error"));
+  returnToTab();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 test("runScreenHistory는 /api/screener/history에 요청을 보내고 결과를 반환한다", async () => {
   const req: ScreenerHistoryRequest = { screen: high, from: "2025-12-19", to: "2026-12-18", sort: "day_desc" };
   const historyResult: ScreenerHistoryResult = {

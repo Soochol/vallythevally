@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
+import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
 import { draftOf } from "../screen-dialog/screenForm";
 import {
@@ -10,7 +11,6 @@ import {
   detectPastPreset,
   isRangeOverTwoYears,
   minPastStartFor,
-  PAST_CUSTOM_REASON,
   PAST_MINUTE_REASON,
   PAST_QUOTE_REASON,
   PAST_RANK_REASON,
@@ -85,16 +85,25 @@ test("일봉·주봉·월봉 조건은 통과시키고, 순위·호가·분봉 �
   }
 });
 
-test("내 지표 조건은 일봉이어도 이유와 함께 지난 날짜 실행을 막는다", () => {
+const customAt = (period: ScreenPeriod): Screen["conditions"][number] => (
+  { kind: "custom_indicator", period, recentBars: 3, indicatorId: "breakout", output: { from: "variable", name: "매수신호" }, test: { kind: "holds" } }
+);
+
+test("내 지표 조건은 일봉·주봉·월봉에서 다른 조건과 섞어 지난 날짜에 실행할 수 있다", () => {
   const target = baseScreen({
-    conditions: [
-      { kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 },
-      { kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "breakout", output: { from: "variable", name: "매수신호" }, test: { kind: "holds" } },
-    ],
+    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 }, customAt("D"), customAt("W"), customAt("M")],
   });
   for (const checked of [checkPastScreen(target), checkPastDraft(draftOf(target))]) {
-    expect([...checked.conditionReasons]).toEqual([[1, PAST_CUSTOM_REASON]]);
-    expect(checked.blocks.map((b) => b.label)).toEqual(["조건 2 (내 지표)"]);
+    expect(checked.blocks).toEqual([]);
+    expect([...checked.conditionReasons]).toEqual([]);
+  }
+});
+
+test("분봉 내 지표 조건은 다른 분봉 조건과 같은 이유와 이름으로 지난 날짜 실행을 막는다", () => {
+  const target = baseScreen({ conditions: [customAt("D"), customAt("5m")] });
+  for (const checked of [checkPastScreen(target), checkPastDraft(draftOf(target))]) {
+    expect([...checked.conditionReasons]).toEqual([[1, PAST_MINUTE_REASON]]);
+    expect(checked.blocks.map((b) => b.label)).toEqual(["조건 2 (5분봉)"]);
   }
 });
 

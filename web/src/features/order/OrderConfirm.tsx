@@ -19,6 +19,7 @@ export interface OrderConfirmRequest {
   readonly route: string | null;
   readonly mock: boolean;
   readonly credit?: boolean;
+  readonly stop?: true;
   readonly run: () => void;
 }
 
