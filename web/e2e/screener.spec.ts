@@ -3,6 +3,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
 import { emptyStatus, highResult, readyStatus, resultRows, runError, symbolInfo } from "./fixtures/screener";
 import { expectKind, expectSentence, expectSentences, fillNumber, renameScreen, expandEditor, savedEditor, addCondition, toggleExclude, screenAction } from "./sentence-editor";
+import { expectOverlayScrollbar } from "./overlay-scrollbar";
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { openPhoneMenuItem, openPhoneMoreItem } from "./phone";
@@ -692,6 +693,17 @@ test("결과 목록을 아래로 스크롤해도 종목 수 줄이 그대로 보
 
   await expect(summary).toBeVisible();
   expect((await summary.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
+});
+
+test("결과 목록이 넘치면 마우스를 올릴 때만 막대가 겹쳐 뜨고 끌면 목록이 움직인다", async ({ scenario, screener, page }) => {
+  scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(resultRows(Array.from({ length: 60 }, (_, i) => [`1104${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const)));
+  await page.goto("/chart");
+  await openScreener(page);
+  await rerun(page);
+  await expect(rows(page).first()).toBeVisible();
+  await expectOverlayScrollbar(page, results(page).locator("[data-screener-scroll]"), results(page).locator("[data-overlay-scrollbar]"));
 });
 
 test("사본 모드에서 결과가 없으면 자료 업데이트 상태를 단추 없이 목록 자리에 보이고 정상이면 아무 줄도 없다", async ({ scenario, screener, page }) => {
