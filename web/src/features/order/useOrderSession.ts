@@ -31,6 +31,7 @@ import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
 import { usePickableOrderAccount } from "./useOrderAccount";
 import { type OrderAccess, type OrderBoardData, sellOrderedOf, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
+import { stopLimitGateNow } from "./useStopLimitGate";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
 export interface OrderSessionAccount {
@@ -46,6 +47,8 @@ export interface OrderSessionAccount {
 
 export interface OrderSessionMarket {
   readonly feed: Pick<BookFeed, "lastPrice" | "previousClose" | "receiving" | "rejected">;
+  readonly lastPriceNow?: () => number | null;
+  readonly krxLastNow?: () => number | null;
   readonly liveQuotes: LadderQuotes | null;
   readonly bounds: LadderBounds;
   readonly replayLocked: boolean;
@@ -185,6 +188,7 @@ export function useOrderSession(
       capacity,
       quotes,
       groups: data.groups,
+      stopGroups: data.stopGroups,
       openOrdersListedAt: data.openOrdersListedAt,
       openOrders: data.openOrders,
       confirmOrders: settings.confirmOrders,
@@ -195,6 +199,8 @@ export function useOrderSession(
       clearBuyRatio: entry.onBuyRatioSpent ?? keepBuyRatio,
       disableBookReplay: exitReplay,
       isReplayLockedNow: () => isOrderLockedNow(code, id),
+      lastPriceNow: market.lastPriceNow ?? (() => feed.lastPrice),
+      krxLastNow: market.krxLastNow ?? (() => null),
     },
   );
 
@@ -245,6 +251,8 @@ interface CommandCallbacks {
   readonly clearBuyRatio: () => void;
   readonly disableBookReplay: () => void;
   readonly isReplayLockedNow: () => boolean;
+  readonly lastPriceNow: () => number | null;
+  readonly krxLastNow: () => number | null;
 }
 
 function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, callbacks: CommandCallbacks): BoundOrderCommands {
@@ -256,7 +264,7 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
     () =>
       createOrderCommands(() => latest.current.context, {
         place: (request) => latest.current.writes.place(request),
-        modifyAll: (orders, price) => latest.current.writes.modifyAll(orders, price),
+        modifyAll: (orders, price, stopPrice) => latest.current.writes.modifyAll(orders, price, stopPrice),
         amendAll: (batch) => latest.current.writes.amendAll(batch),
         cancelOne: (orderNo, afterHours) => latest.current.writes.cancelOne(orderNo, afterHours),
         cancelPrices: (targets) => latest.current.writes.cancelPrices(targets),
@@ -268,6 +276,9 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
         readPending: () => pendingWrites.snapshot(),
         capacityNow: spendableCash.capacityNow,
         nowMs: () => Date.now(),
+        lastPriceNow: () => latest.current.callbacks.lastPriceNow(),
+        krxLastNow: () => latest.current.callbacks.krxLastNow(),
+        stopGateNow: stopLimitGateNow,
       }, () => latest.current.callbacks.isReplayLockedNow()),
     [],
   );

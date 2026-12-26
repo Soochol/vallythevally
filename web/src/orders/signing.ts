@@ -17,6 +17,8 @@ const priceText = (price: OrderPrice): string => {
       return `limit:${price.price}`;
     case "after_hours_close":
       return `after_hours_close:${price.session}`;
+    case "stop_limit":
+      return `stop_limit:${price.trigger}:${price.limit}`;
     case "market":
     case "best_limit":
       return price.kind;

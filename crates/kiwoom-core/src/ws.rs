@@ -236,6 +236,19 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_limit_notice_has_no_detail_while_it_may_still_wait_and_reads_as_a_limit_otherwise() {
+        use AccountUpdateOrderState::*;
+        for label in ["스톱지정가", "스톰지정가"] {
+            for (status, kind, original, state) in [("접수", "+매수", "0000000", None), ("확인", "매수정정", "0000011", None), ("체결", "+매수", "0000000", Some(Filled)), ("접수", "매수정정", "0000011", Some(ChangeRequested)), ("확인", "매수취소", "0000011", Some(Cancelled)), ("거부", "+매수", "0000000", Some(Rejected))] {
+                let mut values = order_values(status, kind, original);
+                values["906"] = json!(label);
+                let frame = account_frame_of("00", values);
+                assert_eq!(frame.order.map(|order| (order.state, order.price)), state.map(|state| (state, OrderPrice::Limit { price: 60_700 })), "{label} {status} {kind}");
+            }
+        }
+    }
+
+    #[test]
     fn an_order_notice_with_a_missing_or_unreadable_field_has_no_detail() {
         for fid in ["9203", "9001", "913", "900", "901", "902", "907"] {
             let mut values = order_values("접수", "+매수", "0000000");

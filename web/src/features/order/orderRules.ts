@@ -6,6 +6,7 @@ import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { cashMarginLimit, type CreditFundsState } from "../../orders/order/funds";
 import type { CashBasis } from "./spendableCash";
+import { stopWord } from "./priceReach";
 import { CREDIT_INELIGIBLE_TEXT, overLimitText } from "./orderCheck";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
@@ -26,56 +27,83 @@ export interface PriceGroup {
   readonly orders: readonly TradingOpenOrder[];
   readonly pending?: PendingState;
   readonly failed?: true;
+  readonly stop?: true;
 }
 
 export const groupKey = (side: OrderSide, price: number): string => `${side}:${price}`;
 
 export const isAfterHoursOrder = (order: TradingOpenOrder): boolean => order.afterHours !== undefined;
 
-export const isAmendableOrder = (order: TradingOpenOrder): boolean => !isAfterHoursOrder(order);
+export const isStopOrder = (order: TradingOpenOrder): boolean => order.stopPrice !== undefined;
+
+export const isAmendableOrder = (order: TradingOpenOrder): boolean => !isAfterHoursOrder(order) && !isStopOrder(order);
+
+export const bookPriceOf = (entry: { readonly price: number; readonly stopPrice?: number }): number => entry.stopPrice ?? entry.price;
+
+const stopMark = (entry: { readonly stopPrice?: number }): { readonly stop?: true } => (entry.stopPrice === undefined ? {} : { stop: true });
 
 export const AFTER_HOURS_PRICE_TEXT = "종가";
 
 const wonText = (price: number): string => `${formatPrice(price, false)}원`;
 
-export const openOrderPriceText = (order: TradingOpenOrder, format: (price: number) => string = wonText): string =>
-  isAfterHoursOrder(order) ? AFTER_HOURS_PRICE_TEXT : format(order.price);
+export const openOrderPriceText = (order: TradingOpenOrder, format: (price: number) => string = wonText): string => {
+  if (isAfterHoursOrder(order)) return AFTER_HOURS_PRICE_TEXT;
+  return order.stopPrice === undefined ? format(order.price) : `${stopWord(order.side)} ${format(order.stopPrice)}`;
+};
 
 export interface OrderSet {
   readonly orders: readonly TradingOpenOrder[];
   readonly writes: readonly PendingWrite[];
 }
 
-export interface AfterHoursSplit {
-  readonly regular: OrderSet;
-  readonly afterHours: OrderSet;
+export type OpenOrderBook = "regular" | "stop" | "afterHours";
+
+export type OpenOrderSplit = Readonly<Record<OpenOrderBook, OrderSet>>;
+
+const bookOfOrder = (order: TradingOpenOrder): OpenOrderBook => (isAfterHoursOrder(order) ? "afterHours" : isStopOrder(order) ? "stop" : "regular");
+
+function booksOfWrite(write: PendingWrite, listed: ReadonlySet<string>): readonly OpenOrderBook[] {
+  if (write.kind === "placed") return isStopOrder(write.order) && listed.has(write.order.orderNo) ? [] : [bookOfOrder(write.order)];
+  if (write.afterHours !== undefined) return ["afterHours"];
+  if (write.kind === "sending") return [write.stopPrice === undefined ? "regular" : "stop"];
+  if (write.kind === "canceling-price") return ["regular"];
+  return ["regular", "stop"];
 }
 
-const isAfterHoursWrite = (write: PendingWrite): boolean => (write.kind === "placed" ? isAfterHoursOrder(write.order) : write.afterHours !== undefined);
-
-export function splitAfterHours(orders: readonly TradingOpenOrder[], writes: readonly PendingWrite[]): AfterHoursSplit {
-  return {
-    regular: { orders: orders.filter((order) => !isAfterHoursOrder(order)), writes: writes.filter((write) => !isAfterHoursWrite(write)) },
-    afterHours: { orders: orders.filter(isAfterHoursOrder), writes: writes.filter(isAfterHoursWrite) },
-  };
+export function splitOpenOrders(orders: readonly TradingOpenOrder[], writes: readonly PendingWrite[]): OpenOrderSplit {
+  const listed = new Set(orders.map((order) => order.orderNo));
+  const setOf = (book: OpenOrderBook): OrderSet => ({
+    orders: orders.filter((order) => bookOfOrder(order) === book),
+    writes: writes.filter((write) => booksOfWrite(write, listed).includes(book)),
+  });
+  return { regular: setOf("regular"), stop: setOf("stop"), afterHours: setOf("afterHours") };
 }
 
 export interface PriceKey {
   readonly side: OrderSide;
   readonly price: number;
+  readonly stop?: true;
 }
 
 export type CancelPlan =
   | { readonly kind: "empty" }
   | { readonly kind: "ready"; readonly targets: readonly PriceGroup[]; readonly orderCount: number; readonly sendingQuantity: number };
 
-export function planCancel(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, keys: readonly PriceKey[]): CancelPlan {
+const sendsAt = (write: PendingWrite & { readonly kind: "sending" }, at: PriceKey): boolean =>
+  at.side === write.side && at.price === bookPriceOf(write) && (at.stop === true) === (write.stopPrice !== undefined);
+
+export interface CancelBooks {
+  readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly stopGroups?: ReadonlyMap<string, PriceGroup>;
+}
+
+export function planCancel({ groups, stopGroups }: CancelBooks, writes: readonly PendingWrite[], code: string, keys: readonly PriceKey[]): CancelPlan {
   const targets = keys.flatMap((key) => {
-    const group = groups.get(groupKey(key.side, key.price));
+    const group = (key.stop ? stopGroups : groups)?.get(groupKey(key.side, key.price));
     return group !== undefined && (group.orders.length > 0 || group.pending === "sending") ? [group] : [];
   });
   if (targets.length === 0) return { kind: "empty" };
-  const sending = writes.flatMap((write) => (write.kind === "sending" && write.code === code && targets.some((at) => at.side === write.side && at.price === write.price) ? [write] : []));
+  const sending = writes.flatMap((write) => (write.kind === "sending" && write.code === code && targets.some((at) => sendsAt(write, at)) ? [write] : []));
   return { kind: "ready", targets, orderCount: orderCountOf(targets) + sending.length, sendingQuantity: sending.reduce((sum, write) => sum + write.quantity, 0) };
 }
 
@@ -83,13 +111,13 @@ export function groupOpenOrders(orders: readonly TradingOpenOrder[], code: strin
   const byKey = new Map<string, TradingOpenOrder[]>();
   for (const order of orders) {
     if (order.code !== code || !(order.openQuantity > 0)) continue;
-    const key = groupKey(order.side, order.price);
+    const key = groupKey(order.side, bookPriceOf(order));
     byKey.set(key, [...(byKey.get(key) ?? []), order]);
   }
   return new Map([...byKey].map(([key, group]) => {
     const sorted = [...group].sort((a, b) => a.orderNo.localeCompare(b.orderNo));
     const [first] = sorted;
-    return [key, { side: first!.side, price: first!.price, quantity: sorted.reduce((sum, order) => sum + order.openQuantity, 0), orders: sorted }];
+    return [key, { side: first!.side, price: bookPriceOf(first!), quantity: sorted.reduce((sum, order) => sum + order.openQuantity, 0), orders: sorted, ...stopMark(first!) }];
   }));
 }
 
@@ -112,7 +140,7 @@ export function groupWithPending(orders: readonly TradingOpenOrder[], writes: re
   };
   const keyOfOrder = (orderNo: string): string | null => {
     const order = visible.find((candidate) => candidate.orderNo === orderNo);
-    return order ? groupKey(order.side, order.price) : null;
+    return order ? groupKey(order.side, bookPriceOf(order)) : null;
   };
   for (const write of mine) {
     if (write.kind === "canceling" || write.kind === "modifying") {
@@ -123,10 +151,10 @@ export function groupWithPending(orders: readonly TradingOpenOrder[], writes: re
   const sendingOnly = new Map<string, PriceGroup>();
   for (const write of mine) {
     if (write.kind !== "sending") continue;
-    const key = groupKey(write.side, write.price);
+    const key = groupKey(write.side, bookPriceOf(write));
     if (groups.has(key)) continue;
     const sent = sendingOnly.get(key);
-    sendingOnly.set(key, { side: write.side, price: write.price, quantity: (sent?.quantity ?? 0) + write.quantity, orders: [], pending: "sending" });
+    sendingOnly.set(key, { side: write.side, price: bookPriceOf(write), quantity: (sent?.quantity ?? 0) + write.quantity, orders: [], pending: "sending", ...stopMark(write) });
   }
   for (const [key, group] of sendingOnly) groups.set(key, group);
   for (const write of mine) {
@@ -188,7 +216,7 @@ export const dragSide = (source: DragSource): OrderSide =>
 export const dragQuantity = (source: DragSource): number =>
   source.kind === "chip" ? source.group.quantity : source.kind === "order" ? source.order.openQuantity : source.groups.reduce((sum, group) => sum + group.quantity, 0);
 
-export const movingGroups = (groups: readonly PriceGroup[], to: number): readonly PriceGroup[] => groups.filter((group) => group.price !== to && group.orders.length > 0);
+export const movingGroups = (groups: readonly PriceGroup[], to: number): readonly PriceGroup[] => groups.filter((group) => !group.stop && group.price !== to && group.orders.length > 0);
 
 export type AmendAllPlan =
   | { readonly kind: "empty" }

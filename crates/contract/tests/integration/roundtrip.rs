@@ -863,6 +863,11 @@ fn amend_and_market_signing_inputs_are_fixed_text_shared_with_the_web() {
     let amend = OrderCommand::Amend { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), price: OrderPrice::Limit { price: 70000 }, quantity: 3 };
     assert_eq!(amend.signing_input(&key, 7), "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nlimit:70000\n3");
     let market = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Sell, venue: OrderVenue::Sor, price: OrderPrice::Market, quantity: 2, funding: OrderFunding::Cash };
+    let stop = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::StopLimit { trigger: 197_000, limit: 198_000 }, quantity: 10, funding: OrderFunding::Cash };
+    assert_eq!(stop.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n005930\nbuy\nkrx\nstop_limit:197000:198000\n10");
+    assert_eq!(serde_json::to_string(&OrderPrice::StopLimit { trigger: 197_000, limit: 198_000 }).unwrap(), r#"{"kind":"stop_limit","trigger":197000,"limit":198000}"#);
+    let stop_amend = OrderCommand::Amend { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), price: OrderPrice::StopLimit { trigger: 176_000, limit: 175_000 }, quantity: 3 };
+    assert_eq!(stop_amend.signing_input(&key, 7), "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nstop_limit:176000:175000\n3");
     assert_eq!(market.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nsell\nsor\nmarket\n2");
     assert!(!serde_json::to_string(&market).unwrap().contains("funding"));
     let credit = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2, funding: OrderFunding::Credit };

@@ -114,7 +114,7 @@ function mount(openOrders: Awaited<ReturnType<typeof listed>>) {
     writes: () => view.result.current,
     cancelAll: () => {
       const writes = pendingWrites.snapshot();
-      const plan = planCancel(groupWithPending(openOrders, writes, CODE), writes, CODE, [{ side: "buy", price: PRICE }]);
+      const plan = planCancel({ groups: groupWithPending(openOrders, writes, CODE) }, writes, CODE, [{ side: "buy", price: PRICE }]);
       if (plan.kind === "ready") view.result.current.cancelPrices(plan.targets);
       return plan.kind;
     },

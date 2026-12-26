@@ -933,3 +933,61 @@ describe("보내는 중 거두기", () => {
     expect(result.alreadyDone).toEqual([]);
   });
 });
+
+describe("스톱지정가", () => {
+  const target = { broker: "kiwoom", brokerAccount: "1234567890" } as const;
+  const listed: GatewayReply = {
+    type: "open_orders",
+    items: [
+      { orderNo: "0000601", symbol: "005930", side: "buy", price: { kind: "stop_limit", trigger: 69_600, limit: 70_000 }, quantity: 10, remainingQuantity: 10, placedAtMs: 0, credit: false },
+      resting("0000602"),
+    ],
+  };
+  const stopHarness = () => harness((call) => (call.type === "open_orders" ? ok(listed) : call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000603", duplicate: false }) : ok(ACCOUNTS)));
+  const stop = { ...place, orderType: "stop_limit", price: 198_000, stopPrice: 197_000, venue: "krx" } as const;
+
+  test("도달 가격과 지정가를 함께 담아 보내고 지정가를 주문 가격으로 남긴다", async () => {
+    const { orders, sentOrders } = stopHarness();
+    const command = await orders.place(stop);
+    expect([command.state, command.price]).toEqual(["accepted", 198_000]);
+    expect(sentOrders()[0]!.command).toMatchObject({ price: { kind: "stop_limit", trigger: 197_000, limit: 198_000 } });
+  });
+
+  test("두 가격 중 하나라도 올바르지 않거나, 스톱이 아닌 주문에 도달 가격이 붙거나, 지원하지 않는 계좌면 보내지 않는다", async () => {
+    const { orders, sentOrders } = stopHarness();
+    const refused = [
+      await orders.place({ ...stop, commandId: "cmd-stop-invalid-0001", stopPrice: undefined }),
+      await orders.place({ ...stop, commandId: "cmd-stop-invalid-0002", stopPrice: 0 }),
+      await orders.place({ ...stop, commandId: "cmd-stop-invalid-0003", price: undefined }),
+      await orders.place({ ...stop, commandId: "cmd-stop-invalid-0004", orderType: "limit" }),
+      await orders.place({ ...stop, commandId: "cmd-stop-invalid-0005", account: KIS_REF }),
+    ];
+    expect(refused.map((command) => [command.state, command.reason])).toEqual(Array.from({ length: 5 }, () => ["rejected", "invalid_order"]));
+    expect(sentOrders()).toHaveLength(0);
+  });
+
+  test("미체결 줄은 지정가를 price로, 도달 가격을 stopPrice로 보인다", async () => {
+    const { orders } = stopHarness();
+    const rows = (await orders.openOrders(KIWOOM_REF)).orders;
+    expect(rows.map((row) => [row.orderNo, row.price, row.stopPrice])).toEqual([["0000601", 70_000, 69_600], ["0000602", 70_000, undefined]]);
+  });
+
+  test("스톱 주문은 도달 가격과 함께만, 일반 지정가는 도달 가격 없이만 정정한다", async () => {
+    const { orders, sentOrders } = stopHarness();
+    const modify = { account: KIWOOM_REF, price: 71_000, confirmHighValue: false } as const;
+    const refused = [
+      await orders.modify({ ...modify, commandId: "cmd-stop-modify-00001", orderNo: "0000601" }),
+      await orders.modify({ ...modify, commandId: "cmd-stop-modify-00002", orderNo: "0000602", stopPrice: 70_600 }),
+    ];
+    expect(refused.map((command) => command.reason)).toEqual(["invalid_order", "invalid_order"]);
+    expect(sentOrders()).toHaveLength(0);
+    await orders.modify({ ...modify, commandId: "cmd-stop-modify-00003", orderNo: "0000601", stopPrice: 70_600 });
+    expect(sentOrders().map((order) => order.command)).toEqual([{ type: "amend", target, symbol: "005930", originalOrderNo: "0000601", price: { kind: "stop_limit", trigger: 70_600, limit: 71_000 }, quantity: 10 }]);
+  });
+
+  test("같은 가격의 일괄 취소는 스톱 주문을 건드리지 않는다", async () => {
+    const { orders, sentOrders } = stopHarness();
+    await orders.cancelBatch({ ...BATCH, prices: [{ side: "buy", price: 70_000 }] });
+    expect(sentOrders().map((order) => (order.command.type === "cancel" ? order.command.originalOrderNo : null))).toEqual(["0000602"]);
+  });
+});

@@ -148,7 +148,7 @@ export function PhoneScreenerSheets({
     [allExtraColumns],
   );
 
-  const custom = useCustomContext(chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ?? false);
+  const custom = useCustomContext(chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ? "used" : "none");
 
   const filteredKindGroups = useMemo(() => {
     const q = kindQuery.trim().toLowerCase();

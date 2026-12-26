@@ -311,7 +311,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
-      {status.kind === "ready" && <ChartPriceMenu key={cell.symbol} cellId={cellId} name={name} points={pricePoints} axisWidth={corner.width} />}
+      <ChartPriceMenu key={cell.symbol} cellId={cellId} name={name} ctl={ctl} ready={status.kind === "ready"} points={pricePoints} axisWidth={corner.width} />
       {status.kind === "ready" && hasAlerts && <Suspense fallback={null}><PriceAlertLines key={cell.symbol} ctl={ctl} symbol={cell.symbol} kind={info?.kind ?? null} axisWidth={corner.width} /></Suspense>}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />

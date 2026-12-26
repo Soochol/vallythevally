@@ -2,6 +2,7 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import type { OrderModifyInput } from "../../api/generated/OrderModifyInput";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
 import { ApiRequestError } from "../../api/http";
 import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type PlaceHandOver } from "../../orders/orders";
@@ -24,7 +25,7 @@ interface HeldPlace {
 }
 
 const broker = vi.hoisted(() => ({
-  modifies: [] as { answer: (command: OrderCommand) => void }[],
+  modifies: [] as { input: OrderModifyInput; answer: (command: OrderCommand) => void }[],
   places: [] as unknown[],
   batches: [] as { input: CancelPricesInput; answer: (result: CancelBatchResult) => void; fail: (error: unknown) => void }[],
   followUps: [] as { input: AcceptedCancelInput; answer: (result: CancelBatchResult) => void; fail: (error: unknown) => void }[],
@@ -36,7 +37,7 @@ vi.mock("./orderApi", async (original) => ({
     kind: "engine",
     cancelPrices: (input: CancelPricesInput, _watch: CancelBatchWatch) => new Promise<CancelBatchResult>((answer, fail) => broker.batches.push({ input, answer, fail })),
   }),
-  modifyOrder: () => new Promise<OrderCommand>((answer) => broker.modifies.push({ answer })),
+  modifyOrder: (input: OrderModifyInput) => new Promise<OrderCommand>((answer) => broker.modifies.push({ input, answer })),
   placeOrder: (input: OrderPlaceInput, handOver: PlaceHandOver) =>
     new Promise<OrderCommand>((answer, fail) => broker.places.push({ input, handOver, answer, fail })),
   cancelAccepted: (input: AcceptedCancelInput) => new Promise<CancelBatchResult>((answer, fail) => broker.followUps.push({ input, answer, fail })),
@@ -72,10 +73,10 @@ function lockableGuard(): OrderWriteGuard & { readonly lock: () => void } {
   return { isBlocked: () => blocked, onBlocked: () => ({ tone: "error" as const, text: "잠김" }), lock: () => { blocked = true; } };
 }
 
-function mount(windowId: string, guard?: OrderWriteGuard) {
+function mount(windowId: string, guard?: OrderWriteGuard, venue: "krx" | "combined" = "krx") {
   const seen: { writes: OrderWrites | null } = { writes: null };
   function Harness() {
-    seen.writes = useOrderWrites(ACCOUNT_INFO, CODE, "krx", windowId, guard);
+    seen.writes = useOrderWrites(ACCOUNT_INFO, CODE, venue, windowId, guard);
     return null;
   }
   const view = renderWithProviders(<Harness />);
@@ -345,5 +346,70 @@ test("보내지 못한 이어서 취소는 보내지 않음이 아니라 다시 
   await waitFor(() => expect(view.writes().status?.tone).toBe("error"));
   expect(view.text()).not.toContain("취소 접수");
   expect(view.writes().status?.action).toBeDefined();
+  view.done();
+});
+
+const stopOrder = (orderNo: string, trigger: number, limit: number) => ({ ...openOrder(orderNo, "buy", limit, 1), stopPrice: trigger });
+
+const sendStop = async (view: ReturnType<typeof mount>) => {
+  act(() => view.writes().place({ side: "buy", price: BASE + 400, orderType: "stop_limit", stopPrice: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0, requiredAmount: (BASE + 400) * 3 }));
+  await waitFor(() => expect(places()).toHaveLength(1));
+};
+
+test("모두 취소는 걸린 스톱을 주문번호로, 지정가는 가격 묶음으로 같은 묶음 ID에 취소한다", async () => {
+  const view = mount("sweep-stop-listed");
+  act(() => view.writes().cancelPrices([...groupsOf(openOrder("0000201", "buy", BASE, 1)), ...groupsOf(stopOrder("0000202", BASE, BASE + 400))]));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await waitFor(() => expect(broker.batches).toHaveLength(1));
+
+  expect(broker.batches[0]!.input.prices).toEqual([{ side: "buy", price: BASE }]);
+  expect(broker.followUps[0]!.input).toMatchObject({ orderNo: "0000202", quantity: 1, batchId: broker.batches[0]!.input.batchId });
+
+  await act(async () => broker.batches[0]!.answer(cancelResult("0000201")));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000202")));
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 2건"));
+  view.done();
+});
+
+test("스톱만 걸려 있어도 모두 취소가 나간다", async () => {
+  const view = mount("sweep-stop-only");
+  act(() => view.writes().cancelPrices(groupsOf(stopOrder("0000211", BASE, BASE + 400))));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  expect(broker.batches).toHaveLength(0);
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000211")));
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 1건"));
+  view.done();
+});
+
+test("보내는 중인 스톱은 KRX 스톱지정가로 나가고 도달 가격 묶음을 취소해야 거둔다", async () => {
+  const view = mount("sweep-stop-flying", undefined, "combined");
+  await sendStop(view);
+  expect(places()[0]!.input).toMatchObject({ orderType: "stop_limit", price: BASE + 400, stopPrice: BASE, venue: "krx" });
+  expect(pendingWrites.snapshot()).toMatchObject([{ kind: "sending", price: BASE + 400, stopPrice: BASE }]);
+
+  act(() => view.writes().cancelPrices([{ side: "buy", price: BASE + 400, quantity: 3, orders: [], pending: "sending" }]));
+  act(() => view.writes().cancelPrices([{ side: "buy", price: BASE, quantity: 3, orders: [], pending: "sending" }]));
+  expect(places()[0]!.handOver.withdrawn()).toBe(false);
+  act(() => view.writes().cancelPrices([{ side: "buy", price: BASE, quantity: 3, orders: [], pending: "sending", stop: true }]));
+  expect(places()[0]!.handOver.withdrawn()).toBe(true);
+  view.done();
+});
+
+test("접수된 스톱은 도달 가격을 가진 미체결로 먼저 보인다", async () => {
+  const view = mount("sweep-stop-accepted");
+  await sendStop(view);
+  await act(async () => places()[0]!.answer(placed("accepted", "0000221")));
+  expect(pendingWrites.snapshot()).toMatchObject([{ kind: "placed", order: { orderNo: "0000221", price: BASE + 400, stopPrice: BASE, venue: "krx" } }]);
+  expect(view.text()).toBe("접수 · 매수 3 · 오르면 70,000원");
+  view.done();
+});
+
+test("스톱 정정은 새 지정가와 도달 가격을 함께 한 번 보낸다", async () => {
+  const view = mount("amend-stop");
+  act(() => view.writes().modifyAll([stopOrder("0000231", BASE, BASE + 400)], BASE + 600, BASE + 200));
+  await waitFor(() => expect(broker.modifies).toHaveLength(1));
+  expect(broker.modifies[0]!.input).toMatchObject({ orderNo: "0000231", price: BASE + 600, stopPrice: BASE + 200 });
+  await act(async () => broker.modifies[0]!.answer({ ...placed("accepted", "0000232"), kind: "modify" }));
+  expect(pendingWrites.snapshot()).toMatchObject([{ kind: "gone", orderNo: "0000231" }, { kind: "placed", order: { orderNo: "0000232", price: BASE + 600, stopPrice: BASE + 200 } }]);
   view.done();
 });

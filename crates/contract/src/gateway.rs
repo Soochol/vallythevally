@@ -98,6 +98,17 @@ pub enum OrderPrice {
     Market,
     BestLimit,
     AfterHoursClose { session: AfterHoursSession },
+    StopLimit { trigger: u32, limit: u32 },
+}
+
+impl OrderPrice {
+    pub const fn limit_price(self) -> Option<u32> {
+        match self {
+            OrderPrice::Limit { price } => Some(price),
+            OrderPrice::StopLimit { limit, .. } => Some(limit),
+            OrderPrice::Market | OrderPrice::BestLimit | OrderPrice::AfterHoursClose { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -167,6 +178,7 @@ fn price_text(price: OrderPrice) -> String {
         OrderPrice::BestLimit => "best_limit".to_owned(),
         OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre } => "after_hours_close:pre".to_owned(),
         OrderPrice::AfterHoursClose { session: AfterHoursSession::Post } => "after_hours_close:post".to_owned(),
+        OrderPrice::StopLimit { trigger, limit } => format!("stop_limit:{trigger}:{limit}"),
     }
 }
 

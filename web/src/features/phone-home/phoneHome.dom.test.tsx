@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import * as rankingsApi from "../../api/rankings";
 import { useServerModeStore } from "../../api/serverMode";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { useAccountStore } from "../../stores/account";
+import { usePersistStore } from "../../stores/persist";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -158,6 +159,7 @@ beforeEach(() => {
   useRealtimeStore.setState({
     connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
   });
+  usePersistStore.setState({ phase: { kind: "ready" } });
   useWatchlistStore.setState({
     lists: [
       {
@@ -168,7 +170,6 @@ beforeEach(() => {
       },
     ],
     revision: 0,
-    loadedRevision: 0,
   });
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
   vi.spyOn(rankingsApi, "fetchRanking").mockResolvedValue(SAMPLE_RANK_PAGE);
@@ -211,7 +212,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     const props = makeProps();
@@ -303,7 +303,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     const props = makeProps();
@@ -335,6 +334,18 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(props.onOpenScreen).toHaveBeenCalledWith("watch");
   });
 
+  it("관심종목을 아직 읽는 중이면 비어 있다고 하지 않고, 다 읽으면 빈 안내로 바꾼다", () => {
+    usePersistStore.setState({ phase: { kind: "restoring" } });
+    const { container } = renderHome(makeProps({ liveActive: false }));
+    const watchSection = container.querySelector<HTMLElement>("[data-home-card='watch']")!;
+    expect(within(watchSection).getByText("관심종목을 불러오는 중입니다")).toBeTruthy();
+    expect(within(watchSection).queryByText("관심종목이 비어 있습니다")).toBeNull();
+
+    act(() => usePersistStore.getState().setPhase({ kind: "ready" }));
+    expect(within(watchSection).getByText("관심종목이 비어 있습니다")).toBeTruthy();
+    expect(within(watchSection).queryByText("관심종목을 불러오는 중입니다")).toBeNull();
+  });
+
   it("stops market-overview polling when liveActive becomes false even while active stays true", () => {
     const fetchMock = vi.fn((_input: unknown) => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", fetchMock);
@@ -352,7 +363,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
     useWatchlistStore.setState({
       lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }] }],
       revision: 1,
-      loadedRevision: 1,
     });
     const traded = { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, t: 1_794_186_000, source: "realtime" as const, venue: "combined" as const };
     const watched = { quote: { ...traded, price: 220_000, change: 12_000, changeRate: 5.77, source: "expected" as const }, limited: false, stale: false, lastTrade: traded };
@@ -390,7 +400,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     const fetchMock = vi.fn((input: unknown) => {
@@ -450,7 +459,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     const fetchMock = vi.fn((input: unknown) => {
@@ -499,7 +507,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     const fetchMock = vi.fn((input: unknown) => {
@@ -576,7 +583,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     vi.stubGlobal(
@@ -635,7 +641,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 2,
-      loadedRevision: 2,
     });
 
     await waitFor(() => {
@@ -663,7 +668,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
           },
         ],
         revision: 1,
-        loadedRevision: 1,
       });
 
       let holdAdded = false;
@@ -750,7 +754,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
           },
         ],
         revision: 2,
-        loadedRevision: 2,
       });
 
       view.rerender(homeElement(liveProps, { queryClient }));
@@ -798,7 +801,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 1,
-      loadedRevision: 1,
     });
 
     let holdReplaced = false;
@@ -868,7 +870,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
         },
       ],
       revision: 2,
-      loadedRevision: 2,
     });
 
     view.rerender(homeElement(liveProps, { queryClient }));
@@ -894,7 +895,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
           },
         ],
         revision: 1,
-        loadedRevision: 1,
       });
 
       let quoteFetches = 0;

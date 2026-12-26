@@ -52,7 +52,7 @@ useCustomIndicatorPanel.subscribe((state) => {
 function openFor(target: CustomCodeTarget, language: IndicatorLanguage): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCustomIndicatorPanel.getState().close(), allowsSpec);
+  const opened = openPanelSession(target, language.analyze, () => useCustomIndicatorPanel.getState().close(), allowsSpec, (reopened) => useCustomIndicatorPanel.setState({ target: reopened }));
   current = { target, opened };
   return opened;
 }

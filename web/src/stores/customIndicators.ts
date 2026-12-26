@@ -53,6 +53,10 @@ export function ensureCustomIndicators(): Promise<void> {
   return withLibrary().then((loaded) => loaded.loadLibrary(true), failed);
 }
 
+export function followCustomIndicators(): Promise<void> {
+  return withLibrary().then((loaded) => loaded.followLibrary(), failed);
+}
+
 export async function saveEntry(input: CustomIndicatorDraft): Promise<void> {
   return (await withLibrary()).saveDocument(input);
 }
