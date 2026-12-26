@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, saveLayout, test, pollSaved, withFirstChart, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, openChart, saveLayout, test, pollSaved, withFirstChart, type Scenario } from "./harness";
 import { legendCard } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 720 } });
@@ -118,7 +118,7 @@ test("범례 단추는 지표마다 이름이 있고, 설정은 카드를 코드
   seed(scenario, [MA5, MA20, RSI], PANELS);
   await open(page);
   const rsi = row(page, "rsi");
-  await rsi.hover();
+  await rsi.locator("[data-indicator-edit]").hover();
 
   await rsi.getByRole("button", { name: "RSI 30 숨기기" }).click();
   await rsi.getByRole("button", { name: "RSI 30 보이기" }).click();
@@ -128,7 +128,7 @@ test("범례 단추는 지표마다 이름이 있고, 설정은 카드를 코드
   await expect(legendCard(page)).toBeHidden();
 
   const group = page.locator('[data-indicator-group="ma:sma"]');
-  await group.hover();
+  await group.locator("[data-indicator-group-name]").hover();
   await evidence(page, "legend-icons");
   await group.getByRole("button", { name: "이동평균 숨기기" }).click();
   await group.getByRole("button", { name: "이동평균 보이기" }).click();
@@ -142,3 +142,33 @@ test("범례 단추는 지표마다 이름이 있고, 설정은 카드를 코드
   await rsi.getByRole("button", { name: "RSI 30 코드" }).click();
   await expect(page.getByRole("complementary", { name: "지표 코드 판" })).toBeVisible();
 });
+
+const CHOICE_CARDS = [
+  ["depth", "잔량 기준", { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true }],
+  ["vwap", "기준점", { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "open", anchorTime: null }],
+] as const;
+
+for (const [id, label, spec] of CHOICE_CARDS) {
+  test(`${label} 고르기는 글자가 겹치거나 카드 밖으로 나가지 않고, 마우스로 연 카드에는 풍선이 뜨지 않는다`, async ({ page, scenario }) => {
+    const current = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const chartSettings = { v: 2, style: "candle", scale: "normal", indicators: [line(id, spec, "ind-1")], compare: [], panels: [] };
+    scenario.documents.saveLayout({ ...current, revision: current.revision + 1, windows: withFirstChart(current, { symbol: "005930", venue: "combined", period: "1m", chartSettings }) });
+    await open(page);
+    await name(page, id).click();
+    const card = legendCard(page);
+    const group = card.getByRole("group", { name: label, exact: true });
+    await expect(group).toBeVisible();
+    await fixedWait(page, 600, "카드가 열린 뒤 풍선이 뜨는 0.4초를 넘긴다");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await evidence(page, `choice-${id}`);
+
+    const right = await card.evaluate((element) => element.getBoundingClientRect().right);
+    const items = await group.getByRole("button").evaluateAll((buttons) => buttons.map((button) => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      return { left, right, top, bottom, cut: button.scrollWidth > button.clientWidth };
+    }));
+    expect(items.filter((item) => item.cut || item.right > right)).toEqual([]);
+    const overlapping = items.flatMap((a, i) => items.slice(i + 1).filter((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
+    expect(overlapping).toEqual([]);
+  });
+}

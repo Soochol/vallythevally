@@ -9,3 +9,12 @@ export function holdCodeStage(windowId: WindowId, element: HTMLElement): () => v
     if (useCodeStage.getState().element === element) useCodeStage.setState({ windowId: null, element: null });
   };
 }
+
+export const useCodeSheet = create<{ element: HTMLElement | null }>()(() => ({ element: null }));
+
+export function holdCodeSheet(element: HTMLElement): () => void {
+  useCodeSheet.setState({ element });
+  return () => {
+    if (useCodeSheet.getState().element === element) useCodeSheet.setState({ element: null });
+  };
+}

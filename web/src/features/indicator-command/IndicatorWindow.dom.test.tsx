@@ -70,7 +70,7 @@ function legendRow(indicatorId: string): HTMLElement {
   return row;
 }
 
-test("머리 단추가 창을 열고 닫으며 바깥을 눌러서는 닫히지 않는다", () => {
+test("머리 단추가 창을 열고 닫으며 안을 누르면 그대로이고 바깥을 누르면 닫힌다", () => {
   renderHarness();
   expect(opener().textContent).toBe("지표·설정");
 
@@ -79,10 +79,18 @@ test("머리 단추가 창을 열고 닫으며 바깥을 눌러서는 닫히지 
   expect(opener().getAttribute("aria-pressed")).toBe("true");
   expect(document.activeElement).toBe(search());
 
-  act(() => { screen.getByTestId("chart-canvas").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })); });
-  expect(windowDialog()).toBeTruthy();
+  open();
+  expect(windowDialog()).toBeNull();
 
   open();
+  const press = (target: HTMLElement) => {
+    const event = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  };
+  press(search());
+  expect(windowDialog()).toBeTruthy();
+  expect(press(screen.getByTestId("chart-canvas")).defaultPrevented).toBe(true);
   expect(windowDialog()).toBeNull();
 });
 

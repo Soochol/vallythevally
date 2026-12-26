@@ -56,12 +56,12 @@ describe("chatWindowGeometry", () => {
     });
   });
 
-  it("pulls floating rect left when bounds shrink due to an open side sheet", () => {
+  it("pulls floating rect left when bounds shrink", () => {
     const placed = { x: 1000, y: 40, width: 320, height: 440 };
-    const withSheet: ChatBounds = { left: 8, top: 8, right: 640, bottom: 820 };
-    const clamped = clampChatWindowRect(placed, withSheet);
+    const shrunk: ChatBounds = { left: 8, top: 8, right: 640, bottom: 820 };
+    const clamped = clampChatWindowRect(placed, shrunk);
     expect(clamped).toEqual({ x: 320, y: 40, width: 320, height: 440 });
-    expect(clamped.x + clamped.width).toBeLessThanOrEqual(withSheet.right);
+    expect(clamped.x + clamped.width).toBeLessThanOrEqual(shrunk.right);
   });
 
   it("moves rect within bounds without crossing any edge", () => {

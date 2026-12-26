@@ -669,8 +669,8 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   const ichimokuOption = kindOption(page, "일목균형표");
 
   const ichimokuRow = page.locator("[data-indicator-row]", { hasText: "일목균형표" });
-  await openAdd(page);
   for (let cycle = 0; cycle < 3; cycle++) {
+    await openAdd(page);
     await ichimokuOption.click();
     await expectOnChart(page, "일목균형표");
     await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
@@ -681,14 +681,13 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
 
     await ichimokuRow.hover();
     await ichimokuRow.getByRole("button", { name: /(지우기|패널 닫기)$/ }).click();
-    await expect(ichimokuOption).not.toContainText("차트에");
+    await expect(ichimokuRow).toHaveCount(0);
     await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
     const afterOff = await settledViewport();
     expect(afterOff.range.from).toBeCloseTo(baseline.range.from, 4);
     expect(afterOff.range.to).toBeCloseTo(baseline.range.to, 4);
     expect(afterOff.lastX).toBeCloseTo(baseline.lastX, 1);
   }
-  await closeAdd(page);
 
   await openAdd(page);
   await ichimokuOption.click();
@@ -696,7 +695,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   await closeAdd(page);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
   const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
-  await page.locator("[data-indicator-row]", { hasText: "일목균형표" }).hover();
+  await page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator("[data-indicator-edit]").hover();
   await toggleBtn.click();
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
   const afterHide = await settledViewport();

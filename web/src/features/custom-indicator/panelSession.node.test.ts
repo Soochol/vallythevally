@@ -76,14 +76,22 @@ describe("기본 지표의 복사본", () => {
     expect(lines().map((config) => config.id)).toEqual(["m5", "m20"]);
   });
 
+  it("같은 기본 지표를 다시 고치면 다음 번호를 붙인다", async () => {
+    write(opened({ kind: "builtin", configId: "m5", cellId: CELL }), 'plot(sma(close, 7), "7")');
+    await vi.waitFor(() => expect(names()).toEqual(["이동평균 2"]));
+    arrange([ma("m9", 9)]);
+    write(opened({ kind: "builtin", configId: "m9", cellId: CELL }), 'plot(sma(close, 8), "8")');
+    await vi.waitFor(() => expect(names()).toEqual(["이동평균 2", "이동평균 3"]));
+  });
+
   it("원본을 되살리지 못하면 복사본 문서를 지우지 않는다", async () => {
     const session = opened({ kind: "builtin", configId: "m5", cellId: CELL });
     write(session, 'plot(sma(close, 7), "5")');
-    await vi.waitFor(() => expect(names()).toEqual(["내 이동평균"]));
+    await vi.waitFor(() => expect(names()).toEqual(["이동평균 2"]));
     useLayoutStore.getState().removeIndicator(CELL, lines()[0]!.id);
     session.undo();
     await new Promise((done) => setTimeout(done, 0));
-    expect(names()).toEqual(["내 이동평균"]);
+    expect(names()).toEqual(["이동평균 2"]);
   });
 
   it("한 번의 조작으로 코드와 선 모양이 함께 바뀌면 되돌리기 한 번으로 원본이다", () => {
@@ -229,7 +237,7 @@ describe("복사본과 처음 코드", () => {
     const origin = first.snapshot().panel.source;
     write(first, 'plot(sma(close, 7), "7")');
     first.end();
-    await vi.waitFor(() => expect(readLocalCustomIndicators()).toMatchObject([{ originSource: origin, description: "최근 가격의 평균을 이은 선입니다" }]));
+    await vi.waitFor(() => expect(readLocalCustomIndicators()).toMatchObject([{ originSource: origin, description: "최근 가격의 평균선" }]));
 
     const again = opened({ kind: "mine", indicatorId: useCustomIndicators.getState().entries[0]!.id, configId: null, cellId: CELL });
     expect(again.snapshot().panel.origin).toBe(origin);

@@ -3,6 +3,7 @@ import { KINDS } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import { kstIsoDate } from "../../lib/kst";
 import type { LibraryEntry } from "../../stores/customIndicators";
+import { categoryOf, FINDER_CATEGORIES, type FinderCategory } from "../indicator-command/finderModel";
 import { customConfigsOf } from "../indicator-dialog/customConfig";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { builtinSource } from "./builtin";
@@ -23,6 +24,7 @@ export interface BuiltinItem {
   readonly type: "builtin";
   readonly key: string;
   readonly kind: BuiltinKind;
+  readonly group: FinderCategory;
   readonly name: string;
   readonly description: string;
   readonly configId: string | null;
@@ -57,13 +59,15 @@ function mineItems(entries: readonly LibraryEntry[], chart: LoadChart): MineItem
 }
 
 function builtinItems(chart: LoadChart): BuiltinItem[] {
-  return codableBuiltins(chart.period).map((kind) => {
+  const kinds = codableBuiltins(chart.period).sort((a, b) => FINDER_CATEGORIES.indexOf(categoryOf(a)) - FINDER_CATEGORIES.indexOf(categoryOf(b)));
+  return kinds.map((kind) => {
     const drawn = chart.indicators.filter((config) => config.spec.kind === kind);
     const codable = drawn.find((config) => builtinSource(kind === "ma" ? drawn : [config], chart.period, config.id) !== null);
     return {
       type: "builtin",
       key: `builtin:${kind}`,
       kind,
+      group: categoryOf(kind),
       name: KINDS[kind].label,
       description: BUILTIN_ABOUT[kind],
       configId: codable?.id ?? null,

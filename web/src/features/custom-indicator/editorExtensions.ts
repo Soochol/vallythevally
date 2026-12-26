@@ -7,7 +7,7 @@ import { codeNumbers, isOwnNumber, relabelForNumber, type CodeNumber, type Numbe
 import { entryOfSnippet, planDrop, type DropSpot, type SnippetPlan } from "./code/snippet";
 import { type DictionaryEntry, SNIPPET_MIME } from "./dictionary/types";
 
-const PLACEHOLDER = "아래 예시를 누르거나 여기에 바로 적으세요";
+const PLACEHOLDER = "함수 사전에서 예시를 넣거나 여기에 바로 적으세요";
 const DRAG_THRESHOLD_PX = 3;
 
 export interface EditorHooks {
@@ -212,6 +212,30 @@ const numberHighlighter = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
+function followCursor(hooks: HooksRef): Extension {
+  let pressed = false;
+  const tell = (view: EditorView) => {
+    const { head } = view.state.selection.main;
+    hooks.current.onCursor(view.state.doc.lineAt(head).number, head);
+  };
+  return [
+    EditorView.domEventHandlers({
+      mousedown(event, view) {
+        if (event.button !== 0) return false;
+        pressed = true;
+        window.addEventListener("mouseup", () => {
+          pressed = false;
+          setTimeout(() => tell(view));
+        }, { once: true });
+        return false;
+      },
+    }),
+    EditorView.updateListener.of((update) => {
+      if (!pressed && (update.selectionSet || update.docChanged)) tell(update.view);
+    }),
+  ];
+}
+
 export function indicatorExtensions(hooks: HooksRef): Extension[] {
   return [
     placeholder(PLACEHOLDER),
@@ -225,10 +249,6 @@ export function indicatorExtensions(hooks: HooksRef): Extension[] {
         return false;
       },
     }),
-    EditorView.updateListener.of((update) => {
-      if (!update.selectionSet && !update.docChanged) return;
-      const { head } = update.state.selection.main;
-      hooks.current.onCursor(update.state.doc.lineAt(head).number, head);
-    }),
+    followCursor(hooks),
   ];
 }

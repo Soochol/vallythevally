@@ -184,7 +184,7 @@ test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 호�
   await expect(tip).toHaveCount(0);
 });
 
-test("차트 지표 범례의 이름과 단추에 마우스를 올리면 툴팁이 뜨지 않고 조상에 기본 title이 남지 않으며 떠나면 복원된다", async ({ page, scenario }) => {
+test("차트 지표 범례의 이름에는 툴팁이 뜨지 않고 단추에는 하는 일이 뜨며, 조상에 기본 title이 남지 않으며 떠나면 복원된다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...layout,
@@ -221,7 +221,13 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 툴팁�
   const toggle = row.locator('[data-indicator-command="toggle"]');
   await toggle.hover();
   await page.clock.runFor(1000);
-  await expect(tip).toHaveCount(0);
+  await expect(tip).toHaveText("숨기기");
+  for (const [command, text] of [["settings", "설정"], ["code", "코드"], ["remove", "지우기"]] as const) {
+    await row.locator(`[data-indicator-command="${command}"]`).hover();
+    await page.clock.runFor(1000);
+    await expect(tip).toHaveText(text);
+  }
+  await toggle.hover();
   expect(await toggle.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
 
   const groupedItem = cell(page).locator('[data-indicator-group="ma:sma"] [data-indicator-edit]').first();
