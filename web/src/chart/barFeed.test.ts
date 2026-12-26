@@ -1122,6 +1122,18 @@ describe("BarFeed 끝난 봉 알림", () => {
     expect(h.events).toEqual(["confirmed 60:6"]);
   });
 
+  test("끊긴 사이에 끝난 봉은 이어진 뒤 확정이 와도 알리지 않고, 그 뒤에 끝난 봉은 알린다", async () => {
+    const h = await opened();
+    vi.setSystemTime(130_000);
+    h.push({ type: "resync" });
+    h.calls[1]!.resolve(page([bar(0), bar(60, 6)], null, bar(120, 7)));
+    await h.flush();
+    h.push(confirm(1, bar(60, 6)));
+    vi.setSystemTime(182_000);
+    h.push(confirm(2, bar(120, 7)));
+    expect(h.events.filter((event) => event.startsWith("clos"))).toEqual(["closing 120:7", "closed 120:7"]);
+  });
+
   test("확정 없이 다음 봉이 오면 앞 봉은 조회한 값을 받은 때에 closed다", async () => {
     const h = await opened();
     h.push({ type: "bar", sub: "s1", seq: 1, bar: bar(120, 8) });

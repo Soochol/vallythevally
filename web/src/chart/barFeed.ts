@@ -205,12 +205,12 @@ export class BarFeed {
     const keyId = seriesKeyId(key);
     if (keyId !== this.openedKeyId) this.fired.clear();
     this.openedKeyId = keyId;
-    this.openedAtMs = wallNow();
     this.reload();
   }
 
   /** 같은 봉 열을 처음부터 다시 받는다. 구독은 그대로 둔다. */
   reload(): void {
+    this.openedAtMs = wallNow();
     this.awaited.clear();
     this.refetch();
   }
