@@ -10,7 +10,7 @@ import { MORNING } from "./fixtures/book-time";
 import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoDots, infoFlip, infoLabels, infoRowTops, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
@@ -2069,7 +2069,7 @@ test("440px 호가주문 창 보유종목 팝오버는 44px 4열로 매입·평�
   await expect(hynixRow.getByTestId("holding-purchase")).toHaveText("1,800,000");
 });
 
-test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 뜨고 벗어나거나 누르면 사라지며 일반 title 요소는 호버 풍선을 띄우지 않는다", async ({ page, scenario }) => {
+test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 뜨고 벗어나거나 누르면 사라지며 창 머리 단추는 이름을 띄운다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [HOLDING];
   await openOrderWindow(page, scenario);
@@ -2092,8 +2092,7 @@ test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 �
 
   const settingsBtn = page.locator('[data-head-slot="tools"]').getByTestId("order-settings-button");
   await settingsBtn.hover();
-  await fixedWait(page, 500, "비옵트인 title 요소 호버 시 400ms 후에도 풍선 도움말이 열리지 않음을 확인");
-  await expect(tooltip).toHaveCount(0);
+  await expect(tooltip).toHaveText((await settingsBtn.getAttribute("aria-label"))!);
 });
 
 test("줄이 많을 때 보유종목·미체결·내 체결 팝오버는 폭과 높이가 400px로 제한된다", async ({ page, scenario }) => {
