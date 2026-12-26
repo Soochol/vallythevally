@@ -152,8 +152,7 @@ test.describe("휴대폰의 장 시작 동시호가", () => {
       },
     );
     const openList = async (name: string) => {
-      await page.getByRole("button", { name: /^목록 고르기/ }).click();
-      await page.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+      await page.getByRole("tablist", { name: "관심 목록" }).getByRole("tab", { name, exact: true }).click();
     };
     await openList("다른 목록");
     await expect(phone.row).toHaveCount(0);
