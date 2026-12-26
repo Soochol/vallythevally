@@ -7,7 +7,7 @@ import { Empty, Section } from "../collector-board/parts";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { formatCount } from "./statusModel";
-import { clampSlot, lastKnownSlot, lineSegments, slotAt, slotCenter, slotTimeText, type TrafficValues, xTicks, yScale } from "./trafficModel";
+import { clampSlot, lastKnownSlot, lineSegments, partialRuns, partialText, slotAt, slotCenter, slotTimeText, tickText, type TrafficValues, xTicks, yScale } from "./trafficModel";
 
 const RANGE_OPTIONS: readonly SegmentedOption<OpsTrafficRange>[] = [
   { value: "today", label: "오늘" },
@@ -17,8 +17,8 @@ const RANGE_OPTIONS: readonly SegmentedOption<OpsTrafficRange>[] = [
 
 const NO_RECORD = "기록 없음";
 const FOLDED_NOTE: Partial<Record<OpsTrafficRange, string>> = {
-  week: "10분마다 접속은 가장 많았던 수를, 거절은 합계를 보입니다.",
-  month: "30분마다 접속은 가장 많았던 수를, 거절은 합계를 보입니다.",
+  week: "10분마다 접속은 가장 많았던 수를, 거절은 합계를 보입니다. 일부만 기록된 때는 띠로 표시합니다.",
+  month: "30분마다 접속은 가장 많았던 수를, 거절은 합계를 보입니다. 일부만 기록된 때는 띠로 표시합니다.",
 };
 
 const AXIS_WIDTH = 44;
@@ -97,6 +97,7 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
   const count = traffic.connections.length;
   const series = spec.lines.map((line) => line.values);
   const shown = picked ?? lastKnownSlot(series);
+  const partial = shown === null ? null : partialText(traffic, shown);
   const { top, ticks } = yScale(series);
   const plotWidth = Math.max(1, width - AXIS_WIDTH);
   const height = PLOT_HEIGHT + (showTimes ? X_LABEL_HEIGHT : 0);
@@ -120,7 +121,10 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
             </div>
           ))}
         </dl>
-        <span className="ops-traffic-time num">{shown === null ? "" : slotTimeText(traffic.range, traffic.from, traffic.stepSecs, shown)}</span>
+        <span className="ops-traffic-time num">
+          {shown === null ? "" : slotTimeText(traffic.range, traffic.from, traffic.stepSecs, shown)}
+          {partial !== null && ` · ${partial}`}
+        </span>
       </div>
       <div ref={ref} className="ops-traffic-plot">
         <svg
@@ -135,10 +139,13 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
             if (event.pointerType === "mouse") onPick(null);
           }}
         >
+          {partialRuns(traffic).map(({ start, end }) => (
+            <rect key={start} className="ops-traffic-partial" x={AXIS_WIDTH + (start / count) * plotWidth} y={PLOT_PAD} width={((end - start) / count) * plotWidth} height={PLOT_HEIGHT - 2 * PLOT_PAD} />
+          ))}
           {ticks.map((tick) => (
             <g key={tick}>
               <line className="ops-traffic-grid" x1={AXIS_WIDTH} x2={width} y1={yOf(tick)} y2={yOf(tick)} />
-              <text className="ops-traffic-axis" x={AXIS_WIDTH - 6} y={yOf(tick) + 4} textAnchor="end">{formatCount(tick)}</text>
+              <text className="ops-traffic-axis" x={AXIS_WIDTH - 6} y={yOf(tick) + 4} textAnchor="end">{tickText(tick)}</text>
             </g>
           ))}
           {showTimes && xTicks(traffic.range, traffic.from, traffic.stepSecs, count, plotWidth).map((tick) => {
@@ -185,7 +192,7 @@ function TrafficCharts({ traffic }: { readonly traffic: OpsTraffic }) {
     const next = clampSlot(from + (event.key === "ArrowLeft" ? -1 : 1), count);
     setPicked(next);
     const values = specs.flatMap((spec) => spec.lines.map((line) => `${line.label} ${valueText(line.values[next], spec.unit)}`));
-    setSpoken([slotTimeText(traffic.range, traffic.from, traffic.stepSecs, next), ...values].join(", "));
+    setSpoken([slotTimeText(traffic.range, traffic.from, traffic.stepSecs, next), partialText(traffic, next), ...values].filter((part) => part !== null).join(", "));
   };
 
   return (

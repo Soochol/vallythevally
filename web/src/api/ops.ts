@@ -135,6 +135,8 @@ export function opsTrafficQuery(range: OpsTrafficRange, hidden: boolean) {
     queryFn: ({ signal }) => fetchOpsTraffic(range, signal),
     refetchInterval: (query) => (hidden || query.state.data?.kind === "denied" ? false : OPS_TRAFFIC_REFRESH_MS),
     refetchIntervalInBackground: false,
+    staleTime: OPS_TRAFFIC_REFRESH_MS,
+    refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   });
 }

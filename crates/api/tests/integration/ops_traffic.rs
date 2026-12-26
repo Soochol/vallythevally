@@ -381,6 +381,27 @@ async fn each_range_starts_at_a_korean_midnight_and_folds_minutes_into_maximums_
 }
 
 #[tokio::test]
+async fn a_slot_that_misses_part_of_its_minutes_says_how_many_it_does_not_know() {
+    let mut rig = Rig::new().await;
+    let _api = rig.start().await;
+    let from = midnight_minute(rig.minute()) - DAY_MINUTES;
+    let mut rows = vec![row(from, Some(5), Some(1), Some(0), Some(0))];
+    rows.extend((1..30).map(|minute| row(from + minute, None, None, None, Some(0))));
+    rows.extend((30..60).map(|minute| row(from + minute, Some(2), Some(1), Some(0), Some(0))));
+    rig.insert(&rows).await;
+
+    for (range, days, step, expected) in [("month", 28, 30, vec![29, 0, 30]), ("week", 5, 10, vec![9, 10, 10, 0, 0, 0, 10])] {
+        let url = format!("{}{TRAFFIC}?range={range}", rig.operator.base);
+        let body: serde_json::Value = rig.operator.get(&url).await.json().await.unwrap();
+        let first = usize::try_from(days * DAY_MINUTES / step).unwrap();
+        let unknown: Vec<i64> = (first..first + expected.len()).map(|slot| body["unknownMinutes"][slot].as_i64().unwrap_or(-1)).collect();
+        assert_eq!(unknown, expected, "{range}");
+        assert_eq!(body["connections"][first], 5, "{range}");
+        assert_eq!(body["unknownMinutes"].as_array().unwrap().len(), body["connections"].as_array().unwrap().len(), "{range}");
+    }
+}
+
+#[tokio::test]
 async fn a_full_day_never_needs_more_than_two_thousand_slots() {
     let mut rig = Rig::new().await;
     let _api = rig.start().await;
@@ -421,5 +442,5 @@ async fn the_record_and_the_answer_carry_counts_only() {
     let body: serde_json::Value = rig.operator.get(&url).await.json().await.unwrap();
     let mut keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["connections", "from", "range", "refusedConnections", "refusedReads", "stepSecs", "visitorConnections"]);
+    assert_eq!(keys, ["connections", "from", "range", "refusedConnections", "refusedReads", "stepSecs", "unknownMinutes", "visitorConnections"]);
 }

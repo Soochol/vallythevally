@@ -1,3 +1,4 @@
+import type { OpsTraffic } from "../../api/generated/contract/OpsTraffic";
 import type { OpsTrafficRange } from "../../api/generated/contract/OpsTrafficRange";
 import { formatKstClock, formatKstDayWithWeekday, formatKstMinute } from "../../lib/time";
 
@@ -6,6 +7,11 @@ export type TrafficValues = readonly (number | null)[];
 export interface SlotValue {
   readonly slot: number;
   readonly value: number;
+}
+
+export interface SlotRun {
+  readonly start: number;
+  readonly end: number;
 }
 
 export interface YScale {
@@ -56,6 +62,29 @@ export function lineSegments(values: TrafficValues): SlotValue[][] {
 export function lastKnownSlot(series: readonly TrafficValues[]): number | null {
   const last = Math.max(-1, ...series.map((values) => values.findLastIndex((value) => value !== null)));
   return last < 0 ? null : last;
+}
+
+export function partialRuns(traffic: OpsTraffic): SlotRun[] {
+  const runs: SlotRun[] = [];
+  traffic.unknownMinutes.forEach((unknown, slot) => {
+    if (unknown === 0 || traffic.connections[slot] === null) return;
+    const last = runs.at(-1);
+    if (last?.end === slot) runs[runs.length - 1] = { ...last, end: slot + 1 };
+    else runs.push({ start: slot, end: slot + 1 });
+  });
+  return runs;
+}
+
+export function partialText(traffic: OpsTraffic, slot: number): string | null {
+  const unknown = traffic.unknownMinutes[slot] ?? 0;
+  return unknown === 0 || traffic.connections[slot] === null ? null : `${traffic.stepSecs / 60}분 중 ${unknown}분 기록 없음`;
+}
+
+const COMPACT_FROM = 10_000;
+const COMPACT = new Intl.NumberFormat("ko-KR", { notation: "compact" });
+
+export function tickText(value: number): string {
+  return value < COMPACT_FROM ? value.toLocaleString("ko-KR") : COMPACT.format(value);
 }
 
 export function clampSlot(slot: number, count: number): number {

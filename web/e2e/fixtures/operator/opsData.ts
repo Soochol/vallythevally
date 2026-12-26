@@ -162,11 +162,13 @@ export function sampleOpsTraffic(range: OpsTrafficRange): OpsTraffic {
     slots.map((slot) => (within(slot, OPS_TRAFFIC_GAP) || (hubOnly && within(slot, OPS_TRAFFIC_HUB_SILENT)) ? null : value(slot)));
   const scale = stepSecs / 60;
   const connections = (slot: number) => Math.round(40 + 25 * Math.sin((slot * scale) / 230) + (slot % 7) + daysBefore);
+  const connected = known(connections, true);
   return {
     range,
     from,
     stepSecs,
-    connections: known(connections, true),
+    unknownMinutes: connected.map((value) => (value === null ? scale : 0)),
+    connections: connected,
     visitorConnections: known((slot) => Math.round(connections(slot) * 0.4), true),
     refusedConnections: known((slot) => (slot % 97 < 6 ? (slot % 5) + scale / 10 : 0), true).map((value) => (value === null ? null : Math.round(value))),
     refusedReads: known((slot) => (slot % 131 < 9 ? (slot % 11) + scale / 5 : 0), false).map((value) => (value === null ? null : Math.round(value))),

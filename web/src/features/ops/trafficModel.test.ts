@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { lastKnownSlot, lineSegments, slotAt, slotTimeText, xTicks, yScale } from "./trafficModel";
+import { lastKnownSlot, lineSegments, slotAt, slotTimeText, tickText, xTicks, yScale } from "./trafficModel";
 
 const MIDNIGHT = Date.parse("2026-11-18T00:00:00+09:00") / 1000;
 
@@ -46,4 +46,8 @@ test("time ticks start at midnight and thin out as the plot narrows", () => {
   expect(xTicks("today", MIDNIGHT, 60, 720, 600).map((tick) => tick.label)).toEqual(["00:00", "02:00", "04:00", "06:00", "08:00", "10:00"]);
   expect(xTicks("today", MIDNIGHT, 60, 720, 200)).toEqual([{ slot: 0, label: "00:00" }, { slot: 360, label: "06:00" }]);
   expect(xTicks("week", MIDNIGHT, 600, 7 * 144, 600).map((tick) => tick.label)).toEqual(["11.18", "11.19", "11.20", "11.21", "11.22", "11.23", "11.24"]);
+});
+
+test("axis numbers stay short once they reach ten thousand", () => {
+  expect([0, 500, 5_000, 20_000, 250_000, 1_000_000].map(tickText)).toEqual(["0", "500", "5,000", "2만", "25만", "100만"]);
 });

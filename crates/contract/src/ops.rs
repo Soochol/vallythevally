@@ -279,6 +279,7 @@ pub struct OpsTraffic {
     pub refused_connections: Vec<Option<u64>>,
     #[ts(type = "Array<number | null>")]
     pub refused_reads: Vec<Option<u64>>,
+    pub unknown_minutes: Vec<u32>,
 }
 
 pub const MAX_REALTIME_CONNECTIONS: u32 = 1_000;

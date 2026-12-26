@@ -18,9 +18,10 @@ pub(crate) struct TrafficBucket {
     pub visitor_connections: Option<u32>,
     pub refused_connections: Option<u64>,
     pub refused_reads: Option<u64>,
+    pub unknown_minutes: u32,
 }
 
-type BucketRow = (i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+type BucketRow = (i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>, u32);
 
 fn narrowed<T: TryFrom<i64>>(value: Option<i64>) -> Result<Option<T>, sqlx::Error>
 where
@@ -51,21 +52,25 @@ impl SqliteStore {
     }
 
     pub(crate) async fn traffic_buckets(&self, from_minute: i64, end_minute: i64, step_minutes: i64) -> Result<Vec<TrafficBucket>, sqlx::Error> {
-        let rows: Vec<BucketRow> = sqlx::query_as("SELECT (minute - $1) / $3 AS slot, MAX(connections), MAX(visitor_connections), SUM(refused_connections), SUM(refused_reads) FROM ops_traffic_minutes WHERE minute >= $1 AND minute < $2 GROUP BY slot")
+        let rows: Vec<BucketRow> = sqlx::query_as("SELECT (minute - $1) / $3 AS slot, MAX(connections), MAX(visitor_connections), SUM(refused_connections), SUM(refused_reads), COUNT(connections) FROM ops_traffic_minutes WHERE minute >= $1 AND minute < $2 GROUP BY slot")
             .bind(from_minute)
             .bind(end_minute)
             .bind(step_minutes)
             .fetch_all(&self.readers)
             .await?;
-        let slots = usize::try_from((end_minute - from_minute + step_minutes - 1) / step_minutes).map_err(decode_error)?;
-        let mut buckets = vec![TrafficBucket::default(); slots];
-        for (slot, connections, visitor_connections, refused_connections, refused_reads) in rows {
-            let slot = usize::try_from(slot).map_err(decode_error)?;
-            buckets[slot] = TrafficBucket {
+        let mut buckets = (from_minute..end_minute)
+            .step_by(usize::try_from(step_minutes).map_err(decode_error)?)
+            .map(|start| u32::try_from(step_minutes.min(end_minute - start)).map(|unknown_minutes| TrafficBucket { unknown_minutes, ..TrafficBucket::default() }))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(decode_error)?;
+        for (slot, connections, visitor_connections, refused_connections, refused_reads, known_minutes) in rows {
+            let bucket = &mut buckets[usize::try_from(slot).map_err(decode_error)?];
+            *bucket = TrafficBucket {
                 connections: narrowed(connections)?,
                 visitor_connections: narrowed(visitor_connections)?,
                 refused_connections: narrowed(refused_connections)?,
                 refused_reads: narrowed(refused_reads)?,
+                unknown_minutes: bucket.unknown_minutes - known_minutes,
             };
         }
         Ok(buckets)

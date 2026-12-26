@@ -108,5 +108,6 @@ pub(super) async fn traffic(state: Shared, query: Result<Query<TrafficQuery>, Qu
         visitor_connections: buckets.iter().map(|bucket| bucket.visitor_connections).collect(),
         refused_connections: buckets.iter().map(|bucket| bucket.refused_connections).collect(),
         refused_reads: buckets.iter().map(|bucket| bucket.refused_reads).collect(),
+        unknown_minutes: buckets.iter().map(|bucket| bucket.unknown_minutes).collect(),
     }))
 }

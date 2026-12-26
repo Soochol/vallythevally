@@ -101,6 +101,7 @@
 .ops-traffic-time { margin-left: auto; color: var(--text-3); }
 .ops-traffic-plot { min-width: 0; }
 .ops-traffic-plot svg { display: block; max-width: 100%; touch-action: pan-y; }
+.ops-traffic-partial { fill: var(--accent-soft); }
 .ops-traffic-grid { stroke: var(--line-subtle); stroke-width: 1; }
 .ops-traffic-axis { fill: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .ops-traffic-cursor { stroke: var(--crosshair); stroke-width: 1; }

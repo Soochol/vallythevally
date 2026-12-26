@@ -588,7 +588,7 @@ test("접속과 거절: 방향키로 칸을 옮긴다", async ({ page, scenario 
 
 test("접속과 거절: 받지 못하면 다시 받고, 기록이 없으면 없다고 말한다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
-  const empty = { ...sampleOpsTraffic("today"), connections: [], visitorConnections: [], refusedConnections: [], refusedReads: [] };
+  const empty = { ...sampleOpsTraffic("today"), connections: [], visitorConnections: [], refusedConnections: [], refusedReads: [], unknownMinutes: [] };
   let failing = true;
   scenario.on("/v1/ops/traffic", () => (failing ? { status: 500, body: { code: "internal", message: "서버 오류입니다" } } : { body: empty }));
   await page.goto("/ops");
@@ -598,4 +598,73 @@ test("접속과 거절: 받지 못하면 다시 받고, 기록이 없으면 없�
   failing = false;
   await section.getByRole("button", { name: /다시/ }).click();
   await expect(section).toContainText("아직 기록이 없습니다");
+});
+
+test("접속과 거절: 일부만 기록된 칸은 띠로 표시하고 모르는 분 수를 말한다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const sample = sampleOpsTraffic("month");
+  const count = sample.connections.length;
+  const unknownMinutes = sample.connections.map((_, slot) => (slot === 700 || slot === 701 ? 29 : 0));
+  scenario.on("/v1/ops/traffic", (request) => ({ body: new URL(request.url()).searchParams.get("range") === "month" ? { ...sample, unknownMinutes } : sampleOpsTraffic("today") }));
+  await page.goto("/ops");
+
+  const section = trafficSection(page);
+  const connections = section.getByRole("group", { name: "접속 수", exact: true });
+  await expect(connections).toContainText("09:29");
+  await expect(section.locator(".ops-traffic-partial")).toHaveCount(0);
+  await section.getByRole("radio", { name: "30일" }).click();
+  await expect(connections.locator(".ops-traffic-partial")).toHaveCount(1);
+  await pointAtSlot(connections, 700, count);
+  await expect(connections).toContainText("30분 중 29분 기록 없음");
+  await expect(connections.getByRole("definition").first()).toHaveText(String(sample.connections[700]));
+  await pointAtSlot(connections, 600, count);
+  await expect(connections).not.toContainText("기록 없음");
+});
+
+test("접속과 거절: 큰 거절 수의 세로축 숫자가 잘리지 않는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const sample = sampleOpsTraffic("today");
+  scenario.reply("/v1/ops/traffic", { body: { ...sample, refusedReads: sample.refusedReads.map((value, slot) => (slot === 100 ? 2_500_000 : value)) } });
+  await page.goto("/ops");
+
+  const refusals = trafficSection(page).getByRole("group", { name: "거절 수", exact: true });
+  await expect(refusals.getByRole("img")).toBeVisible();
+  const lefts = await refusals.locator(".ops-traffic-axis").evaluateAll((labels) => labels.map((label) => (label as SVGTextElement).getBBox().x));
+  expect(lefts.length).toBeGreaterThan(3);
+  expect(Math.min(...lefts)).toBeGreaterThanOrEqual(0);
+});
+
+test("접속과 거절: 상태 조회가 실패해도 그래프와 고른 기간이 남는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.goto("/ops");
+  const section = trafficSection(page);
+  await section.getByRole("radio", { name: "30일" }).click();
+  await expect(section).toContainText("30분마다");
+
+  scenario.reply("/v1/ops/status", { status: 500, body: { code: "internal", message: "서버 오류입니다" } });
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("main", { name: "운영" })).toContainText("서비스 상태를 불러오지 못했습니다");
+
+  await expect(section.getByRole("radio", { name: "30일" })).toBeChecked();
+  await expect(section.getByRole("img", { name: "접속 수 그래프" })).toBeVisible();
+});
+
+test("접속과 거절: 숨겼던 탭으로 돌아오면 바로 다시 받는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.clock.install({ time: OPS_GENERATED_AT * 1000 });
+  await page.goto("/ops");
+  await expect(trafficSection(page)).toContainText("09:29");
+  const reads = () => scenario.requests.filter((request) => new URL(request.url()).pathname === "/v1/ops/traffic").length;
+  const show = (state: "hidden" | "visible") =>
+    page.evaluate((visibility) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: visibility });
+      Object.defineProperty(document, "hidden", { configurable: true, value: visibility === "hidden" });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, state);
+
+  await show("hidden");
+  await page.clock.fastForward(2 * 3_600_000);
+  const before = reads();
+  await show("visible");
+  await expect.poll(reads).toBe(before + 1);
 });
