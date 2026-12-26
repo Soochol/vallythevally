@@ -24,6 +24,7 @@ const ATTEMPTS: u64 = 3;
 const REQUEST_SPACING: Duration = Duration::from_millis(250);
 pub const MARKET_DISCLOSURE_TYPES: [&str; 4] = ["B", "I", "C", "E"];
 const MAX_MARKET_DISCLOSURE_PAGES: u64 = 1000;
+const MAX_UNZIPPED_BYTES: u64 = 128 * 1024 * 1024;
 
 pub struct Client {
     http: reqwest::Client,
@@ -184,22 +185,35 @@ impl Client {
 
     async fn archive_response(&self, endpoint: &str, params: &[(&str, String)]) -> Result<Vec<(String, String)>, Interrupt> {
         let bytes = self.bytes(endpoint, params).await?;
-        if !bytes.starts_with(b"PK") {
-            if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
-                self.json(&bytes)?;
-                return Err(Failure::SourceUnavailable.into());
-            }
-            if let Ok(text) = std::str::from_utf8(&bytes)
-                && let Ok(xml) = roxmltree::Document::parse(text)
-                && let Some(status) = xml.descendants().find(|n| n.has_tag_name("status")).and_then(|n| n.text()) {
-                check_status(status)?;
-                return Err(Failure::SourceUnavailable.into());
-            }
-            return Err(Failure::InvalidResponse.into());
-        }
+        if !bytes.starts_with(b"PK") { return Err(self.not_an_archive(&bytes)); }
         let key = self.key.expose().clone();
         let files = tokio::task::spawn_blocking(move || unzip(&bytes, &key)).await.map_err(|_| Failure::InvalidResponse)??;
         Ok(files)
+    }
+
+    fn not_an_archive(&self, bytes: &[u8]) -> Interrupt {
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
+            return self.json(bytes).err().unwrap_or(Failure::SourceUnavailable).into();
+        }
+        if let Ok(text) = std::str::from_utf8(bytes)
+            && let Ok(xml) = roxmltree::Document::parse(text)
+            && let Some(status) = xml.descendants().find(|n| n.has_tag_name("status")).and_then(|n| n.text()) {
+            return check_status(status).err().unwrap_or(Failure::SourceUnavailable).into();
+        }
+        Failure::InvalidResponse.into()
+    }
+
+    pub async fn document(&self, receipt_no: &str) -> Result<String, Interrupt> {
+        let params = [("rcept_no", receipt_no.to_owned())];
+        self.retry(|| async {
+            let bytes = self.bytes("document.xml", &params).await?;
+            if !bytes.starts_with(b"PK") {
+                let missing = std::str::from_utf8(&bytes).is_ok_and(|text| text.contains("<status>014</status>"));
+                return Err(if missing { Failure::SourceUnavailable.into() } else { self.not_an_archive(&bytes) });
+            }
+            let key = self.key.expose().clone();
+            Ok(tokio::task::spawn_blocking(move || unzip_markup(&bytes, &key)).await.map_err(|_| Failure::InvalidResponse)??)
+        }).await
     }
 
     pub async fn resolve(&self, stock: &str, preferred: bool) -> Result<Option<Security>, Interrupt> {
@@ -462,7 +476,7 @@ fn unzip(bytes: &[u8], key: &str) -> Result<Vec<(String, String)>, Failure> {
         let name = file.name().to_owned();
         if !name.ends_with(".xml") && !name.ends_with(".xbrl") { continue; }
         total += file.size();
-        if total > 128 * 1024 * 1024 { return Err(Failure::InvalidResponse); }
+        if total > MAX_UNZIPPED_BYTES { return Err(Failure::InvalidResponse); }
         let mut xml = String::new();
         file.read_to_string(&mut xml).map_err(|_| Failure::InvalidResponse)?;
         if roxmltree::Document::parse(&xml).is_err() { return Err(Failure::InvalidResponse); }
@@ -470,6 +484,29 @@ fn unzip(bytes: &[u8], key: &str) -> Result<Vec<(String, String)>, Failure> {
     }
     if result.is_empty() { return Err(Failure::SourceUnavailable); }
     Ok(result)
+}
+
+fn unzip_markup(bytes: &[u8], key: &str) -> Result<String, Failure> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| Failure::InvalidResponse)?;
+    let mut markup = String::new();
+    let mut total = 0;
+    for index in 0..zip.len() {
+        let mut file = zip.by_index(index).map_err(|_| Failure::InvalidResponse)?;
+        total += file.size();
+        if total > MAX_UNZIPPED_BYTES { return Err(Failure::InvalidResponse); }
+        let mut raw = Vec::new();
+        file.read_to_end(&mut raw).map_err(|_| Failure::InvalidResponse)?;
+        match std::str::from_utf8(&raw) {
+            Ok(text) => markup.push_str(text),
+            Err(_) => {
+                let (text, _, had_errors) = encoding_rs::EUC_KR.decode(&raw);
+                if had_errors { return Err(Failure::InvalidResponse); }
+                markup.push_str(&text);
+            }
+        }
+    }
+    if markup.is_empty() { return Err(Failure::SourceUnavailable); }
+    Ok(markup.replace(key, "[redacted]"))
 }
 
 fn redact(value: &mut Value, key: &str) {
@@ -492,4 +529,24 @@ fn dart_http_builder() -> reqwest::ClientBuilder {
 
 fn kind_http_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder().tls_backend_rustls().timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none())
+}
+
+#[cfg(test)]
+mod markup_tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn exchange_markup_that_is_not_xml_is_read_in_either_encoding() {
+        let markup = "<html><meta charset=\"euc-kr\"><body>결산실적 공시예정일 synthetic-key</body></html>";
+        for bytes in [markup.as_bytes().to_vec(), encoding_rs::EUC_KR.encode(markup).0.into_owned()] {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            zip.start_file("1.xml", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(&bytes).unwrap();
+            let bytes = zip.finish().unwrap().into_inner();
+            assert_eq!(unzip_markup(&bytes, "synthetic-key").unwrap(), markup.replace("synthetic-key", "[redacted]"));
+            assert_eq!(unzip(&bytes, "synthetic-key"), Err(Failure::InvalidResponse));
+        }
+    }
 }

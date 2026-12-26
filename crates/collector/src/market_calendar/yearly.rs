@@ -30,6 +30,7 @@ fn parse_line(line: &str) -> Option<MarketCalendarEvent> {
         name: name.to_owned(),
         expected: false,
         source: source.to_owned(),
+        market_cap_million_won: None,
     })
 }
 

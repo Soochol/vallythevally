@@ -15,6 +15,7 @@ export const CALENDAR_FILTERS: readonly { value: CalendarFilter; label: string }
   { value: "indicator", label: "경제지표" },
   { value: "offering", label: "공모·상장" },
   { value: "closure", label: "휴장·만기" },
+  { value: "earnings", label: "실적" },
 ];
 
 export const REGION_LABEL: Readonly<Record<MarketCalendarRegion, string>> = { korea: "국내", us: "미국", europe: "유럽", japan: "일본", china: "중국" };
@@ -72,11 +73,26 @@ export function eventsByDay(events: readonly MarketCalendarEvent[], days: readon
   return byDay;
 }
 
+export interface DayListing {
+  readonly shown: readonly MarketCalendarEvent[];
+  readonly over: number;
+}
+
+const byMarketCap = (a: MarketCalendarEvent, b: MarketCalendarEvent): number => (b.marketCapMillionWon ?? -1) - (a.marketCapMillionWon ?? -1);
+
+export function dayListing(events: readonly MarketCalendarEvent[], limit: number, expanded: boolean, pinned: MarketCalendarEvent | null): DayListing {
+  const others = events.filter((event) => event.kind !== "earnings");
+  const earnings = events.filter((event) => event.kind === "earnings").sort(byMarketCap);
+  const top = earnings.slice(0, limit);
+  if (pinned !== null && earnings.indexOf(pinned) >= limit) top[limit - 1] = pinned;
+  return { shown: [...others, ...(expanded ? earnings : top)], over: earnings.length - top.length };
+}
+
 const UNDECIDED_SETTLED_SECONDS = DAY_SECONDS / 2;
 
 export function isPast(event: MarketCalendarEvent, now: UnixSeconds): boolean {
   if (event.timing.kind === "at") return event.timing.at <= now;
-  if (event.timing.kind === "undecided") return kstDayStartOfIsoDate(event.day) + UNDECIDED_SETTLED_SECONDS <= now;
+  if (event.timing.kind === "undecided") return kstDayStartOfIsoDate(event.day) + (event.kind === "earnings" ? DAY_SECONDS : UNDECIDED_SETTLED_SECONDS) <= now;
   const lastDay = event.timing.kind === "through" ? event.timing.lastDay : event.day;
   return lastDay < kstIsoDate(now);
 }

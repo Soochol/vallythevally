@@ -7,59 +7,15 @@ use serde_json::Value;
 use server::financials::client::Client;
 use server::financials::model::{Failure, Interrupt};
 
+use super::filings::{Filing, filings, readable};
 use super::html::text_of;
 use super::zone::{Zone, at};
 
 const FILING_LOOKBACK_DAYS: i64 = 88;
 const LISTING_REPORT_LOOKBACK_DAYS: i64 = 21;
 const MAX_PAGES: u64 = 50;
-const NO_DATA_STATUS: &str = "013";
 const UNLISTED_CLASS: &str = "E";
 const SOURCE: &str = "DART";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Filing {
-    corp_code: String,
-    corp_name: String,
-    corp_class: String,
-    report_name: String,
-    receipt_no: String,
-    receipt_date: String,
-}
-
-fn filing(row: &Value) -> Option<Filing> {
-    let text = |key: &str| Some(row[key].as_str()?.trim().to_owned());
-    Some(Filing {
-        corp_code: text("corp_code")?,
-        corp_name: text("corp_name")?,
-        corp_class: text("corp_cls")?,
-        report_name: text("report_nm")?,
-        receipt_no: text("rcept_no")?,
-        receipt_date: text("rcept_dt")?,
-    })
-}
-
-async fn equity_filings(client: &Client, today: KstDate) -> Result<Vec<Filing>, Interrupt> {
-    let mut filings = Vec::new();
-    for page in 1..=MAX_PAGES {
-        let params = [
-            ("bgn_de", today.add_days(-FILING_LOOKBACK_DAYS).yyyymmdd()),
-            ("end_de", today.yyyymmdd()),
-            ("pblntf_detail_ty", "C001".to_owned()),
-            ("page_no", page.to_string()),
-            ("page_count", "100".to_owned()),
-        ];
-        let reply = client.response("list.json", &params).await?;
-        if reply["status"] == NO_DATA_STATUS {
-            return Ok(filings);
-        }
-        filings.extend(reply["list"].as_array().ok_or(Failure::InvalidResponse)?.iter().filter_map(filing));
-        if page >= reply["total_page"].as_u64().ok_or(Failure::InvalidResponse)? {
-            return Ok(filings);
-        }
-    }
-    Err(Failure::InvalidResponse.into())
-}
 
 fn latest_by_company<'a>(filings: impl Iterator<Item = &'a Filing>) -> Vec<&'a Filing> {
     let mut latest: BTreeMap<&str, &Filing> = BTreeMap::new();
@@ -88,7 +44,7 @@ fn korean_date(text: &str) -> Option<(KstDate, &str)> {
 }
 
 fn offering_event(day: KstDate, timing: MarketCalendarTiming, importance: MarketCalendarImportance, name: String, expected: bool) -> MarketCalendarEvent {
-    MarketCalendarEvent { day: ContractDate(day), timing, region: MarketCalendarRegion::Korea, kind: MarketCalendarKind::Offering, importance, name, expected, source: SOURCE.to_owned() }
+    MarketCalendarEvent { day: ContractDate(day), timing, region: MarketCalendarRegion::Korea, kind: MarketCalendarKind::Offering, importance, name, expected, source: SOURCE.to_owned(), market_cap_million_won: None }
 }
 
 fn group<'a>(statement: &'a Value, title: &str) -> &'a [Value] {
@@ -120,19 +76,8 @@ fn listing(report: &str, company: &str) -> Option<MarketCalendarEvent> {
     Some(offering_event(day, at(Zone::Kst.time(day, 9, 0)), importance, format!("{name} 신규상장"), expected))
 }
 
-fn readable<T>(result: Result<T, Interrupt>, receipt_no: &str) -> Result<Option<T>, Interrupt> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(Interrupt::Failure(failure @ (Failure::InvalidResponse | Failure::SourceUnavailable))) => {
-            tracing::warn!(receipt_no, ?failure, "공시 하나를 읽지 못해 건너뜁니다");
-            Ok(None)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 pub async fn offering_events(client: &Client, today: KstDate) -> Result<Vec<MarketCalendarEvent>, Interrupt> {
-    let filings = equity_filings(client, today).await?;
+    let filings = filings(client, today, "C001", FILING_LOOKBACK_DAYS, MAX_PAGES).await?;
     let mut events = Vec::new();
     let mut skipped = false;
     for company in latest_by_company(filings.iter().filter(|filing| filing.corp_class == UNLISTED_CLASS)) {
@@ -180,17 +125,6 @@ mod tests {
         let spac = subscription(&statement("일반공모"), "가나제4호기업인수목적").unwrap();
         assert_eq!((spac.name.as_str(), spac.importance), ("가나제4호스팩 청약", MarketCalendarImportance::Low));
         assert_eq!(subscription(&statement("주주배정"), "가나다"), None);
-    }
-
-    #[test]
-    fn only_a_broken_document_is_skipped() {
-        assert_eq!(readable(Ok(1), "1"), Ok(Some(1)));
-        for failure in [Failure::InvalidResponse, Failure::SourceUnavailable] {
-            assert_eq!(readable::<()>(Err(failure.into()), "1"), Ok(None));
-        }
-        for failure in [Failure::Authentication, Failure::RateLimited, Failure::Network, Failure::Remote] {
-            assert_eq!(readable::<()>(Err(failure.into()), "1"), Err(failure.into()));
-        }
     }
 
     #[test]

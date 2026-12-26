@@ -9,6 +9,7 @@
 .cal-dot[data-kind="rate"] { background: var(--warning); }
 .cal-dot[data-kind="indicator"] { background: var(--ind-7); }
 .cal-dot[data-kind="offering"] { background: var(--ind-5); }
+.cal-dot[data-kind="earnings"] { background: var(--ind-8); }
 .cal-event { display: grid; gap: var(--s0); margin-inline: calc(var(--s2) * -1); padding: var(--s1) var(--s2); border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .cal-event:hover, .cal-event[aria-pressed="true"] { background: var(--hover); }
 .cal-event-when { display: flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--text-3); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
@@ -29,6 +30,8 @@
 .cal-cell-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-cell-event:hover, .cal-cell-event[aria-pressed="true"] { background: var(--hover); }
 .cal-cell-event[data-importance="high"] { color: var(--text); font-weight: 600; }
+.cal-more { align-self: flex-start; min-height: var(--ctl-s); padding: 0; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-s); text-align: left; word-break: keep-all; font-variant-numeric: tabular-nums; cursor: pointer; }
+.cal-more:hover { color: var(--text); }
 .cal-detail { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; padding-top: var(--s4); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 .cal-detail b { color: var(--text); font-weight: 600; }
 @container mk-page (max-width: 860px) {
