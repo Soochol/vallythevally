@@ -1,4 +1,4 @@
-use crate::builtins::{Builtin, SeriesField, StrategyFunction};
+use crate::builtins::{Builtin, DrawFunction, SeriesField, StrategyFunction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
@@ -73,6 +73,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("dps", S, "dps", "주당 배당금. 년봉에서만 있다."),
     entry("debt_ratio", S, "debt_ratio", "부채비율(%). 분기봉과 년봉에서만 있다."),
     entry("time", S, "time", "봉이 시작한 한국 시각. 2026년 12월 26일 9시 5분이면 202612260905다."),
+    entry("session", S, "session", "장 구분. 장전은 0, 정규장은 1, 장후는 2다."),
     entry("sma", F, "sma(x, n)", "n봉 단순 이동평균. 차트 이평선과 같은 값이다."),
     entry("ema", F, "ema(x, n)", "n봉 지수 이동평균. 처음 n봉의 단순 평균으로 시작한다."),
     entry("wma", F, "wma(x, n)", "n봉 가중 이동평균. 최근 봉일수록 무겁다."),
@@ -111,6 +112,33 @@ pub const ENTRIES: &[Entry] = &[
     entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 끝난 상위 봉의 값만 내려오고, 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
     entry("rank_top", F, "rank_top(x, n)", "그날 상장돼 있고 거래된 종목 가운데 x 상위 n종목이면 참. 같으면 종목코드 순."),
     entry("rank_pct", F, "rank_pct(x)", "그날 상장돼 있고 거래된 종목 가운데 x의 백분위(가장 크면 100, 가장 작으면 0)."),
+    entry("cum_day", F, "cum_day(x)", "한국 날짜가 바뀌면 0부터 다시 더한 값. 값이 없는 봉은 더하지 않고 그 봉은 비어 있다. 일봉 이상에서는 봉마다 새 날이라 x와 같다."),
+    entry("since", F, "since(c, x)", "c가 참인 봉부터 x를 다시 더한 값. 처음 참이 되기 전은 비어 있다."),
+    entry("obv", F, "obv()", "첫 봉은 0이고, 종가가 오르면 거래량을 더하고 내리면 뺀다."),
+    entry("mfi", F, "mfi(n=14)", "자금 흐름 지수(0~100). 평균가(고가·저가·종가의 평균) × 거래량의 오르내림으로 셈한다."),
+    entry("vwap_n", F, "vwap_n(n=20)", "최근 n봉의 거래량 가중 평균 가격. 평균가(고가·저가·종가의 평균)로 셈한다."),
+    entry("cci", F, "cci(n=20)", "CCI. 평균가가 n봉 평균에서 벗어난 정도."),
+    entry("williams_r", F, "williams_r(n=14)", "윌리엄스 %R(-100~0)."),
+    entry("adx", F, "adx(n=14)", "추세의 세기(0~100). Wilder 방식."),
+    entry("di_plus", F, "di_plus(n=14)", "오르는 방향의 세기 +DI(Wilder)."),
+    entry("di_minus", F, "di_minus(n=14)", "내리는 방향의 세기 -DI(Wilder)."),
+    entry("keltner_upper", F, "keltner_upper(n=20, k=2)", "켈트너 채널 위 선. n봉 지수평균 + k × n봉 평균 진폭."),
+    entry("keltner_mid", F, "keltner_mid(n=20, k=2)", "켈트너 채널 가운데 선(n봉 지수평균)."),
+    entry("keltner_lower", F, "keltner_lower(n=20, k=2)", "켈트너 채널 아래 선. n봉 지수평균 - k × n봉 평균 진폭."),
+    entry("donchian_upper", F, "donchian_upper(n=20)", "최근 n봉(이번 봉 포함) 최고가."),
+    entry("donchian_mid", F, "donchian_mid(n=20)", "돈치안 위 선과 아래 선의 가운데."),
+    entry("donchian_lower", F, "donchian_lower(n=20)", "최근 n봉(이번 봉 포함) 최저가."),
+    entry("gap_up", F, "gap_up()", "시가가 전 봉 고가보다 높으면 참."),
+    entry("gap_down", F, "gap_down()", "시가가 전 봉 저가보다 낮으면 참."),
+    entry("body", F, "body()", "봉 몸통 길이(시가와 종가의 차이)."),
+    entry("upper_wick", F, "upper_wick()", "윗꼬리 길이(고가 - 시가·종가 중 큰 값)."),
+    entry("lower_wick", F, "lower_wick()", "아랫꼬리 길이(시가·종가 중 작은 값 - 저가)."),
+    entry("zscore", F, "zscore(x, n=20)", "x가 n봉 평균에서 표준편차의 몇 배만큼 떨어졌는지. 표준편차가 0이면 0."),
+    entry("correlation", F, "correlation(a, b, n)", "n봉 상관계수(-1~1)."),
+    entry("beta", F, "beta(a, b, n)", "b의 변화율에 견준 a의 변화율. 봉마다의 변화율 n개로 셈한다."),
+    entry("poc", F, "poc(n=60)", "최근 n봉에서 거래가 가장 많았던 가격. 봉 안의 거래를 고가와 저가 사이에 고르게 나눠 40칸으로 어림한 값이다."),
+    entry("va_high", F, "va_high(n=60)", "최근 n봉 거래의 70%가 모인 가격 구간의 위. poc와 같은 방식의 어림이다."),
+    entry("va_low", F, "va_low(n=60)", "최근 n봉 거래의 70%가 모인 가격 구간의 아래. poc와 같은 방식의 어림이다."),
     entry("abs", F, "abs(x)", "절댓값."),
     entry("min", F, "min(a, b)", "둘 중 작은 값. 한쪽이 결측이면 결측."),
     entry("max", F, "max(a, b)", "둘 중 큰 값. 한쪽이 결측이면 결측."),
@@ -135,6 +163,8 @@ pub const ENTRIES: &[Entry] = &[
     entry("fills", T, "fills(volume_share=5, price_limits=True, halted=True, tick=True)", "체결 제약. 그 봉 거래량의 volume_share%까지만 사고, 상·하한가에 갇힌 봉에서는 사지(상한가)·팔지(하한가) 않으며, 거래량 0 봉에서는 체결하지 않고, 호가단위에 맞춰 체결한다(매수 올림·매도 내림). 쓰지 않아도 이 기본값이 적용된다."),
     entry("holdout", T, "holdout(pct) / holdout(from=\"YYYY-MM-DD\")", "표본 밖 검증 구간을 봉인한다. 비율(%)을 주면 마지막 그만큼의 봉을, from=을 주면 그 날짜부터를 봉인 구간으로 나눈다."),
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
+    entry("mark", T, "mark(c, label, at=\"below\")", "c가 참인 봉 아래에 표시와 이름을 붙인다. at=\"above\"면 봉 위에 붙인다."),
+    entry("fill", T, "fill(a, b, label)", "a와 b 사이를 칠한다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
     entry("and", K, "a and b", "봉마다 둘 다 참."),
@@ -165,10 +195,8 @@ const fn unavailable(name: &'static str, reason: &'static str) -> Unavailable {
 
 const CONDITION_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 조건이 맞는 봉을 보려면 `plot(조건, \"이름\")`으로 그리세요. 사고파는 시험은 백테스트에서 합니다.";
 const TRADING_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 이 줄을 지우고 `plot(값, \"이름\")`으로 그릴 값만 남기세요. 사고파는 시험은 백테스트에서 합니다.";
-const INDEX_HINT: &str = "지수는 백테스트에서만 계산합니다. 지표에서는 `close`처럼 이 종목의 재료를 쓰세요.";
-const WHALE_HINT: &str = "지표에는 봉마다의 고래 순매수가 없습니다. 그날 처음부터 더한 `whale_day`나 `program_net`을 쓰세요.";
-const FLOW_HINT: &str = "지표에는 아직 없는 재료입니다. `program_net`이나 `volume`을 쓰세요.";
 const CHART_ONLY_HINT: &str = "차트 지표에서만 쓰는 재료라 백테스트에서는 계산할 수 없습니다.";
+const DRAW_HINT: &str = "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다. 지표 코드에서 쓰세요.";
 const RANK_HINT: &str = "모든 종목을 함께 보는 순위라 지표에서는 계산할 수 없습니다. `highest(x, n)`처럼 이 종목의 지난 봉과 견주세요.";
 
 pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
@@ -188,29 +216,29 @@ pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
     unavailable("size_equal", TRADING_HINT),
     unavailable("size_risk", TRADING_HINT),
     unavailable("size_volatility", TRADING_HINT),
-    unavailable("kospi", INDEX_HINT),
-    unavailable("kosdaq", INDEX_HINT),
     unavailable("market_cap", "시가총액은 백테스트에서만 계산합니다. 지표에서는 `close`나 `value`를 쓰세요."),
-    unavailable("whale_net", WHALE_HINT),
-    unavailable("vi_count", FLOW_HINT),
     unavailable("rank_top", RANK_HINT),
     unavailable("rank_pct", RANK_HINT),
-    unavailable("tf", "지표는 차트의 봉 주기로 계산합니다. `tf`를 빼고 식을 그대로 쓴 뒤 차트의 봉 주기를 바꾸세요."),
 ];
 
 const INDICATOR_ENTRIES: &[Entry] = &[
-    entry("value", S, "value", "거래대금(원). 종가 × 거래량으로 셈한다."),
+    entry("value", S, "value", "거래대금(원). 실제 거래대금이 있는 봉은 그 값이고, 없으면 종가 × 거래량으로 어림한다."),
+    entry("kospi", S, "kospi", "코스피 지수 종가(포인트). 자료가 없는 봉은 비어 있다."),
+    entry("kosdaq", S, "kosdaq", "코스닥 지수 종가(포인트). 자료가 없는 봉은 비어 있다."),
+    entry("whale_net", S, "whale_net", "고래 순매수(원). 자료가 없는 봉은 비어 있다."),
+    entry("vi_count", S, "vi_count", "VI 발동 횟수. 자료가 없는 봉은 비어 있다."),
     entry("program_net", S, "program_net", "프로그램 순매수(원). 자료가 없는 봉은 비어 있다."),
     entry("ichimoku_span_a", F, "ichimoku_span_a(conversion=9, base=26)", "일목 선행스팬 A. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("param", T, "param(default, lo, hi, step=, label=)", "차트 설정에서 바꿀 수 있는 숫자. 바꾼 값은 그 차트에만 적용한다."),
-    entry("plot", T, "plot(x, label, shift=0, own_scale=False)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓴다."),
+    entry("plot", T, "plot(x, label, shift=0, own_scale=False, color=)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓰고, color=조건이면 조건에 따라 색을 바꾼다."),
+    entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1D\"·\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽고, 끝난 상위 봉의 값만 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
 ];
 
 impl Mode {
     pub fn unavailable(self, name: &str) -> Option<&'static str> {
         match self {
-            Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT),
+            Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT).or_else(|| DrawFunction::from_name(name).map(|_| DRAW_HINT)),
             Mode::Indicator => INDICATOR_UNAVAILABLE.iter().find(|u| u.name == name).map(|u| u.reason),
         }
     }
@@ -239,7 +267,7 @@ impl Mode {
     pub(crate) fn missing_required_call(self) -> &'static str {
         match self {
             Mode::Strategy => "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.",
-            Mode::Indicator => "`plot`이 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 그릴 값을 하나 이상 적으세요.",
+            Mode::Indicator => "`plot`이 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 그릴 값을 하나 이상 적으세요. `mark`나 `fill`만 적어도 됩니다.",
         }
     }
 
@@ -253,7 +281,7 @@ impl Mode {
     pub(crate) fn call_in_param_branch(self) -> &'static str {
         match self {
             Mode::Strategy => "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.",
-            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`을 부를 수 없습니다. 값만 갈래마다 정하고 `plot`은 `if` 밖에서 부르세요.",
+            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`·`mark`·`fill`을 부를 수 없습니다. 값만 갈래마다 정하고 그리는 함수는 `if` 밖에서 부르세요.",
         }
     }
 
@@ -273,5 +301,5 @@ impl Mode {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY])
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name()))
 }

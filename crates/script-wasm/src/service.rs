@@ -51,10 +51,13 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
         .plots
         .iter()
         .zip(&layout.looks)
-        .map(|(p, look)| json!({"label": p.label, "shift": p.shift, "ownScale": p.own_scale, "scale": look.scale.wire(), "tone": look.tone.wire(), "view": look.view.wire(), "at": span_of(p.span)}))
+        .map(|(p, look)| json!({"label": p.label, "shift": p.shift, "ownScale": p.own_scale, "colored": p.color.is_some(), "scale": look.scale.wire(), "tone": look.tone.wire(), "view": look.view.wire(), "at": span_of(p.span)}))
         .collect();
+    let marks: Vec<Value> = indicator.marks.iter().map(|m| json!({"label": m.label, "side": m.at.wire(), "at": span_of(m.span)})).collect();
+    let fills: Vec<Value> = indicator.fills.iter().zip(&layout.fills).map(|(f, scale)| json!({"label": f.label, "scale": scale.wire(), "at": span_of(f.span)})).collect();
+    let frames: Vec<&str> = layout.frames.iter().map(|period| period.code()).collect();
     let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
-    json!({"params": params_of(&indicator.params), "plots": plots, "series": series, "place": layout.place.wire(), "cloud": layout.cloud})
+    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "series": series, "frames": frames, "place": layout.place.wire(), "cloud": layout.cloud})
 }
 
 fn span_of(span: script::Span) -> Value {

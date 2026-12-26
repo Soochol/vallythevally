@@ -92,3 +92,19 @@ fn a_bar_with_a_zero_price_is_refused_instead_of_returning_null_returns() {
     let out = run("strategy(\"분\", period=\"1m\", capital=1000000)\nbuy(when=close > shift(close, 1))\nsell(when=close < shift(close, 1))\n", &[], &columns(&codes, &[0, 6], &t, &close));
     assert_eq!(out["kind"], "failed", "{out}");
 }
+
+#[test]
+fn a_minute_strategy_starts_its_day_total_over_on_each_korean_date() {
+    let codes = vec!["000010".to_string()];
+    let day = 86_400.0;
+    let t: Vec<f64> = [0.0, 60.0, 120.0, day, day + 60.0, day + 120.0].iter().map(|at| BASE + 3600.0 + at).collect();
+    let close = [100.0; 6];
+    let ones = [1.0; 6];
+    let source = "strategy(\"분\", period=\"1m\", capital=1000000)\nbuy(when=cum_day(volume) == 2, max_positions=1)\nsell(when=cum_day(volume) == 3)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n";
+    let columns = Columns { codes: &codes, offsets: &[0, 6], t: &t, open: &close, high: &close, low: &close, close: &close, volume: &ones, vi_offsets: &[], vi: &[] };
+    let out = run(source, &[], &columns);
+    assert_eq!(out["kind"], "done", "{out}");
+    let mut entries: Vec<&str> = out["result"]["trades"].as_array().unwrap().iter().map(|trade| trade["entryDate"].as_str().unwrap()).collect();
+    entries.sort_unstable();
+    assert_eq!(entries, ["2024-01-02 10:02", "2024-01-03 10:02"], "{out}");
+}

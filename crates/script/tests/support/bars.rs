@@ -1,8 +1,11 @@
 #![allow(dead_code)]
 
+use script::builtins::Builtin;
 use script::exec::{Bars, Column, Evaluation};
 use script::plan::Plan;
 use script::program::Action;
+use script::stream::{Bar, IndicatorRun, Materials};
+use script::Indicator;
 
 pub struct Rng(pub u64);
 
@@ -78,6 +81,15 @@ impl Synthetic {
         next
     }
 
+    pub fn spaced(mut self, seconds: i64) -> Self {
+        self.t.iter_mut().for_each(|t| *t *= seconds);
+        self
+    }
+
+    pub fn korean_days(&self) -> Vec<u32> {
+        self.t.iter().map(|t| (t + 9 * 3600).div_euclid(86_400) as u32).collect()
+    }
+
     pub fn bars(&self) -> Bars<'_> {
         Bars::new(&self.open, &self.high, &self.low, &self.close, &self.volume, &self.value).unwrap()
     }
@@ -85,6 +97,31 @@ impl Synthetic {
     pub fn columns(&self) -> indicators::Columns<'_> {
         indicators::Columns::new(&self.t, &self.open, &self.high, &self.low, &self.close, &self.volume).unwrap()
     }
+}
+
+pub fn every_function() -> Vec<String> {
+    Builtin::all()
+        .filter(|b| !b.is_cross_sectional())
+        .map(|b| {
+            let name = b.name();
+            match b {
+                Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{name}()"),
+                Builtin::Obv | Builtin::Mfi | Builtin::VwapN | Builtin::Cci | Builtin::WilliamsR | Builtin::Adx | Builtin::DiPlus | Builtin::DiMinus => format!("{name}()"),
+                Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower => format!("{name}()"),
+                Builtin::GapUp | Builtin::GapDown | Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => format!("{name}()"),
+                Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => format!("{name}()"),
+                Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum | Builtin::CumDay | Builtin::Zscore | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{name}(close)"),
+                Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{name}(sma(close, 5), sma(close, 20))"),
+                Builtin::Since => "since(close > open, volume)".to_string(),
+                Builtin::Correlation | Builtin::Beta => format!("{name}(close, open, 10)"),
+                Builtin::Count => "count(close > open, 10)".to_string(),
+                Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
+                Builtin::Defined => "defined(sma(close, 30))".to_string(),
+                Builtin::Rising | Builtin::Falling => format!("{name}(close, 2)"),
+                _ => format!("{name}(close, 10)"),
+            }
+        })
+        .collect()
 }
 
 pub fn plotted(source: &str) -> (script::Program, script::graph::ExprId) {
@@ -136,4 +173,25 @@ pub fn assert_exact(name: &str, ours: &[f64], reference: &[f64]) {
     for (t, (a, b)) in ours.iter().zip(reference).enumerate() {
         assert!((a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits(), "{name}: {t}번째 봉 {a} != {b}");
     }
+}
+
+pub fn drawn(source: &str) -> Indicator {
+    match script::compile_indicator(source) {
+        Ok(indicator) => indicator,
+        Err(errors) => panic!("컴파일 실패:\n{}\n---\n{source}", super::render(&errors)),
+    }
+}
+
+pub fn flat_bar(t: f64, price: f64, volume: f64) -> Bar {
+    Bar { t, open: price, high: price, low: price, close: price, volume, value: f64::NAN, materials: Materials::default() }
+}
+
+pub fn chart_bar(bars: &Synthetic, i: usize) -> Bar {
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], value: f64::NAN, materials: Materials::default() }
+}
+
+pub fn drawn_lines(source: &str, bars: impl IntoIterator<Item = Bar>) -> Vec<Vec<f64>> {
+    let run = IndicatorRun::new(drawn(source), &[], bars).unwrap();
+    let count = run.indicator().outputs().len();
+    (0..count).map(|i| run.line(i).unwrap().to_vec()).collect()
 }

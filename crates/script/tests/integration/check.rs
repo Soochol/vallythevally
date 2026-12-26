@@ -301,10 +301,9 @@ fn strategy_functions_check_their_arguments() {
 }
 
 #[test]
-fn features_from_later_prs_are_named_as_not_yet_supported() {
-    has(&with_buy("x = obv()"), Category::NotYet, "`obv`는 아직 지원하지 않는 기능입니다");
-    has(&with_buy("x = cci()"), Category::NotYet, "`cci`");
-    has(&with_buy("x = mfi()"), Category::NotYet, "`mfi`");
+fn study_functions_compile_in_a_strategy_and_their_names_stay_reserved() {
+    compiled(&with_buy("x = obv() + cci() + mfi()"));
+    has(&with_buy("obv = close"), Category::Invalid, "내장 이름");
 }
 
 #[test]

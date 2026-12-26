@@ -5,7 +5,7 @@ use script::exec::{Column, Evaluation, ExecError};
 use script::graph::ParamId;
 use script::plan::Plan;
 use script::program::Action;
-use support::bars::{Synthetic, series};
+use support::bars::{Synthetic, every_function, series};
 use support::compiled;
 
 fn same(a: &Column, b: &Column) -> bool {
@@ -24,21 +24,7 @@ fn prefix_equal(a: &Column, b: &Column, keep: usize) -> bool {
 }
 
 fn every_builtin() -> Vec<String> {
-    let mut exprs: Vec<String> = Builtin::all()
-        .filter(|b| !b.is_cross_sectional())
-        .map(|b| match b {
-            Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
-            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum => format!("{}(close)", b.name()),
-            Builtin::Rsi => "rsi(close)".to_string(),
-            Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
-            Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),
-            Builtin::Count => "count(close > open, 10)".to_string(),
-            Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
-            Builtin::Defined => "defined(sma(close, 30))".to_string(),
-            Builtin::Rising | Builtin::Falling => format!("{}(close, 2)", b.name()),
-            other => format!("{}(close, 10)", other.name()),
-        })
-        .collect();
+    let mut exprs = every_function();
     exprs.push("(close - lowest(low, 20)) / (highest(high, 20) - lowest(low, 20)) if volume > 0 else -1".to_string());
     exprs
 }
@@ -47,7 +33,7 @@ fn every_builtin_program() -> script::Program {
     let exprs = every_builtin();
     assert_eq!(exprs.len(), Builtin::all().filter(|b| !b.is_cross_sectional()).count() + 1);
     let body: String = exprs.iter().enumerate().map(|(i, e)| format!("v{i} = {e}\n")).collect();
-    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
+    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") || e.starts_with("gap") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
     compiled(&format!("{body}buy(when={condition})\n"))
 }
 

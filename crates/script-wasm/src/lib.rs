@@ -16,8 +16,10 @@ export type ScriptAnalysis = { ok: true; diagnostics: []; summary: ScriptSummary
 export type ScriptFormat = { ok: true; text: string } | { ok: false; diagnostics: ScriptDiagnostic[] };
 export type MinuteRun = { kind: "done"; result: unknown } | { kind: "invalid"; diagnostics: ScriptDiagnostic[] } | { kind: "failed"; message: string };
 export type ScriptEntry = { name: string; kind: "series" | "function" | "strategy" | "keyword" | "user_function" | "user_variable"; signature: string; doc: string };
-export type ScriptPlotSpec = { label: string; shift: number; ownScale: boolean; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
-export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; series: string[]; place: "price" | "own"; cloud: [number, number] | null };
+export type ScriptPlotSpec = { label: string; shift: number; ownScale: boolean; colored: boolean; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
+export type ScriptMarkSpec = { label: string; side: "above" | "below"; at: ScriptSpan };
+export type ScriptFillSpec = { label: string; scale: "price" | "volume" | "other"; at: ScriptSpan };
+export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null };
 export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
 "#;
@@ -77,26 +79,28 @@ pub struct IndicatorRun(indicator::Run);
 #[wasm_bindgen]
 impl IndicatorRun {
     #[wasm_bindgen(constructor)]
-    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], material_names: Vec<String>, materials: &[f64]) -> Result<IndicatorRun, JsError> {
+    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64], material_names: Vec<String>, materials: &[f64], base: &str, frame_periods: Vec<String>, frame_lengths: &[u32], frames: &[f64]) -> Result<IndicatorRun, JsError> {
         let fields = indicator::material_fields(&material_names).map_err(thrown)?;
         let materials = indicator::material_columns(&fields, materials, t.len()).map_err(thrown)?;
-        let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, materials: &materials };
-        indicator::Run::new(source, &param_keys, param_values, &columns).map(IndicatorRun).map_err(thrown)
+        let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, value, materials: &materials };
+        let base = indicator::chart_base(base).map_err(thrown)?;
+        let frames = indicator::chart_frames(&frame_periods, frame_lengths, frames).map_err(thrown)?;
+        indicator::Run::new(source, &param_keys, param_values, &columns, base, frames).map(IndicatorRun).map_err(thrown)
     }
 
     pub fn line(&self, index: usize) -> Result<Vec<f64>, JsError> {
         self.0.line(index).map(<[f64]>::to_vec).map_err(thrown)
     }
 
-    pub fn preview(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, materials: &[f64]) -> Result<Vec<f64>, JsError> {
+    pub fn preview(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, value: f64, materials: &[f64]) -> Result<Vec<f64>, JsError> {
         let materials = self.0.materials(materials).map_err(thrown)?;
-        self.0.preview(Bar { t, open: o, high: h, low: l, close: c, volume: v, materials }).map_err(thrown)
+        self.0.preview(Bar { t, open: o, high: h, low: l, close: c, volume: v, value, materials }).map_err(thrown)
     }
 
     #[wasm_bindgen(js_name = pushConfirmed)]
-    pub fn push_confirmed(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, materials: &[f64]) -> Result<Vec<f64>, JsError> {
+    pub fn push_confirmed(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, value: f64, materials: &[f64]) -> Result<Vec<f64>, JsError> {
         let materials = self.0.materials(materials).map_err(thrown)?;
-        self.0.push_confirmed(Bar { t, open: o, high: h, low: l, close: c, volume: v, materials }).map_err(thrown)
+        self.0.push_confirmed(Bar { t, open: o, high: h, low: l, close: c, volume: v, value, materials }).map_err(thrown)
     }
 }
 

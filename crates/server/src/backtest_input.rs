@@ -211,7 +211,7 @@ impl Prepared<'_> {
 
     pub(crate) fn stock<'a>(&'a self, stock: usize, data: &'a StockData) -> Stock<'a> {
         let c = &data.columns;
-        Stock { code: &self.codes[stock], days: self.days(stock), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: data.market.as_ref().map(MarketData::view), blocked: None }
+        Stock { code: &self.codes[stock], days: self.days(stock), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: data.market.as_ref().map(MarketData::view), blocked: None, day_numbers: None }
     }
 }
 

@@ -225,7 +225,12 @@ fn with_market<'b>(bars: Bars<'b>, market: Option<script::exec::MarketColumns<'b
 }
 
 fn stock_bars<'b>(stock: &Stock<'b>) -> Result<Bars<'b>, ExecError> {
-    with_market(Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?, stock.market)
+    let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
+    let bars = match stock.day_numbers {
+        Some(day_numbers) => bars.with_days(day_numbers)?,
+        None => bars,
+    };
+    with_market(bars, stock.market)
 }
 
 fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames: &[FrameInput<'b>], params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
