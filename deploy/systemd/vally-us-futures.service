@@ -1,5 +1,5 @@
 [Unit]
-Description=Vally 미국 지수선물 10분 지연 시세 수신 (collector us-futures run)
+Description=Vally 미국 지수·지수선물 시세 수신 (collector us-futures run)
 PartOf=vally-collector.service
 After=vally-collector.service network-online.target
 Wants=network-online.target

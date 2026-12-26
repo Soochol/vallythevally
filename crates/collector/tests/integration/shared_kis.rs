@@ -19,7 +19,7 @@ use broker_io::kis::api::KisApiId;
 use broker_io::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisHttpResponse, Transport as KisTransport, TransportError as KisTransportError};
 use broker_io::kiwoom::token_file::credential_id;
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use shared_data::{Board, Broker, DataKind, GlobalIndicesBody, OverviewBody, SNAPSHOT_EXTENSION, data_path, read_snapshot};
+use shared_data::{Board, Broker, DataKind, GlobalIndicesBody, Header, OverviewBody, SNAPSHOT_EXTENSION, data_path, read_snapshot, write_snapshot};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
@@ -105,22 +105,8 @@ fn kis_reply(path: &str, query: &[(&str, String)]) -> Value {
             }
         }),
         "/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice" => match code {
-            Some("COMP") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "19500.25", "ovrs_nmix_prdy_vrss": "120.50", "prdy_vrss_sign": "2", "prdy_ctrt": "0.62", "ovrs_nmix_prdy_clpr": "19379.75"}}),
-            Some("SPX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "5950.10", "ovrs_nmix_prdy_vrss": "42.30", "prdy_vrss_sign": "5", "prdy_ctrt": "0.71", "ovrs_nmix_prdy_clpr": "5992.40"}}),
-            Some(".DJI") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "0.00", "ovrs_nmix_prdy_vrss": "0", "prdy_vrss_sign": "3", "prdy_ctrt": "0"}}),
-            Some("SOX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "5120.00", "ovrs_nmix_prdy_vrss": "80.00", "prdy_vrss_sign": "2", "prdy_ctrt": "1.59", "ovrs_nmix_prdy_clpr": "5040.00"}}),
-            Some("VIX") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "14.80", "ovrs_nmix_prdy_vrss": "0.00", "prdy_vrss_sign": "3", "prdy_ctrt": "0.00", "ovrs_nmix_prdy_clpr": "14.80"}}),
             Some("FX@KRW") => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {"ovrs_nmix_prpr": "1435.50", "ovrs_nmix_prdy_vrss": "6.50", "prdy_vrss_sign": "2", "prdy_ctrt": "0.45", "ovrs_nmix_prdy_clpr": "1429.00"}}),
             _ => json!({"rt_cd": "1", "msg_cd": "EGW00000", "msg1": "알 수 없는 코드"}),
-        },
-        "/uapi/overseas-price/v1/quotations/inquire-daily-chartprice" => match code {
-            Some(".DJI") => json!({
-                "rt_cd": "0",
-                "msg_cd": "MCA00000",
-                "output1": {"ovrs_nmix_prpr": "43828.06", "ovrs_nmix_prdy_vrss": "86.06", "prdy_vrss_sign": "5", "prdy_ctrt": "0.20", "ovrs_nmix_prdy_clpr": "43914.12"},
-                "output2": []
-            }),
-            _ => json!({"rt_cd": "0", "msg_cd": "MCA00000", "output1": {}, "output2": []}),
         },
         _ => json!({"rt_cd": "1", "msg_cd": "EGW00000", "msg1": "시험용 거절"}),
     }
@@ -724,13 +710,16 @@ async fn shared_supervisor_retries_transient_502_on_kis_token_endpoint_and_recov
 }
 
 #[tokio::test(start_paused = true)]
-async fn kis_shared_child_runs_global_indices_with_daily_fallback_and_writes_snapshot() {
-    use browser_contract::market_overview::GlobalIndexId;
-    use std::collections::BTreeSet;
+async fn kis_shared_child_calls_only_usd_krw_for_global_indices_and_drops_old_us_spots() {
+    use browser_contract::UnixSeconds;
+    use browser_contract::market_overview::{GlobalIndexId, GlobalIndexQuote};
 
     let folder = tempfile::tempdir().unwrap();
     let shared_dir = folder.path().join("data").join("shared");
     std::fs::create_dir_all(&shared_dir).unwrap();
+    let old = [GlobalIndexId::UsdKrw, GlobalIndexId::Nasdaq].map(|id| GlobalIndexQuote { id, price: 1.0, change: 0.5, change_rate: 0.5, as_of: UnixSeconds(at(9, 0, 0).unix()) });
+    let header = Header::new(DataKind::GlobalIndices, KstDate::parse_yyyymmdd(&DATE.to_string()).unwrap(), at(9, 0, 0).unix(), at(9, 0, 0).unix(), Vec::new());
+    write_snapshot(&shared_dir, header, GlobalIndicesBody { items: old.to_vec() }).unwrap();
     let clock = Clock::fake(at(10, 0, 0));
     let kis = FakeKis::new();
     let (command_tx, commands) = mpsc::unbounded_channel::<Incoming>();
@@ -762,33 +751,20 @@ async fn kis_shared_child_runs_global_indices_with_daily_fallback_and_writes_sna
         .unwrap();
 
     sleep(Duration::from_secs(5)).await;
-    let calls = kis.calls();
-    let minute_codes: BTreeSet<String> = calls
+    let calls: Vec<(Option<String>, Option<String>)> = kis
+        .calls()
         .iter()
-        .filter(|call| call.tr_id.as_deref() == Some("FHKST03030200"))
-        .filter_map(|call| call.query.iter().find(|(k, _)| k == "FID_INPUT_ISCD").map(|(_, v)| v.clone()))
+        .filter(|call| call.path != "/oauth2/tokenP")
+        .map(|call| (call.tr_id.clone(), call.query.iter().find(|(k, _)| k == "FID_INPUT_ISCD").map(|(_, v)| v.clone())))
         .collect();
-    let expected_codes: BTreeSet<String> = ["COMP", "SPX", ".DJI", "SOX", "VIX", "FX@KRW"].into_iter().map(str::to_owned).collect();
-    assert_eq!(minute_codes, expected_codes);
-
-    let daily_codes: BTreeSet<String> = calls
-        .iter()
-        .filter(|call| call.tr_id.as_deref() == Some("FHKST03030100"))
-        .filter_map(|call| call.query.iter().find(|(k, _)| k == "FID_INPUT_ISCD").map(|(_, v)| v.clone()))
-        .collect();
-    assert_eq!(daily_codes, BTreeSet::from([".DJI".to_owned()]));
+    assert_eq!(calls, [(Some("FHKST03030200".to_owned()), Some("FX@KRW".to_owned()))]);
 
     let path = data_path(&shared_dir, DataKind::GlobalIndices, &DATE.to_string(), SNAPSHOT_EXTENSION);
     let loaded = read_snapshot::<GlobalIndicesBody>(&path, DataKind::GlobalIndices).expect("해외 지수 스냅샷이 쓰였다");
     assert_eq!(loaded.header.kind, DataKind::GlobalIndices);
     assert_eq!(loaded.header.sources.len(), 1);
     assert_eq!((loaded.header.sources[0].key_name.as_str(), loaded.header.sources[0].broker), ("rest-kis", Broker::Kis));
-    assert_eq!(loaded.body.items.len(), 6);
-
-    let dow = loaded.body.items.iter().find(|item| item.id == GlobalIndexId::Dow).unwrap();
-    assert_eq!((dow.price, dow.change, dow.change_rate), (43828.06, -86.06, -0.2));
-    let usd_krw = loaded.body.items.iter().find(|item| item.id == GlobalIndexId::UsdKrw).unwrap();
-    assert_eq!((usd_krw.price, usd_krw.change, usd_krw.change_rate), (1435.5, 6.5, 0.45));
+    assert_eq!(loaded.body.items, [GlobalIndexQuote { id: GlobalIndexId::UsdKrw, price: 1435.5, change: 6.5, change_rate: 0.45, as_of: UnixSeconds(loaded.header.as_of) }]);
 
     stop.send(true).unwrap();
     task.await.unwrap();

@@ -30,12 +30,13 @@ pub enum DataKind {
     MarketFeatured,
     GlobalIndices,
     UsIndexFutures,
+    UsSpotIndices,
     MarketCalendar,
     LivePrice,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 21] = [
+    pub const ALL: [DataKind; 22] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -55,6 +56,7 @@ impl DataKind {
         DataKind::MarketFeatured,
         DataKind::GlobalIndices,
         DataKind::UsIndexFutures,
+        DataKind::UsSpotIndices,
         DataKind::MarketCalendar,
         DataKind::LivePrice,
     ];
@@ -80,6 +82,7 @@ impl DataKind {
             DataKind::MarketFeatured => "market-featured",
             DataKind::GlobalIndices => "global-indices",
             DataKind::UsIndexFutures => "us-index-futures",
+            DataKind::UsSpotIndices => "us-spot-indices",
             DataKind::MarketCalendar => "market-calendar",
             DataKind::LivePrice => "live-price",
         }

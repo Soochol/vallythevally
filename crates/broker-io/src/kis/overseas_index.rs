@@ -17,14 +17,7 @@ pub struct OverseasIndexTarget {
     pub code: &'static str,
 }
 
-pub const OVERSEAS_INDEX_TARGETS: [OverseasIndexTarget; 6] = [
-    OverseasIndexTarget { id: GlobalIndexId::Nasdaq, market_div: "N", code: "COMP" },
-    OverseasIndexTarget { id: GlobalIndexId::Sp500, market_div: "N", code: "SPX" },
-    OverseasIndexTarget { id: GlobalIndexId::Dow, market_div: "N", code: ".DJI" },
-    OverseasIndexTarget { id: GlobalIndexId::Sox, market_div: "N", code: "SOX" },
-    OverseasIndexTarget { id: GlobalIndexId::Vix, market_div: "N", code: "VIX" },
-    OverseasIndexTarget { id: GlobalIndexId::UsdKrw, market_div: "X", code: "FX@KRW" },
-];
+pub const USD_KRW_TARGET: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::UsdKrw, market_div: "X", code: "FX@KRW" };
 
 pub struct KisOverseasIndices {
     rest: KisRest,
@@ -256,6 +249,12 @@ mod tests {
     use crate::kis::auth::{KisAuth, KisCredentials, TokenGen};
     use crate::kis::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 
+    const NASDAQ: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::Nasdaq, market_div: "N", code: "COMP" };
+    const SP500: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::Sp500, market_div: "N", code: "SPX" };
+    const DOW: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::Dow, market_div: "N", code: ".DJI" };
+    const SOX: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::Sox, market_div: "N", code: "SOX" };
+    const VIX: OverseasIndexTarget = OverseasIndexTarget { id: GlobalIndexId::Vix, market_div: "N", code: "VIX" };
+
     #[derive(Debug, Clone)]
     struct RecordedRequest {
         path: &'static str,
@@ -361,13 +360,13 @@ mod tests {
         ]);
         let (indices, day, now) = client(transport.clone());
 
-        let up = indices.fetch_one(OVERSEAS_INDEX_TARGETS[0], day, now, Priority::Background).await.unwrap().unwrap();
+        let up = indices.fetch_one(NASDAQ, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(up, GlobalIndexQuote { id: GlobalIndexId::Nasdaq, price: 19500.25, change: 120.5, change_rate: 0.62, as_of: now });
 
-        let down = indices.fetch_one(OVERSEAS_INDEX_TARGETS[1], day, now, Priority::Background).await.unwrap().unwrap();
+        let down = indices.fetch_one(SP500, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(down, GlobalIndexQuote { id: GlobalIndexId::Sp500, price: 5950.1, change: -42.3, change_rate: -0.71, as_of: now });
 
-        let flat = indices.fetch_one(OVERSEAS_INDEX_TARGETS[4], day, now, Priority::Background).await.unwrap().unwrap();
+        let flat = indices.fetch_one(VIX, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(flat, GlobalIndexQuote { id: GlobalIndexId::Vix, price: 15.2, change: 0.0, change_rate: 0.0, as_of: now });
 
         let calls = transport.calls();
@@ -398,9 +397,7 @@ mod tests {
             }),
         )]);
         let (indices, day, now) = client(transport.clone());
-        let target = OVERSEAS_INDEX_TARGETS.iter().copied().find(|t| t.id == GlobalIndexId::UsdKrw).unwrap();
-
-        let quote = indices.fetch_one(target, day, now, Priority::Background).await.unwrap().unwrap();
+        let quote = indices.fetch_one(USD_KRW_TARGET, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(quote, GlobalIndexQuote { id: GlobalIndexId::UsdKrw, price: 1435.5, change: 6.5, change_rate: 0.45, as_of: now });
 
         let calls = transport.calls();
@@ -462,10 +459,10 @@ mod tests {
         ]);
         let (indices, day, now) = client(transport.clone());
 
-        let dow = indices.fetch_one(OVERSEAS_INDEX_TARGETS[2], day, now, Priority::Background).await.unwrap().unwrap();
+        let dow = indices.fetch_one(DOW, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(dow, GlobalIndexQuote { id: GlobalIndexId::Dow, price: 43828.06, change: -86.06, change_rate: -0.2, as_of: now });
 
-        let sox = indices.fetch_one(OVERSEAS_INDEX_TARGETS[3], day, now, Priority::Background).await.unwrap().unwrap();
+        let sox = indices.fetch_one(SOX, day, now, Priority::Background).await.unwrap().unwrap();
         assert_eq!(sox.id, GlobalIndexId::Sox);
         assert_eq!(sox.price, 5100.0);
         assert_eq!(sox.change, 100.0);
@@ -506,7 +503,7 @@ mod tests {
         ]);
         let (indices, day, now) = client(transport);
 
-        let result = indices.fetch_one(OVERSEAS_INDEX_TARGETS[0], day, now, Priority::Background).await.unwrap();
+        let result = indices.fetch_one(NASDAQ, day, now, Priority::Background).await.unwrap();
         assert_eq!(result, None);
     }
 }

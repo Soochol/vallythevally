@@ -74,7 +74,7 @@ impl JobName {
             JobName::MarketFlowDays => Arc::new(overview::FlowDaysJob::default()),
             JobName::NetLeaders => Arc::new(overview::NetLeadersJob::default()),
             JobName::Featured => Arc::new(overview::FeaturedJob),
-            JobName::GlobalIndices => Arc::new(global_indices::GlobalIndicesJob::default()),
+            JobName::GlobalIndices => Arc::new(global_indices::GlobalIndicesJob),
             JobName::Snapshot => Arc::new(snapshot::SnapshotJob::default()),
             JobName::Rankings => Arc::new(rankings::RankingsJob::default()),
             JobName::Symbols => Arc::new(symbols::SymbolsJob::default()),
