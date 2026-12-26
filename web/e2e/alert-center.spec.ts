@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
+import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { RequestsFixture } from "./fixtures/requests";
 import { toasts } from "./fixtures/toasts";
@@ -122,27 +123,41 @@ async function openBell(page: Page) {
 
 const ALL_KEYS = ["price:rung-1", "replies:post-1:unseen", "etf:etf-1", "notification:pick-n", "notification:answer-n", "broadcast:bc-1"];
 
-test("종은 PC의 모든 화면에서 계정 단추 바로 왼쪽에 안 본 수와 함께 있다", async ({ page, scenario }) => {
-  serveChart(scenario);
-  community(scenario);
-  await seedAlerts(page, scenario);
+const BELL_ROUTES = ["/chart", "/", "/heatmap", "/etf", "/journal", "/backtest", "/board", "/requests"] as const;
+const BELL_SLICES = [
+  { name: "시세 화면", routes: BELL_ROUTES.slice(0, 4) },
+  { name: "기록·커뮤니티 화면", routes: BELL_ROUTES.slice(4) },
+] as const;
 
-  for (const route of ["/chart", "/", "/heatmap", "/etf", "/journal", "/backtest", "/board", "/requests"]) {
-    await page.goto(route);
-    await expect(bell(page)).toHaveCount(1);
-    await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 6개");
-    await expect(bell(page).locator(".al-bell-count")).toHaveText("6");
-    const account = page.getByTestId("account-menu-button");
-    await expect.poll(async () => {
-      const bellBox = await bell(page).boundingBox();
-      const accountBox = await account.boundingBox();
-      if (!bellBox || !accountBox) return false;
-      const gap = accountBox.x - (bellBox.x + bellBox.width);
-      return gap >= 0 && gap <= 12 && Math.abs(bellBox.y + bellBox.height / 2 - (accountBox.y + accountBox.height / 2)) <= 2;
-    }).toBe(true);
-    await expect(page.locator(".topbar-alert-bell")).toHaveCount(0);
-  }
+test("종을 확인하는 화면 묶음은 PC의 모든 화면을 네 개 이하로 나눠 빠짐없이 담는다", () => {
+  expect(BELL_SLICES.flatMap((slice) => slice.routes)).toEqual([...BELL_ROUTES]);
+  expect(BELL_SLICES.every((slice) => slice.routes.length <= 4)).toBe(true);
 });
+
+for (const slice of BELL_SLICES) {
+  test(`종은 PC의 모든 화면에서 계정 단추 바로 왼쪽에 안 본 수와 함께 있다 (${slice.name})`, async ({ page, scenario }) => {
+    serveChart(scenario);
+    community(scenario);
+    serveBacktest(scenario);
+    await seedAlerts(page, scenario);
+
+    for (const route of slice.routes) {
+      await page.goto(route);
+      await expect(bell(page)).toHaveCount(1);
+      await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 6개");
+      await expect(bell(page).locator(".al-bell-count")).toHaveText("6");
+      const account = page.getByTestId("account-menu-button");
+      await expect.poll(async () => {
+        const bellBox = await bell(page).boundingBox();
+        const accountBox = await account.boundingBox();
+        if (!bellBox || !accountBox) return false;
+        const gap = accountBox.x - (bellBox.x + bellBox.width);
+        return gap >= 0 && gap <= 12 && Math.abs(bellBox.y + bellBox.height / 2 - (accountBox.y + accountBox.height / 2)) <= 2;
+      }).toBe(true);
+      await expect(page.locator(".topbar-alert-bell")).toHaveCount(0);
+    }
+  });
+}
 
 test("로그인하지 않은 방문자에게는 종이 없다", async ({ page, scenario }) => {
   serveChart(scenario);

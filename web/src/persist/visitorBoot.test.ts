@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import "./restore";
+import "./visitorBoot";
 
 const memory = new Map<string, string>();
 const fetched = vi.fn();

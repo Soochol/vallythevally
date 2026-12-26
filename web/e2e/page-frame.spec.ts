@@ -147,7 +147,7 @@ test("F6: 모의 배지와 받지 못함 지연 경고가 뜬 상태에서도 14
   await page.goto("/");
   const freshness = page.getByRole("status", { name: "자료 신선도" });
   await expect(freshness).toContainText("자료를 기다립니다");
-  await page.clock.runFor(61_000);
+  await page.clock.fastForward(61_000);
   await expect(freshness).toContainText("받지 못함");
   await expect(bar(page).getByText("모의투자", { exact: true })).toBeVisible();
 
@@ -320,7 +320,7 @@ test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함�
   await expect(freshness).toContainText("자료를 기다립니다");
   await expect(freshness).toHaveAttribute("data-tone", "ok");
   await expect(freshness).not.toContainText("받지 못함");
-  await page.clock.runFor(61_000);
+  await page.clock.fastForward(61_000);
   await expect(freshness).toContainText("받지 못함 · 마지막 —");
   await expect(freshness).toHaveAttribute("data-tone", "stale");
 });

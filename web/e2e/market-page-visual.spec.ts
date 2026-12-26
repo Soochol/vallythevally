@@ -210,7 +210,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toContainText("자료를 기다립니다");
       await expect(freshness).not.toContainText("받지 못함");
 
-      await page.clock.runFor(61_000);
+      await page.clock.fastForward(61_000);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함 · 마지막 —");
     });
@@ -279,7 +279,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expectFreshnessTone(page, freshness, "ok");
       await expect(freshness).toContainText("자료를 기다립니다");
 
-      await page.clock.runFor(61_000);
+      await page.clock.fastForward(61_000);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");
     });
@@ -356,7 +356,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).not.toContainText("장 마감");
       await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
 
-      await page.clock.runFor(60_000);
+      await page.clock.fastForward(60_000);
       await expect.poll(() => failedRefetchCalls).toBeGreaterThanOrEqual(2);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
@@ -402,7 +402,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "ok");
-      await page.clock.runFor(61_000);
+      await page.clock.fastForward(61_000);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");
 
