@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { COMMUNITY_DISCLAIMER } from "../src/api/community";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
-import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
+import { SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { cell, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
@@ -45,6 +45,7 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   void community;
   serveBacktest(scenario);
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
+  scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
 
   await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

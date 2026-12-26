@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsHubStatus, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream, OpsVisitorConnections};
 use broker_io::market_source::health::HealthPhase;
 use shared_data::DataKind;
 use shared_reads::Reads;
@@ -54,21 +54,25 @@ impl StatusBoard {
     pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> Option<OpsStatus> {
         let now_ms = state.clock.now_ms();
         let board = self.clone();
-        let gather = async move { board.gather(&state, now_ms).await };
-        self.cache.get(now_ms, |_| OPS_STATUS_CACHE_MS, gather).await.map(|(_, status)| status)
+        let gathering = state.clone();
+        let gather = async move { board.gather(&gathering, now_ms).await };
+        let (_, mut status) = self.cache.get(now_ms, |_| OPS_STATUS_CACHE_MS, gather).await?;
+        status.accounts.limit = account_limit(&state).await;
+        Some(status)
     }
 
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
         let reads = state.shared_reads();
-        let (hub, assist, screener_copy, accounts, query_lanes) = tokio::join!(
+        let (hub, assist, screener_copy, accounts, account_limit, query_lanes) = tokio::join!(
             self.hub(state.operator_config().feed_health_url.as_ref()),
             assist(state, now_ms),
             screener_copy(reads),
             account_count(state),
+            account_limit(state),
             self.collector.query_lanes(state)
         );
         OpsStatus {
-            accounts: OpsAccounts { count: accounts.into(), limit: state.max_accounts() },
+            accounts: OpsAccounts { count: accounts.into(), limit: account_limit },
             reads: OpsReads {
                 rejections: READ_CLASSES
                     .iter()
@@ -82,18 +86,23 @@ impl StatusBoard {
             screener_copy: OpsCell::Known(screener_copy),
             upstream: reads.and_then(upstream).into(),
             assist,
-            hub: hub.into(),
+            hub: hub.map(|health| health.stats).into(),
+            visitors: hub.and_then(visitors).into(),
             generated_at: now_ms.div_euclid(1000),
         }
     }
 
-    async fn hub(&self, url: Option<&Url>) -> Option<OpsHubStatus> {
+    async fn hub(&self, url: Option<&Url>) -> Option<OpsHubHealth> {
         let health = match self.http.get(url?.clone()).send().await.and_then(reqwest::Response::error_for_status) {
             Ok(response) => response.json::<OpsHubHealth>().await,
             Err(error) => Err(error),
         };
-        health.inspect_err(|error| tracing::warn!(%error, "시세 노드 상태를 읽지 못했습니다")).ok().map(|health| health.stats)
+        health.inspect_err(|error| tracing::warn!(%error, "시세 노드 상태를 읽지 못했습니다")).ok()
     }
+}
+
+fn visitors(health: OpsHubHealth) -> Option<OpsVisitorConnections> {
+    Some(OpsVisitorConnections { connections: health.visitor_connections?, limit: health.max_visitor_connections? })
 }
 
 fn count(value: usize) -> u32 {
@@ -152,6 +161,11 @@ async fn screener_copy(reads: Option<&Reads>) -> OpsScreenerCopy {
 async fn account_count(state: &AppState) -> Option<u32> {
     let count = state.store.account_count().await.inspect_err(|error| tracing::warn!(%error, "계정 수를 읽지 못했습니다")).ok()?;
     u32::try_from(count).ok()
+}
+
+async fn account_limit(state: &AppState) -> u32 {
+    let settings = state.store.signup_settings().await.inspect_err(|error| tracing::warn!(%error, "가입 설정을 읽지 못했습니다")).unwrap_or_default();
+    state.effective_max_accounts(settings)
 }
 
 async fn assist(state: &AppState, now_ms: i64) -> OpsAssist {

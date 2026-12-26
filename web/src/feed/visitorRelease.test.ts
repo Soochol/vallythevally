@@ -45,6 +45,7 @@ function browser() {
     );
     feed.subscribe(TRADES, () => {});
     return {
+      feed,
       show: (next: boolean) => {
         visible = next;
         for (const handler of changed) handler();
@@ -103,6 +104,42 @@ describe("방문자 탭이 오래 가려지면 연결을 놓는다", () => {
     await elapse(VISITOR_HIDDEN_RELEASE_MS);
 
     expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.closed).toBe(false);
+    expect(hub.upstreamCount()).toBe(1);
+  });
+});
+
+describe("방문자 범위가 실시간이 아니면 연결을 닫는다", () => {
+  test("닫으면 연결을 끊고, 하트비트와 다시 보임은 되살리지 않으며, 열면 새로 잇는다", async () => {
+    const { sockets, hub, openTab } = browser();
+    const tab = openTab();
+    await elapse(0);
+
+    tab.feed.close();
+    expect(sockets[0]?.closed).toBe(true);
+    expect(hub.upstreamCount()).toBe(0);
+
+    tab.show(false);
+    tab.show(true);
+    tab.feed.subscribe({ ...TRADES, channel: "book" }, () => {});
+    await elapse(VISITOR_HIDDEN_RELEASE_MS);
+    expect(sockets).toHaveLength(1);
+    expect(hub.upstreamCount()).toBe(0);
+
+    tab.feed.open();
+    await elapse(0);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1]?.sent).toEqual([{ type: "subscribe", ...TRADES }, { type: "subscribe", ...TRADES, channel: "book" }]);
+  });
+
+  test("닫은 탭이 있어도 아직 닫지 않은 탭의 연결은 남는다", async () => {
+    const { sockets, hub, openTab } = browser();
+    const closing = openTab();
+    openTab();
+    await elapse(0);
+
+    closing.feed.close();
+
     expect(sockets[0]?.closed).toBe(false);
     expect(hub.upstreamCount()).toBe(1);
   });

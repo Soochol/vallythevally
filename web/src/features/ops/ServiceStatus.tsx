@@ -3,6 +3,7 @@ import type { OpsBoard } from "../../api/generated/contract/OpsBoard";
 import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import type { Tone } from "../collector-board/labels";
 import { Cell, Empty, Section, Status, Table, toneText } from "../collector-board/parts";
+import { ServiceControls } from "./ServiceControls";
 import {
   AGE_WARN_SECS,
   ageDisplay,
@@ -95,7 +96,7 @@ function Figures({ status }: { readonly status: OpsStatus }) {
       <Figure
         label="계정"
         value={formatCell(accounts.count, formatCount)}
-        note={`가입 상한 ${accounts.limit === 0 ? "없음" : formatCount(accounts.limit)}`}
+        note={`가입 상한 ${formatCount(accounts.limit)}`}
       />
       <Figure label="읽기 거절" value={`${formatCount(rejected)}건`} note={mostRejected === undefined || rejected === 0 ? "기록된 거절 없음" : `${readClassLabel(mostRejected.class)} ${formatCount(mostRejected.count)}건`} />
       <Figure
@@ -218,6 +219,7 @@ export function ServiceStatus({ status }: { readonly status: OpsStatus }) {
     <div className="ops-status">
       <Attention status={status} />
       <Figures status={status} />
+      <ServiceControls visitors={status.visitors} />
       <div className="ops-columns">
         <div className="ops-column"><SharedData status={status} /></div>
         <div className="ops-column">

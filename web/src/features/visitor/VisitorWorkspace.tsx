@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { useServerModeStore } from "../../api/serverMode";
 import { bootVisitor } from "../../persist/visitorBoot";
-import { usePersistStore } from "../../stores/persist";
+import { isVisitor, usePersistStore } from "../../stores/persist";
 import { startVisitorRealtime } from "../../stores/realtime";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
 import { ConfirmHost } from "../overlay/Confirm";
@@ -12,7 +12,7 @@ export function VisitorWorkspace({ children, overlaysEnabled }: { readonly child
   const phase = usePersistStore((s) => s.phase.kind);
   const access = useServerModeStore((s) => s.visitorAccess);
   useEffect(() => {
-    if (access === "closed") return;
+    if (access === "closed" || isVisitor()) return;
     startVisitorRealtime(access);
     bootVisitor();
   }, [access]);

@@ -103,6 +103,7 @@ const HEALTHY: OpsStatus = {
   upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
   assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
   hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true, receivedToQueued: NO_LATENCY, queuedToWritten: NO_LATENCY } },
+  visitors: { state: "known", value: { connections: 0, limit: 200 } },
   generatedAt: NOW,
 };
 
@@ -146,9 +147,9 @@ describe("확인할 것", () => {
   });
 
   test("받지 못한 칸은 정상으로 치지 않고 따로 센다", () => {
-    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null, tradingSecsSince: null }] } };
+    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, visitors: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null, tradingSecsSince: null }] } };
     expect(attentionItems(status)).toEqual([]);
-    expect(unknownCount(status)).toBe(2);
+    expect(unknownCount(status)).toBe(3);
   });
 
   test("같은 날이면 시각만, 다른 날이면 날짜까지 적는다", () => {

@@ -3,6 +3,7 @@ import type { CollectorCoverage } from "../../../src/api/generated/CollectorCove
 import type { CollectorDisk } from "../../../src/api/generated/CollectorDisk";
 import type { CollectorStatus } from "../../../src/api/generated/CollectorStatus";
 import type { CollectorStatusPage } from "../../../src/api/generated/CollectorStatusPage";
+import type { OpsServiceSettings } from "../../../src/api/generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "../../../src/api/generated/contract/OpsStatus";
 import type { Role } from "../../../src/api/generated/contract/Role";
 import { findForbiddenPublicCopy, FORBIDDEN_PUBLIC_COPY_TERMS } from "../../../src/lib/publicCopy";
@@ -93,7 +94,13 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
       queuedToWritten: { within10Ms: 0, within50Ms: 0, within200Ms: 0, within1000Ms: 0, slower: 0 },
     },
   },
+  visitors: { state: "known", value: { connections: 12, limit: 200 } },
   generatedAt: OPS_GENERATED_AT,
+};
+
+export const SAMPLE_SERVICE_SETTINGS: OpsServiceSettings = {
+  visitorAccess: "realtime",
+  signup: { gate: "open", maxAccounts: 50 },
 };
 
 export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {
@@ -159,6 +166,7 @@ export function setupPublicOpsSession(
       ? { body: SAMPLE_OPS_STATUS }
       : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } }),
   );
+  scenario.reply("/v1/ops/service-settings", options.roles.includes("operator") ? { body: SAMPLE_SERVICE_SETTINGS } : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } });
   scenario.reply("/v1/ops/collector/status", { body: options.collectorStatus ?? SAMPLE_COLLECTOR_STATUS_PAGE });
   scenario.reply("/v1/ops/collector/coverage", { body: options.collectorCoverage ?? SAMPLE_COLLECTOR_COVERAGE });
   scenario.reply("/v1/ops/collector/disk", { body: options.collectorDisk ?? SAMPLE_COLLECTOR_DISK });

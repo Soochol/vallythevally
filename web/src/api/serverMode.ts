@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { isValidTradingHours, type TradingHours, type TradingHoursByDate } from "../lib/marketSession";
 import type { ServerMode } from "./generated/ServerMode";
 import type { ServerModeKind } from "./generated/ServerModeKind";
-import type { VisitorAccess } from "./generated/VisitorAccess";
+import type { VisitorAccess } from "./generated/contract/VisitorAccess";
 
 export const SERVER_MODE_PATH = "/api/server-mode";
 

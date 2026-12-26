@@ -57,6 +57,7 @@ export class HubFeed {
   private batchDepth = 0;
   private stateDirty = false;
   private released = false;
+  private closed = false;
   private cancelRelease: (() => void) | null = null;
 
   constructor(
@@ -153,6 +154,18 @@ export class HubFeed {
     return () => this.outdatedWatchers.delete(listener);
   }
 
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.postState();
+  }
+
+  open(): void {
+    if (!this.closed) return;
+    this.closed = false;
+    this.postState();
+  }
+
   private replay(want: Want, handler: (event: HubEvent) => void): void {
     if (want.rejected !== null && want.handlers.has(handler)) handler(want.rejected);
     if (want.subscribed && want.handlers.has(handler)) handler({ type: "subscribed", stream: want.ref });
@@ -194,7 +207,7 @@ export class HubFeed {
       return;
     }
     const visible = this.page.visible();
-    if (this.released) {
+    if (this.released || this.closed) {
       this.clearCache(false);
       this.worker.post({ type: "state", visible, wants: [], released: true });
       return;

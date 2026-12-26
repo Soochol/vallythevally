@@ -1,4 +1,4 @@
-# 운영자도 정문만 쓰고, 운영 화면은 읽기 전용 운영 라우트이며, 서버를 움직이는 조작은 관리 채널에 남긴다
+# 운영자도 정문만 쓰고, 운영 화면은 읽기와 정해 둔 서비스 설정만 맡으며, 서버를 움직이는 조작은 관리 채널에 남긴다
 
 > **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)). 공지·전체 메시지·운영 추천·숨김·제재 등 커뮤니티 운영 쓰기는 [ADR 0113](0113-two-layer-navigation-communication-panel-and-community-moderation.md)으로 정문 운영자 쓰기 범위를 넓혔다.
 
@@ -17,13 +17,21 @@
 ### 운영자 역할과 읽기 전용 운영 라우트
 
 - **역할은 닫힌 열거형 하나다.** `Role { Operator, CatalogEditor }`를 두고 `Operator`는 `CatalogEditor`를 포함한다. 운영자 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록, `TIKK_API_CATALOG_EDITORS`와 같은 형식과 같은 파서)로 받고 시작 때 메모리 집합으로 읽어 요청마다 DB 조회 없이 판정한다.
-- **`/v1/ops/*`는 `GET`만 허용한다.** 라우터 빌더 타입이 `GET` 외 메서드를 받지 못하게 막는다. 세션이 없으면 `401`, 세션 계정에 `Operator` 역할이 없으면 경로 존재를 알리지 않도록 `404`로 답한다. `SessionView`에는 UI 표시용 `roles: Vec<Role>`이 있되, 서버는 요청마다 메모리 집합으로 권한을 다시 확인한다.
-- **운영 화면의 격리와 감사.** 운영 라우터는 자체 동시 처리 상한(2)과 자체 읽기 한도(계정당 2/초, 버스트 10)를 가져 무거운 운영 조회가 일반 사용자 읽기 풀을 쓰지 않게 막는다. 운영 화면 열람은 `AuditEvent::OpsViewed { surface }`로 표면(`status`, `collector`)과 세션당 1시간에 한 번만 응답 뒤에 기록한다.
+- **상태와 현황 조회 경로는 `GET`만 허용한다.** 조회용 라우터 빌더(`OpsRouter`) 타입이 `GET` 외 메서드를 받지 못하게 막는다. 쓰기는 아래 서비스 설정과 ADR 0113의 커뮤니티 운영 경로만 따로 둔다. 세션이 없으면 `401`, 세션 계정에 `Operator` 역할이 없으면 경로 존재를 알리지 않도록 `404`로 답한다. `SessionView`에는 UI 표시용 `roles: Vec<Role>`이 있되, 서버는 요청마다 메모리 집합으로 권한을 다시 확인한다.
+- **운영 화면의 격리와 감사.** 조회용 라우터는 자체 동시 처리 상한(2)과 자체 읽기 한도(계정당 2/초, 버스트 10)를 가져 무거운 운영 조회가 일반 사용자 읽기 풀을 쓰지 않게 막는다. 운영 화면 열람은 `AuditEvent::OpsViewed { surface }`로 표면(`status`, `collector`)과 세션당 1시간에 한 번만 응답 뒤에 기록한다.
 - 정문 운영 페이지(`/ops`)는 서비스 상태(`/v1/ops/status`, 프로세스 안 지표와 `feed-hub` `/internal/v1/health` 통계, 5초 캐시)와 수집 현황판(`/v1/ops/collector/{status,coverage,disk}`) 두 탭을 보인다. 화면과 알림 문구에는 증권사 이름과 점검 표현을 쓰지 않는다.
+
+### 운영자가 정문에서 바꾸는 서비스 설정
+
+- **방문자 공개 범위와 가입 설정은 `/ops`에서 바꾼다.** 가입 설정은 가입 열기·멈추기와 가입 상한이다. 방문자나 가입이 몰릴 때 바로 줄이려면 서버 PC 접속과 재시작을 기다릴 수 없기 때문이다. 경로는 `crates/api/src/ops/service_settings.rs`에 있다.
+- **저장한 값이 환경 변수보다 앞선다.** 화면에서 한 번도 고르지 않았으면 환경 변수 값을 쓴다. 저장한 값은 재시작해도 남는다.
+- **권한은 조회와 같은 순서로 확인한다.** 세션이 없으면 `401`, 운영자 역할이 없으면 `404`다. 쓰기는 같은 출처의 JSON 요청만 받는다.
+- **바뀐 값과 감사 기록은 한 트랜잭션에 쓴다.** 바꾼 운영자 계정의 감사 로그에 `VisitorAccessChanged`나 `SignupChanged`로 이전 값과 새 값을 남긴다. 같은 값을 다시 저장하면 기록하지 않는다.
+- **가입 상한의 법적 고지 조건은 정문에서도 같다.** `TIKK_API_LEGAL_READY=1`이 아니면 상한 100 이상을 거절한다. 이 조건은 환경 변수라서 정문에서 풀 수 없다.
 
 ### 관리 채널과 정문의 경계
 
-- **서버 상태를 바꾸는 조작은 Tailscale SSH(관리 채널)에 남긴다.** 수집기 재시작, 스크리너 강제 갱신·취소(`collector screener`), 수집 키 교체, 계정 차단 목록 갱신, env 변경, 히트맵 테마 CLI의 SSH 포워드가 여기에 속한다. 정문에는 카탈로그 게시 외의 운영 쓰기 경로를 늘리지 않는다.
+- **프로세스, 키, 환경 변수를 바꾸는 조작은 Tailscale SSH(관리 채널)에 남긴다.** 프로세스와 수집기 재시작, 스크리너 강제 갱신·취소(`collector screener`), 수집 키 교체, 계정 차단 목록 갱신, env 변경, 히트맵 테마 CLI의 SSH 포워드가 여기에 속한다. 정문의 운영 쓰기는 카탈로그 게시, [ADR 0113](0113-two-layer-navigation-communication-panel-and-community-moderation.md)의 커뮤니티 운영, 위의 서비스 설정뿐이다.
 - 퇴역 뒤 Tailscale에 남는 것은 SSH, 프리뷰(`8443 → 8082`, `VALLY_TAILNET_HOSTS`는 프리뷰 유닛에만 유지), 테마 CLI의 SSH 포워드뿐이다.
 
 ### 주문·자동감시·모으기와 폰 사용 범위
@@ -55,13 +63,13 @@
 
 - **운영자도 키 없이는 상위 수집 종목만 실시간이다.** 운영자 리스너는 서버 키로 전 종목을 실시간으로 봤지만, 정문에서는 자기 PC의 직결 키가 그 몫을 맡는다.
 - **폰에서 주문과 자동감시를 할 수 없다.** 모바일 브라우저의 SharedWorker 제약과 통신사 IP 변동 때문에 폰은 보기 전용으로 두고 주문은 PC와 앱에서만 한다.
-- **정문 운영 페이지에는 서버 조작 단추가 없다.** 급할 때 폰으로 수집기를 재시작하려면 Tailscale 앱과 SSH 클라이언트가 필요하다.
+- **정문 운영 페이지에는 프로세스를 움직이는 단추가 없다.** 급할 때 폰으로 수집기를 재시작하려면 Tailscale 앱과 SSH 클라이언트가 필요하다.
 - **`tikk-api` 재시작 뒤 시장 종합 장 마감 스냅샷이 첫 조회 전까지 빈다.** 기존 메모리 스냅샷 한계를 유지한다.
 - **히트맵 테마 CLI 작업 공간이 운영자 개인 `heatmap_themes/main` 문서와 같다.** 운영자가 웹 히트맵에서 고친 내용이 곧 CLI가 읽는 작업 공간이지만, 명시적 게시 전에는 다른 사용자에게 보이지 않는 [ADR 0074](0074-heatmap-catalog.md)의 성질은 그대로 유지된다.
 
 ## 고려한 대안
 
-- **정문에 조작 단추를 두고 기기 서명으로 지키기.** 수집기 재시작과 스크리너 강제 갱신을 브라우저에서 바로 누를 수 있지만, 인터넷에 열린 정문에 서버 상태를 바꾸는 쓰기 경로가 생긴다. 조작은 Tailscale SSH 경계 안에 두는 편이 공격 표면이 작아 기각했다.
+- **정문에 프로세스 조작 단추를 두고 기기 서명으로 지키기.** 수집기 재시작과 스크리너 강제 갱신을 브라우저에서 바로 누를 수 있지만, 인터넷에 열린 정문에 프로세스를 움직이는 쓰기 경로가 생긴다. 조작은 Tailscale SSH 경계 안에 두는 편이 공격 표면이 작아 기각했다.
 - **운영자 역할을 DB 표로 관리하기.** 재시작 없이 역할을 바꿀 수 있지만, 역할 부여 자체가 서버 관리 행위이고 요청마다 DB 조회가 든다. [ADR 0074](0074-heatmap-catalog.md)와 같이 서버 설정의 메모리 `AccountId` 집합으로 판정하는 편이 단순하고 빠르다.
 - **체결 포렌식을 공용 서버에서 계산하기.** WASM 묶음 없이 기존 서버 코드를 바로 부를 수 있지만, 사용자의 체결 내역을 공용 서버로 보내야 해 개인정보 경계가 넓어진다. 브라우저 계산으로 체결 내역이 PC를 떠나지 않게 했다.
 - **단계 A(리스너 내림)에서 멈추고 `vally-server.service`를 살려 두기.** 서버 PC에 프로세스·SQLite·배포 단계가 그대로 남아 운영자 서버 은퇴 목표가 반만 달성된다.
@@ -70,5 +78,5 @@
 ## 관련 결정
 
 - [ADR 0036](0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md): 운영자 리스너의 `tailscale serve` 443 입구는 단계 A에서 내린다. 퇴역 뒤 tailnet 원격 접근은 서버 관리(SSH)와 프리뷰(`8443 → 8082`)에만 남는다.
-- [ADR 0040](0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md): 운영자 화면은 `tikk-api`의 읽기 전용 `/v1/ops/*`가 맡고, `VALLY_COLLECTOR_ADMINS`와 `/api/public-usage`는 `TIKK_API_OPERATORS`와 `/v1/ops/status`로 대체한다.
+- [ADR 0040](0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md): 운영자 화면은 `tikk-api`의 `/v1/ops/*`가 맡고, `VALLY_COLLECTOR_ADMINS`와 `/api/public-usage`는 `TIKK_API_OPERATORS`와 `/v1/ops/status`로 대체한다.
 - [ADR 0074](0074-heatmap-catalog.md): 히트맵 테마 큐레이션 작업 공간은 운영자 계정의 `heatmap_themes/main` 문서이고, 게시 스냅샷과 작업 공간을 나눈다.

@@ -17,7 +17,7 @@ import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
-import type { VisitorAccess } from "../api/generated/VisitorAccess";
+import type { VisitorAccess } from "../api/generated/contract/VisitorAccess";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { HubEvent, HubLinkState, StreamRef } from "../feed/protocol";
@@ -36,6 +36,7 @@ import { directFeedLive, useKeyPresenceStore } from "./keyPresence";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
 import { stopCauseAfter, useRealtimeStopsStore } from "./realtimeStops";
+import { useReplayStore } from "./replay";
 import { useUiStore } from "./ui";
 import { ExpectedHistoryStore } from "./expectedHistory";
 import { ViBook } from "./viBook";
@@ -204,8 +205,7 @@ export function keepWorkspaceSeats(seats: WorkspaceSeats): void {
 }
 
 export function startRealtime(mode: ServerModeKind): void {
-  const { visitorAccess } = useServerModeStore.getState();
-  if (mode === "public" && isVisitor() && visitorAccess !== "closed") return startVisitorRealtime(visitorAccess);
+  if (mode === "public" && isVisitor()) return startVisitorRealtime(useServerModeStore.getState().visitorAccess);
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
   if (mode === "local") {
@@ -252,9 +252,16 @@ const visitorFeedRoute = (feed: HubFeed): FeedRoute => {
 
 let visitorHubFeed: HubFeed | null = null;
 
-export function startVisitorRealtime(access: Exclude<VisitorAccess, "closed">): void {
+function closeVisitorRealtime(): void {
+  visitorHubFeed?.close();
+  useReplayStore.getState().closeAll();
+}
+
+export function startVisitorRealtime(access: VisitorAccess): void {
   for (const stop of stopPublicGates) stop();
   stopPublicGates = [];
+  if (access === "realtime") visitorHubFeed?.open();
+  else closeVisitorRealtime();
   const feed = access === "realtime" && feedHubUrl ? (visitorHubFeed ??= startVisitorHubFeed(feedHubUrl)) : null;
   const feeds = feed ? visitorFeedRoute(feed) : closedFeedRoute;
   installPublicMarketRoutes(marketSocket, { feeds, bars: publicBarFallback(feed && hubBarRoute(feed), feed, null) }, null);

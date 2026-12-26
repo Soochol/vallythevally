@@ -9,13 +9,14 @@ use crate::config::ApiConfig;
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient, IdpIdentity};
 use crate::secrets::{Secret, random_bytes, random_string, s256_challenge, sha256};
-use crate::store::{DeviceBind, NewPendingLogin, PendingLoginSlot, SessionRecord, Store};
+use crate::store::{DeviceBind, NewPendingLogin, PendingLoginSlot, SessionRecord, SignupSettings, Store};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, Path, RawQuery, Request, State};
+use axum::handler::Handler;
+use axum::http::header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{any, delete, get, post};
 use axum::{Json, Router};
 use browser_contract::VisitorAccess;
 use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDIT_WINDOW_MS};
@@ -63,16 +64,20 @@ impl AppState {
         self.config.max_accounts
     }
 
+    pub(crate) fn effective_max_accounts(&self, settings: SignupSettings) -> u32 {
+        settings.max_accounts.unwrap_or(self.config.max_accounts)
+    }
+
+    pub(crate) fn visitor_access(&self) -> VisitorAccess {
+        self.store.visitor_access().unwrap_or(self.config.visitor_access)
+    }
+
     pub(crate) fn roles(&self) -> crate::roles::Roles<'_> {
         crate::roles::Roles { operators: &self.config.operator.accounts, catalog_editors: &self.config.catalog_editors }
     }
 
     pub(crate) fn operator_config(&self) -> &crate::config::OperatorConfig {
         &self.config.operator
-    }
-
-    pub(crate) fn max_accounts(&self) -> u32 {
-        self.config.max_accounts
     }
 
     pub(crate) fn shared_reads(&self) -> Option<&shared_reads::Reads> {
@@ -88,8 +93,12 @@ impl AppState {
     }
 
     pub(crate) fn anonymous_subject(&self, headers: &HeaderMap) -> crate::read_limit::ReadSubject {
+        self.anonymous_subject_at(self.visitor_access(), headers)
+    }
+
+    fn anonymous_subject_at(&self, access: VisitorAccess, headers: &HeaderMap) -> crate::read_limit::ReadSubject {
         let address = self.client_address(headers);
-        match self.config.visitor_access {
+        match access {
             VisitorAccess::Closed => crate::read_limit::ReadSubject::Anonymous(address),
             VisitorAccess::Charts | VisitorAccess::Realtime => crate::read_limit::ReadSubject::Visitor(crate::admission::visitor_network(address)),
         }
@@ -217,12 +226,8 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
         .route("/internal/v1/health", get(health))
-        .route("/v1/audit", get(audit));
-    let app = match state.config.visitor_access {
-        VisitorAccess::Realtime => app.route("/v1/visitor-tickets", post(issue_visitor_ticket)),
-        VisitorAccess::Closed | VisitorAccess::Charts => app,
-    };
-    let app = app
+        .route("/v1/audit", get(audit))
+        .route("/v1/visitor-tickets", any(visitor_tickets))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .merge(crate::internal_orders::routes())
@@ -261,11 +266,12 @@ async fn authorize_reads(State(state): Shared, request: axum::extract::Request, 
         }
         Ok(None) => {
             let (method, uri) = (request.method(), request.uri());
-            let open = crate::public_home_reads::is_public_home_read(method, uri.path(), uri.query()) || crate::visitor_reads::is_visitor_read(state.config.visitor_access, method, uri.path());
+            let access = state.visitor_access();
+            let open = crate::public_home_reads::is_public_home_read(method, uri.path(), uri.query()) || crate::visitor_reads::is_visitor_read(access, method, uri.path());
             if !open {
                 return ApiError::unauthorized().into_response();
             }
-            state.anonymous_subject(request.headers())
+            state.anonymous_subject_at(access, request.headers())
         }
         Err(error) => return error.into_response(),
     };
@@ -327,7 +333,7 @@ async fn server_mode(State(state): Shared) -> Json<browser_contract::ServerMode>
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
         None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    let visitor_access = Some(state.config.visitor_access).filter(|access| *access != VisitorAccess::Closed);
+    let visitor_access = Some(state.visitor_access()).filter(|access| *access != VisitorAccess::Closed);
     Json(browser_contract::ServerMode { visitor_access, ..calendar.server_mode(browser_contract::ServerModeKind::Public) })
 }
 
@@ -852,6 +858,16 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VisitorTicketRequest {}
+
+async fn visitor_tickets(State(state): Shared, request: Request) -> Response {
+    if state.visitor_access() != VisitorAccess::Realtime {
+        return ApiError::not_found().into_response();
+    }
+    if request.method() != Method::POST {
+        return ([(ALLOW, "POST")], ApiError::method_not_allowed()).into_response();
+    }
+    issue_visitor_ticket.call(request, state).await
+}
 
 async fn issue_visitor_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<TicketGrant>, ApiError> {
     state.require_same_origin_json(&headers).map_err(|_| ApiError::not_found())?;

@@ -29,7 +29,7 @@
 
 ### 정문 운영자 콘텐츠 쓰기 (ADR 0087 확장)
 
-- **서버 상태를 바꾸는 운영 조작은 계속 관리 채널(Tailscale SSH)에 남기고, 커뮤니티 콘텐츠·제재 쓰기만 정문 운영자 쓰기로 넓힌다.** [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)의 읽기 전용 `/v1/ops/status`·`/v1/ops/collector/*`(비운영자 `404`)는 그대로 둔다.
+- **서버 상태를 바꾸는 운영 조작은 계속 관리 채널(Tailscale SSH)에 남기고, 커뮤니티 콘텐츠·제재 쓰기만 정문 운영자 쓰기로 넓힌다.** [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)의 읽기 전용 `/v1/ops/status`·`/v1/ops/collector/*`(비운영자 `404`)는 그대로 둔다. 방문자 공개 범위와 가입 설정 쓰기는 ADR 0087이 따로 정한다.
 - **공지·전체 메시지 발송 및 거두기, 운영 추천, 글 숨기기, 신고 검토, 사용자 일시 정지(1일·7일·영구), 요청사항 답변·완료·다시 열기는 `Role::Operator` 세션만 호출할 수 있다.** 미인증은 `401`, 운영자 역할이 없는 로그인 계정은 `403`으로 거절한다. 채팅 메시지 메뉴에서 운영자는 삭제 확인과 활동 제한(사유 필수, 메시지 동시 삭제는 기본 꺼짐) 및 제한 풀기를 바로 실행할 수 있으며, 활성 제재 기간은 운영자 응답에만 실리고 운영자 메뉴에는 차단을 두지 않는다.
 - **모든 커뮤니티 자료와 발송 기록은 `tikk-api` SQLite 단일 쓰기 경로([ADR 0084](0084-tikk-api-owns-user-state-on-one-sqlite-with-a-single-writer.md))에 저장한다.** 전체 메시지 발송과 거두기는 운영자 계정의 해시 체인 감사 로그에 `BroadcastSent`와 `BroadcastRetracted`로 남긴다.
 - **중요 메시지와 일반 메시지의 전달을 나눈다.** 중요 메시지는 위 막대 아래 띠로 한 번 뜨고 닫음 기록을 계정별 DB에 남겨 같은 계정의 다른 브라우저에서도 다시 뜨지 않는다. PC 띠의 `알림에서 보기`는 종 팝오버에서 그 메시지를 펼친다. 휴대폰에는 알림 화면이 없으므로 띠 안에서 본문을 펼치고 접으며, 더 보일 것이 없으면 펼치기 단추를 두지 않는다. 일반 메시지는 띠나 토스트를 띄우지 않고 종의 수만 바꾼다. 실시간 경고([ADR 0101](0101-realtime-alert-stays-on-one-line.md))는 받은 알림에 섞지 않는다.

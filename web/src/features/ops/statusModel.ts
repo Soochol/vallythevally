@@ -197,7 +197,7 @@ export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
 export function unknownCount(status: OpsStatus): number {
   const cells = [
     status.accounts.count, status.reads.queryLanes, status.reads.backtest, status.sharedData, status.screenerCopy,
-    status.upstream, status.assist.today, status.assist.month, status.hub,
+    status.upstream, status.assist.today, status.assist.month, status.hub, status.visitors,
   ];
   const boards = status.sharedData.state === "known" ? status.sharedData.value.filter((board) => board.asOf === null).length : 0;
   return cells.filter((cell) => cell.state === "unknown").length + boards;
