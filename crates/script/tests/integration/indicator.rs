@@ -343,8 +343,15 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
 }
 
 #[test]
+fn code_without_a_single_statement_is_refused() {
+    for source in ["", " ", "\n\n", "# 설명만 남김\n", "\u{feff}\r\n  # 설명\r\n\r\n"] {
+        refused_once(source, 1, &["지표 코드가 비어 있습니다"]);
+    }
+}
+
+#[test]
 fn nothing_has_to_be_drawn_and_drawn_names_cannot_repeat() {
-    for source in ["", "x = sma(close, 5)\nsignal = cross_up(close, x)\n", "def f(x):\n    return x\n"] {
+    for source in ["x = sma(close, 5)\nsignal = cross_up(close, x)\n", "def f(x):\n    return x\n"] {
         let drawn = indicator(source);
         assert!(drawn.outputs().is_empty(), "{source}");
         let layout = drawn.layout();

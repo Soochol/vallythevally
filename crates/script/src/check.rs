@@ -155,7 +155,11 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
     if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
 }
 
-pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
+pub(crate) fn check_indicator(source: &str, module: &Module, mut diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
+    if module.body.is_empty() {
+        let origin = Span::new(Pos::origin(), Pos::origin());
+        diagnostics.report(origin, Category::Invalid, "지표 코드가 비어 있습니다. `signal = close > sma(close, 20)`처럼 한 줄 이상 적으세요.");
+    }
     let checker = walk(Mode::Indicator, source, module, diagnostics);
     if !checker.diagnostics.is_empty() {
         return Err(checker.diagnostics);
