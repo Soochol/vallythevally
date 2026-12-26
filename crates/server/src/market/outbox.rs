@@ -278,7 +278,7 @@ mod tests {
                     }
                     4 => {
                         *s += 1;
-                        out.push(ServerMessage::Confirmed { sub: sub.into(), seq: *s, bar: bar(0.0) }).unwrap();
+                        out.push(ServerMessage::Confirmed { sub: sub.into(), seq: *s, bar: bar(0.0), incomplete: false }).unwrap();
                         must_sent += 1;
                     }
                     5 => {
@@ -379,9 +379,9 @@ mod tests {
     fn a_full_must_queue_closes_the_connection() {
         let out = Outbox::new();
         for i in 0..MUST_CAPACITY {
-            out.push(ServerMessage::Confirmed { sub: "a".into(), seq: i as u64, bar: bar(0.0) }).unwrap();
+            out.push(ServerMessage::Confirmed { sub: "a".into(), seq: i as u64, bar: bar(0.0), incomplete: false }).unwrap();
         }
-        assert_eq!(out.push(ServerMessage::Confirmed { sub: "a".into(), seq: 999, bar: bar(0.0) }), Err(Closed));
+        assert_eq!(out.push(ServerMessage::Confirmed { sub: "a".into(), seq: 999, bar: bar(0.0), incomplete: false }), Err(Closed));
         assert!(out.take(true).closed);
         assert_eq!(out.push(ServerMessage::Status { status: crate::api::ConnectionStatus { realtime: crate::api::RealtimeState::Live, since: UnixSeconds(0), backfilling: false, market_closed_today: None } }), Err(Closed));
     }
@@ -467,7 +467,7 @@ mod tests {
         }
         assert!(!out.push_whale_tick(sample_tick(999)));
         out.set_whale_snapshot(ServerMessage::WhaleSnapshot { events: vec![], summaries: vec![], watched_count: 100 });
-        out.push(ServerMessage::Confirmed { sub: "a".into(), seq: 1, bar: bar(1.0) }).unwrap();
+        out.push(ServerMessage::Confirmed { sub: "a".into(), seq: 1, bar: bar(1.0), incomplete: false }).unwrap();
         let batch = out.take(false);
         assert!(!batch.closed);
         assert_eq!(batch.messages.len(), 2);
