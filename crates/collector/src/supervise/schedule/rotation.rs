@@ -23,7 +23,9 @@ use crate::supervise::status::AlertKind;
 use crate::supervise::tokens::{Issue, KeyTokens, Renewal};
 
 const REVIVAL_CHECK: Duration = Duration::from_secs(60);
-const REVIVAL_MARGIN_SECS: i64 = 10 * 60;
+const UNUSABLE_BELOW_SECS: i64 = 10 * 60;
+const LOCK_RETRY: Duration = Duration::from_secs(1);
+const LOCK_PATIENCE: Duration = Duration::from_secs(10 * 60);
 
 pub(super) struct TokenRotation {
     pub(super) keys: Vec<ActiveKey>,
@@ -74,6 +76,7 @@ impl TokenRotation {
         let (lacking, holding): (Vec<&ActiveKey>, Vec<&ActiveKey>) = self.keys.iter().partition(|key| self.lacks_token(key));
         for key in lacking.into_iter().chain(holding) {
             let name = &key.identity.name;
+            let lock_deadline = Instant::now() + LOCK_PATIENCE;
             loop {
                 let seat = stoppable(shutdown, self.desk.reserve(name)).await?;
                 if self.clock.now() >= round.closes {
@@ -81,13 +84,18 @@ impl TokenRotation {
                 }
                 let tokens = match self.open(key) {
                     Ok(tokens) => tokens,
+                    Err(LockError::Held { .. }) if Instant::now() < lock_deadline => {
+                        drop(seat);
+                        stoppable(shutdown, sleep(LOCK_RETRY)).await?;
+                        continue;
+                    }
                     Err(error) => {
-                        self.alert(name, &format!("잠금을 잡지 못했습니다: {error}"));
+                        self.alert(name, round, &format!("잠금을 잡지 못했습니다: {error}"));
                         return Ok(());
                     }
                 };
                 if let Some(halted) = tokens.halted() {
-                    self.alert(name, &format!("멈춘 키라 건너뜁니다: {}", halted.text));
+                    self.alert(name, round, &format!("멈춘 키라 건너뜁니다: {}", halted.text));
                     break;
                 }
                 if tokens.issued_since(round.starts) {
@@ -104,7 +112,7 @@ impl TokenRotation {
                 let renewal = tokens.renew().await;
                 self.record(name, &renewal.issue);
                 if let Some(reason) = failure_of(&renewal) {
-                    self.alert(name, &format!("{reason}. 이번 재발급은 여기서 멈춥니다"));
+                    self.alert(name, round, &format!("{reason}. 이번 재발급은 여기서 멈춥니다"));
                     return Ok(());
                 }
                 break;
@@ -116,11 +124,8 @@ impl TokenRotation {
     async fn revive_one(&self, halted: &mut BTreeSet<KeyName>) -> KstTime {
         let now = self.clock.now();
         let mut next = now.plus_secs(REVIVAL_CHECK.as_secs() as i64);
-        for key in &self.keys {
+        for key in self.keys_to_revive(halted) {
             let name = &key.identity.name;
-            if halted.contains(name) || !self.lacks_token(key) {
-                continue;
-            }
             let Some(_seat) = self.desk.try_reserve(name) else { continue };
             let tokens = match self.open(key) {
                 Ok(tokens) => tokens,
@@ -131,9 +136,6 @@ impl TokenRotation {
             };
             if tokens.halted().is_some() {
                 halted.insert(name.clone());
-                continue;
-            }
-            if !tokens.needs_issue() {
                 continue;
             }
             let wait = tokens.wait_before_issue();
@@ -163,16 +165,31 @@ impl TokenRotation {
         KeyTokens::open(key, self.transport.clone(), self.clock.clone())
     }
 
+    fn keys_to_revive(&self, halted: &BTreeSet<KeyName>) -> Vec<&ActiveKey> {
+        let (lacking, holding): (Vec<&ActiveKey>, Vec<&ActiveKey>) = self.keys.iter().filter(|key| !halted.contains(&key.identity.name)).partition(|key| self.lacks_token(key));
+        if !lacking.is_empty() {
+            return lacking;
+        }
+        let one_pass = self.schedule.reissue_spacing * self.keys.len() as u32;
+        let ahead = UNUSABLE_BELOW_SECS + (2 * REVIVAL_CHECK + one_pass).as_secs() as i64;
+        holding.into_iter().filter(|key| self.expires_within(key, ahead)).collect()
+    }
+
     fn lacks_token(&self, key: &ActiveKey) -> bool {
+        self.expires_within(key, UNUSABLE_BELOW_SECS)
+    }
+
+    fn expires_within(&self, key: &ActiveKey, secs: i64) -> bool {
         let mut file = TokenFileWatch::new(key.token_path.clone(), credential_id(key.app_key.expose()));
         match file.poll() {
-            Ok(TokenChange::Replaced(Some(token))) => token.expires_at.unix() - self.clock.now().unix() < REVIVAL_MARGIN_SECS,
+            Ok(TokenChange::Replaced(Some(token))) => token.expires_at.unix() - self.clock.now().unix() < secs,
             _ => true,
         }
     }
 
-    fn alert(&self, key: &KeyName, reason: &str) {
-        self.alerts.alert(AlertKind::StageFailed, format!("토큰 재발급 {key}: {reason}"));
+    fn alert(&self, key: &KeyName, round: ReissueRound, reason: &str) {
+        let starts = round.starts.kst_time_of_day().secs();
+        self.alerts.alert(AlertKind::StageFailed, format!("토큰 재발급 {key}({:02}:{:02} 회차): {reason}", starts / 3600, starts / 60 % 60));
     }
 
     fn record(&self, key: &KeyName, issue: &Issue) {

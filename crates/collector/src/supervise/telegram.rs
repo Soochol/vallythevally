@@ -164,10 +164,10 @@ fn classify_stage_failed(date: u32, message: &str) -> (AlertCode, String, String
         );
     }
     if message.starts_with("토큰 재발급") {
-        let target = message.split(':').next().unwrap_or("token_reissue").trim().replace(' ', "_");
+        let round = message.split(": ").next().unwrap_or("token_reissue").trim().replace(' ', "_");
         return (
             AlertCode::StageDegraded,
-            target,
+            format!("{round}:{date}"),
             "정기 토큰 재발급 실패".to_owned(),
             "collector status --state ~/.local/state/vallythevally/collector".to_owned(),
         );
@@ -412,8 +412,9 @@ impl AlertTelegram {
             .filter(|day| day.state == CoverageState::Complete)
             .map(|day| day.date)
             .collect();
+        let unsent = self.pipeline.peek_deferred_p2();
         for fp in self.pipeline.active_fingerprints() {
-            if fp.source != AlertSource::Supervise {
+            if fp.source != AlertSource::Supervise || unsent.iter().any(|item| item.fingerprint == fp) {
                 continue;
             }
             match fp.code {
