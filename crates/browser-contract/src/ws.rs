@@ -78,6 +78,7 @@ pub enum ServerMessage {
     /// 봉 확정. 연결이 살아 있는 동안 끝난 봉마다 순서대로 온다. 다음 체결이 없어도 봉이 끝나는 시각에 온다.
     /// `incomplete`가 없으면 완전한 봉이다. `incomplete`로 보낸 봉은 나중에 조회한 값으로,
     /// 같으면 `incomplete` 없는 `confirmed`를 다시 보내고 다르면 `reload{reason: "replaced"}`를 보낸다.
+    /// 조회가 끝까지 실패하면 아무것도 더 보내지 않는다.
     Confirmed {
         sub: String,
         #[ts(type = "number")]
