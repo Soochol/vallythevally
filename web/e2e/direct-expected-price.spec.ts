@@ -1,10 +1,12 @@
 import { registeredSymbols, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
-import { BALANCE_HOLDING, captureOpening, ETF, expectFilledLadders, expectPhonePrice, expectPriceCells, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
+import { BALANCE_HOLDING, captureOpening, DAY_MS, ETF, expectFilledLadders, expectPhonePrice, expectPriceCells, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
 import { expect } from "./harness";
 import { PHONE } from "./phone";
 
 const NXT_STOCK: OpeningOptions = { nxtEnabled: true, lastTradeMs: tradingMs("08:49:59") };
 const PREVIOUS_CLOSE = { previousClose: 35_000 };
+const UNTRADED_TODAY: OpeningOptions = { nxtEnabled: true, lastTradeMs: tradingMs("19:59:00") - DAY_MS };
+const KRX_PREVIOUS_CLOSE = 35_200;
 
 const PHONE_STOCKS = [
   { name: "NXT 거래 종목", id: "nxt", options: NXT_STOCK, expectedRate: "+2.00%", tradedRate: "+1.86%", trade: PREVIOUS_CLOSE },
@@ -24,6 +26,25 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     await captureOpening(app, "nxt-opening-0855");
     sendBook(app, "08:55:02", 35_350, 35_350);
     await expectPriceCells(app, { price: "35,350*", change: "+350", changeRate: "+1.00%" });
+  });
+
+  test("전날 NXT 19:59 체결 뒤 당일 체결이 없는 종목도 예상체결가와 *로 바뀌고 KRX 전일 종가 기준 등락률을 보인다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, UNTRADED_TODAY);
+    await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
+    sendBook(app, "08:55:01", 35_700, 35_700, ETF, KRX_PREVIOUS_CLOSE);
+    await expectFilledLadders(app, 35_705, 35_700);
+    await captureOpening(app, "nxt-untraded-book");
+    await expectPriceCells(app, { price: "35,700*", change: "+500", changeRate: "+1.42%" });
+    await captureOpening(app, "nxt-untraded-0855");
+  });
+
+  test("당일 체결이 없는 NXT 종목의 호가 미니 그리드 머리도 KRX 전일 종가 기준 예상체결 등락률을 보인다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, { ...UNTRADED_TODAY, tape: true });
+    await expect(page.getByTestId("tape-price-0")).toHaveText("35,400");
+    sendBook(app, "08:55:01", 35_700, 35_700, ETF, KRX_PREVIOUS_CLOSE);
+    await expect(page.getByTestId("tape-expected-0")).toContainText("35,700");
+    await expect(page.getByTestId("tape-price-0")).toHaveText("35,700*");
+    await expect(page.getByTestId("tape-rate-0")).toHaveText("+1.42%");
   });
 
   test("예상체결가를 보이던 줄은 09:00이 지나도 그대로이고 09:00:20 첫 체결이 오면 체결가로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
@@ -164,6 +185,12 @@ test.describe("휴대폰의 장 시작 동시호가", () => {
     await expectPhonePrice(phone, "35,700* 예상체결", "+0.85%");
     sendTrade(phone, "09:00:20", 35_650, 50_000);
     await expectPhonePrice(phone, "35,650", "+0.71%");
+  });
+
+  test("휴대폰 관심종목의 당일 체결이 없는 NXT 종목도 KRX 전일 종가 기준 예상체결가와 *로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
+    const phone = await openPhoneOpening({ page, scenario, kiwoom, hub }, "watch", UNTRADED_TODAY);
+    sendBook(phone, "08:55:01", 35_700, 35_700, ETF, KRX_PREVIOUS_CLOSE);
+    await expectPhonePrice(phone, "35,700* 예상체결", "+1.42%");
   });
 
   for (const { screen, label } of [{ screen: "home", label: "시장" }, { screen: "watch", label: "관심종목" }, { screen: "rank", label: "순위" }] as const) {
