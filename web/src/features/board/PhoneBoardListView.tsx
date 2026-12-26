@@ -14,7 +14,7 @@ import {
   RankingIcon,
   SearchIcon,
 } from "../../ui/icons";
-import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
+import { PhoneImportantNoticeBanner } from "../community/PhoneImportantNoticeBanner";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
@@ -120,7 +120,7 @@ export function PhoneBoardListView({
 
       <div className="phone-shell-scroll">
         <div className="phone-board-body">
-          <ImportantNoticeBanner />
+          <PhoneImportantNoticeBanner />
 
           <div className="phone-board-controls">
             <button
