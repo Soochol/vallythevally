@@ -15,6 +15,7 @@ export interface DictionaryArg {
   readonly help: string;
   readonly initial: string;
   readonly optional: boolean;
+  readonly step?: number;
 }
 
 export interface DictionaryEntry {
@@ -26,6 +27,7 @@ export interface DictionaryEntry {
   readonly description: string;
   readonly note?: string;
   readonly args: readonly DictionaryArg[];
+  readonly variadic?: boolean;
   readonly insert: string;
   readonly example: string;
   readonly synonyms: readonly string[];

@@ -6,6 +6,7 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
+import { boundNames, definedNames, tokenize } from "./lexer";
 import { addPlotLine, codeNumbers, isOwnNumber, plotCalls, relabelForNumber, removeDrawn, renamePlot } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
@@ -31,6 +32,7 @@ const BASES = [
   '# 메모\nn = param(20, 5, 60, label="기간")\npower = sum(program_net, n) / sum(value, n) * 100\nplot(power, "힘")\nplot(ema(power, 9), "신호")\n',
   'def gap(n):\n    d = close - sma(close, n)\n    return d\n\nplot(\n    gap(20),\n    "거리",\n)',
   'x = 1\nif x > 0:\n    y = close\nelse:\n    y = open\nplot(y, "값")',
+  'fast, slow = sma(close, 5), sma(close, 20)\nfast += 1\nif close > open:\n    top = close[1]\nelse:\n    top = open\nplot(top)\nplot(fast)',
 ];
 
 const caretsOf = (base: string) => [...new Set([0, base.length, ...[...base.matchAll(/[(,=\n)*]/g)].map((match) => match.index + 1)])];
@@ -230,5 +232,95 @@ describe("역슬래시가 든 선 이름", () => {
     const source = 'plot(close, "a\\d\\n5")';
     const renamed = renamePlot(source, labels(source)![0]!, `${labels(source)![0]!} 2`);
     expect(labels(renamed.source)).toEqual([renamed.renamed!.to]);
+  });
+});
+
+const labelsOf = (source: string) => {
+  const read = script.analyzeIndicator(source);
+  return read.ok ? read.indicator.plots.map((plot) => plot.label) : read.diagnostics.map((one) => one.message);
+};
+
+describe("새 표기", () => {
+  it("대입 연산은 한 토큰이고 거듭제곱과 몫 연산은 그대로다", () => {
+    const texts = tokenize("a += 1\nb -= 2 ** 3\nc *= 4 // 5\nd /= 6").filter((token) => token.kind === "op").map((token) => token.text);
+    expect(texts).toEqual(["+=", "-=", "**", "*=", "//", "/="]);
+  });
+
+  it("대입한 이름은 여러 대상, 대입 연산, 들여쓴 줄, 반복 변수, 함수 이름까지 세고 이름 있는 인수와 첨자 안은 세지 않는다", () => {
+    const source = 'a, b = 5, 20\nc += close[a]\nif close > open:\n    d = sma(close, n=b)\nfor i in range(3):\n    e -= i\ndef f(g, h=2):\n    return g\nplot(a, color=close > open)';
+    expect([...definedNames(source)].sort()).toEqual(["a", "b", "c", "d", "e", "f", "i"]);
+    expect([...boundNames(source)].sort()).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+  });
+
+  it.each([
+    "fast = close\nplot(fast)",
+    "fast = close\nplot((fast))",
+    "fast = close\nplot(((fast)), shift=1)",
+    "fast = close\nplot(x=fast, shift=1)",
+    "plot(high)\nplot(low, shift=1)",
+    'k, d = stoch()\nplot(k)\nplot(d, "느린 선")',
+  ])("이름을 뺀 선 %j의 이름을 언어와 똑같이 읽는다", (source) => {
+    expect(plotCalls(source).map((plot) => plot.label)).toEqual(labelsOf(source));
+  });
+
+  it.each([
+    ["fast = close\nplot(fast)", 'fast = close\nplot(fast, "새 이름")'],
+    ["fast = close\nplot((fast), shift=1)", 'fast = close\nplot((fast), "새 이름", shift=1)'],
+    ["fast = close\nplot(x=fast, shift=1)", 'fast = close\nplot(x=fast, label="새 이름", shift=1)'],
+    ["fast = close\nplot(\n    fast,\n)", 'fast = close\nplot(\n    fast, "새 이름",\n)'],
+  ])("이름을 뺀 선 %j에 이름을 바꾸면 이름을 적어 넣는다", (source, renamed) => {
+    const edit = renamePlot(source, "fast", "새 이름");
+    expect(edit.source).toBe(renamed);
+    expect(labelsOf(edit.source)).toEqual(["새 이름"]);
+  });
+
+  it("겹치지 않는 이름을 고를 때 이름을 뺀 선도 센다", () => {
+    expect(renamePlot('a = close\nplot(a)\nplot(open, "b")', "b", "a").renamed).toEqual({ from: "b", to: "a 2" });
+    expect(insert('fast = close\nplot(fast, "종가")\nplot(open)', "close").source).toBe('fast = close\nplot(fast, "종가")\nplot(open)\nplot(close, "종가 2")');
+  });
+
+  it("이름을 뺀 선을 지우고, 마지막 선은 지우지 않는다", () => {
+    expect(removeDrawn("a = close\nb = open\nplot(a)\nplot(b)", "a", accepts)).toBe("a = close\nb = open\nplot(b)");
+    expect(removeDrawn("a = close\nplot(a)", "a", accepts)).toBe("a = close\nplot(a)");
+  });
+
+  it("선을 더할 때 이름을 뺀 선과 겹치지 않는 이름을 고른다", () => {
+    const added = addPlotLine('ma20 = close\nplot(ma20)\nplot(sma(close, 10), "ma10")', accepts)!;
+    expect(added.label).toBe("ma20 2");
+    expect(labelsOf(added.source)).toEqual(["ma20", "ma10", "ma20 2"]);
+  });
+
+  it("이름을 뺀 선까지 세어 열여섯 개면 선을 더하지 않는다", () => {
+    const drawing = (count: number) => {
+      const names = Array.from({ length: count }, (_, index) => `v${index}`);
+      return [...names.map((name) => `${name} = close`), ...names.map((name) => `plot(${name})`), 'plot(sma(close, 3), "3")'].join("\n");
+    };
+    expect(addPlotLine(drawing(14), accepts)).not.toBeNull();
+    expect(accepts(drawing(15))).toBe(true);
+    expect(addPlotLine(drawing(15), accepts)).toBeNull();
+  });
+
+  it("이름을 뺀 선은 옮기기 숫자를 끌어도 이름을 적어 넣지 않는다", () => {
+    const source = "ma20 = sma(close, 20)\nplot(ma20, shift=21)";
+    expect(relabelForNumber(source, "ma20", 20, 21)).toEqual({ source, renamed: null });
+  });
+
+  it("대입 연산 줄의 숫자는 그 변수에 잇고, 사용자가 가린 함수의 숫자는 잡지 않는다", () => {
+    expect(codeNumbers("x = 0\nx += sma(close, 5)\nplot(x)")[0]!.variable).toBe("x");
+    expect(codeNumbers("a, b = sma(close, 5), 1\nplot(a)")[0]!.variable).toBeNull();
+    expect(codeNumbers("def sma(a, n):\n    return a\nplot(sma(close, 20))")).toEqual([]);
+  });
+
+  it("봉마다 갈리는 if 안의 빈 줄에 넣으면 else 뒤 블록 밖에 넣는다", () => {
+    const source = "if close > open:\n    y = close\n\nelse:\n    y = open\nplot(y)";
+    const added = insert(source, "close", source.indexOf("\n\n") + 1);
+    expect(added.source).toBe('if close > open:\n    y = close\n\nelse:\n    y = open\nplot(close, "종가")\nplot(y)');
+    expect(accepts(added.source)).toBe(true);
+  });
+
+  it("대입하는 이름 위에 놓으면 그 이름을 바꾸지 않고 새 줄로 넣는다", () => {
+    const source = "a, b = 5, 20\nplot(sma(close, a))";
+    expect(drop(source, "high", 0).source).toBe(`a, b = 5, 20\nplot(high, "고가")\nplot(sma(close, a))`);
+    expect(drop("x = close\nx += 1\nplot(x)", "high", "x = close\n".length).kind).toBe("line");
   });
 });

@@ -32,7 +32,7 @@ export interface CodeLine {
   readonly tokens: readonly CodeToken[];
 }
 
-const PATTERN = new RegExp(String.raw`(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|(` + NAME_PATTERN + String.raw`)|(\*\*|\/\/|==|!=|<=|>=|[^])`, "g");
+const PATTERN = new RegExp(String.raw`(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|(` + NAME_PATTERN + String.raw`)|(\*\*|\/\/|==|!=|<=|>=|\+=|-=|\*=|\/=|[^])`, "g");
 const KINDS: readonly (CodeTokenKind | null)[] = ["newline", null, "comment", "string", "number", "name", "op"];
 
 export function tokenize(source: string): CodeToken[] {
@@ -106,7 +106,7 @@ export function lineAt(lines: readonly CodeLine[], offset: number): number {
   return index < 0 ? lines.length - 1 : index;
 }
 
-const continuesBlock = (line: CodeLine) => line.indented || line.tokens[0]?.text === "elif" || line.tokens[0]?.text === "else";
+export const continuesBlock = (line: CodeLine) => line.indented || line.tokens[0]?.text === "elif" || line.tokens[0]?.text === "else";
 const hasCode = (line: CodeLine) => line.tokens.some(isCode);
 
 export function blockEnd(lines: readonly CodeLine[], index: number): number {
@@ -120,3 +120,37 @@ export function blockEnd(lines: readonly CodeLine[], index: number): number {
 }
 
 export const isBlankLine = (line: CodeLine) => line.tokens.length === 0;
+
+export const ASSIGN_OPS: readonly string[] = ["=", "+=", "-=", "*=", "/="];
+
+export function targetsOf(line: CodeLine): CodeToken[] {
+  const tokens = line.tokens.filter(isCode);
+  if (tokens[0]?.text === "for") return tokens.slice(1, 2);
+  const names: CodeToken[] = [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (depth === 0 && ASSIGN_OPS.includes(token.text)) return names;
+    if (depth === 0 && token.kind === "name") names.push(token);
+    depth += depthStep(token);
+  }
+  return [];
+}
+
+export function definedNames(source: string): Set<string> {
+  return new Set(codeLines(source).flatMap((line) => {
+    const [first, second] = line.tokens.filter(isCode);
+    if (first?.text !== "def") return targetsOf(line).map((token) => token.text);
+    return second?.kind === "name" ? [second.text] : [];
+  }));
+}
+
+export function boundNames(source: string): Set<string> {
+  const params = codeLines(source).flatMap((line) => {
+    const tokens = line.tokens.filter(isCode);
+    if (tokens[0]?.text !== "def") return [];
+    return tokens.filter((token, index) => token.kind === "name" && (tokens[index - 1]?.text === "(" || tokens[index - 1]?.text === ",")).map((token) => token.text);
+  });
+  return new Set([...definedNames(source), ...params]);
+}
+
+export const isStatement = (source: string) => codeLines(source).some((line) => targetsOf(line).length > 0 || ["def", "if", "for"].includes(line.tokens[0]?.text ?? ""));

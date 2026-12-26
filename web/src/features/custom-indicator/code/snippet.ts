@@ -2,9 +2,9 @@ import { ENTRIES, findEntry } from "../dictionary/dictionary";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
-import { blockEnd, codeCalls, codeLines, isBlankLine, isCode, lineAt, tokenize, type CodeToken } from "./lexer";
+import { ASSIGN_OPS, blockEnd, boundNames, codeCalls, codeLines, continuesBlock, definedNames, isBlankLine, isCode, isStatement, lineAt, targetsOf, tokenize } from "./lexer";
 import { freshName } from "./names";
-import { drawCalls, plotCalls, quoted } from "./plots";
+import { drawCalls, labelChange, plotCalls, quoted } from "./plots";
 
 export interface CodeSelection {
   readonly from: number;
@@ -25,7 +25,7 @@ export interface SnippetPlan {
 }
 
 const HOLE_WORDS = new Set(["and", "or", "not", "if", "else", "return"]);
-const HOLE_OPS = new Set(["(", "[", ",", "=", "+", "-", "*", "/", "//", "%", "**", "<", ">", "<=", ">=", "==", "!="]);
+const HOLE_OPS = new Set(["(", "[", ",", ...ASSIGN_OPS, "+", "-", "*", "/", "//", "%", "**", "<", ">", "<=", ">=", "==", "!="]);
 const KEYWORDS = new Set(["def", "return", "if", "elif", "else", "for", "in", "and", "or", "not", "True", "False"]);
 
 function planned(source: string, kind: SnippetPlan["kind"], changes: readonly CodeChange[], label: string): SnippetPlan {
@@ -34,32 +34,26 @@ function planned(source: string, kind: SnippetPlan["kind"], changes: readonly Co
   return { kind, changes, source: applyChanges(source, changes), caret, label };
 }
 
-function assignedNames(tokens: readonly CodeToken[]): Set<string> {
-  const names = tokens.flatMap((token, index) => {
-    const next = tokens[index + 1]?.text;
-    const previous = tokens[index - 1]?.text;
-    return token.kind === "name" && (next === "=" || previous === "def") ? [token.text] : [];
-  });
-  return new Set(names);
-}
+const targetStarts = (source: string): Set<number> => new Set(codeLines(source).flatMap((line) => targetsOf(line).map((token) => token.from)));
 
 function relabelled(snippet: string, source: string): string {
   const taken = new Set(drawCalls(source).map((drawn) => drawn.label));
-  const labels = drawCalls(snippet).map((plot) => {
+  const labels = drawCalls(snippet).flatMap((plot) => {
     const label = freshName(plot.label, taken);
     taken.add(label);
-    return { from: plot.labelArg.from, to: plot.labelArg.to, insert: quoted(label) };
+    return label === plot.label ? [] : [labelChange(plot, label)];
   });
   return applyChanges(snippet, labels);
 }
 
 function renamedVariables(snippet: string, source: string): string {
   const tokens = tokenize(snippet).filter(isCode);
-  const taken = assignedNames(tokenize(source).filter(isCode));
-  const renames = new Map([...assignedNames(tokens)].filter((name) => taken.has(name)).map((name) => [name, freshName(name, taken, "")]));
+  const taken = definedNames(source);
+  const renames = new Map([...definedNames(snippet)].filter((name) => taken.has(name)).map((name) => [name, freshName(name, taken, "")]));
+  const targets = targetStarts(snippet);
   const changes = tokens.flatMap((token, index) => {
     const name = token.kind === "name" ? renames.get(token.text) : undefined;
-    const keyword = tokens[index + 1]?.text === "=" && (tokens[index - 1]?.text === "(" || tokens[index - 1]?.text === ",");
+    const keyword = tokens[index + 1]?.text === "=" && !targets.has(token.from);
     return name && !keyword ? [{ from: token.from, to: token.to, insert: name }] : [];
   });
   return applyChanges(snippet, changes);
@@ -76,7 +70,7 @@ const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill"]);
 function lineSnippet(entry: DictionaryEntry): string {
   if (entry.kind === "recipe") return entry.insert;
   if (entry.kind === "syntax") return DRAWS.has(entry.name) ? entry.insert : entry.example;
-  return plotLine(entry.insert, entry.ko, entry.condition);
+  return isStatement(entry.insert) ? entry.example : plotLine(entry.insert, entry.ko, entry.condition);
 }
 
 interface Expression {
@@ -85,10 +79,9 @@ interface Expression {
 }
 
 function expressionOf(entry: DictionaryEntry): Expression | null {
-  if (entry.kind === "material" || entry.kind === "function") return { text: entry.insert, compound: false };
   if (entry.name === "param") return { text: entry.insert.slice(entry.insert.indexOf("param(")), compound: false };
-  if (entry.kind === "recipe" || DRAWS.has(entry.name) || entry.name === "def") return null;
-  return { text: entry.insert, compound: true };
+  if (entry.kind === "recipe" || DRAWS.has(entry.name) || isStatement(entry.insert)) return null;
+  return { text: entry.insert, compound: entry.kind === "syntax" && !entry.insert.endsWith("]") };
 }
 
 function atEndOfBlock(source: string, offset: number, text: string): CodeChange {
@@ -96,7 +89,8 @@ function atEndOfBlock(source: string, offset: number, text: string): CodeChange 
   const lines = codeLines(source);
   const index = lineAt(lines, offset);
   const line = lines[index]!;
-  const followedByBlock = lines.slice(index + 1).find((one) => !isBlankLine(one))?.indented === true;
+  const following = lines.slice(index + 1).find((one) => !isBlankLine(one));
+  const followedByBlock = following !== undefined && continuesBlock(following);
   if (isBlankLine(line) && !followedByBlock) return { from: line.from, to: line.to, insert: text };
   let end = blockEnd(lines, index);
   if (offset >= source.length) end = source.replace(/\s+$/, "").length;
@@ -136,32 +130,32 @@ function targetAt(source: string, offset: number): Target | null {
   const tokens = tokenize(source).filter(isCode);
   const index = tokens.findIndex((token) => token.kind === "name" && token.from <= offset && offset <= token.to);
   const token = tokens[index];
-  if (!token || KEYWORDS.has(token.text) || tokens[index + 1]?.text === "=" || tokens[index - 1]?.text === "def") return null;
+  if (!token || KEYWORDS.has(token.text) || targetStarts(source).has(token.from) || tokens[index + 1]?.text === "=" || tokens[index - 1]?.text === "def") return null;
   if (tokens[index + 1]?.text !== "(") return { from: token.from, to: token.to, call: false, name: token.text };
   const call = codeCalls(source).find((one) => one.from === token.from);
   if (!call?.closed || call.name === "plot" || call.name === "param") return null;
   return { from: call.from, to: call.to, call: true, name: call.name };
 }
 
-const nameOf = (word: string) => findEntry(word)?.ko ?? word;
-
 function wrapped(entry: DictionaryEntry, inner: string): string | null {
   const first = entry.args[0]?.name;
-  if (entry.kind !== "function" || entry.condition || (first !== "x" && first !== "a")) return null;
+  if (entry.kind !== "function" || entry.condition || isStatement(entry.insert) || (first !== "x" && first !== "a")) return null;
   const argument = codeCalls(entry.insert)[0]?.args[0];
   return argument ? applyChanges(entry.insert, [{ from: argument.from, to: argument.to, insert: inner }]) : null;
 }
 
 function targetPlan(source: string, target: Target, entry: DictionaryEntry): SnippetPlan | null {
   const old = source.slice(target.from, target.to);
+  const known = boundNames(source).has(target.name) ? undefined : findEntry(target.name);
+  const named = known?.ko ?? target.name;
   if (entry.kind === "material" && !target.call) {
-    if (target.name === entry.name) return planned(source, "same", [], `이미 ${entry.ko}입니다`);
-    return planned(source, "replace", [{ from: target.from, to: target.to, insert: entry.insert }], `${nameOf(target.name)} 대신 ${entry.ko}`);
+    if (known?.name === entry.name) return planned(source, "same", [], `이미 ${entry.ko}입니다`);
+    return planned(source, "replace", [{ from: target.from, to: target.to, insert: entry.insert }], `${named} 대신 ${entry.ko}`);
   }
-  if (!target.call && findEntry(target.name)?.kind === "function") return null;
+  if (!target.call && known?.kind === "function") return null;
   const insert = wrapped(entry, old);
   if (insert === null) return null;
-  return planned(source, "wrap", [{ from: target.from, to: target.to, insert }], `${target.call ? "이 계산" : nameOf(target.name)}에 ${entry.ko} 씌우기`);
+  return planned(source, "wrap", [{ from: target.from, to: target.to, insert }], `${target.call ? "이 계산" : named}에 ${entry.ko} 씌우기`);
 }
 
 function firstAccepted(source: string, accepts: Accepts, candidates: readonly (() => SnippetPlan | null)[]): SnippetPlan | null {
