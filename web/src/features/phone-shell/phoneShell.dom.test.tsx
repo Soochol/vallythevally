@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useCallback } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { applyTheme } from "../../persist/theme";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
@@ -127,6 +127,10 @@ afterEach(() => {
 });
 
 describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한", () => {
+  beforeAll(async () => {
+    await findScreen();
+  }, 30_000);
+
   it("단일 행 헤더와 아래 다섯 칸으로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {
     const activeSubs = { home: 0, watch: 0 };
     const subEvents: string[] = [];
