@@ -601,9 +601,9 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   for (const period of [5, 10, 20]) {
-    const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
-    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
-    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+    await detail.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
     await expect(current.locator(`[data-indicator-group-item="ma${period}"]`)).toHaveAttribute("data-indicator-state", "hidden");
   }
   await closeGear(page);
@@ -630,7 +630,8 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await expect(ma5Item).toBeVisible();
   await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
-  await detail.locator('[data-ma-line="ma5"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
+  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
+  await detail.getByRole("button", { name: "지표 보이기", exact: true }).click();
   await closeGear(page);
   await expect(ma5Item).not.toHaveAttribute("data-indicator-state", "hidden");
   await expect(pill).toBeVisible();
@@ -654,9 +655,9 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
   for (const period of [5, 10, 20, 60]) {
-    const lineRow = detail.locator(`[data-ma-line="ma${period}"]`);
-    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
-    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+    await detail.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
   await closeGear(page);
   await expect(rightPanel).toBeHidden();
@@ -673,7 +674,8 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   await expect(ma20Item).toBeVisible();
   await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(detail).toBeVisible();
-  await detail.locator('[data-ma-line="ma20"]').getByRole("button", { name: "지표 보이기", exact: true }).click();
+  await detail.getByRole("button", { name: "이동평균 20", exact: true }).click();
+  await detail.getByRole("button", { name: "지표 보이기", exact: true }).click();
   await closeGear(page);
   await expect(pill).toBeVisible();
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
@@ -836,9 +838,9 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await openSettingsFromLegend(page, current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-name]'));
   await expect(yDetail).toBeVisible();
   for (const period of [20, 60, 120]) {
-    const lineRow = yDetail.locator(`[data-ma-line="y-ma${period}"]`);
-    await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
-    await expect(lineRow.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
+    await yDetail.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+    await yDetail.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+    await expect(yDetail.getByRole("button", { name: "지표 보이기", exact: true })).toBeVisible();
   }
   await closeGear(page);
   await expect(yPanel).toBeHidden();

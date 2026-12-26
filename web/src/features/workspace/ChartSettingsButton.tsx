@@ -2,8 +2,9 @@ import { keyTitle } from "../../lib/hotkeys";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
+import { CogIcon } from "../../ui/icons";
 
-export function ChartSettingsButton({ cellId, variant = "dock", onToggle }: { cellId: WindowId; variant?: "dock" | "window"; onToggle?: () => void }) {
+export function ChartSettingsButton({ cellId, variant = "dock", text = true, onToggle }: { cellId: WindowId; variant?: "dock" | "window"; text?: boolean; onToggle?: () => void }) {
   const open = useSelectionStore((s) => s.indicatorWindow?.cellId === cellId);
   const keys = useActionKeys();
   const className = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
@@ -11,7 +12,7 @@ export function ChartSettingsButton({ cellId, variant = "dock", onToggle }: { ce
   return (
     <button
       type="button"
-      className={`${className} chart-panel-text`}
+      className={text ? `${className} chart-panel-text` : className}
       data-chart-panel-toggle={cellId}
       aria-label="지표·설정"
       aria-pressed={open}
@@ -22,7 +23,7 @@ export function ChartSettingsButton({ cellId, variant = "dock", onToggle }: { ce
         onToggle?.();
       }}
     >
-      지표·설정
+      {text ? "지표·설정" : <CogIcon size={14} />}
     </button>
   );
 }

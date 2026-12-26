@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { editablePartsOf, KINDS, type IndicatorKind } from "../../chart/indicators/kinds";
 import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type LegendTarget } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { LegendPopover } from "./LegendPopover";
+import { useIndicatorGhost } from "./ghost";
+import { IndicatorCard } from "./IndicatorCard";
 import { openIndicatorBubble } from "./open";
 
 vi.mock("../../chart/indicators/validate", () => ({
@@ -36,6 +38,7 @@ beforeEach(() => {
   installDomShims();
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useSelectionStore.setState({ activeCell: cellId, dialog: null, chartPop: null, indicatorWindow: null });
+  useIndicatorGhost.setState({ current: null });
 });
 
 resetDomAfterEach();
@@ -51,7 +54,7 @@ function renderPop(target: LegendTarget, rowId: string) {
     </section>
   );
   const view = render(<>{chart}</>);
-  view.rerender(<>{chart}<LegendPopover cellId={cellId} target={target} onClose={onClose} /></>);
+  view.rerender(<>{chart}<IndicatorCard cellId={cellId} target={target} onClose={onClose} /></>);
   return onClose;
 }
 
@@ -81,14 +84,71 @@ test("이름의 카드에서 같은 지표를 하나 더 넣고 그 지표의 �
   expect(useSelectionStore.getState().chartPop).toEqual({ kind: "legend", cellId, target: { kind: "name", indicatorId: added.id } });
 });
 
-test("이동평균 카드는 선을 고치고 더하는 기간 단추를 그대로 가진다", () => {
+test("이동평균 카드는 선을 골라 고치고 기간 단추로 더하고 고른 선만 지운다", async () => {
   const line = ofKind("ma")[0]!;
   renderPop({ kind: "name", indicatorId: line.id }, line.id);
-  const settings = screen.getByRole("region", { name: "이동평균 설정" });
-  expect(settings.querySelectorAll("[data-ma-line]")).toHaveLength(5);
-  fireEvent.click(within(settings).getByRole("button", { name: "이동평균 240" }));
+  const chooser = screen.getByRole("group", { name: "이동평균 기간" });
+  const settings = () => screen.getByRole("region", { name: "이동평균 설정" });
+  expect(within(chooser).getAllByRole("button", { pressed: false })).toHaveLength(4);
+  expect(settings().getAttribute("data-ma-line")).toBe(line.id);
+
+  fireEvent.click(within(chooser).getByRole("button", { name: "이동평균 60" }));
+  const sixty = indicators().find((item) => item.spec.kind === "ma" && item.spec.period === 60)!;
+  expect(settings().getAttribute("data-ma-line")).toBe(sixty.id);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "이동평균 60" }));
+  fireEvent.change(within(settings()).getByRole("textbox", { name: "기간" }), { target: { value: "61" } });
+  await waitFor(() => expect(indicators().find((item) => item.id === sixty.id)!.spec).toMatchObject({ period: 61 }));
+
+  fireEvent.click(screen.getByRole("button", { name: "이동평균 240 추가" }));
   expect(ofKind("ma")).toHaveLength(6);
-  expect(screen.getByRole("button", { name: "끄기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "이동평균 240" }).getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(screen.getByRole("button", { name: "이 선 지우기" }));
+  expect(ofKind("ma")).toHaveLength(5);
+  expect(ofKind("ma").some((item) => item.spec.kind === "ma" && item.spec.period === 240)).toBe(false);
+});
+
+test("처음 값으로는 지표의 기본값으로, 바꾸기 전으로는 카드를 열 때 값으로 돌린다", async () => {
+  const id = useLayoutStore.getState().addIndicator(cellId, { kind: "rsi", period: 30, signal: null }, { colors: ["ind-3"], width: 4 }, "panel")!;
+  renderPop({ kind: "name", indicatorId: id }, id);
+  expect(screen.queryByRole("button", { name: "바꾸기 전으로" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "처음 값으로" }));
+  await waitFor(() => expect(ofKind("rsi")[0]).toMatchObject({ spec: { period: 14 }, style: { width: 1 } }));
+
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기 전으로" }));
+  await waitFor(() => expect(ofKind("rsi")[0]).toMatchObject({ spec: { period: 30 }, style: { width: 4 } }));
+});
+
+test("막대를 끄는 동안 저장은 그대로이고 이전 선만 겹치며 놓으면 한 번에 저장한다", async () => {
+  const id = addRsi();
+  renderPop({ kind: "name", indicatorId: id }, id);
+  const slider = screen.getByRole("slider", { name: "기간 막대" });
+
+  fireEvent.pointerDown(slider, { button: 0 });
+  fireEvent.change(slider, { target: { value: "40" } });
+  await waitFor(() => expect((screen.getByRole("textbox", { name: "기간" }) as HTMLInputElement).value).toBe("40"));
+  expect(ofKind("rsi")[0]!.spec).toMatchObject({ period: 14 });
+  expect(useIndicatorGhost.getState().current?.config.spec).toMatchObject({ period: 14 });
+
+  fireEvent.pointerUp(window);
+  await waitFor(() => expect(ofKind("rsi")[0]!.spec).toMatchObject({ period: 40 }));
+  expect(useIndicatorGhost.getState().current).toBeNull();
+});
+
+test("−와 ＋는 한 칸씩 바꾸고 이전 선을 겹치며, 색과 굵기만 바꿀 때는 겹치지 않는다", async () => {
+  const id = addRsi();
+  renderPop({ kind: "name", indicatorId: id }, id);
+
+  fireEvent.click(screen.getByRole("button", { name: "3" }));
+  await waitFor(() => expect(ofKind("rsi")[0]!.style.width).toBe(3));
+  expect(useIndicatorGhost.getState().current).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "기간 늘리기" }));
+  await waitFor(() => expect(ofKind("rsi")[0]!.spec).toMatchObject({ period: 15 }));
+  expect(useIndicatorGhost.getState().current?.config.spec).toMatchObject({ period: 14 });
+  fireEvent.click(screen.getByRole("button", { name: "기간 줄이기" }));
+  await waitFor(() => expect(ofKind("rsi")[0]!.spec).toMatchObject({ period: 14 }));
 });
 
 const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };
@@ -206,4 +266,32 @@ test("바깥에서 되돌리면 카드의 초안도 맞춰져 다음 편집에 �
     stop();
     clearSettingsHistory();
   }
+});
+
+const BUILTIN_KINDS = (Object.keys(KINDS) as IndicatorKind[]).filter((kind) => kind !== "custom");
+
+test.each(BUILTIN_KINDS)("%s 카드는 그 지표의 모든 설정값과 부분 색을 담는다", (kind) => {
+  const spec = KINDS[kind].defaults;
+  const id = useLayoutStore.getState().addIndicator(cellId, spec, { colors: ["ind-1"], width: 1 }, KINDS[kind].place === "price" ? "price" : "panel")
+    ?? indicators().find((item) => item.spec.kind === kind)!.id;
+  renderPop({ kind: "name", indicatorId: id }, id);
+  const card = within(screen.getByRole("dialog"));
+
+  for (const field of KINDS[kind].fields) {
+    if (field.type === "flag") {
+      const shown = !field.visibleWhen || field.visibleWhen.oneOf.includes(String((spec as unknown as Record<string, unknown>)[field.visibleWhen.key]));
+      expect(card.queryAllByRole("switch", { name: field.label }), field.key).toHaveLength(shown ? 1 : 0);
+    } else if (field.type === "choice" || field.type === "method") {
+      expect(card.getByRole("group", { name: field.label }), field.key).toBeTruthy();
+    } else if (field.type === "percent") {
+      expect(card.getByRole("slider", { name: field.label }), field.key).toBeTruthy();
+    } else {
+      expect(card.getByRole("textbox", { name: field.label }), field.key).toBeTruthy();
+      expect(card.getByRole("button", { name: `${field.label} 늘리기` }), field.key).toBeTruthy();
+      if (field.type === "optionalInt") expect(card.getByRole("switch", { name: field.toggle }), field.key).toBeTruthy();
+      else expect(card.getByRole("slider", { name: `${field.label} 막대` }), field.key).toBeTruthy();
+    }
+  }
+  for (const part of editablePartsOf(spec)) expect(card.getByText(part.label), part.id).toBeTruthy();
+  expect(card.getByRole("button", { name: "처음 값으로" })).toBeTruthy();
 });

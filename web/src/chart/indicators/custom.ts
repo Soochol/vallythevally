@@ -111,8 +111,6 @@ export function customParams(spec: CustomSpec): CustomParam[] {
   }));
 }
 
-export const keptOutOfStorage = new Set<string>();
-
 export function storedSpec(spec: IndicatorSpec): IndicatorSpec {
   return isCustom(spec) && spec.definition !== null ? { ...spec, definition: null } : spec;
 }

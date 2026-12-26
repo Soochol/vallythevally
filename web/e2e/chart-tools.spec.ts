@@ -118,7 +118,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
   const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
   const palette = detail.getByRole("group", { name: "색상표", exact: true });
   await expect(palette).toBeVisible();
   await expect(palette.getByRole("button")).toHaveCount(40);
@@ -130,7 +130,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
-  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
   await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
 });
 
@@ -140,7 +140,7 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
   const panel = legendCard(page);
   const detail = detailRegion(page, "이동평균 설정");
-  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
   if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();

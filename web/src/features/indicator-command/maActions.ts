@@ -1,6 +1,7 @@
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { initialColorsFor, KINDS, QUICK_MA_PERIODS, type IndicatorKind, type SpecOf } from "../../chart/indicators/kinds";
-import { periodProfileOf } from "../../chart/settings";
+import { initialColorsFor, isAnchoredVwap, KINDS, QUICK_MA_PERIODS, type IndicatorKind, type IndicatorSpec, type SpecOf } from "../../chart/indicators/kinds";
+import { asOneSettingsStep } from "../../chart/settingsHistory";
+import { periodProfileOf, placementOfConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
@@ -32,6 +33,22 @@ export function addMaLine(cellId: WindowId, method: MaMethod): string | null {
   return addIndicatorCommand(cellId, spec, { colors: initialColorsFor(spec, nextColor(indicators)), width: 1 }, "price");
 }
 
+const maGroup = (cellId: WindowId, method: MaMethod) =>
+  chartWindows(useLayoutStore.getState().layout).find((item) => item.id === cellId)?.chartSettings.indicators.filter((item) => item.spec.kind === "ma" && item.spec.method === method) ?? [];
+
+export function toggleMaGroup(cellId: WindowId, method: MaMethod): void {
+  const lines = maGroup(cellId, method);
+  const visible = lines.every((line) => !line.visible);
+  asOneSettingsStep(() => {
+    for (const line of lines) useLayoutStore.getState().updateIndicator(cellId, line.id, { visible });
+  });
+}
+
+export function removeMaGroup(cellId: WindowId, method: MaMethod): void {
+  const lines = maGroup(cellId, method);
+  removeIndicatorsWithUndo(cellId, lines, `${method === "ema" ? "이동평균 지수" : "이동평균"} ${lines.length}개를 지웠습니다`);
+}
+
 export function addDefaultIndicator(cellId: WindowId, kind: IndicatorKind): string | null {
   const cell = chartWindows(useLayoutStore.getState().layout).find((item) => item.id === cellId);
   if (!cell) return null;
@@ -39,4 +56,23 @@ export function addDefaultIndicator(cellId: WindowId, kind: IndicatorKind): stri
   const draft = startDraft(null, kind);
   const style = draftStyle(draft, initialColorsFor(spec, nextColor(cell.chartSettings.indicators)));
   return addIndicatorCommand(cellId, spec, style, draft.placement);
+}
+
+function defaultSpecOf(spec: IndicatorSpec): IndicatorSpec {
+  if (spec.kind === "ma") return spec;
+  const defaults = KINDS[spec.kind].defaults;
+  return isAnchoredVwap(spec) ? { ...defaults, anchorPreset: spec.anchorPreset, anchorTime: spec.anchorTime } as IndicatorSpec : defaults;
+}
+
+export function resetToDefaults(cellId: WindowId, indicatorId: string): void {
+  const indicators = chartWindows(useLayoutStore.getState().layout).find((item) => item.id === cellId)?.chartSettings.indicators ?? [];
+  const config = indicators.find((item) => item.id === indicatorId);
+  if (!config) return;
+  const spec = defaultSpecOf(config.spec);
+  const draft = startDraft(null, spec.kind);
+  const style = draftStyle(draft, initialColorsFor(spec, nextColor(indicators.filter((item) => item.id !== indicatorId))));
+  asOneSettingsStep(() => {
+    useLayoutStore.getState().updateIndicator(cellId, indicatorId, { spec, style });
+    if (placementOfConfig(config) !== draft.placement) useLayoutStore.getState().setIndicatorPlacement(cellId, indicatorId, draft.placement);
+  });
 }

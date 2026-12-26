@@ -54,7 +54,7 @@ async function resize(page: Page) {
   await page.mouse.up();
 }
 
-test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
+test("범례 설정은 기간·색·굵기를 즉시 그리고 바꾸기 전으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
   await open(page, scenario);
   await openSettingsFromLegend(page, "rsi");
   const detail = detailRegion(page, "RSI 14 설정");
@@ -71,7 +71,7 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: [color], width: 5 });
-  await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await detail.getByRole("button", { name: "바꾸기 전으로", exact: true }).click();
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 14, signal: null });
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: ["ind-2"], width: 1 });
@@ -120,7 +120,6 @@ for (const key of ["T", "H"]) {
     await openSettingsFromLegend(page, "ma");
     const detail = detailRegion(page, "이동평균 설정");
     await detail.locator('[data-ma-line="ma"] input[data-field="period"]').fill("7");
-    await detail.getByRole("button", { name: "이동평균 7 색·굵기", exact: true }).click();
     await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
     await detail.getByRole("button", { name: "직접 고르기" }).click();
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toBeVisible();
@@ -397,6 +396,7 @@ test.describe("범례 패널 회귀", () => {
     }
     await row(page, "volume").hover();
     for (const command of ["toggle", "remove"]) await expect.poll(() => opacityOf("volume", command)).toBe("1");
+    await expect(row(page, "volume").locator("[data-indicator-command]:visible")).toHaveCount(4);
 
     await collapsePanel(page, "RSI");
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);

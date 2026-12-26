@@ -3,6 +3,7 @@ import { addIndicator, type IndicatorConfig } from "../../chart/settings";
 import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useIndicatorPreview } from "./preview";
+import { GHOST_LINGER_MS, useIndicatorGhost } from "./ghost";
 import { indicatorScrub } from "./scrub";
 
 vi.mock("../../chart/indicators/validate", () => ({ loadValidator: () => Promise.resolve(() => ({ ok: true })) }));
@@ -19,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useIndicatorPreview.getState().set(CELL, null);
+  useIndicatorGhost.setState({ current: null });
   const settings = cell().chartSettings;
   let next = 0;
   useLayoutStore.getState().setChartSettings(CELL, addIndicator(settings, { kind: "ma", method: "sma", period: 20 }, { colors: ["ind-1"], width: 1 }, () => (next++ === 0 ? "scrubbed" : "panel"), "price").settings);
@@ -72,6 +74,45 @@ test.each([
   drag.commit();
   expect(preview()).toBeNull();
   expect(cell().chartSettings.indicators.filter((i) => periodOf(i.spec) === 26)).toEqual([]);
+});
+
+const ghostPeriod = () => {
+  const ghost = useIndicatorGhost.getState().current;
+  return ghost ? periodOf(ghost.config.spec) : null;
+};
+
+test.each([
+  ["놓으면", "commit"],
+  ["취소하면", "cancel"],
+] as const)("끄는 동안 바꾸기 전 선을 겹치고 %s 지운다", async (_name, end) => {
+  const drag = indicatorScrub(CELL, "scrubbed", "period").drag()!;
+  expect(ghostPeriod()).toBeNull();
+  drag.move(30);
+  drag.move(60);
+  await Promise.resolve();
+  expect(ghostPeriod()).toBe(20);
+
+  drag[end]();
+  await Promise.resolve();
+
+  expect(ghostPeriod()).toBeNull();
+});
+
+test("키로 한 칸씩 바꾸면 처음 값의 선을 겹쳐 두었다가 마지막 누름 뒤 잠시 있다가 지운다", async () => {
+  vi.useFakeTimers();
+  try {
+    const scrub = indicatorScrub(CELL, "scrubbed", "period");
+    scrub.step(1);
+    await vi.advanceTimersByTimeAsync(GHOST_LINGER_MS - 1);
+    scrub.step(1);
+    await vi.advanceTimersByTimeAsync(GHOST_LINGER_MS - 1);
+    expect(periodOf(indicator().spec)).toBe(22);
+    expect(ghostPeriod()).toBe(20);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ghostPeriod()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("휴대폰 폭에서는 끌기를 시작하지 않는다", () => {

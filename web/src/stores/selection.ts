@@ -43,8 +43,6 @@ export type LegendTarget =
   | { readonly kind: "group"; readonly method: MaMethod };
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
-  | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
-  | { kind: "settings"; cellId: WindowId; anchor: HTMLElement }
   | { kind: "legend"; cellId: WindowId; target: LegendTarget };
 
 interface SelectionState {

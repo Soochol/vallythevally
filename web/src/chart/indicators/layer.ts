@@ -39,7 +39,7 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
+import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { isCustom, type CustomView } from "./custom";
 import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readsFeeds } from "./materials";
@@ -54,8 +54,9 @@ import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } 
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
 import { tapeMetricValue } from "./tapeVelocity";
 import { signedExtent, type ZeroAlignedRanges, zeroAlignedRanges } from "./zeroAlignedRanges";
+import { GhostLines, type GhostSource } from "./ghostLines";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
-import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, OutputId, Point } from "./protocol";
+import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, OutputId, Point, ScriptInputs } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
 import { quoteRatioValue, netQuoteTotal, quoteTotalValue } from "./quoteTotals";
 import {
@@ -153,6 +154,7 @@ export interface IndicatorRow {
   detail?: { status: string; summary: string; rows: readonly FinancialDetailRow[]; reports: readonly FinancialReport[] };
   panel: IndicatorPanelInfo | null;
   draggable?: boolean;
+  code?: boolean;
   group?: IndicatorRowGroup;
 }
 
@@ -253,6 +255,7 @@ export class IndicatorLayer {
   private readonly shown = new Map<string, Shown>();
   private readonly panelAnchors = new Map<string, OverlaySeries>();
   private readonly queue = new DrawQueue<Line>();
+  private readonly ghost: GhostLines;
   private previewId: string | null = null;
   private focusId: string | null = null;
   private configs: IndicatorConfig[] = [];
@@ -439,6 +442,7 @@ export class IndicatorLayer {
     investorDeps?: InvestorFamilyDeps,
     private readonly materialDeps?: MaterialFeedDeps,
   ) {
+    this.ghost = new GhostLines(host.chart);
     this.port = open({ message: (m) => this.onMessage(m), broken: () => this.onBroken() });
     this.replayFuture = new ReplayFutureIndicators<Line, Shown>({
       openPort: open,
@@ -624,6 +628,10 @@ export class IndicatorLayer {
     this.host.requestFrame();
   }
 
+  scriptInputs(names: readonly ChartMaterial[]): ScriptInputs {
+    return { bars: this.display, materials: this.materialColumns(names, this.display), frames: this.feeds?.frames(this.configs) ?? {} };
+  }
+
   outputPoints(configId: string): ReadonlyMap<OutputId, readonly Point[]> {
     return new Map(this.shown.get(configId)?.outputs?.map((output) => [output.id, this.replayFuture.mergedPoints(output, output.points)]));
   }
@@ -688,6 +696,37 @@ export class IndicatorLayer {
     this.volumeProfile.redraw();
   }
 
+  setGhost(config: IndicatorConfig | null): void {
+    if ((config?.id ?? null) === this.ghost.id) return;
+    this.host.guard(() => {
+      this.ghost.hold(config?.id ?? null, config ? this.ghostSources(config.id) : []);
+      this.drawGhost();
+    });
+    this.host.requestFrame();
+  }
+
+  ghostLineCount(): number {
+    return this.ghost.count;
+  }
+
+  private ghostSources(id: string): GhostSource[] {
+    const s = this.shown.get(id);
+    if (!s || !s.config.visible) return [];
+    return s.lines
+      .filter((line) => (line.shape === "line" || line.shape === "area") && line.points.length > 0)
+      .map((line) => ({ lineId: line.id, priceOverlay: line.priceOverlay === true, color: resolvePartColor(s.config, line.id, this.host.tokens()), points: [...line.points] }));
+  }
+
+  private drawGhost(): void {
+    const s = this.ghost.id === null ? undefined : this.shown.get(this.ghost.id);
+    if (!s || !s.config.visible) return this.ghost.erase();
+    this.ghost.draw((source) => ({
+      pane: this.paneOf(s.config),
+      scaleId: this.lineScaleId(s.config, source.lineId),
+      rows: source.priceOverlay ? this.overlayRows(source.points, undefined) : source.points.map((point) => this.toOverlayPoint(point, {})),
+    }));
+  }
+
   setConfigs(configs: IndicatorConfig[], panels: Panel[]): void {
     try {
       this.host.guard(() => this.applyConfigs(configs, panels));
@@ -738,6 +777,7 @@ export class IndicatorLayer {
     this.recomputePanelScales();
     const keep = new Set(configs.map((c) => c.id));
     const dropped = [...this.shown.keys()].filter((id) => !keep.has(id));
+    if (this.ghost.id !== null && !keep.has(this.ghost.id)) this.ghost.hold(null, []);
     for (const id of dropped) this.removeShown(id);
     if (dropped.length) this.port.post({ type: "drop", chart: this.port.chart, ids: dropped });
 
@@ -890,6 +930,7 @@ export class IndicatorLayer {
 
   refilter(h: History): void {
     this.host.guard(() => {
+      this.ghost.forget();
       for (const s of this.shown.values()) {
         this.clearLines(s, !this.replayFuture.isActive());
         if (s.config.visible) s.status = { kind: "pending" };
@@ -910,6 +951,7 @@ export class IndicatorLayer {
   }
 
   private resetNow(h: History, keepQuotes = false, preserveMicro = false): void {
+    this.ghost.forget();
     for (const s of this.shown.values()) {
       if (keepQuotes && (usesQuoteTotalsFeed(s.config.spec) || isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
       this.clearLines(s, !this.replayFuture.isActive());
@@ -1023,6 +1065,7 @@ export class IndicatorLayer {
   }
 
   private clearNow(): void {
+    this.ghost.forget();
     this.history = null;
     this.display = [];
     this.timesDirty = true;
@@ -1242,43 +1285,44 @@ export class IndicatorLayer {
             axisExplicit: scale!.explicit,
           };
       const draggable = placementsOf(config.spec.kind).includes("panel") || (config.panel === "price" && priceCount >= 2);
+      const common = { draggable, code: opensAsCode(config.spec) };
       if (isFinancial(config.spec)) {
         const showFiscalMonth = !fiscalMonthShown;
         fiscalMonthShown = true;
         return {
           ...this.financialStore.row(config, time, this.host.period(), tokens, panelInfo ?? { index: panelIndex, count: this.panels.length, collapsed }, showFiscalMonth),
-          draggable,
+          ...common,
         };
       }
       if (isQuoteTotals(config.spec)) {
-        return { ...this.quotes.totalsRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.quotes.totalsRow(config, time, tokens, panelInfo), ...common };
       }
       if (isQuoteRatio(config.spec)) {
-        return { ...this.quotes.ratioRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.quotes.ratioRow(config, time, tokens, panelInfo), ...common };
       }
       if (isQuoteDepth(config.spec)) {
-        return { ...this.quotes.depthRow(config, time, tokens), draggable };
+        return { ...this.quotes.depthRow(config, time, tokens), ...common };
       }
       if (isFreshWall(config.spec)) {
-        return { ...this.quotes.freshWallRow(config, time, tokens), draggable };
+        return { ...this.quotes.freshWallRow(config, time, tokens), ...common };
       }
       if (isTickCvd(config.spec)) {
-        return { ...this.micro.tickCvdRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.micro.tickCvdRow(config, time, tokens, panelInfo), ...common };
       }
       if (isProgramFlow(config.spec)) {
-        return { ...this.micro.programFlowRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.micro.programFlowRow(config, time, tokens, panelInfo), ...common };
       }
       if (isTapeVelocity(config.spec)) {
-        return { ...this.micro.tapeVelocityRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.micro.tapeVelocityRow(config, time, tokens, panelInfo), ...common };
       }
       if (isForeignBrokerFlow(config.spec)) {
-        return { ...this.micro.foreignBrokerFlowRow(config, time, tokens, panelInfo), draggable };
+        return { ...this.micro.foreignBrokerFlowRow(config, time, tokens, panelInfo), ...common };
       }
       if (isInvestorFlow(config.spec)) {
-        return { ...this.investors.row(config, time, tokens, panelInfo), draggable };
+        return { ...this.investors.row(config, time, tokens, panelInfo), ...common };
       }
       if (isVolumeProfile(config.spec)) {
-        return { ...this.volumeProfileRow(config, time, tokens), draggable };
+        return { ...this.volumeProfileRow(config, time, tokens), ...common };
       }
       const values: LegendValue[] =
         state !== "ok" || time === null || !s
@@ -1312,7 +1356,7 @@ export class IndicatorLayer {
         values,
         state,
         panel: panelInfo,
-        draggable,
+        ...common,
         ...(group === undefined ? {} : { group }),
       };
     });
@@ -1491,6 +1535,7 @@ export class IndicatorLayer {
     this.port.close();
     this.replayFuture.dispose();
     this.clearPanelAnchors();
+    this.ghost.erase();
     for (const id of [...this.shown.keys()]) this.removeShown(id);
   }
 
@@ -1682,6 +1727,7 @@ export class IndicatorLayer {
 
   private rebuildSeries(): void {
     this.drain();
+    this.ghost.erase();
     this.clearPanelAnchors();
     const old = new Map<string, Line[]>();
     for (const [id, s] of this.shown) {
@@ -1785,6 +1831,7 @@ export class IndicatorLayer {
         if (s.cloud) this.drawCloud(s);
       }
     }
+    this.drawGhost();
   }
 
   private addLines(config: IndicatorConfig, kept: readonly Line[]): Line[] {

@@ -3002,3 +3002,43 @@ test("whale_net은 화면 왼쪽 끝이 장중이거나 앞 봉이 가려져도 
   expect(whole.slice(0, 3)).toEqual([1_000_000_000, 1_000_000, 1_000_000]);
   expect(await column(CONFIRMED.slice(10))).toEqual(whole.slice(10));
 });
+
+test("이전 선 겹침은 잡은 때의 선을 점선으로 더 그리고 범례와 새 값에 끼지 않으며, 놓으면 지운다", () => {
+  const f = fixture();
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+  const drawnBefore = f.active.length;
+  const before = f.line("conversion").data.slice();
+  const rows = f.layer.rows(null).map((row) => row.id);
+
+  f.layer.setGhost(ICHIMOKU);
+
+  const ghosts = f.active.slice(drawnBefore);
+  expect(ghosts).toHaveLength(5);
+  expect(f.layer.ghostLineCount()).toBe(5);
+  expect(ghosts.every((series) => series.options.some((options) => (options as { lineStyle?: string }).lineStyle === "dashed"))).toBe(true);
+  expect(ghosts[0]!.data).toEqual(before);
+  expect(f.layer.rows(null).map((row) => row.id)).toEqual(rows);
+
+  const changed = { ...ICHIMOKU, spec: { ...ICHIMOKU.spec, conversion: 4 } } as IndicatorConfig;
+  f.layer.setConfigs([changed], []);
+  f.reply(created(2, { ...CREATED, conversion: set(range(0, 19), 9) }));
+  expect(f.line("conversion").data).not.toEqual(before);
+  expect(f.active.at(-5)!.data).toEqual(before);
+
+  f.layer.setGhost(null);
+  expect(f.layer.ghostLineCount()).toBe(0);
+  expect(f.active).toHaveLength(drawnBefore);
+});
+
+test("이전 선 겹침을 잡은 지표가 사라지면 겹침도 지운다", () => {
+  const f = fixture();
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+  f.layer.setGhost(ICHIMOKU);
+
+  f.layer.setConfigs([], []);
+
+  expect(f.layer.ghostLineCount()).toBe(0);
+  expect(f.active).toEqual([]);
+});

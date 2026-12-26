@@ -131,7 +131,7 @@ test("팝오버·지표 창 열기는 활성 칸을 옮기며 hoveredCell을 비
   const store = useSelectionStore.getState();
 
   store.setHoveredCell(CELL_2);
-  store.openChartPop({ kind: "settings", cellId: CELL_1, anchor: DUMMY_ANCHOR });
+  store.openChartPop({ kind: "indicator", cellId: CELL_1, indicatorId: "ma", field: null, anchor: DUMMY_ANCHOR });
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
 
   store.setHoveredCell(CELL_2);

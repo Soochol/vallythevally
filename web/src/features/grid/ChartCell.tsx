@@ -28,9 +28,12 @@ import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { showDayOnMinuteCharts } from "../jump/jumpToBar";
 import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
-import { addMaLine } from "../indicator-command/maActions";
+import { codeTargetOf } from "../indicator-command/codeTarget";
+import { addMaLine, removeMaGroup, toggleMaGroup } from "../indicator-command/maActions";
+import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
 import { indicatorScrub } from "../indicator-command/scrub";
 import { useShownSettings } from "../indicator-command/preview";
+import { useIndicatorGhost } from "../indicator-command/ghost";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { CompanyMark } from "../list/SymbolMark";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
@@ -69,6 +72,14 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
     }
     case "collapse":
       return store.togglePanel(cellId, config.panel);
+    case "code": {
+      const target = codeTargetOf(cellId, config);
+      return target ? useCustomIndicatorPanel.getState().openCode(target) : undefined;
+    }
+    case "toggleGroup":
+      return config.spec.kind === "ma" ? toggleMaGroup(cellId, config.spec.method) : undefined;
+    case "removeGroup":
+      return config.spec.kind === "ma" ? removeMaGroup(cellId, config.spec.method) : undefined;
     case "toggle":
       return store.updateIndicator(cellId, id, { visible: !config.visible });
     case "remove":
@@ -93,6 +104,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const layoutSession = useLayoutStore((s) => s.session);
   const crosshairScope = useUiStore((s) => (s.prefs.crosshairSync.enabled ? s.prefs.crosshairSync.scope : null));
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
+  const ghost = useIndicatorGhost((s) => (s.current?.cellId === cellId ? s.current.config : null));
   const info = useSymbolInfo(cell.symbol).data;
   const regularClosed = useSymbolRegularClosed(cell.symbol);
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
@@ -233,8 +245,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, cell.link]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, focusedIndicator: preview?.kind === "edit" ? preview.id : null, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
-  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported]);
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, focusedIndicator: preview?.kind === "edit" ? preview.id : null, ghost, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
+  }, [cell, chartSettings, venue, info, preview, ghost, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported]);
 
   useEffect(() => {
     const root = chartEl.current;

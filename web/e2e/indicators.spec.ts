@@ -358,8 +358,7 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
     await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
     const panel = detailRegion(page, "이동평균 설정");
     await expect(panel).toBeVisible();
-    const dot = panel.getByRole("button", { name: `이동평균 ${period} 색·굵기`, exact: true });
-    if ((await dot.getAttribute("aria-expanded")) !== "true") await dot.click();
+    await panel.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
     return { panel, theme: panel.getByRole("group", { name: "테마 색", exact: true }), table: panel.getByRole("group", { name: "색상표", exact: true }) };
   };
 
@@ -748,7 +747,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const chips = detailRegion(page, "이동평균 설정").getByRole("group", { name: "이동평균 기간" });
   for (const period of [10, 240]) {
-    await chips.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+    await chips.getByRole("button", { name: `이동평균 ${period} 추가`, exact: true }).click();
   }
   await closeGear(page);
 
@@ -765,7 +764,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const panel = detailRegion(page, "이동평균 설정");
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await panel.getByRole("button", { name: "이동평균 20", exact: true }).click();
   const more = panel.getByRole("button", { name: "색 더 보기", exact: true });
   if ((await more.count()) > 0) await more.click();
   await panel.getByRole("button", { name: "직접 고르기", exact: true }).click();
@@ -816,7 +815,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await panel.getByRole("button", { name: "이동평균 20", exact: true }).click();
   await expect(panel.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();
   await closeGear(page);
 

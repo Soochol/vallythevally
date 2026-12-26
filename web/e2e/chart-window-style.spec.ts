@@ -228,7 +228,7 @@ test("지표 창의 두 탭은 선택된 탭만 면이 있다", async ({ page, s
   expect(await surface(tabs)).toBe("rgba(0, 0, 0, 0)");
 });
 
-test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 누르면 선이 켜지고 꺼진다", async ({ page, scenario }) => {
+test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 누르면 선을 더하고 고른다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const card = await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const group = card.getByRole("group", { name: "이동평균 기간" });
@@ -240,16 +240,17 @@ test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 �
   const dot = await boxOf(pressed.locator(".ia-ma-dot"));
   expect(dot.width).toBeLessThanOrEqual(8);
   expect(dot.height).toBeLessThanOrEqual(8);
-  const idle = group.getByRole("button", { name: "이동평균 10", exact: true });
-  await expect(idle).toHaveAttribute("aria-pressed", "false");
+  const idle = group.getByRole("button", { name: "이동평균 10 추가", exact: true });
   await expect(idle.locator(".ia-ma-dot")).toHaveCount(0);
   await expect(idle).toHaveClass(/win-text-btn/);
   await idle.click();
-  await expect(idle).toHaveAttribute("aria-pressed", "true");
-  await expect(idle.locator(".ia-ma-dot")).toHaveCount(1);
-  await expect(indicatorRow(page, "ma-10")).toHaveCount(0);
-  await idle.click();
-  await expect(idle).toHaveAttribute("aria-pressed", "false");
+  const added = group.getByRole("button", { name: "이동평균 10", exact: true });
+  await expect(added).toHaveAttribute("aria-pressed", "true");
+  await expect(added.locator(".ia-ma-dot")).toHaveCount(1);
+  await expect(pressed).toHaveAttribute("aria-pressed", "false");
+  await card.getByRole("button", { name: "이 선 지우기", exact: true }).click();
+  await expect(added).toHaveCount(0);
+  await expect(idle).toBeVisible();
 });
 
 test("이동평균 설정 화면의 기간 단추와 단순·지수 선택은 plain이다", async ({ page, scenario }) => {

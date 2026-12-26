@@ -201,6 +201,19 @@ export function iconMarkup(name: MarkupIcon, size = 14): string {
   const strokeWidth = name === "grip" ? "2.4" : "1.5";
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/>${extra}${slash}</svg>`;
 }
+const GLYPHS = {
+  eye: '<path class="f" d="M2.500 12C5 7.500 8.200 5.500 12 5.500s7 2 9.500 6.500c-2.500 4.500-5.700 6.500-9.500 6.500S5 16.500 2.500 12z"/><rect class="k m1" x="10.250" y="8.800" width="3.500" height="6.400" rx="1.500"/>',
+  off: '<path d="M3 9.500c2.300 3.700 5.300 5.500 9 5.500s6.700-1.800 9-5.500M12 15v3.500M6.400 13.300l-1.900 2.900M17.600 13.300l1.900 2.900"/>',
+  set: '<g class="m1"><path d="M7.500 3v7.500M7.500 17v4"/><rect class="f" x="4.500" y="10.500" width="6" height="6.500" rx="1.800"/></g><g class="m2"><path d="M16.500 3v4M16.500 13.500V21"/><rect class="f" x="13.500" y="7" width="6" height="6.500" rx="1.800"/></g>',
+  code: '<path class="m1" d="M8 4H7.300A2.500 2.500 0 0 0 4.800 6.500v2.700A2.800 2.800 0 0 1 2.500 12a2.800 2.800 0 0 1 2.300 2.800v2.700A2.500 2.500 0 0 0 7.300 20H8"/><path class="m2" d="M16 4h.700a2.500 2.500 0 0 1 2.500 2.500v2.700a2.800 2.800 0 0 0 2.300 2.800 2.800 2.800 0 0 0-2.300 2.800v2.700a2.500 2.500 0 0 1-2.500 2.500H16"/><rect class="k" x="10.500" y="8" width="3" height="8" rx="1.500"/>',
+  del: '<path class="f" d="M5.800 7.500l.8 10.700a2.500 2.500 0 0 0 2.500 2.300h5.800a2.500 2.500 0 0 0 2.500-2.300l.8-10.700z"/><path class="m1" d="M4 7.500h16M9.500 7.300V5A1.500 1.500 0 0 1 11 3.500h2A1.500 1.500 0 0 1 14.500 5v2.300"/><rect class="k" x="10.750" y="10.700" width="2.500" height="6.600" rx="1.250"/>',
+};
+export type GlyphName = keyof typeof GLYPHS;
+export const glyphMarkup = (name: GlyphName, size = 16): string =>
+  `<svg class="gl g-${name}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${GLYPHS[name]}</svg>`;
+export const GlyphIcon = ({ name, size = 16 }: { name: GlyphName; size?: number }) => (
+  <svg className={`gl g-${name}`} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" dangerouslySetInnerHTML={{ __html: GLYPHS[name] }} />
+);
 export const StarIcon = ({ size }: P) => <Icon size={size} path={ICON_PATHS.star} />;
 export const SortIcon = ({ size = 12, dir }: P & { dir: "up" | "down" }) => <Icon size={size} path={ICON_PATHS[dir]} />;
 export const ExpandIcon = ({ size = 16 }: P) => <Icon size={size} path="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" />;

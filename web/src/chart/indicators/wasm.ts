@@ -61,13 +61,17 @@ export function wasmAdapter(m: WasmModule): Wasm {
   };
 }
 
+export function scriptArguments(source: string, params: ScriptRequest["params"], names: ScriptRequest["materials"], c: Columns, columns: MaterialColumns, base: Period, frames: Record<string, Columns>): ConstructorParameters<typeof IndicatorRun> {
+  const higher = frameColumns(frames);
+  return [source, Object.keys(params), Float64Array.from(Object.values(params)), c.t, c.o, c.h, c.l, c.c, c.v, c.value, names, sideBySide(names, columns, c.t.length), base, higher.periods, higher.lengths, higher.flat];
+}
+
 export function scriptAdapter(m: { IndicatorRun: typeof IndicatorRun }): ScriptRuntime {
   return {
     newEngine: (request: ScriptRequest, c: Columns, columns: MaterialColumns, base: Period, frames: Record<string, Columns>) => {
       const names = request.materials;
       const valuesOf = (materials: MaterialValues) => Float64Array.from(names, (name) => materials[name] ?? Number.NaN);
-      const higher = frameColumns(frames);
-      const run = new m.IndicatorRun(request.source, Object.keys(request.params), Float64Array.from(Object.values(request.params)), c.t, c.o, c.h, c.l, c.c, c.v, c.value, names, sideBySide(names, columns, c.t.length), base, higher.periods, higher.lengths, higher.flat);
+      const run = new m.IndicatorRun(...scriptArguments(request.source, request.params, names, c, columns, base, frames));
       return {
         lines: () => request.lines.map((line) => line.id),
         shift: (index) => request.lines[index]!.shift,

@@ -734,10 +734,6 @@ export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
 };
 
 export const POPOVER_FRAME_DELEGATES: Readonly<Record<string, readonly string[]>> = {
-  "/src/features/indicator-command/ChartPopHost.tsx": [
-    "/src/features/indicator-command/IndicatorAddPanel.tsx",
-    "/src/features/chart-settings/ChartSettingsDialog.tsx",
-  ],
   "/src/features/status/ShellAlertButton.tsx": [
     "/src/features/status/ShellAlertPanel.tsx",
   ],

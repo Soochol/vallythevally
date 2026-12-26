@@ -1,5 +1,7 @@
 import type { PlotLineId } from "./kinds";
+import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ChartMaterial, MaterialColumns, MaterialValues } from "./materials";
 
@@ -39,6 +41,17 @@ export interface Columns {
   c: Float64Array;
   v: Float64Array;
   value: Float64Array;
+}
+
+export interface ScriptInputs {
+  readonly bars: readonly Bar[];
+  readonly materials: MaterialColumns;
+  readonly frames: Record<string, Columns>;
+}
+
+export interface ChartScriptInputs extends ScriptInputs {
+  readonly period: Period;
+  readonly symbol: SymbolCode;
 }
 
 export interface Point {

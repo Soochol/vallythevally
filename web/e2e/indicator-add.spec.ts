@@ -187,15 +187,15 @@ test("마우스나 방향키로 고른 지표는 뒤 차트에 미리 그리고,
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
 });
 
-test("Esc는 범례 카드를 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
+test("Esc는 범례 카드를 닫기만 하고 바꾼 값을 남기며, 바꾸기 전으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await openGearDetail(page, "RSI");
   const detail = detailRegion(page, "RSI 14 설정");
-  await expect(detail.getByRole("button", { name: "처음 값으로", exact: true })).toBeDisabled();
+  await expect(detail.getByRole("button", { name: "바꾸기 전으로", exact: true })).toHaveCount(0);
   await detail.locator('input[data-field="period"]').fill("21");
   await expect(row(page, "rsi")).toContainText("RSI 21");
-  await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await detail.getByRole("button", { name: "바꾸기 전으로", exact: true }).click();
   await expect(row(page, "rsi")).toContainText("RSI 14");
   await detail.locator('input[data-field="period"]').fill("9");
   await expect(row(page, "rsi")).toContainText("RSI 9");
@@ -232,7 +232,7 @@ test("범례에서 끈 지표를 창에서 다시 넣으면 마지막 설정으�
   await openGearDetail(page, "RSI");
   await detailRegion(page, "RSI 14 설정").locator('input[data-field="period"]').fill("7");
   await expect(row(page, "rsi")).toContainText("RSI 7");
-  await legendCard(page).getByRole("button", { name: "끄기", exact: true }).click();
+  await legendCard(page).getByRole("button", { name: "지표 지우기", exact: true }).click();
   await expect(legendCard(page)).toBeHidden();
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
@@ -431,7 +431,7 @@ test("이동평균 카드에서 선 하나의 기간·색·굵기를 바꾸고 �
   await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveText("25");
   await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("aria-label", "이동평균 25 설정 열기");
 
-  await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "이동평균 25", exact: true })).toHaveAttribute("aria-pressed", "true");
   await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
   await lineRow.getByRole("group", { name: "색상표" }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
   await saveLayout(page);
@@ -440,12 +440,12 @@ test("이동평균 카드에서 선 하나의 기간·색·굵기를 바꾸고 �
     style: { colors: ["pal-orange-base"], width: 3 },
   });
 
-  await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+  await detail.getByRole("button", { name: "지표 숨기기", exact: true }).click();
   await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("data-indicator-state", "hidden");
   await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")?.visible).toBe(false);
 
-  await lineRow.getByRole("button", { name: "지표 지우기", exact: true }).click();
+  await detail.getByRole("button", { name: "이 선 지우기", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.map((item) => item.id)).toEqual(["m60"]);
   await expect(row(page, "m60")).toBeVisible();
@@ -566,7 +566,7 @@ test("카드에서 지우면 카드가 닫히고, 끈 뒤 창에서 다시 넣�
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
 
-  await legendCard(page).getByRole("button", { name: "끄기", exact: true }).click();
+  await legendCard(page).getByRole("button", { name: "지표 지우기", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([]);
 

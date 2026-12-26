@@ -3,7 +3,7 @@ import { DESKTOP_QUERY } from "../../lib/media";
 import { useSelectionStore, type AddSection, type LegendTarget } from "../../stores/selection";
 import { sameJsonValue } from "../../chart/settings";
 
-export const CHART_POP_TRIGGERS = "[data-indicator-edit],[data-indicator-token],[data-indicator-group-name],[data-indicator-add-line],[data-chart-pop-opener]";
+export const CHART_POP_TRIGGERS = "[data-indicator-edit],[data-indicator-token],[data-indicator-group-name],[data-indicator-add-line],[data-chart-pop-opener],[data-indicator-command=\"settings\"]";
 
 const isDesktopViewport = (): boolean => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
 

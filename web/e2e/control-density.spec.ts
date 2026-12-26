@@ -409,7 +409,6 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
 
   await openSettingsFromLegend(page, "m20");
   const panel = legendCard(page);
-  await panel.locator(".ma-dot").first().click();
   await panel.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(panel.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
   await checkDenseFloors(panel);
