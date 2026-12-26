@@ -59,6 +59,8 @@ frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드�
 도구는 `VALLY_E2E_STATIC_DIR`로 이번 UI 빌드를 전달하고 정적 호스트를 빈 포트(`VALLY_E2E_PORT=0`)에 띄운다. 주소는 `VALLY_E2E_BASE_URL`로 Playwright에 전달한다. 종료 시 이번 호스트만 정리한다. 이전 `web/dist`는 이번 산출물로 사용하지 않는다. 직접 Playwright를 실행하는 CI는 `web/dist`와 기본 포트 4173을 사용한다. 동시 직접 실행에서는 서로 다른 `VALLY_E2E_PORT`를 지정한다.
 
 시험은 `harness.ts`의 `test`와 `scenario`를 사용한다. `scenario.documents`는 시험 안의 탭·추가 문맥에서 공유하고 다음 시험에서 새로 만든다. `scenario.reply/on/hold`와 실시간 프레임으로 화면 입력을 명시한다. 자료 수집·계산·재시도·재시작 영속성은 실제 Rust 서비스 시험이 담당한다.
+`web.py e2e`는 같은 저장소의 모든 worktree를 합쳐 두 개까지만 Playwright를 돌린다([`scripts/e2e_queue.py`](../scripts/e2e_queue.py)의 `RUNNING_SLOTS`). 준비와 빌드를 마친 뒤 줄을 서고, 먼저 온 순서대로 시작한다. 기다리는 동안에는 앞에 있는 실행 수를 `dev-web:` 줄로 알린다. 기다리는 사이에 소스를 고치면 그 실행은 실패하므로 다시 돌린다. 강제로 끝난 실행의 자리는 저절로 비므로 줄을 손으로 지우지 않는다. `web.py`를 거치지 않는 직접 Playwright 실행은 줄을 서지 않으므로 로컬에서는 쓰지 않는다.
+
 전체 E2E는 배포 전 수동으로 1회 실행한다. 기본 워커(8) 또는 12워커 단일 실행과 2-shard 실행을 고를 수 있다(동시에 두 shard를 같은 호스트에 겹쳐 띄우지는 않는다).
 
 ```sh
@@ -72,13 +74,13 @@ python3 scripts/web.py e2e --workers=6 --shard=2/2
 
 | 시점 | 명령 | 도는 것 |
 |---|---|---|
-| 개발 중·PR 전 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드의 영향 spec + 바뀐 공용 파일을 가져오는 spec |
+| 개발 중·PR 전 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드와 관련된 spec(합쳐서 파일 10개·시험 약 150개까지) |
 | 여러 화면이 함께 쓰는 부품을 고친 PR 전 한 번 | `python3 scripts/web.py e2e --quick` | 위 범위 + 핵심 묶음 8개 |
 | 배포 전 한 번 | `python3 scripts/web.py e2e` | 전체 |
 
-`--changed`는 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `select_e2e_specs`로 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec, 도메인·임포트 영향 spec(최대 10개)을 고른다. 20개가 넘는 spec이 함께 가져오는 파일이 바뀌면 그 파일을 가져오는 spec을 상한 없이 더한다. 모든 spec이 가져오는 `harness.ts`를 고치면 전체가 된다. 핵심 묶음은 변경과 관련될 때만 돈다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 비교 기준은 `--base`로 바꾼다.
+`--changed`는 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `select_e2e_specs`로 `origin/main`과의 변경분·작업 트리에서 고른다. 직접 바뀐 spec은 모두 돌고, 남는 자리를 관련 spec으로 채운다. 합쳐서 파일 10개, 시험 약 150개까지다(`MAX_SELECTED_SPECS`·`MAX_SELECTED_TESTS`, 시험 수는 파일의 `test(` 줄로 센 어림). 바뀐 파일 여러 개와 관련된 spec이 먼저이고, 20개가 넘는 spec이 함께 가져오는 파일의 사용처는 그 뒤에 핵심 묶음부터 넣는다. 상한을 넘어 뺀 spec은 개수를 `dev-web:` 줄로 알리고 배포 전 전체 E2E가 확인한다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 비교 기준은 `--base`로 바꾼다.
 
-`--quick`은 `--changed`와 같은 범위에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
+`--quick`은 `--changed`와 같은 범위에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. 핵심 묶음은 상한에 세지 않는다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
 
 ```sh
 python3 scripts/web.py e2e --quick
