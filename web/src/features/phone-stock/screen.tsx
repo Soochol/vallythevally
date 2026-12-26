@@ -12,6 +12,7 @@ import { useDaySummary } from "../../stores/daySummary";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadge } from "../../stores/jumpBadge";
 import { useExpectedQuote } from "../../stores/liveExpected";
+import { useQuotePreviousClose } from "../../stores/quotePreviousClose";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { BookIcon, ChartIcon, InfoIcon, ProgramIcon } from "../../ui/icons";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
@@ -206,10 +207,13 @@ export default function PhoneStockScreen({
   const currentPrice = showChartPane
     ? (ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null))
     : (activeBookQuote?.price ?? daySummary?.price ?? ready?.latest.c ?? stockContext?.previewPrice ?? null);
+  const indexPreviousClose = useQuotePreviousClose(symbol, effectiveVenue ?? "combined", active && liveActive && isIndex);
+  const chartInPastView = useJumpBadge(PHONE_STOCK_CELL_ID) !== null;
+  const chartHidesLiveQuote = showChartPane && (chartInPastView || chartSource?.origin === "saved");
+  const quotePreviousClose = daySummary?.previousClose ?? activeBookQuote?.previousClose ?? indexPreviousClose;
+  const barPreviousClose = ready?.prev?.c ?? null;
   const dailyPreviousClose =
-    showChartPane && period === "D"
-      ? (ready?.prev?.c ?? daySummary?.previousClose ?? activeBookQuote?.previousClose ?? null)
-      : (daySummary?.previousClose ?? activeBookQuote?.previousClose ?? ready?.prev?.c ?? null);
+    chartHidesLiveQuote && period === "D" ? (barPreviousClose ?? quotePreviousClose) : (quotePreviousClose ?? barPreviousClose);
   const liveChange =
     currentPrice !== null && dailyPreviousClose !== null
       ? currentPrice - dailyPreviousClose
@@ -220,9 +224,7 @@ export default function PhoneStockScreen({
       : (stockContext?.previewChangeRate ?? null);
   const tickReplay = useTickReplayMatch(PHONE_STOCK_CELL_ID, symbol);
   const expectedQuote = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
-  const chartInPastView = useJumpBadge(PHONE_STOCK_CELL_ID) !== null;
-  const chartHidesExpected = showChartPane && (chartInPastView || chartSource?.origin === "saved");
-  const expected = chartHidesExpected ? null : expectedQuote;
+  const expected = chartHidesLiveQuote ? null : expectedQuote;
   const headPrice = expected?.price ?? currentPrice;
   const headChange = expected?.change ?? liveChange;
   const headRate = expected?.changeRate ?? liveRate;

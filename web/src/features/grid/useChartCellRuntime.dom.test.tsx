@@ -59,6 +59,7 @@ function Harness({
     setFinancials: () => {},
     setViTimes: () => {},
     setExpectedQuote: () => {},
+    setPreviousClose: () => {},
     setTheme: () => {},
     setTickReplay: () => {},
     subscribePointedBar: () => () => {},

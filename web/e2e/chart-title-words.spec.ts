@@ -27,6 +27,7 @@ for (const { title, frame, regularHoursOnly, previous, close, visible } of CASES
     scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
     const bars = [previous, close].map((price, i) => ({ t: TODAY - (1 - i) * 86_400, o: price, h: price, l: price, c: price, v: 1_000 }));
     scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", { body: { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null } });
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/day-summary", { body: { symbol: "005930", venue: "combined", price: close, previousClose: previous, open: close, high: close, low: close, volume: 1_000, tradeValueWon: null, t: TODAY } });
     await openChart(page);
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(async () => {

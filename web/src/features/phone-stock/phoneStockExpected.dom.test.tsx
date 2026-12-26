@@ -96,14 +96,14 @@ function StockUnderTest() {
   );
 }
 
-async function openStock() {
+async function openStock(quotedPreviousClose = 35_000) {
   const hub = hubDouble();
   liveExpected.route(hub);
   liveDays.route(hub);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["symbol", CODE], { code: CODE, name: "KODEX 200", market: "kospi", kind: "etf", nxtEnabled: true });
   for (const venue of ["combined", "nxt"]) {
-    client.setQueryData(["day-summary", CODE, venue], { symbol: CODE, venue, price: 35_400, previousClose: 35_000, open: 35_100, high: 35_500, low: 35_050, volume: 2_500_000, tradeValueWon: null, t: at("15:30:00", "2026-11-26") / 1000 });
+    client.setQueryData(["day-summary", CODE, venue], { symbol: CODE, venue, price: 35_400, previousClose: quotedPreviousClose, open: 35_100, high: 35_500, low: 35_050, volume: 2_500_000, tradeValueWon: null, t: at("15:30:00", "2026-11-26") / 1000 });
   }
   render(
     <QueryClientProvider client={client}>
@@ -229,6 +229,21 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
     const hub = await openStock();
     await hub.trade(at("09:59:59"), 35_400);
     await hub.expected(at("10:00:02"), 36_000);
+    expect(header()).toEqual(TRADED);
+  });
+});
+
+describe("휴대폰 종목 머리의 등락률 기준", () => {
+  it.each(["D", "5m", "W"] as const)("앞 봉 종가와 시세의 전일 종가가 다르면 %s에서 시세의 전일 종가로 잰다", async (period) => {
+    usePhoneShellStore.setState({ period });
+    await openStock(34_700);
+    expect(header()).toEqual({ price: "35,400", change: "▲ +2.02%+700", spoken: false });
+    expect(usePhoneShellStore.getState().lastStockQuote!.changeRate!.toFixed(2)).toBe("2.02");
+  });
+
+  it("과거 보기의 일봉은 보이는 봉의 앞 봉 종가로 잰다", async () => {
+    await openStock(34_700);
+    await act(async () => useJumpBadgeStore.getState().setJumpBadge(windowId("phone-stock-chart"), { date: "20261101", viewingDate: null, receiving: false, returningToLive: false, unadjustedDays: [], compareHidden: false }));
     expect(header()).toEqual(TRADED);
   });
 });

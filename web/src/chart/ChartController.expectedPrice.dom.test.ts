@@ -243,3 +243,50 @@ describe("ChartController 동시호가 예상체결가", () => {
     h.controller.dispose();
   });
 });
+
+describe("ChartController 현재가의 등락률 기준", () => {
+  const QUOTED_TITLE = { ...TRADE_TITLE, change: "+3,000  +4.48%" };
+  const previousClose = { symbol: "005930", price: 67_000 };
+
+  test("앞 봉 종가와 시세의 전일 종가가 다르면 제목은 시세를 따르고 봉 값 줄은 그대로다", async () => {
+    const h = await openedChart();
+    const resting = belowTitle(h);
+    h.controller.setPreviousClose(previousClose);
+    await flush();
+    expect(title(h)).toEqual(QUOTED_TITLE);
+    expect(belowTitle(h)).toBe(resting);
+
+    h.controller.setPreviousClose(null);
+    await flush();
+    expect(title(h)).toEqual(TRADE_TITLE);
+    h.controller.dispose();
+  });
+
+  test("가리킨 봉은 앞 봉 종가로 재고 벗어나면 시세의 전일 종가로 돌아온다", async () => {
+    const h = await openedChart();
+    h.controller.setPreviousClose(previousClose);
+    recorded.crosshair!({ time: recorded.main!.rows[1]!.time });
+    await flush();
+    expect(title(h).change).toBe("+1,000  +1.47%");
+    recorded.crosshair!({});
+    await flush();
+    expect(title(h)).toEqual(QUOTED_TITLE);
+    h.controller.dispose();
+  });
+
+  test("다른 종목의 전일 종가와 과거 시점에는 앞 봉 종가로 잰다", async () => {
+    const h = await openedChart();
+    h.controller.setPreviousClose({ symbol: "000660", price: 67_000 });
+    await flush();
+    expect(title(h)).toEqual(TRADE_TITLE);
+
+    h.controller.setPreviousClose(previousClose);
+    expect(await h.controller.jumpToDate("2026-11-06")).toBe("moved");
+    await flush();
+    expect(title(h).change).toBe("+1,000  +1.47%");
+    h.controller.returnToLive();
+    await flush();
+    expect(title(h)).toEqual(QUOTED_TITLE);
+    h.controller.dispose();
+  });
+});
