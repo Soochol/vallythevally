@@ -190,7 +190,7 @@ fn validate_minute_lookback(line: &Line) -> Result<(), String> {
     let required = u64::try_from(line.needed_bars().max(1)).unwrap_or(u64::MAX).saturating_add(u64::from(line.recent_bars).saturating_sub(1));
     if required > u64::from(retention.bars) {
         let name = period_name(line.period);
-        return Err(format!("{name} 조건은 필요 봉 수({required}봉)가 보관한 {name}(약 {}봉, {}거래일)보다 깁니다", retention.bars, retention.days));
+        return Err(format!("{name} 조건은 {}봉보다 크게 할 수 없습니다", retention.bars));
     }
     Ok(())
 }
