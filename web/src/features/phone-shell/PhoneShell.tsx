@@ -392,7 +392,7 @@ export function PhoneShell({
       rank: memory.rank ?? rankTab,
       me: "menu",
     };
-    go(hrefOfPlace(target[next]));
+    go(next === "watch" ? placeById("watch").href : hrefOfPlace(target[next]));
   };
 
   const makeScreenProps = (
