@@ -14,7 +14,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS, UnknownFrameVersionError } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, spreadDelay, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, keptWhileHidden, type HubEvent, type HubFrame, type HubFrameKind, type HubLinkState, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SOCKET_OPEN_WAIT_MS, spreadDelay, SYMBOL_LIMIT_WAIT_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketHolder, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -70,7 +70,7 @@ type Link =
   | { readonly kind: "idle" }
   | { readonly kind: "waiting_ticket"; readonly from: TabPort; readonly cancel: () => void }
   | { readonly kind: "backoff"; readonly cancel: () => void; readonly reason?: FeedCloseReason }
-  | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
+  | { readonly kind: "socket"; readonly socket: HubSocket; readonly holder: TicketHolder; phase: "connecting" | "awaiting_limit" | "open" };
 
 export const ACCOUNT_SYMBOL_QUOTA = 100;
 const HIDDEN_QUOTA_OFFSET = 100;
@@ -368,6 +368,8 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
   }
 }
 
+const refusedOutsideQuota = (reason: FeedRejectReason | null): boolean => reason !== null && reason !== "subscription_limit";
+
 export class FeedHub {
   private readonly tabs = new Map<TabPort, Tab>();
   private readonly streams = new Map<StreamId, Upstream>();
@@ -377,6 +379,7 @@ export class FeedHub {
   private attempt = 0;
   private closingReason: FeedCloseReason | null = null;
   private outdated = false;
+  private announcedLimit: number | null = null;
 
   constructor(private readonly deps: HubDeps) {}
 
@@ -429,6 +432,7 @@ export class FeedHub {
       seenAt: 0,
     };
     if (this.outdated && !this.tabs.has(port)) port.post({ type: "outdated" });
+    if (this.announcedLimit !== null && !this.tabs.has(port)) port.post({ type: "symbol_limit", symbols: this.announcedLimit });
     this.tabs.set(port, tab);
     tab.seenAt = this.deps.now();
     const next = new Map(wants.map((ref) => [streamId(ref), ref] as const));
@@ -506,7 +510,7 @@ export class FeedHub {
         continue;
       }
       if (!stream.sent) {
-        if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
+        if (this.link.kind === "socket" && this.link.phase === "open") this.subscribe(stream);
         else this.ensureLink();
       }
     }
@@ -554,7 +558,7 @@ export class FeedHub {
       stream.cursor = null;
       stream.cache = null;
     }
-    if (stream.sent && this.link.kind === "socket" && this.link.open) {
+    if (stream.sent && this.link.kind === "socket" && this.link.phase === "open") {
       this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
     }
     this.deleteWireKey(id, stream);
@@ -585,17 +589,20 @@ export class FeedHub {
     for (const [id, stream] of this.streams) {
       order++;
       const baseRank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
-      if (stream.watchers === 0 || baseRank === null) continue;
+      if (stream.watchers === 0 || baseRank === null || refusedOutsideQuota(stream.rejected)) continue;
       const rank = streamRanks.get(id) ?? HIDDEN_QUOTA_OFFSET + baseRank;
       const known = ranked.get(stream.ref.symbol);
       if (known === undefined) ranked.set(stream.ref.symbol, { rank, order });
       else known.rank = Math.min(known.rank, rank);
     }
-    const admitted = ranked.size > ACCOUNT_SYMBOL_QUOTA
-      ? new Set([...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, ACCOUNT_SYMBOL_QUOTA).map(([symbol]) => symbol))
-      : null;
+    const limit = this.announcedLimit ?? ACCOUNT_SYMBOL_QUOTA;
     const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null);
-    const outside = (stream: Upstream) => admitted !== null && !admitted.has(stream.ref.symbol);
+    const receiving = this.receivingSymbols();
+    const heldSymbols = new Set(quotaStreams.filter(([, stream]) => stream.held).map(([, stream]) => stream.ref.symbol));
+    const newcomer = [...ranked.keys()].some((symbol) => !receiving.has(symbol) && !heldSymbols.has(symbol));
+    const topRanked = () => [...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, limit).map(([symbol]) => symbol);
+    const admitted = receiving.size > limit && !newcomer ? receiving : new Set(topRanked());
+    const outside = (stream: Upstream) => ranked.has(stream.ref.symbol) && !admitted.has(stream.ref.symbol);
     const newlyHeld = new Set<StreamId>();
     for (const [id, stream] of quotaStreams) {
       if (outside(stream) && !stream.held) {
@@ -630,7 +637,7 @@ export class FeedHub {
   private release(stream: Upstream): void {
     stream.held = false;
     stream.rejected = null;
-    if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
+    if (this.link.kind === "socket" && this.link.phase === "open") this.subscribe(stream);
     else this.ensureLink();
   }
 
@@ -642,7 +649,7 @@ export class FeedHub {
   }
 
   private send(message: FeedClientMessage): void {
-    if (this.link.kind === "socket" && this.link.open) this.link.socket.send(JSON.stringify(message));
+    if (this.link.kind === "socket" && this.link.phase === "open") this.link.socket.send(JSON.stringify(message));
   }
 
   private wanted(): boolean {
@@ -659,7 +666,7 @@ export class FeedHub {
   }
 
   private linkState(): HubLinkState {
-    if (this.link.kind === "socket" && this.link.open && !this.lost) return "open";
+    if (this.link.kind === "socket" && this.link.phase === "open" && !this.lost) return "open";
     return this.lost ? "lost" : "pending";
   }
 
@@ -700,7 +707,7 @@ export class FeedHub {
     const mine = () => this.link.kind === "socket" && this.link.socket === holder.socket;
     holder.socket = this.deps.connect(url, {
       open: () => {
-        if (mine()) this.onOpen();
+        if (mine()) this.onSocketOpen();
       },
       text: (text) => {
         if (mine()) this.onText(text);
@@ -712,9 +719,9 @@ export class FeedHub {
         if (mine()) this.onClose(code, reason);
       },
     });
-    this.link = { kind: "socket", socket: holder.socket, open: false };
+    this.link = { kind: "socket", socket: holder.socket, holder: grant.holder, phase: "connecting" };
     this.deps.later(() => {
-      if (!mine() || (this.link.kind === "socket" && this.link.open)) return;
+      if (!mine() || (this.link.kind === "socket" && this.link.phase !== "connecting")) return;
       holder.socket?.close();
       this.onClose();
     }, SOCKET_OPEN_WAIT_MS);
@@ -759,9 +766,43 @@ export class FeedHub {
     this.link = reason !== undefined ? { kind: "backoff", cancel, reason } : { kind: "backoff", cancel };
   }
 
+  private onSocketOpen(): void {
+    if (this.link.kind !== "socket") return;
+    if (this.link.holder === "account") return this.onOpen();
+    this.link.phase = "awaiting_limit";
+    const { socket } = this.link;
+    this.deps.later(() => {
+      if (this.link.kind === "socket" && this.link.socket === socket && this.link.phase === "awaiting_limit") this.onOpen();
+    }, SYMBOL_LIMIT_WAIT_MS);
+  }
+
+  private onSymbolLimit(symbols: number): void {
+    if (this.link.kind !== "socket" || this.link.holder !== "visitor") return;
+    this.announcedLimit = symbols;
+    this.broadcast({ type: "symbol_limit", symbols });
+    if (this.link.phase === "awaiting_limit") this.onOpen();
+    else this.rebalance();
+  }
+
+  private onSymbolRefused(stream: Upstream): void {
+    if (this.link.kind !== "socket" || this.link.holder !== "visitor" || CHANNEL_QUOTA_PRIORITY[stream.ref.channel] === null) return;
+    stream.held = true;
+    const receiving = this.receivingSymbols();
+    if (!receiving.has(stream.ref.symbol) && receiving.size === this.announcedLimit) this.rebalance();
+  }
+
+  private receivingSymbols(): Set<string> {
+    const symbols = new Set<string>();
+    for (const stream of this.streams.values()) {
+      if (stream.sent && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null) symbols.add(stream.ref.symbol);
+    }
+    return symbols;
+  }
+
   private onOpen(): void {
     if (this.link.kind !== "socket") return;
-    this.link.open = true;
+    this.rebalance();
+    this.link.phase = "open";
     this.closingReason = null;
     this.broadcast({ type: "socket", state: this.linkState() });
     for (const stream of this.streams.values()) if (stream.watchers > 0 && !stream.held) this.subscribe(stream);
@@ -823,8 +864,10 @@ export class FeedHub {
     } catch {
       return;
     }
-    if (message.type !== "closing") this.onAnswered();
+    if (message.type !== "closing" && message.type !== "symbol_limit") this.onAnswered();
     switch (message.type) {
+      case "symbol_limit":
+        return this.onSymbolLimit(message.symbols);
       case "subscribed": {
         const id = streamId(message);
         const stream = this.streams.get(id);
@@ -863,6 +906,8 @@ export class FeedHub {
           tab.limitNotified.delete(id);
           port.post({ type: "event", event: { type: "rejected", stream: stream.ref, reason: message.reason } });
         }
+        if (refusedOutsideQuota(message.reason)) this.rebalance();
+        else this.onSymbolRefused(stream);
         return;
       }
       case "source": {

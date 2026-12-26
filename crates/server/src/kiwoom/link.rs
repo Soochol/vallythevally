@@ -95,6 +95,7 @@ impl Link {
 
     fn with_market(rest: KiwoomRest, market: Option<MarketData>, clock: Clock) -> Link {
         rest.set_access(Access::Closed);
+        rest.auth().keep_token_until_daily_renewal();
         let link = Link(Arc::new(Inner {
             rest,
             market,
@@ -127,12 +128,21 @@ impl Link {
         if self.settled().await != LinkState::Connected || self.0.rest.halted().is_some() || !self.0.rest.auth().due_daily_reissue(self.0.clock.now()) {
             return;
         }
-        let deadline = next_daily(self.0.clock.now(), DAILY_TOKEN_GIVE_UP_AT);
+        let now = self.0.clock.now();
+        let cutoff = KstTime::from_kst_civil(now.kst_date(), DAILY_REISSUE_AT);
+        let deadline = next_daily(now, DAILY_TOKEN_GIVE_UP_AT);
         let ok = retry_reissue_until(&self.0.clock, deadline, || self.is_connected(), || {
             let rest = self.0.rest.clone();
             Box::pin(async move {
-                match rest.issue_token().await {
-                    Ok(_) => ReissueAttempt::Done,
+                if rest.auth().renewed_for_a_day_since(cutoff) {
+                    return ReissueAttempt::Done;
+                }
+                match rest.renew_token().await {
+                    Ok(_) if rest.auth().renewed_for_a_day_since(cutoff) => ReissueAttempt::Done,
+                    Ok(_) => {
+                        tracing::warn!(expires_at = ?rest.auth().token_expires_at(), "20:05에 받은 토큰의 만료가 밀리지 않았습니다. 발급 간격 뒤에 다시 받습니다");
+                        ReissueAttempt::RetryAt(cutoff)
+                    }
                     Err(e) => match e.retry_at() {
                         Some(at) => {
                             tracing::warn!(error = %e, %at, "20:05 토큰 발급에 실패했습니다. 그 시각에 다시 받습니다");

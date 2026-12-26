@@ -18,9 +18,9 @@ mod tests;
 
 pub use auth::{Access, GateCause, IssuePause, KiwoomError, Shown};
 pub use queue::{GateReport, GateView, MinuteUsage, PathGateReport, TrUsage, Usage};
-use auth::IssueRun;
+use auth::{IssueKind, IssueRun};
 use dispatch::{queue_gone, report_counters, run, tick_upstream};
-use queue::{DedupeKey, Dispatch, Gate, Pacing, Queue, RateWindows, SendWindow};
+use queue::{DedupeKey, Dispatch, Gate, IssueWaiter, Pacing, Queue, RateWindows, SendWindow};
 #[cfg(any(test, feature = "testing"))]
 pub use queue::{QueueDepth, QueueHold};
 
@@ -403,28 +403,27 @@ impl KiwoomRest {
     }
 
     pub async fn revoke_token(&self) -> Result<(), KiwoomError> {
-        if let Some(refusal) = self.inner.access_refusal() {
-            return Err(refusal);
-        }
-        let body = match self.inner.auth.begin_revoke_async().await {
-            Ok(Some(body)) => body,
-            Ok(None) => return Ok(()),
-            Err(BeginRevokeError::Halted(halt)) => return Err(halt.into()),
-            Err(BeginRevokeError::File(error)) => return Err(KiwoomError::TokenFile(error)),
-        };
-        self.inner.clone().revoke(body).await
+        self.inner.clone().revoke_current(self.inner.auth.rebind_gen()).await
     }
 
-    /// 토큰을 새로 받는다. 만료가 가깝지 않으면 키움은 같은 토큰과 같은 만료 시각을 돌려주므로, 만료를 미루려면 먼저 `revoke_token`으로 폐기한다.
+    /// 토큰을 새로 받는다. 만료가 가깝지 않으면 키움은 같은 토큰과 같은 만료 시각을 돌려주므로, 만료를 미루려면 `renew_token`을 부른다.
     pub async fn issue_token(&self) -> Result<TokenGen, KiwoomError> {
+        self.request_issue(IssueKind::Plain).await
+    }
+
+    pub async fn renew_token(&self) -> Result<TokenGen, KiwoomError> {
+        self.request_issue(IssueKind::RevokeFirst).await
+    }
+
+    async fn request_issue(&self, kind: IssueKind) -> Result<TokenGen, KiwoomError> {
         if let Some(refusal) = self.inner.access_refusal() {
             return Err(refusal);
         }
-        let (tx, rx) = oneshot::channel();
+        let (reply, rx) = oneshot::channel();
         {
             let mut q = self.inner.lock();
             let rebind_gen = self.inner.auth.rebind_gen();
-            q.issue_waiters.push((rebind_gen, tx));
+            q.issue_waiters.push(IssueWaiter { rebind_gen, kind, reply });
         }
         self.inner.wake.notify_one();
         rx.await.unwrap_or_else(|_| Err(queue_gone(Endpoint::ISSUE)))

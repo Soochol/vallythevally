@@ -42,5 +42,6 @@ mod signup_settings;
 mod sqlite_restore;
 mod sqlite_rows;
 mod tickets;
+mod usage_limits;
 mod vault_blob;
 mod visitor;

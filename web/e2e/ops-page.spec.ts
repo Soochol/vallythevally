@@ -153,6 +153,9 @@ async function openServiceControls(page: Page) {
   const section = page.getByRole("main", { name: "운영" }).getByRole("region", { name: "서비스 설정" });
   const signup = section.getByRole("form", { name: "가입 상한" });
   const realtime = section.getByRole("form", { name: "실시간 연결" });
+  const feed = section.getByRole("form", { name: "실시간 허브 한도" });
+  const calls = section.getByRole("form", { name: "AI 사용 횟수" });
+  const mail = section.getByRole("form", { name: "로그인 메일" });
   return {
     section,
     access: (name: string) => section.getByRole("radiogroup", { name: "방문자 공개 범위" }).getByRole("radio", { name, exact: true }),
@@ -166,6 +169,18 @@ async function openServiceControls(page: Page) {
     assist: (name: string) => section.getByRole("radiogroup", { name: "AI 보조" }).getByRole("radio", { name, exact: true }),
     budget: section.getByRole("textbox", { name: "AI 하루 예산(달러)" }),
     saveBudget: section.getByRole("form", { name: "AI 하루 예산" }).getByRole("button", { name: "저장" }),
+    feed,
+    calls,
+    mail,
+    visitorSymbols: feed.getByRole("spinbutton", { name: "방문자 종목 한도" }),
+    perAddress: feed.getByRole("spinbutton", { name: "같은 주소의 방문자 연결" }),
+    perAccount: feed.getByRole("spinbutton", { name: "계정당 실시간 연결" }),
+    dayCalls: calls.getByRole("spinbutton", { name: "계정별 AI 하루 횟수" }),
+    monthCalls: calls.getByRole("spinbutton", { name: "계정별 AI 한 달 횟수" }),
+    mailDaily: mail.getByRole("spinbutton", { name: "로그인 메일 하루 발송 수" }),
+    saveFeed: feed.getByRole("button", { name: "저장" }),
+    saveCalls: calls.getByRole("button", { name: "저장" }),
+    saveMail: mail.getByRole("button", { name: "저장" }),
   };
 }
 
@@ -503,4 +518,121 @@ test("설정 조회가 404면 작업 영역으로 조용히 이동한다", async
 
   await expect(page).toHaveURL(/\/$/);
   await expect(toasts(page)).toHaveCount(0);
+});
+
+test("사용 한도 다섯 가지의 지금 값을 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.visitorSymbols).toHaveValue("2");
+  await expect(controls.perAddress).toHaveValue("10");
+  await expect(controls.perAccount).toHaveValue("5");
+  await expect(controls.dayCalls).toHaveValue("10");
+  await expect(controls.monthCalls).toHaveValue("100");
+  await expect(controls.mailDaily).toHaveValue("300");
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
+const USAGE_SAVES = [
+  {
+    name: "실시간 허브 한도",
+    path: "/v1/ops/feed-limits",
+    body: { visitorSymbols: 3, visitorConnectionsPerAddress: 20, connectionsPerAccount: 7 },
+    patch: { feedLimits: { visitorSymbols: 3, visitorConnectionsPerAddress: 20, connectionsPerAccount: 7 } },
+    save: async (controls: Awaited<ReturnType<typeof openServiceControls>>) => {
+      await controls.visitorSymbols.fill("3");
+      await controls.perAddress.fill("20");
+      await controls.perAccount.fill("7");
+      await controls.saveFeed.click();
+    },
+    shown: (controls: Awaited<ReturnType<typeof openServiceControls>>) => ({ field: controls.perAccount, value: "7" }),
+  },
+  {
+    name: "AI 사용 횟수",
+    path: "/v1/ops/assist-calls",
+    body: { dayCalls: 20, monthCalls: 200 },
+    patch: { assistCalls: { dayCalls: 20, monthCalls: 200 } },
+    save: async (controls: Awaited<ReturnType<typeof openServiceControls>>) => {
+      await controls.dayCalls.fill("20");
+      await controls.monthCalls.fill("200");
+      await controls.saveCalls.click();
+    },
+    shown: (controls: Awaited<ReturnType<typeof openServiceControls>>) => ({ field: controls.monthCalls, value: "200" }),
+  },
+  {
+    name: "로그인 메일 발송 수",
+    path: "/v1/ops/mail-limit",
+    body: { dailyLimit: 500 },
+    patch: { mail: { serverConfigured: true, dailyLimit: 500 } },
+    save: async (controls: Awaited<ReturnType<typeof openServiceControls>>) => {
+      await controls.mailDaily.fill("500");
+      await controls.saveMail.click();
+    },
+    shown: (controls: Awaited<ReturnType<typeof openServiceControls>>) => ({ field: controls.mailDaily, value: "500" }),
+  },
+] as const;
+
+for (const { name, path, body, patch, save, shown } of USAGE_SAVES) {
+  test(`${name}를 저장하면 값을 보내고 서버가 돌려준 값을 보인다`, async ({ page, scenario }) => {
+    setupPublicOpsSession(scenario, { roles: ["operator"] });
+    const controls = await openServiceControls(page);
+    await expect(controls.mailDaily).toHaveValue("300");
+    const held = scenario.hold(path);
+
+    await save(controls);
+
+    expect((await held.received).postDataJSON()).toEqual(body);
+    scenario.reply("/v1/ops/service-settings", { body: settingsWith(patch) });
+    held.reply({ body: settingsWith(patch) });
+    const { field, value } = shown(controls);
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue(value);
+    await expect(controls.section.getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("범위를 벗어난 사용 한도와 한 달보다 큰 하루 횟수는 보내지 않고 이유를 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+
+  await controls.visitorSymbols.fill("101");
+  await controls.saveFeed.click();
+  await expect(controls.feed.getByRole("alert")).toHaveText("방문자 종목 한도: 1부터 100까지의 정수를 입력하세요");
+
+  await controls.dayCalls.fill("101");
+  await controls.saveCalls.click();
+  await expect(controls.calls.getByRole("alert")).toHaveText("하루 횟수는 한 달 횟수보다 클 수 없습니다");
+
+  await controls.mailDaily.fill("0");
+  await controls.saveMail.click();
+  await expect(controls.mail.getByRole("alert")).toHaveText("로그인 메일 하루 발송 수: 1부터 10,000까지의 정수를 입력하세요");
+
+  expect(scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
+});
+
+test("AI 키와 메일 서버가 없으면 그 칸과 저장을 끄고 이유를 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ assist: { ...SAMPLE_SERVICE_SETTINGS.assist, enabled: false, keyConfigured: false }, mail: { serverConfigured: false, dailyLimit: 300 } }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.dayCalls).toBeDisabled();
+  await expect(controls.monthCalls).toBeDisabled();
+  await expect(controls.saveCalls).toBeDisabled();
+  await expect(controls.calls).toContainText("AI 공급자 키가 없어 바꿀 수 없습니다");
+  await expect(controls.mailDaily).toBeDisabled();
+  await expect(controls.saveMail).toBeDisabled();
+  await expect(controls.mail).toContainText("메일 서버가 없어 바꿀 수 없습니다");
+  await expect(controls.visitorSymbols).toBeEnabled();
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
+test("허브 한도를 모르면 칸을 비우고 지금 값을 알 수 없다고 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ feedLimits: null }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.visitorSymbols).toHaveValue("");
+  await expect(controls.perAddress).toHaveValue("");
+  await expect(controls.perAccount).toHaveValue("");
+  await expect(controls.feed).toContainText("지금 값을 알 수 없습니다");
 });

@@ -168,6 +168,9 @@ impl ScriptedTransport {
             self.seen.token_bodies.lock().unwrap().push(body.clone());
             return Ok((delay, response(json!({"return_code":0,"token":token_for(body["appkey"].as_str().unwrap()),"expires_dt":"20991231000000"}), true)));
         }
+        if id == "au10002" {
+            return Ok((delay, response(json!({"return_code":0,"return_msg":"정상"}), true)));
+        }
         if id == "ka10054" {
             return Ok((delay, response(json!({"return_code":0,"motn_stk":[]}), true)));
         }

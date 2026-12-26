@@ -75,7 +75,10 @@ impl AssistConfig {
             if let Some(name) = DEPENDENT_NAMES.iter().find(|name| get(name).is_some()) {
                 return Err(ConfigError(format!("{name}는 {KEY_NAME}와 함께 줍니다")));
             }
-            return Ok(AssistConfig::default());
+            let mut keyless = AssistConfig::default();
+            keyless.settings.limits.day_calls = PUBLIC_DAY_CALLS;
+            keyless.settings.limits.month_calls = PUBLIC_MONTH_CALLS;
+            return Ok(keyless);
         };
         let count = |name: &str, default: u32| get(name).map_or(Ok(default), |value| value.parse::<u32>().map_err(|_| ConfigError(format!("{name}를 읽을 수 없습니다"))));
         let defaults = AssistSettings::default();

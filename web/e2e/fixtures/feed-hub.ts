@@ -92,6 +92,7 @@ export class FakeFeedHub {
   epoch = 41;
   readonly rejects = new Map<string, FeedRejectReason>();
   rejectConnectionLimit = false;
+  visitorSymbolLimit: number | null = 100;
   onClientMessage?: (message: FeedClientMessage) => void;
   private readonly symbolIds = new Map<string, number>();
   private readonly rings = new Map<string, FeedFrame[]>();
@@ -117,6 +118,8 @@ export class FakeFeedHub {
       hub.connections.push(connection);
       if (hub.rejectConnectionLimit) {
         connection.close(4029, "connection_limit");
+      } else if (ticket.startsWith("visitor-ticket") && hub.visitorSymbolLimit !== null) {
+        connection.sendText({ type: "symbol_limit", symbols: hub.visitorSymbolLimit });
       }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

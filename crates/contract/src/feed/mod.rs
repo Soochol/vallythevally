@@ -754,6 +754,9 @@ pub enum FeedCloseReason {
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub enum FeedServerMessage {
+    SymbolLimit {
+        symbols: u32,
+    },
     Subscribed {
         channel: FeedChannel,
         venue: FeedVenue,

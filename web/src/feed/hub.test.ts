@@ -66,7 +66,7 @@ function advance(ms: number) {
 const socket = () => sockets.at(-1)!;
 const state = (tab: Tab, visible: boolean, wants: StreamRef[], tiers?: Readonly<Record<StreamId, QuoteTier>>) =>
   hub.receive(tab, tiers !== undefined ? { type: "state", visible, wants, tiers } : { type: "state", visible, wants });
-const grant = (tab: Tab) => hub.receive(tab, { type: "ticket", grant: { url: URL_BASE, ticket: "t/1+" } });
+const grant = (tab: Tab) => hub.receive(tab, { type: "ticket", grant: { url: URL_BASE, ticket: "t/1+", holder: "account" } });
 const trades = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "trades", data: [{ atMs: 1_000 * sequence, price, quantity: 1, side: "buy", venue: "unknown" }] } });
 const book = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "krx", symbol: 4, sequence, body: { channel: "book", data: { atMs: 1_000 * sequence, asks: [{ price, quantity: 1 }], bids: [], totalAskQuantity: 1, totalBidQuantity: 0, expected: null } } });
 
@@ -702,7 +702,7 @@ describe("끊김과 이어 받기", () => {
     expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
 
     advance(CONNECTION_LIMIT_RETRY_MS);
-    hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next" } });
+    hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next", holder: "account" } });
     socket().on.close(1006, "");
     expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
   });
@@ -727,7 +727,7 @@ describe("끊김과 이어 받기", () => {
     state(a, false, [BOOK]);
     advance(CONNECTION_LIMIT_RETRY_MS);
     state(a, true, [BOOK]);
-    hub.receive(a, { type: "ticket", grant: { url: URL_BASE, ticket: "t-next" } });
+    hub.receive(a, { type: "ticket", grant: { url: URL_BASE, ticket: "t-next", holder: "account" } });
     socket().on.close(1006, "");
     expect(a.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
   });

@@ -303,6 +303,9 @@ async fn fake_hub(delay: Duration, gate: Option<Arc<Semaphore>>) -> FakeHub {
                 visitor_connections: Some(VISITORS.connections),
                 max_visitor_connections: Some(VISITORS.limit),
                 rejected_visitor_connections: Some(VISITORS.rejected),
+                max_visitor_symbols: None,
+                max_visitor_connections_per_address: None,
+                max_connections_per_account: None,
                 stats: HUB,
             })
         }

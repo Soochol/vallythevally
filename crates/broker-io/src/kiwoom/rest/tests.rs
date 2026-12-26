@@ -2359,8 +2359,8 @@ async fn issue_returns_stopped_when_halted_even_if_access_closed_concurrently() 
     rest.set_access(Access::Closed);
 
     let (tx, rx) = oneshot::channel();
-    rest.inner.lock().issue_waiters.push((expected_gen, tx));
-    rest.inner.clone().issue(expected_gen).await;
+    rest.inner.lock().issue_waiters.push(IssueWaiter { rebind_gen: expected_gen, kind: IssueKind::Plain, reply: tx });
+    rest.inner.clone().issue(expected_gen, IssueKind::Plain).await;
     assert!(matches!(rx.await.unwrap(), Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthBlocked));
 }
 
@@ -2796,7 +2796,7 @@ async fn halted_issue_keeps_waiter_until_finish_issue_completes() {
     {
         let mut q = rest.inner.lock();
         slot.on_wire(&mut q, expected_gen);
-        q.issue_waiters.push((expected_gen, tx));
+        q.issue_waiters.push(IssueWaiter { rebind_gen: expected_gen, kind: IssueKind::Plain, reply: tx });
         q.held = false;
     }
     assert!(matches!(rest.inner.next_step(), super::dispatch::Step::Idle));
@@ -3032,4 +3032,97 @@ async fn a_revoke_that_gets_no_usable_answer_is_an_error_and_is_not_resent_or_ga
     tokio::time::sleep(Duration::from_secs(120)).await;
     assert_eq!(fake.sent().len(), 1);
     assert!(rest.halted().is_none() && rest.gate_until().is_none() && rest.stopped(Endpoint::REVOKE).is_none());
+}
+
+fn revocable_tokens() -> Arc<FakeTransport> {
+    let tokens = token_counter();
+    Arc::new(FakeTransport::new(Duration::from_millis(100), move |s| if s.api_id == Endpoint::REVOKE { revoked() } else { tokens(s).unwrap_or_else(list_ok) }))
+}
+
+fn sent_apis(fake: &FakeTransport) -> Vec<(Endpoint, Option<String>)> {
+    fake.sent().into_iter().map(|s| (s.api_id, s.token)).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_renewal_holds_queued_requests_until_the_new_token_and_issues_only_after_the_revoke_is_answered() {
+    let fake = revocable_tokens();
+    let (rest, _guards) = rest_with_saved_token(&fake);
+    let revoke = fake.hold(Endpoint::REVOKE);
+    let renewal = tokio::spawn({
+        let rest = rest.clone();
+        async move { rest.renew_token().await }
+    });
+    revoke.arrived().await;
+    let order = tokio::spawn({
+        let rest = rest.clone();
+        async move { call_k(&rest, 0, Priority::Order).await.map(drop) }
+    });
+    let other_issue = tokio::spawn({
+        let rest = rest.clone();
+        async move { rest.issue_token().await }
+    });
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(sent_apis(&fake), [(Endpoint::REVOKE, None)]);
+    revoke.release();
+    let renewed = renewal.await.unwrap().unwrap();
+    assert_eq!(other_issue.await.unwrap().unwrap(), renewed);
+    order.await.unwrap().unwrap();
+    assert_eq!(sent_apis(&fake), [(Endpoint::REVOKE, None), (Endpoint::ISSUE, None), (ApiId::Ka10099.into(), Some("tok-1".into()))]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_order_answered_8005_because_its_token_was_revoked_is_sent_again_with_the_new_token() {
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, |s| match (s.api_id, s.token.as_deref()) {
+        (Endpoint::REVOKE, _) => revoked(),
+        (Endpoint::ISSUE, _) => token(1),
+        (_, Some("tok-0")) => invalid_token(),
+        _ => list_ok(),
+    }));
+    let (rest, _guards) = rest_with_saved_token(&fake);
+    let in_flight = fake.hold(ApiId::Ka10099.into());
+    let order = tokio::spawn({
+        let rest = rest.clone();
+        async move { call_k(&rest, 0, Priority::Order).await.map(drop) }
+    });
+    in_flight.arrived().await;
+    rest.renew_token().await.unwrap();
+    in_flight.release();
+    order.await.unwrap().unwrap();
+    let tokens: Vec<_> = fake.market_sent().into_iter().map(|s| s.token.unwrap()).collect();
+    assert_eq!(tokens, ["tok-0", "tok-1"]);
+    assert!(rest.halted().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_8005_for_a_revoked_token_does_not_halt_the_key_when_the_issue_failed() {
+    let fake = Arc::new(FakeTransport::new(Duration::ZERO, |s| match s.api_id {
+        Endpoint::REVOKE => revoked(),
+        Endpoint::ISSUE => Err(TransportError::refused()),
+        _ => invalid_token(),
+    }));
+    let (rest, _guards) = rest_with_saved_token(&fake);
+    let in_flight = fake.hold(ApiId::Ka10099.into());
+    let query = tokio::spawn({
+        let rest = rest.clone();
+        async move { call_k(&rest, 0, Priority::Screen).await.map(drop) }
+    });
+    in_flight.arrived().await;
+    let failed = rest.renew_token().await.unwrap_err();
+    assert!(failed.retry_at().is_some(), "{failed:?}");
+    in_flight.release();
+    let answer = query.await.unwrap().unwrap_err();
+    assert!(matches!(answer, KiwoomError::Gated { .. }), "{answer:?}");
+    assert!(rest.halted().is_none());
+    assert_eq!(fake.market_sent().len(), 1, "폐기한 토큰을 다시 보내지 않는다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_renewal_inside_the_issue_interval_revokes_nothing() {
+    let fake = revocable_tokens();
+    let rest = rest(&fake);
+    rest.issue_token().await.unwrap();
+    let error = rest.renew_token().await.unwrap_err();
+    assert!(matches!(error, KiwoomError::Gated { cause: GateCause::IssueInterval, .. }), "{error:?}");
+    assert_eq!(sent_apis(&fake), [(Endpoint::ISSUE, None)]);
+    call_k(&rest, 0, Priority::Screen).await.unwrap();
 }

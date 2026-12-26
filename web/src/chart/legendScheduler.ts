@@ -38,6 +38,7 @@ export interface LegendSchedulerHost {
   readonly history: () => History | null;
   readonly hoverIndex: () => number | null;
   readonly expectedQuote: () => Quote | null;
+  readonly quotePreviousClose: () => number | null;
   readonly defaultLegendIndex?: () => number;
   readonly isFutureBar?: (t: UnixSeconds) => boolean;
   readonly financialHoverTime: () => number | null;
@@ -336,6 +337,6 @@ export class LegendScheduler {
       isFuture: this.host.isFutureBar?.(bar.t) ?? false,
       isIndex: isIndexCode(view.symbol),
       period: view.period,
-    }, hoverIndex !== null, hoverIndex === null ? this.host.expectedQuote() : null);
+    }, hoverIndex !== null, hoverIndex === null ? this.host.expectedQuote() : null, hoverIndex === null ? this.host.quotePreviousClose() : null);
   }
 }
