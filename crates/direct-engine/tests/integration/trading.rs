@@ -1157,3 +1157,83 @@ fn a_realized_sales_query_refuses_a_span_past_today_or_longer_than_kiwoom_answer
     }
     assert_eq!(calls(&rig.command(realized_between(3, "20260821", "20261118"))).len(), 1);
 }
+
+const STOP: OrderPrice = OrderPrice::StopLimit { trigger: 71_000, limit: 71_500 };
+
+fn stop_place(side: OrderSide, venue: OrderVenue, quantity: u32) -> OrderCommand {
+    OrderCommand::Place { target: target(), symbol: samsung(), side, venue, price: STOP, quantity, funding: contract::gateway::OrderFunding::Cash }
+}
+
+fn stop_row(number: &str, label: &str, stop_pric: &str) -> String {
+    format!(r#"{{"ord_no":"{number}","stk_cd":"005930","ord_qty":"1","ord_pric":"71500","stop_pric":"{stop_pric}","oso_qty":"1","io_tp_nm":"+매수","trde_tp":"{label}","tm":"090002","stex_tp":"1"}}"#)
+}
+
+fn sent_body(call: &HttpCall) -> serde_json::Value {
+    serde_json::from_str(call.body.expose()).unwrap()
+}
+
+#[test]
+fn a_stop_limit_place_is_sent_to_krx_with_the_trigger_and_limit() {
+    for (side, venue, api) in [(OrderSide::Buy, OrderVenue::Sor, "kt10000"), (OrderSide::Sell, OrderVenue::Nxt, "kt10001")] {
+        let mut rig = Rig::live();
+        let sent = rig.order("stop", stop_place(side, venue, 3));
+        assert_eq!(calls(&sent)[0].api_id, api);
+        assert_eq!(sent_body(calls(&sent)[0]), serde_json::json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "71500", "trde_tp": "28", "cond_uv": "71000"}));
+    }
+}
+
+#[test]
+fn a_stop_limit_amend_sends_the_new_trigger_and_limit_on_the_route_of_the_original() {
+    let mut rig = Rig::live();
+    let lookup = rig.order("a", amend("0000123", STOP, 4));
+    let amended = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000123", 5, 5, "1")])));
+    assert_eq!(calls(&amended)[0].api_id, "kt10002");
+    assert_eq!(sent_body(calls(&amended)[0]), serde_json::json!({"dmst_stex_tp": "KRX", "orig_ord_no": "0000123", "stk_cd": "005930", "mdfy_qty": "4", "mdfy_uv": "71500", "mdfy_cond_uv": "71000"}));
+}
+
+#[test]
+fn a_stop_limit_with_a_zero_trigger_or_limit_is_refused_before_anything_is_sent() {
+    for (tag, price) in [("zero-trigger", OrderPrice::StopLimit { trigger: 0, limit: 71_500 }), ("zero-limit", OrderPrice::StopLimit { trigger: 71_000, limit: 0 })] {
+        let mut rig = Rig::live();
+        for (name, command) in [("p", OrderCommand::Place { target: target(), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price, quantity: 1, funding: contract::gateway::OrderFunding::Cash }), ("a", amend("0000123", price, 1))] {
+            let key = format!("{tag}-{name}");
+            let out = rig.order(&key, command);
+            assert!(calls(&out).is_empty(), "{key}");
+            assert_eq!(results(&out, &idem(&key)), vec![refused(GatewayErrorCode::BusinessRejected)], "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_lost_stop_limit_place_is_matched_in_the_open_orders_or_fills_and_never_sent_again() {
+    let filled = r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000777","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"1","cntr_uv":"71400","cnfm_tm":"09:00:03","ord_tm":"09:00:02","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#;
+    let cases = [
+        ("waiting", open_page(&[stop_row("0000777", "스톱지정가", "71000")]), NO_FILLS),
+        ("waiting-typo", open_page(&[stop_row("0000777", "스톰지정가", "0000071000")]), NO_FILLS),
+        ("fired", open_page(&[stop_row("0000777", "스톱지정가", "0")]), NO_FILLS),
+        ("fired-plain", open_page(&[stop_row("0000777", "보통", "")]), NO_FILLS),
+        ("filled", open_page(&[]), filled),
+    ];
+    for (case, open, fills) in cases {
+        let mut rig = Rig::live();
+        let sent = rig.order("stop", stop_place(OrderSide::Buy, OrderVenue::Sor, 1));
+        let lost = rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+        assert!(calls(&lost).iter().all(|call| call.path != "/api/dostk/ordr"), "{case}");
+        let found = rig.probe_reads(&open, fills);
+        assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("stop"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }], "{case}");
+        assert!(calls(&found).is_empty(), "{case}");
+    }
+}
+
+#[test]
+fn a_lost_stop_limit_place_that_shows_nowhere_is_resolved_as_not_placed_without_a_resend() {
+    let mut rig = Rig::live();
+    let sent = rig.order("stop", stop_place(OrderSide::Buy, OrderVenue::Krx, 1));
+    rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let other = open_page(&[stop_row("0000888", "스톱지정가", "70900")]);
+    assert!(events(&rig.probe_reads(&other, NO_FILLS)).is_empty());
+    rig.now += broker_core::judge::ABSENT_RECHECK_MS;
+    let second = rig.probe_reads(&other, NO_FILLS);
+    assert_eq!(events(&second), vec![&EngineEvent::OrderResolved { key: idem("stop"), order_no: None, by: OrderResolvedBy::Probe }]);
+    assert!(calls(&second).is_empty());
+}

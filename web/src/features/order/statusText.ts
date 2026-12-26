@@ -119,6 +119,9 @@ const priceOrTypeText = (price: number, orderType: OrderType): string =>
 export const statusOfSending = (side: OrderSide, quantity: number, price: number, orderType: OrderType = "limit"): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${priceOrTypeText(price, orderType)}` });
 
+export const statusOfSendingStop = (side: OrderSide, quantity: number, reached: string): OrderStatus =>
+  ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${reached}` });
+
 export const statusOfSendingAfterHours = (side: OrderSide, quantity: number, session: AfterHoursSession): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.sending} · ${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")} · ${afterHoursName(session)}` });
 

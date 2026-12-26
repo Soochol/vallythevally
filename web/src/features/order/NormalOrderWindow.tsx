@@ -200,8 +200,8 @@ function NormalOrderBody({
     [data.openOrders, openFilter, code],
   );
   const symbolOpenGroups = useMemo(
-    () => [...data.groups.values()].filter((g) => g.orders.length > 0),
-    [data.groups],
+    () => [...data.groups.values(), ...data.stopGroups.values()].filter((g) => g.orders.length > 0),
+    [data.groups, data.stopGroups],
   );
   const symbolAfterHoursOrders = useMemo(
     () => [...data.afterHoursGroups.values()].flatMap((g) => g.orders),

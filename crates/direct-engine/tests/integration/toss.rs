@@ -1150,3 +1150,17 @@ fn toss_ip_rejection_keeps_kiwoom_realtime_and_orders_running() {
     assert_eq!(kw_calls.len(), 1);
     assert_eq!(kw_calls[0].broker, Broker::Kiwoom);
 }
+
+#[test]
+fn toss_refuses_a_stop_limit_place_and_amend_before_sending() {
+    let mut rig = Rig::live();
+    let price = OrderPrice::StopLimit { trigger: 70_000, limit: 70_500 };
+    let place = OrderCommand::Place { target: toss_target(), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Sor, price, quantity: 1, funding: OrderFunding::Cash };
+    let amend = OrderCommand::Amend { target: toss_target(), symbol: samsung(), original_order_no: order_no("0000123"), price, quantity: 1 };
+    for (tag, command) in [("toss-stop-place-00000", place), ("toss-stop-amend-00000", amend)] {
+        let key = IdempotencyKey::parse(tag).unwrap();
+        let out = rig.command(Command::PlaceOrder { key: key.clone(), command, confirm_high_value: false });
+        assert!(calls(&out).is_empty(), "{tag}");
+        assert!(events(&out).contains(&&EngineEvent::OrderResult { key, outcome: refused(GatewayErrorCode::Unsupported) }), "{tag}");
+    }
+}

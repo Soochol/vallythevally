@@ -6,7 +6,7 @@ import { afterHoursWindows, DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingH
 import { priceKindSupported } from "../../orders/order/orderCapabilities";
 import { topic } from "../../lib/josa";
 
-const clockText = (second: number): string =>
+export const clockText = (second: number): string =>
   `${String(Math.floor(second / 3600)).padStart(2, "0")}:${String(Math.floor((second % 3600) / 60)).padStart(2, "0")}`;
 
 interface AfterHoursSessionMeta {

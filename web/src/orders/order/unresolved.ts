@@ -92,7 +92,7 @@ const drawnAsLine = (state: Pick<UnresolvedState, "closed" | "gone" | "firstSeen
 const lineOfRow = (row: OrderIntentOpen, stage: UnresolvedStage, closed: ClosedView | null, by: OrderResolvedBy | null): UnresolvedLine | null => {
   const command = row.command;
   if (command.type !== "place") return null;
-  return { key: row.idempotencyKey, accountRef: accountRefOfRow(row), stage, closed, by, symbol: command.symbol, side: command.side, quantity: command.quantity, price: command.price.kind === "limit" ? command.price.price : null };
+  return { key: row.idempotencyKey, accountRef: accountRefOfRow(row), stage, closed, by, symbol: command.symbol, side: command.side, quantity: command.quantity, price: command.price.kind === "limit" ? command.price.price : command.price.kind === "stop_limit" ? command.price.limit : null };
 };
 
 export const useUnresolvedStore = create<UnresolvedState>((set, get) => {

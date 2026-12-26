@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
@@ -21,12 +21,14 @@ interface Actions {
   cancelGroups(keys: readonly PriceKey[]): void;
 }
 
-export function OrderTotalCell({ side, groups, writable, actions, drag }: { side: OrderSide; groups: ReadonlyMap<string, PriceGroup>; writable: boolean; actions: Actions; drag: OrderDrag }) {
+export function OrderTotalCell({ side, groups, stops, writable, actions, drag }: { side: OrderSide; groups: ReadonlyMap<string, PriceGroup>; stops: ReadonlyMap<string, PriceGroup>; writable: boolean; actions: Actions; drag: OrderDrag }) {
   const [open, setOpen] = useState(false);
   const dragging = useStoreValue(drag.views, (view) => view?.source.kind === "total" && view.source.side === side);
   const button = useRef<HTMLButtonElement>(null);
-  const total = sideTotal(groups, side);
-  const sideGroups = [...groups.values()].filter((group) => group.side === side).sort((a, b) => b.price - a.price);
+  const resting = sideTotal(groups, side);
+  const waiting = sideTotal(stops, side);
+  const total = { quantity: resting.quantity + waiting.quantity, count: resting.count + waiting.count };
+  const sideGroups = [...groups.values(), ...stops.values()].filter((group) => group.side === side).sort((a, b) => b.price - a.price);
   const items: OrderListItem[] = total.count === 0
     ? [{ kind: "note", label: "걸려 있는 주문이 없습니다" }]
     : sideGroups.flatMap((group) => group.orders.map((order): OrderListItem => ({
@@ -102,12 +104,3 @@ export function AfterHoursTotalCell({ side, session, groups, writable, lockedTit
     </>
   );
 }
-
-export const OrderTotals = memo(function OrderTotals({ groups, writable, actions, drag }: { groups: ReadonlyMap<string, PriceGroup>; writable: boolean; actions: Actions; drag: OrderDrag }) {
-  return (
-    <div className="od-totals" data-testid="order-totals">
-      <OrderTotalCell side="sell" groups={groups} writable={writable} actions={actions} drag={drag} />
-      <OrderTotalCell side="buy" groups={groups} writable={writable} actions={actions} drag={drag} />
-    </div>
-  );
-});

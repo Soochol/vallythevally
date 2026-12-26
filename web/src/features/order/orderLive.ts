@@ -62,12 +62,16 @@ function effectOf(order: AccountUpdateOrder): OrderEffect {
   }
 }
 
+function firedOrder({ stopPrice: _fired, ...order }: TradingOpenOrder): TradingOpenOrder {
+  return order;
+}
+
 function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrder, origin: TradingOpenOrder | undefined, sameSymbol: TradingOpenOrder | undefined): readonly TradingOpenOrder[] {
   const index = kept.findIndex((order) => order.orderNo === notice.orderNo);
   const known = kept[index];
   const price = notice.price.kind === "limit" ? notice.price.price : 0;
   const row: TradingOpenOrder = known
-    ? { ...known, price, quantity: notice.quantity, openQuantity: notice.remainingQuantity, credit: notice.credit }
+    ? { ...(notice.state === "filled" ? firedOrder(known) : known), price, quantity: notice.quantity, openQuantity: notice.remainingQuantity, credit: notice.credit }
     : {
         orderNo: notice.orderNo,
         code: notice.symbol,

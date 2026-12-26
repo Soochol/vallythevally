@@ -564,6 +564,7 @@ function toKiwoomOpenRow(order: TradingOpenOrder) {
     trde_tp: order.afterHours === "post" ? "장마감후시간외" : order.afterHours === "pre" ? "장시작전시간외" : "보통",
     tm: order.orderedAt.replaceAll(":", "") || "100000",
     stex_tp: kiwoomVenueCode(order.venue),
+    ...(order.stopPrice === undefined ? {} : { trde_tp: "스톱지정가", stop_pric: String(order.stopPrice) }),
   };
 }
 

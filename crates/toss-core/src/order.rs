@@ -38,7 +38,7 @@ pub fn place_request_body(symbol: &SymbolCode, side: OrderSide, price: OrderPric
     let (order_type, price_str) = match price {
         OrderPrice::Limit { price } => ("LIMIT", Some(price.to_string())),
         OrderPrice::Market => ("MARKET", None),
-        OrderPrice::BestLimit | OrderPrice::AfterHoursClose { .. } => return None,
+        OrderPrice::BestLimit | OrderPrice::AfterHoursClose { .. } | OrderPrice::StopLimit { .. } => return None,
     };
     let side_str = match side {
         OrderSide::Buy => "BUY",
@@ -163,6 +163,8 @@ mod tests {
 
         assert!(place_request_body(&symbol, OrderSide::Buy, OrderPrice::BestLimit, 1, "cid-3", false).is_none());
         assert!(place_request_body(&symbol, OrderSide::Buy, OrderPrice::AfterHoursClose { session: AfterHoursSession::Post }, 1, "cid-4", false).is_none());
+        assert!(place_request_body(&symbol, OrderSide::Buy, OrderPrice::StopLimit { trigger: 70_000, limit: 70_500 }, 1, "cid-5", false).is_none());
+        assert!(modify_request_body(OrderPrice::StopLimit { trigger: 70_000, limit: 70_500 }, 15, false).is_none());
 
         let modify: Value = serde_json::from_str(&modify_request_body(OrderPrice::Limit { price: 71_000 }, 15, false).unwrap()).unwrap();
         assert_eq!(modify, json!({"orderType": "LIMIT", "quantity": "15", "price": "71000", "confirmHighValueOrder": false}));
