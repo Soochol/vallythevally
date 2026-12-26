@@ -14,17 +14,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 
-const GOOD: &str = "strategy(\"고친 전략\")\nbuy(when=close > sma(close, 20))\nstop_loss(10)\n";
-const BAD: &str = "strategy(\"고친 전략\")\nbuy(when=close > smaa(close, 20))\n";
+pub(crate) const GOOD: &str = "strategy(\"고친 전략\")\nbuy(when=close > sma(close, 20))\nstop_loss(10)\n";
+pub(crate) const BAD: &str = "strategy(\"고친 전략\")\nbuy(when=close > smaa(close, 20))\n";
 const CURRENT: &str = "strategy(\"지금 전략\")\nbuy(when=close > open)\nstop_loss(8)\n";
-const OPERATOR_KEY: &str = "sk-ant-test-operator-key-must-not-leak";
+pub(crate) const OPERATOR_KEY: &str = "sk-ant-test-operator-key-must-not-leak";
 const NEXT_MIDNIGHT: &str = "2027-01-16T00:00:00+09:00";
 const NEXT_MONTH: &str = "2027-02-01T00:00:00+09:00";
 
-struct Fake {
+pub(crate) struct Fake {
     replies: Mutex<VecDeque<Result<Reply, ProviderFailure>>>,
     calls: AtomicUsize,
-    entered: Notify,
+    pub(crate) entered: Notify,
     gate: Option<Notify>,
     aborted: AtomicUsize,
 }
@@ -43,15 +43,15 @@ impl Drop for Unfinished<'_> {
 }
 
 impl Fake {
-    fn new(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
+    pub(crate) fn new(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
         Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: None, aborted: AtomicUsize::new(0) })
     }
 
-    fn gated(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
+    pub(crate) fn gated(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
         Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: Some(Notify::new()), aborted: AtomicUsize::new(0) })
     }
 
-    fn calls(&self) -> usize {
+    pub(crate) fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
     }
 
@@ -59,7 +59,7 @@ impl Fake {
         self.aborted.load(Ordering::SeqCst)
     }
 
-    fn release(&self) {
+    pub(crate) fn release(&self) {
         if let Some(gate) = &self.gate {
             gate.notify_one();
         }
@@ -81,26 +81,26 @@ impl Provider for Fake {
     }
 }
 
-fn code(source: &str) -> Result<Reply, ProviderFailure> {
+pub(crate) fn code(source: &str) -> Result<Reply, ProviderFailure> {
     Ok(Reply { answer: Answer::Code(source.to_owned()), tokens: TokenUse { input: 1_000, cache_read: 0, cache_write: 0, output: 500 }, model: None })
 }
 
-fn config() -> AssistConfig {
+pub(crate) fn config() -> AssistConfig {
     let mut config = AssistConfig::default();
     config.settings.key = Some(Secret::new(OPERATOR_KEY.to_owned()));
     config.settings.min_interval_secs = 0;
     config
 }
 
-async fn harness(config: AssistConfig, provider: Option<Arc<dyn Provider>>) -> Harness {
+pub(crate) async fn harness(config: AssistConfig, provider: Option<Arc<dyn Provider>>) -> Harness {
     Harness::start_with(Options { assist: Some(AssistSetup { config, provider }), ..Options::default() }).await
 }
 
-fn ask_body(sentence: &str) -> String {
+pub(crate) fn ask_body(sentence: &str) -> String {
     json!({"source": CURRENT, "sentence": sentence, "mode": "edit"}).to_string()
 }
 
-fn frames(text: &str) -> Vec<(String, Value)> {
+pub(crate) fn frames(text: &str) -> Vec<(String, Value)> {
     text.split("\n\n")
         .filter_map(|block| {
             let event = block.lines().find_map(|line| line.strip_prefix("event:"))?.trim().to_owned();
@@ -110,18 +110,18 @@ fn frames(text: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn result_of(text: &str) -> Value {
+pub(crate) fn result_of(text: &str) -> Value {
     frames(text).into_iter().find(|(event, _)| event == "result").expect("result 이벤트").1
 }
 
-async fn status(browser: &mut Browser) -> Value {
+pub(crate) async fn status(browser: &mut Browser) -> Value {
     let url = format!("{}/api/script/assist", browser.base);
     let response = browser.get(&url).await;
     assert_eq!(response.status(), 200);
     response.json().await.unwrap()
 }
 
-async fn refusal(response: reqwest::Response, expected_status: u16, code: &str) -> Value {
+pub(crate) async fn refusal(response: reqwest::Response, expected_status: u16, code: &str) -> Value {
     assert_eq!(response.status(), expected_status);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["code"], code, "{body}");

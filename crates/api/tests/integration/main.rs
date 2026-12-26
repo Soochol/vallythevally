@@ -3,6 +3,7 @@ mod common;
 
 mod ai_ledger;
 mod app_login;
+mod assist_settings;
 mod attendance;
 mod audit;
 mod community;

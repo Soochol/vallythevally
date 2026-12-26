@@ -376,7 +376,7 @@ fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
             OpsCell::Known(_) => OpsCell::Known(VISITORS),
             OpsCell::Unknown => OpsCell::Unknown,
         },
-        assist: OpsAssist { enabled: false, today: OpsCell::Unknown, month: OpsCell::Unknown },
+        assist: OpsAssist { enabled: false, daily_budget_micros: OpsCell::Known(10_000_000), today: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }), month: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }) },
         hub,
         generated_at,
     }
@@ -523,7 +523,7 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
     assert_eq!(status.reads.backtest, OpsCell::Known(OpsBacktestQueue { running: 0, waiting: 0 }));
     assert_eq!(status.upstream, OpsCell::Known(OpsUpstream { phase: OpsSourcePhase::Outage, observed_at: now.unix() }));
     let unused = OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 });
-    assert_eq!(status.assist, OpsAssist { enabled: true, today: unused.clone(), month: unused });
+    assert_eq!(status.assist, OpsAssist { enabled: true, daily_budget_micros: OpsCell::Known(10_000_000), today: unused.clone(), month: unused });
     let OpsCell::Known(boards) = status.shared_data else { panic!("{body}") };
     assert_eq!(boards.len(), 10);
     assert_eq!(boards[0], OpsBoard { kind: OpsBoardKind::Symbols, as_of: Some(1_700_000_000), trading_secs_since: None });
