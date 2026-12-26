@@ -168,7 +168,7 @@ const MINE: LibraryEntry = {
     frames: [],
     series: ["close"],
     place: "own",
-    cloud: null,
+    cloud: null, choices: [], unscreenable: null,
   },
 };
 

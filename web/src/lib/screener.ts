@@ -31,6 +31,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { KINDS } from "../chart/indicators/kinds";
+import { customClaim, type CustomCondition } from "./customCondition";
 import { formatKstClockSeconds } from "./time";
 import { MINUS } from "./format";
 import { object, particle, subject } from "./josa";
@@ -136,6 +137,7 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   quote_wall: "호가벽 도달",
   quote_totals: "호가 총잔량 우위",
   quote_ratio: "호가비",
+  custom_indicator: "내 지표",
 };
 export const RANK_LABEL: Record<ScreenRankBy, string> = { traded_value: "거래대금 순위", volume: "거래량 순위", gain: "상승률 순위", loss: "하락률 순위" };
 export const RANK_TOOLTIP = "오늘 순위 · 대상 시장과 제외를 적용한 종목끼리 매깁니다";
@@ -225,6 +227,8 @@ export function conditionNeededBars(condition: BarCondition): number {
         const warmup = Math.max(condition.conversion, condition.base, condition.spanB);
         return warmup + Math.max(0, condition.displacement - 1) + (condition.test.kind === "cross" ? 1 : 0);
       }
+      case "custom_indicator":
+        return 1;
       case "quote_wall":
         return condition.basis === "previous" ? 2 : 1;
       case "quote_totals":
@@ -332,7 +336,7 @@ const maName = (method: MaMethod) => (method === "sma" ? "이동평균" : "지�
 const settings = (...values: number[]) => `(${values.map(decimal).join("·")})`;
 const ICHIMOKU_DEFAULT = KINDS.ichimoku.defaults;
 
-function claimOf(condition: BarCondition): Claim {
+function claimOf(condition: Exclude<BarCondition, CustomCondition>): Claim {
   const bars = (n: number) => `${count(n)}${UNIT[condition.period]}`;
   switch (condition.kind) {
     case "new_high":
@@ -459,6 +463,7 @@ export function conditionSentence(condition: Condition): string {
   if (condition.kind === "whale_net_buy") return `최근 ${count(condition.days)}일 고래 순매수가 ${copula(range(condition.minMillionWon, condition.maxMillionWon, millionWon))}`;
   if (condition.kind === "rank") return `${RANK_LABEL[condition.by]} ${count(condition.within)}위 안이다`;
   if (condition.kind === "vi_triggered") return `최근 ${count(condition.days)}일 VI 발동이 ${count(condition.minCount)}회 이상이다`;
+  if (condition.kind === "custom_indicator") return `${PERIOD_NAME[condition.period]} 최근 ${count(condition.recentBars)}봉 이내에 ${customClaim(condition)} 봉이 있다`;
   const claim = claimOf(condition);
   const { period, recentBars } = condition;
   return `${PERIOD_NAME[period]} 최근 ${count(recentBars)}${UNIT[period]} 이내 ${"state" in claim ? `${claim.state}인` : `${claim.event}한`} 봉이 있다`;

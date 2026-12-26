@@ -1,9 +1,10 @@
-import { customNameOf, type CustomDefinition } from "../../lib/customDefinition";
+import { customNameOf, customParamKey, type CustomDefinition } from "../../lib/customDefinition";
 import type { ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
 import type { IndicatorColor, IndicatorSpec } from "./kinds";
 import type { OutputLine } from "./protocol";
 
 export type { CustomDefinition };
+export { customParamKey };
 
 export interface CustomSpec {
   kind: "custom";
@@ -79,10 +80,6 @@ export function customOutputs({ plots, marks, fills }: Pick<CustomDefinition, "p
 
 export function customPlot(spec: CustomSpec, lineId: string): ScriptPlotSpec | undefined {
   return spec.definition?.plots.find((plot) => customLineId(plot.label) === lineId);
-}
-
-export function customParamKey(param: ScriptParamSpec): string {
-  return param.name ?? `#${param.id}`;
 }
 
 export const paramGrid = (param: ScriptParamSpec): number | null => param.step ?? ([param.value, param.low, param.high].every(Number.isInteger) ? 1 : null);
