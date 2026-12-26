@@ -340,7 +340,7 @@ _Avoid_: 창별 기준점, 브레이크포인트
 _Avoid_: ☰ 메뉴, 햄버거 서랍, 더보기 시트
 
 **이름 줄**:
-휴대폰 사이트 머리 아래에서 지금 칸 안의 보기 이름을 옆으로 늘어놓고 고르는 줄. 시장과 순위의 보기는 본문을 옆으로 밀어서도 넘긴다([ADR 0151](docs/adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)).
+휴대폰 사이트 머리 아래에서 지금 칸 안의 보기 이름을 옆으로 늘어놓고 고르는 줄. 관심은 관심 목록 이름이 놓인다. 고른 이름만 밝은 글자다. 시장과 순위의 보기는 본문을 옆으로 밀어서도 넘긴다([ADR 0151](docs/adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)).
 _Avoid_: 화면별 하단 메뉴, 구획 탭 줄
 
 **종목 한 장**:

@@ -23,7 +23,7 @@
 | 그림자·고리 | `--shadow-s` `--shadow` `--shadow-window` `--shadow-drag` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 다른 창 위에 올라간 창과 끌어낸 탭 · 끄는 창 · 안쪽 선. `--ring-focus`는 글자 입력 칸에만 쓴다. 단추·링크·창은 초점 테두리를 그리지 않고, 메뉴와 목록에서 초점이 있는 항목은 `--hover` 배경으로 보인다(반전·돋보기 우클릭 메뉴는 가리킨 줄과 같은 모양). 나란히 놓인 창에는 그림자를 두지 않는다. |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-float` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
-| 전환 | `--dur` `--dur-fast` | 120ms 이하. 휴대폰에서는 두 움직임이 예외다. 시장·순위 보기를 옆으로 넘기는 움직임은 260ms이고(`web/src/features/phone-shell/swipe.ts`), 종목 한 장은 380ms에 올라오고 280ms에 닫히며 덜 끌고 놓으면 220ms에 제자리로 온다(`web/src/features/phone-shell/sheetMotion.ts`). 둘 다 동작 줄이기 설정에서는 바로 바뀐다([ADR 0151](../adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)). 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고, 지수를 고르면 숫자와 빛이 `--rv-pick-dur`(420ms) 동안 옮겨 가며, 둘 다 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). 같은 구획의 재생은 사용자가 누를 때만 날짜를 1.7초마다 넘긴다([ADR 0144](../adr/0144-etf-page-sizes-moves-in-won-and-labels-its-estimates.md)). 작업 화면 펼쳐 보기는 화면이 물러나고 돌아오는 데 `--dur-overview`(300ms)를 쓴다. 같은 설정에서 움직이지 않는다([ADR 0134](../adr/0134-windows-and-layouts-are-managed-in-a-workspace-overview.md)). 가격 알림이 울릴 때의 선과 상단 한 줄은 `--dur-alert-*`를 쓰고 같은 설정에서 움직이지 않는다([ADR 0140](../adr/0140-price-alerts-live-in-the-browser-and-ring-on-trades.md)). 소리 설정의 파형은 미리듣기 길이만큼 채워진다. 시장 화면 왼쪽 목차([`outline.css`](../../web/src/features/market-page/outline/outline.css))의 세 줄기는 스크롤하거나 마우스를 올릴 때만 투자자 색이 켜지고 멈추면 `--mo-cool`(1200ms) 동안 회색으로 돌아간다. 같은 설정에서는 전환 없이 바뀐다. |
+| 전환 | `--dur` `--dur-fast` | 120ms 이하. 휴대폰에서는 두 움직임이 예외다. 시장·순위 보기를 옆으로 넘기는 움직임과 이름 줄 글자색이 따라 바뀌는 전환은 260ms이고(`web/src/features/phone-shell/swipe.ts`, `web/src/styles/phone.css`), 종목 한 장은 380ms에 올라오고 280ms에 닫히며 덜 끌고 놓으면 220ms에 제자리로 온다(`web/src/features/phone-shell/sheetMotion.ts`). 둘 다 동작 줄이기 설정에서는 바로 바뀐다([ADR 0151](../adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)). 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고, 지수를 고르면 숫자와 빛이 `--rv-pick-dur`(420ms) 동안 옮겨 가며, 둘 다 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). 같은 구획의 재생은 사용자가 누를 때만 날짜를 1.7초마다 넘긴다([ADR 0144](../adr/0144-etf-page-sizes-moves-in-won-and-labels-its-estimates.md)). 작업 화면 펼쳐 보기는 화면이 물러나고 돌아오는 데 `--dur-overview`(300ms)를 쓴다. 같은 설정에서 움직이지 않는다([ADR 0134](../adr/0134-windows-and-layouts-are-managed-in-a-workspace-overview.md)). 가격 알림이 울릴 때의 선과 상단 한 줄은 `--dur-alert-*`를 쓰고 같은 설정에서 움직이지 않는다([ADR 0140](../adr/0140-price-alerts-live-in-the-browser-and-ring-on-trades.md)). 소리 설정의 파형은 미리듣기 길이만큼 채워진다. 시장 화면 왼쪽 목차([`outline.css`](../../web/src/features/market-page/outline/outline.css))의 세 줄기는 스크롤하거나 마우스를 올릴 때만 투자자 색이 켜지고 멈추면 `--mo-cool`(1200ms) 동안 회색으로 돌아간다. 같은 설정에서는 전환 없이 바뀐다. |
 
 ## 하지 말 것
 
@@ -72,6 +72,12 @@
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
 | 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, 매매 복기 달력의 거래 없는 날, 백테스트의 코드 편집기 면과 말로 고치기 칸은 `--page-well`이다. 채팅의 말풍선과 입력 칸은 뜨는 면 위에 있어 `chat.css`의 `--ch-bubble`(내 말은 `--ch-bubble-mine`)을 쓴다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. |
 | 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
+
+## 휴대폰 틀
+
+- 머리 제목은 `--fs-h` 600, 이름 줄은 `--fs-l` 600이다. 이름 줄은 면을 두지 않고 고른 이름만 `--text`, 나머지는 `--text-3`이다.
+- 하단 다섯 칸은 바탕이 `--bg`이고 위로 20px 그라데이션을 둔다. 아이콘 24px, 이름 `--fs-xs`이며 고른 칸은 `--text`와 채운 아이콘이다.
+- 다섯 칸 바로 위에 붙는 입력 칸·보내기 줄·저장 띠는 `--z-chrome`으로 그라데이션 위에 두고, 관심·순위·최근 본 종목 목록은 끝에 20px를 비워 마지막 줄이 그라데이션에 가리지 않게 한다.
 
 ## 뜨는 틀과 고르기 단추
 
