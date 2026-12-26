@@ -456,9 +456,11 @@ test("메모를 만들고 종목을 옮기면 관심종목 전체를 한 본문�
 
 test("옛 한 목록 한도(64KB)에 들던 종목을 가장 긴 감싸개로 감싸도 순서 변경을 보낸다", async () => {
   const legacyBytes = (symbols: string[]) => JSON.stringify({ symbols, revision: Number.MAX_SAFE_INTEGER }).length;
-  const codes: string[] = [];
-  while (legacyBytes(codes) <= PAYLOAD_LIMIT_BYTES) codes.push(String(100_000 + codes.length));
-  codes.pop();
+  const listOf = (length: number) => Array.from({ length }, (_, index) => String(100_000 + index));
+  const bytesPerCode = legacyBytes(listOf(2)) - legacyBytes(listOf(1));
+  const codes = listOf(1 + Math.floor((PAYLOAD_LIMIT_BYTES - legacyBytes(listOf(1))) / bytesPerCode));
+  expect(legacyBytes(codes)).toBeLessThanOrEqual(PAYLOAD_LIMIT_BYTES);
+  expect(legacyBytes(listOf(codes.length + 1))).toBeGreaterThan(PAYLOAD_LIMIT_BYTES);
   expect(codes.length).toBeGreaterThanOrEqual(7_274);
   const list = { id: "0".repeat(64), name: "𝄞".repeat(MAX_WATCHLIST_NAME), symbols: codes, groups: [{ id: "g-0", name: "기본", symbols: [...codes] }] };
   useWatchlistStore.getState().load([list]);
