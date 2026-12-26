@@ -429,7 +429,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
           retry: () => void contextsQuery.refetch(),
         }}
         notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}
-        noteSaveState={publicMode && !demoMode ? publicNotes.saveState : undefined}
+        noteSaveStateOf={publicMode && !demoMode ? publicNotes.saveStateOf : undefined}
         onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
         onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
         onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}
@@ -493,7 +493,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             onRetryHistory={retryHistory}
             pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
             notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}
-            noteSaveState={publicMode && !demoMode ? publicNotes.saveState : undefined}
+            noteSaveStateOf={publicMode && !demoMode ? publicNotes.saveStateOf : undefined}
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
             onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
             onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}

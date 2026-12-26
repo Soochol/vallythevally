@@ -105,7 +105,7 @@ export interface PhoneJournalViewProps {
   readonly onRetryHistory: () => void;
   readonly pattern: JournalPatternData;
   readonly notesOverride?: Record<string, JournalNote>;
-  readonly noteSaveState?: NoteSaveState;
+  readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
   readonly onToggleTradeTag?: (
     trade: JournalTrade,
@@ -156,7 +156,7 @@ export function PhoneJournalView({
   onRetryHistory,
   pattern,
   notesOverride,
-  noteSaveState,
+  noteSaveStateOf,
   onSaveMemo,
   onToggleTradeTag,
   onFlushMemo,
@@ -847,7 +847,7 @@ export function PhoneJournalView({
         afterCost={afterCost}
         tfOverride={tfOverride}
         notes={notes}
-        noteSaveState={noteSaveState}
+        noteSaveStateOf={noteSaveStateOf}
         forensicsItems={forensicsItems}
         forensicsLoading={forensicsLoading}
         onClose={() => setSheet(null)}

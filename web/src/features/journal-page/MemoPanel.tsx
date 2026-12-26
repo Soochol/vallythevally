@@ -1,9 +1,8 @@
 import { Kbd } from "../ui/Kbd";
-import { DEFAULT_TAGS, type JournalNote, type JournalTrade } from "./journalTypes";
+import { DEFAULT_TAGS, type JournalNote } from "./journalTypes";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 
 interface Props {
-  readonly trade: JournalTrade;
   readonly note: JournalNote;
   readonly saveState: NoteSaveState | undefined;
   readonly savedFlash: boolean;
@@ -18,21 +17,15 @@ interface Props {
 
 export const MEMO_INPUT_ID = "journal-memo-input";
 
-function SaveIndicator({ trade, saveState, savedFlash }: Pick<Props, "trade" | "saveState" | "savedFlash">) {
+function SaveIndicator({ saveState, savedFlash }: Pick<Props, "saveState" | "savedFlash">) {
   if (saveState === undefined) return <span className={`jrn-save-ind${savedFlash ? " on" : ""}`}>저장됨</span>;
-  const mine = saveState.tradeId === trade.id;
-  if (mine && saveState.status === "saving") return <span className="jrn-save-ind on">저장 중</span>;
-  return <span className={`jrn-save-ind${mine && saveState.status === "saved" ? " on" : ""}`}>저장됨</span>;
+  if (saveState.status === "saving") return <span className="jrn-save-ind on">저장 중</span>;
+  return <span className={`jrn-save-ind${saveState.status === "saved" ? " on" : ""}`}>저장됨</span>;
 }
 
 export function MemoPanel(props: Props) {
-  const { trade, note, saveState, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
-  const failed =
-    saveState !== undefined &&
-    saveState.status === "error" &&
-    (saveState.tradeId === "" || saveState.tradeId === trade.id)
-      ? saveState.error
-      : null;
+  const { note, saveState, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
+  const failed = saveState?.status === "error" ? saveState.error : null;
   return (
     <div className="jrn-memo-area">
       <h3>

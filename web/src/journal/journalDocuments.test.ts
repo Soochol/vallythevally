@@ -1,9 +1,10 @@
-import { QueryClient } from "@tanstack/react-query";
+import { environmentManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiRequestError } from "../api/http";
 import { retryDelay, shouldRetry } from "../api/retry";
 import { useServerClock } from "../api/serverClock";
 import { readJournalMonth, readJournalMonths } from "./journalDocuments";
+import { journalMonthQuery } from "./journalMonthQuery";
 
 const NOW_MS = 1_800_000_000_000;
 
@@ -119,4 +120,22 @@ test("readJournalMonths는 queryClient의 기본 retry 정책을 그대로 따�
   await expect(pending).resolves.toEqual([{ month: "2026-11", version: 1, body: { revision: 1, entries: [] } }]);
   expect(calls).toBe(2);
   queryClient.clear();
+});
+
+test("메모 화면이 먼저 닫혀도 같은 달을 함께 기다리던 읽기는 끊기지 않는다", async () => {
+  environmentManager.setIsServer(() => false);
+  const client = new QueryClient();
+  let answer = () => {};
+  const fetcher = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new DOMException("끊김", "AbortError")));
+    answer = () => resolve(Response.json({ id: "2026-11", version: 3, deleted: false, body: { revision: 1, entries: [] } }));
+  }));
+  const closeNotes = new QueryObserver(client, journalMonthQuery("2026-11", fetcher as unknown as typeof fetch)).subscribe(() => {});
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+  const shared = readJournalMonths(["2026-11"], fetcher as unknown as typeof fetch, undefined, client);
+  closeNotes();
+  answer();
+  await expect(shared).resolves.toMatchObject([{ month: "2026-11", version: 3 }]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  environmentManager.setIsServer(() => typeof window === "undefined");
 });

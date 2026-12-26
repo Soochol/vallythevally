@@ -425,7 +425,8 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       for (const item of get().accountItems) {
         if (item.full) prevFullById.set(item.id, item.full);
       }
-      const accountItems: LibraryPatternEntry[] = summaries.map((summary) => {
+      const deleting = get().deletingKeys;
+      const accountItems = summaries.filter(({ id }) => !deleting.includes(`account:${id}`)).map((summary): LibraryPatternEntry => {
         const cached = prevFullById.get(summary.id);
         const full = cached && cached.revision === summary.revision ? cached : null;
         return { id: summary.id, source: "account", summary, full };
@@ -586,7 +587,10 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       set((s) => ({ accountItems: s.accountItems.filter((item) => item.id !== id) }));
 
       const deleteOutcome: Promise<DeleteOutcome> = deleteSimilarPattern(id).then(
-        (): DeleteOutcome => ({ kind: "deleted", deletedAtMs: Date.now() }),
+        (): DeleteOutcome => {
+          libraryMutationSeq += 1;
+          return { kind: "deleted", deletedAtMs: Date.now() };
+        },
         (err: unknown): DeleteOutcome => {
           libraryMutationSeq += 1;
           set((s) => ({
@@ -726,3 +730,18 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
     }
   },
 }));
+
+let openLibraries = 0;
+
+function rereadLibraryOnReturn(): void {
+  if (document.visibilityState === "visible") void useSimilarLibraryStore.getState().refresh();
+}
+
+export function followLibraryWhileOpen(): () => void {
+  if (openLibraries === 0) document.addEventListener("visibilitychange", rereadLibraryOnReturn);
+  openLibraries += 1;
+  return () => {
+    openLibraries -= 1;
+    if (openLibraries === 0) document.removeEventListener("visibilitychange", rereadLibraryOnReturn);
+  };
+}

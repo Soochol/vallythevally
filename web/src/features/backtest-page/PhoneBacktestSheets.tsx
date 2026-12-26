@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { BacktestParamValue } from "../../api/generated/BacktestParamValue";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
-import { fetchStrategies, fetchStrategy, saveStrategy } from "../../api/strategies";
+import { fetchStrategy, saveStrategy } from "../../api/strategies";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { TracePanel } from "./BacktestDetails";
 import {
@@ -23,6 +24,7 @@ import type { ExperimentRun } from "./runs";
 import { hasNoTrades } from "./report/headline";
 import { SpeechPanel } from "./SpeechPanel";
 import type { SpeechMode } from "./offline";
+import { strategiesQuery } from "./strategiesQuery";
 import { GROUP_LABEL, TEMPLATES } from "./templates";
 import { TradeDiagnostics } from "./TradeDiagnostics";
 import { reasonText } from "./trades";
@@ -33,6 +35,7 @@ import type { WindowReturn } from "./workbench";
 import { object } from "../../lib/josa";
 
 const EMPTY_PARAMS: BacktestParamValue[] = [];
+const NO_STRATEGIES: readonly StrategySummary[] = [];
 
 function formatPrice(value: number | null): string {
   return value === null ? "—" : `${Math.round(value).toLocaleString("ko-KR")}원`;
@@ -59,22 +62,12 @@ export function PhoneBacktestStrategySheet({
   onClose,
   onPickSource,
 }: PhoneBacktestStrategySheetProps) {
-  const [savedList, setSavedList] = useState<readonly StrategySummary[] | null>(null);
+  const { data: savedList = NO_STRATEGIES } = useQuery({ ...strategiesQuery, enabled: open });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setLoadError(null);
-    fetchStrategies(controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setSavedList(items);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setSavedList([]);
-      });
-    return () => controller.abort();
+    if (open) setLoadError(null);
   }, [open]);
 
   const handleOpenSaved = async (summary: StrategySummary) => {
@@ -102,7 +95,7 @@ export function PhoneBacktestStrategySheet({
     >
       {loadError && <p className="phone-bt-banner phone-bt-banner-danger">{loadError}</p>}
 
-      {savedList !== null && savedList.length > 0 && (
+      {savedList.length > 0 && (
         <div className="phone-bt-sheet-group">
           <span className="phone-bt-sheet-label">저장한 전략</span>
           <div className="phone-bt-sheet-list">

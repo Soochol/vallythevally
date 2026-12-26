@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
-import { loadJournalNotes, saveJournalNotes } from "./journalNotes";
+import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
   DEFAULT_PERIOD_OPTIONAL_COLS,
   EMPTY_FILTERS,
@@ -277,3 +277,5 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
       return { notes: next };
     }),
 }));
+
+followNotesOfOtherTabs((notes) => useJournalStore.setState({ notes }));

@@ -5,7 +5,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useAccountStore } from "../../stores/account";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
-import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
+import { buildSavedSnapshotFromSession, followLibraryWhileOpen, useSimilarLibraryStore } from "./libraryStore";
 import { runRecentFiveSearch } from "./recentFiveSearch";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
@@ -52,6 +52,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   useEffect(() => {
     void refreshLibrary();
   }, [refreshLibrary, accountState]);
+  useEffect(followLibraryWhileOpen, []);
 
   useEffect(() => {
     if (restoredNavRef.current === layoutId) return;
