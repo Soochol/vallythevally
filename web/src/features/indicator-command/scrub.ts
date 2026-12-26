@@ -9,6 +9,7 @@ import { useCustomIndicators } from "../../stores/customIndicators";
 import type { WindowId } from "../../layout/kinds";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { holdGhost, pulseGhost, releaseGhost } from "./ghost";
 import { useIndicatorPreview, type Preview } from "./preview";
 
 let validator: Validate | null = null;
@@ -28,6 +29,7 @@ interface ScrubStart {
   readonly config: IndicatorConfig;
   readonly value: number;
   scrubbed(dx: number): number;
+  fitted(at: number): number;
   stepped(direction: StepDirection): number;
   specAt(at: number): IndicatorSpec;
   numberIn(spec: IndicatorSpec): number;
@@ -55,6 +57,7 @@ function customStart(config: IndicatorConfig, spec: CustomSpec, key: string): Sc
     config,
     value: param.value,
     scrubbed: (dx) => moved(Math.round((dx / PX_PER_STEP) * pace)),
+    fitted: (at) => fitParam(param.spec, at),
     stepped: moved,
     specAt,
     numberIn: (candidate) => paramValue(param.spec, (candidate as CustomSpec).params),
@@ -76,6 +79,7 @@ function startOf(cellId: WindowId, indicatorId: string, key: string): ScrubStart
     config,
     value,
     scrubbed: (dx) => scrubbedNumber(field, value, dx),
+    fitted: (at) => at,
     stepped: (direction) => steppedNumber(field, value, direction),
     specAt,
     numberIn: (spec) => specNumber(spec, key) ?? value,
@@ -84,7 +88,11 @@ function startOf(cellId: WindowId, indicatorId: string, key: string): ScrubStart
   };
 }
 
-function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDrag | null {
+export interface IndicatorValueDrag extends ValueScrubDrag {
+  to(value: number): void;
+}
+
+export function dragIndicatorValue(cellId: WindowId, indicatorId: string, key: string): IndicatorValueDrag | null {
   const start = startOf(cellId, indicatorId, key);
   if (!start) return null;
   const { config, value } = start;
@@ -102,6 +110,7 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
     for (const stop of stops) stop();
     const current = useIndicatorPreview.getState().current;
     if (preview && current?.preview === preview) useIndicatorPreview.getState().set(cellId, null);
+    releaseGhost();
   };
 
   const publish = (validate: Validate) => {
@@ -110,6 +119,7 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
     const candidate = reached === value ? config.spec : start.specAt(reached);
     if (sameJsonValue(candidate, spec)) return;
     spec = candidate;
+    holdGhost(cellId, config);
     preview = { kind: "edit", id: config.id, panelId: config.panel, spec, style: config.style, placement: placementOfConfig(config) };
     useIndicatorPreview.getState().set(cellId, preview);
   };
@@ -133,6 +143,10 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
       wanted = start.scrubbed(dx);
       withValidator(publish);
     },
+    to(at) {
+      wanted = start.fitted(at);
+      withValidator(publish);
+    },
     commit() {
       withValidator((validate) => {
         publish(validate);
@@ -146,19 +160,21 @@ function drag(cellId: WindowId, indicatorId: string, key: string): ValueScrubDra
   };
 }
 
-function step(cellId: WindowId, indicatorId: string, key: string, direction: StepDirection): void {
+export function stepIndicatorValue(cellId: WindowId, indicatorId: string, key: string, direction: StepDirection): void {
   withValidator((validate) => {
     const start = startOf(cellId, indicatorId, key);
     if (!start) return;
     const next = start.stepped(direction);
     if (next === start.value) return;
     const spec = start.specAt(next);
-    if (start.allowed(validate, spec)) useLayoutStore.getState().updateIndicator(cellId, indicatorId, { spec });
+    if (!start.allowed(validate, spec)) return;
+    pulseGhost(cellId, start.config);
+    useLayoutStore.getState().updateIndicator(cellId, indicatorId, { spec });
   });
 }
 
 export const indicatorScrub = (cellId: WindowId, indicatorId: string, key: string): ValueScrubTarget => ({
-  drag: () => drag(cellId, indicatorId, key),
-  step: (direction) => step(cellId, indicatorId, key, direction),
+  drag: () => dragIndicatorValue(cellId, indicatorId, key),
+  step: (direction) => stepIndicatorValue(cellId, indicatorId, key, direction),
   undo: (redo) => void undoChartSettings({ kind: "chart", cellId }, redo),
 });

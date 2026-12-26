@@ -421,8 +421,8 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
   await page.keyboard.press("Escape");
 
   await activateWindow(page, "차트");
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await expect(panel).toBeVisible();
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   await expect(panel.getByRole("button", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");

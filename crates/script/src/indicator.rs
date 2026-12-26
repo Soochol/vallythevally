@@ -14,6 +14,14 @@ pub struct Indicator {
     pub plots: Vec<Plot>,
     pub marks: Vec<Mark>,
     pub fills: Vec<Fill>,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub line: u32,
+    pub name: Option<String>,
+    pub value: ExprId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -191,7 +199,7 @@ impl Indicator {
         let place = if looks.iter().map(|l| l.scale).chain(fills.iter().copied()).all(|s| s == Scale::Price) { Place::Price } else { Place::Own };
         let first = |wanted: Builtin| self.plots.iter().position(|p| matches!(self.graph.node(p.value), Node::Call(builtin, _) if *builtin == wanted));
         let cloud = first(Builtin::IchimokuSpanA).zip(first(Builtin::IchimokuSpanB)).map(|(a, b)| [a, b]);
-        let used = reachable(&self.graph, self.outputs());
+        let used = reachable(&self.graph, self.outputs().into_iter().chain(self.steps.iter().map(|s| s.value)));
         let frames = Period::ALL.into_iter().filter(|wanted| used.iter().any(|&id| matches!(self.graph.node(id), Node::SeriesIn(_, period) if period == wanted))).collect();
         let series: BTreeSet<SeriesField> = used
             .into_iter()

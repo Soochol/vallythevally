@@ -26,6 +26,10 @@ const currentLayout = async (page) => {
   const prefs = await (await page.request.get("/api/ui-state")).json();
   return (await page.request.get(`/api/layouts/${prefs.lastLayoutId}`)).json();
 };
+const customIndicators = async (page) => {
+  const body = await (await page.request.get("/api/setup/custom-indicators")).json();
+  return Array.isArray(body) ? body : Object.values(body).find(Array.isArray) ?? [];
+};
 const saveLayoutByKey = async (page) => {
   const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname.startsWith("/api/layouts/") && r.ok());
   await page.keyboard.press("Control+s");
@@ -86,11 +90,11 @@ const journeys = {
     const rsiRow = cell.locator("[data-indicator-row]").filter({ hasText: "RSI 14" });
     await expect(rsiRow).toHaveCount(0);
     await page.keyboard.press("i");
-    const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+    const dialog = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
     await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
     const option = dialog.getByRole("option", { name: "RSI", exact: true });
     await option.click();
-    await expect(option).toHaveAttribute("aria-selected", "true");
+    await expect(option).toHaveAccessibleDescription("차트에 있음");
     await page.screenshot({ path: shot("01-indicator-picked.png") });
     await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Escape");
     await expect(dialog).toBeHidden();
@@ -104,6 +108,33 @@ const journeys = {
     if (!JSON.stringify(stored.windows).includes('"rsi"')) throw new Error("server layout has no rsi indicator");
     await page.screenshot({ path: shot("02-indicator-after-reload.png") });
     return { layout: stored.id, legend: await rsiRow.innerText() };
+  },
+  async "indicator-code"(page, log) {
+    await page.goto("/chart");
+    const cell = page.getByRole("region", { name: /^칸 1: / });
+    await expect(cell).toHaveAttribute("aria-busy", "false");
+    const before = await cell.boundingBox();
+    await page.keyboard.press("i");
+    const finder = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
+    await finder.getByRole("button", { name: "새로 만들기", exact: true }).click();
+    const about = page.getByRole("textbox", { name: "지표 설명" });
+    await page.getByRole("button", { name: "20일 평균선 그리기 넣기", exact: true }).click();
+    await about.fill("검증용 설명");
+    await expect.poll(async () => (await customIndicators(page)).map((entry) => entry.description)).toEqual(["검증용 설명"]);
+    const [stored] = await customIndicators(page);
+    if (!stored.source.includes("plot")) throw new Error("recipe code was not stored");
+    log("stored custom indicator", stored);
+    const staged = await cell.boundingBox();
+    if (staged.x + staged.width > page.viewportSize().width / 2) throw new Error("chart is not in the left half");
+    await page.screenshot({ path: shot("01-code-panel.png") });
+    await page.reload();
+    await expect(cell).toHaveAttribute("aria-busy", "false");
+    await expect.poll(() => cell.boundingBox()).toEqual(before);
+    await page.keyboard.press("i");
+    await finder.getByRole("combobox", { name: "지표·비교 찾기" }).fill("검증용");
+    await expect(finder.getByRole("option", { name: stored.name, exact: true })).toContainText("검증용 설명");
+    await page.screenshot({ path: shot("02-found-by-description.png") });
+    return { name: stored.name, description: stored.description };
   },
   async "layout-save-as"(page, log) {
     await page.goto("/chart");

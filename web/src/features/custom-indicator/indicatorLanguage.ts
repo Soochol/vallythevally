@@ -1,11 +1,16 @@
-import { customOutputs } from "../../chart/indicators/custom";
+import { customOutputs, customParamKey, paramValue } from "../../chart/indicators/custom";
+import { materialsIn } from "../../chart/indicators/materials";
+import type { ChartScriptInputs } from "../../chart/indicators/protocol";
+import { columnsOf } from "../../chart/indicators/replayFuture";
+import { scriptArguments } from "../../chart/indicators/wasm";
 import type { ScriptEntry, ScriptIndicatorAnalysis } from "../../wasm/script/script";
 import { tokenize } from "./code/lexer";
 import { searchDictionary } from "./dictionary/dictionary";
 import { EXAMPLE_BARS, EXAMPLE_WEEKS } from "./dictionary/exampleBars";
 import type { ExampleSeries, RunExample } from "./dictionary/types";
+import type { LineStep } from "./lineValues";
 
-type ScriptModule = Pick<typeof import("../../wasm/script/script.js"), "analyzeIndicator" | "completeIndicator" | "describeIndicator" | "IndicatorRun">;
+type ScriptModule = Pick<typeof import("../../wasm/script/script.js"), "analyzeIndicator" | "completeIndicator" | "describeIndicator" | "IndicatorRun" | "IndicatorTrace">;
 
 export interface IndicatorLanguage {
   analyze(source: string): ScriptIndicatorAnalysis;
@@ -14,6 +19,7 @@ export interface IndicatorLanguage {
   describe(source: string, name: string): ScriptEntry | null;
   wordStart(source: string, caret: number): number | null;
   runExample: RunExample;
+  trace(source: string, params: Readonly<Record<string, number>>, inputs: ChartScriptInputs): LineStep[];
 }
 
 const WORD = /(?:[A-Za-z_]\w*|[ㄱ-ㅎㅏ-ㅣ가-힣]+)$/;
@@ -58,6 +64,23 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
       ];
       run.free();
       return series;
+    },
+    trace(source, params, { bars, materials, frames, period }) {
+      const analysis = analyze(source);
+      if (!analysis.ok) return [];
+      const { indicator } = analysis;
+      const values = Object.fromEntries(indicator.params.map((param) => [customParamKey(param), paramValue(param, params)]));
+      try {
+        const run = new module.IndicatorTrace(...scriptArguments(source, values, materialsIn(indicator.series), columnsOf(bars), materials, period, frames));
+        try {
+          return run.steps().map(({ line, name }, i) => ({ line, name, values: run.column(i) }));
+        } finally {
+          run.free();
+        }
+      } catch (error) {
+        console.warn("줄별 값을 계산하지 못했습니다", error);
+        return [];
+      }
     },
   };
 }

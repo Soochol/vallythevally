@@ -95,7 +95,7 @@ resetDomAfterEach();
 describe("창 머리 도구", () => {
   test("차트 창은 틀과 도킹 탭에 봉 주기·도구 순서를 같게 보인다", async () => {
     const withoutReplay = toolsInBothHosts(CHART);
-    expect(withoutReplay.window).toEqual(["분봉", "일", "주", "월", "분기", "년", "과거 날짜 선택", "차트 설정 패널"]);
+    expect(withoutReplay.window).toEqual(["분봉", "일", "주", "월", "분기", "년", "과거 날짜 선택", "지표·설정"]);
     expect(withoutReplay.dock).toEqual(withoutReplay.window);
 
     stubFetch((call) => (call.pathname === "/api/book-replay/access" ? { body: { available: true } } : { body: {} }));
@@ -105,7 +105,7 @@ describe("창 머리 도구", () => {
         const labels = [...head.querySelectorAll<HTMLButtonElement>(".window-actions button")]
           .filter((button) => !button.closest(".window-frame-ctl, .dock-restore"))
           .map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
-        expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "차트 설정 패널"]);
+        expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "지표·설정"]);
       });
       unmount();
     }

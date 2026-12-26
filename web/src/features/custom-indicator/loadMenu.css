@@ -1,0 +1,18 @@
+.ci-load { width: min(440px, calc(100vw - var(--s5))); }
+.ci-load .pop-frame { max-height: min(520px, 70vh); }
+.ci-load .pop-frame-body { padding-inline: 0; }
+.ci-load h3 { margin: 0; padding: var(--s2) var(--s3) var(--s0); color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
+.ci-load ul { margin: 0; padding: 0; list-style: none; }
+.ci-load-row { display: flex; align-items: center; min-height: 48px; }
+.ci-load-row[data-current], .ci-load-row:hover { background: var(--hover); }
+.ci-load-open { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--s3); min-width: 0; min-height: 48px; padding: var(--s1) var(--s3); border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ci-load-open:disabled { color: var(--text-off); cursor: not-allowed; }
+.ci-load-open > span { display: flex; flex-direction: column; min-width: 0; }
+.ci-load-open b { font-size: var(--fs-s); font-weight: 500; overflow-wrap: anywhere; }
+.ci-load-open small { overflow: hidden; color: var(--text-2); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.ci-load-open:disabled small { color: var(--text-off); }
+.ci-load-open em { flex: none; color: var(--text-3); font-size: var(--fs-xs); font-style: normal; white-space: nowrap; }
+.ci-load mark { border-radius: var(--r-s); background: var(--accent-soft); color: inherit; }
+.ci-load-actions { display: none; flex: none; gap: var(--s0); padding-right: var(--s2); }
+.ci-load-row[data-current] .ci-load-actions, .ci-load-row:hover .ci-load-actions, .ci-load-row:focus-within .ci-load-actions { display: flex; }
+.ci-load-empty { margin: 0; padding: var(--s4) var(--s3); color: var(--text-2); font-size: var(--fs-s); }

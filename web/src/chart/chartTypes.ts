@@ -28,7 +28,7 @@ import type { ValueScrubTarget } from "./indicators/valueScrub";
 import type { JumpBadgeState } from "./jumpBadge";
 import type { FetchJump } from "./jumpFeed";
 import type { QuoteKey, QuoteRange } from "./quotes/feed";
-import type { ChartSettings, Panel, PriceReorderPlace } from "./settings";
+import type { ChartSettings, IndicatorConfig, Panel, PriceReorderPlace } from "./settings";
 import type { ThemeTokens } from "./theme";
 
 export function barIndexAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
@@ -79,6 +79,7 @@ export interface CellView {
   info: SymbolInfo | undefined;
   previewIndicator?: string | null;
   focusedIndicator?: string | null;
+  ghost?: IndicatorConfig | null;
   compareNames?: Readonly<Partial<Record<SymbolCode, string>>>;
   keepDateOnPeriodChange?: boolean;
   regularClosed?: boolean;

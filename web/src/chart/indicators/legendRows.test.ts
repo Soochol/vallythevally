@@ -156,19 +156,40 @@ test("지표 범례 줄은 이름과 단추에만 title을 두고 줄 컨테이�
   expect(nameOf(panelRow)?.title).toBe(VOLUME_PANE.name);
 });
 
-test("범례 줄의 조작은 숨기기와 지우기 둘이고, 접힌 패널에서만 펼치기 화살표가 나온다", () => {
+test("범례 줄의 조작은 숨기기, 설정, 코드, 지우기이고, 접힌 패널에서만 펼치기 화살표가 나온다", () => {
   const overlay = new FakeElement("div");
   const legend = new IndicatorLegend(overlay as unknown as HTMLElement, () => {});
   legend.render([VOLUME_PANE], [{ top: 0, height: 300 }, { top: 300, height: 100 }]);
   const panelRow = overlay.children[0]!;
   const tools = panelRow.children.find((child) => "indicatorTools" in child.dataset)!;
   const buttonOf = (cmd: string) => tools.children.find((child) => child.dataset.indicatorCommand === cmd)!;
-  expect(tools.children.map((child) => child.dataset.indicatorCommand)).toEqual(["collapse", "toggle", "remove"]);
+  expect(tools.children.map((child) => child.dataset.indicatorCommand)).toEqual(["collapse", "toggle", "settings", "code", "remove"]);
+  expect(buttonOf("settings").getAttribute("aria-label")).toBe(`${VOLUME_PANE.name} 설정`);
+  expect(buttonOf("code").hidden).toBe(true);
   expect(buttonOf("collapse").hidden).toBe(true);
   expect("fade" in buttonOf("toggle").dataset).toBe(true);
   legend.render([volume({ index: 0, count: 1, collapsed: true })], [{ top: 0, height: 300 }, { top: 300, height: 30 }]);
   expect(buttonOf("collapse").hidden).toBe(false);
   expect("fade" in buttonOf("collapse").dataset).toBe(false);
+});
+
+test("줄의 설정 단추는 이름과 같은 카드를, 코드 단추는 코드를, 묶음 줄의 네 단추는 묶음 전체 명령을 보낸다", () => {
+  const sent: [string, string][] = [];
+  const overlay = new FakeElement("div");
+  const legend = new IndicatorLegend(overlay as unknown as HTMLElement, (id, command) => sent.push([id, command]));
+  const press = (row: FakeElement) => {
+    const tools = row.children.find((child) => "indicatorTools" in child.dataset)!;
+    const buttons = tools.children.filter((child) => !child.hidden);
+    for (const button of buttons) button.dispatch("click");
+    return buttons.map((button) => button.dataset.indicatorCommand);
+  };
+  legend.render([{ ...movingAverage(20), code: true }], []);
+  expect(press(rowsBoxOf(legend).children[0]!)).toEqual(["toggle", "settings", "code", "remove"]);
+  expect(sent.splice(0).map(([, command]) => command)).toEqual(["toggle", "edit", "code", "remove"]);
+
+  legend.render([{ ...groupedMa(5), code: true }, { ...groupedMa(20), code: true }], []);
+  expect(press(rowsBoxOf(legend).children[0]!)).toEqual(["toggle", "settings", "code", "remove"]);
+  expect(sent).toEqual([["sma5", "toggleGroup"], ["sma5", "editGroup"], ["sma5", "code"], ["sma5", "removeGroup"]]);
 });
 
 test("이름 끝의 숫자 설정값은 눌러서 바꾸는 토큰으로 나누고 줄 글자는 그대로 읽힌다", () => {
@@ -667,8 +688,9 @@ test("묶인 이동평균 줄은 기간 숫자 뒤에 선마다 값을 선 색�
   legend.render([valued(ma5, "71,200"), ma20, valued(ma60, "69,400")], []);
 
   const group = rowsBoxOf(legend).children[0]!;
-  expect(group.children.map((child) => child.tagName)).toEqual(["button", "button", "button", "button", "button", "span"]);
-  expect("chartHoverHide" in group.lastElementChild!.dataset).toBe(true);
+  expect(group.children.map((child) => child.tagName)).toEqual(["button", "button", "button", "button", "button", "span", "span"]);
+  expect(group.lastElementChild!.children.map((child) => child.dataset.indicatorCommand)).toEqual(["toggle", "settings", "code", "remove"]);
+  expect(group.lastElementChild!.children.every((child) => "chartHoverHide" in child.dataset)).toBe(true);
   const values = [...groupValuesOf(group)];
   expect(values.map((v) => [v.dataset.indicatorGroupValue, v.textContent, v.style.color])).toEqual([
     ["sma5", "71,200", "var(--ind-1)"],

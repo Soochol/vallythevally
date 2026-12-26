@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Json;
 use axum::routing::get;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use setup::{CUSTOM_INDICATOR_LIMIT, CUSTOM_INDICATOR_SOURCE_LIMIT, DocumentKind, MAX_CUSTOM_INDICATORS};
 use sqlx::Row;
 use sqlx::SqliteConnection;
@@ -21,6 +21,7 @@ use crate::user_routes::read_json;
 use crate::userdata::{StoreError, check_newer, corrupt};
 
 pub const MAX_CUSTOM_INDICATOR_NAME_CHARS: usize = 40;
+pub const MAX_CUSTOM_INDICATOR_DESCRIPTION_CHARS: usize = 80;
 pub const MAX_CUSTOM_INDICATOR_PLOTS: usize = 16;
 pub const MAX_CUSTOM_INDICATOR_COLOR_BYTES: usize = 64;
 const MAX_CUSTOM_INDICATOR_REVISION: i64 = (1_i64 << 53) - 1;
@@ -73,6 +74,12 @@ pub struct CustomIndicatorInput {
     pub source: String,
     pub look: CustomIndicatorLook,
     pub revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "blank_as_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "blank_as_none")]
+    #[ts(optional)]
+    pub origin_source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -85,18 +92,29 @@ pub struct CustomIndicator {
     pub look: CustomIndicatorLook,
     pub revision: Revision,
     pub updated_at: UnixSeconds,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "blank_as_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "blank_as_none")]
+    #[ts(optional)]
+    pub origin_source: Option<String>,
+}
+
+fn blank_as_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.filter(|text| !text.is_empty()))
 }
 
 impl CustomIndicatorInput {
     pub fn saved_at(self, updated_at: UnixSeconds) -> CustomIndicator {
-        let CustomIndicatorInput { id, name, source, look, revision } = self;
-        CustomIndicator { id, name, source, look, revision, updated_at }
+        let CustomIndicatorInput { id, name, source, look, revision, description, origin_source } = self;
+        CustomIndicator { id, name, source, look, revision, updated_at, description, origin_source }
     }
 }
 
 impl CustomIndicator {
     pub fn input(&self) -> CustomIndicatorInput {
-        CustomIndicatorInput { id: self.id.clone(), name: self.name.clone(), source: self.source.clone(), look: self.look.clone(), revision: self.revision }
+        let CustomIndicator { id, name, source, look, revision, updated_at: _, description, origin_source } = self.clone();
+        CustomIndicatorInput { id, name, source, look, revision, description, origin_source }
     }
 }
 
@@ -152,6 +170,14 @@ pub(crate) fn check_custom_indicator(path_id: &str, input: &CustomIndicatorInput
     if input.source.len() > CUSTOM_INDICATOR_SOURCE_LIMIT {
         return Err(Refusal::TooLarge { what: "지표 코드", limit: CUSTOM_INDICATOR_SOURCE_LIMIT });
     }
+    if let Some(description) = &input.description
+        && (description.trim() != description || description.contains(['\0', '\n', '\r', '\u{2028}', '\u{2029}']) || description.chars().count() > MAX_CUSTOM_INDICATOR_DESCRIPTION_CHARS)
+    {
+        return Err(invalid(format!("지표 설명은 앞뒤 공백·NUL 문자·줄바꿈 없이 {MAX_CUSTOM_INDICATOR_DESCRIPTION_CHARS}자 이하여야 합니다: {description:?}")));
+    }
+    if input.origin_source.as_ref().is_some_and(|origin| origin.len() > CUSTOM_INDICATOR_SOURCE_LIMIT) {
+        return Err(Refusal::TooLarge { what: "복사했을 때의 지표 코드", limit: CUSTOM_INDICATOR_SOURCE_LIMIT });
+    }
     if input.look.plots.len() > MAX_CUSTOM_INDICATOR_PLOTS {
         return Err(invalid(format!("선 모양은 최대 {MAX_CUSTOM_INDICATOR_PLOTS}개까지 저장할 수 있습니다")));
     }
@@ -174,6 +200,8 @@ fn read_custom_indicator(row: &SqliteRow) -> Result<CustomIndicator, StoreError>
         look: serde_json::from_str(&look).map_err(|e| corrupt("custom_indicators.look", e))?,
         revision: Revision(row.get("revision")),
         updated_at: UnixSeconds(row.get("updated_at")),
+        description: row.get("description"),
+        origin_source: row.get("origin_source"),
     })
 }
 
@@ -210,8 +238,8 @@ pub async fn upsert_custom_indicator(db: &AppDb, input: CustomIndicatorInput, no
 pub(crate) async fn store_custom_indicator(tx: &mut SqliteConnection, input: &CustomIndicatorInput, updated_at: UnixSeconds) -> Result<(), StoreError> {
     let look = serde_json::to_string(&input.look).expect("지표 모양은 언제나 직렬화된다");
     sqlx::query(
-        "INSERT INTO custom_indicators (id, name, source, look, updated_at, revision) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, source = excluded.source, look = excluded.look, updated_at = excluded.updated_at, revision = excluded.revision",
+        "INSERT INTO custom_indicators (id, name, source, look, updated_at, revision, description, origin_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, source = excluded.source, look = excluded.look, updated_at = excluded.updated_at, revision = excluded.revision, description = excluded.description, origin_source = excluded.origin_source",
     )
     .bind(&input.id)
     .bind(&input.name)
@@ -219,6 +247,8 @@ pub(crate) async fn store_custom_indicator(tx: &mut SqliteConnection, input: &Cu
     .bind(look)
     .bind(updated_at.0)
     .bind(input.revision.0)
+    .bind(&input.description)
+    .bind(&input.origin_source)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -268,7 +298,7 @@ mod tests {
     fn input(id: &str, source: &str, revision: i64) -> CustomIndicatorInput {
         let plot = CustomIndicatorPlotLook { label: "이평".into(), color: Some("#fa0".into()), width: Some(1.5), view: Some(CustomIndicatorPlotView::Line), dashed: None };
         let look = CustomIndicatorLook { place: Some(CustomIndicatorPlace::Price), plots: vec![plot] };
-        CustomIndicatorInput { id: id.into(), name: "내 이평".into(), source: source.into(), look, revision: Revision(revision) }
+        CustomIndicatorInput { id: id.into(), name: "내 이평".into(), source: source.into(), look, revision: Revision(revision), description: None, origin_source: None }
     }
 
     async fn db() -> (tempfile::TempDir, AppDb) {
@@ -310,6 +340,41 @@ mod tests {
         assert_eq!(get_custom_indicator(&db, "A").await.unwrap(), None);
         upsert_custom_indicator(&db, input("A", "", 11), UnixSeconds(500)).await.unwrap();
         assert_eq!(get_custom_indicator(&db, "A").await.unwrap().map(|i| i.revision), Some(Revision(11)));
+    }
+
+    #[tokio::test]
+    async fn a_description_and_the_copied_code_survive_reading_and_listing_and_a_save_without_them_clears_them() {
+        let (_dir, db) = db().await;
+        let written = CustomIndicatorInput { description: Some("20일 이평".into()), origin_source: Some("plot(close, \"종가\")\n".into()), ..input("A", "", 1) };
+        upsert_custom_indicator(&db, written.clone(), UnixSeconds(1)).await.unwrap();
+        assert_eq!(get_custom_indicator(&db, "A").await.unwrap(), Some(written.clone().saved_at(UnixSeconds(1))));
+        assert_eq!(list_custom_indicators(&db).await.unwrap(), [written.saved_at(UnixSeconds(1))]);
+        upsert_custom_indicator(&db, input("A", "", 2), UnixSeconds(2)).await.unwrap();
+        assert_eq!(get_custom_indicator(&db, "A").await.unwrap(), Some(input("A", "", 2).saved_at(UnixSeconds(2))));
+    }
+
+    #[test]
+    fn a_body_without_the_new_fields_reads_and_answers_exactly_as_before_and_blank_means_absent() {
+        let old = r#"{"id":"A","name":"이평","source":"","look":{"place":null,"plots":[]},"revision":1}"#;
+        let read: CustomIndicatorInput = serde_json::from_str(old).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        assert_eq!(serde_json::to_string(&read.clone().saved_at(UnixSeconds(9))).unwrap(), old.replace("\"revision\":1", "\"revision\":1,\"updatedAt\":9"));
+        let blank: CustomIndicatorInput = serde_json::from_str(&old.replace("\"revision\":1", "\"revision\":1,\"description\":\"\",\"originSource\":\"\"")).unwrap();
+        assert_eq!(blank, read);
+    }
+
+    #[test]
+    fn a_long_or_multiline_description_and_long_copied_code_are_refused_and_two_full_codes_fit() {
+        let described = |description: String| CustomIndicatorInput { description: Some(description), ..input("A", "", 1) };
+        assert_eq!(check_custom_indicator("A", &described("가".repeat(MAX_CUSTOM_INDICATOR_DESCRIPTION_CHARS))), Ok(()));
+        for bad in [" 앞", "뒤 ", "두\n줄", "두\r줄", "두\u{2028}줄", "a\0b", &"가".repeat(MAX_CUSTOM_INDICATOR_DESCRIPTION_CHARS + 1)] {
+            assert!(check_custom_indicator("A", &described(bad.into())).is_err(), "{bad:?}");
+        }
+        let full = "\"".repeat(CUSTOM_INDICATOR_SOURCE_LIMIT);
+        let both = CustomIndicatorInput { origin_source: Some(full.clone()), ..input("A", &full, 1) };
+        assert_eq!(check_custom_indicator("A", &both), Ok(()));
+        let over = CustomIndicatorInput { origin_source: Some("x".repeat(CUSTOM_INDICATOR_SOURCE_LIMIT + 1)), ..input("A", "", 1) };
+        assert_eq!(check_custom_indicator("A", &over), Err(Refusal::TooLarge { what: "복사했을 때의 지표 코드", limit: CUSTOM_INDICATOR_SOURCE_LIMIT }));
     }
 
     #[tokio::test]

@@ -52,8 +52,7 @@ async function addIndicator(page: Page, label: string, name: string) {
   const dialog = await openAdd(page);
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill(label);
   const option = dialog.getByRole("option", { name: label, exact: true });
-  if ((await option.getAttribute("aria-selected")) === "true") await dialog.getByRole("button", { name: `${label} 하나 더`, exact: true }).click();
-  else await option.click();
+  await option.click();
   await page.keyboard.press("Escape");
   const entry = label === "이동평균"
     ? page.locator('[data-indicator-group="ma:sma"]').getByRole("button", { name: `${name} 설정 열기`, exact: true }).last()

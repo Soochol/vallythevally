@@ -4,8 +4,8 @@ use script::diagnostic::Diagnostic;
 use script::exec::{Column, Evaluation};
 use script::indicator::{Place, Scale, Tone, View};
 use script::plan::Plan;
-use script::program::Action;
-use script::stream::{Bar, IndicatorRun, Materials, RunError};
+use script::program::{Action, Period};
+use script::stream::{Bar, IndicatorRun, IndicatorTrace, Materials, RunError};
 use script::{Category, Indicator};
 
 use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition, every_function};
@@ -273,9 +273,9 @@ fn only_all_price_lines_go_on_the_price_pane_and_constant_lines_follow_the_other
 }
 
 #[test]
-fn the_materials_listed_are_only_the_ones_the_lines_read() {
+fn the_materials_listed_are_the_ones_the_plots_and_named_lines_read() {
     let layout = indicator("unused = volume\nnet = sum(program_net, 5)\nplot(net, \"a\")\nplot(sma(close, 5) - open, \"b\")\n").layout();
-    assert_eq!(layout.series, [SeriesField::Open, SeriesField::Close, SeriesField::ProgramNet]);
+    assert_eq!(layout.series, [SeriesField::Open, SeriesField::Close, SeriesField::Volume, SeriesField::ProgramNet]);
     assert_eq!(layout.cloud, None);
     assert_eq!(indicator("plot(ichimoku_span_b(), \"b\")\nplot(ichimoku_span_a(), \"a\")\n").layout().cloud, Some([1, 0]));
     assert_eq!(layout.looks.iter().map(|l| (l.tone, l.view)).collect::<Vec<_>>(), [(Tone::Plain, View::Line), (Tone::Plain, View::Line)]);
@@ -445,4 +445,83 @@ fn an_anchored_average_and_its_bands_stay_on_the_price_scale() {
 fn a_line_may_ask_for_its_own_scale() {
     assert_eq!(indicator("plot(program_net, \"순매수\")\nplot(program_share, \"비중\", own_scale=True)\n").plots.iter().map(|p| p.own_scale).collect::<Vec<_>>(), [false, true]);
     refused_once("plot(close, \"a\", own_scale=1)\n", 1, &["own_scale", "True"]);
+}
+
+fn traced(source: &str, bars: &Synthetic, len: usize) -> IndicatorTrace {
+    IndicatorTrace::new(indicator(source), &[], feed(bars, len)).unwrap()
+}
+
+fn rows(trace: &IndicatorTrace) -> Vec<(u32, Option<&str>)> {
+    trace.steps().iter().map(|step| (step.line, step.name.as_deref())).collect()
+}
+
+#[test]
+fn every_named_top_level_line_and_plot_line_is_a_step_in_line_order_with_the_last_value() {
+    let source = "length = param(3, 2, 10)\nbase = 5\nmean = sma(close, length)\nabove = close > mean\nlabel = \"글자\"\ndef twice(x):\n    y = x * 2\n    return y\ntotal = 0\nfor i in range(3):\n    total = total + i\nif length > 2:\n    side = high\nelse:\n    side = low\nplot(twice(mean), \"선\")\n";
+    let bars = Synthetic::new(40, 7);
+    let trace = traced(source, &bars, 40);
+    assert_eq!(rows(&trace), [(1, Some("length")), (2, Some("base")), (3, Some("mean")), (4, Some("above")), (9, Some("total")), (11, Some("total")), (13, Some("side")), (15, Some("side")), (16, None)]);
+    let column = |line: u32| trace.column(trace.steps().iter().position(|s| s.line == line).unwrap()).unwrap().to_vec();
+    assert_eq!(column(1), vec![3.0; 40]);
+    assert_eq!(column(2), vec![5.0; 40]);
+    assert_eq!(column(9), vec![0.0; 40]);
+    assert_eq!(column(11), vec![3.0; 40]);
+    assert_exact("side high", &column(13), &bars.high);
+    assert_exact("side low", &column(15), &bars.low);
+    let mean = column(3);
+    assert!(mean[1].is_nan() && !mean[2].is_nan());
+    let expected: Vec<f64> = (0..40).map(|i| f64::from(u8::from(bars.close[i] > mean[i]))).collect();
+    assert_exact("above", &column(4), &expected);
+    assert_exact("plot line", &column(16), run(source, &bars, 40).line(0).unwrap());
+    assert!(trace.column(trace.steps().len()).is_none());
+}
+
+#[test]
+fn marks_fills_and_longer_periods_are_steps_and_a_fill_line_answers_both_edges() {
+    let source = "week = tf(\"1W\", high)\nmark(close > open, \"오름\")\nfill(high, low, \"몸\")\nplot(close, \"종가\")\n";
+    let bars = Synthetic::new(20, 5);
+    let trace = traced(source, &bars, 20);
+    assert_eq!(rows(&trace), [(1, Some("week")), (2, None), (3, None), (3, None), (4, None)]);
+    let rising: Vec<f64> = (0..20).map(|i| f64::from(u8::from(bars.close[i] > bars.open[i]))).collect();
+    assert_exact("mark", trace.column(1).unwrap(), &rising);
+    assert_exact("fill upper", trace.column(2).unwrap(), &bars.high);
+    assert_exact("fill lower", trace.column(3).unwrap(), &bars.low);
+    assert!(trace.column(0).unwrap().iter().all(|v| v.is_nan()));
+    assert_eq!(indicator(source).layout().frames, [Period::Week]);
+}
+
+#[test]
+fn lines_no_plot_uses_change_neither_the_drawn_values_nor_the_layout_but_ask_for_their_materials() {
+    let plain = "plot(sma(close, 5), \"평균\")\nplot(ichimoku_span_a(), \"a\")\nplot(ichimoku_span_b(), \"b\")\n";
+    let extra = format!("{plain}flow = program_net * 2\nrate = rsi(volume, 5)\nhit = close > open\n");
+    let (before, after) = (indicator(plain).layout(), indicator(&extra).layout());
+    assert_eq!((&after.looks, after.place, after.cloud), (&before.looks, before.place, before.cloud));
+    assert!(!before.series.contains(&SeriesField::ProgramNet) && after.series.contains(&SeriesField::ProgramNet) && after.series.contains(&SeriesField::Volume));
+    let bars = Synthetic::new(120, 3);
+    let (a, b) = (run(plain, &bars, 120), run(&extra, &bars, 120));
+    for (left, right) in lines(&a).iter().zip(lines(&b)) {
+        assert_exact("drawn", left, &right);
+    }
+    let trace = traced(&extra, &bars, 120);
+    let flow = trace.column(3).unwrap();
+    assert_eq!((flow[30], flow[0].is_nan()), (program_net(30) * 2.0, true));
+}
+
+#[test]
+fn a_step_that_cannot_run_fails_the_whole_trace_while_the_drawing_run_ignores_it() {
+    let bad = "length = param(3, 2, 10)\nunused = sma(close, length)\nplot(close, \"a\")\n";
+    let bars = Synthetic::new(10, 1);
+    assert!(IndicatorRun::new(indicator(bad), &[0.0], feed(&bars, 10)).is_ok());
+    assert!(matches!(IndicatorTrace::new(indicator(bad), &[0.0], feed(&bars, 10)), Err(RunError::Exec(_))));
+    assert!(script::compile_indicator("x = sma(close, 0)\nplot(close, \"a\")\n").is_err());
+}
+
+#[test]
+fn a_misspelled_function_or_material_offers_the_name_that_was_meant() {
+    for (wrong, meant) in [("emaa(close, 5)", "ema"), ("highst(close, 5)", "highest"), ("volumn", "volume"), ("clos", "close"), ("program_nett", "program_net"), ("whale_dy", "whale_day"), ("parm(1, 0, 2)", "param")] {
+        let source = format!("x = {wrong}\nplot(close, \"a\")\n");
+        let messages: Vec<String> = script::compile_indicator(&source).unwrap_err().into_iter().map(|d| d.message).collect();
+        let typed = wrong.split('(').next().unwrap();
+        assert!(messages.iter().any(|m| m.starts_with(&format!("`{typed}`")) && m.contains("이름이 없습니다. ") && (m.ends_with(&format!("`{meant}`를 뜻했나요?")) || m.ends_with(&format!("`{meant}`을 뜻했나요?")))), "{wrong}: {messages:?}");
+    }
 }

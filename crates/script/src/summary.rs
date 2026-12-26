@@ -2,6 +2,7 @@ use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
 use crate::indicator::{Indicator, MarkAt};
+use crate::limits;
 use josa::{particle, toward};
 use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
 
@@ -49,6 +50,21 @@ impl Phrases<'_> {
                 Some(number_text(param.default))
             }
             _ => self.graph.constant(id).map(number_text),
+        }
+    }
+
+    fn named(&self, name: &str, id: ExprId, room: &mut u64) -> String {
+        if let Node::Param(p) = self.graph.node(id)
+            && let Some(param) = self.params.get(usize::from(p.0)).filter(|param| param.name.as_deref() == Some(name))
+        {
+            return format!("기본값 {}, 범위 {}~{}", number_text(param.default), number_text(param.low), number_text(param.high));
+        }
+        match room.checked_sub(self.graph.tree_size(id)) {
+            Some(left) => {
+                *room = left;
+                self.phrase(id)
+            }
+            None => "식이 길어 풀어 쓰지 않습니다".into(),
         }
     }
 
@@ -308,6 +324,11 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
     });
     let fills = indicator.fills.iter().map(|fill| SummaryLine { line: fill.span.start.line, text: format!("차트에 칠하기: {} {} 사이", with(&phrases.phrase(fill.upper)), phrases.phrase(fill.lower)) });
     let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).collect();
+    let mut room = limits::EXPANDED_NODES;
+    lines.extend(indicator.steps.iter().filter_map(|step| {
+        let name = step.name.as_deref()?;
+        Some(SummaryLine { line: step.line, text: format!("{name}: {}", phrases.named(name, step.value, &mut room)) })
+    }));
     lines.sort_by_key(|line| line.line);
     lines
 }

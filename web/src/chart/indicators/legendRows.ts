@@ -1,7 +1,7 @@
 import { AXIS_WIDTH } from "../axisFormat";
 import { domSelect } from "../../ui/domSelect";
 import { mountLayer, ownsChartKeyboard } from "../../ui/topLayer";
-import { iconMarkup, type MarkupIcon } from "../../ui/icons";
+import { glyphMarkup, iconMarkup, type GlyphName, type MarkupIcon } from "../../ui/icons";
 import { axisSlotLabel, type ResolvedAxisSlot } from "./scales";
 import { type FinancialReport, indicatorErrorText, type IndicatorRow, type PriceLegendValues } from "./layer";
 import type { FinancialDetailRow } from "../financials";
@@ -12,7 +12,7 @@ import type { PriceReorderPlace } from "../settings";
 import { QUICK_MA_PERIODS, type NameToken } from "./kinds";
 import { attachValueScrub, type ValueScrubTarget } from "./valueScrub";
 
-export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis" | "editGroup" | "addLine";
+export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis" | "editGroup" | "addLine" | "code" | "toggleGroup" | "removeGroup";
 export type IndicatorLegendCommand = IndicatorCommand | "moveUp" | "moveDown";
 
 export interface PriceRowBox {
@@ -46,6 +46,11 @@ interface GroupEls {
   buttons: Map<string, HTMLButtonElement>;
   values: HTMLSpanElement;
   valueSpans: Map<string, HTMLSpanElement>;
+  tools: HTMLSpanElement;
+  toggle: HTMLButtonElement;
+  settings: HTMLButtonElement;
+  code: HTMLButtonElement;
+  remove: HTMLButtonElement;
 }
 
 const hasUnusedQuickPeriod = (used: readonly string[]): boolean => QUICK_MA_PERIODS.some((period) => !used.includes(String(period)));
@@ -66,6 +71,35 @@ const valuesBox = (): HTMLSpanElement => {
   values.dataset.indicatorValues = "";
   values.dataset.chartHoverHide = "";
   return values;
+};
+
+const toolsBox = (): HTMLSpanElement => {
+  const tools = el("span", "flex flex-none gap-0.5");
+  tools.dataset.indicatorTools = "";
+  return tools;
+};
+
+const toolButton = (command: string): HTMLButtonElement => {
+  const button = el("button", BTN);
+  button.type = "button";
+  button.dataset.chartControl = "";
+  button.dataset.fade = "";
+  button.dataset.chartHoverHide = "";
+  button.dataset.indicatorCommand = command;
+  return button;
+};
+
+const showIcon = (button: HTMLButtonElement, key: string, markup: () => string): void => {
+  if (button.dataset.icon === key) return;
+  button.innerHTML = markup();
+  button.dataset.icon = key;
+};
+
+const glyphButton = (command: string, glyph: GlyphName): HTMLButtonElement => {
+  const button = toolButton(command);
+  button.dataset.extra = "";
+  showIcon(button, glyph, () => glyphMarkup(glyph, 14));
+  return button;
 };
 
 const withLayoutValues = (row: IndicatorRow, slots: PriceLegendValues["slots"]): IndicatorRow =>
@@ -122,6 +156,8 @@ interface RowEls {
   badge: HTMLSpanElement;
   axis: HTMLButtonElement;
   toggle: HTMLButtonElement;
+  settings: HTMLButtonElement;
+  code: HTMLButtonElement;
   remove: HTMLButtonElement;
   commandButtons: readonly HTMLButtonElement[];
   measureButtons: readonly HTMLButtonElement[];
@@ -245,6 +281,7 @@ export class IndicatorLegend {
     readonly groupKey: string;
     readonly groupLabel: string;
     readonly groupToken: string;
+    readonly code: boolean;
     readonly slots: readonly SlotSignature[];
   }[] | null = null;
 
@@ -252,7 +289,7 @@ export class IndicatorLegend {
     if (!this.open) return;
     const target = event.target;
     if (typeof Node !== "undefined" && target instanceof Node && typeof this.priceBox.contains === "function" && this.priceBox.contains(target)) return;
-    if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover, [data-chart-settings-panel]")) return;
+    if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover")) return;
     this.closeFold();
   };
 
@@ -414,6 +451,7 @@ export class IndicatorLegend {
         || prev.group?.key !== row.group?.key
         || prev.group?.label !== row.group?.label
         || prev.group?.token !== row.group?.token
+        || prev.code !== row.code
       ) return true;
       index++;
     }
@@ -435,10 +473,21 @@ export class IndicatorLegend {
       label.dataset.indicatorGroupName = "";
       label.setAttribute("aria-label", `${item.label} 설정 열기`);
       root.append(label);
-      const created: GroupEls = { root, label, firstId: item.items[0]!.row.id, add: addLineButton(item.label), buttons: new Map(), values: valuesBox(), valueSpans: new Map() };
+      const tools = toolsBox();
+      const created: GroupEls = { root, label, firstId: item.items[0]!.row.id, add: addLineButton(item.label), buttons: new Map(), values: valuesBox(), valueSpans: new Map(), tools, toggle: toolButton("toggle"), settings: glyphButton("settings", "set"), code: glyphButton("code", "code"), remove: glyphButton("remove", "del") };
+      created.toggle.dataset.extra = "";
+      tools.append(created.toggle, created.settings, created.code, created.remove);
+      for (const [button, name] of [[created.settings, "설정"], [created.code, "코드"], [created.remove, "지우기"]] as const) {
+        button.title = name;
+        button.setAttribute("aria-label", `${item.label} ${name}`);
+      }
       if (interactive) {
         label.addEventListener("click", () => this.onCommand(created.firstId, "editGroup", label));
         created.add.addEventListener("click", () => this.onCommand(created.firstId, "addLine", created.add));
+        created.toggle.addEventListener("click", () => this.onCommand(created.firstId, "toggleGroup", created.toggle));
+        created.settings.addEventListener("click", () => this.onCommand(created.firstId, "editGroup", created.settings));
+        created.code.addEventListener("click", () => this.onCommand(created.firstId, "code", created.code));
+        created.remove.addEventListener("click", () => this.onCommand(created.firstId, "removeGroup", created.remove));
       }
       group = created;
     }
@@ -500,7 +549,17 @@ export class IndicatorLegend {
     if (group.values.children.length !== valueNodes.length || valueNodes.some((node, i) => group.values.children[i] !== node)) {
       group.values.replaceChildren(...valueNodes);
     }
-    children.push(group.values);
+    const allHidden = item.items.every(({ row }) => row.state === "hidden");
+    const shownLabel = allHidden ? "보이기" : "숨기기";
+    showIcon(group.toggle, allHidden ? "off" : "eye", () => glyphMarkup(allHidden ? "off" : "eye", 14));
+    if (allHidden) delete group.toggle.dataset.fade;
+    else group.toggle.dataset.fade = "";
+    if (group.toggle.title !== shownLabel) {
+      group.toggle.title = shownLabel;
+      group.toggle.setAttribute("aria-label", `${item.label} ${shownLabel}`);
+    }
+    group.code.hidden = item.items[0]!.row.code !== true;
+    children.push(group.values, group.tools);
     if (group.root.children.length !== children.length || children.some((node, i) => group.root.children[i] !== node)) {
       group.root.replaceChildren(...children);
     }
@@ -657,6 +716,7 @@ export class IndicatorLegend {
       groupKey: grouped ? row.group?.key ?? "" : "",
       groupLabel: grouped ? row.group?.label ?? "" : "",
       groupToken: grouped ? row.group?.token ?? "" : "",
+      code: row.code === true,
       slots: (choices.get(row.id) ?? []).map(slotSignature),
     }));
     const prev = this.layoutSignature;
@@ -673,6 +733,7 @@ export class IndicatorLegend {
           || before.groupKey !== next.groupKey
           || before.groupLabel !== next.groupLabel
           || before.groupToken !== next.groupToken
+          || before.code !== next.code
           || before.slots.length !== next.slots.length
           || next.slots.some((slot, j) => !sameSlotSignature(before.slots[j]!, slot))
         );
@@ -795,8 +856,7 @@ export class IndicatorLegend {
     axis.hidden = true;
     labelButton(axis, "Y축 전환");
     if (interactive) axis.addEventListener("click", () => this.onCommand(id, "axis", axis));
-    const tools = el("span", "flex flex-none gap-0.5");
-    tools.dataset.indicatorTools = "";
+    const tools = toolsBox();
     const button = (icon: MarkupIcon, label: string, command: IndicatorCommand) => {
       const b = el("button", BTN);
       b.innerHTML = iconMarkup(icon);
@@ -814,8 +874,17 @@ export class IndicatorLegend {
     collapse.hidden = true;
     delete collapse.dataset.fade;
     const toggle = button("eye", "숨기기", "toggle");
+    const settings = glyphButton("settings", "set");
+    labelButton(settings, "설정");
+    const code = glyphButton("code", "code");
+    labelButton(code, "코드");
+    tools.append(settings, code);
+    if (interactive) {
+      settings.addEventListener("click", () => this.onCommand(id, "edit", settings));
+      code.addEventListener("click", () => this.onCommand(id, "code", code));
+    }
     const remove = button("close", "지우기", "remove");
-    const commandButtons = [axis, collapse, toggle, remove] as const;
+    const commandButtons = [axis, collapse, toggle, settings, code, remove] as const;
     const detail = el("details", "relative min-w-0 text-text-2");
     const summary = el("summary", "max-w-[18ch] cursor-pointer truncate text-xs max-md:max-w-[10ch]", "자료·갱신");
     summary.dataset.chartControl = "";
@@ -838,9 +907,9 @@ export class IndicatorLegend {
     detail.append(summary, box);
     root.append(grip, swatch, name, tokens, add, detail, values, badge, axis, tools);
     const row: RowEls = {
-      root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, badge, axis, toggle, remove,
+      root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, badge, axis, toggle, settings, code, remove,
       commandButtons,
-      measureButtons: [name, axis, collapse, toggle, remove],
+      measureButtons: [name, axis, collapse, toggle, settings, code, remove],
       valueSpans: [],
       key: null, detail, summary, text, select, reports: null, currentRows: [], shownRows: null, dispose: () => {},
       lastName: "", lastTokens: "", lastColor: "", lastState: null, lastCollapsed: null, lastHasDetail: null,
@@ -963,6 +1032,20 @@ export class IndicatorLegend {
       r.labelsDirty = true;
     }
 
+    const phone = isPhoneLegend();
+    const codeHidden = phone || row.code !== true;
+    if (r.settings.hidden !== phone || r.code.hidden !== codeHidden) {
+      r.settings.hidden = phone;
+      r.code.hidden = codeHidden;
+      r.labelsDirty = true;
+    }
+    if (phone) showIcon(r.remove, "close", () => iconMarkup("close"));
+    else showIcon(r.remove, "del", () => glyphMarkup("del", 14));
+
+    const off = row.state === "hidden";
+    if (phone) showIcon(r.toggle, off ? "eyeOff" : "eye", () => iconMarkup(off ? "eyeOff" : "eye"));
+    else showIcon(r.toggle, off ? "off" : "eye-glyph", () => glyphMarkup(off ? "off" : "eye", 14));
+
     if (stateChanged) {
       r.lastState = row.state;
       const dim = row.state !== "ok" && row.state !== "pending";
@@ -974,8 +1057,6 @@ export class IndicatorLegend {
       }
       r.badge.hidden = badge === "";
       const hidden = row.state === "hidden";
-      const icon = hidden ? "eyeOff" : "eye";
-      if (r.toggle.dataset.icon !== icon) { r.toggle.innerHTML = iconMarkup(icon); r.toggle.dataset.icon = icon; }
       if (hidden) delete r.toggle.dataset.fade;
       else r.toggle.dataset.fade = "";
       labelButton(r.toggle, hidden ? "보이기" : "숨기기");

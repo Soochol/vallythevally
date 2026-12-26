@@ -1,5 +1,6 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomIndicatorPlotLook } from "../../api/generated/CustomIndicatorPlotLook";
+import type { ChartSettings, PeriodProfile } from "../../chart/settings";
 import type { Place } from "./types";
 
 const MAX_LOOK_PLOTS = 16;
@@ -17,44 +18,72 @@ export interface Compiled {
 export type Change =
   | { readonly type: "source"; readonly source: string; readonly labels: readonly string[] | null; readonly chosen?: Readonly<Record<string, number>> }
   | { readonly type: "name"; readonly name: string }
+  | { readonly type: "description"; readonly description: string }
   | { readonly type: "param"; readonly key: string; readonly value: number | null }
   | { readonly type: "look"; readonly label: string; readonly patch: LookPatch }
   | { readonly type: "place"; readonly place: Place };
 
+export interface Arranged {
+  readonly profile: PeriodProfile;
+  readonly indicators: ChartSettings["indicators"];
+  readonly panels: ChartSettings["panels"];
+}
+
 export type PanelEvent =
   | { readonly type: "edit"; readonly change: Change; readonly before: Change; readonly at: number }
+  | { readonly type: "copy"; readonly at: number }
+  | { readonly type: "tuned"; readonly slot: string; readonly before: Arranged; readonly at: number }
+  | { readonly type: "mirror"; readonly compiled: Compiled; readonly look: CustomIndicatorLook }
   | { readonly type: "undo"; readonly keepCopy?: boolean }
-  | { readonly type: "login" }
   | { readonly type: "close" };
 
+export interface Saved {
+  readonly id: string;
+  readonly name: string;
+  readonly source: string;
+  readonly look: CustomIndicatorLook;
+  readonly description: string;
+  readonly originSource?: string;
+}
+
 export type PanelEffect =
-  | { readonly type: "save"; readonly id: string; readonly name: string; readonly source: string; readonly look: CustomIndicatorLook }
-  | { readonly type: "hold"; readonly id: string; readonly name: string; readonly source: string; readonly look: CustomIndicatorLook }
+  | ({ readonly type: "save" } & Saved)
   | { readonly type: "draft"; readonly id: string; readonly source: string | null }
   | { readonly type: "discard"; readonly id: string }
   | { readonly type: "copy" }
   | { readonly type: "uncopy" }
-  | { readonly type: "keepLine" }
   | { readonly type: "dropLine" }
+  | { readonly type: "retune"; readonly arranged: Arranged }
   | { readonly type: "follow"; readonly from: string; readonly to: string }
   | { readonly type: "restore"; readonly params: Readonly<Record<string, number>> }
   | { readonly type: "chart"; readonly change: Extract<Change, { type: "param" | "look" | "place" }> };
 
-interface Step {
-  readonly at: number;
-  readonly changes: readonly Change[] | "uncopy";
+export type Step = { readonly at: number } & (
+  | { readonly kind: "edit"; readonly changes: readonly Change[] }
+  | { readonly kind: "copy" }
+  | { readonly kind: "tune"; readonly slot: string; readonly before: Arranged }
+);
+
+interface Original {
+  readonly name: string;
+  readonly description: string;
+  readonly compiled: Compiled;
+  readonly look: CustomIndicatorLook;
 }
 
 export interface PanelState {
   readonly stage: PanelStage;
   readonly id: string;
   readonly name: string;
+  readonly description: string;
+  readonly origin: string | null;
+  readonly born: string | null;
   readonly source: string;
   readonly compiled: Compiled;
   readonly look: CustomIndicatorLook;
   readonly params: Readonly<Record<string, number>>;
   readonly history: readonly Step[];
-  readonly original: { readonly name: string; readonly compiled: Compiled; readonly look: CustomIndicatorLook } | null;
+  readonly original: Original | null;
 }
 
 export interface OpenDocument {
@@ -62,35 +91,51 @@ export interface OpenDocument {
   readonly name: string;
   readonly compiled: Compiled;
   readonly look: CustomIndicatorLook;
+  readonly description?: string;
+  readonly originSource?: string;
 }
 
-const opened = (stage: PanelStage, document: OpenDocument, draft: string | null = null): PanelState => ({
-  stage,
-  id: document.id,
-  name: document.name,
-  source: draft ?? document.compiled.source,
-  compiled: document.compiled,
-  look: document.look,
-  params: {},
-  history: [],
-  original: stage === "original" ? { name: document.name, compiled: document.compiled, look: document.look } : null,
-});
+const opened = (stage: PanelStage, document: OpenDocument, draft: string | null = null): PanelState => {
+  const { id, name, compiled, look, description = "" } = document;
+  return {
+    stage,
+    id,
+    name,
+    description,
+    origin: stage === "original" ? compiled.source : (document.originSource ?? null),
+    born: stage === "fresh" ? name : null,
+    source: draft ?? compiled.source,
+    compiled,
+    look,
+    params: {},
+    history: [],
+    original: stage === "original" ? { name, description, compiled, look } : null,
+  };
+};
 
 export const openOriginal = (copy: OpenDocument, draft: string | null = null): PanelState => opened("original", copy, draft);
 export const openMine = (document: OpenDocument, draft: string | null): PanelState => opened("mine", document, draft);
-
-export function openFresh(document: OpenDocument): { state: PanelState; effects: PanelEffect[] } {
-  const state = opened("fresh", document);
-  return { state, effects: [{ ...saveOf(state), type: "hold" }] };
-}
+export const openFresh = (document: Omit<OpenDocument, "compiled">): PanelState => opened("fresh", { ...document, compiled: { source: "", labels: [] } });
 
 export const canUndo = (state: PanelState): boolean => state.history.length > 0;
+
+export const isUnwritten = (state: PanelState): boolean =>
+  state.born !== null && state.name === state.born && [state.source, state.compiled.source, state.description].every((text) => text.trim() === "");
 
 function savedLook(state: PanelState): CustomIndicatorLook {
   return { place: state.look.place, plots: state.look.plots.filter((plot) => state.compiled.labels.includes(plot.label)).slice(0, MAX_LOOK_PLOTS) };
 }
 
-const saveOf = (state: PanelState): Extract<PanelEffect, { type: "save" }> => ({ type: "save", id: state.id, name: state.name, source: state.compiled.source, look: savedLook(state) });
+export const savedOf = (state: PanelState): Saved => ({
+  id: state.id,
+  name: state.name,
+  source: state.compiled.source,
+  look: savedLook(state),
+  description: state.description,
+  ...(state.origin === null ? {} : { originSource: state.origin }),
+});
+
+const saveOf = (state: PanelState): Extract<PanelEffect, { type: "save" }> => ({ type: "save", ...savedOf(state) });
 
 function patchedLook(look: CustomIndicatorLook, label: string, patch: LookPatch): CustomIndicatorLook {
   const held = look.plots.find((plot) => plot.label === label) ?? { label, color: null, width: null, view: null };
@@ -103,6 +148,8 @@ function applied(state: PanelState, change: Change): PanelState {
       return { ...state, source: change.source, compiled: change.labels ? { source: change.source, labels: change.labels } : state.compiled };
     case "name":
       return { ...state, name: change.name };
+    case "description":
+      return { ...state, description: change.description };
     case "param": {
       const { [change.key]: _previous, ...others } = state.params;
       return { ...state, params: change.value === null ? others : { ...others, [change.key]: change.value } };
@@ -120,6 +167,7 @@ function effectsOf(before: PanelState, after: PanelState, change: Change): Panel
       if (!change.labels) return [{ type: "draft", id: after.id, source: change.source }];
       return [saveOf(after), { type: "draft", id: after.id, source: null }, { type: "follow", from: before.compiled.source, to: change.source }, ...(change.chosen ? [{ type: "restore" as const, params: change.chosen }] : [])];
     case "name":
+    case "description":
       return [saveOf(after)];
     case "param":
       return [{ type: "chart", change }];
@@ -133,14 +181,14 @@ const slotOf = (change: Change): string => (change.type === "param" ? `param:${c
 
 function remembered(history: PanelState["history"], before: Change, at: number): PanelState["history"] {
   const last = history.at(-1);
-  if (last?.changes === "uncopy") {
-    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, changes: "uncopy" }];
-  } else if (last !== undefined) {
+  if (last?.kind === "copy") {
+    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, kind: "copy" }];
+  } else if (last?.kind === "edit") {
     const held = last.changes.some((change) => slotOf(change) === slotOf(before));
-    if (held && at - last.at < SAME_EDIT_MS) return [...history.slice(0, -1), { at, changes: last.changes }];
-    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, changes: [...last.changes, before] }];
+    if (held && at - last.at < SAME_EDIT_MS) return [...history.slice(0, -1), { ...last, at }];
+    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, kind: "edit", changes: [...last.changes, before] }];
   }
-  return [...history, { at, changes: [before] }];
+  return [...history, { at, kind: "edit", changes: [before] }];
 }
 
 interface Turn {
@@ -150,31 +198,51 @@ interface Turn {
 
 const same = (state: PanelState): Turn => ({ state, effects: [] });
 
+function copied(state: PanelState, at: number): PanelState {
+  return { ...state, stage: "copy", history: [{ at, kind: "copy" }] };
+}
+
 function edit(state: PanelState, change: Change, before: Change, at: number): Turn {
   const next = applied(state, change);
   if (state.stage === "original") {
     if (change.type === "source" && !change.labels) return same(next);
-    const copied: PanelState = { ...next, stage: "copy", history: [{ at, changes: "uncopy" }] };
+    const copy = copied(next, at);
     const chart: PanelEffect[] = change.type === "param" || change.type === "place" ? [{ type: "chart", change }] : [];
-    return { state: copied, effects: [saveOf(copied), { type: "copy" }, ...chart] };
+    return { state: copy, effects: [saveOf(copy), { type: "copy" }, ...chart] };
   }
+  if (state.stage === "fresh" && isUnwritten(next)) return same(next);
   const kept: PanelState = { ...next, stage: state.stage === "fresh" ? "mine" : state.stage, history: remembered(state.history, before, at) };
   const effects = effectsOf(state, kept, change);
-  if (state.stage !== "fresh") return { state: kept, effects };
-  return { state: kept, effects: [{ type: "keepLine" }, ...(effects.some((effect) => effect.type === "save") ? [] : [saveOf(kept)]), ...effects] };
+  if (state.stage !== "fresh" || effects.some((effect) => effect.type === "save")) return { state: kept, effects };
+  return { state: kept, effects: [saveOf(kept), ...effects] };
+}
+
+function tuned(state: PanelState, slot: string, before: Arranged, at: number): Turn {
+  if (state.stage !== "original") return same(state);
+  const last = state.history.at(-1);
+  if (last?.kind === "tune" && last.slot === slot && at - last.at < SAME_EDIT_MS) return same({ ...state, history: [...state.history.slice(0, -1), { ...last, at }] });
+  return same({ ...state, history: [...state.history, { at, kind: "tune", slot, before }] });
+}
+
+function mirrored(state: PanelState, compiled: Compiled, look: CustomIndicatorLook): PanelState {
+  if (state.stage !== "original" || !state.original) return state;
+  const source = state.source === state.compiled.source ? compiled.source : state.source;
+  return { ...state, source, compiled, look, origin: compiled.source, original: { ...state.original, compiled, look } };
 }
 
 function undo(state: PanelState, keepCopy: boolean): Turn {
   const last = state.history.at(-1);
   if (last === undefined) return same(state);
-  if (last.changes === "uncopy") {
-    if (keepCopy) return same({ ...state, history: state.history.slice(0, -1) });
+  const history = state.history.slice(0, -1);
+  if (last.kind === "copy") {
+    if (keepCopy) return same({ ...state, history });
     const { original, id } = state;
     if (!original) return same(state);
     const back = openOriginal({ id, ...original });
     return { state: back, effects: [{ type: "uncopy" }, { type: "draft", id, source: null }, { type: "discard", id }] };
   }
-  let next: PanelState = { ...state, history: state.history.slice(0, -1) };
+  if (last.kind === "tune") return { state: { ...state, history }, effects: [{ type: "retune", arranged: last.before }] };
+  let next: PanelState = { ...state, history };
   const effects: PanelEffect[] = [];
   for (const change of last.changes.toReversed()) {
     const before = next;
@@ -188,11 +256,19 @@ export function transition(state: PanelState, event: PanelEvent): Turn {
   switch (event.type) {
     case "edit":
       return edit(state, event.change, event.before, event.at);
+    case "copy": {
+      if (state.stage !== "original") return same(state);
+      const copy = copied(state, event.at);
+      const draft: PanelEffect[] = copy.source === copy.compiled.source ? [] : [{ type: "draft", id: copy.id, source: copy.source }];
+      return { state: copy, effects: [saveOf(copy), ...draft, { type: "copy" }] };
+    }
+    case "tuned":
+      return tuned(state, event.slot, event.before, event.at);
+    case "mirror":
+      return same(mirrored(state, event.compiled, event.look));
     case "undo":
       return undo(state, event.keepCopy === true);
-    case "login":
-      return state.stage === "fresh" ? { state: { ...state, stage: "mine" }, effects: [{ type: "keepLine" }, saveOf(state)] } : same(state);
     case "close":
-      return state.stage === "fresh" ? { state, effects: [{ type: "dropLine" }, { type: "discard", id: state.id }] } : same(state);
+      return state.stage !== "fresh" && isUnwritten(state) ? { state, effects: [{ type: "dropLine" }, { type: "discard", id: state.id }] } : same(state);
   }
 }

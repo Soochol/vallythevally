@@ -17,73 +17,61 @@ beforeEach(() => {
     hoveredCell: null,
     dialog: null,
     chartPop: null,
-    chartSettingsPanels: {},
+    indicatorWindow: null,
+    indicatorWindowTab: "indicators",
   });
 });
 
-test("openChartSettingsPanelDetail이 탭과 구역을 indicators로 맞추고 detail을 설정한다", () => {
+const openedWindow = () => useSelectionStore.getState().indicatorWindow;
+
+test("지표 창은 마지막에 본 탭으로 열리고, 다시 열 때만 초점 번호가 오른다", () => {
   const store = useSelectionStore.getState();
-  store.openChartSettingsPanel(CELL_1, "settings", "compare");
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: "period" });
-
-  const panel = useSelectionStore.getState().chartSettingsPanels[CELL_1];
-  expect(panel).toMatchObject({
-    tab: "indicators",
-    addSection: "indicators",
-    detail: { kind: "rsi", indicatorId: "rsi-1", field: "period" },
-  });
+  store.openIndicatorWindow(CELL_1);
+  expect(openedWindow()).toEqual({ cellId: CELL_1, tab: "indicators", section: "indicators", focusNonce: 1 });
   expect(useSelectionStore.getState().activeCell).toBe(CELL_1);
+
+  store.showIndicatorWindow("indicators", "compare");
+  expect(openedWindow()).toEqual({ cellId: CELL_1, tab: "indicators", section: "compare", focusNonce: 1 });
+
+  store.openIndicatorWindow(CELL_1);
+  expect(openedWindow()).toMatchObject({ section: "compare", focusNonce: 2 });
+
+  store.showIndicatorWindow("settings");
+  store.closeIndicatorWindow();
+  expect(openedWindow()).toBeNull();
+  store.openIndicatorWindow(CELL_1);
+  expect(openedWindow()).toMatchObject({ tab: "settings", section: "indicators" });
 });
 
-test("openChartSettingsPanelDetail은 같은 칸·같은 지표의 지표 말풍선만 닫고 다른 지표 말풍선은 남긴다", () => {
+test("지표 창은 하나뿐이고 같은 차트의 단추를 다시 누르면 닫힌다", () => {
+  loadTwoCharts();
+  const store = useSelectionStore.getState();
+  store.toggleIndicatorWindow(CELL_1);
+  store.toggleIndicatorWindow(CELL_2);
+  expect(openedWindow()?.cellId).toBe(CELL_2);
+  store.toggleIndicatorWindow(CELL_2);
+  expect(openedWindow()).toBeNull();
+});
+
+test("지표 창을 열면 떠 있는 카드를 닫고, 카드를 열면 지표 창을 닫는다", () => {
   const store = useSelectionStore.getState();
   store.openChartPop({ kind: "indicator", cellId: CELL_1, indicatorId: "rsi-1", field: null, anchor: DUMMY_ANCHOR });
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
+  store.openIndicatorWindow(CELL_1);
   expect(useSelectionStore.getState().chartPop).toBeNull();
 
-  store.openChartPop({ kind: "indicator", cellId: CELL_1, indicatorId: "ma-1", field: null, anchor: DUMMY_ANCHOR });
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  expect(useSelectionStore.getState().chartPop).toMatchObject({ kind: "indicator", cellId: CELL_1, indicatorId: "ma-1" });
-
-  store.openChartPop({ kind: "indicator", cellId: CELL_2, indicatorId: "rsi-1", field: null, anchor: DUMMY_ANCHOR });
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  expect(useSelectionStore.getState().chartPop).toMatchObject({ kind: "indicator", cellId: CELL_2, indicatorId: "rsi-1" });
+  store.openChartPop({ kind: "legend", cellId: CELL_1, target: { kind: "name", indicatorId: "rsi-1" } });
+  expect(openedWindow()).toBeNull();
 });
 
-test("openChartSettingsPanel·toggleChartSettingsPanel·closeChartSettingsPanel 뒤 detail이 남지 않는다", () => {
-  const store = useSelectionStore.getState();
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]?.detail).not.toBeNull();
+test("지표 창을 연 차트가 없어지거나 레이아웃이 바뀌면 창이 닫힌다", () => {
+  loadTwoCharts();
+  useSelectionStore.getState().openIndicatorWindow(CELL_2);
+  expect(useLayoutStore.getState().closeWindow(CELL_2)).toBe(true);
+  expect(openedWindow()).toBeNull();
 
-  store.openChartSettingsPanel(CELL_1, "indicators");
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]?.detail).toBeNull();
-
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  store.toggleChartSettingsPanel(CELL_1, "indicators");
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toBeUndefined();
-  store.toggleChartSettingsPanel(CELL_1, "indicators");
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]?.detail).toBeNull();
-
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  store.closeChartSettingsPanel(CELL_1);
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toBeUndefined();
-});
-
-test("지표 펼침을 열면 떠 있는 팝오버를 정리하고, 접으면서 다시 초점을 청하면 검색 칸 초점 번호가 오른다", () => {
-  const store = useSelectionStore.getState();
-
-  store.openChartPop({ kind: "add", cellId: CELL_1, section: "indicators", anchor: DUMMY_ANCHOR });
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  expect(useSelectionStore.getState().chartPop).toBeNull();
-
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "macd", indicatorId: "macd-1", field: "fast" });
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({
-    detail: { kind: "macd", indicatorId: "macd-1", field: "fast" },
-  });
-
-  const before = useSelectionStore.getState().chartSettingsPanels[CELL_1]!.focusNonce;
-  store.closeChartSettingsPanelDetail(CELL_1, true);
-  expect(useSelectionStore.getState().chartSettingsPanels[CELL_1]).toMatchObject({ detail: null, focusNonce: before + 1 });
+  useSelectionStore.getState().openIndicatorWindow(CELL_1);
+  useLayoutStore.getState().load({ ...structuredClone(DEFAULT_LAYOUT), id: "other-layout" });
+  expect(openedWindow()).toBeNull();
 });
 
 function loadTwoCharts() {
@@ -138,32 +126,20 @@ test("setActiveCell은 같은 활성 칸을 다시 누를 때를 포함해 hover
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
 });
 
-test("팝오버·차트 설정 패널 열기는 활성 칸을 옮기며 hoveredCell을 비운다", () => {
+test("팝오버·지표 창 열기는 활성 칸을 옮기며 hoveredCell을 비운다", () => {
   loadTwoCharts();
   const store = useSelectionStore.getState();
 
   store.setHoveredCell(CELL_2);
-  store.openChartPop({ kind: "settings", cellId: CELL_1, anchor: DUMMY_ANCHOR });
+  store.openChartPop({ kind: "indicator", cellId: CELL_1, indicatorId: "ma", field: null, anchor: DUMMY_ANCHOR });
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
 
   store.setHoveredCell(CELL_2);
-  store.toggleChartSettingsPanel(CELL_1, "indicators");
+  store.toggleIndicatorWindow(CELL_1);
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
 
   store.setHoveredCell(CELL_2);
-  store.toggleChartSettingsPanel(CELL_1, "indicators");
-  expect(useSelectionStore.getState().hoveredCell).toBeNull();
-
-  store.setHoveredCell(CELL_2);
-  store.openChartSettingsPanel(CELL_1, "settings");
-  expect(useSelectionStore.getState().hoveredCell).toBeNull();
-
-  store.setHoveredCell(CELL_2);
-  store.openChartSettingsPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
-  expect(useSelectionStore.getState().hoveredCell).toBeNull();
-
-  store.setHoveredCell(CELL_2);
-  store.closeChartSettingsPanel(CELL_1);
+  store.openIndicatorWindow(CELL_1, "settings");
   expect(useSelectionStore.getState().hoveredCell).toBeNull();
 });
 

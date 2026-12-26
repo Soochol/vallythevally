@@ -19,7 +19,7 @@ import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { replayBlockedGroupSymbol, replayBlockedReason, scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
-import { resolveChartHeadLayout } from "./chartHeadLayout";
+import { resolveChartHeadLayout, settingsTextFits } from "./chartHeadLayout";
 import { CellJumpCalendar, ChartCalendarTrigger, ChartJumpChip } from "./ChartJumpChip";
 import { ChartPeriodPicker } from "./ChartPeriodPicker";
 import { ChartSettingsButton } from "./ChartSettingsButton";
@@ -53,15 +53,15 @@ function useChartHeadLayout(probe: RefObject<HTMLElement | null>, cellId: Window
   const replayAvailable = bookReplayAvailable(useBookReplayAccess(!replayNeedsLogin));
   const replaySlot = replayNeedsLogin || replayAvailable;
   const width = useWindowWidth(probe, observeWidth);
-  const layout = resolveChartHeadLayout({
+  const input = {
     width,
     variant,
     pastView,
     matchedDay: visibleMatchedDay !== null,
     hasSimilar,
     hasReplaySlot: replaySlot,
-  });
-  return { layout, pastView, visibleMatchedDay, hasSimilar, replaySlot };
+  };
+  return { layout: resolveChartHeadLayout(input), settingsText: settingsTextFits(input), pastView, visibleMatchedDay, hasSimilar, replaySlot };
 }
 
 type ReplayToggleState =
@@ -220,7 +220,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const listId = useId();
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
-  const { layout, pastView, replaySlot } = useChartHeadLayout(root, cellId, variant);
+  const { layout, settingsText, pastView, replaySlot } = useChartHeadLayout(root, cellId, variant);
   const [open, setOpen] = useState(false);
   const folded = layout.tools !== "inline";
   const menuOpen = folded && open;
@@ -236,7 +236,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
           {layout.period === "expanded" && <span aria-hidden="true" className="head-tools-sep phone:hidden" />}
           <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
           <ChartCalendarTrigger cellId={cellId} variant={variant} />
-          <ChartSettingsButton cellId={cellId} variant={variant} />
+          <ChartSettingsButton cellId={cellId} variant={variant} text={settingsText} />
         </>
       ) : (
         <>

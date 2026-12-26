@@ -14,7 +14,7 @@ The maintained list of what a user can do in the app and how to prove it. Read t
 |---|---|---|
 | Symbol search and chart | [chart-search.md](chart-search.md) | `search-chart` |
 | Watchlists | [watchlists.md](watchlists.md) | `watchlist-add` |
-| Indicators and chart settings | [indicators.md](indicators.md) | `indicator-add` |
+| Indicators and chart settings | [indicators.md](indicators.md) | `indicator-add`, `indicator-code` |
 | Window layouts | [layouts.md](layouts.md) | `layout-save-as` |
 | Screener | [screener.md](screener.md) | none: the sandbox has no KRX daily data |
 

@@ -3,7 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart, type Scenario } from "./harness";
-import { detailRegion, kindRow, openGear, openPanelPlace, rightPanel } from "./indicator-ui";
+import { detailRegion, legendCard, openGearDetail, openPanelPlace, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 800 } });
@@ -206,14 +206,14 @@ async function whiteTheme(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
-test("숫자를 누르면 바로 아래 작은 팝오버에서 값·굵기를 바꾸고 톱니 팝오버는 열리지 않는다", async ({ page, scenario }) => {
+test("숫자를 누르면 바로 아래 카드에서 값·굵기를 바꾸고 톱니 창은 열리지 않는다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const number = token(page, "m20", "period");
 
   await number.click();
 
-  const popover = pop(page, /^이동평균 \d+ 기간$/);
+  const popover = pop(page, "이동평균");
   const input = popover.getByRole("textbox", { name: "기간" });
   await expect(input).toBeFocused();
   await expect(rightPanel(page)).toBeHidden();
@@ -226,8 +226,6 @@ test("숫자를 누르면 바로 아래 작은 팝오버에서 값·굵기를 �
   await popover.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
   await expect.poll(async () => (await page.evaluate(() => window.frameProbe.snapshot())).filter((series) => series.type === "Custom").map((series) => series.style.width)).toContain(3);
   const before = (await colorsOf(page))[0];
-  await expect(popover.getByRole("group", { name: "색상표", exact: true })).toHaveCount(0);
-  await popover.getByRole("button", { name: /^선 색/ }).click();
   await popover.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: /^빨강 / }).first().click();
   await expect.poll(async () => (await colorsOf(page))[0]).not.toBe(before);
   await page.keyboard.press("Escape");
@@ -235,22 +233,22 @@ test("숫자를 누르면 바로 아래 작은 팝오버에서 값·굵기를 �
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
-test("작은 팝오버는 화이트 테마에서도 같은 자리에 열린다", async ({ page, scenario }) => {
+test("카드는 화이트 테마에서도 같은 자리에 열린다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await whiteTheme(page);
 
   await token(page, "m20", "period").click();
 
-  await expect(pop(page, "이동평균 20 기간")).toBeVisible();
+  await expect(pop(page, "이동평균")).toBeVisible();
   await evidence(page, "pop-value-white");
 });
 
-test("작은 팝오버는 같은 숫자 다시 누르기, 바깥 누르기, Esc로 각각 닫힌다", async ({ page, scenario }) => {
+test("카드는 같은 숫자 다시 누르기, 바깥 누르기, Esc로 각각 닫힌다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const number = token(page, "m20", "period");
-  const popover = pop(page, "이동평균 20 기간");
+  const popover = pop(page, "이동평균");
 
   await number.click();
   await expect(popover).toBeVisible();
@@ -269,7 +267,7 @@ test("작은 팝오버는 같은 숫자 다시 누르기, 바깥 누르기, Esc�
   await expect(number).toBeFocused();
 });
 
-test("톱니 팝오버가 열려 있을 때 범례 숫자를 누르면 톱니는 닫히고 작은 팝오버가 열린다", async ({ page, scenario }) => {
+test("톱니 창이 열려 있을 때 범례 숫자를 누르면 톱니는 닫히고 카드가 열린다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await page.locator('[data-chart-panel-toggle]').first().click();
@@ -278,29 +276,29 @@ test("톱니 팝오버가 열려 있을 때 범례 숫자를 누르면 톱니는
   await token(page, "m20", "period").click();
 
   await expect(rightPanel(page)).toBeHidden();
-  await expect(pop(page, "이동평균 20 기간")).toBeVisible();
+  await expect(pop(page, "이동평균")).toBeVisible();
 });
 
-test("단순을 지수로 바꿔 선이 묶음을 옮겨도 팝오버는 닫히지 않고 새 숫자 아래에 붙는다", async ({ page, scenario }) => {
+test("단순을 지수로 바꿔 선이 묶음을 옮겨도 카드는 닫히지 않고 새 숫자 아래에 붙는다", async ({ page, scenario }) => {
   seed(scenario, [MA20, MA60]);
   await open(page);
   await groupNumber(page, "m20").click();
-  const popover = pop(page, "이동평균 20 기간");
+  const popover = pop(page, "이동평균");
 
   await popover.getByRole("group", { name: "계산 방식" }).getByRole("button", { name: "지수" }).click();
 
   await expect(row(page, "m20")).toContainText("이동평균 지수");
-  const renamed = pop(page, /^지수이동평균 20 기간$|^이동평균 20 기간$|^이동평균 지수 20 기간$/);
+  const renamed = pop(page, "이동평균 지수");
   await expect(renamed).toBeVisible();
   await expect.poll(async () => (await renamed.boundingBox())!.y - (await token(page, "m20", "period").boundingBox())!.y).toBeLessThan(40);
 });
 
-test("작은 팝오버에서 이동평균 선을 지운다", async ({ page, scenario }) => {
+test("카드에서 이동평균 선을 지운다", async ({ page, scenario }) => {
   seed(scenario, [MA20, MA60]);
   await open(page);
   await groupNumber(page, "m60").click();
 
-  await pop(page, "이동평균 60 기간").getByRole("button", { name: "이 선 지우기" }).click();
+  await pop(page, "이동평균").getByRole("button", { name: "이 선 지우기" }).click();
 
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(token(page, "m20", "period")).toHaveText("20");
@@ -308,32 +306,30 @@ test("작은 팝오버에서 이동평균 선을 지운다", async ({ page, scen
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
 });
 
-test("지표 이름을 누르면 작은 팝오버에서 끈다", async ({ page, scenario }) => {
+test("지표 이름을 누르면 카드에서 지운다", async ({ page, scenario }) => {
   seed(scenario, [MA20, BOLLINGER]);
   await open(page);
 
   await row(page, "bb").locator("[data-indicator-edit]").click();
-  await pop(page, "볼린저 밴드 20 2").getByRole("button", { name: "끄기", exact: true }).click();
+  await pop(page, "볼린저 밴드").getByRole("button", { name: "지표 지우기", exact: true }).click();
 
   await expect(row(page, "bb")).toHaveCount(0);
   await expect(page.getByText("지표를 지웠습니다")).toBeVisible();
 });
 
-test("이동평균 묶음의 이름을 누르면 그 묶음을 모두 끄고, 설정 모두 보기는 톱니 팝오버를 연다", async ({ page, scenario }) => {
+test("이동평균 묶음의 이름을 누르면 선 설정 카드가 열리고, 범례 줄의 지우기가 그 묶음을 모두 지운다", async ({ page, scenario }) => {
   seed(scenario, [MA20, MA60, BOLLINGER]);
   await open(page);
   const groupName = page.getByRole("button", { name: "이동평균 설정 열기", exact: true });
 
   await groupName.click();
-  await pop(page, "이동평균").getByRole("button", { name: "설정 모두 보기" }).click();
-  await expect(rightPanel(page)).toBeVisible();
-  await expect(detailRegion(page, /이동평균/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
   await expect(rightPanel(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(legendCard(page)).toBeHidden();
 
-  await groupName.click();
-  await pop(page, "이동평균").getByRole("button", { name: "끄기", exact: true }).click();
+  await page.locator('[data-indicator-group="ma:sma"]').hover();
+  await page.getByRole("button", { name: "이동평균 지우기", exact: true }).click();
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(row(page, "bb")).toBeVisible();
 });
@@ -345,7 +341,7 @@ test("이동평균 줄의 ＋를 누르면 안 쓴 기간의 선이 늘고 그 �
 
   await page.getByRole("button", { name: "이동평균 선 추가" }).click();
 
-  const popover = pop(page, "이동평균 5 기간");
+  const popover = pop(page, "이동평균");
   await expect(popover.getByRole("textbox", { name: "기간" })).toBeFocused();
   await expect(page.locator("[data-indicator-group-item]")).toHaveText(["20", "5"]);
   await page.keyboard.press("Escape");
@@ -353,90 +349,12 @@ test("이동평균 줄의 ＋를 누르면 안 쓴 기간의 선이 늘고 그 �
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "ma", method: "sma", period: 5 }]);
 });
 
-const listNumber = (page: Page, name: string) => rightPanel(page).getByRole("button", { name, exact: true });
-const search = (page: Page) => rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
 const panelsOf = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.map((item) => item.panel);
 
-test("지표 목록의 켜진 줄에 있는 숫자를 끌면 선과 범례가 바로 바뀌고 팝오버는 열린 채 남는다", async ({ page, scenario }) => {
-  seed(scenario, [MA20, BOLLINGER]);
-  await open(page);
-  await openGear(page);
-  const number = listNumber(page, "이동평균 20 기간");
-  await expect(number).toHaveText("20");
-
-  const from = await grab(page, number);
-  await slide(page, from, 36);
-
-  await expect(listNumber(page, "이동평균 26 기간")).toHaveText("26");
-  await expect(token(page, "m20", "period")).toHaveText("26");
-  await evidence(page, "list-drag-during");
-  await page.mouse.up();
-  await expect(rightPanel(page)).toBeVisible();
-  await expect(detailRegion(page, /설정$/)).toHaveCount(0);
-
-  await page.keyboard.press("Control+z");
-  await expect(listNumber(page, "이동평균 20 기간")).toHaveText("20");
-});
-
-test("목록에서 숫자를 누르면 그 줄 아래가 펼쳐져 입력 칸을 고르고, Esc는 접고 한 번 더 누르면 닫는다", async ({ page, scenario }) => {
-  seed(scenario, [BOLLINGER, MACD], [MACD_PANEL]);
-  await open(page);
-  await openGear(page);
-
-  await listNumber(page, "볼린저 밴드 20 2 표준편차 배수").click();
-
-  const detail = detailRegion(page, /볼린저 밴드/);
-  const input = detail.locator('input[data-field="k"]');
-  await expect(input).toBeFocused();
-  expect(await input.evaluate((node: HTMLInputElement) => node.value.slice(node.selectionStart ?? 0, node.selectionEnd ?? 0))).toBe("2");
-  await expect(kindRow(page, "볼린저 밴드")).toBeVisible();
-  await expect(rightPanel(page).getByRole("button", { name: /^볼린저 밴드 20 2 / })).toHaveCount(0);
-  await expect(rightPanel(page).getByRole("button", { name: "지표 목록으로" })).toHaveCount(0);
-  await evidence(page, "list-expanded");
-
-  await page.keyboard.press("Escape");
-  await expect(detail).toHaveCount(0);
-  await expect(search(page)).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
-});
-
-test("이름을 누르면 펼치고 다른 줄을 누르면 하나만 펼쳐지며, 접으면 펼치기 전 스크롤로 돌아온다", async ({ page, scenario }) => {
-  seed(scenario, [BOLLINGER, MACD], [MACD_PANEL]);
-  await open(page);
-  await openGear(page);
-  const scroller = rightPanel(page).locator(".ia-scroll");
-
-  await kindRow(page, "MACD").scrollIntoViewIfNeeded();
-  const before = await scroller.evaluate((node) => node.scrollTop);
-  await kindRow(page, "MACD").click();
-  await expect(detailRegion(page, /MACD/)).toBeVisible();
-  await expect.poll(async () => Math.abs((await kindRow(page, "MACD").boundingBox())!.y - (await scroller.boundingBox())!.y)).toBeLessThan(40);
-  await kindRow(page, "MACD").click();
-  await expect(detailRegion(page, /설정$/)).toHaveCount(0);
-  await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBe(before);
-
-  await kindRow(page, "볼린저 밴드").click();
-  await kindRow(page, "MACD").click();
-  await expect(rightPanel(page).locator("[data-indicator-detail]")).toHaveCount(1);
-  await expect(detailRegion(page, /MACD/)).toBeVisible();
-});
-
-test("검색 칸에서 오른쪽 방향키로 펼친다", async ({ page, scenario }) => {
+test("범례 카드에서 하나 더, 숨기기, 처음 값으로, 지우기를 한다", async ({ page, scenario }) => {
   seed(scenario, [BOLLINGER]);
   await open(page);
-  await openGear(page);
-  await search(page).fill("볼밴");
-  await search(page).press("ArrowRight");
-  await expect(detailRegion(page, /볼린저 밴드/)).toBeVisible();
-});
-
-test("펼친 설정에서 하나 더, 숨기기, 처음 값으로, 지우기를 한다", async ({ page, scenario }) => {
-  seed(scenario, [BOLLINGER]);
-  await open(page);
-  await openGear(page);
-  await kindRow(page, "볼린저 밴드").click();
-  const detail = detailRegion(page, /볼린저 밴드/);
+  const detail = await openSettingsFromLegend(page, "bb");
 
   await detail.locator('input[data-field="period"]').fill("30");
   await expect(token(page, "bb", "period")).toHaveText("30");
@@ -453,7 +371,7 @@ test("펼친 설정에서 하나 더, 숨기기, 처음 값으로, 지우기를 
   await expect(rowsOf(page)).toHaveCount(1);
 });
 
-test("펼친 설정의 패널 묶음에서 위 패널과 합치고 새 패널로 나눈다", async ({ page, scenario }) => {
+test("범례 카드의 패널 묶음에서 위 패널과 합치고 새 패널로 나눈다", async ({ page, scenario }) => {
   seed(scenario, [MACD, RSI], [MACD_PANEL, RSI_PANEL]);
   await open(page);
   const detail = await openPanelPlace(page, "RSI");
@@ -498,7 +416,7 @@ test("소수 둘째 자리 값은 끌었다가 제자리에 놓으면 그대로�
   await expect(deviation).toHaveText("2.35");
 });
 
-test("작은 팝오버에 다른 칸과 맞지 않는 값을 적으면 까닭을 알린다", async ({ page, scenario }) => {
+test("카드에 다른 칸과 맞지 않는 값을 적으면 까닭을 알린다", async ({ page, scenario }) => {
   seed(scenario, [MACD], [MACD_PANEL]);
   await open(page);
   await token(page, "macd", "fast").click();
@@ -507,8 +425,8 @@ test("작은 팝오버에 다른 칸과 맞지 않는 값을 적으면 까닭을
 
   await input.fill("30");
 
-  await expect(popover).toContainText("느린 기간: fast보다 커야 합니다.");
-  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(popover).toContainText("fast보다 커야 합니다.");
+  await expect(popover.getByRole("textbox", { name: "느린 기간" })).toHaveAttribute("aria-invalid", "true");
 });
 
 const uncovered = (input: Locator) => input.evaluate((node) => {
@@ -516,28 +434,25 @@ const uncovered = (input: Locator) => input.evaluate((node) => {
   return [box.top + 1, box.bottom - 1].every((y) => document.elementFromPoint(box.left + box.width / 2, y) === node);
 });
 
-test("낮은 화면에서 목록의 이동평균 숫자를 누르면 그 입력 칸이 가리지 않고 보인다", async ({ page, scenario }) => {
+test("낮은 화면에서 이동평균 카드의 마지막 선 입력 칸은 바닥 줄에 가리지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   seed(scenario, [5, 10, 20, 60, 120, 200, 240, 300].map((period, i) => line(`m${period}`, { kind: "ma", method: "sma", period }, `ind-${(i % 7) + 1}`)));
   await open(page);
-  await openGear(page);
+  await openGearDetail(page, "이동평균");
+  await legendCard(page).getByRole("button", { name: "이동평균 300", exact: true }).click();
 
-  await listNumber(page, "이동평균 300 기간").click();
-
-  const input = rightPanel(page).locator('[data-ma-line="m300"] input[data-field="period"]');
-  await expect(input).toBeFocused();
+  const input = legendCard(page).locator('[data-ma-line="m300"] input[data-field="period"]');
+  await input.focus();
   await expect.poll(() => uncovered(input)).toBe(true);
 });
 
-test("낮은 화면에서 목록의 일목균형표 숫자를 누르면 그 입력 칸이 바닥 줄에 가리지 않는다", async ({ page, scenario }) => {
+test("낮은 화면에서 일목균형표 카드의 선행 이동 입력 칸은 바닥 줄에 가리지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1280, height: 640 });
   seed(scenario, [line("ichi", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1")]);
   await open(page);
-  await openGear(page);
+  await openSettingsFromLegend(page, "ichi");
 
-  await kindRow(page, "일목균형표").locator("..").locator(".ia-number").nth(3).click();
-
-  const input = rightPanel(page).locator('input[data-field="displacement"]');
-  await expect(input).toBeFocused();
+  const input = legendCard(page).locator('input[data-field="displacement"]');
+  await input.focus();
   await expect.poll(() => uncovered(input)).toBe(true);
 });

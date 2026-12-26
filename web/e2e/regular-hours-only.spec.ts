@@ -183,7 +183,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await openChartSettings(page);
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
-  await popover(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
+  await popover(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "false");
   await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
   await expect(regularBadge(page)).toBeHidden();

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
-import { cell, DEFAULT_LAYOUT_ID, expect, expectSaved, pickChartPeriod, reloadChart, saveLayout, test, type Scenario } from "./harness";
-import { addDialog, closeAdd, openAdd, openGearDetail, rightPanel, switchOn } from "./indicator-ui";
+import { cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario } from "./harness";
+import { addDialog, closeAdd, openAdd, openGearDetail, switchOn } from "./indicator-ui";
 
 const stored = (id: string, name: string, source: string): CustomIndicator => ({ id, name, source, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 });
 const GAP = stored("gap", "이격", 'n = param(20, 2, 200, label="기간")\nplot(close - sma(close, n), "이격")');
@@ -42,47 +42,56 @@ async function open(page: Page, width = 1600): Promise<void> {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
+const nameField = (page: Page) => panel(page).getByRole("textbox", { name: "지표 이름" });
+const status = (page: Page) => panel(page).locator(".ci-saved");
+const loadList = (page: Page) => page.getByRole("dialog", { name: "지표 불러오기" });
+const close = (page: Page) => panel(page).getByRole("button", { name: "닫기", exact: true }).click();
+
 async function startNew(page: Page): Promise<void> {
   await openAdd(page);
-  await addDialog(page).getByRole("button", { name: "새 지표 만들기" }).click();
-  await expect(code(page)).toContainText("plot(sma(close, n)");
+  await addDialog(page).getByRole("button", { name: "새로 만들기" }).click();
+  await expect(nameField(page)).toHaveValue("새 지표");
 }
 
-test("새 지표를 만들면 오른쪽 코드 판이 작업 영역을 줄이고 폭을 끌 수 있으며, 좁은 화면에서는 덮는다", async ({ page, scenario }) => {
+test("코드 판은 화면 오른쪽 절반을 덮고 작업 영역의 배치는 바꾸지 않는다", async ({ page, scenario }) => {
   library(scenario);
   await open(page);
-  await startNew(page);
   const workspace = page.getByRole("main", { name: "작업 영역" });
-  const rightEdge = async () => {
-    const box = await boxOf(workspace);
-    return box.x + box.width;
-  };
-  await expect.poll(async () => (await rightEdge()) <= (await boxOf(panel(page))).x + 1).toBe(true);
+  const before = await boxOf(workspace);
+  await startNew(page);
 
-  const before = (await boxOf(panel(page))).width;
-  const handle = await boxOf(panel(page).getByRole("separator", { name: "판 폭 조절" }));
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + 200);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2 - 120, handle.y + 200);
-  await page.mouse.up();
-  await expect.poll(async () => (await boxOf(panel(page))).width).toBeGreaterThan(before + 100);
-
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await expect(panel(page)).toHaveAttribute("data-sheet-mode", "overlay");
-  await expect.poll(async () => (await rightEdge()) > (await boxOf(panel(page))).x + 100).toBe(true);
+  for (const [width, height] of [[1600, 900], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => await boxOf(panel(page))).toEqual({ x: width / 2, y: 0, width: width / 2, height });
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect.poll(async () => await boxOf(workspace)).toEqual(before);
 });
 
-test("새 지표를 열고 고치지 않고 닫으면 차트의 선도 저장한 지표도 남지 않는다", async ({ page, scenario }) => {
+test("새 지표를 열고 아무것도 적지 않고 닫으면 차트의 선도 저장한 지표도 남지 않는다", async ({ page, scenario }) => {
   const held = library(scenario);
   await open(page);
   const before = await legend(page).count();
   await startNew(page);
-  await expect(legend(page).filter({ hasText: "새 지표" })).toHaveCount(1);
+  await expect(status(page)).toHaveText("코드를 넣으면 내 지표에 저장됩니다");
 
-  await panel(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await close(page);
   await expect(panel(page)).toHaveCount(0);
   await expect(legend(page)).toHaveCount(before);
-  await expect.poll(names(held)).toEqual([]);
+  expect(held.size).toBe(0);
+});
+
+test("예시를 고르면 코드와 이름과 설명이 채워지고 계정에 저장한 시각을 보인다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  await open(page);
+  await startNew(page);
+
+  await dictionary(page).getByRole("button", { name: "20일 평균선 그리기 넣기" }).click();
+  await expect(nameField(page)).toHaveValue("20일 평균선 그리기");
+  await expect(panel(page).getByRole("textbox", { name: "지표 설명" })).not.toHaveValue("");
+  await expect(status(page)).toHaveText(/^계정에 저장됨 · \d\d:\d\d$/);
+  await expect(legend(page).filter({ hasText: "20일 평균" })).toHaveCount(1);
+  await expect.poll(names(held)).toEqual(["20일 평균선 그리기"]);
 });
 
 test("코드를 고치면 선과 조절 막대가 따라오고, 틀린 코드는 줄과 이유를 보이며 차트는 마지막 그림을 둔다", async ({ page, scenario }) => {
@@ -100,6 +109,7 @@ test("코드를 고치면 선과 조절 막대가 따라오고, 틀린 코드는
   await expect.poll(names(held)).toEqual(["새 지표"]);
 
   await code(page).fill('plot(clos, "곱")');
+  await expect(status(page)).toHaveText("아직 저장되지 않았습니다 · 마지막으로 맞은 코드가 남아 있습니다");
   await expect(panel(page).getByRole("button", { name: /^1줄: / })).toBeVisible();
   await expect(row).toHaveText(tripled, { useInnerText: true });
 });
@@ -135,18 +145,42 @@ test("기본 지표의 코드는 고치기 전에는 아무것도 바꾸지 않�
   await expect(builtin).toHaveCount(1);
   const openCode = async () => {
     await (await openGearDetail(page, "이동평균")).getByRole("button", { name: "코드 열기" }).click();
-    await expect(panel(page)).toContainText("기본 이동평균 지표는 그대로 있습니다");
+    await expect(status(page)).toContainText("기본 지표는 그대로 남습니다");
     await expect(code(page)).toContainText("plot(sma(close, 5)");
   };
 
   await openCode();
-  await panel(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await close(page);
   await expect(panel(page)).toHaveCount(0);
   await expect(builtin).toHaveCount(1);
   await expect(cell(page)).not.toContainText("내 이동평균");
   expect(held.size).toBe(0);
 
   await openCode();
+  await panel(page).getByRole("button", { name: "5 봉 수 늘리기" }).click();
+  await expect(code(page)).toContainText("plot(sma(close, 6)");
+  await expect(cell(page).getByRole("button", { name: "이동평균 6 설정 열기" })).toHaveCount(1);
+  expect(held.size).toBe(0);
+  await panel(page).getByRole("button", { name: "되돌리기" }).click();
+  await expect(builtin).toHaveCount(1);
+
+  const dragRight = async (number: Locator) => {
+    const box = await boxOf(number);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+  for (const number of [panel(page).getByRole("spinbutton", { name: "5 · 봉 수" }), code(page).locator(".ci-num").first()]) {
+    await dragRight(number);
+    await expect(builtin).toHaveCount(0);
+    await expect(code(page)).not.toContainText("plot(sma(close, 5)");
+    await expect(status(page)).toContainText("기본 지표는 그대로 남습니다");
+    await panel(page).getByRole("button", { name: "되돌리기" }).click();
+    await expect(builtin).toHaveCount(1);
+  }
+  expect(held.size).toBe(0);
+
   await code(page).fill('plot(sma(close, 7), "7")');
   await expect(cell(page)).toContainText("내 이동평균");
   await expect(builtin).toHaveCount(0);
@@ -158,6 +192,59 @@ test("기본 지표의 코드는 고치기 전에는 아무것도 바꾸지 않�
   await expect.poll(names(held)).toEqual([]);
 });
 
+test("복사본은 판을 닫았다 열어도 처음 코드로 되돌릴 수 있다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  await open(page);
+  await (await openGearDetail(page, "이동평균")).getByRole("button", { name: "코드 열기" }).click();
+  await panel(page).getByRole("button", { name: "복사본 만들기" }).click();
+  await expect(status(page)).toContainText("복사본을 만들었습니다");
+  await expect.poll(names(held)).toEqual(["내 이동평균"]);
+  await code(page).fill('plot(sma(close, 7), "7")');
+  await expect.poll(() => [...held.values()][0]!.source).toContain('plot(sma(close, 7), "7")');
+  await close(page);
+
+  const detail = await openGearDetail(page, "내 이동평균");
+  await detail.getByRole("button", { name: "코드 열기" }).click();
+  await panel(page).getByRole("button", { name: "처음 코드로" }).click();
+  await expect(code(page)).toContainText("plot(sma(close, 5)");
+  await panel(page).getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toContainText("plot(sma(close, 7)");
+});
+
+test("불러오기에서 차트에 없던 지표를 열고, 내 지표를 복사하고 지우고 되돌린다", async ({ page, scenario }) => {
+  const held = library(scenario, MEAN);
+  await open(page);
+  await startNew(page);
+  const openLoad = () => panel(page).getByRole("button", { name: "불러오기" }).click();
+
+  await openLoad();
+  await loadList(page).getByRole("textbox", { name: "불러올 지표 찾기" }).fill("rsi");
+  await page.keyboard.press("Enter");
+  await expect(code(page)).toContainText("rsi(close, 14)");
+  await expect(cell(page).getByRole("button", { name: /^RSI( .*)? 설정 열기$/ })).toHaveCount(1);
+
+  await openLoad();
+  await loadList(page).getByRole("button", { name: /^내 평균선/ }).first().hover();
+  await loadList(page).getByRole("button", { name: "내 평균선 복사" }).click();
+  await expect.poll(names(held)).toEqual(["내 평균선", "내 평균선 복사본"]);
+
+  await loadList(page).getByRole("button", { name: /^내 평균선 복사본/ }).first().hover();
+  await loadList(page).getByRole("button", { name: "내 평균선 복사본 지우기" }).click();
+  await expect.poll(names(held)).toEqual(["내 평균선"]);
+  await loadList(page).getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect.poll(() => names(held)().sort()).toEqual(["내 평균선", "내 평균선 복사본"]);
+
+  await loadList(page).getByRole("button", { name: /^내 평균선 설명 없음/ }).click();
+  await expect(nameField(page)).toHaveValue("내 평균선");
+  await openLoad();
+  await loadList(page).getByRole("button", { name: /^내 평균선 설명 없음/ }).hover();
+  await loadList(page).getByRole("button", { name: "내 평균선 지우기", exact: true }).click();
+  await expect(nameField(page)).toHaveValue("새 지표");
+  await expect.poll(names(held)).toEqual(["내 평균선 복사본"]);
+  await loadList(page).getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect.poll(() => names(held)().sort()).toEqual(["내 평균선", "내 평균선 복사본"]);
+});
+
 test("기본 지표를 고친 뒤 봉 주기를 바꾸고 되돌려도 고친 봉 주기의 기본 지표가 돌아온다", async ({ page, scenario }) => {
   const held = library(scenario);
   await open(page);
@@ -166,27 +253,27 @@ test("기본 지표를 고친 뒤 봉 주기를 바꾸고 되돌려도 고친 �
   await code(page).fill('plot(sma(close, 7), "7")');
   await expect.poll(names(held)).toEqual(["내 이동평균"]);
 
-  await pickChartPeriod(page, "주");
+  const periods = page.locator("[data-code-stage]").getByRole("group", { name: "봉 주기", exact: true });
+  await status(page).click();
+  await page.keyboard.press("BracketRight");
+  await expect(periods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
   await panel(page).getByRole("button", { name: "되돌리기" }).click();
   await expect.poll(names(held)).toEqual([]);
-  await pickChartPeriod(page, "일");
+  await status(page).click();
+  await page.keyboard.press("BracketLeft");
+  await expect(periods.getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await expect(builtin).toHaveCount(1);
   await expect(cell(page)).not.toContainText("내 이동평균");
 });
 
-test("새 지표를 만들고 고치지 않은 채 새로 고치면 저장한 지표도 차트의 선도 남지 않는다", async ({ page, scenario }) => {
+test("새 지표를 만들고 아무것도 적지 않은 채 새로 고치면 저장한 지표도 차트의 선도 남지 않는다", async ({ page, scenario }) => {
   const held = library(scenario);
   await open(page);
   const before = await legend(page).count();
   await startNew(page);
-  await expect(legend(page).filter({ hasText: "새 지표" })).toHaveCount(1);
-  await pickChartPeriod(page, "주");
-  await saveLayout(page);
-  await expectSaved(page);
-
+  await expect(legend(page)).toHaveCount(before);
   await reloadChart(page);
-  await pickChartPeriod(page, "일");
 
   await expect(legend(page)).toHaveCount(before);
   expect(JSON.stringify(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows)).not.toContain('"custom"');
@@ -254,9 +341,8 @@ test("내 지표를 지우면 차트에서 빠지고 바로 되돌릴 수 있다
   await detail.getByRole("button", { name: "지우기", exact: true }).click();
   await expect(row).toHaveCount(0);
   await expect.poll(names(held)).toEqual([]);
-  await expect(rightPanel(page)).toContainText("‘내 평균선’ 지움");
-
-  await rightPanel(page).getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "‘내 평균선’ 지표를 지웠습니다" })).toHaveCount(1);
+  await page.keyboard.press("Control+z");
   await expect(row).toHaveCount(1);
   await expect.poll(names(held)).toEqual(["내 평균선"]);
 });
@@ -277,7 +363,7 @@ test("없는 내 지표를 가리키는 레이아웃도 오류 없이 열린다"
   });
   await open(page);
   await openAdd(page);
-  await expect(addDialog(page).getByRole("button", { name: "새 지표 만들기" })).toBeVisible();
+  await expect(addDialog(page).getByRole("button", { name: "새로 만들기" })).toBeVisible();
   await expect(legend(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -325,7 +411,7 @@ test("프로그램 수급과 기준점 VWAP도 코드로 열리고, 고치면 �
   await expect(page.locator('[data-indicator-row="program"]')).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: "당일 누적 색 바꾸기" }).locator("i")).toHaveAttribute("data-auto", "signed");
 
-  await panel(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await close(page);
   await openFrom("vwap");
   await expect(code(page)).toContainText("vwap = cum(price * volume) / cum(volume)");
   await code(page).press("Control+End");

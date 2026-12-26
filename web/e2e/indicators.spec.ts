@@ -5,7 +5,7 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { parseChartSettings } from "../src/chart/settings";
 import { type Scenario, barTimes, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { addTyped, closeAdd, detailRegion, kindOption, openAdd, rightPanel, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { addTyped, closeAdd, expectOnChart, detailRegion, kindOption, openAdd, rightPanel, openSettingsFromLegend, closeGear } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030" });
@@ -358,8 +358,7 @@ test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토�
     await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
     const panel = detailRegion(page, "이동평균 설정");
     await expect(panel).toBeVisible();
-    const dot = panel.getByRole("button", { name: `이동평균 ${period} 색·굵기`, exact: true });
-    if ((await dot.getAttribute("aria-expanded")) !== "true") await dot.click();
+    await panel.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
     return { panel, theme: panel.getByRole("group", { name: "테마 색", exact: true }), table: panel.getByRole("group", { name: "색상표", exact: true }) };
   };
 
@@ -669,18 +668,20 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   const baseline = await settledViewport();
   const ichimokuOption = kindOption(page, "일목균형표");
 
+  const ichimokuRow = page.locator("[data-indicator-row]", { hasText: "일목균형표" });
   await openAdd(page);
   for (let cycle = 0; cycle < 3; cycle++) {
     await ichimokuOption.click();
-    await expect(ichimokuOption).toHaveAttribute("aria-selected", "true");
+    await expectOnChart(page, "일목균형표");
     await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
     const afterOn = await settledViewport();
     expect(afterOn.range.from).toBeCloseTo(baseline.range.from, 4);
     expect(afterOn.range.to).toBeCloseTo(baseline.range.to, 4);
     expect(afterOn.lastX).toBeCloseTo(baseline.lastX, 1);
 
-    await ichimokuOption.click();
-    await expect(ichimokuOption).toHaveAttribute("aria-selected", "false");
+    await ichimokuRow.hover();
+    await ichimokuRow.getByRole("button", { name: /(지우기|패널 닫기)$/ }).click();
+    await expect(ichimokuOption).not.toContainText("차트에");
     await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
     const afterOff = await settledViewport();
     expect(afterOff.range.from).toBeCloseTo(baseline.range.from, 4);
@@ -691,7 +692,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
 
   await openAdd(page);
   await ichimokuOption.click();
-  await expect(ichimokuOption).toHaveAttribute("aria-selected", "true");
+  await expectOnChart(page, "일목균형표");
   await closeAdd(page);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
   const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
@@ -743,12 +744,12 @@ test("일목균형표가 켜진 분봉 차트 초기 로드에서 워커 응답�
 test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 화이트 모드에서 원본을 보존한 채 대비 보정되어 표시된다", async ({ page, scenario }) => {
   await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openAdd(page);
-  const chips = page.getByRole("dialog", { name: "지표 더하기", exact: true }).getByRole("group", { name: "이동평균 기간" });
+  await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
+  const chips = detailRegion(page, "이동평균 설정").getByRole("group", { name: "이동평균 기간" });
   for (const period of [10, 240]) {
-    await chips.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+    await chips.getByRole("button", { name: `이동평균 ${period} 추가`, exact: true }).click();
   }
-  await closeAdd(page);
+  await closeGear(page);
 
   const savedMaColors = () =>
     parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings)
@@ -763,7 +764,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   const panel = detailRegion(page, "이동평균 설정");
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await panel.getByRole("button", { name: "이동평균 20", exact: true }).click();
   const more = panel.getByRole("button", { name: "색 더 보기", exact: true });
   if ((await more.count()) > 0) await more.click();
   await panel.getByRole("button", { name: "직접 고르기", exact: true }).click();
@@ -814,7 +815,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await openSettingsFromLegend(page, page.getByRole("button", { name: "이동평균 설정 열기", exact: true }));
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await panel.getByRole("button", { name: "이동평균 20", exact: true }).click();
   await expect(panel.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();
   await closeGear(page);
 

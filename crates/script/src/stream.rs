@@ -5,7 +5,7 @@ use crate::builtins::{Builtin, SeriesField};
 use crate::calendar::{self, ChartBase};
 use crate::exec::{ExecError, arith_checked, compare};
 use crate::graph::{ExprId, Frame, Node};
-use crate::indicator::Indicator;
+use crate::indicator::{Indicator, Step};
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::reachable;
@@ -149,7 +149,10 @@ impl IndicatorRun {
     }
 
     pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        let outputs = indicator.outputs();
+        Self::computing(indicator.outputs(), indicator, params, base, frames, bars)
+    }
+
+    fn computing(outputs: Vec<ExprId>, indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
         let used = reachable(&indicator.graph, outputs.iter().copied());
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let script = Script { indicator, params };
@@ -238,6 +241,30 @@ impl IndicatorRun {
 
     fn row(&self, t: usize) -> Vec<f64> {
         self.outputs.iter().map(|id| self.tape.columns[id.index()][t]).collect()
+    }
+}
+
+#[derive(Debug)]
+pub struct IndicatorTrace {
+    run: IndicatorRun,
+}
+
+impl IndicatorTrace {
+    pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        Self::with_frames(indicator, params, ChartBase::Day, Vec::new(), bars)
+    }
+
+    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        let values = indicator.steps.iter().map(|s| s.value).collect();
+        IndicatorRun::computing(values, indicator, params, base, frames, bars).map(|run| IndicatorTrace { run })
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.run.indicator().steps
+    }
+
+    pub fn column(&self, index: usize) -> Option<&[f64]> {
+        self.run.line(index)
     }
 }
 

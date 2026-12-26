@@ -68,6 +68,8 @@ import { type Extreme, findExtremes } from "./extremes";
 import { openIndicatorPort } from "./indicators/client";
 import { cutFinancialsPage } from "./indicators/financialFamily";
 import { IndicatorLayer } from "./indicators/layer";
+import type { ChartScriptInputs } from "./indicators/protocol";
+import { materialsIn } from "./indicators/materials";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
 import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
@@ -733,6 +735,7 @@ export class ChartController {
       this.indicators.setMicroTarget({ symbol: next.symbol, period: next.period }, !configsChanged);
       this.indicators.setInvestorTarget({ symbol: next.symbol, period: next.period }, !configsChanged);
     }
+    this.indicators.setGhost(next.ghost ?? null);
     if (configsChanged) {
       if (hasCustomIndicator(next.settings.indicators)) void ensureCustomIndicators();
       this.applyIndicatorConfigs(next);
@@ -761,6 +764,9 @@ export class ChartController {
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
+    const ghostLines = this.indicators.ghostLineCount();
+    if (ghostLines > 0) this.el.dataset.indicatorGhost = String(ghostLines);
+    else delete this.el.dataset.indicatorGhost;
     this.indicators.setFocus(next.focusedIndicator ?? null);
     const midScrub = !targetChanged && next.focusedIndicator != null && prev?.focusedIndicator === next.focusedIndicator;
     this.legend.holdMeasure(midScrub);
@@ -1156,6 +1162,11 @@ export class ChartController {
 
   barsView(): ChartBarsView | null {
     return this.disposed ? null : this.readBarsView();
+  }
+
+  scriptInputs(series: readonly string[]): ChartScriptInputs | null {
+    if (this.disposed || this.view === null) return null;
+    return { period: this.view.period, symbol: this.view.symbol, ...this.indicators.scriptInputs(materialsIn(series)) };
   }
 
   private readBarsView(): ChartBarsView {

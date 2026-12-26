@@ -41,7 +41,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
   {
     id: "chart-settings",
     title: "차트 오른쪽 위 단추로 지표와 설정을 바꾸세요",
-    body: "차트 오른쪽 위 설정 단추를 누르면 지표 추가·스타일·눈금 같은 차트 설정 패널이 바로 열립니다.",
+    body: "차트 오른쪽 위 지표·설정 단추를 누르면 지표를 넣고 차트 모양·눈금을 바꾸는 창이 열립니다.",
     action: "advance",
   },
   {

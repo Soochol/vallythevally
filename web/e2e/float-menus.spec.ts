@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { cell, chartPeriods, expect, test, withFirstChart, pollSaved } from "./harness";
-import { openAdd, openSettingsFromLegend } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, detailRegion } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -193,9 +193,8 @@ test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }));
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
-  const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
-  await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
+  const settings = detailRegion(page, "이동평균 설정");
+  await settings.getByRole("button", { name: "이동평균 9", exact: true }).click();
   await expect(settings.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
   await expect(settings.getByRole("button", { name: "직접 고르기", exact: true })).toHaveCount(0);
   await settings.getByRole("button", { name: "색 더 보기", exact: true }).click();
@@ -212,7 +211,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널
 
   await settings.getByRole("button", { name: "지표 숨기기", exact: true }).last().click();
   await expect(settings.getByRole("button", { name: "지표 보이기", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await settings.getByRole("button", { name: "지표 지우기", exact: true }).last().click();
-  await expect(settings.getByRole("button", { name: "이동평균 25 색·굵기", exact: true })).toHaveCount(0);
+  await settings.getByRole("button", { name: "이 선 지우기", exact: true }).click();
+  await expect(settings.getByRole("button", { name: "이동평균 25", exact: true })).toHaveCount(0);
   await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toHaveCount(0);
 });

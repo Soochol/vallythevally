@@ -9,6 +9,8 @@ const INT_MAX = 5000;
 const INT_PACE_DIVISOR = 25;
 const FLOAT_STEP = 0.1;
 const FLOAT_DECIMALS = 6;
+const SLIDER_INT_MAX = 200;
+const SLIDER_FLOAT_MAX = 10;
 
 const stepSize = (field: ScrubField): number => (field.type === "float" ? FLOAT_STEP : 1);
 const lowest = (field: ScrubField): number => (field.type === "float" ? FLOAT_STEP : INT_MIN);
@@ -17,7 +19,7 @@ const highest = (field: ScrubField): number => (field.type === "float" ? Number.
 function movedBy(field: ScrubField, from: number, steps: number): number {
   if (steps === 0) return from;
   const moved = Number((from + steps * stepSize(field)).toFixed(FLOAT_DECIMALS));
-  return Math.min(highest(field), Math.max(lowest(field), moved));
+  return Math.min(highest(field), Math.max(Math.min(lowest(field), from), moved));
 }
 
 export function scrubbedNumber(field: ScrubField, from: number, dx: number): number {
@@ -26,6 +28,11 @@ export function scrubbedNumber(field: ScrubField, from: number, dx: number): num
 }
 
 export const steppedNumber = (field: ScrubField, from: number, direction: StepDirection): number => movedBy(field, from, direction);
+
+export function sliderRange(field: ScrubField, value: number): { min: number; max: number; step: number } {
+  const usual = field.type === "float" ? SLIDER_FLOAT_MAX : field.type === "optionalInt" ? field.max ?? SLIDER_INT_MAX : SLIDER_INT_MAX;
+  return { min: Math.min(lowest(field), value), max: Math.max(usual, value), step: stepSize(field) };
+}
 
 export function furthestAllowed(field: ScrubField, allowedFrom: number, wanted: number, allowed: (value: number) => boolean): number {
   if (allowed(wanted)) return wanted;

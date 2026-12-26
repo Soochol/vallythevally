@@ -67,24 +67,33 @@ export function IndicatorEditorBody({ cellId, editor, onClose, rearrange = false
   onClose(): void;
   rearrange?: boolean;
 }) {
-  const { draft, change, check, validator, live } = editor;
+  const { draft, change, check, live } = editor;
   return (
     <>
       <div role="group" aria-label="설정값" className="flex flex-col gap-3">
         <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} foldColors />
-        {check.errors.filter((error) => !KINDS[draft.form.kind].fields.some((f) => f.key === error.field)).map((error, i) => <p key={i} className="text-s text-danger">{error.message}</p>)}
-        {validator === "failed" && <p role="alert" className="text-s text-danger">지표 설정 검사기를 불러오지 못했습니다. 새로고침해 보세요.</p>}
+        <EditorErrors editor={editor} />
       </div>
       {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} rearrange={rearrange} />}
     </>
   );
 }
 
-export function IndicatorEditorActions({ cellId, live, onRemoved, iconSize = 15 }: {
+export function EditorErrors({ editor: { draft, check, validator } }: { editor: IndicatorEditorState }) {
+  return (
+    <>
+      {check.errors.filter((error) => !KINDS[draft.form.kind].fields.some((f) => f.key === error.field)).map((error, i) => <p key={i} className="text-s text-danger">{error.message}</p>)}
+      {validator === "failed" && <p role="alert" className="text-s text-danger">지표 설정 검사기를 불러오지 못했습니다. 새로고침해 보세요.</p>}
+    </>
+  );
+}
+
+export function IndicatorEditorActions({ cellId, live, onRemoved, iconSize = 15, removable = true }: {
   cellId: WindowId;
   live: IndicatorConfig;
   onRemoved(): void;
   iconSize?: number;
+  removable?: boolean;
 }) {
   const shown = live.visible;
   return (
@@ -99,7 +108,7 @@ export function IndicatorEditorActions({ cellId, live, onRemoved, iconSize = 15 
       >
         <EyeIcon size={iconSize} off={!shown} />
       </button>
-      <button
+      {removable && <button
         type="button"
         className="icon-btn text-danger"
         aria-label="지표 지우기"
@@ -107,12 +116,12 @@ export function IndicatorEditorActions({ cellId, live, onRemoved, iconSize = 15 
         onClick={() => { removeIndicatorWithUndo(cellId, live); onRemoved(); }}
       >
         <Icon path={DRAWING_ICONS.trash} size={iconSize} />
-      </button>
+      </button>}
     </>
   );
 }
 
-function PanelPlace({ cellId, config, onClose, rearrange }: { cellId: WindowId; config: IndicatorConfig; onClose(): void; rearrange: boolean }) {
+export function PanelPlace({ cellId, config, onClose, rearrange }: { cellId: WindowId; config: IndicatorConfig; onClose(): void; rearrange: boolean }) {
   const [open, setOpen] = useState(false);
   const settings = useCell(cellId).chartSettings;
   const panelIndex = settings.panels.findIndex((panel) => panel.id === config.panel);

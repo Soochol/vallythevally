@@ -131,7 +131,7 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
     }
 
     await maGroup.getByRole("button", { name: "이동평균 20 설정 열기", exact: true }).click();
-    const panel = page.getByRole("dialog", { name: "이동평균 20 기간", exact: true });
+    const panel = page.getByRole("dialog", { name: "이동평균", exact: true });
     await expect(panel.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("20");
     await expect(panel.getByRole("group", { name: "굵기", exact: true })).toBeVisible();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") {

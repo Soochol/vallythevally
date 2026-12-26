@@ -582,6 +582,23 @@ export function nameParts(spec: IndicatorSpec): NameParts {
   return parts;
 }
 
+export function opensAsCode(spec: IndicatorSpec): boolean {
+  switch (spec.kind) {
+    case "volumeProfile":
+    case "quoteDepth":
+    case "freshWall":
+      return false;
+    case "foreignBrokerFlow":
+      return (spec as SpecOf<"foreignBrokerFlow">).source === "auto";
+    case "anchoredVwap": {
+      const { anchorPreset } = spec as SpecOf<"anchoredVwap">;
+      return anchorPreset === "open" || anchorPreset === "custom" || anchorPreset === "vi";
+    }
+    default:
+      return true;
+  }
+}
+
 export function specLines(spec: IndicatorSpec): PlotLineId[] {
   return (kindInfo(spec.kind).lines as (s: IndicatorSpec) => PlotLineId[])(spec);
 }

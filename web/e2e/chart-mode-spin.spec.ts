@@ -288,8 +288,8 @@ test("Y 주기 단추는 펼침 머리와 접힘 메뉴에서 '년'으로 보이
   await expect(cell(page)).toHaveAttribute("aria-label", / 년$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await canvasWindow(page, "cell-0").getByRole("button", { name: "차트 설정 패널", exact: true }).click();
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+  await canvasWindow(page, "cell-0").getByRole("button", { name: "지표·설정", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button", { name: "모든 연봉에 적용", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

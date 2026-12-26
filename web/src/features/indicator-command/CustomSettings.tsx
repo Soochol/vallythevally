@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { coloredByValue, customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { paramProblem } from "./paramProblem";
@@ -41,26 +41,34 @@ const widthChoice = (width: number | undefined): "1" | "2" | "3" => (width === u
 export const useCustomEntry = (indicatorId: string | null): LibraryEntry | undefined =>
   useCustomIndicators((s) => s.entries.find((entry) => entry.id === indicatorId));
 
-export function CustomParamRow({ cellId, config, param, focused = false }: { cellId: WindowId; config: IndicatorConfig; param: CustomParam; focused?: boolean }) {
-  const id = useId();
-  const input = useRef<HTMLInputElement>(null);
+export function useParamField(cellId: WindowId, config: IndicatorConfig, param: CustomParam) {
   const [text, setText] = useState(String(param.value));
   const problem = paramProblem(param.spec, text);
 
   useEffect(() => {
     setText((current) => (Number(current) === param.value ? current : String(param.value)));
   }, [param.value]);
-  useEffect(() => {
-    if (!focused) return;
-    input.current?.focus({ preventScroll: true });
-    input.current?.select();
-  }, [focused]);
 
   const change = (value: string) => {
     setText(value);
     if (paramProblem(param.spec, value) !== null || !isCustom(config.spec)) return;
     useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: { ...config.spec, params: { ...config.spec.params, [param.key]: Number(value) } } });
   };
+  const blur = () => setText(String(param.value));
+
+  return { text, problem, change, blur };
+}
+
+export function CustomParamRow({ cellId, config, param, focused = false }: { cellId: WindowId; config: IndicatorConfig; param: CustomParam; focused?: boolean }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const { text, problem, change, blur } = useParamField(cellId, config, param);
+
+  useEffect(() => {
+    if (!focused) return;
+    input.current?.focus({ preventScroll: true });
+    input.current?.select();
+  }, [focused]);
 
   return (
     <Row label={param.label} labelFor={id}>
@@ -76,7 +84,7 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
         aria-invalid={problem !== null}
         aria-describedby={problem === null ? undefined : `${id}-error`}
         onChange={(event) => change(event.target.value)}
-        onBlur={() => setText(String(param.value))}
+        onBlur={blur}
       />
       <Errors id={`${id}-error`} messages={problem === null ? [] : [problem]} />
     </Row>
@@ -168,7 +176,7 @@ function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId
   );
 }
 
-export function CustomSettings({ cellId, configId, field = null }: { cellId: WindowId; configId: string; field?: string | null }) {
+export function CustomSettings({ cellId, configId, field = null, renderParam }: { cellId: WindowId; configId: string; field?: string | null; renderParam?: (param: CustomParam) => ReactNode }) {
   const config = useCell(cellId).chartSettings.indicators.find((item) => item.id === configId);
   const spec = config && isCustom(config.spec) ? config.spec : null;
   const definition = useCustomEntry(spec?.indicatorId ?? null)?.definition;
@@ -180,7 +188,9 @@ export function CustomSettings({ cellId, configId, field = null }: { cellId: Win
       {params.length > 0 && (
         <section aria-label="조절값" className="ind-form-sec">
           <h4 className="ind-form-heading">조절값</h4>
-          {params.map((param) => <CustomParamRow key={param.key} cellId={cellId} config={config} param={param} focused={param.key === field} />)}
+          {params.map((param) => renderParam
+            ? <Fragment key={param.key}>{renderParam(param)}</Fragment>
+            : <CustomParamRow key={param.key} cellId={cellId} config={config} param={param} focused={param.key === field} />)}
         </section>
       )}
       {definition.plots.map((plot, slot) => <CustomLine key={plot.label} cellId={cellId} config={config} plot={plot} slot={slot} />)}

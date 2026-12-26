@@ -5,7 +5,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
-import { CUSTOM_VIEWS, isCustom, isPlotWidth, keptOutOfStorage, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
+import { CUSTOM_VIEWS, isPlotWidth, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
@@ -563,18 +563,12 @@ export function parseChartSettingsBundle(raw: unknown, period: Period): { chartS
   return hasAny ? { chartSettings, settingsByPeriod } : { chartSettings };
 }
 
-function storable<T extends Pick<ChartSettings, "indicators" | "panels">>(settings: T): T {
-  const indicators = settings.indicators.filter(({ spec }) => !(isCustom(spec) && keptOutOfStorage.has(spec.indicatorId)));
-  return indicators.length === settings.indicators.length ? settings : { ...settings, indicators, panels: prunePanels(settings.panels, indicators) };
-}
-
 export function serializeChartSettingsBundle(
   chartSettings: ChartSettings,
   period: Period,
   settingsByPeriod?: PeriodSettingsMap,
 ): ChartSettings | (ChartSettings & { byPeriod: PeriodSettingsMap }) {
-  const current = storable(chartSettings);
-  if (!settingsByPeriod) return current;
+  if (!settingsByPeriod) return chartSettings;
   const activeProfile = periodProfileOf(period);
   const byPeriod: PeriodSettingsMap = {};
   let hasAny = false;
@@ -582,12 +576,12 @@ export function serializeChartSettingsBundle(
     if (profile === activeProfile) continue;
     const slot = settingsByPeriod[profile];
     if (slot) {
-      byPeriod[profile] = storable(slot);
+      byPeriod[profile] = slot;
       hasAny = true;
     }
   }
-  if (!hasAny) return current;
-  return { ...current, byPeriod };
+  if (!hasAny) return chartSettings;
+  return { ...chartSettings, byPeriod };
 }
 
 function readChartSettings(raw: unknown): ChartSettings | null {

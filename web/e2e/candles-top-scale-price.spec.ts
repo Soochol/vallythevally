@@ -324,7 +324,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
 
   await openChartSettings(page);
   const changes = dialog(page).locator(".cs-changes");
-  const resetBtn = dialog(page).getByRole("button", { name: "기본값 복원", exact: true });
+  const resetBtn = dialog(page).getByRole("button", { name: "처음 값으로", exact: true });
 
   await expect(changes).toHaveCount(0);
   await expect(resetBtn).toBeDisabled();

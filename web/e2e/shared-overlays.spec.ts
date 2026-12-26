@@ -72,7 +72,7 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await expect(page.locator("select")).toHaveCount(0);
   await cell(page).focus();
   await page.keyboard.press("i");
-  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  const dialog = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(cell(page)).toBeFocused();
@@ -83,7 +83,7 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await cell(page).focus();
   await page.keyboard.press("i");
-  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  const dialog = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await dialog.getByRole("option", { name: "볼린저 밴드", exact: true }).click();
   await page.keyboard.press("Escape");
   const row = page.locator("[data-indicator-row]").filter({ hasText: "볼린저 밴드" }).first();

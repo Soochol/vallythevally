@@ -1,3 +1,5 @@
+use script::summary::summarize_indicator;
+
 use crate::support::compiled;
 
 fn texts(source: &str) -> Vec<String> {
@@ -58,4 +60,24 @@ fn a_negated_condition_takes_the_particle_of_its_last_word() {
     let rebalanced = |hold: &str| texts(&format!("buy(when=close > open)\nrebalance(every=\"weekly\", hold={hold})\n")).remove(1);
     assert_eq!(rebalanced("close >= open"), "리밸런싱: 매주 마지막 봉에 종가가 시가 이상이 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.");
     assert_eq!(rebalanced("close <= open"), "리밸런싱: 매주 마지막 봉에 종가가 시가 이하가 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.");
+}
+
+fn indicator_texts(source: &str) -> Vec<(u32, String)> {
+    summarize_indicator(&script::compile_indicator(source).unwrap()).into_iter().map(|l| (l.line, l.text)).collect()
+}
+
+#[test]
+fn an_indicator_reads_back_its_named_lines_and_params_in_line_order() {
+    let source = "length = param(20, 2, 60)\ncopy = length\nmean = sma(close, length)\nplot(mean, \"평균\")\nfor i in range(3):\n    last = close + i\n";
+    let expected = [(1, "length: 기본값 20, 범위 2~60"), (2, "copy: 20"), (3, "mean: 종가의 20봉 평균"), (4, "차트에 그리기: 종가의 20봉 평균"), (6, "last: 종가 + 2")];
+    assert_eq!(indicator_texts(source), expected.map(|(line, text)| (line, text.to_string())));
+}
+
+#[test]
+fn a_named_line_too_large_to_spell_out_says_so_instead_of_hanging() {
+    let source = format!("a = close\n{}plot(close, \"a\")\n", "a = a * a + a\n".repeat(40));
+    let texts = indicator_texts(&source);
+    assert_eq!(texts.len(), 42);
+    assert_eq!(texts[40].1, "a: 식이 길어 풀어 쓰지 않습니다");
+    assert!(texts.iter().map(|(_, text)| text.chars().count()).sum::<usize>() < 10_000);
 }

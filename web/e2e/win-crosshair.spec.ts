@@ -221,7 +221,7 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정에서 �
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
 
   await pickBarCount(page, "보이는 봉", "120봉");
-  await settingsDialog(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
+  await settingsDialog(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
   await expect(crosshairPick(page)).toHaveText("같은 종목");
   await closeSettings(page);
 

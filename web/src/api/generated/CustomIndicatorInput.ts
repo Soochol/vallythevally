@@ -2,4 +2,4 @@
 import type { CustomIndicatorLook } from "./CustomIndicatorLook";
 import type { Revision } from "./Revision";
 
-export type CustomIndicatorInput = { id: string, name: string, source: string, look: CustomIndicatorLook, revision: Revision, };
+export type CustomIndicatorInput = { id: string, name: string, source: string, look: CustomIndicatorLook, revision: Revision, description?: string, originSource?: string, };

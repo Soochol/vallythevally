@@ -164,8 +164,8 @@ fn a_frame_no_longer_than_the_chart_or_not_yet_fetched_is_empty_rather_than_an_e
 
 #[test]
 fn the_layout_names_the_longer_periods_the_lines_read() {
-    let layout = drawn("unused = tf(\"1Y\", close)\nplot(tf(\"1M\", close), \"월\")\nmark(close > tf(\"1D\", close), \"위\")\n").layout();
-    assert_eq!(layout.frames, [Period::Day, Period::Month]);
+    let layout = drawn("named = tf(\"1Y\", close)\nplot(tf(\"1M\", close), \"월\")\nmark(close > tf(\"1D\", close), \"위\")\n").layout();
+    assert_eq!(layout.frames, [Period::Day, Period::Month, Period::Year]);
     assert_eq!(layout.series, [SeriesField::Close]);
 }
 

@@ -7,16 +7,17 @@ import { codeNumbers, isOwnNumber, relabelForNumber, type CodeNumber, type Numbe
 import { entryOfSnippet, planDrop, type DropSpot, type SnippetPlan } from "./code/snippet";
 import { type DictionaryEntry, SNIPPET_MIME } from "./dictionary/types";
 
-const PLACEHOLDER = "여기에 치거나, 함수 사전에서 골라 넣으세요";
+const PLACEHOLDER = "아래 예시를 누르거나 여기에 바로 적으세요";
 const DRAG_THRESHOLD_PX = 3;
 
 export interface EditorHooks {
   dragged(): DictionaryEntry | null;
   accepts(): Accepts | null;
   onDropPreview(label: string | null): void;
-  onDropPlan(plan: SnippetPlan | null): void;
+  onDropPlan(plan: SnippetPlan | null, entry: DictionaryEntry): void;
   onNumberRenamed(edit: NumberEdit): void;
-  onCursor(line: number): void;
+  onTune(index: number, value: number): boolean;
+  onCursor(line: number, offset: number): void;
   onFocus(): void;
 }
 
@@ -124,7 +125,7 @@ function dropHandlers(hooks: HooksRef): Extension {
       shown = "";
       view.dispatch({ effects: showDrop.of(null) });
       hooks.current.onDropPreview(null);
-      hooks.current.onDropPlan(plan);
+      hooks.current.onDropPlan(plan, entry);
       return true;
     },
   });
@@ -150,12 +151,19 @@ function scrubNumbers(hooks: HooksRef): Extension {
       let to = number.to;
       let value = number.value;
       let moved = false;
+      let tuned = false;
+      const index = codeNumbers(view.state.doc.toString()).findIndex((one) => one.from === number.from);
       const move = (next: MouseEvent) => {
         const dx = next.clientX - startX;
         if (!moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
         moved = true;
         const wanted = scrubbedNumber(number.field, number.value, dx);
         if (wanted === value) return;
+        if (hooks.current.onTune(index, wanted)) {
+          tuned = true;
+          value = wanted;
+          return;
+        }
         const change = { from: number.from, to, insert: String(wanted) };
         const doc = view.state.doc.toString();
         const accepts = hooks.current.accepts();
@@ -172,7 +180,7 @@ function scrubNumbers(hooks: HooksRef): Extension {
           view.dispatch({ selection: { anchor: caret } });
           return;
         }
-        if (!own || number.plot === null || value === number.value) return;
+        if (tuned || !own || number.plot === null || value === number.value) return;
         const doc = view.state.doc.toString();
         const edit = relabelForNumber(doc, number.plot, number.value, value);
         if (!edit.renamed) return;
@@ -218,7 +226,9 @@ export function indicatorExtensions(hooks: HooksRef): Extension[] {
       },
     }),
     EditorView.updateListener.of((update) => {
-      if (update.selectionSet || update.docChanged) hooks.current.onCursor(update.state.doc.lineAt(update.state.selection.main.head).number);
+      if (!update.selectionSet && !update.docChanged) return;
+      const { head } = update.state.selection.main;
+      hooks.current.onCursor(update.state.doc.lineAt(head).number, head);
     }),
   ];
 }

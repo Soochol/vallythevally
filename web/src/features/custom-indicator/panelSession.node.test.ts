@@ -6,7 +6,9 @@ import { readLocalCustomIndicators, resetCustomIndicators } from "../../stores/c
 import { ensureCustomIndicators, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
+import { useSelectionStore } from "../../stores/selection";
 import initScript, * as script from "../../wasm/script/script.js";
+import { RECIPES } from "./dictionary/recipes";
 import { openPanelSession, type PanelSession } from "./panelSession";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
@@ -146,25 +148,177 @@ it("이름 끝의 공백은 저장하는 이름에 남지 않는다", async () =
 });
 
 describe("새 지표", () => {
-  it("고치기 전에는 차트에 그리기만 하고 지표도 차트의 선도 저장하지 않는다", async () => {
-    opened({ kind: "new", cellId: CELL });
-    await vi.waitFor(() => expect(names()).toEqual(["새 지표"]));
-    expect(kinds()).toEqual(["ma", "ma", "custom"]);
-    expect(persisted()).toEqual(["ma", "ma"]);
-    expect(readLocalCustomIndicators()).toEqual([]);
+  it("아무것도 적지 않고 닫으면 지표도 차트의 선도 남지 않는다", async () => {
+    const session = opened({ kind: "new", cellId: CELL });
+    expect(session.snapshot().panel).toMatchObject({ name: "새 지표", source: "", description: "" });
+    session.end();
+    await new Promise((done) => setTimeout(done, 0));
+    expect([names(), kinds(), readLocalCustomIndicators()]).toEqual([[], ["ma", "ma"], []]);
   });
 
-  it("처음 고치면 지표와 차트의 선을 저장한다", async () => {
+  it("처음 그릴 수 있게 되면 지표를 저장하고 차트에 선을 넣는다", async () => {
     const session = opened({ kind: "new", cellId: CELL });
+    write(session, "plot(clos");
+    await vi.waitFor(() => expect(names()).toEqual(["새 지표"]));
+    expect(kinds()).toEqual(["ma", "ma"]);
     write(session, 'plot(close, "값")');
     await vi.waitFor(() => expect(readLocalCustomIndicators().map((doc) => doc.source)).toEqual(['plot(close, "값")']));
     expect(persisted()).toEqual(["ma", "ma", "custom"]);
   });
 
-  it("틀린 코드부터 적어도 마지막으로 맞은 코드와 선을 저장한다", async () => {
+  it.each(RECIPES.map((recipe) => [recipe.ko, recipe] as const))("예시 %s를 고르면 코드와 이름과 설명이 저장된다", async (_name, recipe) => {
     const session = opened({ kind: "new", cellId: CELL });
-    write(session, "plot(clos");
-    await vi.waitFor(() => expect(readLocalCustomIndicators().map((doc) => doc.name)).toEqual(["새 지표"]));
-    expect(persisted()).toEqual(["ma", "ma", "custom"]);
+    write(session, recipe.insert);
+    session.fill(recipe.ko, recipe.description);
+    session.end();
+    await vi.waitFor(() => expect(readLocalCustomIndicators()).toMatchObject([{ name: recipe.ko, description: recipe.description, source: recipe.insert }]));
+    expect(kinds()).toEqual(["ma", "ma", "custom"]);
+  });
+
+  it("예시는 사용자가 적은 이름과 설명을 덮지 않는다", async () => {
+    const session = opened({ kind: "new", cellId: CELL });
+    session.edit({ type: "name", name: "내 것" });
+    session.edit({ type: "description", description: "내가 적은 설명" });
+    write(session, RECIPES[0]!.insert);
+    session.fill(RECIPES[0]!.ko, RECIPES[0]!.description);
+    expect(session.snapshot().panel).toMatchObject({ name: "내 것", description: "내가 적은 설명" });
+  });
+});
+
+describe("숫자와 색만 바꾸기", () => {
+  const openMa = () => opened({ kind: "builtin", configId: "m5", cellId: CELL });
+
+  it("숫자를 바꾸면 복사본 없이 기본 지표 설정과 코드가 바뀌고, 되돌리면 돌아온다", () => {
+    const session = openMa();
+    expect(session.tuneNumber(0, 7)).toBe(true);
+    expect([kinds(), names()]).toEqual([["ma", "ma"], []]);
+    expect(lines()[0]!.spec).toMatchObject({ kind: "ma", period: 7 });
+    expect(session.snapshot().panel.source).toContain("sma(close, 7)");
+    session.undo();
+    expect(lines()[0]!.spec).toMatchObject({ period: 5 });
+    expect(session.snapshot().panel.source).toContain("sma(close, 5)");
+  });
+
+  it("검사기가 받지 않는 숫자는 설정도 코드도 그대로 두고 복사본을 만들지 않는다", () => {
+    const result = openPanelSession({ kind: "builtin", configId: "m5", cellId: CELL }, analyze, () => {}, () => false);
+    if (!("session" in result)) throw new Error(result.refused);
+    expect(result.session.tuneNumber(0, 9999)).toBe(true);
+    expect([lines()[0]!.spec, kinds(), names()]).toMatchObject([{ period: 5 }, ["ma", "ma"], []]);
+  });
+
+  it("색과 굵기를 바꾸면 복사본 없이 기본 지표의 모양이 바뀐다", () => {
+    const session = openMa();
+    session.edit({ type: "look", label: "5", patch: { color: "ind-4" } });
+    session.edit({ type: "look", label: "5", patch: { width: 3 } });
+    expect([kinds(), names()]).toEqual([["ma", "ma"], []]);
+    expect(lines()[0]!.style).toMatchObject({ colors: ["ind-4"], width: 3 });
+  });
+
+  it("차트에서 바꾼 숫자를 열린 코드가 따라간다", () => {
+    const session = openMa();
+    useLayoutStore.getState().updateIndicator(CELL, "m5", { spec: { kind: "ma", method: "sma", period: 9 } });
+    expect(session.snapshot().panel.source).toContain("sma(close, 9)");
+  });
+});
+
+describe("복사본과 처음 코드", () => {
+  const SOURCE = 'plot(sma(close, 10), "평균")';
+
+  it("다시 열어도 처음 코드로 되돌리고 되돌리기 한 번으로 무른다", async () => {
+    const first = opened({ kind: "builtin", configId: "m5", cellId: CELL });
+    const origin = first.snapshot().panel.source;
+    write(first, 'plot(sma(close, 7), "7")');
+    first.end();
+    await vi.waitFor(() => expect(readLocalCustomIndicators()).toMatchObject([{ originSource: origin, description: "최근 가격의 평균을 이은 선입니다" }]));
+
+    const again = opened({ kind: "mine", indicatorId: useCustomIndicators.getState().entries[0]!.id, configId: null, cellId: CELL });
+    expect(again.snapshot().panel.origin).toBe(origin);
+    again.restoreOrigin();
+    expect(again.snapshot().panel.source).toBe(origin);
+    again.undo();
+    expect(again.snapshot().panel.source).toBe('plot(sma(close, 7), "7")');
+  });
+
+  it("복사본 만들기는 처음 코드를 가진 복사본을 열고 차트의 선을 바꾼다", async () => {
+    await saveEntry({ id: "mine", name: "내 것", source: SOURCE, description: "설명", look: { place: null, plots: [] } });
+    const configId = useLayoutStore.getState().addIndicator(CELL, { kind: "custom", indicatorId: "mine", params: {}, definition: null }, { colors: [], width: 1, plots: {} }, "price")!;
+    const session = opened({ kind: "mine", indicatorId: "mine", configId, cellId: CELL });
+    const open = vi.fn();
+    session.duplicate(open);
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    const copy = useCustomIndicators.getState().entries.find((entry) => entry.id !== "mine")!;
+    expect(copy).toMatchObject({ name: "내 것 복사본", source: SOURCE, originSource: SOURCE, description: "설명" });
+    expect(lines().find((config) => config.id === configId)!.spec).toMatchObject({ indicatorId: copy.id });
+    expect(open).toHaveBeenCalledWith({ kind: "mine", indicatorId: copy.id, configId, cellId: CELL });
+  });
+});
+
+describe("판을 연 채 차트가 달라질 때", () => {
+  const recolor = { type: "look", label: "5", patch: { color: "ind-4" } } as const;
+  const rsi: IndicatorConfig = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
+  const settle = () => new Promise((done) => setTimeout(done, 20));
+
+  it("이동평균 하나를 지우면 코드에서 빠지고 남은 선의 색과 숫자는 복사본 없이 바뀐다", async () => {
+    const session = opened({ kind: "builtin", configId: "m5", cellId: CELL });
+    useLayoutStore.getState().removeIndicator(CELL, "m20");
+    expect(session.snapshot().panel.source).toBe('plot(sma(close, 5), "5")');
+    session.edit(recolor);
+    expect(session.tuneNumber(0, 6)).toBe(true);
+    await settle();
+    expect(lines()).toMatchObject([{ id: "m5", spec: { period: 6 }, style: { colors: ["ind-4"] } }]);
+    expect(names()).toEqual([]);
+  });
+
+  it("누른 이동평균을 지워도 남은 선의 코드를 보인다", () => {
+    const session = opened({ kind: "builtin", configId: "m5", cellId: CELL });
+    useLayoutStore.getState().removeIndicator(CELL, "m5");
+    expect(session.snapshot().panel.source).toBe('plot(sma(close, 20), "20")');
+  });
+
+  it("그 지표가 없는 봉 주기에서 색과 숫자를 바꾸면 복사본을 만들지 않고 알린다", async () => {
+    arrange([rsi]);
+    const session = opened({ kind: "builtin", configId: "rsi", cellId: CELL });
+    useLayoutStore.getState().setPeriod(CELL, "5m");
+    const before = lines();
+    expect(session.tuneNumber(0, 15)).toBe(true);
+    session.edit({ ...recolor, label: "RSI" });
+    await settle();
+    expect(names()).toEqual([]);
+    expect(lines()).toEqual(before);
+    expect(useSelectionStore.getState().toasts.at(-1)?.text).toBe("지금 차트에 없는 지표라 바꾸지 않았습니다");
+  });
+
+  it("그 지표가 없는 봉 주기에서 코드를 고치면 복사본이 차트에 들어가고 되돌리면 빠진다", async () => {
+    arrange([rsi]);
+    const session = opened({ kind: "builtin", configId: "rsi", cellId: CELL });
+    useLayoutStore.getState().setPeriod(CELL, "5m");
+    const before = lines();
+    write(session, 'plot(rsi(close, 15), "RSI")');
+    expect(kinds()).toEqual([...before.map((config) => config.spec.kind), "custom"]);
+    session.undo();
+    await vi.waitFor(() => expect(names()).toEqual([]));
+    expect(lines()).toEqual(before);
+  });
+
+  it("숨긴 이동평균은 코드를 고쳐도 차트에 남고 되돌리면 숨긴 채다", () => {
+    const session = opened({ kind: "builtin", configId: "m5", cellId: CELL });
+    useLayoutStore.getState().updateIndicator(CELL, "m20", { visible: false });
+    write(session, 'plot(sma(close, 7), "7")');
+    expect(lines()).toMatchObject([{ spec: { kind: "custom" } }, { id: "m20", visible: false }]);
+    session.undo();
+    expect(lines()).toMatchObject([{ id: "m5", visible: true }, { id: "m20", visible: false }]);
+  });
+
+  it("틀린 코드로 닫은 새 지표를 다시 열어 고치면 차트에 들어간다", async () => {
+    const first = opened({ kind: "new", cellId: CELL });
+    write(first, "plot(clos");
+    await vi.waitFor(() => expect(names()).toEqual(["새 지표"]));
+    first.end();
+    await settle();
+    const again = opened({ kind: "mine", indicatorId: useCustomIndicators.getState().entries[0]!.id, configId: null, cellId: CELL });
+    write(again, 'plot(close, "값")');
+    write(again, 'plot(open, "값")');
+    await settle();
+    expect(kinds()).toEqual(["ma", "ma", "custom"]);
   });
 });

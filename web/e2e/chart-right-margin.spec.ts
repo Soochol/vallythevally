@@ -366,7 +366,7 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
   await expect(settingsTab(page)).toHaveAttribute("data-modified", "true");
   await expectRightMargin(page, 0, 1);
 
-  await settingsPanel(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
+  await settingsPanel(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
   await expectRightMargin(page, 24, 1);
   await expect(barCountButton(page, "오른쪽 여백")).toHaveAccessibleName("오른쪽 여백 24봉");
   await expect(settingsTab(page)).not.toHaveAttribute("data-modified", "true");

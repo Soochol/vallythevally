@@ -10,7 +10,7 @@ test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } 
 const chartFrame = (page: Page, id = "cell-0") => page.locator(`[data-canvas-window="${id}"]`);
 const sideFrame = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const rightPanel = (page: Page) => page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+const rightPanel = (page: Page) => page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
 const settings = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings);
 
 async function boxOf(locator: Locator) {
@@ -38,13 +38,13 @@ test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 �
   await expect(chart.locator("[data-window-header]").getByRole("heading")).toHaveText("코스피");
   await expect(side.locator("[data-window-header]")).toHaveAccessibleName("관심종목 창 머리");
 
-  const gear = chart.getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = chart.getByRole("button", { name: "지표·설정", exact: true });
   await expect(gear).toBeVisible();
   const headerBox = await boxOf(chart.locator("[data-window-header]"));
   const gearBox = await boxOf(gear);
   expect(gearBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
 
-  await expect(side.getByRole("button", { name: "차트 설정 패널", exact: true })).toHaveCount(0);
+  await expect(side.getByRole("button", { name: "지표·설정", exact: true })).toHaveCount(0);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
 
   await addWindow(page, /^차트/);
@@ -53,11 +53,11 @@ test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 �
   await expect(page.getByRole("group", { name: "차트 2 창 머리", exact: true })).toBeVisible();
 });
 
-test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 열고, 차트 폭은 그대로 둔다", async ({ page, scenario }) => {
+test("지표·설정 단추는 지표 탭 창을 화면 가운데에 열고, 차트 폭은 그대로 둔다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
-  const gear = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = chartFrame(page).getByRole("button", { name: "지표·설정", exact: true });
   const chartBefore = await boxOf(chartOf(cell(page)));
 
   await gear.click();
@@ -67,9 +67,8 @@ test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 �
 
   const panelBox = await boxOf(rightPanel(page));
   const chartAfter = await boxOf(chartOf(cell(page)));
-  const gearBox = await boxOf(gear);
   expect(chartAfter.width).toBe(chartBefore.width);
-  expect(panelBox.y).toBeGreaterThanOrEqual(gearBox.y + gearBox.height);
+  expect(Math.abs(panelBox.x + panelBox.width / 2 - page.viewportSize()!.width / 2)).toBeLessThanOrEqual(1);
   expect(panelBox.x).toBeGreaterThanOrEqual(0);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   const panelColors = await rightPanel(page).evaluate((el) => {
@@ -78,11 +77,9 @@ test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 �
     document.body.append(probe);
     const overlay = getComputedStyle(probe).backgroundColor;
     probe.remove();
-    const ia = el.querySelector<HTMLElement>(".ia-panel");
-    return { panel: getComputedStyle(el).backgroundColor, overlay, ia: ia ? getComputedStyle(ia).backgroundColor : null };
+    return { panel: getComputedStyle(el).backgroundColor, overlay };
   });
   expect(panelColors.panel).toBe(panelColors.overlay);
-  expect(panelColors.ia).toBe("rgba(0, 0, 0, 0)");
 
   const search = rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
   await search.fill("이평 60");
@@ -106,42 +103,13 @@ test("차트 설정 톱니 버튼은 지표 탭 팝오버를 톱니 아래에 �
   await pollSaved(() => settings(scenario).visibleBars).toBe(120);
 });
 
-test("차트 설정 패널의 지표 목록 숫자를 누르면 입력 칸에 초점이 가고 Esc는 접기 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
-  seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
-  await open(page);
-
-  const gear = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
-  await gear.click();
-  await expect(rightPanel(page)).toBeVisible();
-
-  await rightPanel(page).getByRole("button", { name: "이동평균 20 기간", exact: true }).click();
-  const detail = rightPanel(page).getByRole("region", { name: "이동평균 설정", exact: true });
-  await expect(detail).toBeVisible();
-  await expect(rightPanel(page)).toBeVisible();
-
-  const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
-  await expect(period).toBeFocused();
-  await period.fill("60");
-  await saveLayout(page);
-  await pollSaved(() => settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
-
-  await page.keyboard.press("Escape");
-  await expect(detail).toHaveCount(0);
-  await expect(rightPanel(page)).toBeVisible();
-
-  await page.keyboard.press("Escape");
-  await expect(rightPanel(page)).toBeHidden();
-  await expect(gear).toHaveAttribute("aria-pressed", "false");
-  expect(settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
-});
-
-test("차트 설정 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 창이 좁아져도 화면 안에 남는다", async ({ page, scenario }) => {
+test("지표 창이 열려 있으면 탭과 단축키로 창의 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 창이 좁아져도 화면 안에 남는다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
   await expect(toolbar(page).getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
   await expect(cell(page).locator("[data-indicator-add]")).toHaveCount(0);
-  await chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await chartFrame(page).getByRole("button", { name: "지표·설정", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
@@ -150,7 +118,7 @@ test("차트 설정 패널이 열려 있으면 탭과 단축키로 패널 탭을
 
   await cell(page).focus();
   await page.keyboard.press("i");
-  await expect(page.getByRole("dialog", { name: "지표 더하기", exact: true })).toHaveCount(0);
+  await expect(rightPanel(page)).toHaveCount(1);
   await expect(rightPanel(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 
   await page.setViewportSize({ width: 820, height: 760 });

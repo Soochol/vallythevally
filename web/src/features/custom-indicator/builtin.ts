@@ -3,7 +3,7 @@ import type { CustomIndicatorPlotView } from "../../api/generated/CustomIndicato
 import type { Period } from "../../api/generated/Period";
 import { baselineLineWidth, effectiveBarOpacity } from "../../chart/indicators/flowLook";
 import { ichimokuLineWidth } from "../../chart/indicators/ichimokuCloud";
-import { FINANCIAL_LABEL, GUIDE_COLOR_TOKEN, isDashedIndicatorColor, isFinancialBar, KINDS, LINE_LABEL, partColor, type FinancialSpec, type FlowView, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
+import { FINANCIAL_LABEL, GUIDE_COLOR_TOKEN, isDashedIndicatorColor, isFinancialBar, KINDS, LINE_LABEL, partColor, type ColorPartId, type FinancialSpec, type FlowView, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
 import { barOpacityOf, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { kstIsoMinute } from "../../lib/kst";
 import { isIntraday } from "../../lib/time";
@@ -20,13 +20,18 @@ export interface BuiltinSource {
   readonly base: string;
   readonly source: string;
   readonly look: CustomIndicatorLook;
+  readonly bindings: Readonly<Record<string, LineBinding>>;
   readonly ids: readonly string[];
   readonly style: Partial<Pick<IndicatorConfig["style"], "barOpacity" | "ichimoku">>;
 }
 
-export const builtinNotice = (base: string) => `고치면 내 지표로 따로 저장됩니다. 기본 ${base} 지표는 그대로 있습니다.`;
+export interface LineBinding {
+  readonly configId: string;
+  readonly part: ColorPartId;
+}
 
 interface Line {
+  readonly binding?: LineBinding;
   readonly expression: string;
   readonly label: string;
   readonly shift?: number;
@@ -45,6 +50,7 @@ const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, 
   expression,
   label,
   look: look(partColor(config.spec, config.style.colors, part), config.style.width),
+  binding: { configId: config.id, part },
 });
 
 const guide = (level: number): Line => ({ expression: String(level), label: String(level), look: look(GUIDE_COLOR_TOKEN, 1, "line", true) });
@@ -55,7 +61,7 @@ function ichimokuLines(config: IndicatorConfig, spec: SpecOf<"ichimoku">): Line[
   const line = (part: "conversion" | "base" | "spanA" | "spanB" | "lagging", shown: boolean, expression: string, shift: number): Line => {
     const color = partColor(spec, config.style.colors, part);
     const width = Math.min(MAX_WIDTH, ichimokuLineWidth(config.style.width, part));
-    return { expression, label: LINE_LABEL[part], shift, look: look(color, width, shown ? "line" : "hidden", part === "lagging" || isDashedIndicatorColor(color)) };
+    return { expression, label: LINE_LABEL[part], shift, look: look(color, width, shown ? "line" : "hidden", part === "lagging" || isDashedIndicatorColor(color)), binding: { configId: config.id, part } };
   };
   return [
     line("conversion", style.showConversion, `ichimoku_conversion(${spec.conversion})`, 0),
@@ -122,7 +128,7 @@ function tapeLines(config: IndicatorConfig, spec: SpecOf<"tapeVelocity">): Line[
 function quoteTotalLines(config: IndicatorConfig, spec: SpecOf<"quoteTotals">): Line[] {
   const [ask, bid] = spec.unit === "won" ? ["ask_total_won", "bid_total_won"] : ["ask_total", "bid_total"];
   if (spec.view !== "split") {
-    return [{ expression: `${ask} - ${bid}`, label: "매도 - 매수", look: look(partColor(spec, config.style.colors, "quoteAsk"), baselineLineWidth(config), spec.view === "net" ? "area" : "line") }];
+    return [{ expression: `${ask} - ${bid}`, label: "매도 - 매수", look: look(partColor(spec, config.style.colors, "quoteAsk"), baselineLineWidth(config), spec.view === "net" ? "area" : "line"), binding: { configId: config.id, part: "quoteAsk" } }];
   }
   const side = (part: "quoteAsk" | "quoteBid", material: string): Line => {
     const line = colored(config, part, material);
@@ -204,7 +210,7 @@ function drawingOf(config: IndicatorConfig, period: Period): Drawing | null {
     case "quoteTotals":
       return drawing(...quoteTotalLines(config, spec));
     case "quoteRatio":
-      return drawing({ expression: "ask_total / bid_total", label: LINE_LABEL.quoteRatio, look: look(partColor(spec, config.style.colors, "ask"), config.style.width) }, guide(1));
+      return drawing({ expression: "ask_total / bid_total", label: LINE_LABEL.quoteRatio, look: look(partColor(spec, config.style.colors, "ask"), config.style.width), binding: { configId: config.id, part: "ask" } }, guide(1));
     case "anchoredVwap":
       return anchoredVwap(config, spec);
     case "revenue":
@@ -282,6 +288,7 @@ export function builtinSource(configs: readonly IndicatorConfig[], period: Perio
       place: first.panel === "price" ? "price" : "own",
       plots: lines.map((line) => ({ label: line.label, ...line.look })),
     },
+    bindings: Object.fromEntries(lines.flatMap((line) => (line.binding ? [[line.label, line.binding]] : []))),
     ids: sources.map((config) => config.id),
     style: carriedStyle(first),
   };

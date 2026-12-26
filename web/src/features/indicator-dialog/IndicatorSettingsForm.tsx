@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
+import type { ScrubField } from "../../chart/indicators/scrubValue";
 import { applyPrimaryColor, colorLine, editablePartsOf, hasLineWidth, indicatorCssColor, isDashedIndicatorColor, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
@@ -64,7 +65,18 @@ export function useValidator(): Validate | "loading" | "failed" {
   return validate;
 }
 
-export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, foldColors = false, startColorsFolded = false, only }: {
+export interface NumberFieldRow {
+  field: ScrubField;
+  inputId: string;
+  text: string;
+  errors: readonly string[];
+  enabled: boolean;
+  toggle: ReactNode;
+  presets: ReactNode;
+  setText(value: string): void;
+}
+
+export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, foldColors = false, startColorsFolded = false, only, renderNumber }: {
   draft: Draft;
   errors: readonly FieldError[];
   onChange(draft: Draft): void;
@@ -72,6 +84,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
   foldColors?: boolean;
   startColorsFolded?: boolean;
   only?: "values" | "line";
+  renderNumber?: (row: NumberFieldRow) => ReactNode;
 }) {
   const ids = useId();
   const more = useColorMore();
@@ -201,15 +214,18 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             );
           }
           const on = f.type !== "optionalInt" || draft.form.enabled[f.key] === true;
+          const toggle = f.type === "optionalInt" && (
+            <Switch label={f.toggle} checked={on} className="ind-form-switch" onChange={(next) => setEnabled(f.key, next)} />
+          );
+          const presets = kind === "ma" && f.key === "period" && <span role="group" aria-label="자주 쓰는 기간" className="flex items-center gap-1">
+            {PERIOD_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={text === preset} className="ind-form-preset-sm" onClick={() => setText(f.key, preset)}>{preset}</button>)}
+          </span>;
+          if (renderNumber) return <Fragment key={f.key}>{renderNumber({ field: f, inputId, text, errors, enabled: on, toggle, presets, setText: (value) => setText(f.key, value) })}</Fragment>;
           return (
             <Row key={f.key} label={f.label} labelFor={inputId}>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {f.type === "optionalInt" && (
-                  <Switch label={f.toggle} checked={on} className="ind-form-switch" onChange={(next) => setEnabled(f.key, next)} />
-                )}
-                {kind === "ma" && f.key === "period" && <span role="group" aria-label="자주 쓰는 기간" className="flex items-center gap-1">
-                  {PERIOD_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={text === preset} className="ind-form-preset-sm" onClick={() => setText(f.key, preset)}>{preset}</button>)}
-                </span>}
+                {toggle}
+                {presets}
                 <span className="flex items-center gap-1">
                   <input
                     id={inputId}

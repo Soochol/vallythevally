@@ -7,7 +7,7 @@ import { passVisitorGate } from "../../stores/visitorGate";
 type Command = { kind: "indicator"; id: string | null; spec: IndicatorSpec; style: IndicatorConfig["style"]; placement: Placement }
   | { kind: "compare"; code: string };
 
-const readsRealtimeBook = (spec: IndicatorSpec): boolean => isQuoteDepth(spec) || isFreshWall(spec);
+export const readsRealtimeBook = (spec: IndicatorSpec): boolean => isQuoteDepth(spec) || isFreshWall(spec);
 
 export function addIndicatorCommand(cellId: WindowId, spec: IndicatorSpec, style: IndicatorConfig["style"], placement: Placement): string | null {
   const store = useLayoutStore.getState();

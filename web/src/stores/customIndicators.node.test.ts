@@ -181,3 +181,60 @@ test("브라우저 저장소를 쓸 수 없어도 로그인 상태가 바뀔 때
   vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked, clear: blocked });
   expect(() => usePersistStore.setState({ phase: { kind: "ready" } as never })).not.toThrow();
 });
+
+test("지운 지표를 다른 길로 되살린 뒤에는 알림의 되돌리기가 새 코드를 덮지 않는다", async () => {
+  await saveEntry(draft("a", "내것"));
+  const { definition: _definition, revision: _revision, ...held } = useCustomIndicators.getState().entries[0]!;
+  removeEntry("a");
+  await saveEntry(held);
+  await saveEntry({ ...held, source: 'plot(open, "o")' });
+  expect(runLatestToastUndo()).toBe(false);
+  expect(useCustomIndicators.getState().entries[0]!.source).toBe('plot(open, "o")');
+});
+
+test("설명과 처음 코드와 저장한 시각을 브라우저에서 계정으로 옮기고 지웠다 되돌려도 지킨다", async () => {
+  await saveEntry({ ...draft("a", "첫째"), description: "  한 줄\n설명  ", originSource: "plot(open, \"처음\")" });
+  expect(readLocalCustomIndicators()).toMatchObject([{ description: "한 줄 설명", originSource: "plot(open, \"처음\")" }]);
+
+  resetCustomIndicators();
+  const account = new Map<string, CustomIndicator>();
+  vi.spyOn(api, "fetchCustomIndicators").mockImplementation(async () => [...account.values()]);
+  vi.spyOn(api, "saveCustomIndicator").mockImplementation(async (input) => {
+    account.set(input.id, { ...input, updatedAt: 1234 });
+    return account.get(input.id)!;
+  });
+  vi.spyOn(api, "deleteCustomIndicator").mockImplementation(async (id) => void account.delete(id));
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  const kept = { description: "한 줄 설명", originSource: "plot(open, \"처음\")" };
+  expect(useCustomIndicators.getState().entries).toMatchObject([{ ...kept, updatedAt: 1234 }]);
+
+  removeEntry("a");
+  await vi.waitFor(() => expect(account.size).toBe(0));
+  runLatestToastUndo();
+  await vi.waitFor(() => expect([...account.values()]).toMatchObject([kept]));
+});
+
+test("설명 칸과 처음 코드 칸이 없는 옛 문서와 빈 문자열로 온 문서가 그대로 열린다", async () => {
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([
+    { ...draft("old", "옛것"), revision: 1, updatedAt: 1 },
+    { ...draft("empty", "빈 칸"), revision: 1, updatedAt: 2, description: "", originSource: "" },
+  ]);
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  const { entries } = useCustomIndicators.getState();
+  expect(entries.map((entry) => [entry.name, "description" in entry, "originSource" in entry, entry.definition !== null])).toEqual([["옛것", false, false, true], ["빈 칸", false, false, true]]);
+});
+
+test("계정에 저장하지 못한 지표는 저장 실패로 남는다", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue([]);
+  vi.spyOn(api, "saveCustomIndicator").mockRejectedValue(new ApiRequestError("network", "연결할 수 없습니다"));
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  const saving = saveEntry(draft("a", "첫째"));
+  await vi.waitFor(() => expect(useCustomIndicators.getState().entries[0]?.unsaved).toBe("saving"));
+  flushDocuments();
+  await expect(saving).rejects.toThrow();
+  expect(useCustomIndicators.getState().entries).toMatchObject([{ unsaved: "failed" }]);
+});

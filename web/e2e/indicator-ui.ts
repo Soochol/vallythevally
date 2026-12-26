@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./harness";
 
-export const addDialog = (page: Page): Locator => page.getByRole("dialog", { name: "지표 더하기", exact: true });
+export const addDialog = (page: Page): Locator => page.getByRole("dialog", { name: /^(지표와 차트 설정|지표 더하기)$/ });
 export const addInput = (page: Page): Locator => addDialog(page).getByRole("combobox", { name: "지표·비교 찾기" });
 export const kindOption = (page: Page, label: string): Locator => addDialog(page).getByRole("option", { name: label, exact: true });
 
@@ -31,7 +31,12 @@ export async function switchOn(page: Page, label: string): Promise<void> {
   await openAdd(page);
   await addInput(page).fill(label);
   await kindOption(page, label).click();
-  await expect(kindOption(page, label)).toHaveAttribute("aria-selected", "true");
+  await expectOnChart(page, label);
+}
+
+export async function expectOnChart(page: Page, label: string): Promise<void> {
+  if (await rightPanel(page).isVisible()) await expect(kindOption(page, label)).toContainText("차트에");
+  else await expect(kindOption(page, label)).toHaveAttribute("aria-selected", "true");
 }
 
 export async function addTyped(page: Page, query: string): Promise<void> {
@@ -49,20 +54,21 @@ export async function openCompare(page: Page): Promise<Locator> {
 }
 
 export const indicatorBubble = (page: Page, name: string | RegExp): Locator => page.getByRole("dialog", { name });
-export const rightPanel = (page: Page): Locator => page.getByRole("dialog", { name: "차트 설정 패널" });
-export const detailRegion = (page: Page, name: string | RegExp): Locator => rightPanel(page).getByRole("region", { name });
+export const rightPanel = (page: Page): Locator => page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
+export const legendCard = (page: Page): Locator => page.locator("[data-legend-pop]");
+export const detailRegion = (page: Page, name: string | RegExp): Locator => legendCard(page).filter({ has: page.getByRole("region", { name }) });
 
 export const kindRow = (page: Page, label: string): Locator => rightPanel(page).getByRole("option", { name: label, exact: true });
-export const kindSwitch = (page: Page, label: string): Locator => rightPanel(page).locator(".ia-line").filter({ has: page.getByRole("option", { name: label, exact: true }) }).locator(".ia-switch");
-export const listNumber = (page: Page, name: string): Locator => rightPanel(page).getByRole("button", { name, exact: true });
 
 export async function closeGear(page: Page): Promise<void> {
-  if (await rightPanel(page).getByRole("region", { name: /설정$/ }).isVisible()) await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  if (await legendCard(page).isVisible()) await page.keyboard.press("Escape");
+  await expect(legendCard(page)).toBeHidden();
+  if (await rightPanel(page).isVisible()) await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();
 }
 
 export async function openGear(page: Page): Promise<Locator> {
+  if (await legendCard(page).isVisible()) await page.keyboard.press("Escape");
   if (!(await rightPanel(page).isVisible())) await page.locator("[data-chart-panel-toggle]").first().click();
   await expect(rightPanel(page)).toBeVisible();
   const indicators = rightPanel(page).getByRole("tab", { name: /^지표/ });
@@ -71,10 +77,9 @@ export async function openGear(page: Page): Promise<Locator> {
 }
 
 export async function openGearDetail(page: Page, label: string): Promise<Locator> {
-  await openGear(page);
-  const line = rightPanel(page).locator(".ia-line").filter({ has: page.getByRole("option", { name: label, exact: true }) });
-  await expect(line).toBeVisible();
-  if ((await line.getAttribute("data-expanded")) === null) await kindRow(page, label).click();
+  await closeGear(page);
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await page.getByRole("button", { name: new RegExp(`^${escaped}( .*)? 설정 열기$`) }).first().click();
   const detail = detailRegion(page, /설정$/);
   await expect(detail).toBeVisible();
   return detail;
@@ -82,8 +87,9 @@ export async function openGearDetail(page: Page, label: string): Promise<Locator
 
 export async function openSettingsFromLegend(page: Page, trigger: string | Locator): Promise<Locator> {
   const name = typeof trigger === "string" ? page.locator(`[data-indicator-row="${trigger}"] [data-indicator-edit]`) : trigger;
+  if (await legendCard(page).isVisible()) await page.keyboard.press("Escape");
+  await expect(legendCard(page)).toBeHidden();
   await name.click();
-  await page.locator("[data-legend-pop]").getByRole("button", { name: "설정 모두 보기", exact: true }).click();
   const detail = detailRegion(page, /설정$/);
   await expect(detail).toBeVisible();
   return detail;

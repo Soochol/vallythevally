@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { createRef } from "react";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { WindowId } from "../../layout/kinds";
+import { holdCodeStage } from "../../stores/customIndicatorStage";
 import type { WindowState } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
@@ -55,4 +56,28 @@ test("WindowHost는 같은 창 id·kind·panel로 부모가 다시 그려질 때
   expect(panelEl.querySelector('[data-testid="probe-trades"]')).toBeTruthy();
 
   panelEl.remove();
+});
+
+test("무대를 잡으면 가려져 있던 창의 내용이 무대에 서고, 놓으면 제자리로 돌아간다", () => {
+  const stage = document.createElement("div");
+  const parking = document.createElement("div");
+  document.body.append(stage, parking);
+  const tradesId = "trades" as WindowId;
+  const window: WindowState = { id: tradesId, kind: "trades", link: null };
+  const probe = () => document.querySelector('[data-testid="probe-trades"]');
+  render(<WindowHost window={window} panel={null} parking={{ current: parking }} />);
+  expect(probe()).toBeNull();
+
+  let release = () => {};
+  act(() => {
+    release = holdCodeStage(tradesId, stage);
+  });
+  expect(stage.contains(probe())).toBe(true);
+
+  act(() => release());
+  expect(stage.childElementCount).toBe(0);
+  expect(parking.childElementCount).toBe(1);
+
+  stage.remove();
+  parking.remove();
 });

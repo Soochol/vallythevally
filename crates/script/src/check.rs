@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
 use crate::builtins::{self, ArgKind, DrawFunction, Returns, SeriesField, Signature, StrategyFunction};
 use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
-use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot};
+use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step};
 use josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
@@ -92,6 +92,7 @@ struct Checker<'m> {
     plots: Vec<Plot>,
     marks: Vec<Mark>,
     fills: Vec<Fill>,
+    steps: BTreeMap<(u32, usize), Step>,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
     strategy_span: Option<Span>,
@@ -122,6 +123,7 @@ fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnosti
         plots: Vec::new(),
         marks: Vec::new(),
         fills: Vec::new(),
+        steps: BTreeMap::new(),
         assign_target: None,
         expanded_nodes: 0,
         strategy_span: None,
@@ -154,7 +156,7 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
 pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
     let mut checker = walk(Mode::Indicator, source, module, diagnostics);
     checker.check_required_call();
-    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills }) } else { Err(checker.diagnostics) }
+    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect() }) } else { Err(checker.diagnostics) }
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -530,6 +532,11 @@ impl<'m> Checker<'m> {
                 self.assign_target = None;
                 if target_ok {
                     let bound = result.unwrap_or(Value::Poison);
+                    if let Value::Expr(id) = bound
+                        && global
+                    {
+                        self.steps_at(target.span, Some(&target.name), &[id]);
+                    }
                     self.env_set(env, target.name.clone(), bound);
                 }
             }
@@ -550,6 +557,12 @@ impl<'m> Checker<'m> {
             StmtKind::If { branches, otherwise } => self.if_statement(stmt.span, branches, otherwise.as_deref(), env),
             StmtKind::Expr(_) | StmtKind::Return(_) => {}
         }
+    }
+
+    fn steps_at(&mut self, span: Span, name: Option<&str>, values: &[ExprId]) {
+        let line = span.start.line;
+        self.steps.retain(|(at, _), _| *at != line);
+        self.steps.extend(values.iter().enumerate().map(|(order, &value)| ((line, order), Step { line, name: name.map(str::to_string), value })));
     }
 
     fn range_values(&mut self, iter: &Expr, locals: Option<&Locals>) -> Check<Vec<f64>> {
@@ -1681,6 +1694,7 @@ impl<'m> Checker<'m> {
         self.output_room("mark", "표시", &label, span)?;
         self.expand(&[when], span)?;
         self.marks.push(Mark { when, label, at, span });
+        self.steps_at(span, None, &[when]);
         Ok(())
     }
 
@@ -1707,6 +1721,7 @@ impl<'m> Checker<'m> {
         self.output_room("fill", "면", &label, span)?;
         self.expand(&[upper, lower], span)?;
         self.fills.push(Fill { upper, lower, label, span });
+        self.steps_at(span, None, &[upper, lower]);
         Ok(())
     }
 
@@ -1729,6 +1744,7 @@ impl<'m> Checker<'m> {
         self.output_room("plot", "선", &label, span)?;
         self.expand(&[Some(value), color].into_iter().flatten().collect::<Vec<_>>(), span)?;
         self.plots.push(Plot { value, label, shift, own_scale, color, span });
+        self.steps_at(span, None, &[value]);
         Ok(())
     }
 

@@ -1,5 +1,7 @@
 # 내 지표는 전략과 같은 문법의 코드이고, 셋업 문서로 저장해 브라우저에서 계산한다
 
+> 저장하는 칸과 기본 지표를 고치는 방법은 [ADR 0150](0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)에서 더했다.
+
 사용자가 보조지표를 직접 만들 수 있게 한다. 문법은 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md)의 서브셋을 그대로 쓰고, 매매 함수 대신 `plot`·`mark`·`fill`로 그릴 것을 정한다.
 
 ## 정한 것

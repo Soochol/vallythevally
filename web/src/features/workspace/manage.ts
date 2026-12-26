@@ -3,6 +3,7 @@ import type { DuplicateRefusal } from "../../layout/duplicate";
 import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind } from "../../layout/kinds";
 import { isTucked, visibleWindows, type TuckRefusal } from "../../layout/tucked";
 import { activeWindowId, touchWindow } from "../../stores/activeWindow";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import { chartWindows, type DockRoom, type SymbolSetRefusal, type SymbolSetRequest, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { currentDockGap } from "./size";
@@ -80,9 +81,11 @@ export function leaveTuckedWindows(): void {
   const { layout } = useLayoutStore.getState();
   const selection = useSelectionStore.getState();
   const [chart] = visibleWindows(chartWindows(layout), layout.placement);
-  if (isTucked(layout.placement, selection.activeCell) && chart) selection.setActiveCell(chart.id);
+  const staged = useCodeStage.getState().windowId;
+  const hidden = (id: WindowId) => id !== staged && isTucked(layout.placement, id);
+  if (hidden(selection.activeCell) && chart) selection.setActiveCell(chart.id);
   const active = activeWindowId();
-  if (active !== null && isTucked(layout.placement, active)) touchWindow(useSelectionStore.getState().activeCell);
+  if (active !== null && hidden(active)) touchWindow(useSelectionStore.getState().activeCell);
 }
 
 export function untuckWindow(id: WindowId): void {

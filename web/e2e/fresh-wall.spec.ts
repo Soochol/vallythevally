@@ -1,7 +1,7 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import { parseChartSettings } from "../src/chart/settings";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pickDesktopVenue, pollSaved, test, type Scenario, saveLayout } from "./harness";
-import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear, legendCard } from "./indicator-ui";
 
 const savedFreshWall = (scenario: Scenario) =>
   parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings)
@@ -58,7 +58,7 @@ test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸
   expect(requested.some((r) => r.symbol === "005930" && r.window === "10")).toBe(true);
 
   await openSettingsFromLegend(page, wallRow.getByRole("button", { name: /^새 호가 벽.* 설정 열기$/ }));
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
+  const panel = legendCard(page);
   const windowInput = panel.getByRole("textbox", { name: "기준창", exact: true });
   await windowInput.fill("20");
   await closeGear(page);
@@ -105,7 +105,7 @@ test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘�
   await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "number" });
 
   await openSettingsFromLegend(page, wallRow.getByRole("button", { name: /^새 호가 벽.* 설정 열기$/ }));
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
+  const panel = legendCard(page);
   const displayGroup = panel.getByRole("group", { name: "표시 방식", exact: true });
   await expect(displayGroup.getByRole("button", { name: "숫자만", exact: true })).toHaveAttribute("aria-pressed", "true");
 

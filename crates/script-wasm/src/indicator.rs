@@ -3,7 +3,8 @@ use script::builtins::SeriesField;
 use script::calendar::ChartBase;
 use script::exec::ExecError;
 use script::program::Period;
-use script::stream::{Bar, ChartFrame, IndicatorRun, Materials};
+use script::stream::{Bar, ChartFrame, IndicatorRun, IndicatorTrace, Materials};
+use serde_json::{Value, json};
 
 const FRAME_COLUMNS: usize = 7;
 
@@ -71,6 +72,29 @@ fn chosen(indicator: &Indicator, keys: &[String], values: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+fn compiled(source: &str, keys: &[String], values: &[f64]) -> Result<(Indicator, Vec<f64>), String> {
+    let indicator = script::compile_indicator(source).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
+    let params = chosen(&indicator, keys, values);
+    Ok((indicator, params))
+}
+
+pub struct Trace(IndicatorTrace);
+
+impl Trace {
+    pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Trace, String> {
+        let (indicator, params) = compiled(source, keys, values)?;
+        IndicatorTrace::with_frames(indicator, &params, base, frames, bars(columns)?).map(Trace).map_err(|e| e.to_string())
+    }
+
+    pub fn steps(&self) -> Value {
+        self.0.steps().iter().map(|step| json!({"line": step.line, "name": step.name})).collect()
+    }
+
+    pub fn column(&self, index: usize) -> Result<&[f64], String> {
+        self.0.column(index).ok_or_else(|| format!("줄 번호가 범위 밖입니다: {index}"))
+    }
+}
+
 fn bars<'a>(c: &'a Columns) -> Result<impl Iterator<Item = Bar> + 'a, String> {
     let total = c.t.len();
     let columns = [("open", c.open.len()), ("high", c.high.len()), ("low", c.low.len()), ("close", c.close.len()), ("volume", c.volume.len()), ("value", c.value.len())];
@@ -84,8 +108,7 @@ fn bars<'a>(c: &'a Columns) -> Result<impl Iterator<Item = Bar> + 'a, String> {
 
 impl Run {
     pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Run, String> {
-        let indicator = script::compile_indicator(source).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
-        let params = chosen(&indicator, keys, values);
+        let (indicator, params) = compiled(source, keys, values)?;
         let run = IndicatorRun::with_frames(indicator, &params, base, frames, bars(columns)?).map_err(|e| e.to_string())?;
         Ok(Run { run, fields: columns.materials.iter().map(|(field, _)| *field).collect() })
     }

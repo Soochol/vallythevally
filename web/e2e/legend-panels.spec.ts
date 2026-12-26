@@ -6,7 +6,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { closeGear, detailRegion, openPanelPlace, openSettingsFromLegend, rightPanel } from "./indicator-ui";
+import { closeGear, detailRegion, openPanelPlace, openSettingsFromLegend, legendCard } from "./indicator-ui";
 
 async function collapsePanel(page: Page, label: string) {
   const bubble = await openPanelPlace(page, label);
@@ -54,7 +54,7 @@ async function resize(page: Page) {
   await page.mouse.up();
 }
 
-test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
+test("범례 설정은 기간·색·굵기를 즉시 그리고 바꾸기 전으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
   await open(page, scenario);
   await openSettingsFromLegend(page, "rsi");
   const detail = detailRegion(page, "RSI 14 설정");
@@ -71,7 +71,7 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: [color], width: 5 });
-  await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await detail.getByRole("button", { name: "바꾸기 전으로", exact: true }).click();
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 14, signal: null });
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: ["ind-2"], width: 1 });
@@ -81,7 +81,7 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await expect(row(page, "rsi")).toContainText("12");
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 12, signal: null });
-  await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
+  await expect(row(page, "rsi").locator("[data-indicator-edit]")).toBeFocused();
 });
 
 test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패널은 최신 값 한 줄이다", async ({ page, scenario }) => {
@@ -120,7 +120,6 @@ for (const key of ["T", "H"]) {
     await openSettingsFromLegend(page, "ma");
     const detail = detailRegion(page, "이동평균 설정");
     await detail.locator('[data-ma-line="ma"] input[data-field="period"]').fill("7");
-    await detail.getByRole("button", { name: "이동평균 7 색·굵기", exact: true }).click();
     await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
     await detail.getByRole("button", { name: "직접 고르기" }).click();
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toBeVisible();
@@ -223,7 +222,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, 
 }
 
 for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", "가격 패널 지표", "10"]] satisfies [string, string, string][]) {
-  test(`${label}는 차트 설정 패널을 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
+  test(`${label}는 설정 카드를 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
     await open(page, scenario);
     await openSettingsFromLegend(page, id);
     const detail = detailRegion(page, /설정$/);
@@ -238,7 +237,7 @@ for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", 
     await row(page, id).hover();
     await row(page, id).getByRole("button", { name: /숨기기/ }).click();
     await expect(row(page, id).getByRole("button", { name: /보이기/ })).toHaveCount(1);
-    await expect(rightPanel(page)).toBeVisible();
+    await expect(legendCard(page)).toHaveCount(0);
     await page.keyboard.press("Control+s");
     await pollSaved(async () => (await settings(scenario)).indicators.find((i) => i.id === id)).toMatchObject({ visible: false, spec: { period: Number(period) } });
   });
@@ -367,6 +366,7 @@ test.describe("범례 패널 회귀", () => {
     const first = detailRegion(page, "RSI 14 설정");
     await first.getByRole("textbox", { name: "기간", exact: true }).fill("9");
     await expect(row(page, "rsi0")).toContainText("RSI 9");
+    await closeGear(page);
     await row(page, "rsi1").hover();
     await openSettingsFromLegend(page, "rsi1");
     const next = detailRegion(page, "RSI 14 설정");
@@ -396,6 +396,7 @@ test.describe("범례 패널 회귀", () => {
     }
     await row(page, "volume").hover();
     for (const command of ["toggle", "remove"]) await expect.poll(() => opacityOf("volume", command)).toBe("1");
+    await expect(row(page, "volume").locator("[data-indicator-command]:visible")).toHaveCount(4);
 
     await collapsePanel(page, "RSI");
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
