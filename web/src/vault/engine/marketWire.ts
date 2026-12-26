@@ -302,13 +302,6 @@ function readBrokerRows(r: WireReader, count: number): BrokerRow[] | null {
   return rows;
 }
 
-function withBookExpected(item: EngineMarketData): EngineMarketData[] {
-  if (item.type !== "book" || item.venue !== "combined") return [item];
-  const { atMs, expected } = item.state;
-  if (expected === null || !(expected.price > 0)) return [item];
-  return [item, { type: "expected", symbol: item.symbol, state: { atMs, price: expected.price, previousClose: 0 } }];
-}
-
 export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | null {
   const r = new WireReader(new Uint8Array(buffer));
   if (!r.has(3)) return null;
@@ -501,6 +494,5 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         return null;
     }
   }
-  if (r.at !== r.view.byteLength) return null;
-  return version === MARKET_WIRE_VERSION ? out : out.flatMap(withBookExpected);
+  return r.at === r.view.byteLength ? out : null;
 }

@@ -276,23 +276,6 @@ describe("직결 시세 이진 전송 코덱", () => {
     expect(decodeMarketBatch(raw.slice(0, raw.byteLength - 1).buffer)).toBeNull();
   });
 
-  test("v3 이하 배치의 통합 호가 예상체결가는 전일 종가 0인 expected 항목으로도 낸다", () => {
-    const withExpected = (venue: "combined" | "krx", price: number): EngineMarketData => ({
-      type: "book",
-      symbol: "005930",
-      venue,
-      state: { atMs: 10, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: { price, quantity: 3 } },
-    });
-    const books = [withExpected("combined", 71_000), withExpected("krx", 71_000), withExpected("combined", 0)];
-    const current = encodeMarketBatch(books);
-    expect(decodeMarketBatch(current)).toEqual(books);
-    const v3 = new Uint8Array(current.slice(0));
-    v3[0] = 3;
-    const derived = { type: "expected", symbol: "005930", state: { atMs: 10, price: 71_000, previousClose: 0 } };
-    expect(decodeMarketBatch(v3.buffer)).toEqual([books[0], derived, books[1], books[2]]);
-    expect(decodeMarketBatch(joinMarketItems(skimMarketBatch(v3)!))).toEqual([books[0], derived, books[1], books[2]]);
-  });
-
   test("v3 호가 extractedRange 절단과 v2 구형 호가 디코드를 정확히 처리한다", () => {
     const ranged: EngineMarketData = {
       type: "book",
