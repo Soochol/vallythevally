@@ -58,3 +58,30 @@ test("받은 일정이 없으면 구획을 그리지 않고, 실패하면 다시
   await calendar(page).getByRole("button", { name: "다시 시도" }).click();
   await expect(calendar(page).getByRole("region")).toHaveCount(5);
 });
+
+test("한 달을 끝까지 내려 본 뒤 기간이나 종류를 바꿔도 고르던 단추가 제자리에 있다", async ({ page, scenario }) => {
+  scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: EVENTS } });
+  await page.goto("/");
+  await calendar(page).scrollIntoViewIfNeeded();
+  const month = calendar(page).getByRole("button", { name: "한 달", exact: true });
+  await month.click();
+  await expect(calendar(page).getByRole("region")).toHaveCount(25);
+  await page.mouse.move(720, 600);
+  await page.mouse.wheel(0, 5000);
+  await expect(calendar(page).getByText("한국은행").or(calendar(page).getByText("미국 노동통계국"))).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => page.locator(".page-stage").evaluate((stage) => stage.scrollHeight - stage.clientHeight - stage.scrollTop)).toBeLessThan(2);
+  const top = async () => Math.round((await month.boundingBox())!.y);
+  const before = await top();
+
+  await calendar(page).getByRole("button", { name: "다섯 날", exact: true }).click();
+  await expect(calendar(page).getByRole("region")).toHaveCount(5);
+  expect(await top()).toBe(before);
+
+  await calendar(page).getByRole("button", { name: "공모·상장", exact: true }).click();
+  await expect(calendar(page).getByRole("button", { name: /소비자물가/ })).toHaveCount(0);
+  expect(await top()).toBe(before);
+
+  await month.click();
+  await expect(calendar(page).getByRole("region")).toHaveCount(25);
+  expect(await top()).toBe(before);
+});

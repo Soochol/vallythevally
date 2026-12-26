@@ -1,3 +1,4 @@
+.cal-body { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 .cal-days { display: grid; grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr)); gap: var(--s5); min-width: 0; margin-top: var(--s2); }
 .cal-day { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .cal-day-date { display: flex; align-items: baseline; gap: var(--s2); min-height: var(--ctl-l); margin: 0 0 var(--s2); color: var(--text-2); font-size: var(--fs-b); font-weight: 500; }
