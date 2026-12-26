@@ -160,9 +160,15 @@ impl TokenLife {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct TokenBook {
     pub(crate) lives: Vec<TokenLife>,
+    pub(crate) same_token_above_secs: i64,
+}
+
+impl Default for TokenBook {
+    fn default() -> TokenBook {
+        TokenBook { lives: Vec::new(), same_token_above_secs: SAME_TOKEN_ABOVE_SECS }
+    }
 }
 
 impl TokenBook {
@@ -174,7 +180,7 @@ impl TokenBook {
 
     fn issue(&mut self, app_key: &str, now: KstTime) -> (String, KstTime) {
         if let Some(live) = self.lives.iter_mut().find(|life| life.app_key == app_key && life.alive(now)) {
-            if live.expires.unix() - now.unix() > SAME_TOKEN_ABOVE_SECS {
+            if live.expires.unix() - now.unix() > self.same_token_above_secs {
                 return (live.value.clone(), live.expires);
             }
             live.ended = Some((now, TokenEnd::Replaced));

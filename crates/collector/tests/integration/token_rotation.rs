@@ -318,6 +318,19 @@ async fn a_restart_in_the_daytime_gives_a_tokenless_key_a_token_and_touches_no_o
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_key_near_its_expiry_outside_a_round_never_waits_for_a_token_even_if_kiwoom_repeats_live_ones() {
+    let harness = start_day_off(saturday(12, 0, 0), Vec::new(), |_| SeedKey::born(kst(day(20), 12, 5, 0)));
+    harness.kiwoom.tokens.lock().unwrap().same_token_above_secs = 0;
+    harness.until(saturday(12, 10, 0)).await;
+    assert_eq!(revoked_names(&harness), KEYS);
+    assert_eq!(harness.recorder.count("au10001"), 3);
+    for name in KEYS {
+        assert!(file_token(&harness, name).is_some_and(|token| token != seed_value(name)), "{name}");
+    }
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_daemon_started_after_the_morning_round_began_runs_it_at_once() {
     let harness = start_day_off(saturday(6, 30, 0), Vec::new(), |_| SeedKey::born(friday_evening()));
     harness.until(saturday(6, 35, 0)).await;

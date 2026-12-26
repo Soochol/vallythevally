@@ -82,7 +82,6 @@ impl TradingApiId {
 pub enum ApiId {
     /// 접근토큰 발급
     Au10001,
-    /// 접근토큰 폐기
     Au10002,
     /// 종목정보 리스트
     Ka10099,

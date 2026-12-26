@@ -141,10 +141,13 @@ impl TokenRotation {
                 next = next.min(now.plus_secs(wait.as_secs() as i64));
                 continue;
             }
-            let issue = tokens.issue().await;
+            let Renewal { revoke_failure, issue } = tokens.renew().await;
             self.record(name, &issue);
+            if let Some(error) = revoke_failure {
+                tracing::warn!(key = %name, %error, "만료가 가까운 토큰을 폐기하지 못했습니다");
+            }
             match issue {
-                Issue::Issued(_) => tracing::info!(key = %name, "토큰이 없는 키에 토큰을 다시 받았습니다"),
+                Issue::Issued(_) => tracing::info!(key = %name, "토큰이 없거나 만료가 가까운 키에 토큰을 다시 받았습니다"),
                 Issue::Halted(stopped) => {
                     tracing::warn!(key = %name, reason = %stopped.text, "토큰을 받을 수 없어 다음 정기 재발급까지 되살리지 않습니다");
                     halted.insert(name.clone());
