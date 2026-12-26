@@ -180,7 +180,7 @@ describe("허브 VI 경로", () => {
       ticket: async () => {
         ticketCalls++;
         if (ticketCalls === 2) throw new Error("ticket expired");
-        return { url: "wss://rt.example/v1/feed", ticket: `t-${ticketCalls}` };
+        return { url: "wss://rt.example/v1/feed", ticket: `t-${ticketCalls}`, holder: "account" };
       },
     });
 

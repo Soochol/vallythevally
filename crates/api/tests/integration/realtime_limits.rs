@@ -34,19 +34,19 @@ const OTHER: OpsRealtimeLimits = OpsRealtimeLimits { max_connections: 500, max_v
 const NEVER_AGAIN: Duration = Duration::from_secs(3600);
 const SOON: Duration = Duration::from_millis(50);
 
-struct Hub {
-    addr: SocketAddr,
+pub(crate) struct Hub {
+    pub(crate) addr: SocketAddr,
     writes: Arc<AtomicUsize>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
 
 impl Hub {
-    async fn start() -> Hub {
+    pub(crate) async fn start() -> Hub {
         Hub::start_at("127.0.0.1:0".parse().unwrap()).await
     }
 
-    async fn start_at(addr: SocketAddr) -> Hub {
+    pub(crate) async fn start_at(addr: SocketAddr) -> Hub {
         let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (_ingest, ingest_rx) = mpsc::channel(8);
@@ -77,11 +77,11 @@ impl Hub {
         Hub { addr, writes, stop, task }
     }
 
-    fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         format!("http://{}", self.addr)
     }
 
-    async fn stop(self) -> SocketAddr {
+    pub(crate) async fn stop(self) -> SocketAddr {
         self.stop.send(()).unwrap();
         self.task.await.unwrap();
         self.addr
@@ -104,13 +104,13 @@ async fn wait_until_in_use(addr: SocketAddr, expected: OpsRealtimeLimits) {
     .unwrap_or_else(|_| panic!("허브에 {expected:?}가 적용되지 않았다"));
 }
 
-struct Staff {
-    harness: Harness,
-    operator: Browser,
-    account: AccountId,
+pub(crate) struct Staff {
+    pub(crate) harness: Harness,
+    pub(crate) operator: Browser,
+    pub(crate) account: AccountId,
 }
 
-async fn staff() -> Staff {
+pub(crate) async fn staff() -> Staff {
     let harness = Harness::start().await;
     let mut operator = harness.login("google", "operator").await;
     let account = AccountId::from_base64url(&common::account_of(&mut operator).await).unwrap();

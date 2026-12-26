@@ -294,7 +294,7 @@ function setupChartHub() {
 
   const hubFeed = new HubFeed(
     { post: (message) => hub.receive(port, message), listen: (handler) => void (toTab = handler) },
-    async () => ({ url: "ws://hub.test", ticket: "t" }),
+    async () => ({ url: "ws://hub.test", ticket: "t", holder: "account" }),
     {
       visible: () => document.visibilityState === "visible",
       onChange: (handler) => {

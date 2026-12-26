@@ -12,7 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use contract::ops::OpsAssistSettings;
+use contract::ops::{OpsAssistCalls, OpsAssistSettings};
 use contract::ticket::AccountId;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -70,17 +70,27 @@ impl Assist {
         Ok(store.assist_override().await?.over(self.configured()))
     }
 
-    fn ledger(&self, state: &AppState, daily_budget_micros: i64) -> StoreLedger {
+    pub(crate) fn configured_calls(&self) -> OpsAssistCalls {
+        let limits = self.config.settings.limits;
+        OpsAssistCalls { day_calls: limits.day_calls, month_calls: limits.month_calls }
+    }
+
+    pub(crate) async fn calls(&self, store: &Store) -> Result<OpsAssistCalls, sqlx::Error> {
+        Ok(store.assist_calls().await?.unwrap_or_else(|| self.configured_calls()))
+    }
+
+    async fn ledger(&self, state: &AppState, daily_budget_micros: i64) -> Result<StoreLedger, sqlx::Error> {
         let settings = &self.config.settings;
         let limits = settings.limits;
+        let calls = self.calls(&state.store).await?;
         let defaults = AiLimits {
-            day_calls: i64::from(limits.day_calls),
-            month_calls: i64::from(limits.month_calls),
+            day_calls: i64::from(calls.day_calls),
+            month_calls: i64::from(calls.month_calls),
             day_tokens: i64::from(limits.day_tokens),
             month_tokens: i64::from(limits.month_tokens),
             min_interval_ms: settings.min_interval_secs * 1000,
         };
-        StoreLedger::new(state.store.clone(), state.clock.clone(), defaults, Budget { daily_micros: daily_budget_micros, warn_percent: self.config.warn_percent })
+        Ok(StoreLedger::new(state.store.clone(), state.clock.clone(), defaults, Budget { daily_micros: daily_budget_micros, warn_percent: self.config.warn_percent }))
     }
 
     fn paused_until(&self) -> Option<KstTime> {
@@ -163,7 +173,7 @@ async fn status(State(state): Shared, headers: HeaderMap) -> Result<Json<ScriptA
             retry_at: None,
         }));
     }
-    let ledger = assist.ledger(&state, settings.daily_budget_micros);
+    let ledger = assist.ledger(&state, settings.daily_budget_micros).await?;
     let usage = state.store.ai_usage(raw_key, now.unix() * 1000).await?;
     let blocked = usage.limits.is_some_and(|row| row.tier == AiTier::Blocked);
     let opens_at = if blocked { None } else { assist.opens_at(&state, account).await? };
@@ -211,7 +221,8 @@ async fn assist(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let Ok(permit) = assist.permits.clone().try_acquire_owned() else {
         return Ok(refused(RefusalCode::AiBusy, "지금 AI 요청이 몰려 있습니다. 잠시 뒤 다시 해 보세요. 내 사용량은 줄지 않았습니다", None));
     };
-    match assist.service.start(Arc::new(assist.ledger(&state, settings.daily_budget_micros)), key, request, clock_of(&state)).await {
+    let ledger = assist.ledger(&state, settings.daily_budget_micros).await?;
+    match assist.service.start(Arc::new(ledger), key, request, clock_of(&state)).await {
         Ok(started) => Ok(stream::event_stream_holding(started, permit)),
         Err(StartFailure::Invalid(message)) => Err(ApiError::invalid_request_message(message)),
         Err(StartFailure::Refused(refusal)) => Ok(stream::refusal_response(&refusal)),

@@ -63,6 +63,9 @@ async fn health(State(hub): State<Hub>) -> Response {
         visitor_connections: Some(seen.visitors),
         max_visitor_connections: Some(50),
         rejected_visitor_connections: Some(seen.refused_visitors),
+        max_visitor_symbols: None,
+        max_visitor_connections_per_address: None,
+        max_connections_per_account: None,
         stats,
     })
     .into_response()

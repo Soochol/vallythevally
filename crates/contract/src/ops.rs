@@ -243,6 +243,12 @@ pub struct OpsHubHealth {
     pub max_visitor_connections: Option<u32>,
     #[serde(default)]
     pub rejected_visitor_connections: Option<u64>,
+    #[serde(default)]
+    pub max_visitor_symbols: Option<u32>,
+    #[serde(default)]
+    pub max_visitor_connections_per_address: Option<u32>,
+    #[serde(default)]
+    pub max_connections_per_account: Option<u32>,
     pub stats: OpsHubStatus,
 }
 
@@ -296,6 +302,83 @@ impl OpsRealtimeLimits {
     pub const fn is_allowed(self) -> bool {
         0 < self.max_visitor_connections && self.max_visitor_connections < self.max_connections && self.max_connections <= MAX_REALTIME_CONNECTIONS
     }
+}
+
+pub const USAGE_CEILINGS: OpsUsageCeilings = OpsUsageCeilings {
+    visitor_symbols: 100,
+    visitor_connections_per_address: 100,
+    connections_per_account: 50,
+    assist_day_calls: 1_000,
+    assist_month_calls: 10_000,
+    mail_daily: 10_000,
+};
+
+const fn within(value: u32, ceiling: u32) -> bool {
+    1 <= value && value <= ceiling
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsUsageCeilings {
+    pub visitor_symbols: u32,
+    pub visitor_connections_per_address: u32,
+    pub connections_per_account: u32,
+    pub assist_day_calls: u32,
+    pub assist_month_calls: u32,
+    pub mail_daily: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsFeedLimits {
+    pub visitor_symbols: u32,
+    pub visitor_connections_per_address: u32,
+    pub connections_per_account: u32,
+}
+
+impl OpsFeedLimits {
+    pub const fn is_allowed(self) -> bool {
+        within(self.visitor_symbols, USAGE_CEILINGS.visitor_symbols)
+            && within(self.visitor_connections_per_address, USAGE_CEILINGS.visitor_connections_per_address)
+            && within(self.connections_per_account, USAGE_CEILINGS.connections_per_account)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsAssistCalls {
+    pub day_calls: u32,
+    pub month_calls: u32,
+}
+
+impl OpsAssistCalls {
+    pub const fn is_allowed(self) -> bool {
+        within(self.day_calls, USAGE_CEILINGS.assist_day_calls) && within(self.month_calls, USAGE_CEILINGS.assist_month_calls) && self.day_calls <= self.month_calls
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsMailLimit {
+    pub daily_limit: u32,
+}
+
+impl OpsMailLimit {
+    pub const fn is_allowed(self) -> bool {
+        within(self.daily_limit, USAGE_CEILINGS.mail_daily)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsMailControl {
+    pub server_configured: bool,
+    pub daily_limit: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -367,7 +450,11 @@ pub struct OpsServiceSettings {
     pub signup: OpsSignup,
     pub realtime_limits: Option<OpsRealtimeLimits>,
     pub realtime_connections_ceiling: u32,
+    pub feed_limits: Option<OpsFeedLimits>,
     pub assist: OpsAssistControl,
+    pub assist_calls: OpsAssistCalls,
+    pub mail: OpsMailControl,
+    pub usage_ceilings: OpsUsageCeilings,
 }
 
 pub const MAX_ASSIST_DAILY_BUDGET_MICROS: i64 = 100_000_000;

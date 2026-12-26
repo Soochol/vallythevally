@@ -19,6 +19,7 @@ import { serverNow, useServerClock } from "../../api/serverClock";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useExpectedQuote } from "../../stores/liveExpected";
+import { useQuotePreviousClose } from "../../stores/quotePreviousClose";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { createReplayPointScheduler } from "../../replay/pointScheduler";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
@@ -86,6 +87,7 @@ export function useChartCellRuntime({
   const replayFutureBars = useReplayFutureBars();
   const exploreKey = useExploreReplayKey(cellId, symbol);
   const expected = useExpectedQuote(symbol, venue ?? "combined", visible && tickReplay === null);
+  const previousClose = useQuotePreviousClose(symbol, venue ?? "combined", visible && tickReplay === null);
 
   useEffect(() => {
     const section = sectionEl.current;
@@ -148,6 +150,10 @@ export function useChartCellRuntime({
   useEffect(() => {
     ctl.current?.setExpectedQuote(expected);
   }, [expected, ctl]);
+
+  useEffect(() => {
+    ctl.current?.setPreviousClose(previousClose === null ? null : { symbol, price: previousClose });
+  }, [symbol, previousClose, ctl]);
 
   useEffect(() => {
     ctl.current?.setTheme(readThemeTokens(sectionEl.current ?? undefined));

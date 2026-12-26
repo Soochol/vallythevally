@@ -104,7 +104,7 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     await expectChartTag(page, "35,400");
-    await expectChartTitle(page, "35,400", "0 0.00%");
+    await expectChartTitle(page, "35,400", "+400 +1.14%");
     await expectTape(page, 0, "35,400", "+1.14%");
     sendBook(app, "08:59:58", 35_700, 35_700);
     await expectChartTag(page, "35,700*");
@@ -117,7 +117,7 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await expectChartTitle(page, "35,700*", "+700 +2.00%");
     await expectTape(page, 0, "35,700*", "+2.00%");
     sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
-    await expectChartTitle(page, "35,650", "+250 +0.71%");
+    await expectChartTitle(page, "35,650", "+650 +1.86%");
     await expectTape(page, 0, "35,650", "+1.86%");
     await expect.poll(async () => (await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
     await captureOpening(app, "window-expected-grid-first-trade");
@@ -132,10 +132,10 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await expectChartTitle(page, "1,200,000*", "+1,165,000 +3,328.57%");
     await expectTitleWords(app, ["1,200,000", "*", "+3,328.57%"], "window-title-narrow-expected-long");
     sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
-    await expectChartTitle(page, "35,650", "+250 +0.71%");
-    await expectTitleWords(app, ["35,650", "+0.71%"], "window-title-narrow-trade");
+    await expectChartTitle(page, "35,650", "+650 +1.86%");
+    await expectTitleWords(app, ["35,650", "+1.86%"], "window-title-narrow-trade");
     await page.setViewportSize({ width: 2150, height: 1000 });
-    await expectTitleWords(app, ["35,650", "+250", "+0.71%"], "window-title-wide-trade");
+    await expectTitleWords(app, ["35,650", "+650", "+1.86%"], "window-title-wide-trade");
   });
 
   for (const { width, periods } of [
@@ -152,8 +152,8 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
       await expectChartTitle(page, "1,200,000*", "+1,165,000 +3,328.57%");
       await expectTitleFits(page, ["1,200,000", "*", "+3,328.57%"], periods);
       sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
-      await expectChartTitle(page, "35,650", "+250 +0.71%");
-      expect(await expectTitleFits(page, ["35,650", "+0.71%"], periods)).toBeLessThanOrEqual(0);
+      await expectChartTitle(page, "35,650", "+650 +1.86%");
+      expect(await expectTitleFits(page, ["35,650", "+1.86%"], periods)).toBeLessThanOrEqual(0);
       await captureOpening(app, `window-title-${width}-trade`);
     });
   }
@@ -221,12 +221,12 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await installProbes(page);
     const app = await openOpening({ page, scenario, kiwoom, hub }, { ...VENUE_CELLS, venue: "nxt" });
     await expectChartTag(page, "35,400");
-    await expectChartTitle(page, "35,400", "0 0.00%");
+    await expectChartTitle(page, "35,400", "+400 +1.14%");
     sendBook(app, "08:55:01", 35_700, 35_700);
     await expectTape(page, 1, "35,700*", "+0.85%");
     await expect(page.getByTestId("tape-price-0")).toHaveText("35,400");
     await expectChartTag(page, "35,400");
-    await expectChartTitle(page, "35,400", "0 0.00%");
+    await expectChartTitle(page, "35,400", "+400 +1.14%");
     expect(await axisTags(page)).not.toContain("35,700*");
   });
 
@@ -255,7 +255,7 @@ test.describe("키 없는 사용자의 차트와 미니 그리드 장 시작 동
     hubTrade(hub, ETF, { atMs: tradingMs("08:49:59"), price: 35_400, previousClose: 35_000 });
     const app = await openOpening({ page, scenario, kiwoom, hub }, { ...NXT_STOCK, keyless: true, collected: true });
     await expectChartTag(page, "35,400");
-    await expectChartTitle(page, "35,400", "0 0.00%");
+    await expectChartTitle(page, "35,400", "+400 +1.14%");
     await expectTape(page, 0, "35,400", "+1.14%");
     hubExpected(hub, ETF, tradingMs("08:55:01"), 35_700, 35_000);
     await expectChartTag(page, "35,700*");
@@ -269,7 +269,7 @@ test.describe("키 없는 사용자의 차트와 미니 그리드 장 시작 동
     await expectTape(page, 0, "35,700*", "+2.00%");
     hubTrade(hub, ETF, { atMs: tradingMs("09:00:20"), price: 35_650, previousClose: 35_000 });
     hubDayBar(hub, ETF, tradingMs("08:00:00"), tradingMs("09:00:00"), 35_650, 50_000);
-    await expectChartTitle(page, "35,650", "+250 +0.71%");
+    await expectChartTitle(page, "35,650", "+650 +1.86%");
     await expectTape(page, 0, "35,650", "+1.86%");
     await expect.poll(async () => (await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
     expect(kiwoom.sockets).toEqual([]);
@@ -292,7 +292,7 @@ test.describe("창과 차트의 장 마감 동시호가", () => {
     await expectChartTitle(page, "35,700*", "+700 +2.00%");
     await expectTape(page, 0, "35,700*", "+2.00%");
     sendTrade(app, "15:30:12", 35_650, 2_600_000, PREVIOUS_CLOSE);
-    await expectChartTitle(page, "35,650", "+250 +0.71%");
+    await expectChartTitle(page, "35,650", "+650 +1.86%");
     await expectTape(page, 0, "35,650", "+1.86%");
     await expect.poll(async () => (await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
   });
@@ -308,7 +308,7 @@ test.describe("창과 차트의 정규장 중 VI", () => {
     await expectTape(page, 0, "35,450", "+1.29%");
     sendBook(app, "10:00:02", 36_000, 36_000);
     await expectFilledLadders(app, 36_005, 36_000);
-    await expectChartTitle(page, "35,450", "+50 +0.14%");
+    await expectChartTitle(page, "35,450", "+450 +1.29%");
     await expectTape(page, 0, "35,450", "+1.29%");
     expect((await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
   });
@@ -375,7 +375,7 @@ test.describe("휴대폰 차트의 장 시작 동시호가", () => {
     await phone.row.click();
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await expectChartTag(page, "35,400");
-    await expectPhoneHead(page, "35,400", "0.00%", "0");
+    await expectPhoneHead(page, "35,400", "+1.14%", "+400");
     sendBook(phone, "08:55:01", 35_700, 35_700);
     await expectUnclippedTag(page, "35,700*");
     await expectPhoneHead(page, "35,700*", "+0.85%", "+300");

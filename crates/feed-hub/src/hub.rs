@@ -10,7 +10,7 @@ use contract::ticket::AccountId;
 use feed_ingest::tap::{MAX_LOG_ITEMS, format_bounded_list};
 
 use crate::outbox::{Outbound, Outbox};
-use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, QuotaOwner, Subscriber, SymbolQuota, counts_toward_quota, opens_to_visitors};
+use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_VISITOR_SYMBOLS, QuotaOwner, Subscriber, SymbolQuota, counts_toward_quota, opens_to_visitors};
 use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
@@ -25,6 +25,7 @@ pub struct ConnId(pub u64);
 pub struct HubConfig {
     pub max_subscriptions: usize,
     pub account_symbols: usize,
+    pub visitor_symbols: usize,
     pub ring_frames: usize,
     pub recent_prints: usize,
     pub outbox_bytes: usize,
@@ -36,7 +37,7 @@ pub struct HubConfig {
 
 impl Default for HubConfig {
     fn default() -> Self {
-        HubConfig { max_subscriptions: DEFAULT_MAX_SUBSCRIPTIONS, account_symbols: DEFAULT_ACCOUNT_SYMBOLS, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
+        HubConfig { max_subscriptions: DEFAULT_MAX_SUBSCRIPTIONS, account_symbols: DEFAULT_ACCOUNT_SYMBOLS, visitor_symbols: DEFAULT_VISITOR_SYMBOLS, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
     }
 }
 
@@ -173,6 +174,10 @@ struct Delivered {
     dropped: u64,
 }
 
+fn symbol_limit(symbols: usize) -> Outbound {
+    text(&FeedServerMessage::SymbolLimit { symbols: u32::try_from(symbols).unwrap_or(u32::MAX) })
+}
+
 fn deliver(outbox: &Outbox, key: StreamKey, cursor: &mut Option<Sequence>, stream: &mut Stream, registry: &Registry, resync_log: &mut RingResyncBatch, delivered: &mut Delivered) {
     let seq = stream.seq();
     let frames = match (*cursor, stream.delivery()) {
@@ -207,7 +212,7 @@ impl Hub {
             demand: BTreeSet::new(),
             demand_changed: false,
             streams_made: 0,
-            quota: SymbolQuota::new(config.account_symbols),
+            quota: SymbolQuota::new(config.account_symbols, config.visitor_symbols),
             collected: None,
             stats: Arc::new(HubStats::new(config.whales_enabled)),
             resync_log: RingResyncBatch::default(),
@@ -227,8 +232,22 @@ impl Hub {
     }
 
     pub fn connect(&mut self, id: ConnId, subscriber: impl Into<Subscriber>, outbox: Outbox) {
-        self.conns.insert(id, Conn { quota_owner: QuotaOwner::of(subscriber.into(), id), outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
+        let quota_owner = QuotaOwner::of(subscriber.into(), id);
+        if matches!(quota_owner, QuotaOwner::VisitorConnection(_)) {
+            outbox.push(symbol_limit(self.quota.visitor_limit()));
+        }
+        self.conns.insert(id, Conn { quota_owner, outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
         self.stats.set_connections(self.conns.len());
+    }
+
+    pub fn set_visitor_symbols(&mut self, symbols: usize) {
+        if !self.quota.set_visitor_limit(symbols) {
+            return;
+        }
+        let message = symbol_limit(symbols);
+        for conn in self.conns.values().filter(|conn| matches!(conn.quota_owner, QuotaOwner::VisitorConnection(_))) {
+            conn.outbox.push(message.clone());
+        }
     }
 
     pub fn account_symbols(&self, account: AccountId) -> usize {

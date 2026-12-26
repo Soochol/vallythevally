@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use feed_hub::node::{NodeSettings, parse_env_file};
-use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS};
+use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_VISITOR_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS};
 
 const APP_KEY: &str = "FAKE-feed-app-key";
 
@@ -57,6 +57,15 @@ fn the_visitor_caps_are_read_and_a_visitor_total_that_would_take_every_seat_is_r
         assert!(error(&with("TIKK_FEED_MAX_VISITOR_CONNECTIONS", value)).contains("TIKK_FEED_MAX_VISITOR_CONNECTIONS"), "{value}");
     }
     assert!(error(&with("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS", "0")).contains("TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS"));
+}
+
+#[test]
+fn a_visitor_holds_two_symbols_unless_the_environment_says_otherwise() {
+    assert_eq!((DEFAULT_VISITOR_SYMBOLS, NodeSettings::from_values(&values()).unwrap().visitor_symbols), (2, 2));
+    assert_eq!(NodeSettings::from_values(&with("TIKK_FEED_VISITOR_SYMBOLS", "7")).unwrap().visitor_symbols, 7);
+    for value in ["0", "-1", "1.5", "many"] {
+        assert!(error(&with("TIKK_FEED_VISITOR_SYMBOLS", value)).contains("TIKK_FEED_VISITOR_SYMBOLS"), "{value}");
+    }
 }
 
 #[test]

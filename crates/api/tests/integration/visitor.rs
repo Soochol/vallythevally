@@ -287,6 +287,8 @@ async fn a_visitor_ticket_names_the_network_by_a_secret_digest_and_opens_the_hub
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let (mut socket, _) = tokio_tungstenite::connect_async(format!("{base}/v1/feed?ticket={}", grant.ticket.expose())).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    assert_eq!(first.to_text().unwrap(), r#"{"type":"symbol_limit","symbols":2}"#);
     socket.send(tokio_tungstenite::tungstenite::Message::Text(r#"{"type":"subscribe","channel":"trades","venue":"combined","symbol":"005930"}"#.into())).await.unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
     assert!(reply.to_text().unwrap().contains(r#""type":"subscribed""#), "{reply:?}");

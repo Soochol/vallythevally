@@ -49,6 +49,7 @@ export interface LegendParts {
 export type LegendDisplay = Pick<ChartSettings, "showLegend" | "showOhlcChange">;
 export type LegendExpectedQuote = Pick<Quote, "price" | "change" | "changeRate">;
 type TitleParts = Pick<LegendParts, "close" | "change" | "dir">;
+type QuotedTitle = Pick<LegendParts, "close" | "change">;
 
 const EXPECTED_MARK = "*";
 
@@ -68,12 +69,13 @@ function prevVolumeRatio(volume: number, prevVolume: number | undefined): PrevBa
   return { text: `${dir === "up" ? "+" : ""}${formatUnsignedPercent((volume / prevVolume) * 100)}`, dir };
 }
 
-export function legendParts({ bar, prev, isIndex, period }: LegendBar): LegendParts {
-  const hasPrev = prev !== null && prev.c !== 0;
-  const chg = hasPrev ? bar.c - prev.c : 0;
+export function legendParts({ bar, prev, isIndex, period }: LegendBar, quotePreviousClose: number | null = null): LegendParts {
+  const previousClose = quotePreviousClose ?? prev?.c ?? 0;
+  const hasPrev = previousClose !== 0;
+  const chg = hasPrev ? bar.c - previousClose : 0;
   return {
     close: formatPrice(bar.c, isIndex),
-    change: hasPrev ? `${formatChange(chg, isIndex)}  ${formatPercent((chg / prev.c) * 100)}` : "",
+    change: hasPrev ? `${formatChange(chg, isIndex)}  ${formatPercent((chg / previousClose) * 100)}` : "",
     dir: direction(chg),
     time: formatBarTime(bar.t, period),
     cells: [
@@ -287,7 +289,8 @@ export class Legend {
   private lastShownIsFuture = false;
   private lastShownIsIndex = false;
   private lastShownExpected: LegendExpectedQuote | null = null;
-  private expectedTitle: TitleParts | null = null;
+  private lastShownPreviousClose: number | null = null;
+  private quotedTitle: QuotedTitle | null = null;
   private readonly expectedMark = el("span", "", EXPECTED_MARK);
   private readonly expectedSpoken = el("span", "sr-only", "예상체결");
   private lastShownPeriod: Period | null = null;
@@ -481,11 +484,12 @@ export class Legend {
     this.body.prepend(this.ohlcLine);
   }
 
-  show(v: LegendBar | null, pointed = false, expected: LegendExpectedQuote | null = null): void {
+  show(v: LegendBar | null, pointed = false, expected: LegendExpectedQuote | null = null, quotePreviousClose: number | null = null): void {
     if (
       v !== null
       && this.pointed === pointed
       && expected === this.lastShownExpected
+      && quotePreviousClose === this.lastShownPreviousClose
       && v.bar === this.lastShownBar
       && v.prev === this.lastShownPrev
       && v.isCurrent === this.lastShownIsCurrent
@@ -520,6 +524,7 @@ export class Legend {
     this.lastShownLegend = this.display.showLegend;
     this.lastShownOhlcChange = withChange;
     this.lastShownExpected = expected;
+    this.lastShownPreviousClose = quotePreviousClose;
     if (!v) {
       this.lastShownBar = null;
       return;
@@ -530,11 +535,11 @@ export class Legend {
     this.lastShownIsFuture = v.isFuture === true;
     this.lastShownIsIndex = v.isIndex;
     this.lastShownPeriod = v.period;
-    const parts = legendParts(v);
+    const parts = legendParts(v, quotePreviousClose);
     const title = expected === null ? parts : expectedTitle(expected, v.isIndex);
-    this.reserveExpectedTitle(expected === null ? null : title);
     const dir = DIR_CLASS[title.dir];
     const closeText = expected === null ? title.close : `${title.close}${EXPECTED_MARK}`;
+    if (!pointed) this.reserveQuotedTitle(expected === null && quotePreviousClose === null ? null : { close: closeText, change: title.change });
     if (this.lastCloseText !== closeText) {
       this.lastCloseText = closeText;
       this.price.fields.close.textContent = title.close;
@@ -583,10 +588,10 @@ export class Legend {
     }
   }
 
-  private reserveExpectedTitle(next: TitleParts | null): void {
-    const shape = (title: TitleParts | null) => (title === null ? "" : valueShape(`${title.close} ${title.change}`));
-    const changed = shape(this.expectedTitle) !== shape(next);
-    this.expectedTitle = next;
+  private reserveQuotedTitle(next: QuotedTitle | null): void {
+    const shape = (title: QuotedTitle | null) => (title === null ? "" : valueShape(`${title.close} ${title.change}`));
+    const changed = shape(this.quotedTitle) !== shape(next);
+    this.quotedTitle = next;
     if (changed) this.fit("content");
   }
 
@@ -791,15 +796,13 @@ export class Legend {
     const hasFuture = this.layout.price.future.values.length > 0;
     const price = priceFields(hasFuture);
     price.row.hidden = !this.layout.present;
-    const expectedTexts: Partial<Record<keyof PriceAlternatives, string>> = this.expectedTitle === null
-      ? {}
-      : { close: `${this.expectedTitle.close}${EXPECTED_MARK}`, change: this.expectedTitle.change };
+    const quotedTexts: Partial<Record<keyof PriceAlternatives, string>> = this.quotedTitle ?? {};
     const field = (name: keyof PriceAlternatives): LegendField => {
       const element = price.fields[name];
       const alternatives = this.layout.price[name].values;
       element.hidden = alternatives.length === 0;
       element.textContent = alternatives[0] ?? "";
-      return { element, alternatives, overlay: expectedTexts[name] };
+      return { element, alternatives, overlay: quotedTexts[name] };
     };
     const fields = headInChart ? [field("close"), field("change"), field("time"), field("fetched")] : [];
     if (headInChart && hasFuture) fields.push(field("future"));
