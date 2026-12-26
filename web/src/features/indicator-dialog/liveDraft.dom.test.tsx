@@ -2,10 +2,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { ichimokuPalette } from "../../chart/indicators/ichimokuCloud";
-import { initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
+import { colorLine, editablePartsOf, initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { resolvePartColor, type ThemeTokens } from "../../chart/theme";
-import { PALETTE_HEX } from "../../lib/colors";
+import { PALETTE_HEX, PALETTE_TABLE } from "../../lib/colors";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IndicatorSettingsForm } from "./IndicatorSettingsForm";
@@ -151,30 +151,31 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
   let revert = () => {};
 
   render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={(fn) => { revert = fn; }} />);
+  const values = within(screen.getByRole("region", { name: "설정값" }));
 
   await waitFor(() => {
-    expect(screen.getByRole("switch", { name: "구름대" }).getAttribute("aria-checked")).toBe("true");
+    expect(values.getByRole("switch", { name: "구름대" }).getAttribute("aria-checked")).toBe("true");
   });
   expect(useLayoutStore.getState().revision).toBe(revisionBeforeMount);
 
-  fireEvent.click(screen.getByRole("switch", { name: "구름대" }));
+  fireEvent.click(values.getByRole("switch", { name: "구름대" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showCloud).toBe(false);
   });
-  expect(screen.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
-  expect(screen.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("false");
+  expect(values.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
+  expect(values.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("false");
 
-  fireEvent.click(screen.getByRole("switch", { name: "전환선" }));
+  fireEvent.click(values.getByRole("switch", { name: "전환선" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showConversion).toBe(false);
   });
 
-  fireEvent.click(screen.getByRole("switch", { name: "후행스팬" }));
+  fireEvent.click(values.getByRole("switch", { name: "후행스팬" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showLagging).toBe(false);
   });
 
-  fireEvent.click(screen.getByRole("button", { name: "구름대만 보기" }));
+  fireEvent.click(values.getByRole("button", { name: "구름대만 보기" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku).toEqual({
       showCloud: true,
@@ -186,15 +187,15 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       cloudOpacity: 0.18,
     });
   });
-  expect(screen.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
+  expect(values.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("true");
+  expect(values.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
 
-  fireEvent.change(screen.getByLabelText("구름대 불투명도"), { target: { value: "30" } });
+  fireEvent.change(values.getByLabelText("구름대 불투명도"), { target: { value: "30" } });
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.cloudOpacity).toBe(0.3);
   });
 
-  fireEvent.click(screen.getByRole("button", { name: "3" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "굵기" })).getByRole("button", { name: "3" }));
   const lineGroup = screen.getByRole("group", { name: "선 색" });
   fireEvent.click(within(lineGroup).getByRole("button", { name: /^테마 20 / }));
   await waitFor(() => {
@@ -228,7 +229,7 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
     expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "pal-teal-base", "pal-blue-soft", "ind-24"]);
   });
 
-  fireEvent.click(screen.getByRole("button", { name: "단기 (7·22·44)" }));
+  fireEvent.click(values.getByRole("button", { name: "단기 (7·22·44)" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.spec).toEqual({
       kind: "ichimoku",
@@ -405,7 +406,14 @@ const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style
   { name: "programFlow(share)", spec: { kind: "programFlow", view: "area", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true } },
 ];
 
-test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르지 않은 색상표·테마 스와치를 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async (entry) => {
+type ColorInvariantCase = (typeof COLOR_INVARIANT_CASES)[number];
+
+const colorTableLabelsOf = (spec: IndicatorSpec): string[] => [
+  ...(colorLine(spec) === null ? [] : ["선 색"]),
+  ...editablePartsOf(spec).map((part) => part.label),
+];
+
+function openColorTables(entry: ColorInvariantCase) {
   const cellId = firstCellId();
   const colors = entry.style?.colors ?? initialColorsFor(entry.spec, "ind-2");
   const id = useLayoutStore.getState().addIndicator(
@@ -414,39 +422,48 @@ test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르�
     { colors, width: 1, ...entry.style },
     placementOf(entry.spec),
   )!;
-  const initial = indicatorOf(id)!;
+  const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={indicatorOf(id)!} onRevertReady={() => {}} foldColors />);
+  return { id, tables: [...container.querySelectorAll<HTMLElement>(".color-table")] };
+}
 
-  const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={() => {}} foldColors />);
+const SWATCH_ROWS = [...PALETTE_TABLE.map((row) => row.label), "테마 색"];
+
+const swatchRowsOf = (table: HTMLElement) =>
+  [...table.querySelectorAll<HTMLElement>(".color-table-row")].map((row) => ({
+    label: row.getAttribute("aria-label"),
+    swatches: [...row.querySelectorAll<HTMLButtonElement>("button")],
+  }));
+
+test.each(COLOR_INVARIANT_CASES)("레지스트리 색상표 목록($name): 화면의 색상표와 스와치 줄이 색 불변식을 확인하는 목록과 같다", async (entry) => {
+  const { tables } = openColorTables(entry);
   await Promise.resolve();
-  const paletteGrids = [...container.querySelectorAll<HTMLElement>('[role="group"][aria-label="색상표"]')];
-  const themeRows = [...container.querySelectorAll<HTMLElement>('[role="group"][aria-label="테마 색"]')];
-  expect(paletteGrids.length).toBe(themeRows.length);
-
-  for (const grid of paletteGrids) {
-    const buttons = [...grid.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.length, `${entry.name} 색상표 스와치 개수`).toBe(40);
-    for (const button of buttons) {
-      const wasPressed = button.getAttribute("aria-pressed") === "true";
-      const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
-      fireEvent.click(button);
-      expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
-      if (!wasPressed) {
-        expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
-      }
-    }
+  expect(tables.map((table) => table.getAttribute("aria-label"))).toEqual(colorTableLabelsOf(entry.spec));
+  for (const table of tables) {
+    const rows = swatchRowsOf(table);
+    expect(rows.map((row) => row.label)).toEqual(SWATCH_ROWS);
+    expect(rows.slice(0, -1).flatMap((row) => row.swatches).length, `${entry.name} 색상표 스와치 개수`).toBe(40);
+    expect([8, 10], `${entry.name} 테마 스와치 개수`).toContain(rows.at(-1)!.swatches.length);
+    expect(table.querySelectorAll(".color-cell").length).toBe(rows.flatMap((row) => row.swatches).length);
   }
+});
 
-  for (const row of themeRows) {
-    const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")];
-    expect([8, 10], `${entry.name} 테마 스와치 개수`).toContain(buttons.length);
-    for (const button of buttons) {
-      const wasPressed = button.getAttribute("aria-pressed") === "true";
-      const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
-      fireEvent.click(button);
-      expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
-      if (!wasPressed) {
-        expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
-      }
+const SWATCH_ROW_CASES = COLOR_INVARIANT_CASES.flatMap((entry) =>
+  colorTableLabelsOf(entry.spec).flatMap((part, tableIndex) =>
+    SWATCH_ROWS.map((row, rowIndex) => ({ name: entry.name, part, row, entry, tableIndex, rowIndex }))));
+
+test.each(SWATCH_ROW_CASES)("레지스트리 색 불변식($name, $part, $row): 누르지 않은 스와치를 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async ({ entry, tableIndex, rowIndex }) => {
+  const { id, tables } = openColorTables(entry);
+  await Promise.resolve();
+  const { swatches } = swatchRowsOf(tables[tableIndex]!)[rowIndex]!;
+  expect(swatches.length).toBeGreaterThan(0);
+
+  for (const button of swatches) {
+    const wasPressed = button.getAttribute("aria-pressed") === "true";
+    const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
+    if (!wasPressed) {
+      expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
     }
   }
 });

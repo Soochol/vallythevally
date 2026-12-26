@@ -33,6 +33,9 @@ const BASES = [
   'x = 1\nif x > 0:\n    y = close\nelse:\n    y = open\nplot(y, "값")',
 ];
 
+const caretsOf = (base: string) => [...new Set([0, base.length, ...[...base.matchAll(/[(,=\n)*]/g)].map((match) => match.index + 1)])];
+const dropOffsetsOf = (base: string) => Array.from({ length: Math.floor(base.length / 3) + 1 }, (_, index) => index * 3);
+
 describe("조각 넣기", () => {
   it("빈 코드에는 새 plot 줄을 만든다", () => {
     expect(insert("", "sma").source).toBe('plot(sma(close, 20), "단순 이동평균")');
@@ -67,16 +70,11 @@ describe("조각 넣기", () => {
     expect(accepts(twice)).toBe(true);
   });
 
-  it("모든 항목은 어느 커서 자리에 넣어도 컴파일된다", () => {
+  it.each(BASES.flatMap((base, index) => caretsOf(base).map((caret) => ({ base, index, caret }))))("모든 항목은 어느 커서 자리에 넣어도 컴파일된다(코드 $index, 위치 $caret)", ({ base, caret }) => {
     const failed: unknown[] = [];
-    for (const base of BASES) {
-      const caretList = [...new Set([0, base.length, ...[...base.matchAll(/[(,=\n)*]/g)].map((match) => match.index + 1)])];
-      for (const one of ENTRIES) {
-        for (const caret of caretList) {
-          const plan = planInsert(base, { from: caret, to: caret }, one, accepts);
-          if (!plan || !accepts(plan.source)) failed.push([base, caret, one.name, plan?.source ?? null]);
-        }
-      }
+    for (const one of ENTRIES) {
+      const plan = planInsert(base, { from: caret, to: caret }, one, accepts);
+      if (!plan || !accepts(plan.source)) failed.push([base, caret, one.name, plan?.source ?? null]);
     }
     expect(failed.slice(0, 5)).toEqual([]);
   });
@@ -111,15 +109,11 @@ describe("끌어다 놓기", () => {
     expect([plan.kind, plan.label, plan.source]).toEqual(["line", "새 줄: RSI 그리기", `${source}\nplot(rsi(close, 14), "RSI")`]);
   });
 
-  it("모든 항목은 어느 자리에 놓아도 컴파일되는 코드를 만든다", () => {
+  it.each(BASES.flatMap((base, index) => dropOffsetsOf(base).map((offset) => ({ base, index, offset }))))("모든 항목은 어느 자리에 놓아도 컴파일되는 코드를 만든다(코드 $index, 위치 $offset)", ({ base, offset }) => {
     const failed: unknown[] = [];
-    for (const base of BASES) {
-      for (let offset = 0; offset <= base.length; offset += 3) {
-        for (const one of ENTRIES) {
-          const plan = planDrop(base, { offset, onText: true }, one, accepts);
-          if (!plan || !accepts(plan.source)) failed.push([base, offset, one.name, plan?.source ?? null]);
-        }
-      }
+    for (const one of ENTRIES) {
+      const plan = planDrop(base, { offset, onText: true }, one, accepts);
+      if (!plan || !accepts(plan.source)) failed.push([base, offset, one.name, plan?.source ?? null]);
     }
     expect(failed.slice(0, 5)).toEqual([]);
   });
