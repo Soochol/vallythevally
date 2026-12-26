@@ -86,13 +86,16 @@ export function OpsPage() {
           className="ops-panel"
         >
           {tab === "status" ? (
-            statusQuery.isPending ? (
-              <Skeleton label="서비스 상태를 불러오는 중" />
-            ) : statusQuery.isError || statusResult === undefined ? (
-              <ErrorState message="서비스 상태를 불러오지 못했습니다" retry={() => void statusQuery.refetch()} />
-            ) : (
-              <ServiceStatus status={statusResult.status} />
-            )
+            <ServiceStatus
+              status={statusQuery.isError ? null : (statusResult?.status ?? null)}
+              fallback={
+                statusQuery.isPending ? (
+                  <Skeleton label="서비스 상태를 불러오는 중" />
+                ) : (
+                  <ErrorState message="서비스 상태를 불러오지 못했습니다" retry={() => void statusQuery.refetch()} />
+                )
+              }
+            />
           ) : tab === "collector" ? (
             <CollectorBoard onDenied={handleCollectorDenied} />
           ) : tab === "broadcast" ? (

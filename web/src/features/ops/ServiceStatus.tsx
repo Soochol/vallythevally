@@ -4,6 +4,7 @@ import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import type { Tone } from "../collector-board/labels";
 import { Cell, Empty, Section, Status, Table, toneText } from "../collector-board/parts";
 import { ServiceControls } from "./ServiceControls";
+import { TrafficSection } from "./TrafficChart";
 import {
   AGE_WARN_SECS,
   ageDisplay,
@@ -218,11 +219,28 @@ function Assist({ assist }: { readonly assist: OpsStatus["assist"] }) {
   );
 }
 
-export function ServiceStatus({ status }: { readonly status: OpsStatus }) {
+export function ServiceStatus({ status, fallback }: { readonly status: OpsStatus | null; readonly fallback: ReactNode }) {
   return (
     <div className="ops-status">
+      {status === null ? fallback : <Summary status={status} />}
+      <TrafficSection />
+      {status !== null && <Details status={status} />}
+    </div>
+  );
+}
+
+function Summary({ status }: { readonly status: OpsStatus }) {
+  return (
+    <>
       <Attention status={status} />
       <Figures status={status} />
+    </>
+  );
+}
+
+function Details({ status }: { readonly status: OpsStatus }) {
+  return (
+    <>
       <ServiceControls use={status} />
       <div className="ops-columns">
         <div className="ops-column"><SharedData status={status} /></div>
@@ -235,6 +253,6 @@ export function ServiceStatus({ status }: { readonly status: OpsStatus }) {
           <Assist assist={status.assist} />
         </div>
       </div>
-    </div>
+    </>
   );
 }

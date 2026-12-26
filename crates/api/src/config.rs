@@ -112,6 +112,7 @@ pub struct ApiConfig {
 pub const DEFAULT_OPS_HUB_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_OPS_SOCKET_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_OPS_HUB_LIMITS_INTERVAL: Duration = Duration::from_secs(20);
+pub const DEFAULT_OPS_TRAFFIC_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug)]
 pub struct OperatorConfig {
@@ -122,6 +123,7 @@ pub struct OperatorConfig {
     pub hub_timeout: Duration,
     pub socket_timeout: Duration,
     pub hub_limits_interval: Duration,
+    pub traffic_poll_interval: Duration,
 }
 
 impl Default for OperatorConfig {
@@ -134,6 +136,7 @@ impl Default for OperatorConfig {
             hub_timeout: DEFAULT_OPS_HUB_TIMEOUT,
             socket_timeout: DEFAULT_OPS_SOCKET_TIMEOUT,
             hub_limits_interval: DEFAULT_OPS_HUB_LIMITS_INTERVAL,
+            traffic_poll_interval: DEFAULT_OPS_TRAFFIC_POLL_INTERVAL,
         }
     }
 }

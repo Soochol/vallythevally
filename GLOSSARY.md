@@ -399,6 +399,10 @@ _Avoid_: 내부 서버, 관리자 서버
 공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 운영 경로(`/v1/ops/*`). 상태·수집 조회(`GET`, 비운영자 `404`)는 읽기 전용으로 두고, 공지·전체 메시지 발송·운영 추천·글 숨김·사용자 제재 등 커뮤니티 운영 쓰기(비운영자 `403`)와 **방문자** 공개 범위·가입 설정·AI 보조 켜기·끄기와 하루 예산·사용 한도(실시간 연결 상한, **허브 몫** 가운데 방문자 몫, AI 사용 횟수, 로그인 메일 발송 수) 쓰기(비운영자 `404`)만 허용한다. 서버 프로세스·키·환경 변수 조작은 관리 채널에 남긴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 관리자 API, 어드민 엔드포인트
 
+**접속과 거절 기록**:
+`tikk-api`가 1분마다 남기는 합계 네 개. 실시간 연결 수, **방문자** 연결 수, 그 1분의 연결 거절 수와 읽기 거절 수다. 모르는 값은 0이 아니라 비어 있고, 30일이 지나면 지운다. **계정**, IP, 종목은 담지 않는다([ADR 0152](docs/adr/0152-connection-and-refusal-history-is-minute-totals-kept-thirty-days.md)).
+_Avoid_: 접속 로그, 방문 통계
+
 **운영자 역할**:
 공용 정문(`tikk-api`)의 닫힌 역할 열거형(`Role { Operator, CatalogEditor }`) 가운데 운영 화면과 카탈로그 게시 권한을 함께 갖는 역할. 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록)로 받아 메모리 집합으로 판정한다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 관리자 등급, 어드민 권한

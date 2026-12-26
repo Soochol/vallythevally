@@ -1,10 +1,12 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { OpsAssistCalls } from "./generated/contract/OpsAssistCalls";
 import type { OpsFeedLimits } from "./generated/contract/OpsFeedLimits";
 import type { OpsMailLimit } from "./generated/contract/OpsMailLimit";
 import type { OpsRealtimeLimits } from "./generated/contract/OpsRealtimeLimits";
 import type { OpsServiceSettings } from "./generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "./generated/contract/OpsStatus";
+import type { OpsTraffic } from "./generated/contract/OpsTraffic";
+import type { OpsTrafficRange } from "./generated/contract/OpsTrafficRange";
 import type { SignupGate } from "./generated/contract/SignupGate";
 import type { VisitorAccess } from "./generated/contract/VisitorAccess";
 import { useDocumentHidden } from "../lib/documentHidden";
@@ -118,4 +120,39 @@ function serviceChangeRequest(change: OpsServiceChange): { readonly path: string
 export function saveOpsServiceChange(change: OpsServiceChange): Promise<OpsServiceSettings> {
   const { path, body } = serviceChangeRequest(change);
   return sendJson<OpsServiceSettings>("POST", path, JSON.stringify(body));
+}
+
+export const OPS_TRAFFIC_PATH = "/v1/ops/traffic";
+export const OPS_TRAFFIC_REFRESH_MS = 60_000;
+
+export type OpsTrafficResult =
+  | { readonly kind: "ok"; readonly traffic: OpsTraffic }
+  | { readonly kind: "denied" };
+
+export async function fetchOpsTraffic(range: OpsTrafficRange, signal?: AbortSignal): Promise<OpsTrafficResult> {
+  try {
+    const traffic = await getJson<OpsTraffic>(`${OPS_TRAFFIC_PATH}?range=${range}`, signal);
+    return { kind: "ok", traffic };
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.code === "not_found") {
+      return { kind: "denied" };
+    }
+    throw error;
+  }
+}
+
+export function opsTrafficQuery(range: OpsTrafficRange, hidden: boolean) {
+  return queryOptions({
+    queryKey: ["ops", "traffic", range] as const,
+    queryFn: ({ signal }) => fetchOpsTraffic(range, signal),
+    refetchInterval: (query) => (hidden || query.state.data?.kind === "denied" ? false : OPS_TRAFFIC_REFRESH_MS),
+    refetchIntervalInBackground: false,
+    staleTime: OPS_TRAFFIC_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useOpsTraffic(range: OpsTrafficRange) {
+  return useQuery(opsTrafficQuery(range, useDocumentHidden()));
 }

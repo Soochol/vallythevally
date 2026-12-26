@@ -10,7 +10,7 @@ use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistCalls, OpsAssistChange, OpsAssistControl, OpsAssistSettings, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsConnectionUse, OpsFeedLatency, OpsFeedLimits, OpsHubStatus, OpsMailControl, OpsMailLimit, OpsQueryLanes, OpsReadClass, OpsReads, OpsRealtimeLimits, OpsRejections, OpsScreenerCopy, OpsServiceSettings, OpsSignup, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, OpsUsageCeilings, OpsVisitorAccessChange, Role, SignupGate, VisitorAccess};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistCalls, OpsAssistChange, OpsAssistControl, OpsAssistSettings, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsConnectionUse, OpsFeedLatency, OpsFeedLimits, OpsHubStatus, OpsMailControl, OpsMailLimit, OpsQueryLanes, OpsReadClass, OpsReads, OpsRealtimeLimits, OpsRejections, OpsScreenerCopy, OpsServiceSettings, OpsSignup, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsTraffic, OpsTrafficRange, OpsUpstream, OpsUsageCeilings, OpsVisitorAccessChange, Role, SignupGate, VisitorAccess};
 use contract::orders_user::{order_answer_limit_module, OrderAuditResultRequest, OrderIntentBatchItem, OrderIntentBatchReply, OrderResultBatchItem, OrderResultBatchReply, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
@@ -250,6 +250,8 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OpsTapStatus>(),
         generated::<OpsFeedLatency>(),
         generated::<OpsConnectionUse>(),
+        generated::<OpsTraffic>(),
+        generated::<OpsTrafficRange>(),
         generated::<OpsRealtimeLimits>(),
         generated::<OpsFeedLimits>(),
         generated::<OpsAssistCalls>(),

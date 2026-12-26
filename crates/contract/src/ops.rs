@@ -262,6 +262,32 @@ pub struct OpsConnectionUse {
     pub rejected: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OpsTrafficRange {
+    Today,
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsTraffic {
+    pub range: OpsTrafficRange,
+    #[ts(type = "number")]
+    pub from: i64,
+    pub step_secs: u32,
+    pub connections: Vec<Option<u32>>,
+    pub visitor_connections: Vec<Option<u32>>,
+    #[ts(type = "Array<number | null>")]
+    pub refused_connections: Vec<Option<u64>>,
+    #[ts(type = "Array<number | null>")]
+    pub refused_reads: Vec<Option<u64>>,
+    pub unknown_minutes: Vec<u32>,
+}
+
 pub const MAX_REALTIME_CONNECTIONS: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

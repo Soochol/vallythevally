@@ -69,11 +69,7 @@ impl StatusBoard {
         OpsStatus {
             accounts: OpsAccounts { count: accounts.into(), limit: account_limit },
             reads: OpsReads {
-                rejections: READ_CLASSES
-                    .iter()
-                    .map(|(class, shown)| OpsRejections { class: *shown, count: state.rejected_reads(*class) })
-                    .chain([OpsRejections { class: OpsReadClass::ClientIp, count: state.admission.refused_requests() }])
-                    .collect(),
+                rejections: read_rejections(state),
                 query_lanes: query_lanes.into(),
                 backtest: reads.map(backtest_queue).into(),
             },
@@ -89,16 +85,24 @@ impl StatusBoard {
     }
 }
 
-async fn hub_health(state: &AppState) -> Option<OpsHubHealth> {
+pub(super) fn read_rejections(state: &AppState) -> Vec<OpsRejections> {
+    READ_CLASSES
+        .iter()
+        .map(|(class, shown)| OpsRejections { class: *shown, count: state.rejected_reads(*class) })
+        .chain([OpsRejections { class: OpsReadClass::ClientIp, count: state.admission.refused_requests() }])
+        .collect()
+}
+
+pub(super) async fn hub_health(state: &AppState) -> Option<OpsHubHealth> {
     state.hub_link.as_ref()?.health().await
 }
 
-fn connections(health: OpsHubHealth) -> Option<OpsConnectionUse> {
+pub(super) fn connections(health: OpsHubHealth) -> Option<OpsConnectionUse> {
     let rejected = health.rejected_connections?.saturating_add(health.rejected_visitor_connections?);
     Some(OpsConnectionUse { connections: health.connections?, limit: health.max_connections?, rejected })
 }
 
-fn visitors(health: OpsHubHealth) -> Option<OpsConnectionUse> {
+pub(super) fn visitors(health: OpsHubHealth) -> Option<OpsConnectionUse> {
     Some(OpsConnectionUse { connections: health.visitor_connections?, limit: health.max_visitor_connections?, rejected: health.rejected_visitor_connections? })
 }
 

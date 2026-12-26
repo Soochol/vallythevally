@@ -346,6 +346,7 @@ async fn front_with(reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider
     let mut config = harness.config.clone();
     config.public_url = api::config::PublicUrl::parse(&base).unwrap();
     config.operator.accounts.insert(account_of(&harness, &mut operator).await);
+    config.operator.traffic_poll_interval = Duration::from_secs(3600);
     configure(&mut config.operator);
     let assist = match provider {
         Some(provider) => api::script_assist::Assist::with_provider(Default::default(), Some(provider), harness.clock.clone()),
