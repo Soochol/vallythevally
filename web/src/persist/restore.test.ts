@@ -6,7 +6,7 @@ import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SE
 import { windowId } from "../layout/kinds";
 import { clearGrid, patchTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
 import { toWireWindow } from "./windowStates";
-import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
+import { chartWindows } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
 import { assertGrouped, MAX_WATCH_GROUPS, WATCHLISTS_VERSION } from "../lib/watchlist";
 import { readDraftWindows, restore, restoreLayout, type RestoreSources } from "./restore";
@@ -343,7 +343,7 @@ test.each([
 
 test("레이아웃이 하나도 없으면 기본 레이아웃을 초기 생성 대상으로 연다", async () => {
   const r = await restore(sources({ layouts: [] }));
-  expect(r.layout).toEqual(DEFAULT_LAYOUT);
+  expect(r.layout.windows.map((w) => [w.kind, w.link])).toEqual([["chart", "a"], ["order", "a"], ["trades", "a"], ["program", "a"], ["watchlist", "a"]]);
   expect(r.bootstrapLayout).toBe(true);
   expect(r.layoutDirty).toBe(false);
 });

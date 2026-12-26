@@ -107,7 +107,7 @@ test("잘린 관심종목 이름에 마우스를 올려도 커스텀·기본 툴
   await expect(watchName(page, "0000D0")).toHaveAttribute("title", LONG_NAME);
 });
 
-test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단추에만 이름이나 닫을 수 없는 이유가 뜨고 나머지는 키보드 초점에서만 단축키가 뜬다", async ({ page, scenario }) => {
+test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단추에만 이름이나 닫을 수 없는 이유가 뜨고 보이는 글자와 이름이 같은 단추에는 뜨지 않는다", async ({ page, scenario }) => {
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
@@ -139,7 +139,7 @@ test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단�
 
   await day.focus();
   await page.clock.runFor(1000);
-  await expect(tip(page)).toHaveText("일D");
+  await expect(tip(page)).toHaveCount(0);
   await trendline.focus();
   await page.clock.runFor(1000);
   await expect(tip(page)).toContainText("추세선");

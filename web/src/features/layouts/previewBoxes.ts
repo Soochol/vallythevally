@@ -1,7 +1,7 @@
 import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { type Area, clamp, workArea } from "../../layout/canvas/geometry";
 import { fitDock } from "../../layout/dock/fit";
-import { presetPlacementFor } from "../../layout/presets";
+import { placementForUnplaced } from "../../layout/presets";
 import { isTucked, visibleDock } from "../../layout/tucked";
 import { layoutDock } from "../../layout/dock/geometry";
 import { canvasFromDock, dockFromCanvas } from "../../layout/modes";
@@ -58,7 +58,7 @@ export function previewBoxes(input: {
     const area = canvasArea ?? DEFAULT_CANVAS_AREA;
     const canvas = placement.canvas === null && placement.dock !== null
       ? canvasFromDock(fitDock(placement.dock, [first, ...rest]), [first, ...rest], { dock: { area, gap: DOCK_GAP }, canvas: area }, placement.tucked)
-      : fitCanvas(placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null), refs, area, placement.tucked);
+      : fitCanvas(placement.canvas ?? (placement.dock === null ? placementForUnplaced(windows)?.canvas ?? null : null), refs, area, placement.tucked);
     const rects = rectsForArea(canvas, refs, area);
     const boxes: PreviewBox[] = [];
     for (const id of canvas.order) {
