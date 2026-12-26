@@ -107,6 +107,8 @@ struct KiwoomOpenOrderRow {
     #[serde(default)]
     oso_qty: String,
     #[serde(default)]
+    cntr_qty: String,
+    #[serde(default)]
     io_tp_nm: String,
     #[serde(default)]
     trde_tp: String,
@@ -150,7 +152,8 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
         }
         let limit = won(&row.ord_pric)?;
         let trigger = if row.stop_pric.trim().is_empty() { 0 } else { won(&row.stop_pric)? };
-        let waiting = is_stop_limit_label(&row.trde_tp) && trigger > 0 && limit > 0 && remaining == quantity;
+        let filled = if row.cntr_qty.trim().is_empty() { 0 } else { unsigned(&row.cntr_qty)? };
+        let waiting = is_stop_limit_label(&row.trde_tp) && trigger > 0 && limit > 0 && filled == 0;
         let price = if waiting { OrderPrice::StopLimit { trigger, limit } } else { price_from_label(&row.trde_tp, limit) };
         let credit = row.io_tp_nm.contains("신용");
         out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
@@ -529,10 +532,14 @@ mod tests {
     }
 
     #[test]
-    fn open_orders_read_a_partly_filled_stop_as_a_fired_limit() {
-        let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({"oso": [{"ord_no": "0001", "stk_cd": "005930", "ord_qty": "10", "ord_pric": "198000", "oso_qty": "4", "cntr_qty": "6", "stop_pric": "197000", "io_tp_nm": "+현금매수", "trde_tp": "스톱지정가", "tm": "091500", "stex_tp": "1"}]})).unwrap();
-        let open = kiwoom_open_orders(&[page], &BrokerAccountNo::parse("12345678").unwrap(), 1_764_460_800_000).unwrap();
-        assert_eq!(open[0].price, OrderPrice::Limit { price: 198_000 });
+    fn open_orders_read_a_partly_filled_stop_as_a_fired_limit_and_a_partly_cancelled_one_as_waiting() {
+        let read = |filled: &str| {
+            let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({"oso": [{"ord_no": "0001", "stk_cd": "005930", "ord_qty": "10", "ord_pric": "198000", "oso_qty": "4", "cntr_qty": filled, "stop_pric": "197000", "io_tp_nm": "+현금매수", "trde_tp": "스톱지정가", "tm": "091500", "stex_tp": "1"}]})).unwrap();
+            kiwoom_open_orders(&[page], &BrokerAccountNo::parse("12345678").unwrap(), 1_764_460_800_000).unwrap()[0].price
+        };
+        assert_eq!(read("6"), OrderPrice::Limit { price: 198_000 });
+        assert_eq!(read("0"), OrderPrice::StopLimit { trigger: 197_000, limit: 198_000 });
+        assert_eq!(read(""), OrderPrice::StopLimit { trigger: 197_000, limit: 198_000 });
     }
 
     #[test]

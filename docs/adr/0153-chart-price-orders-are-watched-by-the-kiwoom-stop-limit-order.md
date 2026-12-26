@@ -19,7 +19,7 @@
 
 ### 읽기
 
-- **발동 전인지는 미체결 조회의 `stop_pric`로 안다**(`crates/kiwoom-core/src/account.rs`). 미체결수량이 주문수량보다 적은 주문은 `stop_pric`가 있어도 발동한 지정가로 읽는다. 실시간 주문 통지에는 스톱가가 없으므로, 발동 전 스톱의 접수와 정정 통지를 받으면 미체결을 다시 조회한다.
+- **발동 전인지는 미체결 조회의 `stop_pric`로 안다**(`crates/kiwoom-core/src/account.rs`). 체결량(`cntr_qty`)이 있는 주문은 `stop_pric`가 있어도 발동한 지정가로 읽는다. 실시간 주문 통지에는 스톱가가 없으므로, 발동 전 스톱의 접수와 정정 통지를 받으면 미체결을 다시 조회한다.
 - **결과를 모르는 스톱지정가는 다시 보내지 않고 조회로 맞춘다**([ADR 0083](0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)).
 
 ## 받아들인 대가
