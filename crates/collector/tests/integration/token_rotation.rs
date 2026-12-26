@@ -252,7 +252,7 @@ async fn a_failed_revoke_reissues_that_key_alerts_once_and_leaves_the_other_keys
     assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (1, 1));
     let alerts = rotation_alerts(&harness);
     assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 토큰을 폐기하지 못했습니다"), "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01(06:00 회차): 토큰을 폐기하지 못했습니다"), "{alerts:?}");
     assert_eq!(file_token(&harness, "collect-01"), Some(seed_value("collect-01")), "키움이 폐기를 못 받았으면 같은 토큰이 돌아온다");
     assert_eq!(file_token(&harness, "collect-02"), Some(seed_value("collect-02")));
     assert_eq!(file_token(&harness, "spare-01"), Some(seed_value("spare-01")));
@@ -271,7 +271,7 @@ async fn a_failed_issue_after_a_revoke_is_retried_after_the_issue_interval_witho
     assert!((600..=661).contains(&gaps_between(&issues)[0]), "{issues:?}");
     let alerts = rotation_alerts(&harness);
     assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 토큰을 받지 못했습니다"), "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01(06:00 회차): 토큰을 받지 못했습니다"), "{alerts:?}");
     let token = file_token(&harness, "collect-01").expect("되살린 토큰");
     assert_ne!(token, seed_value("collect-01"));
     harness.finish().await;
@@ -387,7 +387,7 @@ async fn a_halted_key_is_alerted_and_skipped_while_the_other_keys_are_rotated() 
     assert_eq!(harness.recorder.count("au10001"), 2);
     let alerts = rotation_alerts(&harness);
     assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert!(alerts[0].starts_with("토큰 재발급 collect-01: 멈춘 키라 건너뜁니다"), "{alerts:?}");
+    assert!(alerts[0].starts_with("토큰 재발급 collect-01(06:00 회차): 멈춘 키라 건너뜁니다"), "{alerts:?}");
     harness.finish().await;
 }
 
@@ -412,4 +412,42 @@ async fn a_shutdown_between_a_revoke_and_its_issue_still_issues_the_token() {
     harness.stop().await;
     assert_eq!((harness.recorder.count("au10002"), harness.recorder.count("au10001")), (1, 1));
     assert!(file_token(&harness, "collect-01").is_some_and(|token| token != seed_value("collect-01")));
+}
+
+async fn pool_gaps_after_a_failed_round(failed_round: KstTime, last_round: KstTime, watch_from: KstTime, watch_until: KstTime) -> Vec<String> {
+    let outage = Outage { api: "au10002", from: failed_round, until: failed_round.plus_secs(60) };
+    let harness = start_day_off(failed_round.plus_secs(-60), vec![outage], |name| {
+        let index = KEYS.iter().position(|key| *key == name).unwrap() as i64;
+        SeedKey::born(last_round.plus_secs(2 + 30 * index))
+    });
+    let pool = query_pool(&harness);
+    harness.until(watch_from).await;
+    let gaps = sample_query_pool(&harness, &pool, watch_until).await;
+    harness.finish().await;
+    gaps.iter().map(|gap| format!("{}~{} {}", gap.from, gap.until, gap.error)).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_evening_round_leaves_no_query_gap_the_next_morning() {
+    let gaps = pool_gaps_after_a_failed_round(saturday(20, 5, 0), saturday(6, 0, 0), kst(day(22), 5, 40, 0), kst(day(22), 6, 15, 0)).await;
+    assert!(gaps.is_empty(), "조회 공백 {gaps:#?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_morning_round_leaves_no_query_gap_the_same_evening() {
+    let gaps = pool_gaps_after_a_failed_round(saturday(6, 0, 0), friday_evening(), saturday(19, 40, 0), saturday(20, 20, 0)).await;
+    assert!(gaps.is_empty(), "조회 공백 {gaps:#?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_while_tokens_near_their_expiry_empties_one_key_and_spares_the_usable_ones() {
+    let outage = Outage { api: "au10001", from: saturday(12, 0, 0), until: saturday(12, 30, 0) };
+    let harness = start_day_off(saturday(12, 0, 0), vec![outage], |_| SeedKey::born(kst(day(20), 12, 12, 0)));
+    harness.until(saturday(12, 1, 50)).await;
+    assert_eq!(revoked_names(&harness), ["collect-01"]);
+    harness.until(saturday(12, 45, 0)).await;
+    for name in KEYS {
+        assert!(file_token(&harness, name).is_some_and(|token| token != seed_value(name)), "{name}");
+    }
+    harness.finish().await;
 }

@@ -2327,3 +2327,57 @@ async fn morning_daemon_falls_back_to_previous_sector_file_when_ka10101_fails() 
     assert_eq!(reg_0u.wire_items(), ["001", "101", "201"]);
     harness.finish().await;
 }
+
+async fn telegrams_about_failed_revokes(failing_rounds: &[KstTime]) -> Vec<String> {
+    let hook = FakeTelegram::start(Vec::new(), Answer::Accept).await;
+    let folder = tempfile::tempdir().unwrap();
+    let day = |date: u8| KstDate::new(2026, 11, date).unwrap();
+    let harness = Harness::start(Config {
+        start: kst(day(21), 5, 0, 0),
+        outages: failing_rounds.iter().map(|round| Outage { api: "au10002", from: *round, until: round.plus_secs(25 * 60) }).collect(),
+        telegram: Some(hook.telegram(folder.path())),
+        seed_history: false,
+        seed_today_raw: false,
+        ..Config::default()
+    });
+    harness.until(kst(day(24), 9, 0, 0)).await;
+    for _ in 0..200 {
+        sleep(Duration::from_secs(1)).await;
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    harness.finish().await;
+    let texts: Vec<String> = hook.requests.lock().unwrap().iter().map(|request| request.text.clone()).collect();
+    texts.into_iter().filter(|text| text.contains("정기 토큰 재발급 실패")).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_reissue_round_on_a_day_off_is_told_once_in_the_next_morning_brief() {
+    let saturday = KstDate::new(2026, 11, 21).unwrap();
+    for round in [kst(saturday, 6, 0, 0), kst(saturday, 20, 5, 0)] {
+        let told = telegrams_about_failed_revokes(&[round]).await;
+        assert_eq!(told.len(), 1, "{round}: {told:#?}");
+        assert!(told[0].contains("장전 시세 수신 준비 점검"), "{told:#?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_reissue_rounds_in_the_morning_and_the_evening_of_one_day_are_told_separately() {
+    let monday = KstDate::new(2026, 11, 23).unwrap();
+    let told = telegrams_about_failed_revokes(&[kst(monday, 6, 0, 0), kst(monday, 20, 5, 0)]).await;
+    assert_eq!(told.len(), 2, "{told:#?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_issue_in_flight_at_the_close_does_not_cancel_the_evening_round() {
+    let harness = Harness::start(Config { start: at(6, 0, 0), ..Config::default() });
+    harness.until(at(20, 4, 0)).await;
+    *harness.kiwoom.token_latency.lock().unwrap() = Duration::from_secs(3);
+    let before = harness.recorder.count("au10002");
+    harness.until(at(20, 4, 59)).await;
+    harness.launcher.child("collect-01").emit(Event::TokenInvalid { generation: 1 });
+    harness.until(at(20, 15, 0)).await;
+    let alerts: Vec<String> = harness.status_now().alerts.into_iter().map(|alert| alert.message).filter(|text| text.contains("토큰 재발급")).collect();
+    assert!(alerts.is_empty(), "{alerts:?}");
+    assert_eq!(harness.recorder.count("au10002") - before, 2, "방금 새로 받은 collect-01만 건너뛴다");
+    harness.finish().await;
+}
