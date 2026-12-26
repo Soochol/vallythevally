@@ -3,6 +3,7 @@ import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
 import { useAppUpdateStore } from "../stores/appUpdate";
+import { useRelayLimitsStore } from "../stores/relayLimits";
 import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { accountLink, browserAccountLinkDeps } from "./accountLink";
@@ -15,7 +16,7 @@ import { browserEnginePortDeps, EnginePort } from "./enginePort";
 import type { DirectEngine } from "./router";
 import { browserSeatWantsDeps, SeatWants } from "./seats";
 import { FeedHub } from "./hub";
-import { TAB_HEARTBEAT_MS, type TabMessage, type WorkerMessage } from "./protocol";
+import { TAB_HEARTBEAT_MS, type TabMessage, type TicketHolder, type WorkerMessage } from "./protocol";
 import { browserHubDeps } from "./socket";
 import { browserDeviceSigner, fetchRtTicket, fetchVisitorTicket } from "./ticket";
 
@@ -46,26 +47,28 @@ function inPageLink(): WorkerLink {
   return portLink(channel.port1);
 }
 
-function startFeed(openShared: () => WorkerLink, url: string, ticket: () => Promise<string>, hiddenRelease: HiddenRelease | null): HubFeed {
+function startFeed(openShared: () => WorkerLink, url: string, ticket: () => Promise<string>, holder: TicketHolder, hiddenRelease: HiddenRelease | null): HubFeed {
   const link = typeof SharedWorker === "function" ? openShared() : inPageLink();
-  const feed = new HubFeed(link, async () => ({ url, ticket: await ticket() }), browserPageLife(), hiddenRelease);
+  const feed = new HubFeed(link, async () => ({ url, ticket: await ticket(), holder }), browserPageLife(), hiddenRelease);
   feed.watchOutdated(() => useAppUpdateStore.getState().note("feed"));
   return feed;
 }
 
 export function startHubFeed(url: string): HubFeed {
   const signer = browserDeviceSigner();
-  return startFeed(() => accountLink(browserAccountLinkDeps(sharedWorkerLink)), url, () => fetchRtTicket(signer), null);
+  return startFeed(() => accountLink(browserAccountLinkDeps(sharedWorkerLink)), url, () => fetchRtTicket(signer), "account", null);
 }
 
 export function startVisitorHubFeed(url: string): HubFeed {
-  return startFeed(() => sharedWorkerLink("tikk-feed-visitor"), url, () => fetchVisitorTicket(), {
+  const feed = startFeed(() => sharedWorkerLink("tikk-feed-visitor"), url, () => fetchVisitorTicket(), "visitor", {
     afterMs: VISITOR_HIDDEN_RELEASE_MS,
     later: (run, ms) => {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
   });
+  feed.watchSymbolLimit((symbols) => useRelayLimitsStore.getState().noteVisitorSymbols(symbols));
+  return feed;
 }
 
 export interface DirectRuntime {

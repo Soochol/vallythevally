@@ -39,7 +39,7 @@ async fn run() -> Result<(), String> {
         .shared_dir
         .clone()
         .map(|dir| spawn_whale_producer(dir, clock.clone(), ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
-    let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), account_symbols: settings.account_symbols, ..HubConfig::default() };
+    let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), account_symbols: settings.account_symbols, visitor_symbols: settings.visitor_symbols, ..HubConfig::default() };
     let (hub, _hub_task) = spawn_hub(settings.hub, hub_config, ingest_rx, demand_tx);
     let collected = spawn_collected_watcher(settings.collector_plan_dir.clone(), move || today.now().kst_date().yyyymmdd().parse().unwrap_or(0), hub.clone(), COLLECTED_POLL).await;
     let commands = spawn_tap(TapConfig::new(settings.tap_dir.clone()), clock, collected.plan.clone(), ingest_events).0;
@@ -53,7 +53,7 @@ async fn run() -> Result<(), String> {
         let _ = commands.send(IngestCommand::HubGone(hub_id)).await;
     });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
-    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), max_visitor_connections_per_address = settings.max_visitor_connections_per_address.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
+    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), max_visitor_connections_per_address = settings.max_visitor_connections_per_address.get(), account_symbols = settings.account_symbols, visitor_symbols = settings.visitor_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
     let limits = ConnectionLimits {
         max_connections: settings.max_connections,
         max_connections_per_account: settings.max_connections_per_account,

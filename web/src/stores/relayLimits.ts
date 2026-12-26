@@ -22,12 +22,16 @@ export function relayLimitReasonOf(reason: FeedRejectReason): RelayLimitReason |
 
 interface RelayLimitsState {
   readonly reasons: Readonly<Record<SymbolCode, RelayLimitReason>>;
+  readonly visitorSymbols: number | null;
+  noteVisitorSymbols(symbols: number): void;
   limit(symbol: SymbolCode, reason: RelayLimitReason): void;
   release(symbol: SymbolCode): void;
 }
 
 export const useRelayLimitsStore = create<RelayLimitsState>()((set) => ({
   reasons: {},
+  visitorSymbols: null,
+  noteVisitorSymbols: (visitorSymbols) => set({ visitorSymbols }),
   limit: (symbol, reason) => set((state) => (state.reasons[symbol] === reason ? state : { reasons: { ...state.reasons, [symbol]: reason } })),
   release: (symbol) =>
     set((state) => {

@@ -50,6 +50,8 @@ export class HubFeed {
   private readonly wants = new Map<StreamId, Want>();
   private readonly linkWatchers = new Set<(state: HubLinkState) => void>();
   private readonly outdatedWatchers = new Set<() => void>();
+  private readonly symbolLimitWatchers = new Set<(symbols: number) => void>();
+  private symbolLimit: number | null = null;
   private linkState: HubLinkState = "pending";
   private outdated = false;
   private gone = false;
@@ -152,6 +154,12 @@ export class HubFeed {
     this.outdatedWatchers.add(listener);
     if (this.outdated) listener();
     return () => this.outdatedWatchers.delete(listener);
+  }
+
+  watchSymbolLimit(listener: (symbols: number) => void): () => void {
+    this.symbolLimitWatchers.add(listener);
+    if (this.symbolLimit !== null) listener(this.symbolLimit);
+    return () => this.symbolLimitWatchers.delete(listener);
   }
 
   close(): void {
@@ -272,6 +280,10 @@ export class HubFeed {
         ).finally(() => {
           this.pending = null;
         });
+        return;
+      case "symbol_limit":
+        this.symbolLimit = message.symbols;
+        for (const listener of this.symbolLimitWatchers) listener(message.symbols);
         return;
       case "outdated":
         if (this.outdated) return;

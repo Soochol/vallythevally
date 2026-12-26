@@ -110,7 +110,8 @@ pub(crate) async fn send_login(state: &AppState, headers: &HeaderMap, outgoing: 
         offer_hash: outgoing.offer_hash,
         email: outgoing.email.clone(),
     };
-    let (expires_at, send) = match state.store.reserve_email_login(login, now, delivery.daily_limit).await? {
+    let daily_limit = state.store.mail_limit().await?.map_or(delivery.daily_limit, |limit| limit.daily_limit);
+    let (expires_at, send) = match state.store.reserve_email_login(login, now, daily_limit).await? {
         SendSlot::Reserved { expires_at, send } => (expires_at, send),
         SendSlot::Limited { retry_at } => return Err(ApiError::mail_limited((retry_at - now).max(1))),
     };

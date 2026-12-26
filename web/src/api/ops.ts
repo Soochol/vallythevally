@@ -1,4 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { OpsAssistCalls } from "./generated/contract/OpsAssistCalls";
+import type { OpsFeedLimits } from "./generated/contract/OpsFeedLimits";
+import type { OpsMailLimit } from "./generated/contract/OpsMailLimit";
 import type { OpsRealtimeLimits } from "./generated/contract/OpsRealtimeLimits";
 import type { OpsServiceSettings } from "./generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "./generated/contract/OpsStatus";
@@ -80,7 +83,10 @@ export type OpsServiceChange =
   | { readonly kind: "max_accounts"; readonly maxAccounts: number }
   | { readonly kind: "realtime_limits"; readonly limits: OpsRealtimeLimits }
   | { readonly kind: "assist_enabled"; readonly enabled: boolean }
-  | { readonly kind: "assist_budget"; readonly dailyBudgetMicros: number };
+  | { readonly kind: "assist_budget"; readonly dailyBudgetMicros: number }
+  | { readonly kind: "feed_limits"; readonly limits: OpsFeedLimits }
+  | { readonly kind: "assist_calls"; readonly calls: OpsAssistCalls }
+  | { readonly kind: "mail_limit"; readonly limit: OpsMailLimit };
 
 function serviceChangeRequest(change: OpsServiceChange): { readonly path: string; readonly body: object } {
   switch (change.kind) {
@@ -96,6 +102,12 @@ function serviceChangeRequest(change: OpsServiceChange): { readonly path: string
       return { path: "/v1/ops/assist", body: { enabled: change.enabled } };
     case "assist_budget":
       return { path: "/v1/ops/assist", body: { dailyBudgetMicros: change.dailyBudgetMicros } };
+    case "feed_limits":
+      return { path: "/v1/ops/feed-limits", body: change.limits };
+    case "assist_calls":
+      return { path: "/v1/ops/assist-calls", body: change.calls };
+    case "mail_limit":
+      return { path: "/v1/ops/mail-limit", body: change.limit };
     default: {
       const _exhaustive: never = change;
       return _exhaustive;

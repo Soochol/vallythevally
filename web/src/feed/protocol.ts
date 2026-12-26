@@ -43,7 +43,10 @@ export type TabMessage =
 export interface TicketReply {
   readonly url: string;
   readonly ticket: string;
+  readonly holder: TicketHolder;
 }
+
+export type TicketHolder = "account" | "visitor";
 
 export type HubLinkState = "pending" | "open" | "lost";
 
@@ -51,6 +54,7 @@ export type WorkerMessage =
   | { readonly type: "event"; readonly event: HubEvent }
   | { readonly type: "need_ticket" }
   | { readonly type: "outdated" }
+  | { readonly type: "symbol_limit"; readonly symbols: number }
   | { readonly type: "socket"; readonly state: HubLinkState };
 
 export const TAB_HEARTBEAT_MS = 10_000;
@@ -60,6 +64,7 @@ export const CONNECTION_LIMIT_CLOSE_CODE = 4029;
 export const CONNECTION_LIMIT_RETRY_MS = 60_000;
 export const spreadDelay = (delayMs: number, random: number): number => Math.round(delayMs * (1 + random));
 export const TICKET_WAIT_MS = 10_000;
+export const SYMBOL_LIMIT_WAIT_MS = 1_000;
 export const SOCKET_OPEN_WAIT_MS = 15_000;
 export const RECENT_PRINTS = 500;
 export const RECENT_PROGRAM_ROWS = 500;

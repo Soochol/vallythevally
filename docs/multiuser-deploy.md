@@ -218,9 +218,10 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 - `TIKK_FEED_TAP_DIR`: 수집기 `--hub-tap` 폴더의 절대 경로(필수). 노드는 증권사에 접속하지 않으므로 증권사 키를 두지 않는다.
 - `TIKK_FEED_COLLECTOR_PLAN_DIR`: 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로(필수).
 - `TIKK_FEED_SHARED_DIR`: 수집기가 기록하는 공용 자료 폴더의 절대 경로(선택, 예 `/srv/tikk/shared`). 비워 두면 `WHALE:ALL` 구독을 거절한다.
-- `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 100): 노드 프로세스마다 센다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
+- `TIKK_FEED_MAX_CONNECTIONS`(기본 300)·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`(기본 5)·`TIKK_FEED_ACCOUNT_SYMBOLS`(기본 100)·`TIKK_FEED_VISITOR_SYMBOLS`(기본 2, 1 이상): 노드 프로세스마다 센다. 앞의 것은 계정 하나의, 뒤의 것은 방문자 연결 하나의 종목 상한이다. 규칙은 `crates/feed-hub/src/quota.rs`에 있다.
 - 운영자가 `/ops`에서 전체 연결 상한과 방문자 몫을 고르면 저장한 값이 `TIKK_FEED_MAX_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS`보다 앞선다. `tikk-api`가 `TIKK_API_FEED_INTERNAL_URL`의 시세 노드에 적용하고, 어느 쪽을 재시작해도 1분 안에 다시 적용한다. 두 환경 변수는 고른 적이 없을 때와 시세 노드가 뜬 직후의 값이다.
-- `TIKK_FEED_MAX_VISITOR_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS`(기본 10): 방문자 연결의 상한이다. 앞의 것은 `TIKK_FEED_MAX_CONNECTIONS` 안의 몫이고 그보다 작아야 한다. 비우면 150과 전체 상한의 절반 가운데 작은 값이다. 방문자의 종목 상한은 연결마다 `TIKK_FEED_ACCOUNT_SYMBOLS`다. 수는 `/ops`나 `/internal/v1/health`의 `visitorConnections`·`rejectedVisitorConnections`로 본다. 규칙은 `crates/feed-hub/src/server.rs`에 있다.
+- 방문자 종목 상한, 같은 주소의 방문자 연결 상한, 계정당 연결 상한도 `/ops`에서 고른다. 저장한 값이 `TIKK_FEED_VISITOR_SYMBOLS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS`·`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`보다 앞서며 적용 방식은 위와 같다. 낮춰도 이어진 연결과 받고 있는 종목은 끊지 않는다.
+- `TIKK_FEED_MAX_VISITOR_CONNECTIONS`·`TIKK_FEED_MAX_VISITOR_CONNECTIONS_PER_ADDRESS`(기본 10): 방문자 연결의 상한이다. 앞의 것은 `TIKK_FEED_MAX_CONNECTIONS` 안의 몫이고 그보다 작아야 한다. 비우면 150과 전체 상한의 절반 가운데 작은 값이다. 방문자의 종목 상한은 연결마다 `TIKK_FEED_VISITOR_SYMBOLS`다. 수는 `/ops`나 `/internal/v1/health`의 `visitorConnections`·`rejectedVisitorConnections`로 본다. 규칙은 `crates/feed-hub/src/server.rs`에 있다.
 - `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 받지 않는다. env에 남아 있으면 노드가 시작을 거부한다.
 
 ### 수집기와 함께 놓는 조건
