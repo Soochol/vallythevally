@@ -60,6 +60,15 @@ describe("고를 값", () => {
 describe("끊긴 조건", () => {
   const messageOf = (condition: CustomCondition, shelf: Shelf) => conditionHold(condition, shelf);
 
+  it.each([
+    ["x = close\nsignal = x > program_net", "`program_net`를 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금만 쓰는 지표를 고르세요."],
+    ['x = close\nsignal = x > tf("1W", close)', "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요."],
+  ])("찾을 수 없는 지표는 서버가 거절하는 까닭 그대로를 알린다", (source, refusal) => {
+    const read = script.indicatorVerdict(source, { output: { from: "variable", name: "signal" }, test: { kind: "holds" } }, [], new Float64Array(), 1, null);
+    expect(read).toEqual({ kind: "refused", key: null, message: refusal });
+    expect(messageOf(holds("signal"), shelfOf(source))).toEqual({ kind: "broken", message: refusal.replaceAll("`", "") });
+  });
+
   it("지표를 지우면 끊기고 되살리면 다시 찾는다", () => {
     expect(messageOf(holds("signal"), { status: "ready", entries: [] })?.kind).toBe("broken");
     expect(messageOf(holds("signal"), shelfOf(SOURCE))).toBeNull();
