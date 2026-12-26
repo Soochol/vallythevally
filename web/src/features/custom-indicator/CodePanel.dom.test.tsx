@@ -106,6 +106,16 @@ it("기본 지표에서 쓰던 틀린 코드는 로그인한 뒤에 판이 다�
   expect(lines().map((config) => config.id)).toEqual(["m5", "m20"]);
 });
 
+it.each([["모두 지우면", ""], ["주석만 남기면", "# 설명만 남김\n"]])("저장한 내 지표의 코드를 %s 까닭을 알리고 마지막으로 되던 코드를 남긴다", async (_, emptied) => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] } });
+  await open({ kind: "mine", indicatorId: "mine", configId: null, cellId: CELL });
+  const view = EditorView.findFromDOM(await editorText())!;
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: emptied } }));
+
+  expect((await screen.findAllByText(/지표 코드가 비어 있습니다/, undefined, { timeout: 5000 })).length).toBeGreaterThan(0);
+  expect(useCustomIndicators.getState().entries.map((entry) => entry.source)).toEqual([SOURCE]);
+});
+
 const target = () => useCustomIndicatorPanel.getState().target;
 const press = async (name: string | RegExp) => {
   await act(async () => void fireEvent.click(screen.getByRole("button", { name })));
