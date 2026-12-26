@@ -8,7 +8,6 @@ use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, n
 use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot};
 use josa::particle;
 use crate::limits;
-use crate::plan::reachable;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 
 const OUTSIDE_SERIES_IN_TF: &str = "`tf` 안의 식은 그 주기의 봉으로 계산합니다. 바깥에서 만든 계열 변수는 쓸 수 없으니 `tf(\"1W\", sma(close, 20))`처럼 안에서 계열을 직접 쓰세요.";
@@ -360,8 +359,8 @@ impl<'m> Checker<'m> {
     }
 
     fn add(&mut self, node: Node, ty: Ty, span: Span) -> Check<ExprId> {
-        if self.graph.frame_of(&node).is_none() {
-            return self.fail(span, Category::Invalid, "봉 주기가 다른 계열을 한 식에 섞을 수 없습니다. 상위 봉의 값은 `tf(주기, 식)`으로 내려 받아 쓰세요.");
+        if self.graph.frame_of(&node, ty).is_none() {
+            return self.fail(span, Category::Invalid, OUTSIDE_SERIES_IN_TF);
         }
         match self.graph.add(node, ty) {
             Ok(id) => Ok(id),
@@ -1241,9 +1240,6 @@ impl<'m> Checker<'m> {
         let inner = self.eval_expr(&x_arg.value, locals);
         self.frame = None;
         let inner = inner?;
-        if self.mode == Mode::Indicator && self.reads_chart_bars(inner) {
-            return self.fail(x_arg.value.span, Category::Invalid, OUTSIDE_SERIES_IN_TF);
-        }
         match self.graph.frame(inner) {
             Frame::Free => return Ok(Value::Expr(inner)),
             Frame::Base => return self.fail(x_arg.value.span, Category::Invalid, OUTSIDE_SERIES_IN_TF),
@@ -1252,10 +1248,6 @@ impl<'m> Checker<'m> {
         self.tf_calls.push((period, span));
         let ty = self.graph.ty(inner);
         self.add(Node::Tf(period, inner), ty, span).map(Value::Expr)
-    }
-
-    fn reads_chart_bars(&self, root: ExprId) -> bool {
-        reachable(&self.graph, [root]).into_iter().any(|id| self.graph.frame(id) == Frame::Free && matches!(self.graph.node(id), Node::Call(builtin, _) if builtin.reads_bars()))
     }
 
     fn check_minute_strategy(&mut self) {
@@ -1408,16 +1400,17 @@ impl<'m> Checker<'m> {
                 return self.fail(span, Category::Invalid, format!("{}의 대상은 종목마다 다른 숫자 계열이어야 합니다.", format_args!("`{name}`")));
             }
         }
-        if let Some(period) = self.frame
-            && signature.builtin.reads_bars()
-        {
-            ids.push(self.add(Node::SeriesIn(SeriesField::Close, period), Ty::Series, span)?);
-        }
         let ty = match signature.returns {
             Returns::Series => Ty::Series,
             Returns::Condition => Ty::Condition,
             Returns::Elementwise => Ty::numeric_of(any_series),
         };
+        if let Some(period) = self.frame
+            && ty.is_series()
+            && ids.iter().all(|&id| self.graph.frame(id) == Frame::Free)
+        {
+            ids.push(self.add(Node::SeriesIn(SeriesField::Close, period), Ty::Series, span)?);
+        }
         self.add(Node::Call(signature.builtin, ids), ty, span).map(Value::Expr)
     }
 

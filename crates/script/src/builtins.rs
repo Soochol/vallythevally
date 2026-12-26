@@ -456,10 +456,6 @@ impl Builtin {
         matches!(self, Builtin::RankTop | Builtin::RankPct)
     }
 
-    pub fn reads_bars(self) -> bool {
-        matches!(self, Builtin::StochK | Builtin::StochD | Builtin::TrueRange | Builtin::Atr | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::CumDay | Builtin::Obv | Builtin::Mfi | Builtin::VwapN | Builtin::Cci | Builtin::WilliamsR | Builtin::Adx | Builtin::DiPlus | Builtin::DiMinus | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::GapUp | Builtin::GapDown | Builtin::Body | Builtin::UpperWick | Builtin::LowerWick | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow)
-    }
-
     fn yields_to_user(self) -> bool {
         matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow)
     }
