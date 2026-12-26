@@ -5,7 +5,8 @@ import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from 
 import { addIndicator, type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { LibraryEntry } from "../../stores/customIndicators";
-import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
+import { useSelectionStore } from "../../stores/selection";
+import { customConfigsOf, drawsNothing, isDrawable, nothingToDraw } from "../indicator-dialog/customConfig";
 import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import {
@@ -207,6 +208,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
       return;
     }
     if (!isDrawable(entry)) return;
+    if (drawsNothing(entry)) return useSelectionStore.getState().showToast(nothingToDraw(entry.name));
     const { spec, style, placement } = newCustomIndicator(entry, get().chartSettings.indicators);
     set((state) => ({ chartSettings: addIndicator(state.chartSettings, spec, style, () => makeIndicatorId("custom"), placement).settings }));
     patchPhoneStateRecord({ chartSettings: get().chartSettings });

@@ -257,20 +257,6 @@ impl Mode {
         ENTRIES.iter().filter_map(move |e| self.entry(e.name))
     }
 
-    pub(crate) fn required_call(self) -> StrategyFunction {
-        match self {
-            Mode::Strategy => StrategyFunction::Buy,
-            Mode::Indicator => StrategyFunction::Plot,
-        }
-    }
-
-    pub(crate) fn missing_required_call(self) -> &'static str {
-        match self {
-            Mode::Strategy => "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.",
-            Mode::Indicator => "`plot`이 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 그릴 값을 하나 이상 적으세요. `mark`나 `fill`만 적어도 됩니다.",
-        }
-    }
-
     pub(crate) fn unused_result(self) -> &'static str {
         match self {
             Mode::Strategy => "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `buy(when=…)` 같은 전략 함수에 넣으세요.",

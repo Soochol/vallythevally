@@ -30,6 +30,7 @@ mod profile;
 mod read_limit;
 mod realtime_limits;
 mod requests;
+mod screener_custom;
 mod script_assist;
 mod secrets;
 mod service_settings;

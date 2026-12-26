@@ -158,6 +158,13 @@ impl shared_reads::AccountDocuments for StoreDocuments {
             Ok(found.and_then(|document| document.body))
         })
     }
+
+    fn custom_indicator<'a>(&'a self, account: contract::ticket::AccountId, id: &'a str) -> shared_reads::DocumentFuture<'a> {
+        Box::pin(async move {
+            let found = self.0.document(account, contract::documents::DocumentKind::CustomIndicators, id).await.map_err(|error| error.to_string())?;
+            Ok(found.and_then(|document| document.body))
+        })
+    }
 }
 
 pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>) -> Router {

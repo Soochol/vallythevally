@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { EditorView } from "@codemirror/view";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomIndicatorInput } from "../../api/generated/CustomIndicatorInput";
 import * as api from "../../api/customIndicators";
@@ -63,11 +65,13 @@ afterEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
 });
 
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>{children}</QueryClientProvider>;
+
 const editorText = () => screen.findByRole("textbox", { name: "지표 코드" });
 
 async function open(target: CustomCodeTarget) {
   useCustomIndicatorPanel.getState().openCode(target);
-  render(<CodePanel />);
+  render(<CodePanel />, { wrapper });
   await editorText();
   await act(async () => {});
 }
@@ -95,11 +99,21 @@ it("기본 지표에서 쓰던 틀린 코드는 로그인한 뒤에 판이 다�
   });
   useCustomIndicatorPanel.setState({ target: null, resume: true });
   usePersistStore.setState({ phase: { kind: "ready" } });
-  render(<CodePanel />);
+  render(<CodePanel />, { wrapper });
 
   expect((await editorText()).textContent).toBe("plot(sma(close, 7");
   expect(sent).toEqual([]);
   expect(lines().map((config) => config.id)).toEqual(["m5", "m20"]);
+});
+
+it.each([["모두 지우면", ""], ["주석만 남기면", "# 설명만 남김\n"]])("저장한 내 지표의 코드를 %s 까닭을 알리고 마지막으로 되던 코드를 남긴다", async (_, emptied) => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] } });
+  await open({ kind: "mine", indicatorId: "mine", configId: null, cellId: CELL });
+  const view = EditorView.findFromDOM(await editorText())!;
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: emptied } }));
+
+  expect((await screen.findAllByText(/지표 코드가 비어 있습니다/, undefined, { timeout: 5000 })).length).toBeGreaterThan(0);
+  expect(useCustomIndicators.getState().entries.map((entry) => entry.source)).toEqual([SOURCE]);
 });
 
 const target = () => useCustomIndicatorPanel.getState().target;

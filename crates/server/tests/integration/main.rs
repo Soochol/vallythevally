@@ -77,6 +77,7 @@ mod quote_routes_errors;
 mod rankings;
 mod rankings_overview_shared;
 mod regular_hours_bars;
+mod screener_custom;
 mod screener_history;
 mod screener_kis;
 mod screener_live;

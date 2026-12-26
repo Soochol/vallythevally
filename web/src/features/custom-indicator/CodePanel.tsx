@@ -12,7 +12,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
 import { ownsChartKeyboard } from "../../ui/topLayer";
-import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
+import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
 import { useIndicatorPreview } from "../indicator-command/preview";
@@ -21,6 +21,7 @@ import { freshName } from "./code/names";
 import { entryOfSnippet } from "./code/snippet";
 import { SNIPPET_MIME } from "./dictionary/types";
 import { dropOnChart } from "./drop";
+import { useIndicatorScreenUse } from "../screener/IndicatorScreenUse";
 import { IndicatorEditor } from "./IndicatorEditor";
 import type { IndicatorLanguage } from "./indicatorLanguage";
 import { loadIndicatorLanguage } from "./language";
@@ -87,7 +88,7 @@ function reopenAfterLogin(): void {
   const drawing = charts.find((chart) => entry && customConfigsOf(chart.chartSettings, entry.id).length > 0);
   const cell = drawing ?? charts.find((chart) => chart.id === useSelectionStore.getState().activeCell) ?? charts[0];
   if (!marker || !entry || !cell) return;
-  if (!drawing && marker.onChart) toggleCustomIndicator(cell.id, entry);
+  if (!drawing && marker.onChart && !drawsNothing(entry)) toggleCustomIndicator(cell.id, entry);
   useCustomIndicatorPanel.getState().openCode({ kind: "mine", indicatorId: entry.id, configId: null, cellId: cell.id });
 }
 
@@ -165,7 +166,7 @@ function openItem(cellId: WindowId, item: LoadItem): void {
   }
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
   if (!entry) return;
-  if (item.configId === null && isDrawable(entry)) toggleCustomIndicator(cellId, entry);
+  if (item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(cellId, entry);
   const line = customConfigsOf(chartOf(cellId)?.chartSettings ?? { indicators: [] }, item.id)[0];
   openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, cellId });
 }
@@ -248,6 +249,7 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
   const line = session.line();
   const shown = line && preview?.id === line.id ? preview.spec : line?.spec;
   const original = panel.stage === "original";
+  const screenUse = useIndicatorScreenUse(original ? null : panel.id);
   const view = saveView({ panel, save, unsaved: entry?.unsaved, updatedAt: entry?.updatedAt, visitor });
   const untouched = view.kind === "unwritten" || view.kind === "original";
   const copy = original ? session.copy : panel.stage === "fresh" || panel.compiled.source === "" ? null : () => session.duplicate(openCode);
@@ -271,6 +273,9 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
       source={panel.source}
       onSource={session.write}
       analysis={analysis}
+      used={screenUse.used}
+      screenUse={screenUse.notice}
+      reveal={session.target.kind === "mine" ? session.target.reveal : undefined}
       params={shown && isCustom(shown) ? shown.params : panel.params}
       onParam={(key, value, phase) => (phase === "preview" ? session.previewParam(key, value) : session.edit({ type: "param", key, value }))}
       plots={compiled.ok ? plotLooks(compiled.indicator, panel.look, line) : []}

@@ -18,8 +18,11 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, isMinutePeriod, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, MINUTE_REGULAR_BARS_PER_DAY, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
-import { addMaLine, hasPivotBreakoutOption, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
+import { addMaLine, chooseOutput, hasPivotBreakoutOption, numberText, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type CustomDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 import "../screener/screenerPast.css";
+import { customParamKey } from "../../chart/indicators/custom";
+import { CHOICE_GROUP, choiceLabel, COMPARE_LABEL, type CustomContext, findChoice, outputKey, pickerChoices } from "../../lib/customCondition";
+import type { ScriptParamSpec } from "../../wasm/script/script.js";
 import { particle, towardParticle } from "../../lib/josa";
 
 export interface LineUi {
@@ -28,6 +31,7 @@ export interface LineUi {
   kind: KindChoice;
   errors: ConditionErrors;
   numberPeriod: { value: ScreenPeriod; apply(field: FieldKey, value: string, period: ScreenPeriod): void };
+  custom?: CustomContext;
 }
 type Options<T extends string> = readonly (readonly [T, string])[];
 const optionsOf = <T extends string>(labels: Record<T, string>, values: readonly T[]): Options<T> => values.map((v) => [v, labels[v]] as const);
@@ -109,10 +113,11 @@ export const CHOICE_HINT: Record<KindChoice, string> = {
   quote_totals: "매수·매도 잔량 가운데 많은 쪽",
   quote_ratio: "매도 총잔량 ÷ 매수 총잔량",
   market_cap: "회사 크기",
+  custom_indicator: "내 지표 코드의 변수",
 };
 const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS, value_range: PRICE_FIELDS };
 
-const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
+const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}` | `param.${string}`>, string> = {
   recentBars: "최근 기간",
   n: "기간",
   min: "최소",
@@ -146,6 +151,8 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
   streak: "연속 돌파",
   closeMinPct: "종가 최소",
   closeMaxPct: "종가 최대",
+  code: "코드의 숫자",
+  indicator: "지표",
 };
 const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> } = {
   new_high: { n: "신고가 기간" },
@@ -160,13 +167,27 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   rsi: { length: "RSI 기간" },
   bollinger: { k: "표준편차 배수" },
   quote_ratio: { streak: "연속 유지" },
+  custom_indicator: { value: "기준값" },
 };
 
 const LENGTHS = "lengths.";
 const isLengthKey = (key: FieldKey): key is `lengths.${number}` => key.startsWith(LENGTHS);
 
-export function fieldName(kind: KindChoice, key: FieldKey): string {
+const PARAM = "param.";
+const isParamKey = (key: FieldKey): key is `param.${string}` => key.startsWith(PARAM);
+const paramName = (spec: ScriptParamSpec) => spec.label ?? spec.name ?? "값";
+
+const paramSpecs = (line: CustomDraft, custom: CustomContext | undefined): readonly ScriptParamSpec[] => {
+  const specs = custom?.shelf.entries.find((entry) => entry.id === line.indicatorId)?.definition?.params ?? [];
+  return specs.filter((spec, at) => specs.findIndex((other) => customParamKey(other) === customParamKey(spec)) === at);
+};
+
+export function fieldName(kind: KindChoice, key: FieldKey, specs: readonly ScriptParamSpec[] = []): string {
   if (isLengthKey(key)) return `이평 ${Number(key.slice(LENGTHS.length)) + 1}`;
+  if (isParamKey(key)) {
+    const spec = specs.find((held) => customParamKey(held) === key.slice(PARAM.length));
+    return spec ? paramName(spec) : key.slice(PARAM.length);
+  }
   return KIND_FIELD_NAME[kind]?.[key] ?? FIELD_NAME[key];
 }
 
@@ -216,19 +237,20 @@ function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: Screen
 
 const labelOf = <T extends string>(options: Options<T>, value: T) => options.find(([v]) => v === value)?.[1] ?? "";
 
-export const Word = ({ children }: { children: ReactNode }) => <span className="sentence-word">{children}</span>;
+export const Word = ({ children, spaced = false }: { children: ReactNode; spaced?: boolean }) => <span className={spaced ? "sentence-word gap-1" : "sentence-word"}>{children}</span>;
 
 interface NumberProps {
   ui: LineUi;
   field: FieldKey;
   value: string;
   unit?: string;
+  name?: string;
   onChange(value: string): void;
 }
 
-export function NumberBox({ ui, field, value, unit: givenUnit, onChange }: NumberProps) {
+export function NumberBox({ ui, field, value, unit: givenUnit, name: givenName, onChange }: NumberProps) {
   const error = ui.errors[field];
-  const name = fieldName(ui.kind, field);
+  const name = givenName ?? fieldName(ui.kind, field);
   const { values, periodic } = presetsOf(ui.kind, field);
   const period = ui.numberPeriod.value;
   const periodOptions = isMinuteOnlyKind(ui.kind)
@@ -276,6 +298,58 @@ function RangeTokens({ ui, keys: [minKey, maxKey], unit, min, max, end, onChange
 
 const BOUNDS = ["min", "max"] as const;
 
+const COMPARES = optionsOf(COMPARE_LABEL, ["cross_up", "cross_down", "above", "below"]);
+const AGAINST_VALUE = "value";
+
+function CustomFields({ ui, line, onChange }: { ui: LineUi; line: CustomDraft; onChange(line: ConditionDraft): void }) {
+  const choices = ui.custom?.shelf.entries.find((entry) => entry.id === line.indicatorId)?.definition?.choices ?? [];
+  const optionOf = (choice: (typeof choices)[number]) => ({ value: outputKey(choice), label: choiceLabel(choice, choices), group: choice.boolean ? CHOICE_GROUP.holds : CHOICE_GROUP.number });
+  const kept = (output: CustomDraft["output"]) => (findChoice(choices, output) ? [] : [{ value: outputKey(output), label: output.name, disabled: true }]);
+  const outputs = [...kept(line.output), ...pickerChoices(choices).map(optionOf)];
+  const output = <Select label={`${ui.label} 값`} value={outputKey(line.output)} options={outputs} onChange={(key) => {
+    const choice = choices.find((held) => outputKey(held) === key);
+    if (choice) onChange(chooseOutput(line, choice));
+  }} className="ui-field px-2" />;
+  if (line.op === "holds") return <Word spaced>{output}맞은</Word>;
+  const against = line.against.kind === "output" ? line.against.output : null;
+  const others = [
+    { value: AGAINST_VALUE, label: "기준값" },
+    ...(against ? kept(against) : []),
+    ...choices.filter((choice) => !choice.boolean && outputKey(choice) !== outputKey(line.output)).map((choice) => ({ value: outputKey(choice), label: choiceLabel(choice, choices) })),
+  ];
+  return <>
+    <Word spaced>{output}값이</Word>
+    <Word spaced>
+      <Select label={`${ui.label} 견줄 것`} value={against ? outputKey(against) : AGAINST_VALUE} options={others} onChange={(key) => {
+        const choice = choices.find((held) => outputKey(held) === key);
+        if (choice) onChange({ ...line, against: { kind: "output", output: { from: choice.from, name: choice.name } } });
+        else if (key === AGAINST_VALUE) onChange({ ...line, against: { kind: "value", value: "0" } });
+      }} className="ui-field px-2" />
+      {line.against.kind === "value" && <NumberBox ui={ui} field="value" value={line.against.value} onChange={(value) => onChange({ ...line, against: { kind: "value", value } })} />}
+    </Word>
+    <Choice label={`${ui.label} 비교`} value={line.op} options={COMPARES} onChange={(op) => onChange({ ...line, op })} />
+  </>;
+}
+
+export function CustomParams({ ui, line, onChange }: { ui: LineUi; line: CustomDraft; onChange(line: ConditionDraft): void }) {
+  const specs = paramSpecs(line, ui.custom);
+  const unknown = ui.custom?.shelf.entries.some((entry) => entry.id === line.indicatorId && entry.definition !== null)
+    ? Object.keys(line.params).filter((key) => !specs.some((spec) => customParamKey(spec) === key))
+    : [];
+  const without = (key: string) => Object.fromEntries(Object.entries(line.params).filter(([held]) => held !== key));
+  if (specs.length === 0 && unknown.length === 0) return null;
+  return <>
+    {specs.map((spec) => {
+      const key = customParamKey(spec);
+      return <Word key={key} spaced>
+        <span className="text-text-3">{paramName(spec)}</span>
+        <NumberBox ui={ui} field={`param.${key}`} name={paramName(spec)} value={line.params[key] ?? numberText(spec.value)} onChange={(text) => onChange({ ...line, params: Number(text.replaceAll(",", "")) === spec.value ? without(key) : { ...line.params, [key]: text } })} />
+      </Word>;
+    })}
+    {unknown.map((key) => <button key={key} type="button" className="ui-chip" aria-label={`${ui.label} ${key} 값 지우기`} onClick={() => onChange({ ...line, params: without(key) })}>{key} {line.params[key]}<CloseIcon size={10} /></button>)}
+  </>;
+}
+
 function MinTotalToggle({
   ui,
   enabled,
@@ -317,6 +391,8 @@ export function KindFields({ ui, line, onChange }: KindProps) {
     <Word><Choice label={choice("방향")} value={directed.direction} options={DIRECTIONS} onChange={(direction) => onChange({ ...directed, direction })} />{after}</Word>
   );
   switch (line.kind) {
+    case "custom_indicator":
+      return <CustomFields ui={ui} line={line} onChange={onChange} />;
     case "new_high":
     case "new_low": {
       const fields = VALUE_FIELDS[ui.kind];

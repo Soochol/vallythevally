@@ -20,7 +20,11 @@ export type ScriptEntry = { name: string; kind: "series" | "function" | "strateg
 export type ScriptPlotSpec = { label: string; shift: number; ownScale: boolean; colored: boolean; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
 export type ScriptMarkSpec = { label: string; side: "above" | "below"; at: ScriptSpan };
 export type ScriptFillSpec = { label: string; scale: "price" | "volume" | "other"; at: ScriptSpan };
-export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null };
+export type ScriptOutput = { from: "variable" | "mark" | "plot"; name: string };
+export type ScriptChoice = ScriptOutput & { boolean: boolean; line: number; calc: string };
+export type ScriptRule = { output: ScriptOutput; test: { kind: "holds" } | { kind: "compare"; op: "cross_up" | "cross_down" | "above" | "below"; against: { kind: "value"; value: number } | { kind: "output"; output: ScriptOutput } } };
+export type ScriptVerdict = { kind: "refused"; key: string | null; message: string } | { kind: "overlong"; at: { kind: "recent" } | { kind: "param"; key: string } | { kind: "code"; span: ScriptSpan }; max: number };
+export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
 export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
 "#;
@@ -71,6 +75,22 @@ pub fn indicator_catalog() -> JsValue {
 
 fn thrown(message: String) -> JsError {
     JsError::new(&message)
+}
+
+fn rule_text(rule: &JsValue) -> Result<String, JsError> {
+    js_sys::JSON::stringify(rule).map(String::from).map_err(|_| JsError::new("조건을 읽지 못했습니다."))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen(js_name = indicatorMatches)]
+pub fn indicator_matches(source: &str, #[wasm_bindgen(unchecked_param_type = "ScriptRule")] rule: &JsValue, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64]) -> Result<Vec<u8>, JsError> {
+    let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, value, materials: &[] };
+    indicator::matches(source, &rule_text(rule)?, &param_keys, param_values, &columns).map(|held| held.into_iter().map(u8::from).collect()).map_err(thrown)
+}
+
+#[wasm_bindgen(js_name = indicatorVerdict, unchecked_return_type = "ScriptVerdict | null")]
+pub fn indicator_verdict(source: &str, #[wasm_bindgen(unchecked_param_type = "ScriptRule")] rule: &JsValue, param_keys: Vec<String>, param_values: &[f64], recent: u32, retained: Option<u32>) -> Result<JsValue, JsError> {
+    service::indicator_verdict(source, &rule_text(rule)?, &param_keys, param_values, recent, retained).map(value).map_err(thrown)
 }
 
 #[wasm_bindgen]

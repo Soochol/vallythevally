@@ -11,7 +11,9 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { ApiRequestError } from "../api/http";
 import { runScreen, runScreenHistory, ScreenerHistoryRefusedError } from "../api/screener";
 import type { WindowId } from "../layout/kinds";
+import { screenHold } from "../lib/customCondition";
 import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type PastDateRange, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { useCustomIndicators } from "./customIndicators";
 
 export type ScreenerMode = "today" | "past";
 
@@ -304,6 +306,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       });
     },
     run: async (screen) => {
+      if (screenHold(screen, useCustomIndicators.getState())) return;
       const snapshot = structuredClone(screen);
       const key = screenKey(snapshot);
       const pending: ScreenRun = { kind: "running", screen: snapshot, key, shown: completedRun(matching(get().runs[snapshot.id], key)) };

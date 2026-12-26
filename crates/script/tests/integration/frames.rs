@@ -73,7 +73,7 @@ fn backtested(expr: &str, days: &[i64], bars: &Synthetic) -> Vec<f64> {
     let visible = server_visible(days, &last_days);
     let (program, id) = plotted(&format!("plot({expr}, \"p\")\nbuy(when=close > 0)\n"));
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     evaluation.add_frame(Period::Week, week.bars(), &visible).unwrap();
     evaluation.run().unwrap();
     match evaluation.column(id) {

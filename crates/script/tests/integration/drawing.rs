@@ -49,7 +49,7 @@ fn an_indicator_may_be_only_marks_or_only_a_fill() {
     assert_eq!((oscillator.place, oscillator.fills), (Place::Own, vec![Scale::Other]));
     assert_eq!(drawn("plot(rsi(close), \"r\")\nmark(close > 0, \"m\")\n").layout().place, Place::Own);
     assert_eq!(drawn("plot(close, \"c\")\nfill(70, 30, \"f\")\n").layout().fills, [Scale::Price]);
-    assert!(refused("x = close\n").contains("`plot`이 없습니다"));
+    assert!(drawn("x = close\n").outputs().is_empty());
 }
 
 #[test]

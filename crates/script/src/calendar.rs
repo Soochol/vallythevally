@@ -12,7 +12,7 @@ pub(crate) fn kst_day(t: f64) -> i64 {
     kst_seconds(t).div_euclid(DAY_SECONDS)
 }
 
-pub(crate) fn day_number(t: f64) -> u32 {
+pub fn day_number(t: f64) -> u32 {
     (kst_day(t) + EPOCH_DAYS) as u32
 }
 

@@ -189,6 +189,33 @@ async fn every_condition_kind_and_test_is_saved_as_sent() {
 }
 
 #[tokio::test]
+async fn an_indicator_condition_is_saved_as_sent_without_its_code_and_a_malformed_one_is_refused() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let server = spawn_screens(&fake, &tmp.path().join("run/server.lock"), tmp.path());
+    let api = ScreensApi::of(&server).await;
+    let condition = |test: Value| json!({"kind": "custom_indicator", "period": "5m", "recentBars": 3, "indicatorId": "아직-없는-지표", "output": {"from": "plot", "name": "이평"}, "test": test});
+    let holds = condition(json!({"kind": "holds"}));
+    let against_number = condition(json!({"kind": "compare", "op": "cross_up", "against": {"kind": "value", "value": -1.5}}));
+    let against_output = with(condition(json!({"kind": "compare", "op": "below", "against": {"kind": "output", "output": {"from": "mark", "name": "오름"}}})), "params", json!({"n": 20.0, "기간": 5.5}));
+    let saved = screens(vec![screen_of("C1", "내 지표", vec![holds.clone(), against_number, against_output])], 1);
+    assert_eq!(api.put(saved.to_string()).await, (200, saved.clone()));
+    assert_eq!(api.get().await, (200, saved.clone()));
+
+    for (broken, why) in [
+        (with(holds.clone(), "indicatorId", json!(" ")), "내 지표를 골라야 합니다"),
+        (with(holds.clone(), "output", json!({"from": "variable", "name": ""})), "지표에서 볼 변수를 골라야 합니다"),
+        (condition(json!({"kind": "compare", "op": "above", "against": {"kind": "output", "output": {"from": "variable", "name": ""}}})), "견줄 변수를 골라야 합니다"),
+        (with(holds.clone(), "params", json!({"": 1.0})), "숫자 설정의 이름이 비어 있습니다"),
+    ] {
+        let (status, body) = api.put(screens(vec![screen_of("C1", "내 지표", vec![broken])], 2).to_string()).await;
+        assert_eq!((status, body["error"]["message"].as_str()), (400, Some(format!("조건식 내 지표의 1번째 조건: {why}").as_str())), "{body}");
+    }
+    assert_eq!(api.get().await, (200, saved));
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();

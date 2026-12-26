@@ -1,8 +1,9 @@
 import type { Revision } from "../../api/generated/Revision";
 import type { Screen } from "../../api/generated/Screen";
 import type { Screens } from "../../api/generated/Screens";
+import type { CustomContext } from "../../lib/customCondition";
 import { runOf, type ScreenRun } from "../../stores/screener";
-import { checkDraft, draftOf, type DraftCheck, type ScreenDraft, withScreen } from "../screen-dialog/screenForm";
+import { checkDraft, type ConditionDraft, draftOf, type DraftCheck, type ScreenDraft, withScreen } from "../screen-dialog/screenForm";
 
 export type LoadOutcome = { kind: "ok"; list: Screens } | { kind: "error"; message: string };
 export type PutOutcome = { kind: "ok"; saved: Screens } | { kind: "stale"; latest: Screens } | { kind: "error"; message: string };
@@ -71,6 +72,14 @@ export interface ScreenEditing {
 
 export interface ScreenEditingHub extends ScreenEditing {
   over(slot: ChosenSlot): ScreenEditing;
+  drafts(): readonly ConditionDraft[];
+  rewrite(screen: (screen: Screen) => Screen, line: (line: ConditionDraft) => ConditionDraft): void;
+  rebase(from: Revision, saved: Screens): void;
+}
+
+export interface Indicators {
+  current(): CustomContext;
+  subscribe(listener: () => void): () => void;
 }
 
 type Saving = { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
@@ -121,7 +130,7 @@ const sources = (list: Screens, edits: Edits): Screen[] => [
   ...Object.values(edits).filter((edit) => isDirty(edit) && !list.screens.some((screen) => screen.id === edit.source.id)).map((edit) => edit.source),
 ];
 
-export function createScreenEditing({ screens, runner }: { screens: ScreensPort; runner: ScreenRunner }): ScreenEditingHub {
+export function createScreenEditing({ screens, runner, indicators }: { screens: ScreensPort; runner: ScreenRunner; indicators?: Indicators }): ScreenEditingHub {
   let state: State = { list: null, edits: {} };
   let ownChosen: string | null = null;
   const listeners = new Set<() => void>();
@@ -158,7 +167,7 @@ export function createScreenEditing({ screens, runner }: { screens: ScreensPort;
     return source ? { list, source, edit: current(list, source, state.edits) } : null;
   };
   const chosenOf = ({ list, source, edit }: Picked, runs: Runs): ChosenScreen => {
-    const runnable = checkDraft(edit.form, source.id, latest(list, edit).screens);
+    const runnable = checkDraft(edit.form, source.id, latest(list, edit).screens, indicators?.current());
     const named = edit.tried || edit.form.name !== edit.initial?.name;
     const flagged = edit.tried && !runnable.ok;
     const listError = flagged ? runnable.errors.list ?? FIX_INVALID : null;
@@ -196,17 +205,22 @@ export function createScreenEditing({ screens, runner }: { screens: ScreensPort;
   };
   screens.watch(see);
   const over = (slot: ChosenSlot): ScreenEditing => {
-    let shown: { state: State; runs: Runs; chosenId: string | null; view: ScreenEditingView } | null = null;
+    let shown: { state: State; runs: Runs; chosenId: string | null; shelf: CustomContext["shelf"] | undefined; view: ScreenEditingView } | null = null;
     return {
       view: () => {
         const runs = runner.runs();
         const chosenId = slot.get();
-        if (shown?.state !== state || shown.runs !== runs || shown.chosenId !== chosenId) shown = { state, runs, chosenId, view: viewOf(slot, runs) };
+        const shelf = indicators?.current().shelf;
+        if (shown?.state !== state || shown.runs !== runs || shown.chosenId !== chosenId || shown.shelf !== shelf) shown = { state, runs, chosenId, shelf, view: viewOf(slot, runs) };
         return shown.view;
       },
       subscribe: (listener) => {
         listeners.add(listener);
-        return () => listeners.delete(listener);
+        const stop = indicators?.subscribe(listener);
+        return () => {
+          stop?.();
+          listeners.delete(listener);
+        };
       },
       choose: (id) => slot.set(id),
       edit: (update) => {
@@ -228,7 +242,7 @@ export function createScreenEditing({ screens, runner }: { screens: ScreensPort;
         if (!picked || !canSave(picked.edit)) return false;
         const { source, edit } = picked;
         const known = latest(picked.list, edit);
-        const checked = checkDraft(edit.form, source.id, known.screens);
+        const checked = checkDraft(edit.form, source.id, known.screens, indicators?.current());
         if (!checked.ok) {
           keep(source.id, { ...edit, tried: true });
           return false;
@@ -297,5 +311,28 @@ export function createScreenEditing({ screens, runner }: { screens: ScreensPort;
       },
     };
   };
-  return { ...over(ownSlot), over };
+  return {
+    ...over(ownSlot),
+    over,
+    drafts: () => Object.values(state.edits).filter(isDirty).flatMap((edit) => edit.form.conditions),
+    rewrite: (screen, line) => {
+      const rewritten = (draft: ScreenDraft): ScreenDraft => {
+        const conditions = draft.conditions.map(line);
+        return conditions.every((next, at) => next === draft.conditions[at]) ? draft : { ...draft, conditions };
+      };
+      const entries = Object.entries(state.edits).map(([id, edit]): [string, EditState] => {
+        const form = rewritten(edit.form);
+        const initial = edit.initial && rewritten(edit.initial);
+        const source = screen(edit.source);
+        return [id, form === edit.form && initial === edit.initial && source === edit.source ? edit : { ...edit, form, initial, source }];
+      });
+      if (entries.some(([id, edit]) => state.edits[id] !== edit)) set({ ...state, edits: Object.fromEntries(entries) });
+    },
+    rebase: (from, saved) => {
+      see(saved);
+      const entries = Object.entries(state.edits);
+      if (entries.every(([, edit]) => edit.base.revision !== from)) return;
+      set({ ...state, edits: Object.fromEntries(entries.map(([id, edit]) => [id, edit.base.revision === from ? { ...edit, base: saved } : edit])) });
+    },
+  };
 }

@@ -10,6 +10,7 @@ import {
   detectPastPreset,
   isRangeOverTwoYears,
   minPastStartFor,
+  PAST_CUSTOM_REASON,
   PAST_MINUTE_REASON,
   PAST_QUOTE_REASON,
   PAST_RANK_REASON,
@@ -81,6 +82,19 @@ test("일봉·주봉·월봉 조건은 통과시키고, 순위·호가·분봉 �
     expect(checked.marketCapConditionIndices.has(8)).toBe(true);
     expect(checked.blocks).toHaveLength(5);
     expect(checked.blocks.find((b) => b.target.kind === "condition" && b.target.index === 4)?.label).toBe("조건 5 (호가비)");
+  }
+});
+
+test("내 지표 조건은 일봉이어도 이유와 함께 지난 날짜 실행을 막는다", () => {
+  const target = baseScreen({
+    conditions: [
+      { kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 },
+      { kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "breakout", output: { from: "variable", name: "매수신호" }, test: { kind: "holds" } },
+    ],
+  });
+  for (const checked of [checkPastScreen(target), checkPastDraft(draftOf(target))]) {
+    expect([...checked.conditionReasons]).toEqual([[1, PAST_CUSTOM_REASON]]);
+    expect(checked.blocks.map((b) => b.label)).toEqual(["조건 2 (내 지표)"]);
   }
 });
 

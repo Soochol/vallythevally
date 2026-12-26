@@ -315,7 +315,7 @@ fn syntax_errors_point_at_the_problem() {
     assert!(error.message.contains("값이 와야 하는데 줄 끝"), "{}", error.message);
     has(&with_buy("x = 1\n  y = 2"), Category::Syntax, "들여쓰기가 필요 없는 자리");
     has(&with_buy("def f(x):\n\treturn x"), Category::Syntax, "탭");
-    has(&with_buy("x = 가격"), Category::Syntax, "알 수 없는 글자 `가`");
+    has(&with_buy("x = 価格"), Category::Syntax, "알 수 없는 글자 `価`입니다. 이름은 한글·영문자·숫자·`_`로 씁니다.");
     has(&with_buy("x = 1 if close > open"), Category::Syntax, "`else`");
 }
 

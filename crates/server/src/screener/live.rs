@@ -322,7 +322,24 @@ pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
             h.u8(*by as u8);
             h.u32(*rank);
         }
+        if !row.signals.is_empty() {
+            h.u64(row.signals.len() as u64);
+            for signal in &row.signals {
+                h.str(&signal.name);
+                h.u8(screen_period_tag(signal.period));
+                h.date(signal.date.0);
+                h.opt_i64(signal.at.map(|ts| ts.0));
+            }
+        }
     }
+    h.finish()
+}
+
+pub(super) fn data_token(data: u64, code: Option<&str>) -> u64 {
+    let Some(code) = code else { return data };
+    let mut h = Hasher::new();
+    h.u64(data);
+    h.str(code);
     h.finish()
 }
 
@@ -560,6 +577,7 @@ mod tests {
                 whale_net_million_won: None,
                 vi_count: None,
                 ranks: Default::default(),
+                signals: Vec::new(),
             }],
         }
     }
@@ -584,6 +602,19 @@ mod tests {
         assert_eq!(rows_fingerprint(&ranked(1)), rows_fingerprint(&ranked(1)));
         assert_ne!(rows_fingerprint(&ranked(1)), rows_fingerprint(&ranked(2)));
         assert_ne!(rows_fingerprint(&ranked(1)), rows_fingerprint(&sample_result(70_000.0)));
+    }
+
+    #[test]
+    fn rows_fingerprint_detects_a_signal_date_change_alone() {
+        let signalled = |day: KstDate| {
+            let mut result = sample_result(70_000.0);
+            result.rows[0].signals.push(crate::api::ScreenerSignal { name: "up".into(), period: ScreenPeriod::Day, date: ApiKstDate(day), at: None });
+            result
+        };
+        let later = sample_date().add_days(1);
+        assert_eq!(rows_fingerprint(&signalled(later)), rows_fingerprint(&signalled(later)));
+        assert_ne!(rows_fingerprint(&signalled(later)), rows_fingerprint(&signalled(sample_date())));
+        assert_ne!(rows_fingerprint(&signalled(later)), rows_fingerprint(&sample_result(70_000.0)));
     }
 
     #[test]

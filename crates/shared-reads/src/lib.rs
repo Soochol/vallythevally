@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, 
 use market_time::Clock;
 use server::financials::Financials;
 use shared_data::{CollectorPaths, Loaded, SharedData, SharedDataSettings, SymbolsBody};
-use server::screener::Screener;
+use server::screener::{IndicatorSources, Screener, custom_indicator_ids};
 use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
 use broker_io::market_source::Directory;
 use server::symbols::SymbolDirectory;
@@ -61,6 +61,7 @@ pub type DocumentFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<serde_js
 
 pub trait AccountDocuments: Send + Sync + 'static {
     fn heatmap_themes(&self, account: AccountId) -> DocumentFuture<'_>;
+    fn custom_indicator<'a>(&'a self, account: AccountId, id: &'a str) -> DocumentFuture<'a>;
 }
 
 pub struct EtfReads {
@@ -333,10 +334,14 @@ impl Reads {
             router = router.merge(
                 Router::new()
                     .route("/api/screener/status", get(|State(screener): State<Arc<Screener>>| async move { screener.shared_status().await.map(Json) }))
-                    .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
-                    .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(screener.clone()),
+            );
+            router = router.merge(
+                Router::new()
+                    .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
+                    .with_state(ScreenState { screener: screener.clone(), documents: documents.clone() }),
             );
             router = router.merge(
                 Router::new()
@@ -474,7 +479,36 @@ async fn backtest_vi(State(collected): State<Arc<CollectedReads>>, Query(q): Que
     collected.backtest_vi(&q).await.into_response()
 }
 
-async fn run_screen(State(screener): State<Arc<Screener>>, body: Body) -> Response {
+#[derive(Clone)]
+struct ScreenState {
+    screener: Arc<Screener>,
+    documents: Option<Arc<dyn AccountDocuments>>,
+}
+
+impl ScreenState {
+    async fn indicators(&self, account: Option<Extension<ReadAccount>>, screen: &Screen) -> Result<IndicatorSources, ReadFailure> {
+        let ids = custom_indicator_ids(screen)?;
+        let mut owned = BTreeMap::new();
+        if ids.is_empty() {
+            return Ok(IndicatorSources::Account(owned));
+        }
+        let (Some(Extension(account)), Some(documents)) = (account, &self.documents) else {
+            return Ok(IndicatorSources::SignedOut);
+        };
+        for id in ids {
+            let found = documents.custom_indicator(account.0, &id).await.map_err(|error| {
+                tracing::error!(%error, "계정의 내 지표를 읽지 못했습니다");
+                reads::internal("내 지표를 읽지 못했습니다. 잠시 뒤 다시 시도하세요")
+            })?;
+            if let Some(source) = found.as_ref().and_then(|body| body["source"].as_str()) {
+                owned.insert(id, source.to_owned());
+            }
+        }
+        Ok(IndicatorSources::Account(owned))
+    }
+}
+
+async fn run_screen(State(state): State<ScreenState>, account: Option<Extension<ReadAccount>>, body: Body) -> Response {
     let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
         Ok(body) => body,
         Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
@@ -483,13 +517,17 @@ async fn run_screen(State(screener): State<Arc<Screener>>, body: Body) -> Respon
         Ok(screen) => screen,
         Err(error) => return reads::invalid(format!("조건식 본문을 읽지 못했습니다: {error}")).into_response(),
     };
-    match screener.run_shared(&screen).await {
+    let indicators = match state.indicators(account, &screen).await {
+        Ok(indicators) => indicators,
+        Err(failure) => return failure.into_response(),
+    };
+    match state.screener.run_shared_with(&screen, indicators).await {
         Ok(result) => Json(result).into_response(),
         Err(failure) => failure.into_response(),
     }
 }
 
-async fn live_screen(State(screener): State<Arc<Screener>>, body: Body) -> Response {
+async fn live_screen(State(state): State<ScreenState>, account: Option<Extension<ReadAccount>>, body: Body) -> Response {
     let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
         Ok(body) => body,
         Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
@@ -498,7 +536,11 @@ async fn live_screen(State(screener): State<Arc<Screener>>, body: Body) -> Respo
         Ok(request) => request,
         Err(error) => return reads::invalid(format!("자동 갱신 본문을 읽지 못했습니다: {error}")).into_response(),
     };
-    match screener.live_shared(&request).await {
+    let indicators = match state.indicators(account, &request.screen).await {
+        Ok(indicators) => indicators,
+        Err(failure) => return failure.into_response(),
+    };
+    match state.screener.live_shared_with(&request, indicators).await {
         Ok(reply) => Json(reply).into_response(),
         Err(failure) => failure.into_response(),
     }

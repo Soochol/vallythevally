@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, DrawFunction, Returns, SeriesField, Signatu
 use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
-use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step};
+use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step, Variable};
 use josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
@@ -93,6 +93,7 @@ struct Checker<'m> {
     marks: Vec<Mark>,
     fills: Vec<Fill>,
     steps: BTreeMap<(u32, usize), Step>,
+    assigned_lines: HashMap<String, u32>,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
     strategy_span: Option<Span>,
@@ -124,6 +125,7 @@ fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnosti
         marks: Vec::new(),
         fills: Vec::new(),
         steps: BTreeMap::new(),
+        assigned_lines: HashMap::new(),
         assign_target: None,
         expanded_nodes: 0,
         strategy_span: None,
@@ -153,10 +155,17 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
     if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
 }
 
-pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
-    let mut checker = walk(Mode::Indicator, source, module, diagnostics);
-    checker.check_required_call();
-    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect() }) } else { Err(checker.diagnostics) }
+pub(crate) fn check_indicator(source: &str, module: &Module, mut diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
+    if module.body.is_empty() {
+        let origin = Span::new(Pos::origin(), Pos::origin());
+        diagnostics.report(origin, Category::Invalid, "지표 코드가 비어 있습니다. `signal = close > sma(close, 20)`처럼 한 줄 이상 적으세요.");
+    }
+    let checker = walk(Mode::Indicator, source, module, diagnostics);
+    if !checker.diagnostics.is_empty() {
+        return Err(checker.diagnostics);
+    }
+    let variables = checker.variables();
+    Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect(), variables, source: source.into() })
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -458,10 +467,23 @@ impl<'m> Checker<'m> {
         Ok(())
     }
 
+    fn variables(&self) -> Vec<Variable> {
+        let mut variables: Vec<Variable> = self
+            .assigned_lines
+            .iter()
+            .filter_map(|(name, &line)| match self.globals.get(name) {
+                Some(&Value::Expr(value)) => Some(Variable { name: name.clone(), value, line }),
+                _ => None,
+            })
+            .collect();
+        variables.sort_by(|a, b| (a.line, &a.name).cmp(&(b.line, &b.name)));
+        variables
+    }
+
     fn check_required_call(&mut self) {
         if !self.required_written {
             let origin = Span::new(Pos::origin(), Pos::origin());
-            self.diagnostics.report(origin, Category::Invalid, self.mode.missing_required_call());
+            self.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
         }
     }
 
@@ -536,6 +558,9 @@ impl<'m> Checker<'m> {
                         && global
                     {
                         self.steps_at(target.span, Some(&target.name), &[id]);
+                    }
+                    if global {
+                        self.assigned_lines.insert(target.name.clone(), target.span.start.line);
                     }
                     self.env_set(env, target.name.clone(), bound);
                 }
@@ -709,7 +734,6 @@ impl<'m> Checker<'m> {
 
     fn expression_statement(&mut self, expr: &Expr) {
         if let Some((function, args)) = self.draw_call(expr) {
-            self.required_written = true;
             let _ = match function {
                 DrawFunction::Mark => self.indicator_mark(args, expr.span),
                 DrawFunction::Fill => self.indicator_fill(args, expr.span),
@@ -720,7 +744,7 @@ impl<'m> Checker<'m> {
             && let ExprKind::Name(name) = &callee.kind
             && let Some(function) = StrategyFunction::from_name(name)
         {
-            if function == self.mode.required_call() {
+            if function == StrategyFunction::Buy {
                 self.required_written = true;
             }
             let _ = match (self.mode, function) {

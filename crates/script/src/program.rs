@@ -23,6 +23,12 @@ pub struct Param {
     pub default_span: Span,
 }
 
+impl Param {
+    pub fn key(&self) -> String {
+        self.name.clone().unwrap_or_else(|| format!("#{}", self.id.0))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Period {
     Minute1,

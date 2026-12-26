@@ -48,7 +48,7 @@ fn run(source: &str, days: &Synthetic, week: &Synthetic) -> Column {
     let (program, id) = plotted(source);
     let plan = Plan::new(&program);
     let seen = visible(days.close.len());
-    let mut evaluation = Evaluation::new(&program, &plan, days.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, days.bars());
     evaluation.add_frame(Period::Week, week.bars(), &seen).unwrap();
     evaluation.run().unwrap();
     evaluation.column(id).cloned().unwrap()
@@ -98,7 +98,7 @@ fn bar_reading_functions_inside_tf_use_the_higher_bars() {
     let got = values(run("plot(tf(\"1W\", atr(3)), \"주 atr\")\nbuy(when=close > open)\n", &days, &week));
     let (program, id) = plotted("plot(atr(3), \"atr\")\nbuy(when=close > open)\n");
     let plan = Plan::new(&program);
-    let mut on_weeks = Evaluation::new(&program, &plan, week.bars());
+    let mut on_weeks = Evaluation::new(&program.graph, &program.params, &plan, week.bars());
     on_weeks.run().unwrap();
     let weekly_atr = values(on_weeks.column(id).cloned().unwrap());
     for t in WEEK..days.close.len() {
@@ -119,7 +119,7 @@ fn tf_conditions_come_down_too_and_missing_frames_are_an_error() {
     let Some(Action::Buy { when, .. }) = program.buy() else { panic!() };
     let plan = Plan::new(&program);
     let seen = visible(days.close.len());
-    let mut evaluation = Evaluation::new(&program, &plan, days.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, days.bars());
     assert_eq!(evaluation.run().unwrap_err().to_string(), "상위 봉 주기 1W의 봉이 주어지지 않았습니다.");
     evaluation.add_frame(Period::Week, week.bars(), &seen).unwrap();
     evaluation.run().unwrap();
@@ -179,7 +179,7 @@ fn a_call_written_inside_tf_or_in_a_def_is_computed_on_the_higher_bars() {
     for call in CALLS_WITHOUT_SERIES {
         let (program, id) = plotted(&format!("plot({call}, \"p\")\nbuy(when=close > open)\n"));
         let plan = Plan::new(&program);
-        let mut on_weeks = Evaluation::new(&program, &plan, week.bars());
+        let mut on_weeks = Evaluation::new(&program.graph, &program.params, &plan, week.bars());
         on_weeks.run().unwrap();
         let weekly_values = values(on_weeks.column(id).cloned().unwrap());
         let inside = values(run(&format!("plot(tf(\"1W\", {call}), \"p\")\nbuy(when=close > open)\n"), &days, &week));

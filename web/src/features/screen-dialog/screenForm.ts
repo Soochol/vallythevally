@@ -5,6 +5,9 @@ import type { Condition } from "../../api/generated/Condition";
 import type { Direction } from "../../api/generated/Direction";
 import type { ExcludeKind } from "../../api/generated/ExcludeKind";
 import type { Extreme } from "../../api/generated/Extreme";
+import type { IndicatorCompare } from "../../api/generated/IndicatorCompare";
+import type { IndicatorOutput } from "../../api/generated/IndicatorOutput";
+import type { IndicatorTest } from "../../api/generated/IndicatorTest";
 import type { MaMethod } from "../../api/generated/MaMethod";
 import type { MaOrder } from "../../api/generated/MaOrder";
 import type { MacdTest } from "../../api/generated/MacdTest";
@@ -21,7 +24,10 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { ScreenRankBy } from "../../api/generated/ScreenRankBy";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
+import { customParamKey } from "../../chart/indicators/custom";
 import { KINDS } from "../../chart/indicators/kinds";
+import { conditionHold, type CustomCondition, type CustomContext, defaultChoice, plainReason } from "../../lib/customCondition";
+import type { ScriptChoice, ScriptSpan, ScriptVerdict } from "../../wasm/script/script.js";
 import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
@@ -60,11 +66,15 @@ export type KindFields =
   | { kind: "rank"; by: ScreenRankBy; within: string }
   | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
   | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string }
-  | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; streakEnabled: boolean; streak: string; minTotalEnabled: boolean; minTotalEok: string };
+  | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; streakEnabled: boolean; streak: string; minTotalEnabled: boolean; minTotalEok: string }
+  | { kind: "custom_indicator"; indicatorId: string; output: IndicatorOutput; op: "holds" | IndicatorCompare; against: DraftOperand; params: Readonly<Record<string, string>> };
+
+export type DraftOperand = { kind: "value"; value: string } | { kind: "output"; output: IndicatorOutput };
 
 type FieldsOf<K extends ConditionKind> = Extract<KindFields, { kind: K }>;
 
 export type ConditionDraft = { key: number; period: ScreenPeriod; recentBars: string } & KindFields;
+export type CustomDraft = Extract<ConditionDraft, { kind: "custom_indicator" }>;
 
 export interface ScreenDraft {
   name: string;
@@ -128,11 +138,14 @@ export type FieldKey =
   | "minTotalEok"
   | "streak"
   | "closeMinPct"
-  | "closeMaxPct";
+  | "closeMaxPct"
+  | "code"
+  | "indicator"
+  | `param.${string}`;
 
 export type ConditionErrors = Partial<Record<FieldKey, string>>;
 
-export type ConditionCheck = { ok: true; condition: Condition } | { ok: false; errors: ConditionErrors };
+export type ConditionCheck = { ok: true; condition: Condition } | { ok: false; errors: ConditionErrors; jump?: ScriptSpan };
 
 export interface DraftErrors {
   name: string | null;
@@ -229,6 +242,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   quote_wall: { kind: "quote_wall", side: "ask", basis: "same", test: "fresh_reach", minWallEnabled: true, minWallEok: "1" },
   quote_totals: { kind: "quote_totals", mode: "buy_dominant", minRatioEnabled: false, minRatio: "1.5", minTotalEnabled: false, minTotalEok: "10" },
   quote_ratio: { kind: "quote_ratio", test: "range", min: "1.5", max: "", value: "1", direction: "down", streakEnabled: false, streak: "3", minTotalEnabled: false, minTotalEok: "10" },
+  custom_indicator: { kind: "custom_indicator", indicatorId: "", output: { from: "variable", name: "" }, op: "holds", against: { kind: "value", value: "0" }, params: {} },
 };
 
 type Decimal = { sign: string; digits: string; point: number };
@@ -376,6 +390,16 @@ function fieldsOf(condition: Condition): KindFields {
         minTotalEok: condition.minTotalWon !== null ? numberText(condition.minTotalWon, EOK_PLACES) : DEFAULTS.quote_ratio.minTotalEok,
       };
     }
+    case "custom_indicator": {
+      const { test, indicatorId, output, params = {} } = condition;
+      return {
+        ...DEFAULTS.custom_indicator,
+        indicatorId,
+        output,
+        ...(test.kind === "compare" ? { op: test.op, against: test.against.kind === "value" ? { kind: "value", value: numberText(test.against.value) } : test.against } : {}),
+        params: Object.fromEntries(Object.entries(params).map(([key, value]) => [key, numberText(value!)])),
+      };
+    }
   }
 }
 
@@ -407,6 +431,35 @@ export function addCondition(draft: ScreenDraft, period?: ScreenPeriod): ScreenD
   if (draft.conditions.length >= MAX_CONDITIONS) return draft;
   const key = Math.max(-1, ...draft.conditions.map((c) => c.key)) + 1;
   return { ...draft, conditions: [...draft.conditions, newCondition(key, period ?? draft.conditions.at(-1)?.period ?? "D")] };
+}
+
+export interface ChosenIndicator {
+  readonly id: string;
+  readonly definition: { readonly choices: readonly ScriptChoice[] } | null;
+}
+
+export function chooseOutput(line: CustomDraft, choice: ScriptChoice): CustomDraft {
+  const output = { from: choice.from, name: choice.name };
+  const self = line.against.kind === "output" && line.against.output.from === choice.from && line.against.output.name === choice.name;
+  return {
+    ...line,
+    output,
+    op: choice.boolean ? "holds" : line.op === "holds" ? "above" : line.op,
+    against: self ? DEFAULTS.custom_indicator.against : line.against,
+  };
+}
+
+export function chooseIndicator(draft: ScreenDraft, key: number, indicator: ChosenIndicator): ScreenDraft {
+  const choice = defaultChoice(indicator.definition?.choices ?? []);
+  if (!choice) return draft;
+  return normalizeMinuteBars({
+    ...draft,
+    conditions: draft.conditions.map((line) => {
+      if (line.key !== key || (line.kind === "custom_indicator" && line.indicatorId === indicator.id)) return line;
+      const { period, recentBars } = line;
+      return chooseOutput({ ...DEFAULTS.custom_indicator, key, period, recentBars, indicatorId: indicator.id }, choice);
+    }),
+  });
 }
 
 export function removeCondition(draft: ScreenDraft, key: number): ScreenDraft {
@@ -641,6 +694,7 @@ function lookbackFields(condition: BarCondition): readonly (readonly [FieldKey, 
     case "quote_wall":
     case "quote_totals":
     case "quote_ratio":
+    case "custom_indicator":
       return [];
   }
 }
@@ -665,7 +719,7 @@ function parseOptionalEokWon(r: LineReader, enabled: boolean, field: FieldKey, r
   return rounded;
 }
 
-function parseCondition(line: ConditionDraft): { reader: LineReader; condition: Condition } {
+function parseCondition(line: ConditionDraft, custom?: CustomContext): { reader: LineReader; condition: Condition } {
   const r = new LineReader();
   const { period } = line;
   const bars = (n: number) => `${count(n)}${UNIT[period]}`;
@@ -856,16 +910,66 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
         },
       };
     }
+    case "custom_indicator": {
+      const specs = custom?.shelf.entries.find((entry) => entry.id === line.indicatorId)?.definition?.params ?? [];
+      const params: Record<string, number> = {};
+      for (const [key, text] of Object.entries(line.params)) {
+        if (text.trim() === "") continue;
+        const field = `param.${key}` as const;
+        const value = r.number(field, text, "any");
+        if (!r.fine(field)) continue;
+        const spec = specs.find((held) => customParamKey(held) === key);
+        if (spec && (value < spec.low || value > spec.high)) r.fail(field, `${spec.low}부터 ${spec.high}까지 넣으세요`);
+        if (spec?.value !== value) params[key] = value;
+      }
+      let test: IndicatorTest = { kind: "holds" };
+      if (line.op !== "holds") {
+        const against = line.against.kind === "value" ? { kind: "value" as const, value: r.number("value", line.against.value, "any") } : line.against;
+        test = { kind: "compare", op: line.op, against };
+      }
+      return {
+        reader: r,
+        condition: { kind: "custom_indicator", period, recentBars: recentBars(), indicatorId: line.indicatorId, output: line.output, test, ...(Object.keys(params).length > 0 ? { params } : {}) },
+      };
+    }
   }
 }
 
-export function checkCondition(line: ConditionDraft): ConditionCheck {
-  const { reader, condition } = parseCondition(line);
-  if (Object.keys(reader.errors).length === 0 && isBarCondition(condition) && isMinutePeriod(condition.period)) {
-    const overlong = overlongField(condition, MINUTE_RETENTION[condition.period].bars);
-    if (overlong) reader.fail(overlong.key, `${PERIOD_NAME[condition.period]}에서는 ${count(overlong.limit)}보다 크게 할 수 없습니다`);
+const tooLong = (period: ScreenPeriod, limit: number) => `${PERIOD_NAME[period]}에서는 ${count(limit)}보다 크게 할 수 없습니다`;
+
+const neverFits = (period: ScreenPeriod, retained: number) => `${PERIOD_NAME[period]}은 봉을 ${count(retained)}개까지만 보관해 이 지표로는 찾을 수 없습니다. 더 큰 분봉 주기를 고르세요`;
+
+function customVerdict(condition: CustomCondition, custom: CustomContext, retained: number | null): { key: FieldKey; error: string; jump?: ScriptSpan } | null {
+  const entry = custom.shelf.entries.find((held) => held.id === condition.indicatorId);
+  if (!entry || conditionHold(condition, custom.shelf)) return null;
+  let verdict: ScriptVerdict | null;
+  try {
+    verdict = custom.judge(entry.source, { output: condition.output, test: condition.test }, (condition.params ?? {}) as Record<string, number>, condition.recentBars, retained);
+  } catch {
+    return { key: "indicator", error: "지표를 계산해 볼 수 없습니다. 지표 코드를 확인해 주세요" };
   }
-  return reader.result(condition);
+  if (!verdict) return null;
+  if (verdict.kind === "refused") return { key: verdict.key === null ? "indicator" : `param.${verdict.key}`, error: plainReason(verdict.message) };
+  if (retained === null) return null;
+  const { at, max } = verdict;
+  const error = max === 0 ? neverFits(condition.period, retained) : tooLong(condition.period, max);
+  if (at.kind === "recent") return { key: "recentBars", error };
+  return at.kind === "param" ? { key: `param.${at.key}`, error } : { key: "code", error, jump: at.span };
+}
+
+export function checkCondition(line: ConditionDraft, custom?: CustomContext): ConditionCheck {
+  const { reader, condition } = parseCondition(line, custom);
+  let jump: ScriptSpan | undefined;
+  if (Object.keys(reader.errors).length === 0 && isBarCondition(condition)) {
+    const retained = isMinutePeriod(condition.period) ? MINUTE_RETENTION[condition.period].bars : null;
+    const engine = condition.kind === "custom_indicator" && custom ? customVerdict(condition, custom, retained) : null;
+    const overlong = engine === null && retained !== null ? overlongField(condition, retained) : null;
+    if (engine) reader.fail(engine.key, engine.error);
+    else if (overlong) reader.fail(overlong.key, tooLong(condition.period, overlong.limit));
+    jump = engine?.jump;
+  }
+  const checked = reader.result(condition);
+  return !checked.ok && jump ? { ...checked, jump } : checked;
 }
 
 function checkName(name: string): string | null {
@@ -880,11 +984,11 @@ function listProblem(id: string, saved: readonly Screen[]): string | null {
   return saved.length >= MAX_SCREENS ? `조건식은 ${MAX_SCREENS}개까지 저장할 수 있습니다. 하나를 지운 뒤 만드세요.` : null;
 }
 
-export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Screen[]): DraftCheck {
+export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Screen[], custom?: CustomContext): DraftCheck {
   const name = checkName(draft.name);
   const list = listProblem(id, saved);
   const conditions = draft.conditions.flatMap((c) => {
-    const row = checkCondition(c);
+    const row = checkCondition(c, custom);
     return row.ok ? [row.condition] : [];
   });
   if (name === null && list === null && conditions.length === draft.conditions.length) {

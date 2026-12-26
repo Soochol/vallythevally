@@ -1,4 +1,4 @@
-import type { ScriptFillSpec, ScriptMarkSpec, ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
+import type { ScriptChoice, ScriptFillSpec, ScriptMarkSpec, ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
 
 export interface CustomDefinition {
   name: string;
@@ -11,6 +11,8 @@ export interface CustomDefinition {
   frames: string[];
   place: "price" | "own";
   cloud: [number, number] | null;
+  choices: ScriptChoice[];
+  unscreenable: string | null;
 }
 
 export type DefineCustomIndicator = (name: string, source: string) => CustomDefinition | null;
@@ -22,3 +24,7 @@ export function setCustomNameSource(source: (id: string) => string | undefined):
 }
 
 export const customNameOf = (id: string): string | undefined => nameOfIndicator(id);
+
+export function customParamKey(param: ScriptParamSpec): string {
+  return param.name ?? `#${param.id}`;
+}

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::ast::BinaryOp;
 use crate::builtins::{Builtin, SeriesField};
@@ -15,6 +16,15 @@ pub struct Indicator {
     pub marks: Vec<Mark>,
     pub fills: Vec<Fill>,
     pub steps: Vec<Step>,
+    pub variables: Vec<Variable>,
+    pub(crate) source: Arc<str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variable {
+    pub name: String,
+    pub value: ExprId,
+    pub line: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

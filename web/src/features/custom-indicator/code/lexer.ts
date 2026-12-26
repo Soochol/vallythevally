@@ -1,3 +1,5 @@
+import { NAME_PATTERN } from "../../../lib/codeName";
+
 export type CodeTokenKind = "name" | "number" | "string" | "comment" | "op" | "newline";
 
 export interface CodeToken {
@@ -30,14 +32,14 @@ export interface CodeLine {
   readonly tokens: readonly CodeToken[];
 }
 
-const PATTERN = /(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_]\w*)|(\*\*|\/\/|==|!=|<=|>=|[^])/g;
+const PATTERN = new RegExp(String.raw`(\n)|([^\S\n]+)|(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)|(` + NAME_PATTERN + String.raw`)|(\*\*|\/\/|==|!=|<=|>=|[^])`, "g");
 const KINDS: readonly (CodeTokenKind | null)[] = ["newline", null, "comment", "string", "number", "name", "op"];
 
 export function tokenize(source: string): CodeToken[] {
   const tokens: CodeToken[] = [];
   for (const match of source.matchAll(PATTERN)) {
     const kind = KINDS[match.findIndex((group, index) => index > 0 && group !== undefined) - 1];
-    if (kind) tokens.push({ kind, text: match[0], from: match.index, to: match.index + match[0].length });
+    if (kind) tokens.push({ kind, text: kind === "name" ? match[0].normalize("NFC") : match[0], from: match.index, to: match.index + match[0].length });
   }
   return tokens;
 }

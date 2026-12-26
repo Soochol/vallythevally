@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
+
 use script::Indicator;
 use script::builtins::SeriesField;
-use script::calendar::ChartBase;
-use script::exec::ExecError;
+use script::calendar::{ChartBase, day_number};
+use script::exec::{self, ExecError};
 use script::program::Period;
+use script::screening::{Comparison, Judge, JudgeError, Operand, Output, OutputKind, Rule, Test};
 use script::stream::{Bar, ChartFrame, IndicatorRun, IndicatorTrace, Materials};
 use serde_json::{Value, json};
 
@@ -65,17 +68,68 @@ fn chosen(indicator: &Indicator, keys: &[String], values: &[f64]) -> Vec<f64> {
         .params
         .iter()
         .map(|p| {
-            let key = p.name.clone().unwrap_or_else(|| format!("#{}", p.id.0));
+            let key = p.key();
             let value = keys.iter().position(|k| *k == key).and_then(|i| values.get(i)).filter(|v| !v.is_nan());
             value.map_or(p.default, |v| v.clamp(p.low, p.high))
         })
         .collect()
 }
 
+fn built(source: &str) -> Result<Indicator, String> {
+    script::compile_indicator(source).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}
+
 fn compiled(source: &str, keys: &[String], values: &[f64]) -> Result<(Indicator, Vec<f64>), String> {
-    let indicator = script::compile_indicator(source).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
+    let indicator = built(source)?;
     let params = chosen(&indicator, keys, values);
     Ok((indicator, params))
+}
+
+const UNREADABLE_RULE: &str = "조건을 읽지 못했습니다.";
+
+fn word(held: &Value) -> Result<&str, String> {
+    held.as_str().ok_or_else(|| UNREADABLE_RULE.to_string())
+}
+
+fn output_of(held: &Value) -> Result<Output, String> {
+    let from = word(&held["from"])?;
+    let from = OutputKind::ALL.into_iter().find(|kind| kind.wire() == from).ok_or(UNREADABLE_RULE)?;
+    Ok(Output { from, name: word(&held["name"])?.to_string() })
+}
+
+fn rule_of(text: &str) -> Result<Rule, String> {
+    let held: Value = serde_json::from_str(text).map_err(|_| UNREADABLE_RULE)?;
+    let test = &held["test"];
+    let test = match word(&test["kind"])? {
+        "holds" => Test::Holds,
+        "compare" => {
+            let op = word(&test["op"])?;
+            let op = Comparison::ALL.into_iter().find(|known| known.wire() == op).ok_or(UNREADABLE_RULE)?;
+            let against = &test["against"];
+            let against = match word(&against["kind"])? {
+                "value" => Operand::Value(against["value"].as_f64().ok_or(UNREADABLE_RULE)?),
+                "output" => Operand::Output(output_of(&against["output"])?),
+                _ => return Err(UNREADABLE_RULE.to_string()),
+            };
+            Test::Compare { op, against }
+        }
+        _ => return Err(UNREADABLE_RULE.to_string()),
+    };
+    Ok(Rule { output: output_of(&held["output"])?, test })
+}
+
+pub fn judge(source: &str, rule: &str, keys: &[String], values: &[f64]) -> Result<Result<Judge, JudgeError>, String> {
+    let params: BTreeMap<String, f64> = keys.iter().cloned().zip(values.iter().copied()).filter(|(_, value)| !value.is_nan()).collect();
+    Ok(Judge::new(&built(source)?, &rule_of(rule)?, &params))
+}
+
+pub fn matches(source: &str, rule: &str, keys: &[String], values: &[f64], c: &Columns) -> Result<Vec<bool>, String> {
+    let judge = judge(source, rule, keys, values)?.map_err(|e| e.to_string())?;
+    let checked: Vec<Bar> = bars(c)?.collect();
+    let value: Vec<f64> = checked.iter().map(|bar| if bar.value.is_nan() { bar.close * bar.volume } else { bar.value }).collect();
+    let days: Vec<u32> = checked.iter().map(|bar| day_number(bar.t)).collect();
+    let columns = exec::Bars::new(c.open, c.high, c.low, c.close, c.volume, &value).and_then(|columns| columns.with_days(&days)).map_err(|e| e.to_string())?;
+    Ok(judge.column(columns))
 }
 
 pub struct Trace(IndicatorTrace);

@@ -60,7 +60,7 @@ fn an_if_on_a_param_picks_the_branch_value_at_run_time() {
     let bars = Synthetic::new(80, 3);
     let column = |program: &script::Program, id, value: Option<f64>| {
         let plan = Plan::new(program);
-        let mut evaluation = Evaluation::new(program, &plan, bars.bars());
+        let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
         if let Some(value) = value {
             evaluation.set_param(ParamId(0), value).unwrap();
         }

@@ -1,9 +1,10 @@
 import { EditorView } from "@codemirror/view";
-import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, keepCodePanelLayout, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
-import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSummaryLine } from "../../wasm/script/script";
+import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSpan, ScriptSummaryLine } from "../../wasm/script/script";
+import { outputKey } from "../../lib/customCondition";
 import { ChevronIcon, CloseIcon, MoreIcon, UndoIcon } from "../../ui/icons";
 import { CodeEditor } from "../backtest-page/CodeEditor";
 import { offsetAt } from "../backtest-page/codeText";
@@ -29,6 +30,7 @@ import { nextColor } from "./plotColors";
 import { saveText, type SaveView } from "./saveStatus";
 import { SplitHandle } from "./SplitHandle";
 import type { Place, PlotLook } from "./types";
+import { showUsedLines, usedLines } from "./usedLines";
 import { useLineValues } from "./useLineValues";
 import { createValueColumn, type LineLook } from "./valueColumn";
 import "./indicatorEditor.css";
@@ -57,6 +59,9 @@ export interface IndicatorEditorProps {
   source: string;
   onSource(source: string): void;
   analysis: ScriptIndicatorAnalysis | null;
+  used?: ReadonlySet<string>;
+  screenUse?: ReactNode;
+  reveal?: ScriptSpan;
   params: Readonly<Record<string, number>>;
   onParam(key: string, value: number, phase: "preview" | "commit"): void;
   plots: readonly PlotLook[];
@@ -195,10 +200,25 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     pickedButton.current = button;
     setPicked((now) => (now === line ? null : line));
   }));
-  const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, EditorView.lineWrapping]);
+  const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, usedLines, EditorView.lineWrapping]);
   useLineValues(column, { cellId: props.cellId, language, drawn, source, broken, params: props.params, plots });
 
   useLayoutEffect(() => column.label(looks, picked), [column, looks, picked]);
+
+  const usedAt = aligned && props.used ? drawn.indicator.choices.filter((choice) => props.used!.has(outputKey(choice))).map((choice) => choice.line) : [];
+  const usedKey = usedAt.join(",");
+  useEffect(() => {
+    editor.current?.dispatch({ effects: showUsedLines.of(usedKey === "" ? [] : usedKey.split(",").map(Number)) });
+  }, [usedKey]);
+
+  const { reveal } = props;
+  useEffect(() => {
+    const view = editor.current;
+    if (!view || !reveal) return;
+    const end = view.state.doc.length;
+    view.dispatch({ selection: { anchor: Math.min(end, offsetAt(source, reveal.line, reveal.col)), head: Math.min(end, offsetAt(source, reveal.endLine, reveal.endCol)) }, scrollIntoView: true });
+    view.focus();
+  }, [reveal]);
 
   const goTo = (at: ScriptDiagnostic) => {
     const view = editor.current;
@@ -288,6 +308,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
             <div className="ci-say" aria-live="polite">{message}</div>
             {message === null && (arg ? <p className="ci-help"><b>{arg.label}</b>{arg.help}</p> : <p className="ci-help">{meaning}</p>)}
             <Knobs params={params} values={props.params} onParam={props.onParam} />
+            {props.screenUse}
           </div>
           {drawnCount > 0 && (
             <div className="ci-foot">

@@ -1,0 +1,176 @@
+indicator builtin-ma-1m layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=fa9eaa50c936d1b1 out0=6446ff294a3b57b2 -@1=6446ff294a3b57b2
+indicator builtin-bollinger-1m layout=b812dee6c53855cc params=09612b07b5ecb5a5 summary=221817cc8701fc5f out0=d7f40d8c7306155e out1=6446ff294a3b57b2 out2=32873ec5e28a7f5d -@1=d7f40d8c7306155e -@2=6446ff294a3b57b2 -@3=32873ec5e28a7f5d
+indicator builtin-ichimoku-1m layout=058c47f47e37a496 params=09612b07b5ecb5a5 summary=da679987146ca567 out0=7b3a338748698b28 out1=6313c0961db23c28 out2=18219aae154bef55 out3=adebda3b4522eb8e out4=7774b9462fb98bc3 -@1=7b3a338748698b28 -@2=6313c0961db23c28 -@3=18219aae154bef55 -@4=adebda3b4522eb8e -@5=7774b9462fb98bc3
+indicator builtin-anchoredVwap-1m layout=72212a58060e57ba params=09612b07b5ecb5a5 summary=b011a14e6d537ac9 out0=209173c89e147a61 out1=28a0a04ce8f5c60b out2=eb8bce01f98a9704 out3=cc9e4cda0cd4121b out4=0b2eb1fa368132c9 price@1=346e72db1abb5fe6 vwap@2=209173c89e147a61 sd@3=1dd8ba0187f1cf4d -@4=209173c89e147a61 -@5=28a0a04ce8f5c60b -@6=eb8bce01f98a9704 -@7=cc9e4cda0cd4121b -@8=0b2eb1fa368132c9
+indicator builtin-volume-1m layout=20a24425bf64e340 params=09612b07b5ecb5a5 summary=ea19f3892378872b out0=f080fc7a7f2228ac out1=f6d8047a02776f5d -@1=f080fc7a7f2228ac -@2=f6d8047a02776f5d
+indicator builtin-rsi-1m layout=6b0ca3ba93b9d690 params=09612b07b5ecb5a5 summary=ef49be4f10296e3e out0=6d9c14fe3bd1b4e1 out1=20fb9f6a40172ad5 out2=292a7ff85f282ef5 -@1=6d9c14fe3bd1b4e1 -@2=20fb9f6a40172ad5 -@3=292a7ff85f282ef5
+indicator builtin-macd-1m layout=6b0ca3ba93b9d690 params=09612b07b5ecb5a5 summary=a76ea9caab21b0e3 out0=b53d302016e8a031 out1=4b80cf0ad9db5cb5 out2=b5058cf4dc4835ac -@1=b53d302016e8a031 -@2=4b80cf0ad9db5cb5 -@3=b5058cf4dc4835ac
+indicator builtin-stochSlow-1m layout=b4c97bc030dbbcb4 params=09612b07b5ecb5a5 summary=41a459e48b08e3d4 out0=aa84d64cc681c027 out1=7455fe585f5ff2f8 out2=6c35f4a9f5f87b55 out3=ca2266e747a8b445 -@1=aa84d64cc681c027 -@2=7455fe585f5ff2f8 -@3=6c35f4a9f5f87b55 -@4=ca2266e747a8b445
+indicator builtin-tickCvd-1m layout=db1e6ed043bc1798 params=09612b07b5ecb5a5 summary=c4274f97f538b50b out0=22f257b27ab2bcb8 out1=5cd708e6b23b9570 -@1=22f257b27ab2bcb8 -@2=5cd708e6b23b9570
+indicator builtin-tapeVelocity-1m layout=5fc3bb6f22807ae6 params=09612b07b5ecb5a5 summary=cea1fe23b68a937e out0=64aeed1c8b577728 out1=ae2b99a661dd5600 -@1=64aeed1c8b577728 -@2=ae2b99a661dd5600
+indicator builtin-foreignBrokerFlow-1m layout=8a2f725b660e1aac params=09612b07b5ecb5a5 summary=c90a3821cc205be5 out0=e5f868e5668ec5d3 out1=7090df75e58f450b -@1=e5f868e5668ec5d3 -@2=7090df75e58f450b
+indicator builtin-programFlow-1m layout=fd5d822c0e005ce7 params=09612b07b5ecb5a5 summary=75626beff146f33c out0=4b3715eb1b8b104a -@1=4b3715eb1b8b104a
+indicator builtin-programFlow-D layout=35f4441bb1fe30a0 params=09612b07b5ecb5a5 summary=d01285d263bd61bc out0=b7ee7ba7acf01dca -@1=b7ee7ba7acf01dca
+indicator builtin-foreignFlow-1m layout=c90a19491e68718b params=09612b07b5ecb5a5 summary=86777f1a71694df5 out0=babf299b0cee441a -@1=babf299b0cee441a
+indicator builtin-institutionFlow-1m layout=ed7732753d4a356d params=09612b07b5ecb5a5 summary=5c5c585a80d23539 out0=ccb66303dfbd2889 -@1=ccb66303dfbd2889
+indicator builtin-quoteTotals-1m layout=396e7a6f8b066022 params=09612b07b5ecb5a5 summary=a83c48d9b44e04a6 out0=ab975b01e3bce3a1 -@1=ab975b01e3bce3a1
+indicator builtin-quoteRatio-1m layout=5a3fd9956b58553a params=09612b07b5ecb5a5 summary=67f108003b70b2e5 out0=fa83db169f1b6a29 out1=1ef7c156d36e8455 -@1=fa83db169f1b6a29 -@2=1ef7c156d36e8455
+indicator builtin-revenue-1m layout=9c51f39dfec339ba params=09612b07b5ecb5a5 summary=1bf4ab1c0a0a58d5 out0=409cac8cd99bc3b4 -@1=409cac8cd99bc3b4
+indicator builtin-operating_income-1m layout=83e5a4241f89d02e params=09612b07b5ecb5a5 summary=72ae1af4f48ea3f3 out0=70cf640ec848e317 -@1=70cf640ec848e317
+indicator builtin-owner_roe-1m layout=42d0e7818d741fe1 params=09612b07b5ecb5a5 summary=792ae73c5e6597eb out0=ef842d796f044210 -@1=ef842d796f044210
+indicator builtin-investing_cash_flow-1m layout=a63215c70eccd4f6 params=09612b07b5ecb5a5 summary=3724a17b1e1e5171 out0=74f19bd341dfa6f4 -@1=74f19bd341dfa6f4
+indicator builtin-dps-1m layout=6389b9b2fad7c079 params=09612b07b5ecb5a5 summary=5429fc19e8259d43 out0=d6a19fa321f14575 -@1=d6a19fa321f14575
+indicator builtin-debt_ratio-1m layout=8e70c6f7fe28fe48 params=09612b07b5ecb5a5 summary=077a37725961ef6b out0=82c8d7f43d88d384 -@1=82c8d7f43d88d384
+indicator dictionary-recipe-ma20-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=fa9eaa50c936d1b1 out0=6446ff294a3b57b2 -@1=6446ff294a3b57b2
+indicator dictionary-recipe-value-ratio-example layout=7d43c1a4c04ebaff params=09612b07b5ecb5a5 summary=669ca3ee7b148258 out0=c76708fb81ad3b5d -@1=c76708fb81ad3b5d
+indicator dictionary-recipe-program-sum-example layout=0d490cffc4263719 params=09612b07b5ecb5a5 summary=f7455e7bfec0616e out0=d69476c840470ffa -@1=d69476c840470ffa
+indicator dictionary-recipe-golden-cross-example layout=b812dee6c53855cc params=09612b07b5ecb5a5 summary=7f578a6fe549c5af out0=422d7887aae94940 out1=6446ff294a3b57b2 out2=a079c0cf1e04cccc -@1=422d7887aae94940 -@2=6446ff294a3b57b2 -@3=a079c0cf1e04cccc
+indicator dictionary-recipe-golden-cross-insert layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=7625f13ac500b739 out0=a079c0cf1e04cccc -@1=a079c0cf1e04cccc
+indicator dictionary-recipe-from-high-example layout=35a4cdb9263a58a0 params=09612b07b5ecb5a5 summary=16d6522f69ffa35b out0=6317fcc6804fa8c3 -@1=6317fcc6804fa8c3
+indicator dictionary-recipe-disparity-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=e32368e1a197090d out0=fd0efe6b867ae5b2 -@1=fd0efe6b867ae5b2
+indicator dictionary-recipe-overheat-example layout=6b0ca3ba93b9d690 params=09612b07b5ecb5a5 summary=ef49be4f10296e3e out0=6d9c14fe3bd1b4e1 out1=20fb9f6a40172ad5 out2=292a7ff85f282ef5 -@1=6d9c14fe3bd1b4e1 -@2=20fb9f6a40172ad5 -@3=292a7ff85f282ef5
+indicator dictionary-recipe-band-example layout=b812dee6c53855cc params=09612b07b5ecb5a5 summary=221817cc8701fc5f out0=d7f40d8c7306155e out1=6446ff294a3b57b2 out2=32873ec5e28a7f5d -@1=d7f40d8c7306155e -@2=6446ff294a3b57b2 -@3=32873ec5e28a7f5d
+indicator dictionary-recipe-daily-range-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=5a7237fa3522c460 out0=bf0e1080b4b6773a -@1=bf0e1080b4b6773a
+indicator dictionary-recipe-up-volume-example layout=c63008b0cea4c730 params=09612b07b5ecb5a5 summary=f166d0e9d035d0a3 out0=75e42f02df1efb52 -@1=75e42f02df1efb52
+indicator dictionary-recipe-day-vwap-example layout=8ecb16cc65a00d4d params=09612b07b5ecb5a5 summary=766782e0263dddf7 out0=247f1f5e3e3f1237 -@1=247f1f5e3e3f1237
+indicator dictionary-recipe-burst-vwap-example layout=8ecb16cc65a00d4d params=09612b07b5ecb5a5 summary=d584d2253427964b out0=96d7f9d71beda8ad burst@1=12742677c0b0a0e5 -@2=96d7f9d71beda8ad
+indicator dictionary-recipe-trend-fill-example layout=a5b752175eed6e20 params=09612b07b5ecb5a5 summary=695cb491e51879fe out0=a079c0cf1e04cccc out1=422d7887aae94940 out2=6446ff294a3b57b2 fast@1=422d7887aae94940 slow@2=6446ff294a3b57b2 -@3=422d7887aae94940 -@3=6446ff294a3b57b2 -@4=a079c0cf1e04cccc
+indicator dictionary-recipe-versus-kospi-example layout=922b2edbe065589c params=09612b07b5ecb5a5 summary=435e1034be86e6d1 out0=27317aa2ad1946a5 -@1=27317aa2ad1946a5
+indicator dictionary-recipe-weekly-line-example layout=e96e14999b625786 params=09612b07b5ecb5a5 summary=4ba7b7fc816bc499 out0=ef78c5b0b8209b40 -@1=ef78c5b0b8209b40
+indicator dictionary-recipe-regular-volume-example layout=86d1afe0626402e4 params=09612b07b5ecb5a5 summary=dc6a5019f29cf2d3 out0=12742677c0b0a0e5 -@1=12742677c0b0a0e5
+indicator dictionary-recipe-volume-center-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=57092c9a238e58a3 out0=4135e53dbb11ea39 -@1=4135e53dbb11ea39
+indicator dictionary-function-sma-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=fa9eaa50c936d1b1 out0=6446ff294a3b57b2 -@1=6446ff294a3b57b2
+indicator dictionary-function-ema-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=9a928ec8058f6606 out0=636f683a269c18d0 -@1=636f683a269c18d0
+indicator dictionary-function-wma-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=0ebc0c7ae68f6906 out0=c221bf4fd05c551c -@1=c221bf4fd05c551c
+indicator dictionary-function-sum-example layout=0d490cffc4263719 params=09612b07b5ecb5a5 summary=ca023455614d286d out0=ee78494500d062ba -@1=ee78494500d062ba
+indicator dictionary-function-cum-example layout=35f4441bb1fe30a0 params=09612b07b5ecb5a5 summary=d01285d263bd61bc out0=b7ee7ba7acf01dca -@1=b7ee7ba7acf01dca
+indicator dictionary-function-highest-example layout=c6e207c4e7bad8fa params=09612b07b5ecb5a5 summary=2599e43e3e5a8206 out0=b4220b6f0eee2d69 -@1=b4220b6f0eee2d69
+indicator dictionary-function-lowest-example layout=0895b3555783501e params=09612b07b5ecb5a5 summary=e76be04794a62cd2 out0=4692d5242dc03219 -@1=4692d5242dc03219
+indicator dictionary-function-rsi-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=3fd0b99efc6f000f out0=6d9c14fe3bd1b4e1 -@1=6d9c14fe3bd1b4e1
+indicator dictionary-function-macd-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=77d70231d7e7f002 out0=b53d302016e8a031 -@1=b53d302016e8a031
+indicator dictionary-function-macd_signal-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=8b89874846bd74ac out0=4b80cf0ad9db5cb5 -@1=4b80cf0ad9db5cb5
+indicator dictionary-function-macd_hist-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=a52398e7091e19da out0=b5058cf4dc4835ac -@1=b5058cf4dc4835ac
+indicator dictionary-function-stoch_k-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=3d0e93a1482f4fbd out0=4f3ac2f3e5a04788 -@1=4f3ac2f3e5a04788
+indicator dictionary-function-stoch_d-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=3cf00ba148156b16 out0=116fe5e75fb2b92b -@1=116fe5e75fb2b92b
+indicator dictionary-function-roc-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=c1132d96efdbce85 out0=e9268d77342434a7 -@1=e9268d77342434a7
+indicator dictionary-function-momentum-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=b1aac3951697e657 out0=c41fc6da81c71d91 -@1=c41fc6da81c71d91
+indicator dictionary-function-stdev-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=fd1009d19c0c8042 out0=ca5d561bc13d0b01 -@1=ca5d561bc13d0b01
+indicator dictionary-function-true_range-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=e5ef964c50cdbbb1 out0=af4e3199c5a8f1ab -@1=af4e3199c5a8f1ab
+indicator dictionary-function-atr-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=5ba00bf635d120a6 out0=b8aca60795de711d -@1=b8aca60795de711d
+indicator dictionary-function-bb_upper-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=97d188abd68c25b8 out0=d7f40d8c7306155e -@1=d7f40d8c7306155e
+indicator dictionary-function-bb_mid-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=6e860ef5274a8d7c out0=6446ff294a3b57b2 -@1=6446ff294a3b57b2
+indicator dictionary-function-bb_lower-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=86ec26a3886a28b2 out0=32873ec5e28a7f5d -@1=32873ec5e28a7f5d
+indicator dictionary-function-shift-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=c8fab5e6d7f90652 out0=ec55798f5fb0fcaa -@1=ec55798f5fb0fcaa
+indicator dictionary-function-change-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=ae3bc26cbedc6b65 out0=664f3afa4c983958 -@1=664f3afa4c983958
+indicator dictionary-function-pct_change-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=25c036c48dd52540 out0=955dca15107e9446 -@1=955dca15107e9446
+indicator dictionary-function-cross_up-example layout=b812dee6c53855cc params=09612b07b5ecb5a5 summary=7f578a6fe549c5af out0=422d7887aae94940 out1=6446ff294a3b57b2 out2=a079c0cf1e04cccc -@1=422d7887aae94940 -@2=6446ff294a3b57b2 -@3=a079c0cf1e04cccc
+indicator dictionary-function-cross_down-example layout=b812dee6c53855cc params=09612b07b5ecb5a5 summary=f438438ecfd5ab49 out0=422d7887aae94940 out1=6446ff294a3b57b2 out2=58cfa405efc05fc5 -@1=422d7887aae94940 -@2=6446ff294a3b57b2 -@3=58cfa405efc05fc5
+indicator dictionary-function-rising-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=0a5a88ac09eac64a out0=92bafae1a5206e04 -@1=92bafae1a5206e04
+indicator dictionary-function-falling-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=2f12e2dd156dc4d5 out0=356b1ad5eaf5a1f5 -@1=356b1ad5eaf5a1f5
+indicator dictionary-function-count-example layout=787c8ece80ce7304 params=09612b07b5ecb5a5 summary=10396872d9f970de out0=30bf220d8fe8e1a5 -@1=30bf220d8fe8e1a5
+indicator dictionary-function-bars_since-example layout=35a4cdb9263a58a0 params=09612b07b5ecb5a5 summary=f404b89528d05f1f out0=068ead62f39d5eae -@1=068ead62f39d5eae
+indicator dictionary-function-defined-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=18691b9eb0863487 out0=69f39042d32385bc -@1=69f39042d32385bc
+indicator dictionary-function-ichimoku_conversion-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=8b7145467e36b234 out0=7b3a338748698b28 -@1=7b3a338748698b28
+indicator dictionary-function-ichimoku_base-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=f2d9e6bd4b302868 out0=6313c0961db23c28 -@1=6313c0961db23c28
+indicator dictionary-function-ichimoku_span_a-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=eeefaaac612e84b0 out0=18219aae154bef55 -@1=18219aae154bef55
+indicator dictionary-function-ichimoku_span_b-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=eef332ac6131a19f out0=adebda3b4522eb8e -@1=adebda3b4522eb8e
+indicator dictionary-function-abs-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=891c3723008d9449 out0=c36ff688832d1860 -@1=c36ff688832d1860
+indicator dictionary-function-max-example layout=5fa2ad2506428058 params=09612b07b5ecb5a5 summary=e7bb982bcb9e597b out0=87f366cf481663f2 -@1=87f366cf481663f2
+indicator dictionary-function-min-example layout=5fa2ad2506428058 params=09612b07b5ecb5a5 summary=3e148d93b380ed83 out0=e4449ebab4c1d896 -@1=e4449ebab4c1d896
+indicator dictionary-function-round-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=0c2167114ac254cd out0=41309cbbda0c1b14 -@1=41309cbbda0c1b14
+indicator dictionary-function-log-example layout=9cd52738271ed65a params=09612b07b5ecb5a5 summary=a9cc110e3696a2bf out0=0cdeb86ee2411151 -@1=0cdeb86ee2411151
+indicator dictionary-function-sqrt-example layout=9cd52738271ed65a params=09612b07b5ecb5a5 summary=b5599393a524516d out0=23454315879d6c87 -@1=23454315879d6c87
+indicator dictionary-function-vwap_n-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=e99829eea717f690 out0=762704da5f83b8ee -@1=762704da5f83b8ee
+indicator dictionary-function-cum_day-example layout=3e5069f699ba59ec params=09612b07b5ecb5a5 summary=3d69a2ca8bca80c8 out0=f080fc7a7f2228ac -@1=f080fc7a7f2228ac
+indicator dictionary-function-since-example layout=99c5bb122257f1d0 params=09612b07b5ecb5a5 summary=64041c176893816f out0=6f46a83b5efef8cc -@1=6f46a83b5efef8cc
+indicator dictionary-function-donchian_upper-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=7a7f1349aa51a7cf out0=690c0ea05f998e6b -@1=690c0ea05f998e6b
+indicator dictionary-function-donchian_mid-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=4f6287644b09eb8b out0=a33675ff366ef2ce -@1=a33675ff366ef2ce
+indicator dictionary-function-donchian_lower-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=c21de87d08555dfb out0=f7456b3a7b71f7bf -@1=f7456b3a7b71f7bf
+indicator dictionary-function-obv-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=fda47f1b57f34134 out0=929d1ba8a54982fd -@1=929d1ba8a54982fd
+indicator dictionary-function-mfi-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=8c427076fc5e3f76 out0=a40e28c8337c6233 -@1=a40e28c8337c6233
+indicator dictionary-function-cci-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=d5f4f999ca8ac070 out0=25d9fb1284cc4f9a -@1=25d9fb1284cc4f9a
+indicator dictionary-function-williams_r-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=1165cd1c93a3b679 out0=b531e7f0b4c095de -@1=b531e7f0b4c095de
+indicator dictionary-function-adx-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=5f0e7e52fcd50ca1 out0=7730f7a60f6a0d31 -@1=7730f7a60f6a0d31
+indicator dictionary-function-di_plus-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=e65e5f862e38d6c6 out0=617d35e4c4bcf446 -@1=617d35e4c4bcf446
+indicator dictionary-function-di_minus-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=7b7263569d243e34 out0=2bb27a89168479b4 -@1=2bb27a89168479b4
+indicator dictionary-function-keltner_upper-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=a67fd0b3b6249ac1 out0=adbbcb143ca74b93 -@1=adbbcb143ca74b93
+indicator dictionary-function-keltner_mid-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=fb235d923d4c1ce9 out0=636f683a269c18d0 -@1=636f683a269c18d0
+indicator dictionary-function-keltner_lower-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=310ad6bbee897999 out0=70530904caf3bd8f -@1=70530904caf3bd8f
+indicator dictionary-function-zscore-example layout=5df4a4f13ffa91a0 params=09612b07b5ecb5a5 summary=9d953af5048a23eb out0=ea60927d16fde1b7 -@1=ea60927d16fde1b7
+indicator dictionary-function-gap_up-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=d680f906c25b5f1b out0=0903606df8a3bdec -@1=0903606df8a3bdec
+indicator dictionary-function-gap_down-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=c10e4e3f7815578f out0=2748953018f228a5 -@1=2748953018f228a5
+indicator dictionary-function-tf-example layout=e96e14999b625786 params=09612b07b5ecb5a5 summary=4ba7b7fc816bc499 out0=ef78c5b0b8209b40 -@1=ef78c5b0b8209b40
+indicator dictionary-function-poc-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=57092c9a238e58a3 out0=4135e53dbb11ea39 -@1=4135e53dbb11ea39
+indicator dictionary-function-va_high-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=4c33840064e15602 out0=cf50beabd909b532 -@1=cf50beabd909b532
+indicator dictionary-function-va_low-example layout=34e765f501c16022 params=09612b07b5ecb5a5 summary=e576da21e86077da out0=26ed04907f49455a -@1=26ed04907f49455a
+indicator dictionary-function-correlation-example layout=922b2edbe065589c params=09612b07b5ecb5a5 summary=725683bde0d558dc out0=600903ad6567ebf3 -@1=600903ad6567ebf3
+indicator dictionary-function-beta-example layout=922b2edbe065589c params=09612b07b5ecb5a5 summary=dd1ed4cd6f4c212a out0=ad24745bfdeb81f7 -@1=ad24745bfdeb81f7
+indicator dictionary-function-body-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=9deacde60e5598c7 out0=23c4886dd355c1b4 -@1=23c4886dd355c1b4
+indicator dictionary-function-upper_wick-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=7ba0d55450cd53e6 out0=9fc1ec16310903d1 -@1=9fc1ec16310903d1
+indicator dictionary-function-lower_wick-example layout=96240fa58e182d7c params=09612b07b5ecb5a5 summary=7a2d39343b124f32 out0=326cefdc03d16d34 -@1=326cefdc03d16d34
+indicator dictionary-syntax-+ − × ÷-example layout=8bf10dcbf71dca12 params=09612b07b5ecb5a5 summary=dd5108140d765576 out0=b7b1a60f2c02fa2c -@1=b7b1a60f2c02fa2c
+indicator dictionary-syntax-> <-example layout=787c8ece80ce7304 params=09612b07b5ecb5a5 summary=d4a8ba6bd411cf43 out0=fab74b6a5f85b245 -@1=fab74b6a5f85b245
+indicator dictionary-syntax-and·or·not-example layout=0702fd15e61107ab params=09612b07b5ecb5a5 summary=5f6d7c8c7762464c out0=212a84772eb38c64 -@1=212a84772eb38c64
+indicator dictionary-syntax-param-example layout=665229da5ffc9500 params=7e5e55cbd683b338 summary=35521108e75770bc out0=6446ff294a3b57b2 n@1=ca2266e747a8b445 -@2=6446ff294a3b57b2
+indicator dictionary-syntax-plot-example layout=665229da5ffc9500 params=09612b07b5ecb5a5 summary=53c689e8d0b43e38 out0=7774b9462fb98bc3 -@1=7774b9462fb98bc3
+indicator dictionary-syntax-mark-example layout=489899647b4fbd8d params=09612b07b5ecb5a5 summary=6f5a8f379c34bca8 out0=a079c0cf1e04cccc -@1=a079c0cf1e04cccc
+indicator dictionary-syntax-fill-example layout=a5b752175eed6e20 params=09612b07b5ecb5a5 summary=c36c697123c73d61 out0=422d7887aae94940 out1=6446ff294a3b57b2 -@1=422d7887aae94940 -@1=6446ff294a3b57b2
+indicator dictionary-syntax-def-example layout=35a4cdb9263a58a0 params=09612b07b5ecb5a5 summary=394c3fda01b0ba77 out0=47dfb3d554e47965 -@3=47dfb3d554e47965
+indicator dictionary-material-open-example layout=a06990a62a059b86 params=09612b07b5ecb5a5 summary=f432abafe969035e out0=c1e94d6d30a1a6a7 -@1=c1e94d6d30a1a6a7
+indicator dictionary-material-high-example layout=c6e207c4e7bad8fa params=09612b07b5ecb5a5 summary=d87094529b1ee9d4 out0=00fcb71833286596 -@1=00fcb71833286596
+indicator dictionary-material-low-example layout=0895b3555783501e params=09612b07b5ecb5a5 summary=5508d13d59cd00c5 out0=eaa486a0c18e3f31 -@1=eaa486a0c18e3f31
+indicator dictionary-material-volume-example layout=487f734c618eef76 params=09612b07b5ecb5a5 summary=66858eaa4d6f6bc2 out0=f080fc7a7f2228ac -@1=f080fc7a7f2228ac
+indicator dictionary-material-value-example layout=b7099487abdde683 params=09612b07b5ecb5a5 summary=684366af689aca4e out0=ffef410a3c79735e -@1=ffef410a3c79735e
+indicator dictionary-material-kospi-example layout=c7857f9349d66444 params=09612b07b5ecb5a5 summary=35c0435b7f1d3440 out0=428a7005cd2b5c20 -@1=428a7005cd2b5c20
+indicator dictionary-material-kosdaq-example layout=1a391748ee802961 params=09612b07b5ecb5a5 summary=a0edb9886e5e65c2 out0=185f74a8b36c332d -@1=185f74a8b36c332d
+indicator dictionary-material-program_net-example layout=78825f9e7a8e349b params=09612b07b5ecb5a5 summary=ed48843ff1755d6a out0=9b54b4b62e88f3db -@1=9b54b4b62e88f3db
+indicator dictionary-material-program_day-example layout=fd5d822c0e005ce7 params=09612b07b5ecb5a5 summary=75626beff146f33c out0=4b3715eb1b8b104a -@1=4b3715eb1b8b104a
+indicator dictionary-material-program_qty-example layout=5e7597c69b773bda params=09612b07b5ecb5a5 summary=ab12765a3900406f out0=3e0225fb1b9c608d -@1=3e0225fb1b9c608d
+indicator dictionary-material-program_qty_day-example layout=11ecf1a663b0d1ed params=09612b07b5ecb5a5 summary=7e5dffed0112f175 out0=0e663fe972442e09 -@1=0e663fe972442e09
+indicator dictionary-material-program_share-example layout=260c0cde196695a9 params=09612b07b5ecb5a5 summary=6f5756172927fe57 out0=fc4b4f4cbf6d2510 -@1=fc4b4f4cbf6d2510
+indicator dictionary-material-foreign_net-example layout=c90a19491e68718b params=09612b07b5ecb5a5 summary=86777f1a71694df5 out0=babf299b0cee441a -@1=babf299b0cee441a
+indicator dictionary-material-institution_net-example layout=ed7732753d4a356d params=09612b07b5ecb5a5 summary=5c5c585a80d23539 out0=ccb66303dfbd2889 -@1=ccb66303dfbd2889
+indicator dictionary-material-foreign_broker_net-example layout=4bb97083d0ee864a params=09612b07b5ecb5a5 summary=78b60ffae8c46bf8 out0=e5f868e5668ec5d3 -@1=e5f868e5668ec5d3
+indicator dictionary-material-foreign_broker_day-example layout=2fcefc4ffbbde74e params=09612b07b5ecb5a5 summary=e9323cf08ed21f06 out0=7090df75e58f450b -@1=7090df75e58f450b
+indicator dictionary-material-whale_net-example layout=98bb52eb74a66e42 params=09612b07b5ecb5a5 summary=c7612048838190cd out0=d0797c661c551720 -@1=d0797c661c551720
+indicator dictionary-material-whale_day-example layout=e291d91e2eb74533 params=09612b07b5ecb5a5 summary=4c384b826452325a out0=22f257b27ab2bcb8 -@1=22f257b27ab2bcb8
+indicator dictionary-material-large_day-example layout=12eb8e95e1a291bd params=09612b07b5ecb5a5 summary=da3c9f6f466447e6 out0=8e56b52d18ddac45 -@1=8e56b52d18ddac45
+indicator dictionary-material-mid_day-example layout=3b3cbe91d9d711b4 params=09612b07b5ecb5a5 summary=f1e99be7f7ac81b0 out0=7b164637d4527580 -@1=7b164637d4527580
+indicator dictionary-material-retail_day-example layout=3cc9fb1b21982295 params=09612b07b5ecb5a5 summary=54e90611985600df out0=5cd708e6b23b9570 -@1=5cd708e6b23b9570
+indicator dictionary-material-trade_speed-example layout=655a3705a1514d79 params=09612b07b5ecb5a5 summary=ddb438133ac04d51 out0=64aeed1c8b577728 -@1=64aeed1c8b577728
+indicator dictionary-material-trade_amount-example layout=2e9ad989527298ae params=09612b07b5ecb5a5 summary=e1eb3402b010e9d6 out0=a90be6919c2fab4a -@1=a90be6919c2fab4a
+indicator dictionary-material-buy_ratio-example layout=ce84fde85d710b13 params=09612b07b5ecb5a5 summary=d2ee7f08ef3b123f out0=34d8643cfc3b3bf1 -@1=34d8643cfc3b3bf1
+indicator dictionary-material-trade_strength-example layout=9b55305b07493819 params=09612b07b5ecb5a5 summary=e15a4ff915a4a232 out0=ae2b99a661dd5600 -@1=ae2b99a661dd5600
+indicator dictionary-material-vi_count-example layout=9f63e0b7138bf494 params=09612b07b5ecb5a5 summary=3f907d296995d99a out0=39d0976dcdac74c8 -@1=39d0976dcdac74c8
+indicator dictionary-material-ask_total-example layout=9ec049a2fc59ca15 params=09612b07b5ecb5a5 summary=622b52dda319e347 out0=bcb24b8da329ea7d -@1=bcb24b8da329ea7d
+indicator dictionary-material-bid_total-example layout=b55b76a9357950a7 params=09612b07b5ecb5a5 summary=f695845c502a4fd5 out0=41d0b1cbd9332cf0 -@1=41d0b1cbd9332cf0
+indicator dictionary-material-ask_total_won-example layout=a41226312a828743 params=09612b07b5ecb5a5 summary=0170b0c820d0e3cf out0=7ec8afac57373bfb -@1=7ec8afac57373bfb
+indicator dictionary-material-bid_total_won-example layout=7b60a7c2309d9115 params=09612b07b5ecb5a5 summary=03f381f6e7bfa885 out0=052fc960929e1a2f -@1=052fc960929e1a2f
+indicator dictionary-material-dps-example layout=6389b9b2fad7c079 params=09612b07b5ecb5a5 summary=5429fc19e8259d43 out0=d6a19fa321f14575 -@1=d6a19fa321f14575
+indicator dictionary-material-session-example layout=86d1afe0626402e4 params=09612b07b5ecb5a5 summary=937dfc2acfd88269 out0=12742677c0b0a0e5 -@1=12742677c0b0a0e5
+indicator dictionary-material-time-example layout=9f8bc80565f439bb params=09612b07b5ecb5a5 summary=306b8921f78f42d8 out0=12742677c0b0a0e5 -@1=12742677c0b0a0e5
+strategy default summary=81ef60e98c4401eb action0.0=81b4f3c2825d81c4 action1.0=12742677c0b0a0e5 action1.1=819673c28243aab5 action1.2=24876f546181cc2d action2.0=c41428cb53bf069d action3.0=60094a5f7f34a89d action4.0=d2da24d01e2a7fc6 action4.1=819973c28245e08c action5.0=b18e77315970c8a8
+strategy blank summary=467bfc27616e14c3 action0.0=81b4f3c2825d81c4 action1.0=3f12dc9aee0a47ec action1.1=819673c28243aab5 action2.0=b9b20ff5619f299d action3.0=60094a5f7f34a89d
+strategy template-atr-breakout summary=682a568fa565a8c3 action0.0=81b4f3c2825d81c4 action1.0=b54c932f7a6fe874 action1.1=819673c28243aab5 action1.2=e9268d77342434a7 action2.0=2ee65c95796dd70c action3.0=60094a5f7f34a89d
+strategy template-bb-squeeze-breakout summary=35dbbdb394fc5491 action0.0=81b4f3c2825d81c4 action1.0=d75d36c22f6180c5 action1.1=819673c28243aab5 action1.2=e9268d77342434a7 action2.0=2ee65c95796dd70c action3.0=60094a5f7f34a89d
+strategy template-ma20-pullback summary=8e196918febfd077 action0.0=81b4f3c2825d81c4 action1.0=61fb957578d65a0d action1.1=819673c28243aab5 action1.2=24876f546181cc2d action2.0=bc12813988a174d5 action3.0=35be0b1b9e6ff47a action4.0=d2da24d01e2a7fc6
+strategy template-high-pullback summary=bb9d2a1d4fba2fef action0.0=81b4f3c2825d81c4 action1.0=55aa77c6179c71d4 action1.1=60094a5f7f34a89d action1.2=e9268d77342434a7 action2.0=d3aef1cc1ce3773c action3.0=35be0b1b9e6ff47a
+strategy template-ema-pullback summary=c2a6afaf4efb6444 action0.0=81b4f3c2825d81c4 action1.0=1fdb34fecbf32b2d action1.1=819673c28243aab5 action1.2=24876f546181cc2d action2.0=88beaecc3e897584 action3.0=819673c28243aab5 action4.0=60094a5f7f34a89d
+strategy template-golden-cross summary=a8e5aacdfde83723 action0.0=81b4f3c2825d81c4 action1.0=a079c0cf1e04cccc action1.1=819673c28243aab5 action2.0=58cfa405efc05fc5 action3.0=35be0b1b9e6ff47a
+strategy template-aligned-trend summary=328ac0027b1ee651 action0.0=81b4f3c2825d81c4 action1.0=0ede6e10f88cb8dc action1.1=819673c28243aab5 action1.2=24876f546181cc2d action2.0=2ee65c95796dd70c action3.0=c955938ef6f907cf
+strategy template-ichimoku-cloud summary=3a87d85132cb8ddb action0.0=81b4f3c2825d81c4 action1.0=116af45fcd4b7505 action1.1=819673c28243aab5 action1.2=24876f546181cc2d action2.0=1073316488c87ccc action3.0=c955938ef6f907cf action4.0=60094a5f7f34a89d
+strategy template-rsi-oversold summary=711235f7eac78de0 action0.0=81b4f3c2825d81c4 action1.0=12742677c0b0a0e5 action1.1=819673c28243aab5 action2.0=0b4c79af89391a74 action3.0=819673c28243aab5 action4.0=d2da24d01e2a7fc6
+strategy template-disparity summary=80ebc82fbba37b89 action0.0=81b4f3c2825d81c4 action1.0=287f43bb62c19ebc action1.1=819673c28243aab5 action2.0=525159f7bdf3fb65 action3.0=c955938ef6f907cf action4.0=832d01c47c1e898c
+strategy template-bb-lower-rebound summary=9a7998d26d6f60dd action0.0=81b4f3c2825d81c4 action1.0=a9a41e6d0203b315 action1.1=819673c28243aab5 action2.0=525159f7bdf3fb65 action3.0=819673c28243aab5 action4.0=832d01c47c1e898c
+strategy template-momentum-top summary=495ff32cc6f95ed1 action0.0=81b4f3c2825d81c4 action1.0=d9f4e3f0e8524575 action2.0=none action2.1=819673c28243aab5 action3.0=none
+strategy template-weekly-momentum summary=70e2d139f4b94b87 action0.0=81b4f3c2825d81c4 action1.0=6b07fcd9375b8bf5 action2.0=none action2.1=819673c28243aab5 action2.2=24876f546181cc2d action3.0=9ea1c6d56f4bb93d action4.0=819673c28243aab5
+strategy template-vol-target-momentum summary=44bef0da9b021cbc action0.0=81b4f3c2825d81c4 action1.0=d9f4e3f0e8524575 action2.0=none action2.1=c955938ef6f907cf action2.2=24876f546181cc2d action2.3=832d01c47c1e898c action2.4=fe0d725d26d55d2a action3.0=078ed3f4b22b3d1d action4.0=baa9d31cad4e0954
+strategy template-monthly-rebalance summary=26cc81af99eafba9 action0.0=81b4f3c2825d81c4 action1.0=d9f4e3f0e8524575 action2.0=none action2.1=819673c28243aab5 action3.0=none
+strategy template-quarterly-large summary=a5de63a9d8149510 action0.0=81b4f3c2825d81c4 action2.0=none action2.1=d2da24d01e2a7fc6 action3.0=none
+strategy template-weekly-lowvol summary=c00ad5c20ba014af action0.0=81b4f3c2825d81c4 action1.0=ac1f1caeef6540e5 action2.0=none action2.1=832d01c47c1e898c action3.0=none
+strategy template-program-turn summary=fb204186fe40669b action0.0=81b4f3c2825d81c4 action1.0=ac1f1caeef6540e5 action2.0=12742677c0b0a0e5 action2.1=819673c28243aab5 action2.2=d69476c840470ffa action3.0=8c54096c5e9a45dd action4.0=35be0b1b9e6ff47a
+strategy template-whale-breakout summary=a184e5cdece973ac action0.0=81b4f3c2825d81c4 action1.0=d9f4e3f0e8524575 action2.0=8f347fcd3e928f64 action2.1=60094a5f7f34a89d action2.2=d0797c661c551720 action3.0=819673c28243aab5 action4.0=35be0b1b9e6ff47a
+strategy template-vi-rebreakout summary=6c7b6bde4d255793 action0.0=81b4f3c2825d81c4 action1.0=7b1116958c078d45 action2.0=c65d0d94bdc4cb64 action2.1=70fed9db931db383 action2.2=a7a28a3471fcfee5 action3.0=70fed9db931db383 action4.0=832d01c47c1e898c action4.1=819973c28245e08c action5.0=819673c28243aab5
+strategy template-minute-range summary=1563380abf2d5b48 action0.0=818f73c2823d8c07 action1.0=dfd60556ff881e0c action1.1=012547a71179ae3e action2.0=d2d6acd01e277e07 action3.0=012547a71179ae3e action3.1=819973c28245e08c action4.0=c955938ef6f907cf
+strategy template-minute-volume summary=a9a2e95336b36b66 action0.0=818f73c2823d8c07 action1.0=12742677c0b0a0e5 action1.1=012547a71179ae3e action2.0=832a01c47c1c53b5 action3.0=d2d6acd01e277e07 action3.1=819973c28245e08c action4.0=819673c28243aab5
+strategy template-minute-macd summary=08bde446e4fbd456 action0.0=818f73c2823d8c07 action1.0=224507f05b4d642d action1.1=012547a71179ae3e action2.0=b4b77a92ae3c761c action3.0=d2d6acd01e277e07 action4.0=4477717850083d83

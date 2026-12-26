@@ -1,7 +1,8 @@
 import type { ScriptEntry } from "../../wasm/script/script";
+import { NAME_CHAR, NAME_PATTERN } from "../../lib/codeName";
 
-const NAME_BEFORE = /[A-Za-z_]\w*$/;
-const NAME_AFTER = /^\w*/;
+const NAME_BEFORE = new RegExp(`${NAME_PATTERN}$`);
+const NAME_AFTER = new RegExp(`^[${NAME_CHAR}]*`);
 
 export function prefixAt(source: string, caret: number): string {
   return NAME_BEFORE.exec(source.slice(0, caret))?.[0] ?? "";

@@ -54,6 +54,10 @@ impl AccountDocuments for Themes {
         let body = (account == ALICE).then(|| self.0.clone());
         Box::pin(async move { Ok(body) })
     }
+
+    fn custom_indicator<'a>(&'a self, _: AccountId, _: &'a str) -> DocumentFuture<'a> {
+        Box::pin(async move { Ok(None) })
+    }
 }
 
 const ALICE: AccountId = AccountId::from_bytes([1; 16]);
@@ -365,6 +369,29 @@ async fn the_screener_runs_only_from_shared_data_and_never_reaches_a_broker() {
     assert_eq!(bad_range.0, 400, "{:?}", bad_range.1);
     let oversized_history = Request::post("/api/screener/history").body(Body::from(" ".repeat(shared_reads::SCREEN_BODY_LIMIT + 1))).unwrap();
     assert_eq!(h.send(oversized_history).await.1["error"]["code"], "payload_too_large");
+}
+
+struct UnreadableDocuments;
+
+impl AccountDocuments for UnreadableDocuments {
+    fn heatmap_themes(&self, _: AccountId) -> DocumentFuture<'_> {
+        Box::pin(async move { Err("문서 저장소 연결 끊김".to_string()) })
+    }
+
+    fn custom_indicator<'a>(&'a self, _: AccountId, _: &'a str) -> DocumentFuture<'a> {
+        Box::pin(async move { Err("문서 저장소 연결 끊김".to_string()) })
+    }
+}
+
+#[tokio::test]
+async fn a_failing_document_store_is_a_server_error_and_not_a_missing_indicator() {
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(screener_copy(dir)), ..config(dir) }, Some(Arc::new(UnreadableDocuments)));
+    let screen = json!({"id": "S1", "name": "내 지표", "markets": [], "exclude": [], "conditions": [{"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "mine", "output": {"from": "variable", "name": "signal"}, "test": {"kind": "holds"}}]});
+    let requests = [("/api/screener/run", screen.clone()), ("/api/screener/live", json!({"screen": screen, "known": null}))];
+    for (path, body) in requests {
+        let answer = h.send(Request::post(path).header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await;
+        assert_eq!((answer.0, answer.1["error"]["code"].as_str(), answer.1["error"]["message"].as_str()), (500, Some("internal"), Some("내 지표를 읽지 못했습니다. 잠시 뒤 다시 시도하세요")), "{path}: {}", answer.1);
+    }
 }
 
 #[tokio::test]

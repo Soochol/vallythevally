@@ -124,7 +124,7 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
         .expect("plot");
     let plan = Plan::new(&program);
     let days = bars.korean_days();
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars().with_days(&days).unwrap());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars().with_days(&days).unwrap());
     evaluation.run().unwrap();
     match evaluation.column(id) {
         Some(Column::Series(values)) => values.clone(),
@@ -343,9 +343,25 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
 }
 
 #[test]
-fn a_plot_is_required_and_names_cannot_repeat() {
-    refused_once("x = sma(close, 5)\n", 1, &["`plot`이 없습니다", "plot(sma(close, 20)"]);
-    refused_once("", 1, &["`plot`이 없습니다"]);
+fn code_without_a_single_statement_is_refused() {
+    for source in ["", " ", "\n\n", "# 설명만 남김\n", "\u{feff}\r\n  # 설명\r\n\r\n"] {
+        refused_once(source, 1, &["지표 코드가 비어 있습니다"]);
+    }
+}
+
+#[test]
+fn nothing_has_to_be_drawn_and_drawn_names_cannot_repeat() {
+    for source in ["x = sma(close, 5)\nsignal = cross_up(close, x)\n", "def f(x):\n    return x\n"] {
+        let drawn = indicator(source);
+        assert!(drawn.outputs().is_empty(), "{source}");
+        let layout = drawn.layout();
+        assert_eq!((layout.looks.len(), layout.fills.len(), layout.cloud), (0, 0, None), "{source}");
+        let run = run(source, &Synthetic::new(30, 1), 30);
+        assert_eq!((run.len(), run.line(0)), (30, None), "{source}");
+    }
+    let quiet = indicator("n = sma(volume, 3)\n");
+    assert_eq!(quiet.layout().series, [SeriesField::Volume]);
+    assert_eq!(script::summary::summarize_indicator(&quiet).into_iter().map(|line| line.text).collect::<Vec<_>>(), ["n: 거래량의 3봉 평균"]);
     refused_once("plot(close, \"선\")\nplot(open, \"선\")\n", 2, &["\"선\"이 이미", "다른 이름"]);
     refused_once("for i in range(2):\n    plot(sma(close, i + 1), \"선\")\n", 2, &["이미"]);
     refused_once("plot(close, \" \")\n", 1, &["이름이 비었습니다"]);

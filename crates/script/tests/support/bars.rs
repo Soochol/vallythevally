@@ -140,7 +140,7 @@ pub fn plotted(source: &str) -> (script::Program, script::graph::ExprId) {
 pub fn series(expr: &str, bars: &Synthetic) -> Vec<f64> {
     let (program, id) = plotted(&format!("plot({expr}, \"p\")\nbuy(when=close > 0)\n"));
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     evaluation.run().unwrap();
     match evaluation.column(id) {
         Some(Column::Series(values)) => values.clone(),
@@ -152,7 +152,7 @@ pub fn condition(expr: &str, bars: &Synthetic) -> Vec<bool> {
     let program = super::compiled(&format!("buy(when={expr})\n"));
     let Some(Action::Buy { when, .. }) = program.buy() else { panic!() };
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let mut evaluation = Evaluation::new(&program.graph, &program.params, &plan, bars.bars());
     evaluation.run().unwrap();
     match evaluation.column(*when) {
         Some(Column::Condition(values)) => values.clone(),

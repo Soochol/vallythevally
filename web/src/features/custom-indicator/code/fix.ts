@@ -1,5 +1,6 @@
 import { offsetAt } from "../../backtest-page/codeText";
 import type { ScriptDiagnostic } from "../../../wasm/script/script";
+import { NAME_PATTERN } from "../../../lib/codeName";
 import { applyChanges } from "./change";
 import { isCode, tokenize } from "./lexer";
 
@@ -8,7 +9,8 @@ export interface CodeFix {
   readonly source: string;
 }
 
-const GUESS = /^`(\w+)`(?:이)?라는 이름이 없습니다\. `(\w+)`[을를] 뜻했나요\?$/;
+const QUOTED_NAME = "`(" + NAME_PATTERN + ")`";
+const GUESS = new RegExp(`^${QUOTED_NAME}(?:이)?라는 이름이 없습니다\\. ${QUOTED_NAME}[을를] 뜻했나요\\?$`);
 const OPEN_PAREN = /^괄호 `\(`가 닫히지 않았습니다\.$/;
 
 export function fixFor(source: string, diagnostic: ScriptDiagnostic): CodeFix | null {
@@ -17,7 +19,7 @@ export function fixFor(source: string, diagnostic: ScriptDiagnostic): CodeFix | 
   if (guess) {
     const [, name, meant] = guess;
     const to = offsetAt(source, diagnostic.endLine, diagnostic.endCol);
-    if (source.slice(from, to) !== name) return null;
+    if (source.slice(from, to).normalize("NFC") !== name) return null;
     return { label: `고치기 → ${meant}`, source: applyChanges(source, [{ from, to, insert: meant! }]) };
   }
   if (!OPEN_PAREN.test(diagnostic.message)) return null;

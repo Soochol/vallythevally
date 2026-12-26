@@ -2,6 +2,7 @@ import type { ScriptSummaryLine } from "../../../wasm/script/script";
 import type { Located, PeriodCode } from "../codeText";
 import { after, expand, figure, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
 import { parseStrategy, type Expr, type Statement } from "./strategyParse";
+import { NAME_CHAR } from "../../../lib/codeName";
 
 export type { Part, Slot } from "./phrase";
 
@@ -172,6 +173,6 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
   const sentences = [...buys, ...sells, ...leaving, ...holdings];
   const placed = new Set([...sentences, ...asides].flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "param" ? [part.slot.id] : []))));
   const code = source.replace(QUOTED_OR_REMARK, " ");
-  const absent = program ? EXITS.filter((exit) => !new RegExp(`\\b${exit.call}\\s*\\(`).test(code)).map((exit) => exit.call) : [];
+  const absent = program ? EXITS.filter((exit) => !new RegExp(`(?<![${NAME_CHAR}])${exit.call}\\s*\\(`).test(code)).map((exit) => exit.call) : [];
   return { sentences, asides, absent, unplaced: (located?.params ?? []).map((param) => param.id).filter((id) => !placed.has(id)) };
 }

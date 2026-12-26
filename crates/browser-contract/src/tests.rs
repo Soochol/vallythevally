@@ -258,6 +258,38 @@ fn rank_conditions_carry_a_whole_number_within_and_keep_their_json() {
 }
 
 #[test]
+fn custom_indicator_conditions_and_their_signals_json_shape() {
+    let sent = json!({"kind": "custom_indicator", "period": "D", "recentBars": 3, "indicatorId": "I1",
+                      "output": {"from": "variable", "name": "신호"}, "test": {"kind": "holds"}});
+    let condition: Condition = serde_json::from_value(sent.clone()).unwrap();
+    let output = |from, name: &str| IndicatorOutput { from, name: name.to_string() };
+    assert_eq!(condition, Condition::CustomIndicator { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(3).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Variable, "신호"), test: IndicatorTest::Holds, params: BTreeMap::new() });
+    assert_eq!(serde_json::to_value(&condition).unwrap(), sent);
+
+    for (op, wire) in [(IndicatorCompare::CrossUp, "cross_up"), (IndicatorCompare::CrossDown, "cross_down"), (IndicatorCompare::Above, "above"), (IndicatorCompare::Below, "below")] {
+        for (against, sent_against) in [
+            (IndicatorOperand::Value { value: 70.5 }, json!({"kind": "value", "value": 70.5})),
+            (IndicatorOperand::Output { output: output(IndicatorOutputKind::Plot, "기준선") }, json!({"kind": "output", "output": {"from": "plot", "name": "기준선"}})),
+        ] {
+            let sent = json!({"kind": "custom_indicator", "period": "5m", "recentBars": 1, "indicatorId": "I1", "output": {"from": "mark", "name": "위"},
+                              "test": {"kind": "compare", "op": wire, "against": sent_against}, "params": {"n": 9.0, "#1": 2.5}});
+            let condition = Condition::CustomIndicator { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Mark, "위"), test: IndicatorTest::Compare { op, against }, params: BTreeMap::from([("n".to_string(), 9.0), ("#1".to_string(), 2.5)]) };
+            assert_eq!(serde_json::from_value::<Condition>(sent.clone()).unwrap(), condition);
+            assert_eq!(serde_json::to_value(&condition).unwrap(), sent);
+        }
+    }
+
+    let day = KstDate(domain::KstDate::new(2026, 12, 3).unwrap());
+    for (signal, sent) in [
+        (ScreenerSignal { name: "신호".into(), period: ScreenPeriod::Day, date: day, at: None }, json!({"name": "신호", "period": "D", "date": "2026-12-03"})),
+        (ScreenerSignal { name: "위".into(), period: ScreenPeriod::M5, date: day, at: Some(UnixSeconds(1_796_260_800)) }, json!({"name": "위", "period": "5m", "date": "2026-12-03", "at": 1_796_260_800})),
+    ] {
+        assert_eq!(serde_json::to_value(&signal).unwrap(), sent);
+        assert_eq!(serde_json::from_value::<ScreenerSignal>(sent).unwrap(), signal);
+    }
+}
+
+#[test]
 fn screener_json_shape() {
     let every_kind = json!(["etf", "preferred", "reit", "spac", "managed", "investment_caution_alert", "investment_warning",
                             "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"]);
@@ -289,7 +321,7 @@ fn screener_json_shape() {
         universe: 3957,
         excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2, minute_uncovered: 0 },
         minute_basis: None,
-        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None, ranks: BTreeMap::new() }],
+        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None, ranks: BTreeMap::new(), signals: Vec::new() }],
     };
     let result_json = json!({"asOf": "2026-11-10", "collectionStartedAt": 1, "collectionCompletedAt": 2, "missingSummary": 3, "universe": 3957, "excluded": {"listedTooShort": 14, "historyShort": 120, "unconfirmed": 2},
                              "rows": [{"symbol": "005930", "name": "삼성전자", "close": 193_400.0, "changeRate": null, "matchedDate": "2026-11-09", "latestBarDate": "2026-11-10", "provisional": true}]});
@@ -333,6 +365,7 @@ fn screener_json_shape() {
             whale_net_million_won: None,
             vi_count: None,
             ranks: BTreeMap::from([(ScreenRankBy::TradedValue, 2), (ScreenRankBy::Gain, 14)]),
+            signals: Vec::new(),
         }],
     };
     let minute_result_json = serde_json::to_value(&minute_result).unwrap();

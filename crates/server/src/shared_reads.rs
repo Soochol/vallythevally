@@ -20,6 +20,10 @@ pub fn signed_out() -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::SignedOut, "로그인이 필요합니다")
 }
 
+pub fn internal(message: impl Into<String>) -> ApiFailure {
+    ApiFailure::new(crate::api::ApiErrorCode::Internal, message)
+}
+
 pub fn method_not_allowed() -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다")
 }

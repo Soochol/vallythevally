@@ -1,6 +1,7 @@
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { BacktestSource } from "../../api/generated/BacktestSource";
 import type { BacktestSpan } from "../../api/generated/BacktestSpan";
+import { NAME_PATTERN } from "../../lib/codeName";
 
 export type TokenKind = "keyword" | "builtin" | "strategy" | "number" | "string" | "comment" | "plain";
 
@@ -22,7 +23,8 @@ const BUILTINS = new Set([
   "ask_total", "bid_total", "ask_total_won", "bid_total_won", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio", "session", "time",
 ]);
 
-const TOKEN = /(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)/g;
+const TOKEN = new RegExp(String.raw`(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + ")", "g");
+const NAMED_ARG = new RegExp(String.raw`^(` + NAME_PATTERN + String.raw`)\s*=(?!=)\s*`);
 
 function kindOfName(name: string): TokenKind {
   if (KEYWORDS.has(name)) return "keyword";
@@ -194,8 +196,8 @@ function scanCall(source: string, from: number, to: number): Call | null {
   const finish = () => {
     if (start < 0) return;
     const text = source.slice(start, end);
-    const named = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*/.exec(text);
-    args.push({ start, end, name: named ? named[1]! : null, valueStart: start + (named ? named[0].length : 0) });
+    const named = NAMED_ARG.exec(text);
+    args.push({ start, end, name: named ? named[1]!.normalize("NFC") : null, valueStart: start + (named ? named[0].length : 0) });
     start = -1;
   };
   for (let i = open + 1; i < source.length; i++) {

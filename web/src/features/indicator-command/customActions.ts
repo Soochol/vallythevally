@@ -3,7 +3,8 @@ import { periodProfileOf, type IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import type { LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
-import { customConfigsOf, isDrawable, type DrawableEntry } from "../indicator-dialog/customConfig";
+import { customConfigsOf, drawsNothing, isDrawable, nothingToDraw, type DrawableEntry } from "../indicator-dialog/customConfig";
+import { useSelectionStore } from "../../stores/selection";
 import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import { removeIndicatorsWithUndo, restoreIndicators } from "../indicator-inspector/removalUndo";
 import { addIndicatorCommand } from "./execute";
@@ -22,6 +23,7 @@ export function toggleCustomIndicator(cellId: WindowId, entry: LibraryEntry): vo
     return restoreIndicators(cellId, last);
   }
   if (!isDrawable(entry)) return;
+  if (drawsNothing(entry)) return useSelectionStore.getState().showToast(nothingToDraw(entry.name));
   const { spec, style, placement } = newCustomIndicator(entry, cell.chartSettings.indicators);
   addIndicatorCommand(cellId, spec, style, placement);
 }
