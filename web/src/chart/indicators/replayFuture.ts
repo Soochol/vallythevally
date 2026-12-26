@@ -7,7 +7,7 @@ import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, pointAtTime } from "./drawQueue";
-import { customParams, isCustom, customLineId, usesProgramNet } from "./custom";
+import { customParams, isCustom, customLineId } from "./custom";
 import {
   type AnchoredVwapSpec,
   isAnchoredVwap,
@@ -15,6 +15,7 @@ import {
   isTechnical,
   type PlotLineId,
 } from "./kinds";
+import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy } from "./materials";
 import type { Columns, EngineRequest, FromWorker, Point } from "./protocol";
 
 export interface ReplayFutureIndicatorState {
@@ -54,7 +55,7 @@ export interface ReplayFutureHost<
   readonly configs: () => readonly IndicatorConfig[];
   readonly shownEntries: () => Iterable<TShown>;
   readonly shownById: (id: string) => TShown | undefined;
-  readonly programOf: (bars: readonly Bar[]) => Float64Array;
+  readonly materialsOf: (names: readonly ChartMaterial[], bars: readonly Bar[]) => MaterialColumns;
   readonly guard: (draw: () => void) => void;
   readonly redrawLine: (line: TLine) => void;
   readonly redrawCloud: (shown: TShown) => void;
@@ -71,7 +72,7 @@ export const usesWorker = (config: IndicatorConfig): boolean =>
 export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
   if (!isCustom(spec) || !spec.definition) return { id, spec: JSON.stringify(spec) };
   const lines = spec.definition.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
-  return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), lines } };
+  return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), materials: materialsIn(spec.definition.series), lines } };
 }
 
 export function columnsOf(bars: readonly Bar[]): Columns {
@@ -86,14 +87,14 @@ export function columnsOf(bars: readonly Bar[]): Columns {
   };
 }
 
-export const transferOf = (c: Columns, program?: Float64Array) => [
+export const transferOf = (c: Columns, materials: MaterialColumns = {}) => [
   c.t.buffer,
   c.o.buffer,
   c.h.buffer,
   c.l.buffer,
   c.c.buffer,
   c.v.buffer,
-  ...(program ? [program.buffer] : []),
+  ...Object.values(materials).map((column) => column.buffer),
 ];
 
 export function firstAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
@@ -304,7 +305,7 @@ export class ReplayFutureIndicators<
       });
     }
     const cols = columnsOf(state.fullBars);
-    const program = workerConfigs.some((c) => usesProgramNet(c.spec)) ? this.host.programOf(state.fullBars) : undefined;
+    const materials = this.host.materialsOf(materialsUsedBy(workerConfigs), state.fullBars);
     this.port.post(
       {
         type: "create",
@@ -314,9 +315,9 @@ export class ReplayFutureIndicators<
         cols,
         current: null,
         engines: workerConfigs.map(engineRequest),
-        ...(program ? { program: { cols: program, current: Number.NaN } } : {}),
+        materials: { cols: materials, current: {} },
       },
-      transferOf(cols, program),
+      transferOf(cols, materials),
     );
   }
 

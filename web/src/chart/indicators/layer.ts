@@ -39,11 +39,13 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, hasLineWidth, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type FlowView, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
+import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
-import { isCustom, usesProgramNet, type CustomView } from "./custom";
-import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
+import { isCustom, type CustomView } from "./custom";
+import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues } from "./materials";
+import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, customZeroPair, drawsBySign, hasOwnScale, isInCustomZeroPair, offPriceScale, samePaint, shapeKey, type CustomPaint } from "./customDraw";
 import { lineShape } from "./customResolve";
+import { baselineLineWidth, effectiveBarOpacity, isLineOscillator, THIN_TOTALS_LINE_WIDTH } from "./flowLook";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -182,30 +184,18 @@ const GUIDES: Partial<Record<Kind, number[]>> = {
   quoteRatio: [1],
 };
 
-const FLOW_LINE_WIDTH: Record<FlowView, number> = { area: 1, line: 1.25, oscillator: 1, lineOscillator: 1.5 };
-const PROGRAM_FLOW_BAR_OPACITY: Record<FlowView, number> = { area: 1, line: 1, oscillator: 0.95, lineOscillator: 0.38 };
-const isLineOscillator = (config: IndicatorConfig): boolean => isViewedFlow(config.spec) && config.spec.view === "lineOscillator";
-const isZeroAligned = (config: IndicatorConfig, id: LineId): boolean => isLineOscillator(config) && id !== "programShare";
-
-function effectiveBarOpacity(config: IndicatorConfig): number {
-  if (isProgramFlow(config.spec)) return PROGRAM_FLOW_BAR_OPACITY[config.spec.view];
-  const base = barOpacityOf(config.style, config.spec.kind);
-  return isLineOscillator(config) ? Math.max(0.1, Math.round(base * 0.65 * 100) / 100) : base;
-}
-
-function baselineLineWidth(config: IndicatorConfig): number {
-  if (isViewedFlow(config.spec)) {
-    const chosen = isProgramFlow(config.spec) ? 1 : config.style.width;
-    return chosen > 1 ? chosen : FLOW_LINE_WIDTH[config.spec.view];
-  }
-  if (isQuoteTotals(config.spec)) return config.spec.view === "netLine" ? THIN_TOTALS_LINE_WIDTH : 1;
-  return hasLineWidth(config.spec) ? config.style.width : 1;
-}
+const isZeroAligned = (config: IndicatorConfig, id: LineId): boolean => isCustom(config.spec) ? isInCustomZeroPair(config, id) : isLineOscillator(config) && id !== "programShare";
 
 function fillsBaseline(config: IndicatorConfig): boolean {
   if (isViewedFlow(config.spec) || isQuoteRatio(config.spec)) return config.spec.view === "area";
   return !isQuoteTotals(config.spec) || config.spec.view === "net";
 }
+
+const lastValues = (columns: MaterialColumns): MaterialValues =>
+  Object.fromEntries(Object.entries(columns).map(([name, column]) => [name, column.at(-1) ?? Number.NaN]));
+
+const firstChange = (before: Float64Array | undefined, after: Float64Array): number =>
+  before?.length === after.length ? after.findIndex((value, i) => !Object.is(value, before[i])) : 0;
 
 const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v];
 
@@ -224,9 +214,9 @@ const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "pri
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   id === "programShare" ||
   id === "tapeStrength" ||
+  hasOwnScale(config, id) ||
   (isBarLine(id) && isLineOscillator(config));
 const EXCLUDE_AUTOSCALE = () => null;
-const THIN_TOTALS_LINE_WIDTH = 1.25;
 const autoscaleFromZero = (autoscale: () => AutoscaleInfo | null): AutoscaleInfo | null => {
   const info = autoscale();
   if (!info?.priceRange) return info;
@@ -259,7 +249,7 @@ export class IndicatorLayer {
   private panelScales = new Map<string, Map<string, ResolvedScale>>();
   private panelTopMargins: ReadonlyMap<Panel["id"], number> = new Map();
   private gen = 0;
-  private programSent: Float64Array = new Float64Array();
+  private materialsSent: MaterialColumns = {};
   private history: History | null = null;
   private display: Bar[] = [];
   private readonly allTimes = new Set<UnixSeconds>();
@@ -385,6 +375,7 @@ export class IndicatorLayer {
   setQuoteTotals(view: QuoteView<QuoteTotalPoint> | null, from: UnixSeconds | null = null): void {
     this.quotes.setTotalsOverride(view);
     this.applyQuoteTotalsUpdate(from);
+    this.syncMaterials("quote");
   }
 
   setQuoteDepths(views: ReadonlyMap<IndicatorConfig["id"], QuoteView<QuoteDepthPoint>>): void {
@@ -401,6 +392,7 @@ export class IndicatorLayer {
         this.drawFinancial(s);
       }
     });
+    this.syncMaterials("financial");
     this.host.requestFrame();
   }
 
@@ -440,7 +432,7 @@ export class IndicatorLayer {
       tokens: () => this.host.tokens(),
       viTimes: () => this.viTimes,
       isBroken: () => this.broken,
-      programOf: (bars) => this.micro.programWonFor(bars),
+      materialsOf: (names, bars) => this.materialColumns(names, bars),
       configs: () => this.configs,
       shownEntries: () => this.shown.values(),
       shownById: (id) => this.shown.get(id),
@@ -463,7 +455,10 @@ export class IndicatorLayer {
         tokens: () => this.host.tokens(),
         configs: () => this.configs,
         period: () => this.host.period(),
-        onTotalsChanged: (_view, from) => this.applyQuoteTotalsUpdate(from),
+        onTotalsChanged: (_view, from) => {
+          this.applyQuoteTotalsUpdate(from);
+          this.syncMaterials("quote");
+        },
         onDepthChanged: () => this.applyQuoteDepthUpdate(),
       },
       quoteDeps,
@@ -474,13 +469,22 @@ export class IndicatorLayer {
         tokens: () => this.host.tokens(),
         configs: () => this.configs,
         regularHoursOnly: () => this.host.regularHoursOnly?.() ?? false,
-        onTickCvdChanged: (from) => this.applyTickCvdUpdate(from),
+        onTickCvdChanged: (from) => {
+          this.applyTickCvdUpdate(from);
+          this.syncMaterials("tier");
+        },
         onProgramChanged: () => {
           this.applyProgramUpdate();
-          this.syncScriptProgram();
+          this.syncMaterials("program");
         },
-        onTapeVelocityChanged: (from) => this.applyTapeVelocityUpdate(from),
-        onForeignBrokerChanged: () => this.applyForeignBrokerUpdate(),
+        onTapeVelocityChanged: (from) => {
+          this.applyTapeVelocityUpdate(from);
+          this.syncMaterials("tape");
+        },
+        onForeignBrokerChanged: () => {
+          this.applyForeignBrokerUpdate();
+          this.syncMaterials("foreignBroker");
+        },
       },
       microDeps,
     );
@@ -489,7 +493,10 @@ export class IndicatorLayer {
         bars: () => this.display,
         tokens: () => this.host.tokens(),
         configs: () => this.configs,
-        onInvestorChanged: () => this.applyInvestorUpdate(),
+        onInvestorChanged: () => {
+          this.applyInvestorUpdate();
+          this.syncMaterials("investor");
+        },
       },
       investorDeps,
     );
@@ -518,17 +525,34 @@ export class IndicatorLayer {
     this.host.requestFrame();
   }
 
-  private syncScriptProgram(): void {
-    const configs = this.configs.filter((c) => c.visible && usesProgramNet(c.spec));
+  private materialColumns(names: readonly ChartMaterial[], bars: readonly Bar[]): MaterialColumns {
+    const columns: MaterialColumns = {};
+    const together = <N extends ChartMaterial>(family: MaterialFamily, build: (names: readonly N[]) => readonly Float64Array[]) => {
+      const wanted = names.filter((name): name is N => familyOf(name) === family);
+      if (wanted.length === 0) return;
+      const built = build(wanted);
+      wanted.forEach((name, i) => (columns[name] = built[i]!));
+    };
+    together<ProgramMaterial>("program", (wanted) => this.micro.programMaterials(wanted, bars));
+    together<ForeignBrokerMaterial>("foreignBroker", (wanted) => this.micro.foreignBrokerMaterials(wanted, bars));
+    together<TierMaterial>("tier", (wanted) => wanted.map((name) => this.micro.tierMaterial(name, bars)));
+    together<TapeMaterial>("tape", (wanted) => wanted.map((name) => this.micro.tapeMaterial(name, bars)));
+    together<InvestorMaterial>("investor", (wanted) => wanted.map((name) => this.investors.material(name, bars)));
+    together<QuoteMaterial>("quote", (wanted) => wanted.map((name) => this.quotes.material(name, bars)));
+    together<FinancialMaterial>("financial", (wanted) => wanted.map((name) => this.financialStore.material(name, bars)));
+    return columns;
+  }
+
+  private syncMaterials(family: MaterialFamily): void {
+    const configs = this.configs.filter((c) => c.visible && materialsOf(c.spec).some((name) => familyOf(name) === family));
     if (configs.length === 0 || this.broken || !this.history) return;
-    const sent = this.programSent;
-    const values = this.micro.programWonFor(this.display);
-    const changed = values.length === sent.length ? values.findIndex((value, i) => !Object.is(value, sent[i])) : values.length;
-    if (changed < 0) return;
-    this.programSent = values;
+    const fresh = this.materialColumns(materialsUsedBy(configs).filter((name) => familyOf(name) === family), this.display);
+    const changes = (Object.keys(fresh) as ChartMaterial[]).map((name) => firstChange(this.materialsSent[name], fresh[name]!)).filter((at) => at >= 0);
+    if (changes.length === 0) return;
     const bar = this.display.at(-1);
-    const onlyForming = values.length === sent.length && changed === values.length - 1 && bar !== undefined && this.committedT !== null && bar.t > this.committedT;
-    if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), program: values[changed]! });
+    const onlyForming = Math.min(...changes) === this.display.length - 1 && bar !== undefined && this.committedT !== null && bar.t > this.committedT;
+    this.materialsSent = { ...this.materialsSent, ...fresh };
+    if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), materials: lastValues(this.materialsSent) });
     else this.create(configs);
   }
 
@@ -982,12 +1006,8 @@ export class IndicatorLayer {
     this.advanceMicro(bar);
     this.quotes.advanceDepthLegends(this.configs, bar);
     if (this.configs.some((c) => c.visible && usesWorker(c)) && !this.broken) {
-      let program: number | undefined;
-      if (this.configs.some((c) => c.visible && usesProgramNet(c.spec))) {
-        this.programSent = this.micro.programWonFor(this.display);
-        program = this.programSent.at(-1);
-      }
-      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar), ...(program === undefined ? {} : { program }) });
+      this.materialsSent = this.materialColumns(materialsUsedBy(this.configs), this.display);
+      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar), materials: lastValues(this.materialsSent) });
     }
   }
 
@@ -1175,7 +1195,7 @@ export class IndicatorLayer {
             ? this.ichimokuLegendValues(config, s, time, tokens)
             : s.lines.filter((line) => line.shape !== "hidden").map((line) => {
                 const pt = this.pointForLegend(line, time);
-                const color = line.paint ? customLegendColor(line.paint, line.shape === "bar", tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
+                const color = line.paint ? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
                 return { text: this.legendText(config, pt, line.id), color };
               });
       const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden");
@@ -1467,13 +1487,9 @@ export class IndicatorLayer {
     const last = this.display[this.display.length - 1];
     const current = last && last !== h.bars[h.bars.length - 1] ? tuple(last) : null;
     const cols = columnsOf(h.bars);
-    let program: Float64Array | undefined;
-    let currentProgram = Number.NaN;
-    if (configs.some((c) => usesProgramNet(c.spec))) {
-      this.programSent = this.micro.programWonFor(this.display);
-      program = this.programSent.slice(0, h.bars.length);
-      if (current) currentProgram = this.programSent.at(-1) ?? Number.NaN;
-    }
+    const sent = this.materialColumns(materialsUsedBy(configs), this.display);
+    this.materialsSent = { ...this.materialsSent, ...sent };
+    const materials = Object.fromEntries(Object.entries(sent).map(([name, column]) => [name, column.slice(0, h.bars.length)])) as MaterialColumns;
     this.port.post(
       {
         type: "create",
@@ -1483,9 +1499,9 @@ export class IndicatorLayer {
         cols,
         current,
         engines: configs.map(engineRequest),
-        ...(program ? { program: { cols: program, current: currentProgram } } : {}),
+        materials: { cols: materials, current: current ? lastValues(sent) : {} },
       },
-      transferOf(cols, program),
+      transferOf(cols, materials),
     );
   }
 
@@ -1733,7 +1749,7 @@ export class IndicatorLayer {
 
   private lineScaleId(config: IndicatorConfig, id: LineId): string {
     if (isVolumeOverPrice(config)) return `volume:${config.id}`;
-    if (offPriceScale(config, id)) return customScaleId(config);
+    if (hasOwnScale(config, id) || offPriceScale(config, id)) return customScaleId(config, id);
     if (isBarLine(id) && isZeroAligned(config, id)) return `${id}:${config.id}`;
     if (id === "programShare" || id === "tapeStrength") return `${id}:${config.id}`;
     return this.paneOf(config) > 0 ? priceScaleIdFor(config, this.resolvedScaleOf(config).slot) : "right";
@@ -1748,7 +1764,7 @@ export class IndicatorLayer {
     const priceFormat = this.linePriceFormat(config, id);
     const scaleId = this.lineScaleId(config, id);
     const scaleOverride = scaleId === "right" ? {} : { priceScaleId: scaleId };
-    if (isQuoteRatio(config.spec) || isNetArea(config, id) || (isCustom(config.spec) && lineShape(config, id) === "area" && !isOverlay(config, id))) {
+    if (isQuoteRatio(config.spec) || isNetArea(config, id) || (isCustom(config.spec) && (lineShape(config, id) === "area" || drawsBySign(config, id)) && !isOverlay(config, id))) {
       const options = { ...this.baselineOptions(config, id), priceFormat, ...scaleOverride, ...this.zeroAlignment(config, id) };
       return {
         overlay: true,
@@ -1768,15 +1784,16 @@ export class IndicatorLayer {
       autoscaleInfoProvider: (autoscale: () => AutoscaleInfo | null): AutoscaleInfo | null => {
         const info = autoscale();
         const aligned = info === null ? null : this.zeroAlignedRangesOf(config.id);
-        return info === null || aligned === null ? info : { ...info, priceRange: isBarLine(id) ? aligned.bars : aligned.line };
+        return info === null || aligned === null ? info : { ...info, priceRange: lineShape(config, id) === "bar" ? aligned.bars : aligned.line };
       },
     };
   }
 
   private zeroAlignedRangesOf(configId: string): ZeroAlignedRanges | null {
-    const lines = this.shown.get(configId)?.lines;
-    const line = lines?.find((entry) => entry.id === "flowCum" || entry.id === "foreignBrokerCum");
-    const bars = lines?.find((entry) => isBarLine(entry.id));
+    const shown = this.shown.get(configId);
+    const pair = shown ? customZeroPair(shown.config) : null;
+    const line = shown?.lines.find((entry) => (pair ? entry.id === pair.line : entry.id === "flowCum" || entry.id === "foreignBrokerCum"));
+    const bars = shown?.lines.find((entry) => (pair ? entry.id === pair.bar : isBarLine(entry.id)));
     if (!line || !bars) return null;
     const drawn = this.replayFuture.fullBars() ?? this.display;
     const range = this.visibleLogicalRange();
@@ -1978,7 +1995,7 @@ export class IndicatorLayer {
   private baselineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
     const paint = customPaint(config, id);
-    const signed = paint !== undefined && paint.tone === "sign" && !paint.chosen;
+    const signed = drawsBySign(config, id);
     const own = paint !== undefined && !signed ? indicatorColorValue(tokens, paint.color) : null;
     const net = !isQuoteRatio(config.spec);
     const [topColor, bottomColor] = isQuoteRatio(config.spec)
@@ -2002,7 +2019,7 @@ export class IndicatorLayer {
       bottomColor: faded ? dimBottomColor : bottomColor,
       dimTopColor,
       dimBottomColor,
-      filled: fillsBaseline(config),
+      filled: paint ? lineShape(config, id) === "area" : fillsBaseline(config),
       lineWidth: paint ? customStroke(config, id).lineWidth : baselineLineWidth(config),
       opacity: 1,
     };

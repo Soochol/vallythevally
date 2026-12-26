@@ -146,7 +146,7 @@ fn user_text(body: &Value) -> String {
 #[test]
 fn the_instructions_come_from_the_language_spec_and_leave_out_features_not_yet_built() {
     let system = prompt::system_prompt();
-    for entry in script::catalog::ENTRIES.iter().filter(|e| e.kind != script::catalog::EntryKind::Keyword) {
+    for entry in script::catalog::ENTRIES.iter().filter(|e| e.kind != script::catalog::EntryKind::Keyword && script::catalog::Mode::Strategy.unavailable(e.name).is_none()) {
         assert!(system.contains(&format!("`{}", entry.name)), "지시문에 `{}`이 없다", entry.name);
     }
     for taught in ["## 1. 한 장 예시", "## 3. 받는 문법", "### 4.1 이름을 밝혀 막는 다섯 가지", "## 5. 파이썬과 뜻이 다른 곳 세 가지", "## 6. 계열", "## 7. 내장 함수", "## 8. 전략 함수", "`import`는 쓸 수 없습니다", "미래참조입니다", "`defined(x)`"] {

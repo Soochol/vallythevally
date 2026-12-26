@@ -1,4 +1,5 @@
 import type { PriceFormat } from "lightweight-charts";
+import type { Bar } from "../../api/generated/Bar";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { FinancialPoint } from "../../api/generated/FinancialPoint";
 import type { Period } from "../../api/generated/Period";
@@ -21,6 +22,7 @@ import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { isFinancial, specName } from "./kinds";
 import type { FinancialReport, IndicatorRow } from "./layer";
+import type { FinancialMaterial } from "./materials";
 
 function financialOverviewRows(page: FinancialsPage | null, notice: string | undefined, message: string): FinancialDetailRow[] {
   if (!page) return [{ name: "상태", value: message }];
@@ -82,6 +84,11 @@ export class FinancialIndicatorStore {
       const p = ps[0];
       return ps.length === 1 && p?.status === "available" && p.value !== null ? [{ t, v: p.value }] : [];
     });
+  }
+
+  material(name: FinancialMaterial, bars: readonly Bar[]): Float64Array {
+    const points = new Map(this.availablePoints(name).map(({ t, v }) => [t, v]));
+    return Float64Array.from(bars, (bar) => points.get(bar.t) ?? Number.NaN);
   }
 
   adjacent(prev: UnixSeconds, next: UnixSeconds, period: Period): boolean {

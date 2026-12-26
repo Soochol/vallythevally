@@ -11,7 +11,7 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   name: "내 힘",
   source: "",
   params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: SPAN }],
-  plots: labels.map((label) => ({ label, shift: 0, scale: "other", tone: "none", view: "line", at: SPAN })),
+  plots: labels.map((label) => ({ label, shift: 0, ownScale: false, scale: "other", tone: "none", view: "line", at: SPAN })),
   series: ["close"],
   place: "own",
   cloud: null,

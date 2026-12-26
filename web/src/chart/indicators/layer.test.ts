@@ -2590,7 +2590,7 @@ test("프로그램 매매 선은 실시간 값과 새 봉마다 전체를 다시
   f.layer.dispose();
 });
 
-function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" | "none"; view?: "line" | "bar" }[], extra: { series?: string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]> } = {}): IndicatorConfig {
+function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" | "none"; view?: "line" | "bar"; ownScale?: boolean }[], extra: { series?: string[]; styles?: NonNullable<IndicatorConfig["style"]["plots"]> } = {}): IndicatorConfig {
   return {
     id: "mine",
     spec: {
@@ -2601,7 +2601,7 @@ function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" 
         name: "내 힘",
         source: "plot(close, \"힘\")",
         params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: { line: 1, col: 1, endLine: 1, endCol: 1 } }],
-        plots: plots.map(({ label, tone = "none", view = "line" }) => ({ label, shift: 0, scale: "other" as const, tone, view, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
+        plots: plots.map(({ label, tone = "none", view = "line", ownScale = false }) => ({ label, shift: 0, ownScale, scale: "other" as const, tone, view, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
         series: extra.series ?? ["close"],
         place: "own",
         cloud: null,
@@ -2654,6 +2654,28 @@ test("내 지표의 코드를 고쳐 선이 늘어도 다시 계산한 값이 �
   expect(create?.type === "create" && create.engines.map((engine) => "script" in engine && engine.script.lines.map((line) => line.id))).toEqual([["plot:새 선", "plot:힘"]]);
 });
 
+test("눈금을 따로 쓰는 순매수 막대는 누적 선과 0선을 맞추고, 누적 선은 부호로 색이 갈린다", () => {
+  const config = customConfig([{ label: "순매수", tone: "sign", view: "bar", ownScale: true }, { label: "누적", tone: "sign" }, { label: "비중", ownScale: true }]);
+  const f = fixture("1m", [config], CUSTOM_PANELS);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(customCreated(1, [
+    { label: "순매수", draw: { op: "set", points: [{ t: at(18), v: 2 }, { t: at(19), v: -1 }] } },
+    { label: "누적", draw: { op: "set", points: [{ t: at(18), v: 100 }, { t: at(19), v: 300 }] } },
+    { label: "비중", draw: set(range(0, 19), 20) },
+  ]));
+  f.layer.flush();
+
+  const [bars, total, share] = f.active.map((series) => Object.assign({}, ...series.options) as { priceScaleId?: string; topColor?: string; bottomColor?: string; filled?: boolean; autoscaleInfoProvider?: (base: () => unknown) => { priceRange: { minValue: number; maxValue: number } } });
+  expect([bars!.priceScaleId, total!.priceScaleId, share!.priceScaleId]).toEqual(["custom:mine:plot:순매수", undefined, "custom:mine:plot:비중"]);
+  expect([total!.topColor, total!.bottomColor, total!.filled]).toEqual([TOKENS.up, TOKENS.down, false]);
+  const zeroAt = (options: typeof bars) => {
+    const { minValue, maxValue } = options!.autoscaleInfoProvider!(() => ({ priceRange: { minValue: 0, maxValue: 1 } })).priceRange;
+    return -minValue / (maxValue - minValue);
+  };
+  expect(zeroAt(bars)).toBeGreaterThan(0);
+  expect(zeroAt(bars)).toBeCloseTo(zeroAt(total), 10);
+});
+
 test("프로그램 자료가 늦게 와도 내 지표가 봉마다 원 단위 값을 받고, 실시간 값은 진행 중 봉에 이어진다", async () => {
   let arrive!: () => void;
   const gate = new Promise<void>((resolve) => (arrive = resolve));
@@ -2669,17 +2691,17 @@ test("프로그램 자료가 늦게 와도 내 지표가 봉마다 원 단위 �
   const creates = () => f.sent.filter((m) => m.type === "create");
   expect(creates().at(-1)?.type === "create" && creates().length).toBeGreaterThan(0);
   const first = creates().at(-1)! as Extract<ToWorker, { type: "create" }>;
-  expect(Array.from(first.program!.cols).every(Number.isNaN)).toBe(true);
+  expect(Array.from(first.materials!.cols.program_net!).every(Number.isNaN)).toBe(true);
 
   arrive();
   await vi.waitFor(() => expect(creates().length).toBeGreaterThan(1));
   const late = creates().at(-1)! as Extract<ToWorker, { type: "create" }>;
-  expect(Array.from(late.program!.cols).slice(1, 4)).toEqual([1e8, 1e8, 1e8]);
+  expect(Array.from(late.materials!.cols.program_net!).slice(1, 4)).toEqual([1e8, 1e8, 1e8]);
 
   const next = bar(20);
   f.layer.advance(history(CONFIRMED, next), next, "live");
   expect(f.layer.applyLiveProgram("005930", { t: (at(20) + 5) as UnixSeconds, price: 70_200, sellQty: 100, sellAmount: 100, buyQty: 400, buyAmount: 450, netQty: 3000, netQtyChange: 500, netAmount: 2500, netAmountChange: 150 })).toBe(true);
-  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", program: 500 * 1e6 });
+  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", materials: { program_net: 500 * 1e6 } });
   f.layer.dispose();
 });
 

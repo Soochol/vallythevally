@@ -72,11 +72,13 @@ function prepare(target: CustomCodeTarget, analyze: Analyze): Prepared | { reado
     const document = { id: crypto.randomUUID(), name: freshName(NEW_INDICATOR_NAME, takenNames()), compiled: compiled(NEW_INDICATOR_SOURCE), look: { place: null, plots: [] } };
     return { ...openFresh(document), originalIds: [], copyStyle: {}, notice: null };
   }
-  const indicators = cellOf(target.cellId)?.chartSettings.indicators ?? [];
+  const cell = cellOf(target.cellId);
+  if (!cell) return { refused: "gone" };
+  const { indicators } = cell.chartSettings;
   const clicked = indicators.find((config) => config.id === target.configId);
   if (!clicked) return { refused: "gone" };
   const sources = clicked.spec.kind === "ma" ? indicators.filter((config) => config.spec.kind === "ma") : [clicked];
-  const builtin = builtinSource(sources, clicked.id);
+  const builtin = builtinSource(sources, cell.period, clicked.id);
   if (!builtin) return { refused: "gone" };
   const copy = { id: crypto.randomUUID(), name: freshName(builtin.name, takenNames()), compiled: compiled(builtin.source), look: builtin.look };
   return { state: openOriginal(copy, target.draft ?? null), effects: [], originalIds: builtin.ids, copyStyle: builtin.style, notice: builtinNotice(builtin.base) };

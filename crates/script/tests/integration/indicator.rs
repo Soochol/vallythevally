@@ -5,7 +5,7 @@ use script::exec::{Column, Evaluation};
 use script::indicator::{Place, Scale, Tone, View};
 use script::plan::Plan;
 use script::program::Action;
-use script::stream::{Bar, IndicatorRun, RunError};
+use script::stream::{Bar, IndicatorRun, Materials, RunError};
 use script::{Category, Indicator};
 
 use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition};
@@ -19,7 +19,7 @@ fn indicator(source: &str) -> Indicator {
 }
 
 fn bar(bars: &Synthetic, i: usize, program_net: f64) -> Bar {
-    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], program_net }
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], materials: Materials::default().with(SeriesField::ProgramNet, program_net) }
 }
 
 fn program_net(i: usize) -> f64 {
@@ -97,7 +97,7 @@ fn every_drawable() -> Vec<String> {
         .filter(|b| !b.is_cross_sectional())
         .map(|b| match b {
             Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
-            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
+            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
             Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),
             Builtin::Count => "count(close > open, 10)".to_string(),
             Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
@@ -312,7 +312,7 @@ fn materials_and_functions_the_chart_cannot_compute_are_refused_with_a_way_out()
         ("kospi", "close"),
         ("kosdaq", "close"),
         ("market_cap", "value"),
-        ("whale_net", "program_net"),
+        ("whale_net", "whale_day"),
         ("vi_count", "program_net"),
         ("rank_top(close, 10)", "highest"),
         ("rank_pct(close)", "highest"),
@@ -328,7 +328,8 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
     use script::catalog::{INDICATOR_UNAVAILABLE, Mode, every_language_name};
     for name in every_language_name() {
         assert_ne!(Mode::Indicator.entry(name).is_some(), Mode::Indicator.unavailable(name).is_some(), "{name}");
-        assert!(Mode::Strategy.entry(name).is_some() && Mode::Strategy.unavailable(name).is_none(), "{name}");
+        assert_ne!(Mode::Strategy.entry(name).is_some(), Mode::Strategy.unavailable(name).is_some(), "{name}");
+        assert_eq!(Mode::Strategy.unavailable(name).is_some(), SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only), "{name}");
     }
     for blocked in INDICATOR_UNAVAILABLE {
         assert!(every_language_name().any(|n| n == blocked.name), "{}", blocked.name);
@@ -380,4 +381,64 @@ fn an_indicator_longer_than_it_can_be_saved_is_an_error_with_the_reason_while_a_
     assert_eq!(errors[0].category, Category::Limit);
     assert!(errors[0].message.starts_with("한도를 넘었습니다: 코드 크기"), "{}", errors[0].message);
     assert!(script::parse(&long).is_ok());
+}
+
+fn at_kst(t: f64, materials: Materials) -> Bar {
+    Bar { t, open: 10.0, high: 10.0, low: 10.0, close: 10.0, volume: 1.0, materials }
+}
+
+#[test]
+fn a_running_total_skips_bars_without_a_value_and_a_forming_bar_does_not_stay_in_it() {
+    let flow = |value: f64| Materials::default().with(SeriesField::ForeignNet, value);
+    let bars = [3.0, f64::NAN, -1.0].into_iter().enumerate().map(|(i, v)| at_kst(60.0 * i as f64, flow(v)));
+    let mut run = IndicatorRun::new(indicator("plot(cum(foreign_net), \"누적\")\n"), &[], bars).unwrap();
+    assert_exact("cum", run.line(0).unwrap(), &[3.0, f64::NAN, 2.0]);
+    assert_eq!(run.preview(at_kst(180.0, flow(100.0))).unwrap(), [102.0]);
+    assert_eq!(run.push_confirmed(at_kst(180.0, flow(5.0))).unwrap(), [7.0]);
+}
+
+#[test]
+fn time_reads_as_the_korean_clock_so_a_line_can_start_at_a_chosen_bar() {
+    let opened = 1_798_243_200.0;
+    let bars = [opened - 32_400.0 - 60.0, opened - 32_400.0, opened, opened + 300.0].map(|t| at_kst(t, Materials::default()));
+    let run = IndicatorRun::new(indicator("plot(time, \"때\")\nplot(cum(volume if time >= 202612260900 else 0), \"뒤\")\n"), &[], bars).unwrap();
+    assert_exact("time", run.line(0).unwrap(), &[202612252359.0, 202612260000.0, 202612260900.0, 202612260905.0]);
+    assert_exact("since", run.line(1).unwrap(), &[0.0, 0.0, 1.0, 2.0]);
+}
+
+#[test]
+fn code_that_already_uses_a_newer_name_as_its_own_keeps_its_meaning() {
+    assert_eq!(lines(&run("revenue = close * 2\ndef cum(x):\n    return x + 1\nplot(cum(revenue), \"a\")\n", &Synthetic::new(3, 1), 3)), lines(&run("plot(close * 2 + 1, \"a\")\n", &Synthetic::new(3, 1), 3)));
+    assert!(script::compile("time = close\ncum = sma(time, 5)\nbuy(when=close > cum)\n").is_ok());
+    refused_once("close = open\nplot(close, \"a\")\n", 1, &["내장 이름"]);
+}
+
+#[test]
+fn chart_only_materials_are_refused_in_a_strategy_with_the_reason() {
+    let errors = script::compile("buy(when=foreign_net > 0)\n").unwrap_err();
+    assert!(errors.len() == 1 && errors[0].message.contains("`foreign_net`") && errors[0].message.contains("차트 지표"), "{}", render(&errors));
+}
+
+#[test]
+fn flows_draw_as_signed_bars_and_resting_quantities_share_the_volume_scale() {
+    let layout = indicator("plot(institution_net, \"기관\")\nplot(ask_total, \"매도\")\nplot(ask_total / bid_total, \"호가비\")\n").layout();
+    assert_eq!(layout.looks.iter().map(|l| (l.scale, l.tone, l.view)).collect::<Vec<_>>(), [(Scale::Other, Tone::Sign, View::Bar), (Scale::Volume, Tone::Plain, View::Line), (Scale::Other, Tone::Plain, View::Line)]);
+    assert_eq!(layout.series, [SeriesField::InstitutionNet, SeriesField::AskTotal, SeriesField::BidTotal]);
+}
+
+#[test]
+fn accumulated_flows_keep_their_sign_but_draw_as_lines() {
+    assert_eq!(looks("plot(cum(foreign_net / close), \"누적\")\nplot(program_day, \"당일\")\nplot(foreign_net / close, \"수량\")\nplot(whale_day, \"초대형\")\n"), [("other", "sign", "line"), ("other", "sign", "line"), ("other", "sign", "bar"), ("other", "none", "line")]);
+}
+
+#[test]
+fn an_anchored_average_and_its_bands_stay_on_the_price_scale() {
+    let source = "amount = volume if time >= 202612260900 else 0\nprice = (high + low + close) / 3\nvwap = cum(price * amount) / cum(amount)\nsd = sqrt(max(cum(price * price * amount) / cum(amount) - vwap * vwap, 0))\nplot(vwap, \"AVWAP\")\nplot(vwap + sd * 2, \"+2σ\")\nplot(vwap - sd, \"-1σ\")\n";
+    assert_eq!(indicator(source).layout().looks.iter().map(|l| l.scale).collect::<Vec<_>>(), [Scale::Price; 3]);
+}
+
+#[test]
+fn a_line_may_ask_for_its_own_scale() {
+    assert_eq!(indicator("plot(program_net, \"순매수\")\nplot(program_share, \"비중\", own_scale=True)\n").plots.iter().map(|p| p.own_scale).collect::<Vec<_>>(), [false, true]);
+    refused_once("plot(close, \"a\", own_scale=1)\n", 1, &["own_scale", "True"]);
 }

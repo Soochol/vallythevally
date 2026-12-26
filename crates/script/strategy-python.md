@@ -159,6 +159,7 @@ plot(sma(close, 60), "60일선")
 | | `bb_upper(x, n=20, k=2)` `bb_mid(…)` `bb_lower(…)` | 볼린저 밴드 |
 | 일목 | `ichimoku_conversion(n=9)` `ichimoku_base(n=26)` `ichimoku_span_a(…)` `ichimoku_span_b(n=52)` | 전환선·기준선·선행스팬. 선행스팬은 앞으로 민 값이 아니라 그 봉에서 계산한 값이다 |
 | 창 통계 | `highest(x, n)` `lowest(x, n)` `sum(x, n)` | `n`봉 최고·최저·합 |
+| 누적 | `cum(x)` | 첫 봉부터 그 봉까지의 합. 결측인 봉은 더하지 않는다 |
 | 변화 | `change(x, n=1)` `pct_change(x, n=1)` | 차이, 변화율(%) |
 | 과거 참조 | `shift(x, n)` | `n`봉 전 값. `n ≥ 0` |
 | 교차 | `cross_up(a, b)` `cross_down(a, b)` | 직전 봉에 `a ≤ b`(`a ≥ b`)이고 이번 봉에 `a > b`(`a < b`) |

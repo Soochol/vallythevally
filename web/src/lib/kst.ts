@@ -26,6 +26,8 @@ export const kstIsoDateOf = (day: number): string => new Date(day * DAY_SECONDS 
 
 export const kstIsoDate = (t: UnixSeconds): string => kstIsoDateOf(kstDay(t));
 
+export const kstIsoMinute = (t: UnixSeconds): string => new Date((t + KST_OFFSET_SECONDS) * 1000).toISOString().slice(0, 16);
+
 export function addKstDays(isoDate: string, deltaDays: number): string {
   const utcDay = Math.floor(Date.parse(`${isoDate}T00:00:00Z`) / (DAY_SECONDS * 1000));
   return kstIsoDateOf(utcDay + deltaDays);

@@ -3,6 +3,7 @@ import { financialsQuery } from "../../api/financials";
 import { financialStatus, financialSummary } from "../../chart/financials";
 import { financialRequest } from "../../chart/indicators/shown";
 import { useShownSettings } from "../indicator-command/preview";
+import { useCustomIndicators } from "../../stores/customIndicators";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartIcon } from "../../ui/icons";
@@ -11,7 +12,8 @@ export function FinancialStatus() {
   const cellId = useSelectionStore((s) => s.activeCell);
   const cell = useCell(cellId);
   const { settings } = useShownSettings(cellId, cell.chartSettings);
-  const request = financialRequest(cell.period, settings);
+  const customIndicators = useCustomIndicators((state) => state.entries);
+  const request = financialRequest(cell.period, settings, customIndicators);
   const query = useQuery({ ...financialsQuery({ symbol: cell.symbol, period: request.period }), enabled: false });
   if (!request.enabled) return null;
   const data = query.data;

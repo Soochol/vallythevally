@@ -4,8 +4,9 @@ import init, * as wasm from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
 import { customLineId } from "./custom";
+import { materialsIn } from "./materials";
 import { Engines, type ScriptRuntime, type Wasm } from "./engines";
-import type { BarTuple, Columns, Created, EngineRequest, EngineResult, FromWorker, LineDraw, Point, ProgramColumn } from "./protocol";
+import type { BarTuple, Columns, Created, EngineRequest, EngineResult, FromWorker, LineDraw, MaterialFeed, Point } from "./protocol";
 import { scriptAdapter, wasmAdapter } from "./wasm";
 
 let builtin: Wasm;
@@ -41,7 +42,7 @@ function custom(id: string, source: string, params: Record<string, number> = {})
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics.map((d) => d.message).join(" "));
   const lines = analysis.indicator.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
-  return { id, script: { source, params, lines } };
+  return { id, script: { source, params, lines, materials: materialsIn(analysis.indicator.series) } };
 }
 
 const spec = (id: string, value: IndicatorSpec): EngineRequest => ({ id, spec: JSON.stringify(value) });
@@ -60,14 +61,14 @@ async function ready() {
   return made;
 }
 
-function create(engines: Engines, requests: EngineRequest[], confirmed: readonly BarTuple[], current: BarTuple | null, program?: ProgramColumn) {
-  const out = engines.handle({ type: "create", chart: 1, gen: 1, period: "D", cols: columns(confirmed), current, engines: requests, ...(program ? { program } : {}) });
+function create(engines: Engines, requests: EngineRequest[], confirmed: readonly BarTuple[], current: BarTuple | null, materials?: MaterialFeed) {
+  const out = engines.handle({ type: "create", chart: 1, gen: 1, period: "D", cols: columns(confirmed), current, engines: requests, ...(materials ? { materials } : {}) });
   if (out?.type !== "created") throw new Error("created가 아님");
   return out.results;
 }
 
 const send = (engines: Engines, kind: "preview" | "confirm", bar: BarTuple, program?: number) =>
-  (engines.handle({ type: "bar", chart: 1, kind, bar, ...(program === undefined ? {} : { program }) }) as Extract<FromWorker, { type: "tail" }>).results;
+  (engines.handle({ type: "bar", chart: 1, kind, bar, ...(program === undefined ? {} : { materials: { program_net: program } }) }) as Extract<FromWorker, { type: "tail" }>).results;
 
 const ok = (result: EngineResult | Created | undefined) => {
   if (!result?.ok) throw new Error(result ? result.message : "결과 없음");
@@ -134,7 +135,7 @@ test("프로그램 자료는 봉마다 받고, 진행 중 봉의 값이 바뀌�
   const source = "plot(program_net, \"프로그램\")\nplot(sum(program_net, 2), \"이틀\")";
   const [blank] = create(engines, [custom("p", source)], bars.slice(0, 5), null);
   expect(ok(blank as Created).draws.map((d) => d.op === "set" && d.points)).toEqual([[], []]);
-  const program = { cols: Float64Array.from([1, 2, Number.NaN, 4, 5]), current: 6 };
+  const program = { cols: { program_net: Float64Array.from([1, 2, Number.NaN, 4, 5]) }, current: { program_net: 6 } };
   const [made] = create(engines, [custom("p", source)], bars.slice(0, 5), bars[5]!, program);
   const [single, two] = ok(made as Created).draws.map((d) => applied([], d));
   expect(single!.map((p) => [p.t, p.v])).toEqual([[bars[0]![0], 1], [bars[1]![0], 2], [bars[3]![0], 4], [bars[4]![0], 5], [bars[5]![0], 6]]);

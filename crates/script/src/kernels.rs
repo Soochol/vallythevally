@@ -512,6 +512,26 @@ pub(crate) fn bars_since(c: &[bool]) -> Vec<f64> {
     over(c.len(), |t| state.step(c[t], t))
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Running {
+    total: f64,
+}
+
+impl Running {
+    pub(crate) fn step(&mut self, x: f64) -> f64 {
+        if x.is_nan() {
+            return NAN;
+        }
+        self.total += x;
+        self.total
+    }
+}
+
+pub(crate) fn cum(x: &[f64]) -> Vec<f64> {
+    let mut state = Running::default();
+    over(x.len(), |t| state.step(x[t]))
+}
+
 pub(crate) fn round(x: f64, digits: f64) -> f64 {
     let scale = 10f64.powi(digits as i32);
     (x * scale).round() / scale

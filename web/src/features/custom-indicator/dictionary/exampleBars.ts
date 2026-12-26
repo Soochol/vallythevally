@@ -1,6 +1,52 @@
+import type { ChartMaterial } from "../../../chart/indicators/materials";
+
 const COUNT = 230;
 const DAY_SECONDS = 86_400;
 const FIRST_DAY = 1_735_689_600;
+
+const WON = 1e8;
+
+function materialsOf(t: Float64Array, close: Float64Array, volume: Float64Array, program: Float64Array): Record<ChartMaterial, Float64Array> {
+  const wave = (middle: number, height: number, length: number, phase = 0) => t.map((_, i) => middle + height * (Math.sin(i / length + phase) + 0.35 * Math.sin(i / 2.3 + phase * 3)));
+  const running = (values: Float64Array) => {
+    let total = 0;
+    return values.map((value) => (total += value));
+  };
+  const qty = program.map((value, i) => Math.round(value / close[i]!));
+  const flow = (height: number, length: number, phase: number) => wave(0, height, length, phase);
+  const broker = flow(42_000, 9, 1).map(Math.round);
+  const ask = wave(620_000, 150_000, 11).map(Math.round);
+  const bid = wave(540_000, 170_000, 14, 2).map(Math.round);
+  return {
+    program_net: program,
+    program_day: running(program),
+    program_qty: qty,
+    program_qty_day: running(qty),
+    program_share: wave(24, 6, 8),
+    foreign_net: flow(310 * WON, 12, 0.4),
+    institution_net: flow(220 * WON, 17, 2.2),
+    foreign_broker_net: broker,
+    foreign_broker_day: running(broker),
+    whale_day: running(flow(9 * WON, 15, 0.2)),
+    large_day: running(flow(5 * WON, 13, 1.1)),
+    mid_day: running(flow(3 * WON, 10, 2.4)),
+    retail_day: running(flow(6 * WON, 14, 3.3)),
+    trade_speed: wave(14, 5, 6),
+    trade_amount: volume.map((value, i) => value * close[i]!),
+    buy_ratio: wave(51, 9, 9, 0.7),
+    trade_strength: wave(104, 18, 12, 0.7),
+    ask_total: ask,
+    bid_total: bid,
+    ask_total_won: ask.map((value, i) => value * close[i]!),
+    bid_total_won: bid.map((value, i) => value * close[i]!),
+    revenue: wave(710_000 * WON, 60_000 * WON, 25),
+    operating_income: wave(82_000 * WON, 31_000 * WON, 19, 1),
+    owner_roe: wave(11, 3, 21, 0.5),
+    investing_cash_flow: wave(-140_000 * WON, 40_000 * WON, 16),
+    dps: wave(1_400, 120, 40),
+    debt_ratio: wave(28, 3, 33),
+  };
+}
 
 function makeBars() {
   let seed = 77;
@@ -29,7 +75,8 @@ function makeBars() {
     program[i] = Math.round(volume[i]! * next * 0.3 * (flow * 0.6 + (random() - 0.5) * 0.1));
     price = next;
   }
-  return { t, open, high, low, close, volume, program };
+  const materials = materialsOf(t, close, volume, program);
+  return { t, open, high, low, close, volume, materialNames: Object.keys(materials), materials: Float64Array.from(Object.values(materials).flatMap((values) => Array.from(values))) };
 }
 
 export const EXAMPLE_BARS = makeBars();

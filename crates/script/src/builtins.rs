@@ -12,10 +12,37 @@ pub enum SeriesField {
     ProgramNet,
     WhaleNet,
     ViCount,
+    ProgramDay,
+    ProgramQty,
+    ProgramQtyDay,
+    ProgramShare,
+    ForeignNet,
+    InstitutionNet,
+    ForeignBrokerNet,
+    ForeignBrokerDay,
+    WhaleDay,
+    LargeDay,
+    MidDay,
+    RetailDay,
+    TradeSpeed,
+    TradeAmount,
+    BuyRatio,
+    TradeStrength,
+    AskTotal,
+    BidTotal,
+    AskTotalWon,
+    BidTotalWon,
+    Revenue,
+    OperatingIncome,
+    OwnerRoe,
+    InvestingCashFlow,
+    Dps,
+    DebtRatio,
+    Time,
 }
 
 impl SeriesField {
-    pub const ALL: [SeriesField; 12] = [
+    pub const ALL: [SeriesField; 39] = [
         SeriesField::Open,
         SeriesField::High,
         SeriesField::Low,
@@ -28,6 +55,33 @@ impl SeriesField {
         SeriesField::ProgramNet,
         SeriesField::WhaleNet,
         SeriesField::ViCount,
+        SeriesField::ProgramDay,
+        SeriesField::ProgramQty,
+        SeriesField::ProgramQtyDay,
+        SeriesField::ProgramShare,
+        SeriesField::ForeignNet,
+        SeriesField::InstitutionNet,
+        SeriesField::ForeignBrokerNet,
+        SeriesField::ForeignBrokerDay,
+        SeriesField::WhaleDay,
+        SeriesField::LargeDay,
+        SeriesField::MidDay,
+        SeriesField::RetailDay,
+        SeriesField::TradeSpeed,
+        SeriesField::TradeAmount,
+        SeriesField::BuyRatio,
+        SeriesField::TradeStrength,
+        SeriesField::AskTotal,
+        SeriesField::BidTotal,
+        SeriesField::AskTotalWon,
+        SeriesField::BidTotalWon,
+        SeriesField::Revenue,
+        SeriesField::OperatingIncome,
+        SeriesField::OwnerRoe,
+        SeriesField::InvestingCashFlow,
+        SeriesField::Dps,
+        SeriesField::DebtRatio,
+        SeriesField::Time,
     ];
 
     pub fn name(self) -> &'static str {
@@ -44,11 +98,46 @@ impl SeriesField {
             SeriesField::ProgramNet => "program_net",
             SeriesField::WhaleNet => "whale_net",
             SeriesField::ViCount => "vi_count",
+            SeriesField::ProgramDay => "program_day",
+            SeriesField::ProgramQty => "program_qty",
+            SeriesField::ProgramQtyDay => "program_qty_day",
+            SeriesField::ProgramShare => "program_share",
+            SeriesField::ForeignNet => "foreign_net",
+            SeriesField::InstitutionNet => "institution_net",
+            SeriesField::ForeignBrokerNet => "foreign_broker_net",
+            SeriesField::ForeignBrokerDay => "foreign_broker_day",
+            SeriesField::WhaleDay => "whale_day",
+            SeriesField::LargeDay => "large_day",
+            SeriesField::MidDay => "mid_day",
+            SeriesField::RetailDay => "retail_day",
+            SeriesField::TradeSpeed => "trade_speed",
+            SeriesField::TradeAmount => "trade_amount",
+            SeriesField::BuyRatio => "buy_ratio",
+            SeriesField::TradeStrength => "trade_strength",
+            SeriesField::AskTotal => "ask_total",
+            SeriesField::BidTotal => "bid_total",
+            SeriesField::AskTotalWon => "ask_total_won",
+            SeriesField::BidTotalWon => "bid_total_won",
+            SeriesField::Revenue => "revenue",
+            SeriesField::OperatingIncome => "operating_income",
+            SeriesField::OwnerRoe => "owner_roe",
+            SeriesField::InvestingCashFlow => "investing_cash_flow",
+            SeriesField::Dps => "dps",
+            SeriesField::DebtRatio => "debt_ratio",
+            SeriesField::Time => "time",
         }
     }
 
     pub fn is_market(self) -> bool {
         !matches!(self, SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close | SeriesField::Volume | SeriesField::Value)
+    }
+
+    pub fn is_chart_only(self) -> bool {
+        self >= SeriesField::ProgramDay
+    }
+
+    pub fn is_chart_material(self) -> bool {
+        self == SeriesField::ProgramNet || (self.is_chart_only() && self != SeriesField::Time)
     }
 
     pub fn is_approximate(self) -> bool {
@@ -90,6 +179,7 @@ pub enum Builtin {
     Highest,
     Lowest,
     Sum,
+    Cum,
     Change,
     PctChange,
     Shift,
@@ -174,7 +264,7 @@ const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -
     Signature { builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 42] = [
+const SIGNATURES: [Signature; 43] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -217,6 +307,7 @@ const SIGNATURES: [Signature; 42] = [
     sig(Builtin::Round, ROUND, Returns::Elementwise),
     sig(Builtin::RankTop, X_N, Returns::Condition),
     sig(Builtin::RankPct, X, Returns::Series),
+    sig(Builtin::Cum, X, Returns::Series),
 ];
 
 impl Builtin {
@@ -246,6 +337,7 @@ impl Builtin {
             Builtin::Highest => "highest",
             Builtin::Lowest => "lowest",
             Builtin::Sum => "sum",
+            Builtin::Cum => "cum",
             Builtin::Change => "change",
             Builtin::PctChange => "pct_change",
             Builtin::Shift => "shift",
@@ -286,6 +378,10 @@ pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
 
 pub(crate) fn shift_signature() -> &'static Signature {
     &SIGNATURES[26]
+}
+
+pub(crate) fn can_be_renamed(name: &str) -> bool {
+    name == Builtin::Cum.name() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only)
 }
 
 pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile", "input", "print", "globals", "locals", "vars", "getattr", "setattr", "delattr", "__import__"];

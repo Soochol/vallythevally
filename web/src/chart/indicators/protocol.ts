@@ -1,19 +1,21 @@
 import type { PlotLineId } from "./kinds";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { ChartMaterial, MaterialColumns, MaterialValues } from "./materials";
 
 export type BarTuple = [t: UnixSeconds, o: number, h: number, l: number, c: number, v: number];
 
-export type EngineBar = [...BarTuple, program: number];
+export type EngineBar = [...BarTuple, materials: MaterialValues];
 
-export interface ProgramColumn {
-  cols: Float64Array;
-  current: number;
+export interface MaterialFeed {
+  cols: MaterialColumns;
+  current: MaterialValues;
 }
 
 export interface ScriptRequest {
   source: string;
   params: Record<string, number>;
+  materials: ChartMaterial[];
   lines: { id: PlotLineId; shift: number; candle: boolean }[];
 }
 
@@ -54,9 +56,9 @@ export type ToWorker =
       cols: Columns;
       current: BarTuple | null;
       engines: EngineRequest[];
-      program?: ProgramColumn;
+      materials?: MaterialFeed;
     }
-  | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; program?: number }
+  | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; materials?: MaterialValues }
   | { type: "drop"; chart: number; ids: string[] | "all" };
 
 export type EngineResult =

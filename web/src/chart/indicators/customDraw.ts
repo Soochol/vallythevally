@@ -1,9 +1,10 @@
 import { formatDecimal, formatPrice, formatVolume, MINUS } from "../../lib/format";
 import { DEFAULT_FLOW_BAR_OPACITY, type LineWidth, type IndicatorConfig } from "../settings";
 import { indicatorColorValue, mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
-import { customPlot, isCustom, plotStyleOf, type CustomDefinition } from "./custom";
+import { customLineId, customPlot, isCustom, plotStyleOf, type CustomDefinition } from "./custom";
 import { lineShape } from "./customResolve";
 import { type IndicatorColor, partColor, type PlotLineId } from "./kinds";
+import type { ChartMaterial } from "./materials";
 import type { Point } from "./protocol";
 
 export interface CustomPaint {
@@ -55,7 +56,27 @@ export function offPriceScale(config: IndicatorConfig, id: PlotLineId): boolean 
   return customPlot(config.spec, id)?.scale !== "price" || lineShape(config, id) === "bar";
 }
 
-export const customScaleId = (config: IndicatorConfig): string => `custom:${config.id}`;
+export const hasOwnScale = (config: IndicatorConfig, id: PlotLineId): boolean => isCustom(config.spec) && customPlot(config.spec, id)?.ownScale === true;
+
+export const customScaleId = (config: IndicatorConfig, id: PlotLineId): string => (hasOwnScale(config, id) ? `custom:${config.id}:${id}` : `custom:${config.id}`);
+
+export function drawsBySign(config: IndicatorConfig, id: PlotLineId): boolean {
+  const paint = customPaint(config, id);
+  return paint !== undefined && paint.tone === "sign" && !paint.chosen && ["line", "area"].includes(lineShape(config, id));
+}
+
+export function customZeroPair(config: IndicatorConfig): { readonly bar: PlotLineId; readonly line: PlotLineId } | null {
+  if (!isCustom(config.spec)) return null;
+  const signed = (config.spec.definition?.plots ?? []).filter((plot) => plot.tone === "sign").map((plot) => customLineId(plot.label));
+  const bar = signed.find((id) => hasOwnScale(config, id) && lineShape(config, id) === "bar");
+  const line = signed.find((id) => !hasOwnScale(config, id) && ["line", "area"].includes(lineShape(config, id)));
+  return bar && line ? { bar, line } : null;
+}
+
+export function isInCustomZeroPair(config: IndicatorConfig, id: PlotLineId): boolean {
+  const pair = customZeroPair(config);
+  return pair !== null && (id === pair.bar || id === pair.line);
+}
 
 export function customStroke(config: IndicatorConfig, id: PlotLineId): { lineWidth: LineWidth; lineStyle: "dashed" | "solid" } {
   const label = isCustom(config.spec) ? customPlot(config.spec, id)?.label : undefined;
@@ -63,8 +84,13 @@ export function customStroke(config: IndicatorConfig, id: PlotLineId): { lineWid
   return { lineWidth: (style?.width ?? 1) as LineWidth, lineStyle: style?.dashed ? "dashed" : "solid" };
 }
 
+const LARGE_AMOUNTS: ReadonlySet<string> = new Set<ChartMaterial>([
+  "program_net", "program_day", "program_qty", "program_qty_day", "foreign_net", "institution_net", "foreign_broker_net", "foreign_broker_day",
+  "whale_day", "large_day", "mid_day", "retail_day", "revenue", "operating_income", "investing_cash_flow",
+]);
+
 export const customAxisUnit = (definition: CustomDefinition | null): "volume" | "number" =>
-  definition?.plots.some((plot) => plot.scale === "volume") || definition?.series.includes("program_net") ? "volume" : "number";
+  definition?.plots.some((plot) => plot.scale === "volume") || definition?.series.some((name) => LARGE_AMOUNTS.has(name)) ? "volume" : "number";
 
 const MANY = 1e4;
 
@@ -89,4 +115,4 @@ export function cloudLineIds(config: IndicatorConfig): readonly [PlotLineId, Plo
 }
 
 export const shapeKey = (config: IndicatorConfig, ids: readonly PlotLineId[]): string =>
-  [...ids.map((id) => `${id}\u0000${lineShape(config, id)}\u0000${offPriceScale(config, id)}`), cloudLineIds(config)?.join("\u0000") ?? ""].join("\u0001");
+  [...ids.map((id) => `${id}\u0000${lineShape(config, id)}\u0000${offPriceScale(config, id)}\u0000${customScaleId(config, id)}\u0000${drawsBySign(config, id)}`), cloudLineIds(config)?.join("\u0000") ?? ""].join("\u0001");

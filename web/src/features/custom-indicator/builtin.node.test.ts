@@ -4,6 +4,9 @@ import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
 import type { IndicatorConfig } from "../../chart/settings";
 import initEngine, * as engine from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
+import { computeAnchoredVwap } from "../../chart/indicators/anchoredVwap";
+import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
+import { opensAsCode } from "../indicator-command/codeTarget";
 import { builtinNotice, builtinSource } from "./builtin";
 
 const BARS = 400;
@@ -26,13 +29,17 @@ beforeAll(async () => {
   });
 });
 
-const config = (spec: IndicatorSpec, panel = "price", extra: Partial<IndicatorConfig> = {}): IndicatorConfig => ({ id: `${spec.kind}-1`, spec, panel, visible: true, style: { colors: [], width: 1 }, ...extra });
+const config = (spec: AnySpec, panel = "price", extra: Partial<IndicatorConfig> = {}): IndicatorConfig => ({ id: `${spec.kind}-1`, spec, panel, visible: true, style: { colors: [], width: 1 }, ...extra });
+
+const MATERIAL_VALUES: Readonly<Record<string, number>> = { program_net: 2, program_qty: 3, program_day: 5, foreign_net: 7, ask_total: 11, bid_total: 13 };
+const closeTimes = (factor: number) => Array.from(columns.close, (value) => value * factor);
+const read = (configs: readonly IndicatorConfig[], clickedId?: string) => builtinSource(configs, "D", clickedId);
 
 function scriptLines(source: string) {
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics[0]!.message);
   const { t, open, high, low, close, volume } = columns;
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(BARS).fill(Number.NaN));
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, analysis.indicator.series.filter((name) => Object.hasOwn(MATERIAL_VALUES, name)), Float64Array.from(analysis.indicator.series.flatMap((name) => (Object.hasOwn(MATERIAL_VALUES, name) ? closeTimes(MATERIAL_VALUES[name]!) : []))));
   const lines = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, shift: plot.shift, values: Array.from(run.line(index)) }));
   run.free();
   return { indicator: analysis.indicator, lines };
@@ -72,7 +79,7 @@ const ORIGINALS: readonly IndicatorSpec[] = [
 
 describe("기본 지표의 코드", () => {
   it.each(ORIGINALS)("원본과 같은 값과 같은 옮기기로 그린다: %o", (spec) => {
-    const built = builtinSource([config(spec)])!;
+    const built = read([config(spec)])!;
     const { lines } = scriptLines(built.source);
     const originals = engineLines(spec);
     expect(originals.length).toBeGreaterThan(0);
@@ -85,13 +92,13 @@ describe("기본 지표의 코드", () => {
 
   it("처음 모양의 이름은 코드의 선 이름과 같다", () => {
     for (const spec of ORIGINALS) {
-      const built = builtinSource([config(spec)])!;
+      const built = read([config(spec)])!;
       expect(built.look.plots.map((plot) => plot.label)).toEqual(scriptLines(built.source).lines.map((line) => line.label));
     }
   });
 
   it("이동평균은 켜진 선을 plot 하나씩 쓰고 그 선의 색과 굵기를 담는다", () => {
-    const built = builtinSource([
+    const built = read([
       config({ kind: "ma", method: "sma", period: 5 }, "price", { style: { colors: ["ind-3"], width: 2 } }),
       config({ kind: "ma", method: "sma", period: 20 }, "price", { visible: false }),
       config({ kind: "ma", method: "ema", period: 5 }),
@@ -103,15 +110,15 @@ describe("기본 지표의 코드", () => {
   });
 
   it("거래량 막대와 MACD 히스토그램은 원본처럼 막대이고 색을 정하지 않는다", () => {
-    const volume = builtinSource([config({ kind: "volume", maPeriod: 20 }, "volume")])!;
+    const volume = read([config({ kind: "volume", maPeriod: 20 }, "volume")])!;
     expect(volume.look.plots[0]).toEqual({ label: "거래량", color: null, width: 1, view: "bar" });
     expect(volume.look.place).toBe("own");
-    const macd = builtinSource([config({ kind: "macd", fast: 12, slow: 26, signal: 9 }, "macd")])!;
+    const macd = read([config({ kind: "macd", fast: 12, slow: 26, signal: 9 }, "macd")])!;
     expect(macd.look.plots.at(-1)).toEqual({ label: "히스토그램", color: null, width: 1, view: "bar" });
   });
 
   it("일목균형표에서 끈 선은 숨김으로 담는다", () => {
-    const built = builtinSource([
+    const built = read([
       config({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "price", {
         style: { colors: [], width: 1, ichimoku: { showCloud: true, showConversion: true, showBase: true, showSpanA: true, showSpanB: true, showLagging: false, cloudOpacity: 0.2 } },
       }),
@@ -122,19 +129,68 @@ describe("기본 지표의 코드", () => {
   });
 
   it("이동평균은 선이 많아도 지표가 그릴 수 있는 만큼만 담는다", () => {
-    const built = builtinSource(Array.from({ length: 17 }, (_, i) => config({ kind: "ma", method: "sma", period: i + 2 })))!;
+    const built = read(Array.from({ length: 17 }, (_, i) => config({ kind: "ma", method: "sma", period: i + 2 })))!;
     expect(script.analyzeIndicator(built.source)).toMatchObject({ ok: true });
   });
 
   it("원본이 점선인 선은 점선으로, 굵기는 원본 그대로 담는다", () => {
-    const built = builtinSource([config({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 })])!;
+    const built = read([config({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 })])!;
     expect(built.look.plots.map((plot) => [plot.width, plot.dashed === true])).toEqual([[1.6, false], [2, false], [1, false], [1, false], [1.2, true]]);
-    const guides = builtinSource([config({ kind: "rsi", period: 14, signal: null }, "rsi")])!.look.plots.slice(1);
+    const guides = read([config({ kind: "rsi", period: 14, signal: null }, "rsi")])!.look.plots.slice(1);
     expect(guides.map((plot) => plot.dashed)).toEqual([true, true]);
   });
 
-  it("코드로 옮길 수 없는 지표는 없다고 답한다", () => {
-    expect(builtinSource([])).toBeNull();
-    expect(builtinSource([config({ kind: "quoteRatio", view: "area" } as unknown as IndicatorSpec)])).toBeNull();
+  it("코드 열기 단추가 있는 지표는 모두 읽을 수 있는 코드가 되고, 없는 지표는 봉마다 값 하나로 옮길 수 없는 것뿐이다", () => {
+    const shut = KIND_ORDER.filter((kind) => !opensAsCode(KINDS[kind].defaults));
+    expect(shut).toEqual(["volumeProfile", "quoteDepth", "freshWall"]);
+    for (const kind of KIND_ORDER) {
+      for (const period of ["1m", "D", "Y"] as const) {
+        const spec = KINDS[kind].defaults;
+        const built = builtinSource([config(spec, KINDS[kind].place === "price" ? "price" : kind)], period);
+        expect([kind, built !== null]).toEqual([kind, opensAsCode(spec)]);
+        if (!built) continue;
+        const analysis = script.analyzeIndicator(built.source);
+        expect([kind, analysis.diagnostics]).toEqual([kind, []]);
+        expect([kind, analysis.ok && analysis.indicator.plots.map((plot) => plot.label)]).toEqual([kind, built.look.plots.map((plot) => plot.label)]);
+      }
+    }
+  });
+
+  it("뜻이 달라지는 설정은 단추도 코드도 없다", () => {
+    const specs: AnySpec[] = [
+      { kind: "foreignBrokerFlow", view: "area", source: "top5", displayMode: "both" },
+      { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "low", anchorTime: null },
+      { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "vi", anchorTime: null },
+    ];
+    for (const spec of specs) expect([opensAsCode(spec), read([config(spec)])]).toEqual([false, null]);
+    expect(read([])).toBeNull();
+  });
+
+  it.each([null, 150])("기준점 VWAP은 원본과 같은 값을 가격 위에 그린다: %o번째 봉부터", (from) => {
+    const spec: AnySpec = { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: from === null ? "open" : "custom", anchorTime: from === null ? null : columns.t[from]! };
+    const { indicator, lines } = scriptLines(read([config(spec)])!.source);
+    const bars = Array.from(columns.t, (t, i) => ({ t, o: columns.open[i]!, h: columns.high[i]!, l: columns.low[i]!, c: columns.close[i]!, v: columns.volume[i]! }));
+    const wanted = computeAnchoredVwap(bars, columns.t[from ?? 0]!, "hlc3");
+    const near = (key: "vwap" | "upper1" | "lower1" | "upper2" | "lower2", index: number) => {
+      const found = lines[index]!.values.slice(from ?? 0);
+      return wanted.every((point, i) => Math.abs(point[key] - found[i]!) <= 1e-3 * point.vwap);
+    };
+    expect([near("vwap", 0), near("upper1", 1), near("lower1", 2), near("upper2", 3), near("lower2", 4)]).toEqual([true, true, true, true, true]);
+    expect(lines[0]!.values.slice(0, from ?? 0).every(Number.isNaN)).toBe(true);
+    expect(indicator.place).toBe("price");
+  });
+
+  it("프로그램 수급의 누적은 분봉에서 그날 누적, 일봉에서 첫 봉부터의 합이다", () => {
+    const spec: AnySpec = { kind: "programFlow", view: "lineOscillator", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: true };
+    expect(builtinSource([config(spec, "flow")], "1m")!.source).toBe('plot(program_net, "순매수", own_scale=True)\nplot(program_day, "누적")\nplot(program_share, "비중", own_scale=True)');
+    expect(builtinSource([config(spec, "flow")], "D")!.source).toContain('plot(cum(program_net), "누적")');
+  });
+
+  it("수급과 총잔량은 단위를 따라가고 값을 그대로 읽는다", () => {
+    const shares = read([config({ kind: "foreignFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "shares" }, "flow")])!;
+    expect(shares.source).toBe('plot(foreign_net / close, "순매수")');
+    expect(scriptLines(shares.source).lines[0]!.values.every((value) => Math.abs(value - 7) < 1e-9)).toBe(true);
+    const net = read([config({ kind: "quoteTotals", view: "net", showAsk: true, showBid: true, unit: "shares", showRatio: true }, "quote")])!;
+    expect(scriptLines(net.source).lines[0]!.values[0]).toBeCloseTo(columns.close[0]! * -2);
   });
 });

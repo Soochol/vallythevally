@@ -10,7 +10,7 @@ export const UNAVAILABLE: readonly UnavailableEntry[] = [
   { name: "kospi", ko: "코스피 지수", reason: INDEX },
   { name: "kosdaq", ko: "코스닥 지수", reason: INDEX },
   { name: "market_cap", ko: "시가총액", reason: "시가총액은 서버 백테스트에서만 계산합니다. 거래대금 value로 크기를 견주세요." },
-  { name: "whale_net", ko: "고래 순매수", reason: "고래 순매수는 지표에서 쓸 수 없습니다. 수급은 program_net을 쓰세요." },
+  { name: "whale_net", ko: "고래 순매수", reason: "봉마다의 고래 순매수는 지표에서 쓸 수 없습니다. 그날 처음부터 더한 whale_day를 쓰세요." },
   { name: "vi_count", ko: "VI 발동 횟수", reason: "VI 발동 횟수는 지표에서 쓸 수 없습니다. 움직임의 크기는 true_range()를 쓰세요." },
   { name: "tf", ko: "상위 봉 주기", reason: "상위 봉 주기는 지표에서 쓸 수 없습니다. 차트의 주기를 바꾸거나 봉 수를 늘리세요." },
   { name: "rank_top", ko: "상위 순위", reason: RANK },

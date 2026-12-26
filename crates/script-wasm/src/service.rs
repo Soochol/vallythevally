@@ -51,7 +51,7 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
         .plots
         .iter()
         .zip(&layout.looks)
-        .map(|(p, look)| json!({"label": p.label, "shift": p.shift, "scale": look.scale.wire(), "tone": look.tone.wire(), "view": look.view.wire(), "at": span_of(p.span)}))
+        .map(|(p, look)| json!({"label": p.label, "shift": p.shift, "ownScale": p.own_scale, "scale": look.scale.wire(), "tone": look.tone.wire(), "view": look.view.wire(), "at": span_of(p.span)}))
         .collect();
     let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
     json!({"params": params_of(&indicator.params), "plots": plots, "series": series, "place": layout.place.wire(), "cloud": layout.cloud})

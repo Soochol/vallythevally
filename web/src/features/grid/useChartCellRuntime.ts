@@ -16,6 +16,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { serverNow, useServerClock } from "../../api/serverClock";
+import { useCustomIndicators } from "../../stores/customIndicators";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useExpectedQuote } from "../../stores/liveExpected";
 import { useSymbolVi } from "../../stores/symbolVi";
@@ -76,7 +77,8 @@ export function useChartCellRuntime({
   visible,
   onOpenSearch,
 }: ChartCellRuntimeOptions) {
-  const request = financialRequest(period, chartSettings);
+  const customIndicators = useCustomIndicators((state) => state.entries);
+  const request = financialRequest(period, chartSettings, customIndicators);
   const financial = useFinancials(symbol, request.period, request.enabled);
   const viTimes = useSymbolViTimes(symbol, venue);
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);

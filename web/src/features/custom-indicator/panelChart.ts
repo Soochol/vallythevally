@@ -1,6 +1,6 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomPlotStyle, CustomSpec, CustomView } from "../../chart/indicators/custom";
-import { customParamKey, plotStyleOf } from "../../chart/indicators/custom";
+import { coloredByValue, customParamKey, plotStyleOf } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { isIndicatorColor, type Placement } from "../../chart/indicators/kinds";
 import { placementOfConfig, type ChartSettings, type IndicatorConfig } from "../../chart/settings";
@@ -81,7 +81,7 @@ export function plotLooks(indicator: ScriptIndicator, look: CustomIndicatorLook,
   return indicator.plots.map((plot, slot) => {
     const held = config ? plotStyleOf(config.style.plots, plot.label) : look.plots.find((entry) => entry.label === plot.label);
     const view = held?.view ?? null;
-    const toned = (view ?? plot.view) === "bar" && plot.tone !== "none";
+    const toned = coloredByValue(plot, view ?? plot.view);
     return { label: plot.label, color: held?.color ?? (toned ? null : defaultPlotColor(slot)), width: held?.width ?? null, view, ...(held?.dashed ? { dashed: true } : {}) };
   });
 }
