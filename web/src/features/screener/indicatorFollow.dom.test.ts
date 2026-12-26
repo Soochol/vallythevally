@@ -118,3 +118,35 @@ describe("충돌 뒤에 바꿔 고를 때", () => {
     expect([sent.length, toasts()]).toEqual([1, ["조건식이 그사이 바뀌어 고치지 않았습니다. 다시 골라 주세요"]]);
   });
 });
+
+describe("이름 없는 숫자 설정이 자리를 옮길 때", () => {
+  const sourceOf = (...defaults: number[]) => `${defaults.map((value, at) => `v${at} = sma(close, param(${value}, 2, 90))`).join("\n")}\nsignal = close > v0\nother = close < open`;
+
+  async function counting(id: string) {
+    const client = opened(id, screenOf({ ...conditionOf(id, "signal"), params: { "#0": 7 } }));
+    answer = reply;
+    recode(id, sourceOf(5));
+    await settle();
+    indicatorFollowFor(client);
+    return () => client.getQueryData(screensQuery.queryKey)!.screens[0]!.conditions.map((condition) => (condition as CustomCondition).params);
+  }
+
+  it("저장하는 동안 코드가 또 바뀌어도 값이 설정을 따라간다", async () => {
+    const saved = await counting("twice");
+    recode("twice", sourceOf(9, 5));
+    recode("twice", sourceOf(8, 9, 5));
+    await settle();
+    expect(saved()).toEqual([{ "#2": 7 }]);
+  });
+
+  it("저장이 실패한 뒤 코드가 바뀌면 처음 자리에서 다시 따라간다", async () => {
+    const saved = await counting("retried");
+    answer = (body) => (sent.length > 1 ? reply(body) : refusal("internal", 500));
+    recode("retried", sourceOf(9, 5));
+    await settle();
+    expect(saved()).toEqual([{ "#0": 7 }]);
+    recode("retried", sourceOf(8, 9, 5));
+    await settle();
+    expect(saved()).toEqual([{ "#2": 7 }]);
+  });
+});

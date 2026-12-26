@@ -147,17 +147,30 @@ export interface Renames {
 }
 
 const paramSignature = (spec: ScriptParamSpec) => `${spec.id},${spec.value},${spec.low},${spec.high}`;
+const paramShape = (spec: ScriptParamSpec) => `${spec.value},${spec.low},${spec.high}`;
+const isPositionalKey = (key: string) => key.startsWith("#");
+const PARAM_SLOT = "\nparam:";
 
-export function followRenames(refs: readonly IndicatorRefs[], shelf: Shelf, memory: RenameMemory): Map<string, Renames> {
+export const indicatorOfSlot = (slot: string): string => slot.slice(0, slot.indexOf("\n"));
+export const isPositionalSlot = (slot: string): boolean => slot.includes(`${PARAM_SLOT}#`);
+
+export function followRenames(refs: readonly IndicatorRefs[], shelf: Shelf, memory: RenameMemory, waiting: (indicatorId: string) => boolean = () => false): Map<string, Renames> {
   const found = new Map<string, { outputs: Map<string, IndicatorOutput>; params: Map<string, string> }>();
   const renamesOf = (id: string) => {
     const held = found.get(id) ?? { outputs: new Map(), params: new Map() };
     found.set(id, held);
     return held;
   };
+  const entryOf = (id: string) => shelf.entries.find((held) => held.id === id);
+  const before = new Map(memory);
+  for (const slot of before.keys()) {
+    const id = indicatorOfSlot(slot);
+    const entry = entryOf(id);
+    if (isPositionalSlot(slot) && !waiting(id) && entry?.definition && !entry.unsaved) memory.delete(slot);
+  }
   for (const ref of refs) {
-    const entry = shelf.entries.find((held) => held.id === ref.indicatorId);
-    if (!entry?.definition || entry.unsaved) continue;
+    const entry = entryOf(ref.indicatorId);
+    if (waiting(ref.indicatorId) || !entry?.definition || entry.unsaved) continue;
     const { choices, params } = entry.definition;
     const outputs = new Set(choices.map(outputKey));
     for (const output of ref.outputs) {
@@ -175,9 +188,25 @@ export function followRenames(refs: readonly IndicatorRefs[], shelf: Shelf, memo
       memory.set(`${ref.indicatorId}\n${outputKey(next)}`, { signature: held!.signature, seen: outputs });
     }
     const keys = new Set(params.map(customParamKey));
+    const shaped = (shape: string) => new Set(params.filter((spec) => paramShape(spec) === shape).map(customParamKey));
     for (const key of ref.params) {
-      const slot = `${ref.indicatorId}\nparam:${key}`;
+      const slot = `${ref.indicatorId}${PARAM_SLOT}${key}`;
       const present = params.find((spec) => customParamKey(spec) === key);
+      if (isPositionalKey(key)) {
+        const held = before.get(slot);
+        const matches = held ? shaped(held.signature) : new Set<string>();
+        const [target] = matches;
+        const edited = present !== undefined && held !== undefined && held.seen.size > 1;
+        if (held && !matches.has(key) && matches.size === 1 && !edited) {
+          renamesOf(ref.indicatorId).params.set(key, target!);
+          memory.set(`${ref.indicatorId}${PARAM_SLOT}${target}`, { signature: held.signature, seen: matches });
+        } else if (present) {
+          memory.set(slot, { signature: paramShape(present), seen: shaped(paramShape(present)) });
+        } else if (held) {
+          memory.set(slot, held);
+        }
+        continue;
+      }
       if (present) {
         memory.set(slot, { signature: paramSignature(present), seen: keys });
         continue;
@@ -186,10 +215,17 @@ export function followRenames(refs: readonly IndicatorRefs[], shelf: Shelf, memo
       const candidates = held ? [...new Set(params.filter((spec) => paramSignature(spec) === held.signature && !held.seen.has(customParamKey(spec))).map(customParamKey))] : [];
       if (candidates.length !== 1) continue;
       renamesOf(ref.indicatorId).params.set(key, candidates[0]!);
-      memory.set(`${ref.indicatorId}\nparam:${candidates[0]!}`, { signature: held!.signature, seen: keys });
+      memory.set(`${ref.indicatorId}${PARAM_SLOT}${candidates[0]!}`, { signature: held!.signature, seen: keys });
     }
   }
   return found;
+}
+
+export function renamedParams<V>(params: Readonly<Record<string, V>>, renames: ReadonlyMap<string, string>): Record<string, V> {
+  const entries = Object.entries(params);
+  const kept = entries.filter(([key]) => !renames.has(key));
+  const moved = entries.flatMap(([key, value]) => (renames.has(key) ? [[renames.get(key)!, value] as const] : []));
+  return Object.fromEntries([...kept, ...moved]);
 }
 
 export function renamedCondition(condition: Condition, renames: ReadonlyMap<string, Renames>): Condition {
@@ -202,7 +238,7 @@ export function renamedCondition(condition: Condition, renames: ReadonlyMap<stri
     ...condition,
     output: output(condition.output),
     test: test.kind === "compare" && test.against.kind === "output" ? { ...test, against: { kind: "output", output: output(test.against.output) } } : test,
-    ...(params ? { params: Object.fromEntries(Object.entries(params).map(([key, value]) => [held.params.get(key) ?? key, value])) } : {}),
+    ...(params ? { params: renamedParams(params, held.params) } : {}),
   };
 }
 

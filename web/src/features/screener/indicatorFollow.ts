@@ -4,7 +4,7 @@ import type { Condition } from "../../api/generated/Condition";
 import type { IndicatorOutput } from "../../api/generated/IndicatorOutput";
 import type { Screen } from "../../api/generated/Screen";
 import { saveScreens, screensQuery } from "../../api/screener";
-import { type BrokenSlot, followRenames, type IndicatorRefs, isCustomCondition, outputKey, refsOf, type RenameMemory, renamedScreen, type Renames, replacedCondition } from "../../lib/customCondition";
+import { type BrokenSlot, followRenames, indicatorOfSlot, type IndicatorRefs, isCustomCondition, outputKey, refsOf, type RenameMemory, renamedParams, renamedScreen, type Renames, replacedCondition } from "../../lib/customCondition";
 import { object, toward } from "../../lib/josa";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { useSelectionStore } from "../../stores/selection";
@@ -39,7 +39,7 @@ function renamedLine(line: ConditionDraft, renames: ReadonlyMap<string, Renames>
     ...line,
     output: output(line.output),
     against: line.against.kind === "output" ? { kind: "output", output: output(line.against.output) } : line.against,
-    params: Object.fromEntries(Object.entries(line.params).map(([key, value]) => [held.params.get(key) ?? key, value])),
+    params: renamedParams(line.params, held.params),
   };
   return JSON.stringify(next) === JSON.stringify(line) ? line : next;
 }
@@ -77,8 +77,15 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
     throw new Error("조건식 목록이 계속 바뀝니다");
   };
 
-  const persist = (ids: readonly string[], update: (screen: Screen) => Screen, unchanged?: () => void) => {
+  const recall = (held: RenameMemory, ids: readonly string[]) => {
+    const mine = (slot: string) => ids.includes(indicatorOfSlot(slot));
+    for (const slot of [...memory.keys()].filter(mine)) memory.delete(slot);
+    for (const [slot, remembered] of held) if (mine(slot)) memory.set(slot, remembered);
+  };
+
+  const persist = (ids: readonly string[], update: (screen: Screen) => Screen, { unchanged, undo }: { unchanged?: () => void; undo?: () => void } = {}) => {
     queue = queue.then(() => write(update, unchanged)).catch((error: unknown) => {
+      undo?.();
       for (const id of ids) refused.set(id, stampOf(id));
       console.warn("지표를 따라 조건식을 고치지 못했습니다", error);
       useSelectionStore.getState().showToast("지표를 따라 조건식을 고쳐 저장하지 못했습니다", { tone: "error" });
@@ -94,8 +101,10 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
     const refs = [
       ...saved.flatMap((screen) => screen.conditions.filter(isCustomCondition).map(refsOf)),
       ...hub.drafts().filter((line): line is CustomDraft => line.kind === "custom_indicator").map(draftRefs),
-    ].filter((ref) => !pending[ref.indicatorId] && refused.get(ref.indicatorId) !== stampOf(ref.indicatorId));
-    const renames = followRenames(refs, useCustomIndicators.getState(), memory);
+    ];
+    const before = new Map(memory);
+    const waiting = (indicatorId: string) => pending[indicatorId] !== undefined || refused.get(indicatorId) === stampOf(indicatorId);
+    const renames = followRenames(refs, useCustomIndicators.getState(), memory, waiting);
     if (renames.size === 0) return;
     const ids = [...renames.keys()];
     useIndicatorFollow.setState((state) => ({
@@ -104,7 +113,7 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
     }));
     const update = (screen: Screen) => renamedScreen(screen, renames);
     hub.rewrite(update, (line) => renamedLine(line, renames));
-    persist(ids, update);
+    persist(ids, update, { undo: () => recall(before, ids) });
   };
 
   useCustomIndicators.subscribe(scan);
@@ -127,7 +136,7 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
         if (held.id !== screenId) return held;
         const found = same(held.conditions[index]) ? index : held.conditions.findIndex(same);
         return found < 0 ? held : { ...held, conditions: held.conditions.map((current, at) => (at === found && isCustomCondition(current) ? replacedCondition(current, slot, value) : current)) };
-      }, () => useSelectionStore.getState().showToast("조건식이 그사이 바뀌어 고치지 않았습니다. 다시 골라 주세요", { tone: "error" }));
+      }, { unchanged: () => useSelectionStore.getState().showToast("조건식이 그사이 바뀌어 고치지 않았습니다. 다시 골라 주세요", { tone: "error" }) });
     },
   };
 }

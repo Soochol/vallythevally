@@ -144,6 +144,38 @@ describe("이름 따라 바꾸기", () => {
     expect(followed.conditions[0]).toMatchObject({ test: { against: { output: { name: "quick" } } }, params: { span: 4 } });
   });
 
+  const unnamed = (...specs: readonly string[]) => specs.map((spec, at) => `v${at} = sma(close, param(${spec}))`).join("\n") + "\nsignal = close > v0";
+  const moved = (before: string, after: string, params: Record<string, number>) => (follow(screenOf(holds("signal", params)), [before, after]).conditions[0] as CustomCondition).params;
+
+  it.each([
+    ["위에 하나를 더하면", ["5, 2, 50"], ["9, 2, 90", "5, 2, 50"], { "#0": 7 }, { "#1": 7 }],
+    ["위에 하나를 더하면 값 둘이 함께", ["5, 2, 50", "6, 2, 60"], ["9, 2, 90", "5, 2, 50", "6, 2, 60"], { "#0": 7, "#1": 8 }, { "#1": 7, "#2": 8 }],
+    ["위의 것을 지우면", ["9, 2, 90", "5, 2, 50"], ["5, 2, 50"], { "#1": 7 }, { "#0": 7 }],
+    ["위의 것을 지우면 남은 값만", ["9, 2, 90", "5, 2, 50"], ["5, 2, 50"], { "#0": 11, "#1": 7 }, { "#0": 7 }],
+    ["순서를 바꾸면", ["9, 2, 90", "5, 2, 50"], ["5, 2, 50", "9, 2, 90"], { "#1": 7 }, { "#0": 7 }],
+  ])("이름 없는 숫자 설정은 %s 값이 그 설정을 따라간다", (_, before, after, params, expected) => {
+    expect(moved(unnamed(...before), unnamed(...after), params)).toEqual(expected);
+  });
+
+  it.each([
+    ["기본값을 고치면", ["5, 2, 50"], ["6, 2, 50"]],
+    ["범위를 고치면", ["5, 2, 50"], ["5, 2, 60"]],
+    ["같은 설정이 둘일 때 하나를 고치면", ["5, 2, 50", "5, 2, 50"], ["6, 2, 50", "5, 2, 50"]],
+    ["다른 설정과 같게 고치면", ["5, 2, 50", "6, 2, 50"], ["6, 2, 50", "6, 2, 50"]],
+    ["옮겨 갈 자리가 둘이면", ["5, 2, 50", "5, 2, 50"], ["9, 2, 90", "5, 2, 50", "5, 2, 50"]],
+  ])("이름 없는 숫자 설정은 %s 값을 제자리에 둔다", (_, before, after) => {
+    expect(moved(unnamed(...before), unnamed(...after), { "#0": 7 })).toEqual({ "#0": 7 });
+  });
+
+  it("쓰지 않게 된 설정의 기억은 버려 나중에 같은 자리에 둔 값을 옮기지 않는다", () => {
+    const memory: RenameMemory = new Map();
+    const [before, after] = [unnamed("5, 2, 50"), unnamed("9, 2, 90", "5, 2, 50")];
+    follow(screenOf(holds("signal", { "#0": 7 })), [before], memory);
+    follow(screenOf(holds("signal")), [after], memory);
+    const chosen = screenOf(holds("signal", { "#0": 12 }));
+    expect(follow(chosen, [after], memory)).toBe(chosen);
+  });
+
   it("저절로 못 고른 조건은 바꿀 것을 골라 고친다", () => {
     const screen = screenOf(holds("signal", { m: 4 }));
     const uses = brokenUses([screen], entryOf("n = param(3, 2, 20)\npicked = close > n\nplot(close, \"종가\")"));
