@@ -57,14 +57,15 @@
 백테스트 AI 도우미는 운영자 키 하나로 모든 계정이 쓴다([ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)). 비용 통제는 세 겹이다.
 
 - **개인 한도.** 계정당 하루 30회·한 달 300회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 계정별 덮어쓰기와 차단은 `ai_limits`(등급 `free`·`plus`·`blocked`)에 넣는다. 화면이 없어 운영자가 DB에 넣는다.
-- **전역 예산.** 하루(KST) 10달러(`TIKK_API_AI_DAILY_BUDGET_USD`). 80%에 처음 닿은 날 `AI 보조 하루 예산이 경고 비율에 닿았습니다` 경고 로그가 한 번 남는다. 닫히면 사용자는 503 `ai_budget_exhausted`를 받고 다음 KST 자정에 다시 열린다.
+- **전역 예산.** 하루(KST) 10달러(`TIKK_API_AI_DAILY_BUDGET_USD`). `/ops`의 서비스 설정에서 100달러까지 바꾸면 그 값이 env보다 앞선다. 80%에 처음 닿은 날 `AI 보조 하루 예산이 경고 비율에 닿았습니다` 경고 로그가 한 번 남는다. 닫히면 사용자는 503 `ai_budget_exhausted`를 받고 다음 KST 자정에 다시 열린다.
 - **공급자 차단기.** 연속 실패가 `TIKK_API_AI_BREAKER_FAILURES`번이면 `TIKK_API_AI_BREAKER_COOLDOWN_SECS`초 동안 공급자를 부르지 않고 503 `ai_upstream_paused`를 준다. 키가 거절되면(401·403) 한 번에 열린다.
 
 살펴볼 것.
 
 - 지금 열린 예약이 오래 남으면(`ai_reservations`) `ai_expire`가 돌고 있는지 본다.
 - 사용량 요약 도구나 라우트는 없다. 시도별 결과·토큰·비용은 `ai_events`에 남으니 필요하면 SQL로 직접 집계한다.
-- 키를 바꾸거나 끄려면 env를 고치고 재시작한다. 키가 없으면 AI 보조만 `AI 보조 꺼짐`이 된다.
+- 바로 끄거나 다시 켜려면 `/ops`의 서비스 설정에서 `AI 보조`를 바꾼다. 다음 요청부터 적용되고, 진행 중인 요청은 끝까지 답한다.
+- 키를 바꾸려면 env를 고치고 재시작한다. 키가 없으면 AI 보조만 `AI 보조 꺼짐`이 된다.
 
 ## 운영자 역할(`tikk-api`)
 
