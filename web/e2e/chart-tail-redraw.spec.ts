@@ -48,10 +48,12 @@ const chart = (page: Page) => chartOf(cell(page));
 async function showAll(page: Page) {
   await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
   await expect
-    .poll(async () => {
-      await page.evaluate((to) => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to }), TOTAL);
-      return Number(await chart(page).getAttribute("data-bar-count"));
-    })
+    .poll(() =>
+      chart(page).evaluate((element: HTMLElement, to) => {
+        window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to });
+        return Number(element.dataset.barCount);
+      }, TOTAL),
+    )
     .toBe(TOTAL);
 }
 
@@ -95,25 +97,49 @@ for (const style of ["candle", "bar", "line", "area"]) {
   });
 }
 
+declare global {
+  interface Window { reservedLegendWidths: string[] }
+}
+
+function recordReservedLegendWidths() {
+  window.reservedLegendWidths = [];
+  new MutationObserver((records) => {
+    for (const { addedNodes } of records) for (const node of addedNodes) {
+      if (!(node instanceof HTMLElement) || node.dataset.legendProjection === undefined) continue;
+      window.reservedLegendWidths = [...node.querySelectorAll<HTMLElement>("[data-price-row] > *, [data-ohlc] > * > span")].map(({ style }) => style.width);
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+
+const reservedLegendWidths = (page: Page) => page.evaluate(() => window.reservedLegendWidths);
+
+const extremeTags = (page: Page) =>
+  chart(page)
+    .locator(".chart-extreme b")
+    .evaluateAll((prices) => prices.map((price) => ({ price: price.textContent, left: Math.round(price.getBoundingClientRect().left * 10) / 10 })));
+
 test("과거 봉을 이어 받은 차트의 범례 폭은 처음부터 모두 받은 차트와 같다", async ({ page, scenario }) => {
   let firstPage = FIRST_PAGE;
   serve(scenario, "candle", () => firstPage);
   await page.addInitScript(installChartProbe);
+  await page.addInitScript(recordReservedLegendWidths);
+  const highest = Math.max(...history.map(({ h }) => h)).toLocaleString("ko-KR");
+  const lowest = Math.min(...history.map(({ l }) => l)).toLocaleString("ko-KR");
+  const wholeHistory = async () => {
+    await showAll(page);
+    await expect(chart(page).locator(".chart-extreme b")).toHaveText([highest, lowest]);
+    await nextChartFrame(page);
+    return { legend: await reservedLegendWidths(page), tags: await extremeTags(page) };
+  };
   await openChart(page);
-  const legendWidths = () =>
-    chart(page).evaluate((element) => [...element.querySelectorAll("*")].filter((node) => /^1?\d{1,2},\d{3}$/.test(node.textContent ?? "") && node.children.length === 0).map((node) => Math.round(node.getBoundingClientRect().left * 10) / 10));
-  const narrow = await legendWidths();
-  await showAll(page);
-  await nextChartFrame(page);
-  const prepended = await legendWidths();
-  expect(prepended.length).toBeGreaterThan(0);
+  await expect(chart(page).locator(".chart-extreme b")).toHaveText([/^90,/, /^89,/]);
+  const narrow = await reservedLegendWidths(page);
+  const prepended = await wholeHistory();
+  expect(prepended.legend).not.toEqual(narrow);
 
   firstPage = TOTAL;
   await reloadChart(page);
-  await showAll(page);
-  await nextChartFrame(page);
-  expect(await legendWidths()).toEqual(prepended);
-  expect(narrow.length).toBeGreaterThan(0);
+  expect(await wholeHistory()).toEqual(prepended);
 });
 
 async function settledPicture(page: Page): Promise<string> {
