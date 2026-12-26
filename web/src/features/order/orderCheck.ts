@@ -75,7 +75,7 @@ const NO_QUOTES: OrderQuotes = { ask1: null, bid1: null, upperLimit: null, refer
 const positive = (value: number | null): number | null => (value !== null && value > 0 ? value : null);
 
 export function fillPrice(side: OrderSide, orderType: OrderEntryType, price: number | null, quotes: OrderQuotes = NO_QUOTES): number {
-  if (orderType === "limit" || orderType === AFTER_HOURS_CLOSE_ENTRY) return positive(price) ?? 0;
+  if (orderType === "limit" || orderType === "stop_limit" || orderType === AFTER_HOURS_CLOSE_ENTRY) return positive(price) ?? 0;
   return positive(side === "buy" ? quotes.ask1 : quotes.bid1) ?? positive(quotes.referencePrice) ?? 0;
 }
 
@@ -122,11 +122,11 @@ export const afterHoursPriceBlock = (price: number | null): OrderBlock | null =>
 function blockOf(entry: OrderEntry, context: OrderCheckContext, price: number, maxQuantity: number | null, required: number): OrderBlock | null {
   const { buying, sellable } = context;
   const buy = entry.side === "buy";
-  if (context.nxtNotTraded && entry.orderType !== AFTER_HOURS_CLOSE_ENTRY) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
+  if (context.nxtNotTraded && entry.orderType !== AFTER_HOURS_CLOSE_ENTRY && entry.orderType !== "stop_limit") return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
   if (buy && buying !== null && creditIneligible(buying)) {
     return { kind: "credit_ineligible", label: "신용 불가 종목", text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, fix: { kind: "funding_cash" } };
   }
-  if (entry.orderType === "limit" && positive(entry.price) === null) return { kind: "no_price", label: ENTER_PRICE_TEXT, text: ENTER_PRICE_TEXT, fix: null };
+  if ((entry.orderType === "limit" || entry.orderType === "stop_limit") && positive(entry.price) === null) return { kind: "no_price", label: ENTER_PRICE_TEXT, text: ENTER_PRICE_TEXT, fix: null };
   if (entry.orderType === AFTER_HOURS_CLOSE_ENTRY) {
     const noClose = afterHoursPriceBlock(entry.price);
     if (noClose !== null) return noClose;
