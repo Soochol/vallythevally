@@ -30,6 +30,7 @@ const railMark = (page: Page) => chatButton(page).getByTestId("chat-call-mark");
 const myInfo = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("region", { name: "내 정보" });
 const chatPosts = (scenario: Scenario) => scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname === "/v1/community/chat");
 const sentChats = (scenario: Scenario) => chatPosts(scenario).map((request) => request.postDataJSON() as { body: string; mentions?: { accountId: string; start: number; length: number }[] });
+const seenPosts = (scenario: Scenario) => scenario.requests.filter((request) => new URL(request.url()).pathname === "/v1/community/chat/calls/seen").length;
 const fillOf = (target: Locator) => target.evaluate((node) => getComputedStyle(node).backgroundColor);
 
 async function openChat(page: Page) {
@@ -369,32 +370,53 @@ test("부르기를 누르면 지금 이름의 카드가 열리고 탈퇴한 사�
 test.describe("휴대폰", () => {
   test.use(PHONE);
 
-  test("부르면 메뉴 단추와 채팅 칸에 표시가 뜨고 말을 보면 사라진다", async ({ page, scenario }) => {
+  test("부르면 아래 내 것 칸과 채팅 줄에 표시가 뜨고 말을 보면 사라진다", async ({ page, scenario }) => {
     const community = new CommunityFixture(scenario, { chatMessages: [said(1, "acct-moon", "달토끼", "안녕하세요")] });
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
-    const menuButton = page.getByTestId("phone-menu-button").first();
-    await expect(menuButton.getByTestId("chat-call-mark")).toHaveCount(0);
+    const meTab = page.getByTestId("phone-tab-bar").locator('[data-phone-tab="me"]');
+    await expect(meTab.getByTestId("chat-call-mark")).toHaveCount(0);
 
     community.pushChatMessage(calling(2, "acct-moon", "달토끼", "개미투자자", SELF));
-    await expect(menuButton.getByTestId("chat-call-mark")).toBeVisible();
-    await expect(menuButton).toHaveAccessibleName(/나를 부른 말 있음/);
-    await screenshot(page, "phone-mark-menu-button");
+    await expect(meTab.getByTestId("chat-call-mark")).toBeVisible();
+    await expect(meTab).toHaveAccessibleName(/나를 부른 말 있음/);
+    await screenshot(page, "phone-mark-me-tab");
 
-    await menuButton.click();
-    const chatTile = page.getByTestId("phone-menu-sheet").locator('[data-phone-menu-item="chat"]');
-    await expect(chatTile.getByTestId("chat-call-mark")).toBeVisible();
-    await screenshot(page, "phone-mark-chat-tile");
-    await chatTile.click();
+    await meTab.click();
+    const chatRow = page.locator('[data-me-place="chat"]');
+    await expect(chatRow.getByTestId("chat-call-mark")).toBeVisible();
+    await screenshot(page, "phone-mark-chat-row");
+    await chatRow.click();
 
     await expect(row(page, 2)).toBeInViewport();
-    await expect.poll(() => scenario.requests.some((request) => new URL(request.url()).pathname === "/v1/community/chat/calls/seen")).toBe(true);
+    await expect.poll(() => seenPosts(scenario)).toBe(1);
     await expect(page.getByTestId("chat-call-mark")).toHaveCount(0);
     await composer(page).pressSequentially("@");
     const option = people(page).getByRole("option").first();
     expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
+
+  test("채팅 위에 종목을 연 동안 불리면 본 것이 되지 않고 종목을 닫아 말이 보이면 본 것이 된다", async ({ page, scenario }) => {
+    const community = new CommunityFixture(scenario, { chatMessages: [said(1, "acct-moon", "달토끼", "$삼성전자 어때요")] });
+    await page.goto("/?screen=chat");
+    await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
+    await row(page, 1).getByRole("button", { name: /삼성전자/ }).click();
+    const close = page.getByRole("button", { name: "종목 닫기" });
+    await expect(close).toBeVisible();
+    await expect(page.locator('[data-phone-pane="stock"]')).toHaveAttribute("data-phone-live", "true");
+
+    community.pushChatMessage(calling(2, "acct-moon", "달토끼", "개미투자자", SELF));
+    await expect(row(page, 2)).toHaveCount(1);
+    await expect(page.locator('[data-phone-tab="me"]').getByTestId("chat-call-mark")).toHaveCount(1);
+    expect(seenPosts(scenario)).toBe(0);
+
+    await close.click();
+    await expect(row(page, 2)).toBeInViewport();
+    await expect.poll(() => seenPosts(scenario)).toBe(1);
+    await expect(page.getByTestId("chat-call-mark")).toHaveCount(0);
+  });
+
 });
 
 test("채팅을 열어 둔 사이 이름을 바꾼 사람의 새 말이 오면 앞선 말도 새 이름으로 보인다", async ({ page, scenario }) => {

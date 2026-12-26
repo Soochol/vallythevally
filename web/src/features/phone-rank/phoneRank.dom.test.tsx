@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +95,6 @@ function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps 
     onOpenStock: vi.fn(),
     onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
-    onOpenMenu: vi.fn(),
     onSetSection: vi.fn(),
     onBack: vi.fn(),
     onOpenSearch: vi.fn(),
@@ -112,12 +111,7 @@ function rankElement(
     <QueryClientProvider client={options.queryClient}>
       <MemoryRouter initialEntries={["/?screen=rank"]}>
         <PhoneHeaderSlotsProvider>
-          <PhoneShellHeader
-            menuOpen={false}
-            title="순위"
-            onOpenMenu={props.onOpenMenu}
-            onOpenSearch={props.onOpenSearch}
-          />
+          <PhoneShellHeader title="순위" onOpenSearch={props.onOpenSearch} />
           <PhoneLiveProvider
             active={props.active}
             visible={live}
@@ -137,14 +131,15 @@ function renderRank(overrides: Partial<PhoneScreenProps> = {}, live = true) {
   });
   const props = makeProps({ liveActive: live, ...overrides });
   const utils = render(rankElement(props, { queryClient, live }));
-  return { ...utils, props, queryClient };
+  const showSlice = (section: string) => utils.rerender(rankElement({ ...props, section }, { queryClient, live }));
+  return { ...utils, props, queryClient, showSlice };
 }
 
 beforeEach(() => {
   installDomShims();
   useSelectionStore.setState({ dialog: null, toast: null });
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null });
-  usePhoneShellStore.setState({ rankTab: "tradeAmount" });
+  usePhoneShellStore.setState({ rankTab: "tradeAmount", rankMarket: "all", rankDirection: "netBuy" });
   useUiStore.getState().setVenue("combined");
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
   vi.spyOn(rankingsApi, "fetchRanking").mockImplementation(async (ranking) => {
@@ -172,7 +167,7 @@ describe("PhoneRankScreen", () => {
     expect(props.onOpenStock).toHaveBeenCalledWith("100000", { context: expect.objectContaining({ previewPrice: 214_500, previewChangeRate: 3.12 }) });
   });
 
-  it("renders 5 bottom bar tabs, PhoneStockRow with HorizontalCandle, and switches subtext per tab", async () => {
+  it("renders PhoneStockRow with HorizontalCandle and switches subtext per slice", async () => {
     const leaseSpy = vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
     const liveEntry = {
       quote: {
@@ -198,17 +193,7 @@ describe("PhoneRankScreen", () => {
       code === "100000" ? liveEntry : emptyEntry,
     );
 
-    const { props, container } = renderRank();
-
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    const tabs = within(bottomBar).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      "거래대금",
-      "상승",
-      "하락",
-      "고래",
-      "프로그램",
-    ]);
+    const { props, container, showSlice } = renderRank();
 
     await waitFor(() => {
       expect(screen.getByText("SK하이닉스")).toBeTruthy();
@@ -245,14 +230,12 @@ describe("PhoneRankScreen", () => {
       }),
     );
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "상승" }));
-    expect(props.onSetSection).toHaveBeenCalledWith("gainers");
+    showSlice("gainers");
     await waitFor(() => {
       expect(screen.getByText("+3.12%")).toBeTruthy();
     });
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "프로그램" }));
-    expect(props.onSetSection).toHaveBeenCalledWith("program");
+    showSlice("program");
     await waitFor(() => {
       expect(screen.getByText("+15.00억")).toBeTruthy();
     });
@@ -260,7 +243,7 @@ describe("PhoneRankScreen", () => {
 
   it("changes market and program direction via header filter menu", async () => {
     const fetchSpy = vi.spyOn(rankingsApi, "fetchRanking");
-    renderRank();
+    const { showSlice } = renderRank();
 
     await waitFor(() => {
       expect(screen.getByText("SK하이닉스")).toBeTruthy();
@@ -282,8 +265,7 @@ describe("PhoneRankScreen", () => {
     });
     expect(screen.getByTestId("rank-filter-trigger").textContent).toContain("코스피");
 
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "프로그램" }));
+    showSlice("program");
     await waitFor(() => {
       expect(screen.getByTestId("rank-filter-trigger").textContent).toContain("코스피 · 순매수");
     });
@@ -338,11 +320,10 @@ describe("PhoneRankScreen", () => {
     };
     vi.spyOn(whaleBook, "getSnapshot").mockReturnValue(whaleSnap);
 
-    renderRank();
+    const { showSlice } = renderRank();
     expect(whaleSubSpy).not.toHaveBeenCalled();
 
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "고래" }));
+    showSlice("whale");
 
     await waitFor(() => {
       expect(whaleSubSpy).toHaveBeenCalledTimes(1);
@@ -403,20 +384,5 @@ describe("PhoneRankScreen", () => {
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
-  });
-
-  it("keeps the newly tapped tab even before the parent URL section prop catches up", async () => {
-    const onSetSection = vi.fn();
-    renderRank({ section: "gainers", onSetSection }, true);
-
-    await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "상승" }).getAttribute("aria-selected")).toBe("true");
-    });
-
-    fireEvent.click(screen.getByRole("tab", { name: "거래대금" }));
-
-    expect(onSetSection).toHaveBeenCalledWith("tradeAmount");
-    expect(usePhoneShellStore.getState().rankTab).toBe("tradeAmount");
-    expect(screen.getByRole("tab", { name: "거래대금" }).getAttribute("aria-selected")).toBe("true");
   });
 });

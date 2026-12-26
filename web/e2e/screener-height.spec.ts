@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { allResult, currentResult, emptyStatus, readyStatus, runError } from "./fixtures/screener";
 import type { Screen } from "../src/api/generated/Screen";
-import { openPhoneMoreItem } from "./phone";
+import { openPhonePlace, phoneChoice } from "./phone";
 import { cell, chartOf, expect, test } from "./screener-harness";
 import { closeEditorWindow, expandEditor, renameScreen, sentenceEditor } from "./sentence-editor";
 import { openScreener, panel, resultSummary, results, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, screenChooser, editButton, sortResults } from "./screener-page";
@@ -15,7 +15,7 @@ const screen: Screen = {
 
 async function openPanel(page: Page, width: number) {
   if (width < 768) {
-    await openPhoneMoreItem(page, "스크리너");
+    await openPhonePlace(page, "스크리너");
   } else {
     await openScreener(page);
   }
@@ -87,7 +87,7 @@ for (const { width, height } of surfaces) {
     });
     scenario.documents.saveScreens({ screens: [screen], revision: 1 });
     screener.showResult(currentResult());
-    await page.goto("/chart");
+    await page.goto(width! < 600 ? "/?screen=home" : "/chart");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
@@ -118,7 +118,7 @@ for (const { width, height } of surfaces) {
       await first.getByRole("button").click({ timeout: 2_500 });
     }
     await expectChart(page, "가상전자");
-    if (width! < 768) await openPanel(page, width!);
+    if (width! < 768) await page.goBack();
     expectWholeRow(success);
     expectWholeRow(running);
     expectWholeRow(failed);
@@ -129,12 +129,12 @@ for (const { width, height } of surfaces) {
       await last.getByRole("button").click();
     }
     await expectChart(page, "가상정지");
-    if (width! < 768) await openPanel(page, width!);
+    if (width! < 768) await page.goBack();
     await expect(resultSummary(page)).toHaveText(original!);
     await expect(panel(page).getByRole("alert")).toContainText("실행하지 못했습니다");
     await page.keyboard.press("ArrowUp");
     await expectChart(page, "가상신규");
-    if (width! < 768) await openPanel(page, width!);
+    if (width! < 768) await page.goBack();
     const selected = rowOf(page, "110090");
     await expect(width! < 768 ? selected : selected.getByRole("button")).toHaveAttribute("aria-current", "true");
     const keyboardGeometry = await rowGeometry(selected, false);
@@ -161,10 +161,10 @@ for (const { width, height } of surfaces) {
       await sortResults(page, "현재가");
       await expect(results(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", "descending");
     } else {
-      const bottomTabs = page.getByRole("tablist", { name: "스크리너 하단 메뉴" });
-      await bottomTabs.getByRole("tab", { name: "조건", exact: true }).click();
+      const bottomTabs = phoneChoice(page, "스크리너 보기");
+      await bottomTabs.getByRole("radio", { name: "조건", exact: true }).click();
       await expect(page.getByTestId("phone-screener-cond-item")).toHaveCount(3);
-      await bottomTabs.getByRole("tab", { name: "결과", exact: true }).click();
+      await bottomTabs.getByRole("radio", { name: "결과", exact: true }).click();
       await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
       await page.getByTestId("phone-screener-options-btn").click();
       const optionsSheet = page.getByTestId("phone-screener-options-sheet");
@@ -203,7 +203,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     });
     scenario.documents.saveScreens({ screens: [screen], revision: 1 });
     screener.showResult(currentResult());
-    await page.goto("/chart");
+    await page.goto(width! < 600 ? "/?screen=home" : "/chart");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
@@ -232,7 +232,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
       await first.getByRole("button").click();
     }
     await expectChart(page, "가상전자");
-    if (width! < 768) await openPanel(page, width!);
+    if (width! < 768) await page.goBack();
     await expect(resultSummary(page)).toHaveText(original!);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
   });

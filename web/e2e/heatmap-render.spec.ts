@@ -361,13 +361,13 @@ test.describe("휴대폰 히트맵 보기", () => {
   test.use(PHONE);
 
   for (const view of PHONE_PINNED_VIEWS) {
-    test(`${view.phone.width}×${view.phone.height} ${view.name} 보기에서 스크롤해도 머리글과 하단 메뉴가 고정된다`, async ({ page, scenario }) => {
+    test(`${view.phone.width}×${view.phone.height} ${view.name} 보기에서 스크롤해도 머리글과 하단 다섯 칸이 고정된다`, async ({ page, scenario }) => {
       await page.setViewportSize(view.phone);
       seedWideBoard(scenario, wideTable());
       await page.goto(view.path);
       await expect(main(page).locator(view.ready).first()).toBeVisible();
       const header = page.getByTestId("phone-site-header");
-      const bottomBar = page.getByTestId("phone-bottom-bar");
+      const bottomBar = page.getByTestId("phone-tab-bar");
       const beforeHeaderTop = (await header.boundingBox())!.y;
       const beforeBottomTop = (await bottomBar.boundingBox())!.y;
       const scrolled = await main(page).locator(".phone-shell-scroll").evaluate((scroller) => {

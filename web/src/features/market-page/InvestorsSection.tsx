@@ -141,7 +141,7 @@ function LeaderCell({ row, side, reach }: { row: LeaderRow | undefined; side: "s
       <i style={{ width: `${Math.max(2, (Math.abs(row.netEok) / Math.max(reach, 1)) * 100)}%` }} aria-hidden="true" />
       <SymbolMark code={row.code} name={row.name} />
       <span className="iv-leader-name">
-        <b>{row.name}</b>
+        <b data-symbol-name="">{row.name}</b>
         <small className="mk-num" data-tone={row.tone}>{row.detail}</small>
       </span>
       <span className="iv-leader-amount mk-num">{formatEok(Math.abs(row.netEok))}</span>

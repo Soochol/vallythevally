@@ -346,11 +346,13 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(phoneScreen).toBeVisible();
     const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(mobileOverflow).toBeLessThanOrEqual(0);
-    await expect(page.getByRole("tablist", { name: "시장 하단 메뉴" }).getByRole("tab")).toHaveText([
+    await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
+      "히트맵",
       "수급",
-      "업종 · 테마",
-      "등락 · 공시",
+      "업종",
+      "등락",
+      "ETF",
     ]);
     await expect(phoneScreen.getByTestId("phone-market-index-strip")).toBeVisible();
     await expect(phoneScreen.getByTestId("phone-institution-detail")).toBeVisible();

@@ -50,7 +50,7 @@ const TableSymbolCell = memo(function TableSymbolCell({ code }: { readonly code:
       {rate !== undefined && strength > 0 && (
         <span aria-hidden="true" className="phone-watch-table-tint" data-direction={direction(rate)} style={{ opacity: strength }} />
       )}
-      <span className="phone-watch-table-name">
+      <span className="phone-watch-table-name" data-symbol-name="">
         <SymbolName name={info?.name ?? code} />
       </span>
     </>

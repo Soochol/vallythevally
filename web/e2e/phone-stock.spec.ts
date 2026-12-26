@@ -5,7 +5,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhoneChartMore } from "./phone";
 
 const CODE = "005930";
 const SCREENS = path.resolve("../target/ux-screens");
@@ -68,8 +68,8 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
-  await expect(page.getByTestId("phone-site-header")).toBeVisible();
+  await expect(page.getByTestId("phone-tab-bar")).toBeHidden();
+  await expect(page.getByTestId("phone-site-header").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
   await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
@@ -83,9 +83,8 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   expect(labels).toEqual(["차트", "호가", "수급", "정보"]);
 
   await expect(page.getByTestId("phone-stock-star")).toBeVisible();
-  await expect(page.getByTestId("phone-stock-alert-btn")).toBeVisible();
   await expect(page.getByTestId("phone-stock-indicator-btn")).toBeVisible();
-  await expect(page.getByTestId("phone-replay-toggle")).toBeVisible();
+  await expect(page.getByTestId("phone-chart-more-tools")).toBeVisible();
 
   const orderButtons = await page.getByRole("button").evaluateAll((nodes) =>
     nodes
@@ -146,8 +145,8 @@ test("가격 알림선 시트가 동작하고 입력칸이 16px 이상이며 새
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  const alertBtn = page.getByTestId("phone-stock-alert-btn");
-  await alertBtn.click();
+  const openAlert = async (name: string) => (await openPhoneChartMore(page)).getByRole("menuitem", { name, exact: true }).click();
+  await openAlert("가격 알림선");
   const dialog = page.getByRole("dialog", { name: "가격 알림선" });
   await expect(dialog).toBeVisible();
 
@@ -158,20 +157,18 @@ test("가격 알림선 시트가 동작하고 입력칸이 16px 이상이며 새
   await input.fill("75000");
   await dialog.getByRole("button", { name: "추가", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(alertBtn).toHaveAttribute("aria-label", "가격 알림선 (1)");
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "1");
 
-  await alertBtn.click();
+  await openAlert("가격 알림선 (1)");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("textbox").fill("0.4");
   await dialog.getByRole("button", { name: "추가", exact: true }).click();
-  await expect(alertBtn).toHaveAttribute("aria-label", "가격 알림선 (2)");
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
 
   await page.reload();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
-  await alertBtn.click();
+  await openAlert("가격 알림선 (2)");
   await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("0.4");
   await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("75,000");
 });
@@ -197,7 +194,7 @@ test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
   expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);
 
-  await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
+  await page.getByTestId("phone-stock-header").getByRole("button", { name: "종목 검색", exact: true }).click();
   await expect(searchDialog).toBeVisible();
   await searchDialog.getByRole("combobox").fill("005930");
   await searchDialog.getByRole("option").filter({ hasText: "005930" }).first().click();

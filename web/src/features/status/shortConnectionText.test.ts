@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { shortConnectionText } from "./ConnectionIndicator";
 import type { ConnectionView } from "./connectionView";
 
-const red = (text: string): ConnectionView => ({ tone: "red", pulse: null, recovered: false, text, action: null });
+const red = (text: string): ConnectionView => ({ tone: "red", pulse: null, recovered: false, text, brief: "", action: null });
 
 test.each([
   ["콜론 앞 머리말만 남긴다", "키 확인 필요: 시스템 설정에서 확인하세요", "키 확인 필요"],

@@ -23,7 +23,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  useConnectionViewStore.setState({ view: { tone: "gray", pulse: null, recovered: false, text: "", action: null } });
+  useConnectionViewStore.setState({ view: { tone: "gray", pulse: null, recovered: false, text: "", brief: "", action: null } });
 });
 
 const seen: string[] = [];

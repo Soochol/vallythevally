@@ -4,22 +4,12 @@ import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import { ApiRequestError } from "../../api/http";
 import { toward } from "../../lib/josa";
-import {
-  ChartIcon,
-  ChevronIcon,
-  CloseIcon,
-  EtfIcon,
-  ListIcon,
-  MoreIcon,
-  ProgramIcon,
-  SymbolNoteIcon,
-} from "../../ui/icons";
+import { ChevronIcon, CloseIcon, MoreIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneEtfFundTabId, PhoneEtfTabId } from "../phone-shell/routes";
 import { AccumulationTab } from "./AccumulationTab";
@@ -59,16 +49,16 @@ import {
 } from "./etfUrlState";
 import "./phoneEtf.css";
 
-export const PHONE_ETF_MARKET_ITEMS: PhoneBottomBarItems<PhoneEtfTabId> = [
-  { id: "list", label: "목록", icon: <ListIcon size={18} /> },
-  { id: "flows", label: "자금 흐름", icon: <ProgramIcon size={18} /> },
-  { id: "accumulation", label: "함께 산 종목", icon: <SymbolNoteIcon size={18} /> },
+const PHONE_ETF_MARKET_ITEMS: readonly { readonly value: PhoneEtfTabId; readonly label: string }[] = [
+  { value: "list", label: "목록" },
+  { value: "flows", label: "자금 흐름" },
+  { value: "accumulation", label: "함께 산 종목" },
 ];
 
-export const PHONE_ETF_FUND_ITEMS: PhoneBottomBarItems<PhoneEtfFundTabId> = [
-  { id: "holdings", label: "구성", icon: <EtfIcon size={18} /> },
-  { id: "history", label: "바뀐 종목", icon: <ProgramIcon size={18} /> },
-  { id: "shares", label: "좌수 · 자금", icon: <ChartIcon size={18} /> },
+const PHONE_ETF_FUND_ITEMS: readonly { readonly value: PhoneEtfFundTabId; readonly label: string }[] = [
+  { value: "holdings", label: "구성" },
+  { value: "history", label: "바뀐 종목" },
+  { value: "shares", label: "좌수 · 자금" },
 ];
 
 const STYLE_CHOICES: readonly { value: FundFilter["style"]; label: string }[] = [
@@ -266,7 +256,6 @@ export function PhoneEtfView({
   onToggleBasket,
   onClearBasket,
 }: PhoneEtfViewProps) {
-  const chrome = usePhoneShellChrome();
   const send = useSendSymbol();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const storedMarketTab = usePhoneShellStore((s) => s.etfTab);
@@ -320,7 +309,6 @@ export function PhoneEtfView({
     listState.filter.issuer !== null ||
     listState.sort !== "name";
 
-  const noop = () => {};
   const freshnessFund = selectedFund ?? funds?.[0] ?? null;
   const statusSlot =
     freshnessFund === null ? undefined : freshnessFund.status.refreshFailed ? (
@@ -399,10 +387,8 @@ export function PhoneEtfView({
       data-etf-tab={resolved.view}
     >
       {resolved.mode === "market" ? (
-        <PhoneShellHeader
-          menuOpen={chrome?.menuOpen ?? false}
-          menuButtonRef={chrome?.menuButtonRef}
-          title="ETF"
+        <PhoneHeaderPortal
+          owner="etf"
           statusSlot={statusSlot}
           actions={
             <button
@@ -416,14 +402,10 @@ export function PhoneEtfView({
               <MoreIcon size={18} />
             </button>
           }
-          onOpenMenu={chrome?.onOpenMenu ?? noop}
-          onOpenHome={chrome?.onOpenHome ?? noop}
-          onOpenSearch={chrome?.onOpenSearch ?? noop}
         />
       ) : (
-        <PhoneShellHeader
-          menuOpen={chrome?.menuOpen ?? false}
-          menuButtonRef={chrome?.menuButtonRef}
+        <PhoneHeaderPortal
+          owner="etf-fund"
           titleSlot={
             <div className="phone-etf-fund-title">
               <h1 className="phone-etf-fund-name" data-testid="phone-etf-fund-name">
@@ -444,10 +426,13 @@ export function PhoneEtfView({
               <MoreIcon size={18} />
             </button>
           }
-          onOpenMenu={chrome?.onOpenMenu ?? noop}
-          onOpenHome={chrome?.onOpenHome ?? noop}
-          onOpenSearch={chrome?.onOpenSearch ?? noop}
         />
+      )}
+
+      {resolved.mode === "market" ? (
+        <PhoneViewChoice label="ETF 보기" options={PHONE_ETF_MARKET_ITEMS} value={activeMarketTab} onChange={handleSelectMarketTab} />
+      ) : (
+        <PhoneViewChoice label="ETF 상품 보기" options={PHONE_ETF_FUND_ITEMS} value={activeFundTab} onChange={handleSelectFundTab} />
       )}
 
       <div ref={scrollRef} className="phone-shell-scroll">
@@ -699,22 +684,6 @@ export function PhoneEtfView({
             </button>
           </div>
         </div>
-      )}
-
-      {resolved.mode === "market" ? (
-        <PhoneBottomBar
-          label="ETF 하단 메뉴"
-          items={PHONE_ETF_MARKET_ITEMS}
-          activeId={activeMarketTab}
-          onSelect={handleSelectMarketTab}
-        />
-      ) : (
-        <PhoneBottomBar
-          label="ETF 상품 하단 메뉴"
-          items={PHONE_ETF_FUND_ITEMS}
-          activeId={activeFundTab}
-          onSelect={handleSelectFundTab}
-        />
       )}
 
       <PhoneBottomSheet

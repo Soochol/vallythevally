@@ -2,9 +2,9 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import type { RequestSummaryItem } from "../../api/requests";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { ArrowLeftIcon, ListIcon, PenIcon } from "../../ui/icons";
+import { ArrowLeftIcon, PenIcon } from "../../ui/icons";
 import { PageFrame } from "../pages/PageFrame";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
+import { usePhoneViews } from "../phone-shell/phoneViews";
 import { MyRequestList, MyRequestThread } from "./MyRequestPanes";
 import { RequestComposer } from "./RequestComposer";
 import { extractRequestId, REQUEST_BODY_MAX } from "./requestView";
@@ -58,6 +58,20 @@ export function RequestsPage() {
     if (ok) setPhoneReply("");
   };
 
+  usePhoneViews(
+    desktop || selectedId !== null
+      ? null
+      : {
+          label: "요청사항 보기",
+          items: [
+            { id: "new", label: "새 요청" },
+            { id: "mine", label: unreadCount > 0 ? `내 요청 · 새 답변 ${unreadCount}` : "내 요청" },
+          ],
+          activeId: phoneTab,
+          onSelect: (id) => setPhoneTab(id === "mine" ? "mine" : "new"),
+        },
+  );
+
   const list = <MyRequestList requests={requests} selectedId={selectedId} onSelect={handleSelectRow} />;
 
   if (desktop) {
@@ -90,15 +104,6 @@ export function RequestsPage() {
       </PageFrame>
     );
   }
-
-  const phoneTabs: PhoneBottomBarItems<PhoneTab> = [
-    { id: "new", label: "새 요청", icon: <PenIcon size={18} /> },
-    {
-      id: "mine",
-      label: unreadCount > 0 ? `내 요청 · 새 답변 ${unreadCount}` : "내 요청",
-      icon: <ListIcon size={18} />,
-    },
-  ];
 
   return (
     <PageFrame title="요청사항" fullWidth>
@@ -151,12 +156,6 @@ export function RequestsPage() {
                 <RequestComposer onCreated={handleCreated} textareaRef={composerTextareaRef} />
               )}
             </div>
-            <PhoneBottomBar
-              label="요청사항 보기"
-              items={phoneTabs}
-              activeId={phoneTab}
-              onSelect={setPhoneTab}
-            />
           </>
         )}
       </div>

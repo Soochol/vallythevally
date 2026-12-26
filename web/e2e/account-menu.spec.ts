@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test, type Scenario } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { expectNoHorizontalScroll, openPhoneMenuItem, PHONE } from "./phone";
+import { expectNoHorizontalScroll, PHONE, openPhoneSettings } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -247,7 +247,7 @@ test.describe("휴대폰 폭", () => {
     acceptNicknames(scenario);
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
-    await openPhoneMenuItem(page, "계정 · 설정");
+    await openPhoneSettings(page);
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane).toBeVisible();
     await expect(mePane.getByText("schu", { exact: true })).toBeVisible();

@@ -9,6 +9,7 @@ import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PHONE_STATE_STORAGE_KEY, usePhoneShellStore } from "../phone-shell/phoneState";
 import { MarketPage } from "./MarketPage";
+import { PhoneShell } from "../phone-shell/PhoneShell";
 
 const HISTOGRAM_BUCKETS = [
   { label: "≤-10%", count: 18, sharePct: 0.7 },
@@ -279,38 +280,40 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("폰 화면은 4개 하단 메뉴를 정확한 라벨로 그리고 상단 .mk-nav를 그리지 않는다", async () => {
-  renderViewport(<MarketPage />, { desktop: false });
+const currentPane = () => within(document.querySelector<HTMLElement>('[data-phone-pane="page-market"], [data-phone-pane="flow"]')!);
+
+test("휴대폰 셸은 시장 여섯 보기를 이름 줄로 그리고 상단 .mk-nav를 그리지 않는다", async () => {
+  renderViewport(<PhoneShell page="market" />, { desktop: false, route: "/market?view=flow" });
 
   const root = await screen.findByTestId("phone-market-screen");
   expect(root.getAttribute("data-market-tab")).toBe("flow");
   expect(document.querySelector(".mk-nav")).toBeNull();
 
-  const bar = screen.getByRole("tablist", { name: "시장 하단 메뉴" });
-  const tabs = within(bar).getAllByRole("tab");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["오늘", "수급", "업종 · 테마", "등락 · 공시"]);
-  expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+  const row = screen.getByRole("tablist", { name: "시장 보기" });
+  const tabs = within(row).getAllByRole("tab");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["오늘", "히트맵", "수급", "업종", "등락", "ETF"]);
+  expect(tabs[2]!.getAttribute("aria-selected")).toBe("true");
 });
 
-test("하단 탭을 바꾸면 선택한 탭의 구획만 DOM에 렌더링되고 스토어에 저장된다", async () => {
-  renderViewport(<MarketPage />, { desktop: false });
+test("이름 줄로 보기를 바꾸면 지금 칸에는 그 보기의 구획만 있고 스토어에 저장된다", async () => {
+  renderViewport(<PhoneShell page="market" />, { desktop: false, route: "/market?view=flow" });
 
   await screen.findByTestId("phone-market-index-strip");
   expect(screen.queryByTestId("phone-market-rotation")).toBeNull();
   expect(screen.queryByTestId("phone-breadth-distribution")).toBeNull();
 
-  fireEvent.click(screen.getByRole("tab", { name: "업종 · 테마" }));
+  fireEvent.click(screen.getByRole("tab", { name: "업종" }));
 
   await screen.findByTestId("phone-market-rotation");
-  expect(screen.queryByTestId("phone-market-index-strip")).toBeNull();
-  expect(screen.queryByTestId("phone-breadth-distribution")).toBeNull();
+  expect(currentPane().queryByTestId("phone-market-index-strip")).toBeNull();
+  expect(currentPane().queryByTestId("phone-breadth-distribution")).toBeNull();
   expect(usePhoneShellStore.getState().marketTab).toBe("rotation");
 
-  fireEvent.click(screen.getByRole("tab", { name: "등락 · 공시" }));
+  fireEvent.click(screen.getByRole("tab", { name: "등락" }));
 
   await screen.findByTestId("phone-breadth-distribution");
-  expect(screen.queryByTestId("phone-market-index-strip")).toBeNull();
-  expect(screen.queryByTestId("phone-market-rotation")).toBeNull();
+  expect(currentPane().queryByTestId("phone-market-index-strip")).toBeNull();
+  expect(currentPane().queryByTestId("phone-market-rotation")).toBeNull();
   expect(usePhoneShellStore.getState().marketTab).toBe("breadth");
 });
 

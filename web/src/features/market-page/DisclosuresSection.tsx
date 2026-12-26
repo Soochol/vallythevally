@@ -35,7 +35,7 @@ function DisclosureRow({ entry }: { entry: DisclosureEntry }) {
     <li className="mk-disc-item" data-code={item.code} data-category={item.category}>
       <button type="button" className="mk-disc-row" onClick={() => send({ code: item.code, name: item.name })}>
         <span className="mk-disc-kind">{disclosureCategoryLabel(item.category)}</span>
-        <strong>{item.name}</strong>
+        <strong data-symbol-name="">{item.name}</strong>
         <span className="mk-disc-report" title={item.reportName}>{title}{count > 1 && <small className="mk-num">{formatCount(count)}건</small>}</span>
         <span className="mk-disc-rate mk-num" data-tone={item.changeRate === null ? "flat" : toneOf(item.changeRate)}>
           {item.changeRate === null ? "—" : signedRate(item.changeRate)}

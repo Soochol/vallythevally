@@ -13,6 +13,7 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { JournalPage } from "./JournalPage";
 import { JOURNAL_TF_STORAGE_KEY, useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS } from "./journalTypes";
+import { PhoneFrame } from "../../test/phoneFrame";
 
 vi.mock("lightweight-charts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lightweight-charts")>();
@@ -64,7 +65,9 @@ function renderPhone(ui: ReactNode, route = "/journal") {
   const client = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[route]}>
+        <PhoneFrame title="매매 복기">{ui}</PhoneFrame>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { ...view, client };
@@ -175,12 +178,11 @@ async function setupMultiDayTrades() {
   };
 }
 
-test("폰 매매 복기 공개 모드 키 없음 화면에서도 PhoneShellHeader와 안내를 함께 보여준다", () => {
+test("폰 매매 복기 공개 모드 키 없음 화면은 안내를 보여준다", () => {
   useServerModeStore.setState({ kind: "public" });
   stubFetch(() => ({ body: {} }));
   const view = renderPhone(<JournalPage />, "/journal");
 
-  expect(screen.getByTestId("phone-site-header")).toBeTruthy();
   expect(screen.getByTestId("journal-no-keys")).toBeTruthy();
   view.client.clear();
 });
@@ -247,15 +249,15 @@ test("기간 시트와 필터 시트로 기간·세후·종목·당일/스윙·�
     expect(swingRows).toHaveLength(1);
     expect(swingRows[0]!.textContent).toContain("SK하이닉스");
 
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "분석" }));
+    const viewRow = screen.getByTestId("phone-view-row");
+    fireEvent.click(within(viewRow).getByRole("tab", { name: "분석" }));
     expect(screen.getByTestId("phone-journal-kpis")).toBeTruthy();
     expect(screen.getByTestId("phone-journal-when-bars")).toBeTruthy();
     expect(screen.getByTestId("phone-journal-style-bars")).toBeTruthy();
     expect(useJournalStore.getState().quick).toBe("swing");
     expect(useJournalStore.getState().afterCost).toBe(false);
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "거래" }));
+    fireEvent.click(within(viewRow).getByRole("tab", { name: "거래" }));
     expect(screen.getAllByTestId("phone-journal-trade-row")).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("phone-journal-filter-trigger"));
@@ -300,13 +302,13 @@ test("기간 시트와 필터 시트로 기간·세후·종목·당일/스윙·�
   }
 });
 
-test("/journal/analytics 경로로 열면 폰 하단 바의 분석 탭이 기본 선택된다", async () => {
+test("/journal/analytics 경로로 열면 폰 이름 줄의 분석 탭이 기본 선택된다", async () => {
   const cleanup = await setupMultiDayTrades();
   try {
     const view = renderPhone(<JournalPage />, "/journal/analytics");
 
-    const bottomBar = await screen.findByTestId("phone-bottom-bar");
-    expect(within(bottomBar).getByRole("tab", { name: "분석" }).getAttribute("aria-selected")).toBe("true");
+    const viewRow = await screen.findByTestId("phone-view-row");
+    expect(within(viewRow).getByRole("tab", { name: "분석" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("phone-journal-analytics")).toBeTruthy();
     await waitFor(() => {
       const kpisText = screen.getByTestId("phone-journal-kpis").textContent ?? "";

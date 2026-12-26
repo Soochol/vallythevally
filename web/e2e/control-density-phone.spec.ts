@@ -6,7 +6,7 @@ import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhonePlace, openPhoneSettings, phoneChoice } from "./phone";
 
 const CODES = ["005930", "000660", "035420"];
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -83,13 +83,13 @@ async function openPhoneWithNano(page: Page, path: string) {
 async function openAccountSettings(page: Page) {
   await openPhoneWithNano(page, "/?tab=me");
   await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
-  await openPhoneMoreItem(page, "증권사 · 계좌");
+  await openPhoneSettings(page, "증권사 · 계좌");
   await expect(settingsDialog(page)).toBeVisible();
 }
 
 async function openPhoneScreener(page: Page) {
   await openPhoneWithNano(page, "/?tab=watch");
-  await openPhoneMoreItem(page, "스크리너");
+  await openPhonePlace(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expect(screener).toBeVisible();
   return screener;
@@ -159,7 +159,7 @@ test.describe("390×844 폰 셸", () => {
     await openPhoneWithNano(page, "/?tab=me");
     await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
-    await openPhoneMoreItem(page, "화면 설정");
+    await openPhoneSettings(page, "화면 설정");
     await expect(settingsDialog(page)).toBeVisible();
     const resetBtn = settingsDialog(page).getByRole("button", { name: "처음 값", exact: true });
     await expect(resetBtn).toBeEnabled();
@@ -200,14 +200,18 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("nano 밀도가 저장되어 있어도 폰 관심종목 하단 메뉴와 보기 설정 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 관심종목 보기 메뉴와 보기 설정 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openPhoneWithNano(page, "/?tab=watch");
 
-    const bottomBar = page.getByTestId("phone-bottom-bar");
-    await expect(bottomBar).toBeVisible();
-    await expect(bottomBar.getByRole("tab")).toHaveCount(4);
+    await page.getByTestId("phone-watch-view-btn").click();
+    const viewMenu = page.getByRole("menu", { name: "보기와 편집" });
+    await expect(viewMenu).toBeVisible();
+    await expect(viewMenu.getByRole("menuitemradio")).toHaveCount(3);
+    await expect(viewMenu.getByRole("menuitem")).toHaveCount(1);
     await expectTouchTargets(page);
+    await page.keyboard.press("Escape");
+    await expect(viewMenu).toHaveCount(0);
 
     await page.getByRole("button", { name: "보기 설정", exact: true }).click();
     const sheet = page.getByTestId("phone-watch-settings-sheet");
@@ -241,7 +245,7 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     await openPhoneScreener(page);
 
-    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-cond-item").first().click();
     const condSheet = page.getByTestId("phone-screener-cond-sheet");
     await expect(condSheet).toBeVisible();
@@ -254,7 +258,7 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     await openPhoneScreener(page);
 
-    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-name-btn").click();
     const metaSheet = page.getByTestId("phone-screener-meta-sheet");
     await expect(metaSheet).toBeVisible();

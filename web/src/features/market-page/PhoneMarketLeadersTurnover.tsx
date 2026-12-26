@@ -46,7 +46,7 @@ export function PhoneLeadersBlock({
         data-code={row.code}
         onClick={() => send({ code: row.code, name: row.name })}
       >
-        <span className="phone-mk-leader-name">{row.name}</span>
+        <span className="phone-mk-leader-name" data-symbol-name="">{row.name}</span>
         <span className="phone-mk-leader-val" data-tone={toneOf(row.netEok)}>
           {signedEok(row.netEok)}
         </span>

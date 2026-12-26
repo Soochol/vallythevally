@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
@@ -19,6 +19,8 @@ import {
   PhoneShellHeader,
   usePhoneShellStore,
 } from "../phone-shell";
+import { PhoneViewRow } from "../phone-shell/PhoneViewRow";
+import { PhoneViewsProvider, usePhoneViewRegistry } from "../phone-shell/phoneViews";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
 import { watchLeaseCoordinator } from "../watch/watchLease";
 import { PhoneWatchRowMenu } from "./PhoneWatchRowMenu";
@@ -50,6 +52,16 @@ function makeClient(
   return client;
 }
 
+function ViewRowHost({ children }: { readonly children: ReactNode }) {
+  const { registered, register } = usePhoneViewRegistry();
+  return (
+    <PhoneViewsProvider register={register}>
+      {registered && <PhoneViewRow {...registered} />}
+      {children}
+    </PhoneViewsProvider>
+  );
+}
+
 function WatchHarness({
   client,
   screenProps,
@@ -60,16 +72,19 @@ function WatchHarness({
   return (
     <QueryClientProvider client={client}>
       <PhoneHeaderSlotsProvider>
-        <PhoneShellHeader
-          menuOpen={false}
-          title="관심종목"
-          onOpenMenu={screenProps.onOpenMenu}
-          onOpenSearch={screenProps.onOpenSearch}
-        />
-        <PhoneWatchScreen {...screenProps} />
+        <PhoneShellHeader title="관심종목" onOpenSearch={screenProps.onOpenSearch} />
+        <ViewRowHost>
+          <PhoneWatchScreen {...screenProps} />
+        </ViewRowHost>
       </PhoneHeaderSlotsProvider>
     </QueryClientProvider>
   );
+}
+
+function chooseView(name: string) {
+  fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
+  const items = [...screen.queryAllByRole("menuitemradio"), ...screen.queryAllByRole("menuitem")];
+  fireEvent.click(items.find((item) => item.textContent === name)!);
 }
 
 function renderWatch(
@@ -100,7 +115,6 @@ function renderWatch(
     onOpenStock: vi.fn(),
     onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
-    onOpenMenu: vi.fn(),
     onSetSection: vi.fn(),
     onBack: vi.fn(),
     onOpenSearch: vi.fn(),
@@ -172,7 +186,7 @@ describe("PhoneWatchMemoRow DOM", () => {
 });
 
 describe("PhoneWatchScreen DOM", () => {
-  it("공용 PhoneStockRow와 누운 봉을 그리고 하단 4탭(목록·표·지도·편집)을 전환한다", () => {
+  it("공용 PhoneStockRow와 누운 봉을 그리고 머리의 보기 단추로 목록·표·지도·편집을 전환한다", () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const quoteMap = new Map([
       [
@@ -255,23 +269,21 @@ describe("PhoneWatchScreen DOM", () => {
       }),
     );
 
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    expect(within(bottomBar).getAllByRole("tab").map((el) => el.textContent)).toEqual([
-      "목록",
-      "표",
-      "지도",
-      "편집",
-    ]);
+    expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();
+    fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
+    expect(screen.getAllByRole("menuitemradio").map((el) => el.textContent)).toEqual(["목록", "표", "지도"]);
+    expect(screen.getByRole("menuitem", { name: "목록 편집" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "표" }));
+    chooseView("표");
     expect(screen.getByRole("table", { name: "관심종목 시세 표" })).toBeTruthy();
     expect(usePhoneShellStore.getState().watchTab).toBe("table");
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "지도" }));
+    chooseView("지도");
     expect(screen.getByRole("img", { name: "관심종목 지도" })).toBeTruthy();
     expect(usePhoneShellStore.getState().watchTab).toBe("map");
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "편집" }));
+    chooseView("목록 편집");
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
     expect(container.querySelector("section[data-watch-view='edit']")).not.toBeNull();
     expect(container.querySelectorAll("[data-watch-edit-remove]")).toHaveLength(2);
@@ -282,9 +294,8 @@ describe("PhoneWatchScreen DOM", () => {
 
   it("편집 탭에서 화면을 벗어나면 목록으로 돌아가고 표·지도 탭은 유지한다", () => {
     const { rerender, props, client } = renderWatch(["005930", "000660"]);
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
 
-    fireEvent.click(within(bottomBar).getByRole("tab", { name: "편집" }));
+    chooseView("목록 편집");
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
 
     act(() => {
@@ -295,7 +306,7 @@ describe("PhoneWatchScreen DOM", () => {
     act(() => {
       rerender(<WatchHarness client={client} screenProps={{ ...props, active: true, liveActive: true }} />);
     });
-    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "표" }));
+    chooseView("표");
     expect(usePhoneShellStore.getState().watchTab).toBe("table");
 
     act(() => {
@@ -312,7 +323,7 @@ describe("PhoneWatchScreen DOM", () => {
     });
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
 
-    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "목록" }));
+    fireEvent.click(screen.getByRole("button", { name: "편집 끝내기" }));
     expect(onSetSection).toHaveBeenCalledWith("list");
     expect(usePhoneShellStore.getState().watchTab).toBe("list");
 
@@ -357,7 +368,7 @@ describe("PhoneWatchScreen DOM", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "보기 설정" })).toBeNull();
 
-    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "표" }));
+    chooseView("표");
     const table = screen.getByRole("table", { name: "관심종목 시세 표" });
     expect(within(table).getByRole("columnheader", { name: "종목" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "거래대금" })).toBeTruthy();
@@ -366,7 +377,7 @@ describe("PhoneWatchScreen DOM", () => {
 
   it("편집 모드의 왼쪽 빼기 단추로 종목을 목록에서 뺀다", () => {
     const { container } = renderWatch(["005930", "000660"]);
-    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "편집" }));
+    chooseView("목록 편집");
     fireEvent.click(screen.getByRole("button", { name: "삼성전자 빼기" }));
     expect(container.querySelector("li[data-code='005930']")).toBeNull();
     expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
@@ -425,7 +436,7 @@ describe("PhoneWatchScreen DOM", () => {
   it("순서 끌기 도중 언마운트되면 window 포인터 리스너를 정리해 스토어 순서를 변조하지 않는다", () => {
     const { container, unmount } = renderWatch(["005930", "000660"]);
 
-    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "편집" }));
+    chooseView("목록 편집");
     const handle = container.querySelector("li[data-code='005930'] [data-watch-drag-handle]")!;
     fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientY: 10 });
 
@@ -438,7 +449,7 @@ describe("PhoneWatchScreen DOM", () => {
     expect(symbols).toEqual(["005930", "000660"]);
   });
 
-  it("머리 목록 선택기로 활성 목록을 바꾸면 해당 목록 종목만 보이고 watchListId가 유지된다", () => {
+  it("이름 줄에서 활성 목록을 바꾸면 해당 목록 종목만 보이고 watchListId가 유지된다", () => {
     const { container } = renderWatch(["005930"]);
     act(() => {
       useWatchlistStore.setState({
@@ -464,16 +475,14 @@ describe("PhoneWatchScreen DOM", () => {
     expect(container.querySelector("li[data-code='005930']")).not.toBeNull();
     expect(container.querySelector("li[data-code='000660']")).toBeNull();
 
-    const header = screen.getByTestId("phone-site-header");
-    const trigger = header.querySelector<HTMLButtonElement>("[data-phone-watch-list-picker]")!;
-    expect(trigger.textContent).toContain("기본");
-    fireEvent.click(trigger);
+    const viewRow = screen.getByTestId("phone-view-row");
+    expect(within(viewRow).getByRole("tab", { name: "기본" }).getAttribute("aria-selected")).toBe("true");
 
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^스윙/ }));
+    fireEvent.click(within(viewRow).getByRole("tab", { name: "스윙" }));
     expect(usePhoneShellStore.getState().watchListId).toBe("list-swing");
     expect(container.querySelector("li[data-code='005930']")).toBeNull();
     expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
-    expect(trigger.textContent).toContain("스윙");
+    expect(within(viewRow).getByRole("tab", { name: "스윙" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it.each([true, false])("휴대폰 행 메뉴는 canArrange=%s일 때도 다른 목록으로 옮기기·복사를 보이고 피커를 연다", (canArrange) => {

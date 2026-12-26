@@ -8,6 +8,7 @@ import { pollScreenLive } from "../../api/screener";
 import { hasPendingRefetch, isUpdating, runBlock } from "../../lib/screener";
 import { screenKey, useScreenerStore } from "../../stores/screener";
 import { serverNow, useServerClock } from "../../api/serverClock";
+import { useDocumentVisible } from "../workspace/windowVisibility";
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const DAY_MS = 86_400_000;
@@ -121,6 +122,7 @@ export interface UseScreenerLiveOptions {
   dirty: boolean;
   status: ScreenerStatus | undefined;
   onStatusRefresh?(): Promise<void> | void;
+  windowVisible?: boolean;
   jitterMs?: () => number;
 }
 
@@ -143,7 +145,9 @@ function statusReady(status: ScreenerStatus | undefined): boolean {
   return status !== undefined && !isUpdating(status) && !hasPendingRefetch(status) && runBlock(status) === null;
 }
 
-export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitterMs = defaultJitterMs }: UseScreenerLiveOptions): ScreenerLiveHandle {
+export function useScreenerLive({ screen, dirty, status, onStatusRefresh, windowVisible = true, jitterMs = defaultJitterMs }: UseScreenerLiveOptions): ScreenerLiveHandle {
+  const documentVisible = useDocumentVisible();
+  const shown = documentVisible && windowVisible;
   const [phase, setPhase] = useState<LivePhase>({ kind: "idle" });
   const [statusTick, setStatusTick] = useState(0);
   const phaseRef = useRef<LivePhase>(phase);
@@ -158,11 +162,13 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
   const seqRef = useRef(0);
   const screenRef = useRef(screen);
   const dirtyRef = useRef(dirty);
+  const shownRef = useRef(shown);
   const onStatusRefreshRef = useRef(onStatusRefresh);
   const jitterRef = useRef(jitterMs);
 
   screenRef.current = screen;
   dirtyRef.current = dirty;
+  shownRef.current = shown;
   onStatusRefreshRef.current = onStatusRefresh;
   jitterRef.current = jitterMs;
 
@@ -218,7 +224,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
     if (!activeTarget) return;
     targetRef.current = activeTarget;
 
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    if (!shownRef.current) {
       clearScheduled();
       commitPhase({
         kind: "paused_hidden",
@@ -397,29 +403,24 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
   }, [phase.kind, status, statusTick, executePoll]);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onVisibility = () => {
-      const current = phaseRef.current;
-      if (document.visibilityState === "hidden") {
-        if (current.kind === "waiting" || current.kind === "polling" || current.kind === "backoff") {
-          clearScheduled();
-          commitPhase({
-            kind: "paused_hidden",
-            token: tokenRef.current,
-            cadence: cadenceRef.current,
-            lastCheckedAt: lastCheckedRef.current,
-            nextCheckAt: current.kind === "waiting" ? current.nextCheckAt : null,
-          });
-        }
-        return;
+    const current = phaseRef.current;
+    if (!shown) {
+      if (current.kind === "waiting" || current.kind === "polling" || current.kind === "backoff") {
+        clearScheduled();
+        commitPhase({
+          kind: "paused_hidden",
+          token: tokenRef.current,
+          cadence: cadenceRef.current,
+          lastCheckedAt: lastCheckedRef.current,
+          nextCheckAt: current.kind === "waiting" ? current.nextCheckAt : null,
+        });
       }
-      if (current.kind === "paused_hidden") {
-        executePoll();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [clearScheduled, commitPhase, executePoll]);
+      return;
+    }
+    if (current.kind === "paused_hidden") {
+      executePoll();
+    }
+  }, [shown, clearScheduled, commitPhase, executePoll]);
 
   useEffect(() => () => {
     seqRef.current += 1;

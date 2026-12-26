@@ -33,7 +33,7 @@ export interface PhoneBottomBarProps<T extends string = string> {
   readonly className?: string;
 }
 
-function nextTabIndex(count: number, current: number, key: string): number | null {
+export function nextTabIndex(count: number, current: number, key: string): number | null {
   if (key === "ArrowRight") return (current + 1) % count;
   if (key === "ArrowLeft") return (current - 1 + count) % count;
   if (key === "Home") return 0;

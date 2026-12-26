@@ -5,7 +5,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { activateWindow } from "./harness";
 import { maximizeWindow } from "./window-grab";
-import { openPhoneMoreItem } from "./phone";
+import { openPhonePlace } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
 import { expectSettingsPopoverFits } from "./settings-popover";
@@ -17,7 +17,7 @@ test.beforeEach(({ screener }) => { screener.showResult(currentResult()); });
 
 async function prepare(scenario: Scenario, page: Page, open = openScreener) {
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });
-  await page.goto("/chart");
+  await page.goto((page.viewportSize()?.width ?? 1440) < 600 ? "/?screen=home" : "/chart");
   await open(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await waitForUpdateToFinish(page);
@@ -143,7 +143,7 @@ test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와
 for (const width of [1440, 1024, 390, 360, 320]) {
   test(`결과 요약과 오래된 최신 봉 날짜가 ${width}px 화면에서 유지된다`, async ({ scenario, page }, info) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-    const open = width < 600 ? (p: Page) => openPhoneMoreItem(p, "스크리너") : openScreener;
+    const open = width < 600 ? (p: Page) => openPhonePlace(p, "스크리너") : openScreener;
     await prepare(scenario, page, open);
     await execute(page);
     const halted = currentResult().rows.find((r) => r.symbol === "110040")!;

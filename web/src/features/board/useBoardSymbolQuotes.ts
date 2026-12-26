@@ -7,6 +7,7 @@ import { liveOrFetchedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuotes } from "../../stores/watchQuote";
+import { useWindowVisible } from "../workspace/windowVisibility";
 
 export interface BoardSymbolQuote {
   readonly code: string;
@@ -55,7 +56,8 @@ export function useBoardSymbolQuotes(
   });
 
   const watchQuotes = useWatchQuotes(codes);
-  useEffect(() => (active ? quoteBook.lease(codesKey.split(","), { tier: "heatmap" }) : undefined), [active, codesKey]);
+  const windowVisible = useWindowVisible();
+  useEffect(() => (active && windowVisible ? quoteBook.lease(codesKey.split(","), { tier: "heatmap" }) : undefined), [active, windowVisible, codesKey]);
 
   return useMemo(() => {
     const fetchedByCode = new Map((quotesQuery.data ?? []).map((item) => [item.symbol, item]));

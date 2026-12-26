@@ -66,6 +66,7 @@ vi.mock("../../api/strategies", () => ({
 }));
 
 import { BacktestPage } from "./BacktestPage";
+import { PhoneFrame } from "../../test/phoneFrame";
 
 const SAMPLE_SOURCE = `strategy("돌파 테스트", period="1D")
 n = param(20, 10, 60, step=5, label="돌파 기간")
@@ -240,7 +241,9 @@ function renderPhone(ui: ReactNode) {
   const client = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/backtest"]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={["/backtest"]}>
+        <PhoneFrame title="백테스트">{ui}</PhoneFrame>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { ...view, client };
@@ -332,8 +335,8 @@ test("폰 백테스트 거래 탭에서 거래를 누르면 타점 상세 시트
   const view = renderPhone(<BacktestPage />);
   await waitFor(() => expect(screen.getByTestId("phone-bt-verdict")).toBeTruthy());
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "거래" }));
+  const viewRow = screen.getByTestId("phone-view-row");
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "거래" }));
 
   const rows = screen.getAllByTestId("phone-bt-trade-row");
   expect(rows).toHaveLength(2);
@@ -350,13 +353,13 @@ test("폰 백테스트 조건 탭은 읽기 전용 코드를 보여주고 파라
   writeAutoRun(false);
   const view = renderPhone(<BacktestPage />);
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  const viewRow = screen.getByTestId("phone-view-row");
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "조건" }));
   fireEvent.click(screen.getByTestId("phone-bt-rerun"));
 
   await waitFor(() => expect(screen.getByTestId("phone-bt-kpis").textContent).toContain("32.0%"));
 
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "조건" }));
 
   const codePre = screen.getByTestId("phone-bt-readonly-code");
   expect(codePre.tagName).toBe("PRE");
@@ -383,8 +386,8 @@ test("자동 실행이 켜진 상태에서도 조건 탭 파라미터 변경 후
   const view = renderPhone(<BacktestPage />);
   await waitFor(() => expect(screen.getByTestId("phone-bt-kpis").textContent).toContain("32.0%"));
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  const viewRow = screen.getByTestId("phone-view-row");
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "조건" }));
 
   const slider = within(screen.getByTestId("phone-bt-params")).getByRole("slider", { name: "돌파 기간" });
   fireEvent.change(slider, { target: { value: "45" } });
@@ -400,12 +403,12 @@ test("조건 탭에서 파라미터 슬라이더를 바꾼 뒤 더 보기 시트
   writeAutoRun(false);
   const view = renderPhone(<BacktestPage />);
 
-  const bottomBar = screen.getByTestId("phone-bottom-bar");
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  const viewRow = screen.getByTestId("phone-view-row");
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "조건" }));
   fireEvent.click(screen.getByTestId("phone-bt-rerun"));
   await waitFor(() => expect(screen.getByTestId("phone-bt-kpis").textContent).toContain("32.0%"));
 
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  fireEvent.click(within(viewRow).getByRole("tab", { name: "조건" }));
   const slider = within(screen.getByTestId("phone-bt-params")).getByRole("slider", { name: "돌파 기간" });
   fireEvent.change(slider, { target: { value: "45" } });
   expect(screen.getByTestId("phone-bt-readonly-code").textContent).toContain("param(45, 10, 60");

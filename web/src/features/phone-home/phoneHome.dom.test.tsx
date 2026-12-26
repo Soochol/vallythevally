@@ -99,7 +99,6 @@ function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps 
     onOpenStock: vi.fn(),
     onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
-    onOpenMenu: vi.fn(),
     onSetSection: vi.fn(),
     onBack: vi.fn(),
     onOpenSearch: vi.fn(),
@@ -119,12 +118,7 @@ function homeElement(
             path="/"
             element={
               <PhoneHeaderSlotsProvider>
-                <PhoneShellHeader
-                  menuOpen={false}
-                  showBrand
-                  onOpenMenu={props.onOpenMenu}
-                  onOpenSearch={props.onOpenSearch}
-                />
+                <PhoneShellHeader showBrand onOpenSearch={props.onOpenSearch} />
                 <PhoneLiveProvider
                   active={props.active}
                   visible={props.liveActive}
@@ -205,7 +199,7 @@ const MOCK_INDEX_CARD = {
 };
 
 describe("PhoneHomeScreen DOM behavior", () => {
-  it("marks today in the market bottom bar, paints cached snapshot, switches kospi/kosdaq, merges watch+movers with PhoneStockRow, and renders 5-row ranking preview", async () => {
+  it("paints cached snapshot, switches kospi/kosdaq, merges watch+movers with PhoneStockRow, and renders 5-row ranking preview", async () => {
     writeHomeSnapshot(CACHED_SNAPSHOT);
     useWatchlistStore.setState({
       lists: [
@@ -223,7 +217,6 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const props = makeProps();
     const { container } = renderHome(props);
 
-    expect(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "오늘" }).getAttribute("aria-selected")).toBe("true");
 
     const root = container.querySelector(".ph-home")!;
     expect(root.getAttribute("data-phone-home-hydrated")).toBe("cache");

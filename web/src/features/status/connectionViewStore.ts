@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { ConnectionView } from "./connectionView";
 
-const BEFORE_HOST: ConnectionView = { tone: "gray", pulse: null, recovered: false, text: "", action: null };
+const BEFORE_HOST: ConnectionView = { tone: "gray", pulse: null, recovered: false, text: "", brief: "", action: null };
 
 export const useConnectionViewStore = create<{ view: ConnectionView }>()(() => ({ view: BEFORE_HOST }));
 
@@ -9,6 +9,7 @@ export function sameConnectionView(a: ConnectionView, b: ConnectionView): boolea
   return (
     a.tone === b.tone &&
     a.text === b.text &&
+    a.brief === b.brief &&
     a.recovered === b.recovered &&
     a.pulse?.key === b.pulse?.key &&
     a.pulse?.count === b.pulse?.count &&

@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -19,31 +18,15 @@ import { liveQuoteOf, liveTradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook, whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import {
-  ChevronIcon,
-  ProgramIcon,
-  RankingIcon,
-  TrendDownIcon,
-  TrendUpIcon,
-  WhaleIcon,
-} from "../../ui/icons";
+import { ChevronIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
   PhoneHeaderPortal,
   type PhoneScreenProps,
   usePhoneLive,
   usePhoneShellStore,
 } from "../phone-shell";
-import {
-  EmptyState,
-  ErrorState,
-  panelDomId,
-  PhoneRankRow,
-  Skeleton,
-  tabDomId,
-} from "../phone-ui";
+import { EmptyState, ErrorState, PhoneRankRow, Skeleton } from "../phone-ui";
 import { useRankingFeed } from "../ranking/useRankingFeed";
 import { rankingKindOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
@@ -85,14 +68,6 @@ const PROGRAM_DIRECTION_CHOICES: readonly {
 }[] = [
   { value: "netBuy", label: "순매수" },
   { value: "netSell", label: "순매도" },
-];
-
-const RANK_BOTTOM_TABS: PhoneBottomBarItems<RankSliceId> = [
-  { id: "tradeAmount", label: "거래대금", icon: <RankingIcon size={20} /> },
-  { id: "gainers", label: "상승", icon: <TrendUpIcon size={20} /> },
-  { id: "losers", label: "하락", icon: <TrendDownIcon size={20} /> },
-  { id: "whale", label: "고래", icon: <WhaleIcon size={20} /> },
-  { id: "program", label: "프로그램", icon: <ProgramIcon size={20} /> },
 ];
 
 function useRankQuoteLease(active: boolean, codes: readonly SymbolCode[]): void {
@@ -254,48 +229,23 @@ export default function PhoneRankScreen({
   scrollRef,
   section,
   onOpenStock,
-  onSetSection,
 }: PhoneScreenProps) {
-  const tabPrefix = useId();
   const { live: liveActive, resumeCount } = usePhoneLive();
   const storedRankTab = usePhoneShellStore((state) => state.rankTab);
-  const setRankTab = usePhoneShellStore((state) => state.setRankTab);
   const venue = useUiStore((state) => state.prefs.venue);
   const link = useFeedLink();
   const source = useMarketSource();
   const connected = link === null || link.state === "connected";
   const nowSeconds = useServerTime();
 
-  const [market, setMarket] = useState<RankingMarket>("all");
-  const [programDirection, setProgramDirection] = useState<NetDirection>("netBuy");
+  const market = usePhoneShellStore((state) => state.rankMarket);
+  const setMarket = usePhoneShellStore((state) => state.setRankMarket);
+  const programDirection = usePhoneShellStore((state) => state.rankDirection);
+  const setProgramDirection = usePhoneShellStore((state) => state.setRankDirection);
   const prevResumeRef = useRef(resumeCount);
 
-  const appliedSectionRef = useRef<string | null>(null);
-  const activeSlice: RankSliceId =
-    isRankSlice(section) && section !== appliedSectionRef.current ? section : storedRankTab;
+  const activeSlice: RankSliceId = isRankSlice(section) ? section : storedRankTab;
   const isWhale = activeSlice === "whale";
-
-  useEffect(() => {
-    if (!active) {
-      if (section !== appliedSectionRef.current) {
-        appliedSectionRef.current = section;
-      }
-      return;
-    }
-    if (section === appliedSectionRef.current) return;
-    appliedSectionRef.current = section;
-    if (isRankSlice(section)) {
-      setRankTab(section);
-    }
-  }, [active, section, setRankTab]);
-
-  const handleSliceChange = useCallback(
-    (next: RankSliceId) => {
-      setRankTab(next);
-      onSetSection(next);
-    },
-    [setRankTab, onSetSection],
-  );
 
   const ranking = useMemo<Ranking>(() => {
     const targetSlice = isWhale ? "tradeAmount" : activeSlice;
@@ -519,23 +469,8 @@ export default function PhoneRankScreen({
             실시간 아님 · 갱신하지 못했습니다
           </div>
         )}
-        <div
-          id={panelDomId(tabPrefix, activeSlice)}
-          role="tabpanel"
-          aria-labelledby={tabDomId(tabPrefix, activeSlice)}
-          className="phone-rank-list"
-        >
-          {renderBody()}
-        </div>
+        <div className="phone-rank-list">{renderBody()}</div>
       </div>
-
-      <PhoneBottomBar
-        label="순위 하단 메뉴"
-        idPrefix={tabPrefix}
-        items={RANK_BOTTOM_TABS}
-        activeId={activeSlice}
-        onSelect={handleSliceChange}
-      />
     </div>
   );
 }

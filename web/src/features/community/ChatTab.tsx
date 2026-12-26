@@ -1,6 +1,5 @@
 import {
   type HTMLAttributes,
-  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +32,6 @@ import {
   BellOffIcon,
   ChevronLeftIcon,
   CloseIcon,
-  MenuIcon,
 } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ChatBlockList } from "./ChatBlockList";
@@ -69,18 +67,12 @@ interface ChatToastState {
 export interface ChatTabProps {
   readonly surface?: "desktop" | "phone";
   readonly onClose?: () => void;
-  readonly onOpenMenu?: () => void;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
-  readonly menuOpen?: boolean;
   readonly headerDragProps?: HTMLAttributes<HTMLElement>;
 }
 
 export function ChatTab({
   surface = "desktop",
   onClose,
-  onOpenMenu,
-  menuButtonRef,
-  menuOpen = false,
   headerDragProps,
 }: ChatTabProps) {
   const queryClient = useQueryClient();
@@ -426,7 +418,7 @@ export function ChatTab({
         {...(surface === "desktop" ? headerDragProps : undefined)}
       >
         {surface === "phone" ? (
-          inBlocks ? (
+          inBlocks && (
             <button
               type="button"
               className="ch-ico"
@@ -434,19 +426,6 @@ export function ChatTab({
               onClick={() => setPanel("list")}
             >
               <ChevronLeftIcon size={headerIconSize} />
-            </button>
-          ) : (
-            <button
-              ref={menuButtonRef}
-              type="button"
-              className="ch-ico"
-              aria-label="메뉴"
-              aria-haspopup="dialog"
-              aria-expanded={menuOpen}
-              data-testid="phone-menu-button"
-              onClick={onOpenMenu}
-            >
-              <MenuIcon size={20} />
             </button>
           )
         ) : (

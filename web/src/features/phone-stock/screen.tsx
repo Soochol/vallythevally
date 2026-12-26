@@ -3,24 +3,17 @@ import { useLocation, useNavigate } from "react-router";
 import type { ChartSource } from "../../api/savedSource";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
-import { direction, formatPercent, formatPrice } from "../../lib/format";
+import type { HoverBar } from "../../chart/chartTypes";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
+import { formatBarTime, isIntraday } from "../../lib/time";
 import { isVenue, shownVenue } from "../../lib/venue";
 import { useDaySummary } from "../../stores/daySummary";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadge } from "../../stores/jumpBadge";
 import { useExpectedQuote } from "../../stores/liveExpected";
 import { useUiStore, useVenue } from "../../stores/ui";
-import {
-  BookIcon,
-  ChartIcon,
-  CollapseIcon,
-  InfoIcon,
-  PenIcon,
-  ProgramIcon,
-} from "../../ui/icons";
-import { PhonePeriodBar } from "../phone/PeriodChips";
+import { BookIcon, ChartIcon, InfoIcon, ProgramIcon } from "../../ui/icons";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
@@ -30,7 +23,7 @@ import { panelDomId, tabDomId } from "../ui/Tabs";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneChartLegendBar } from "./PhoneChartLegendBar";
-import { PhoneChartToolbar } from "./PhoneChartToolbar";
+import { type LandscapeTools, PhoneChartToolbar } from "./PhoneChartToolbar";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
 import { PhonePriceAlertSheet } from "./PhonePriceAlertSheet";
 import { PHONE_STOCK_CELL_ID, PhoneStockChart } from "./PhoneStockChart";
@@ -43,7 +36,6 @@ import { normalizeStockSection, type StockSectionId, usePhoneStockStore } from "
 import "./phoneStock.css";
 import "./phoneStockSections.css";
 
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STOCK_TAB_ID_PREFIX = "phone-stock-tab";
 
 const STOCK_BOTTOM_ITEMS: PhoneBottomBarItems<StockSectionId> = [
@@ -59,13 +51,10 @@ export default function PhoneStockScreen({
   symbol,
   section,
   stockContext,
-  menuOpen = false,
-  menuButtonRef,
   forcePortrait: forcePortraitProp,
   onSetForcePortrait,
   onOpenStock,
   onSelectStockSymbol,
-  onOpenMenu,
   onSetSection,
   onOpenSearch,
 }: PhoneScreenProps) {
@@ -91,6 +80,7 @@ export default function PhoneStockScreen({
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const [chartSource, setChartSource] = useState<ChartSource | null>(null);
+  const [hoverBar, setHoverBar] = useState<HoverBar | null>(null);
   const [liveBookQuote, setLiveBookQuote] = useState<{
     readonly symbol: string;
     readonly price: number;
@@ -236,7 +226,22 @@ export default function PhoneStockScreen({
   const headPrice = expected?.price ?? currentPrice;
   const headChange = expected?.change ?? liveChange;
   const headRate = expected?.changeRate ?? liveRate;
-  const headDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
+
+  const inspected = showChartPane ? hoverBar : null;
+  const inspectedChange =
+    inspected !== null && inspected.previousClose !== null ? inspected.bar.c - inspected.previousClose : null;
+  const inspectedRate =
+    inspectedChange !== null && inspected?.previousClose ? (inspectedChange / inspected.previousClose) * 100 : null;
+  const stockHead =
+    inspected === null
+      ? { headPrice, headChange, headRate, headExpected: expected !== null, barTime: null }
+      : {
+          headPrice: inspected.bar.c,
+          headChange: inspectedChange,
+          headRate: inspectedRate,
+          headExpected: false,
+          barTime: formatBarTime(inspected.bar.t, period).slice(isIntraday(period) ? "YYYY-".length : 0),
+        };
 
   const dayRange = useMemo<DayRange | null>(() => {
     if (
@@ -305,6 +310,15 @@ export default function PhoneStockScreen({
     [priceAlerts, symbol],
   );
   const symbolAlertCount = symbolPriceAlerts.length;
+  const landscapeTools: LandscapeTools | null = isLandscape
+    ? {
+        book: isIndex ? null : { open: landscapeBookOpen, onToggle: () => setLandscapeBookOpen((open) => !open) },
+        onPortrait: () => {
+          setLandscapeBookOpen(false);
+          setForcePortrait(true);
+        },
+      }
+    : null;
 
   return (
     <div
@@ -320,89 +334,15 @@ export default function PhoneStockScreen({
           symbol={symbol}
           info={info}
           activeSection={activeSection}
-          headPrice={headPrice}
-          headChange={headChange}
-          headRate={headRate}
-          headExpected={expected !== null}
+          {...stockHead}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
-          menuOpen={menuOpen}
-          menuButtonRef={menuButtonRef}
-          alertLineCount={symbolAlertCount}
-          indicatorCount={chartSettings.indicators.length}
           swipeEnabled={listContext.swipeEnabled}
           listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
-          onOpenMenu={onOpenMenu}
           onOpenSearch={onOpenSearch}
           onOpenSymbolSwitch={() => setSymbolSwitchOpen(true)}
-          onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
-          onOpenIndicators={() => setIndicatorOpen(true)}
         />
-      )}
-
-      {isLandscape && (
-        <div className="phone-stock-landscape-head" data-testid="phone-stock-landscape-head">
-          <div className="phone-stock-landscape-symbol">
-            <b className="truncate text-m font-[600]">{displayName}</b>
-            {headPrice !== null && (
-              <strong className="num text-m font-[600] text-text">
-                {formatPrice(headPrice, isIndex)}
-                {expected !== null && <span aria-hidden="true" title="예상체결가">*</span>}
-              </strong>
-            )}
-            {expected !== null && <span className="sr-only">예상체결</span>}
-            {headRate !== null && (
-              <span className={`num text-xs font-[500] ${DIR_CLASS[headDir]}`}>
-                {formatPercent(headRate)}
-              </span>
-            )}
-          </div>
-          <PhonePeriodBar
-            cellId={PHONE_STOCK_CELL_ID}
-            period={period}
-            lastMinute={lastMinute}
-            onSelectPeriod={setPeriod}
-            onOpenIndicators={() => setIndicatorOpen(true)}
-            indicatorCount={chartSettings.indicators.length}
-            compact
-            showCalendar={false}
-            className="phone-stock-landscape-period"
-          />
-          <div className="phone-stock-landscape-tools">
-            <button
-              type="button"
-              className="phone-period-icon-btn"
-              aria-label="그리기"
-              aria-pressed={drawingTool !== null}
-              onClick={toggleDrawingTool}
-            >
-              <PenIcon size={16} />
-            </button>
-            {!isIndex && (
-              <button
-                type="button"
-                className="phone-period-icon-btn"
-                aria-label="호가 띠"
-                aria-pressed={landscapeBookOpen}
-                onClick={() => setLandscapeBookOpen((open) => !open)}
-              >
-                <BookIcon size={16} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="phone-period-icon-btn"
-              aria-label="세로로"
-              onClick={() => {
-                setLandscapeBookOpen(false);
-                setForcePortrait(true);
-              }}
-            >
-              <CollapseIcon size={16} />
-            </button>
-          </div>
-        </div>
       )}
 
       {chartMounted && (
@@ -415,13 +355,11 @@ export default function PhoneStockScreen({
           inert={!showChartPane}
           data-testid="phone-stock-chart-pane"
         >
-          {!isLandscape && (
-            <PhoneChartLegendBar
-              chartSettings={chartSettings}
-              latestBar={ready?.latest ?? null}
-              isIndex={isIndex}
-            />
-          )}
+          <PhoneChartLegendBar
+            chartSettings={chartSettings}
+            hoveredBar={hoverBar?.bar ?? null}
+            isIndex={isIndex}
+          />
           <main
             aria-label="칸"
             data-testid="phone-stock-chart-stage"
@@ -444,6 +382,7 @@ export default function PhoneStockScreen({
               onOpenSearch={onOpenSearch}
               onOpenIndicators={() => setIndicatorOpen(true)}
               onSwitchToDaily={() => setPeriod("D")}
+              onHoverBar={setHoverBar}
             />
             {isLandscape && landscapeBookOpen && !isIndex && (
               <LandscapeBookStrip
@@ -454,17 +393,20 @@ export default function PhoneStockScreen({
               />
             )}
           </main>
-          {!isLandscape && (
-            <PhoneChartToolbar
-              cellId={PHONE_STOCK_CELL_ID}
-              symbol={symbol}
-              period={period}
-              lastMinute={lastMinute}
-              drawingActive={drawingTool !== null}
-              onSelectPeriod={setPeriod}
-              onToggleDrawing={toggleDrawingTool}
-            />
-          )}
+          <PhoneChartToolbar
+            cellId={PHONE_STOCK_CELL_ID}
+            symbol={symbol}
+            period={period}
+            lastMinute={lastMinute}
+            drawingActive={drawingTool !== null}
+            indicatorCount={chartSettings.indicators.length}
+            alertLineCount={symbolAlertCount}
+            landscape={landscapeTools}
+            onOpenIndicators={() => setIndicatorOpen(true)}
+            onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
+            onSelectPeriod={setPeriod}
+            onToggleDrawing={toggleDrawingTool}
+          />
         </div>
       )}
 

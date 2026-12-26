@@ -11,7 +11,7 @@ import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fi
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhoneChartMore } from "./phone";
 
 const CODE = "005930";
 const REG_SEC = Date.parse("2026-11-09T10:30:00+09:00") / 1000;
@@ -344,7 +344,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  await page.getByTestId("phone-replay-toggle").click();
+  await (await openPhoneChartMore(page)).getByRole("menuitemcheckbox", { name: "복기" }).click();
   const phoneToolbar = page.getByRole("toolbar", { name: "호가 복기 툴바" });
   await expect(phoneToolbar).toBeVisible();
 

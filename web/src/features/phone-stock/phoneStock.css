@@ -137,11 +137,10 @@
 
 .phone-stock-price-group {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--s2);
-  min-width: 0;
 }
 
 .phone-stock-price-value {
@@ -164,10 +163,17 @@
   line-height: 1.25;
 }
 
+.phone-stock-bar-time {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
 .phone-stock-price-tools {
   display: flex;
-  flex: none;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .phone-stock-tool-btn {
@@ -215,13 +221,6 @@
   line-height: 1.2;
 }
 
-.phone-stock-conn-row {
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding: 0 var(--s3) var(--s1);
-}
-
 .phone-stock-conn-bar {
   max-width: 100%;
   min-width: 0;
@@ -250,8 +249,6 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
   height: var(--ctl-m);
   padding: 0 var(--s3);
   background: var(--chart-bg);
@@ -267,7 +264,10 @@
   align-items: center;
   gap: var(--s2);
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
 }
 
 .phone-chart-legend-ma-item {
@@ -412,7 +412,6 @@
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--s0);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -425,7 +424,7 @@
   justify-content: center;
   min-width: var(--touch-min);
   min-height: var(--touch-min);
-  padding: 0 var(--s2);
+  padding: 0 var(--s0);
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
@@ -443,8 +442,10 @@
 }
 
 .phone-chart-more-wrap {
-  position: relative;
+  position: sticky;
+  right: 0;
   flex: none;
+  background: var(--bg);
 }
 
 .phone-chart-toolbar-actions {
@@ -453,7 +454,8 @@
   align-items: center;
 }
 
-.phone-chart-tool-btn[aria-pressed="true"] {
+.phone-chart-tool-btn[aria-pressed="true"],
+.phone-chart-tool-btn[data-active] {
   background: var(--raised);
   color: var(--text);
 }
@@ -467,41 +469,8 @@
   overflow: hidden;
 }
 
-.phone-stock-landscape-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s2);
-  height: var(--phone-head-h);
-  padding: 0 var(--s2) 0 var(--safe-left);
-  background: var(--bg);
-}
-
-.phone-stock-landscape-symbol {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  gap: var(--s2);
-  min-width: 0;
-  max-width: 240px;
-}
-
-.phone-stock-landscape-period {
-  flex: 1 1 0;
-  padding: 0;
-}
-
-.phone-stock-landscape-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s1);
-}
-
-.phone-stock-landscape-tools .phone-period-icon-btn[aria-pressed="true"] {
-  background: var(--raised);
-  color: var(--text);
-  box-shadow: var(--ring-strong);
+.phone-stock[data-landscape="true"] .phone-chart-legend-bar {
+  height: var(--ctl-s);
 }
 
 .phone-stock-land-book {

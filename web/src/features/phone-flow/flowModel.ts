@@ -7,24 +7,6 @@ import { isIndexCode } from "../../lib/symbol";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, type PhoneDirection } from "../phone-ui/types";
 import { eokFromMillionWon } from "../program/program";
 
-export const FLOW_SECTION_ITEMS = [
-  { id: "whale", label: "고래" },
-  { id: "program", label: "프로그램" },
-  { id: "investors", label: "투자자" },
-] as const;
-
-export type FlowSectionId = (typeof FLOW_SECTION_ITEMS)[number]["id"];
-
-export const FLOW_SECTIONS: readonly FlowSectionId[] = FLOW_SECTION_ITEMS.map((item) => item.id);
-
-export function isFlowSectionId(value: string | null | undefined): value is FlowSectionId {
-  return value !== null && value !== undefined && FLOW_SECTIONS.some((id) => id === value);
-}
-
-export function resolveFlowSection(value: string | null | undefined): FlowSectionId {
-  return isFlowSectionId(value) ? value : "whale";
-}
-
 export function capFlowSymbols(
   symbols: readonly SymbolCode[],
   cap = PHONE_MAX_QUOTE_SUBSCRIPTIONS,

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { ChatMessageItem } from "../../api/community";
+import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
 import { markCallsSeen } from "./chatCalls";
 import { oldestMessageId } from "./chatHistory";
 
@@ -37,9 +38,10 @@ export function useCallsOutOfView(
   const queryClient = useQueryClient();
   const [away, setAway] = useState<ReadonlySet<number>>(() => new Set());
   const pageShows = usePageShows();
+  const { live } = usePhoneLive();
 
   useEffect(() => {
-    if (list === null || unseenIds.length === 0 || typeof IntersectionObserver === "undefined") return;
+    if (!live || list === null || unseenIds.length === 0 || typeof IntersectionObserver === "undefined") return;
     const bubbleIds = new Map<Element, number>();
     const sent = new Set<number>();
     const observer = new IntersectionObserver(
@@ -69,7 +71,7 @@ export function useCallsOutOfView(
       observer.observe(bubble);
     }
     return () => observer.disconnect();
-  }, [list, unseenIds, messages, pageShows, queryClient]);
+  }, [list, live, unseenIds, messages, pageShows, queryClient]);
 
   return useMemo(() => {
     const oldest = oldestMessageId(messages);
