@@ -23,3 +23,4 @@ mod statements;
 mod studies;
 mod summary;
 mod timeframe;
+mod trend;

@@ -484,8 +484,8 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         };
         let (a, b) = (input(operands.a), input(operands.b));
         let n = operands.length.map_or(Ok(0), |id| self.length(id, builtin.name(), 1.0))?;
-        let factor = operands.factor.map_or(0.0, |id| self.scalar(id));
-        let mut study = k::Study::new(builtin, n, factor).expect("나머지 함수는 모두 study다");
+        let factors = operands.factors.map(|id| id.map_or(0.0, |id| self.scalar(id)));
+        let mut study = k::Study::new(builtin, n, factors).expect("나머지 함수는 모두 study다");
         let feed = k::Feed { open: bars.open, high: bars.high, low: bars.low, close: bars.close, volume: bars.volume, days: bars.days, a: &a, b: &b };
         let (mut fast, mut slow) = (Vec::new(), Vec::new());
         let values = (0..len).map(|t| study.step(builtin, &feed, t, &mut fast, &mut slow));

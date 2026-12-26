@@ -184,7 +184,7 @@ fn first_defined(indicator: &Indicator, name: &str, bars: &Synthetic) -> Option<
 }
 
 const OVER_INPUT: [&str; 25] = ["sma(X, 7)", "ema(X, 7)", "wma(X, 7)", "rsi(X, 7)", "roc(X, 7)", "momentum(X, 7)", "macd(X, 5, 11)", "macd_signal(X, 5, 11, 4)", "macd_hist(X, 13, 6, 4)", "stdev(X, 7)", "bb_upper(X, 7)", "bb_mid(X, 7)", "bb_lower(X, 7)", "highest(X, 7)", "lowest(X, 7)", "sum(X, 7)", "change(X, 7)", "pct_change(X, 7)", "shift(X, 7)", "zscore(X, 7)", "correlation(X, open, 7)", "correlation(open, X, 7)", "beta(X, open, 7)", "beta(open, X, 7)", "cum(X)"];
-const PLAIN: [&str; 36] = ["true_range()", "atr(7)", "stoch_k(9, 3, 4)", "stoch_d(9, 3, 4)", "ichimoku_conversion(7)", "ichimoku_base(7)", "ichimoku_span_a(5, 11)", "ichimoku_span_b(7)", "count(close > open, 7)", "bars_since(close > 0)", "since(close > 0, volume)", "abs(close)", "min(sma(close, 7), sma(close, 4))", "max(sma(close, 4), sma(close, 7))", "log(close)", "sqrt(close)", "round(close, 1)", "cum_day(volume)", "obv()", "mfi(7)", "vwap_n(7)", "cci(7)", "williams_r(7)", "adx(7)", "di_plus(7)", "di_minus(7)", "keltner_upper(7)", "keltner_mid(7)", "keltner_lower(7)", "donchian_upper(7)", "donchian_mid(7)", "donchian_lower(7)", "body()", "upper_wick()", "lower_wick()", "poc(7)"];
+const PLAIN: [&str; 38] = ["true_range()", "atr(7)", "supertrend(7)", "psar()", "stoch_k(9, 3, 4)", "stoch_d(9, 3, 4)", "ichimoku_conversion(7)", "ichimoku_base(7)", "ichimoku_span_a(5, 11)", "ichimoku_span_b(7)", "count(close > open, 7)", "bars_since(close > 0)", "since(close > 0, volume)", "abs(close)", "min(sma(close, 7), sma(close, 4))", "max(sma(close, 4), sma(close, 7))", "log(close)", "sqrt(close)", "round(close, 1)", "cum_day(volume)", "obv()", "mfi(7)", "vwap_n(7)", "cci(7)", "williams_r(7)", "adx(7)", "di_plus(7)", "di_minus(7)", "keltner_upper(7)", "keltner_mid(7)", "keltner_lower(7)", "donchian_upper(7)", "donchian_mid(7)", "donchian_lower(7)", "body()", "upper_wick()", "lower_wick()", "poc(7)"];
 const MORE_PLAIN: [&str; 4] = ["va_high(7)", "va_low(7)", "close.shift(7)", "sma(close, 3) + sma(close, 9) * 2"];
 const YES_NO: [(&str, [f64; 2]); 5] = [("cross_up(close, sma(close, 3))", [-1.0, 30.0]), ("cross_down(close, sma(close, 3))", [1.0, -30.0]), ("rising(close, 3)", [1.0, 0.0]), ("falling(close, 3)", [-1.0, 0.0]), ("defined(sma(close, 5))", [1.0, 0.0])];
 
@@ -199,7 +199,8 @@ fn the_needed_bars_are_where_the_first_value_appears_for_every_function() {
         let first = first_defined(&drawn(&source), "v", &bars).unwrap_or_else(|| panic!("{expr}: 값이 없다"));
         assert_eq!(needed, first as u64 + 1, "{expr}");
     }
-    let mut covered: BTreeSet<&str> = all.iter().chain(&YES_NO.map(|(e, _)| e.to_string())).chain(&["gap_up()".to_string(), "gap_down()".to_string()]).flat_map(|expr| Builtin::all().filter(|b| expr.contains(&format!("{}(", b.name()))).map(|b| b.name())).collect();
+    assert_eq!(judge("v = supertrend_up(7)\n", &holds("v"), &[]).needed_bars(), judge("v = supertrend(7)\n", &compare("v", Comparison::Above, 0.0), &[]).needed_bars());
+    let mut covered: BTreeSet<&str> = all.iter().chain(&YES_NO.map(|(e, _)| e.to_string())).chain(&["gap_up()".to_string(), "gap_down()".to_string(), "supertrend_up(7)".to_string()]).flat_map(|expr| Builtin::all().filter(|b| expr.contains(&format!("{}(", b.name()))).map(|b| b.name())).collect();
     covered.extend(["shift"]);
     let expected: BTreeSet<&str> = Builtin::all().filter(|b| !b.is_cross_sectional()).map(|b| b.name()).collect();
     assert_eq!(expected.difference(&covered).collect::<Vec<_>>(), Vec::<&&str>::new());

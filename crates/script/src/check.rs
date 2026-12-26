@@ -1690,7 +1690,7 @@ impl<'m> Checker<'m> {
             let ok = match spec.kind {
                 ArgKind::Series => self.expect_numeric(id, arg_span, &what).is_ok(),
                 ArgKind::Condition => self.expect_boolean(id, arg_span, &what).is_ok(),
-                ArgKind::Length | ArgKind::Lag | ArgKind::Number | ArgKind::Digits => {
+                ArgKind::Length | ArgKind::Lag | ArgKind::Number | ArgKind::Rate | ArgKind::Digits => {
                     if ty != Ty::Number {
                         let text = self.snippet(arg_span);
                         self.report(arg_span, Category::Invalid, format!("{} 숫자여야 하는데 {}(`{text}`)이 왔습니다.", topic_phrase(&what), ty.korean()));
@@ -1700,6 +1700,7 @@ impl<'m> Checker<'m> {
                             ArgKind::Length => self.integer_in(id, arg_span, &what, 1.0, limits::LENGTH_MAX).is_ok(),
                             ArgKind::Digits => self.integer_in(id, arg_span, &what, 0.0, 10.0).is_ok(),
                             ArgKind::Lag => self.lag(id, arg_span, None).is_ok(),
+                            ArgKind::Rate => self.number_in(id, arg_span, &what, Range::closed(0.0, 1.0)).is_ok(),
                             _ => self.number_in(id, arg_span, &what, Range::closed(f64::MIN, f64::MAX)).is_ok(),
                         }
                     }

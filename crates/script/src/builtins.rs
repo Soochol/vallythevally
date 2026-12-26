@@ -230,6 +230,9 @@ pub enum Builtin {
     Poc,
     VaHigh,
     VaLow,
+    Supertrend,
+    SupertrendUp,
+    Psar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +242,7 @@ pub(crate) enum ArgKind {
     Length,
     Lag,
     Number,
+    Rate,
     Digits,
 }
 
@@ -271,7 +275,7 @@ const fn opt(name: &'static str, kind: ArgKind, default: f64) -> ParamSpec {
     ParamSpec { name, kind, default: Some(default) }
 }
 
-use ArgKind::{Condition, Digits, Lag, Length, Number, Series};
+use ArgKind::{Condition, Digits, Lag, Length, Number, Rate, Series};
 
 const X_N: &[ParamSpec] = &[req("x", Series), req("n", Length)];
 const RSI: &[ParamSpec] = &[req("x", Series), opt("n", Length, 14.0)];
@@ -296,6 +300,8 @@ const SINCE: &[ParamSpec] = &[req("c", Condition), req("x", Series)];
 const N20: &[ParamSpec] = &[opt("n", Length, 20.0)];
 const N60: &[ParamSpec] = &[opt("n", Length, 60.0)];
 const KELTNER: &[ParamSpec] = &[opt("n", Length, 20.0), opt("k", Number, 2.0)];
+const SUPERTREND: &[ParamSpec] = &[opt("n", Length, 10.0), opt("k", Number, 3.0)];
+const PSAR: &[ParamSpec] = &[opt("start", Rate, 0.02), opt("step", Rate, 0.02), opt("limit", Rate, 0.2)];
 const ZSCORE: &[ParamSpec] = &[req("x", Series), opt("n", Length, 20.0)];
 const PAIR_N: &[ParamSpec] = &[req("a", Series), req("b", Series), req("n", Length)];
 
@@ -303,7 +309,7 @@ const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -
     Signature { builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 70] = [
+const SIGNATURES: [Signature; 73] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -374,6 +380,9 @@ const SIGNATURES: [Signature; 70] = [
     sig(Builtin::Poc, N60, Returns::Series),
     sig(Builtin::VaHigh, N60, Returns::Series),
     sig(Builtin::VaLow, N60, Returns::Series),
+    sig(Builtin::Supertrend, SUPERTREND, Returns::Series),
+    sig(Builtin::SupertrendUp, SUPERTREND, Returns::Condition),
+    sig(Builtin::Psar, PSAR, Returns::Series),
 ];
 
 impl Builtin {
@@ -449,6 +458,9 @@ impl Builtin {
             Builtin::Poc => "poc",
             Builtin::VaHigh => "va_high",
             Builtin::VaLow => "va_low",
+            Builtin::Supertrend => "supertrend",
+            Builtin::SupertrendUp => "supertrend_up",
+            Builtin::Psar => "psar",
         }
     }
 
@@ -457,11 +469,12 @@ impl Builtin {
     }
 
     fn yields_to_user(self) -> bool {
-        matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow)
+        matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::SupertrendUp | Builtin::Psar)
     }
 
     pub(crate) fn operands(self, args: &[ExprId]) -> Operands {
         let mut operands = Operands::default();
+        let mut factors = 0;
         let params = SIGNATURES.iter().find(|s| s.builtin == self).map_or(NONE, |s| s.params);
         for (spec, &arg) in params.iter().zip(args) {
             match spec.kind {
@@ -470,7 +483,10 @@ impl Builtin {
                     *slot = Some(arg);
                 }
                 ArgKind::Length => operands.length = Some(arg),
-                ArgKind::Number => operands.factor = Some(arg),
+                ArgKind::Number | ArgKind::Rate => {
+                    operands.factors[factors] = Some(arg);
+                    factors += 1;
+                }
                 ArgKind::Lag | ArgKind::Digits => {}
             }
         }
@@ -530,7 +546,7 @@ pub(crate) struct Operands {
     pub a: Option<ExprId>,
     pub b: Option<ExprId>,
     pub length: Option<ExprId>,
-    pub factor: Option<ExprId>,
+    pub factors: [Option<ExprId>; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

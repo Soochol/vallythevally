@@ -180,6 +180,8 @@ plot(sma(close, 60), "60일선")
 | | `vwap_n(n=20)` | 최근 `n`봉의 거래량 가중 평균 가격((고가+저가+종가)÷3 기준) |
 | 모멘텀·추세 | `cci(n=20)` `williams_r(n=14)` | CCI, 윌리엄스 %R(-100~0) |
 | | `adx(n=14)` `di_plus(n=14)` `di_minus(n=14)` | 추세 세기와 방향(Wilder) |
+| | `supertrend(n=10, k=3)` `supertrend_up(n=10, k=3)` | 슈퍼트렌드 선(오름 추세면 아래 띠, 내림 추세면 위 띠)과 오름 추세 여부(참거짓). 띠는 (고가+저가)÷2 ± `k × atr(n)`이고, `atr`이 처음 생기는 봉은 내림 추세다 |
+| | `psar(start=0.02, step=0.02, limit=0.2)` | 파라볼릭 SAR. 셋 다 0~1이고 첫 봉은 결측 |
 | 채널 | `keltner_upper(n=20, k=2)` `keltner_mid(n=20, k=2)` `keltner_lower(n=20, k=2)` | 켈트너 채널. 가운데는 `ema`, 폭은 `k × atr` |
 | | `donchian_upper(n=20)` `donchian_mid(n=20)` `donchian_lower(n=20)` | 최근 `n`봉(이번 봉 포함) 최고가·가운데·최저가 |
 | 캔들 | `gap_up()` `gap_down()` | 시가가 전 봉 고가보다 높음·전 봉 저가보다 낮음(참거짓) |

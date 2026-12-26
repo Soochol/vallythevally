@@ -427,8 +427,8 @@ impl Script {
                     Some(id) => length_of(scalars[id.index()], 1.0)?,
                     None => 0,
                 };
-                let factor = operands.factor.map_or(0.0, |id| scalars[id.index()]);
-                State::Study(k::Study::new(builtin, length, factor).expect("나머지 함수는 모두 study다"))
+                let factors = operands.factors.map(|id| id.map_or(0.0, |id| scalars[id.index()]));
+                State::Study(k::Study::new(builtin, length, factors).expect("나머지 함수는 모두 study다"))
             }
         })
     }

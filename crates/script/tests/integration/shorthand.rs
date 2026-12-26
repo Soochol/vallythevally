@@ -277,3 +277,16 @@ fn formatting_the_shorthand_twice_is_formatting_it_once_and_keeps_the_values() {
     assert_outputs("서식", &chart(messy, &bars), &chart(&formatted, &bars));
     assert_outputs("서식", &server(&with_buy(messy), &bars), &server(&with_buy(&formatted), &bars));
 }
+
+#[test]
+fn a_name_the_user_takes_wins_over_every_new_built_in() {
+    for name in ["hl2", "hlc3", "ohlc4", "bb", "stoch", "supertrend", "supertrend_up", "psar"] {
+        same(&format!("{name} = close * 2\nplot({name}, \"a\")\n"), "plot(close * 2, \"a\")\n");
+        same(&format!("{name} = close\n{name} += 1\nplot({name}[1], \"a\")\n"), "plot(shift(close + 1, 1), \"a\")\n");
+        same(&format!("{name}, other = open, close\nplot({name} - other, \"a\")\n"), "plot(open - close, \"a\")\n");
+        same(&format!("def {name}(x):\n    return x + 1\nplot({name}(close), \"a\")\n"), "plot(close + 1, \"a\")\n");
+        same(&format!("def f({name}):\n    return {name} * 3\nplot(f(close), \"a\")\n"), "plot(close * 3, \"a\")\n");
+        same(&format!("def f(x):\n    {name} = x * 4\n    return {name}\nplot(f(close), \"a\")\n"), "plot(close * 4, \"a\")\n");
+        same(&format!("total = 0\nfor {name} in range(3):\n    total += close[{name}]\nplot(total, \"a\")\n"), "plot(0 + close + shift(close, 1) + shift(close, 2), \"a\")\n");
+    }
+}
