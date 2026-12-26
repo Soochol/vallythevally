@@ -4,6 +4,7 @@ import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
 import { ApiRequestError } from "../api/http";
 import { EMPTY_REFETCH_STATUS } from "../lib/screener";
+import { useCustomIndicators } from "./customIndicators";
 import { runOf, shownResult, useScreenerStore } from "./screener";
 
 const screen: Screen = { id: "s1", name: "고가 1,000일 신고가", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 1000 }] };
@@ -294,4 +295,41 @@ test("과거 실행 상태는 창별로 관리되고, 수동 runHistory만 API�
     expect(refusedRun.refused).toHaveLength(1);
     expect(refusedRun.shown).toEqual(historyResult);
   }
+});
+
+const customScreen: Screen = { id: "custom", name: "내 지표", markets: [], exclude: [], conditions: [{ kind: "custom_indicator", period: "D", recentBars: 1, indicatorId: "breakout", output: { from: "variable", name: "매수신호" }, test: { kind: "holds" } }] };
+const holdIndicator = (source: string) => useCustomIndicators.setState({
+  status: "ready",
+  entries: [{ id: "breakout", name: "돌파", source, look: { place: null, plots: [] }, revision: 1, definition: { choices: [{ from: "variable", name: "매수신호", boolean: true }], params: [], unscreenable: null } as never }],
+});
+const emptyHistory = { from: "2025-12-19", to: "2026-12-18", total: 0, symbols: 0, rows: [], truncated: false, excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 }, skippedExcludes: [] };
+const searchPast = () => useScreenerStore.getState().runHistory("w1", { screen: customScreen, from: "2025-12-19", to: "2026-12-18", sort: "day_desc" });
+const pastRun = () => useScreenerStore.getState().pastWindows["w1"]?.run;
+
+test("지운 내 지표를 쓰는 조건식은 과거 검색 요청을 보내지 않는다", async () => {
+  useScreenerStore.setState({ pastWindows: {} });
+  useCustomIndicators.setState({ status: "ready", entries: [] });
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await searchPast();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(pastRun()).toBeUndefined();
+});
+
+test("과거 결과는 찾을 때의 지표 코드를 지니고, 코드가 바뀐 뒤의 검색은 옛 코드의 결과를 이어 보이지 않는다", async () => {
+  useScreenerStore.setState({ pastWindows: {} });
+  holdIndicator("매수신호 = close > open");
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(emptyHistory), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await searchPast();
+  expect(pastRun()).toMatchObject({ kind: "done", stamp: JSON.stringify(["매수신호 = close > open"]) });
+
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  void searchPast();
+  expect(pastRun()).toMatchObject({ kind: "running", shown: emptyHistory });
+
+  holdIndicator("매수신호 = close < open");
+  void searchPast();
+  expect(pastRun()).toMatchObject({ kind: "running", shown: null, stamp: JSON.stringify(["매수신호 = close < open"]) });
+  useScreenerStore.getState().clearPastRun("w1");
 });

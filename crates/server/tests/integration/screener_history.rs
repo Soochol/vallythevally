@@ -22,7 +22,7 @@ use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::rest::testing::FakeTransport;
 use server::kiwoom::wire::{MillionWon, ScreenerListing};
-use server::screener::Screener;
+use server::screener::{IndicatorSources, Screener};
 use server::screener::store::{DayBar, Store, Write};
 use server::symbols::SymbolDirectory;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -835,7 +835,7 @@ async fn run_two_year_history_bench(screen: Screen) {
         limit: None,
     };
     let warmup = screener
-        .run_history_screen(warmup_req, "bench")
+        .run_history_screen(warmup_req, IndicatorSources::SignedOut, "bench")
         .await
         .unwrap_or_else(|_| panic!("워밍업 실패"));
     assert!(warmup.total > 0, "워밍업 결과가 비어 있습니다");
@@ -852,7 +852,7 @@ async fn run_two_year_history_bench(screen: Screen) {
             limit: None,
         };
         let started = Instant::now();
-        match screener.run_history_screen(req, "bench").await {
+        match screener.run_history_screen(req, IndicatorSources::SignedOut, "bench").await {
             Ok(res) => {
                 let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
                 timings_ms.push(elapsed_ms);

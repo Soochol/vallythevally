@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
 import { useUpdateCommands } from "../../api/screener";
+import type { Hold } from "../../lib/customCondition";
 import {
   dayLabel,
   formatKstHm,
@@ -41,6 +42,16 @@ export function StatePanel({ title, children, action, tone, icon, busy }: { titl
       <p className="ui-state-title">{title}</p>
       {children && <div className="ui-state-body">{children}</div>}
       {action}
+    </div>
+  );
+}
+
+export const holdReplacesResult = (hold: Hold, hasResult: boolean): boolean => hold.kind === "broken" || !hasResult;
+
+export function HoldPanel({ hold }: { readonly hold: Hold }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <StatePanel title={hold.kind === "broken" ? "찾지 않았습니다" : "아직 찾지 않았습니다"} tone={hold.kind === "broken" ? "warning" : undefined}>{hold.message}</StatePanel>
     </div>
   );
 }

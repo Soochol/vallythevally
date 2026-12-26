@@ -1,9 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ScreenerSignal } from "../../api/generated/ScreenerSignal";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { DEFAULT_WATCHLISTS } from "../../lib/watchlist";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
+import { useScreenerSignalsStore } from "../../stores/screenerSignals";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -293,6 +295,50 @@ test("누르면 매칭일로 이동이 꺼진 상태에서 과거 결과를 열�
     expect(clearSpy).toHaveBeenCalledTimes(1);
     expect(clearSpy).toHaveBeenCalledWith(dailyId, { returnToLatest: false });
   } finally {
+    focusSpy.mockRestore();
+    clearSpy.mockRestore();
+  }
+});
+
+test("과거 결과 행의 맞은 표시는 일봉에는 매칭일에 고정해 넘기고, 분봉과 이동 끄기에는 고정하지 않으며 행마다 갈아 끼운다", async () => {
+  const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
+  const clearSpy = vi.spyOn(matchedDayAction, "clearCellMatchedDay").mockImplementation(() => {});
+  const layoutStore = useLayoutStore.getState();
+  const screener = layoutStore.layout.windows.find((w) => w.kind === "screener")!.id;
+  const minuteId = layoutStore.addChart(CELL, null, undefined, { link: "a" })!;
+  layoutStore.setLink(screener, "a", CELL);
+  layoutStore.setLink(CELL, "a", CELL);
+  layoutStore.setPeriod(CELL, "D");
+  layoutStore.setPeriod(minuteId, "5m");
+  const detach = attachController(minuteId, { jumpToDate: vi.fn().mockResolvedValue("moved"), returnToLive: vi.fn() } as unknown as Parameters<typeof attachController>[1]);
+  const marks = () => useScreenerSignalsStore.getState().byCell;
+  const openDay = async (day: string, list?: ScreenerSignal[]) => {
+    await openResult(query, "000660", screener, { pastDay: day, signals: list && { list, asOf: day } });
+    await Promise.resolve();
+  };
+  const query = client();
+  query.setQueryData(["symbol", "000660"], symbol("000660"));
+  const first: ScreenerSignal[] = [{ name: "매수신호", period: "D", date: "2026-11-18" }];
+  const second: ScreenerSignal[] = [{ name: "매수신호", period: "D", date: "2026-10-02" }];
+
+  try {
+    useScreenerStore.setState({ followPastDay: true });
+    await openDay("2026-11-18", first);
+    expect(marks()[CELL]).toEqual({ symbol: "000660", signals: first, anchored: true });
+    expect(marks()[minuteId]).toEqual({ symbol: "000660", signals: first, anchored: false });
+
+    await openDay("2026-10-02", second);
+    expect(marks()[CELL]).toEqual({ symbol: "000660", signals: second, anchored: true });
+
+    useScreenerStore.setState({ followPastDay: false });
+    await openDay("2026-11-18", first);
+    expect(marks()[CELL]).toEqual({ symbol: "000660", signals: first, anchored: false });
+
+    await openDay("2026-10-02");
+    expect(marks()[CELL]).toBeUndefined();
+    expect(marks()[minuteId]).toBeUndefined();
+  } finally {
+    detach();
     focusSpy.mockRestore();
     clearSpy.mockRestore();
   }

@@ -76,6 +76,12 @@ async fn run(browser: &mut Browser, id: &str) -> (u16, Value) {
     (status, serde_json::from_str(&text).unwrap())
 }
 
+async fn past(browser: &mut Browser, id: &str) -> (u16, Value) {
+    let request = json!({"screen": screen(id), "from": "2026-11-04", "to": "2026-11-06"});
+    let (status, text) = answer(browser.send(Method::POST, "/api/screener/history", &request.to_string()).await).await;
+    (status, serde_json::from_str(&text).unwrap())
+}
+
 fn symbols(body: &Value) -> Vec<&str> {
     body["rows"].as_array().unwrap_or_else(|| panic!("{body}")).iter().map(|row| row["symbol"].as_str().unwrap()).collect()
 }
@@ -99,9 +105,16 @@ async fn each_account_screens_with_its_own_indicator_and_cannot_tell_whether_ano
     assert_eq!((others.0, others.1["error"]["message"].as_str()), (400, Some(MISSING)));
     let (status, text) = answer(bob.send(Method::POST, "/api/screener/live", &live).await).await;
     assert_eq!((status, serde_json::from_str::<Value>(&text).unwrap()), (400, others.1.clone()));
+    let (status, body) = past(&mut alice, "mine").await;
+    assert_eq!((status, symbols(&body)), (200, vec!["005930"]), "{body}");
+    assert_eq!(body["rows"][0]["signals"], json!([{"name": "up", "period": "D", "date": "2026-11-04"}]));
+    assert_eq!(past(&mut bob, "mine").await, others);
+    assert_eq!(past(&mut bob, "nothing").await, others);
 
     save(&mut bob, "up = close > 150\n", 0, 1).await;
     let (status, body) = run(&mut bob, "mine").await;
+    assert_eq!((status, symbols(&body)), (200, vec!["000660"]), "{body}");
+    let (status, body) = past(&mut bob, "mine").await;
     assert_eq!((status, symbols(&body)), (200, vec!["000660"]), "{body}");
     let (status, body) = run(&mut alice, "mine").await;
     assert_eq!((status, symbols(&body)), (200, vec!["005930"]), "{body}");
@@ -123,8 +136,10 @@ async fn a_visitor_is_told_to_log_in_before_any_indicator_is_looked_up() {
     let mut answers = Vec::new();
     for id in ["mine", "nothing"] {
         answers.push(answer(stranger.send(Method::POST, "/api/screener/run", &screen(id).to_string()).await).await);
+        let request = json!({"screen": screen(id), "from": "2026-11-04", "to": "2026-11-06"});
+        answers.push(answer(stranger.send(Method::POST, "/api/screener/history", &request.to_string()).await).await);
     }
     assert_eq!(answers[0].0, 401, "{answers:?}");
-    assert_eq!(answers[0], answers[1]);
+    assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
     println!("{answers:?}");
 }

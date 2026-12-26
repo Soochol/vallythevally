@@ -165,7 +165,7 @@ export function ScreenerPanel({
   const setFollowPastDay = useScreenerStore((s) => s.setFollowPastDay);
   const effectiveMode = surface !== undefined ? "today" : pastWindow.mode;
   const isPast = effectiveMode === "past";
-  const { hold, stamp } = useScreenHold(isPast ? null : screen);
+  const { hold, stamp } = useScreenHold(screen);
   const broken = hold?.kind === "broken";
   const held = hold !== null;
   const maxPastDay = status?.lastDay ?? todayKstDate();
@@ -175,7 +175,7 @@ export function ScreenerPanel({
   );
   const currentScreenKey = useMemo(() => (screen ? screenKey(screen) : null), [screen]);
   const pastRunForScreen: PastRun =
-    pastWindow.run.kind !== "idle" && currentScreenKey !== null && screenKey(pastWindow.run.screen) === currentScreenKey
+    pastWindow.run.kind !== "idle" && currentScreenKey !== null && screenKey(pastWindow.run.screen) === currentScreenKey && pastWindow.run.stamp === stamp
       ? pastWindow.run
       : { kind: "idle" };
   const pastResult = pastShownResult(pastRunForScreen);
@@ -284,16 +284,15 @@ export function ScreenerPanel({
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
     void openResult(queryClient, code, id, openOptionsFor(code));
   }, [onOpenStock, filteredRows, queryClient, id, unlinked, openOptionsFor]);
-  const selectPastRow = useCallback((row: ScreenerHistoryRow) => {
+  const openPastRow = useCallback((row: ScreenerHistoryRow) => {
     setPastSelected(windowKey, { symbol: row.symbol, day: row.day });
-    void openResult(queryClient, row.symbol, id, { pastDay: row.day });
+    void openResult(queryClient, row.symbol, id, { pastDay: row.day, signals: row.signals && { list: row.signals, asOf: row.day } });
   }, [windowKey, setPastSelected, queryClient, id]);
   const selectPastByKey = useCallback((row: ScreenerHistoryRow) => {
     const key = pastRowKey(row);
-    setPastSelected(windowKey, { symbol: row.symbol, day: row.day });
     setPastKeyboardFocus((previous) => ({ key, seq: (previous?.seq ?? 0) + 1 }));
-    void openResult(queryClient, row.symbol, id, { pastDay: row.day });
-  }, [windowKey, setPastSelected, queryClient, id]);
+    openPastRow(row);
+  }, [openPastRow]);
   const { refresh: refreshStatus } = useUpdateCommands();
   const windowVisible = useWindowVisible();
   const live = useScreenerLive({
@@ -328,14 +327,14 @@ export function ScreenerPanel({
       else toast(FIX_INVALID);
       return;
     }
-    if (checkPastScreen(chosen.screen).blocks.length > 0) return;
+    if (held || checkPastScreen(chosen.screen).blocks.length > 0) return;
     void runHistory(windowKey, {
       screen: chosen.screen,
       from: pastRange.from,
       to: pastRange.to,
       sort: pastWindow.sort,
     });
-  }, [chosen, screenEditing, desktop, runHistory, windowKey, pastRange.from, pastRange.to, pastWindow.sort]);
+  }, [chosen, screenEditing, desktop, held, runHistory, windowKey, pastRange.from, pastRange.to, pastWindow.sort]);
   const [runRequested, setRunRequested] = useState(false);
   const livePolling = live.phase.kind === "polling";
   useEffect(() => {
@@ -350,7 +349,7 @@ export function ScreenerPanel({
   }, [isPast, runPast, startLive]);
   const searching = !held && (run?.kind === "running" || (runRequested && livePolling));
   const runBlocked = !status || block !== null;
-  const pastSearchDisabled = !chosen || chosen.saving || activePastBlocks.length > 0;
+  const pastSearchDisabled = !chosen || chosen.saving || held || activePastBlocks.length > 0;
   const followMinutePeriod = useScreenerStore((s) => s.followMinutePeriod);
   const setFollowMinutePeriod = useScreenerStore((s) => s.setFollowMinutePeriod);
   const minute = screen !== null && hasMinuteConditions(screen);
@@ -388,7 +387,7 @@ export function ScreenerPanel({
   const handlePastSort = useCallback((next: ScreenerHistorySort) => {
     setPastSort(windowKey, next);
     if (!pastResult?.truncated || !chosen || chosen.saving || !chosen.runnable.ok) return;
-    if (checkPastScreen(chosen.screen).blocks.length > 0) return;
+    if (held || checkPastScreen(chosen.screen).blocks.length > 0) return;
     const from = pastRunForScreen.kind !== "idle" ? pastRunForScreen.from : pastRange.from;
     const to = pastRunForScreen.kind !== "idle" ? pastRunForScreen.to : pastRange.to;
     void runHistory(windowKey, {
@@ -397,10 +396,10 @@ export function ScreenerPanel({
       to,
       sort: next,
     });
-  }, [setPastSort, windowKey, pastResult, chosen, pastRunForScreen, pastRange.from, pastRange.to, runHistory]);
+  }, [setPastSort, windowKey, pastResult, chosen, held, pastRunForScreen, pastRange.from, pastRange.to, runHistory]);
   const allExtraColumns = [...columns.shown, ...columns.hidden];
   const tools = isPast
-    ? screen && pastRows.length > 0 && <PastResultSortMenu sort={pastWindow.sort} onSort={handlePastSort} />
+    ? screen && !broken && pastRows.length > 0 && <PastResultSortMenu sort={pastWindow.sort} onSort={handlePastSort} />
     : screen && !broken && rows.length > 0 && (
         <>
           {pairRows && <ResultSortMenu sort={sort} extra={allExtraColumns} minute={minuteResult} onSort={setSort} />}
@@ -447,7 +446,7 @@ export function ScreenerPanel({
       active,
       onSelect: selectByKey,
       onRun: runNow,
-      past: isPast ? { rows: pastRows, activeKey: pastSelectedKey, onSelect: selectPastByKey } : null,
+      past: isPast ? { rows: broken ? [] : pastRows, activeKey: pastSelectedKey, onSelect: selectPastByKey } : null,
     },
     () => ownsKeys(id),
     id,
@@ -564,13 +563,14 @@ export function ScreenerPanel({
                 windowId={id}
                 screen={screen}
                 run={pastRunForScreen}
+                hold={hold}
                 rows={pastRows}
                 blocks={activePastBlocks}
                 selectedKey={pastSelectedKey}
                 keyboardFocus={pastKeyboardFocus}
                 onSearch={runPast}
                 onEdit={desktop ? () => setEditing(true) : () => openDialog(id)}
-                onSelect={selectPastRow}
+                onSelect={openPastRow}
               />
             ) : (
               <Results

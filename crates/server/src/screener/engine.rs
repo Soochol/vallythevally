@@ -48,6 +48,10 @@ fn midnight(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, TimeOfDay::MIDNIGHT)
 }
 
+fn bar_time(first_observation_day: KstDate) -> f64 {
+    midnight(first_observation_day).unix() as f64
+}
+
 impl Cells {
     pub(super) fn new(period: Period, days: &[KstDate]) -> Cells {
         let mut start_days = Vec::new();
@@ -82,6 +86,22 @@ impl Cells {
 
     pub(super) fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
         usize::try_from(cell).ok().and_then(|i| self.first_observation_days.get(i).copied())
+    }
+
+    pub(super) fn start_day(&self, cell: u32) -> KstDate {
+        self.start_days[cell as usize]
+    }
+
+    pub(super) fn end_day(&self, cell: u32) -> KstDate {
+        self.end_days[cell as usize]
+    }
+
+    pub(super) fn bar_times(&self) -> Vec<f64> {
+        self.first_observation_days.iter().map(|&day| bar_time(day)).collect()
+    }
+
+    pub(super) fn day_numbers(&self) -> Vec<u32> {
+        cell_days(&CalendarView { base: self, extra: None })
     }
 
     fn view<'a>(&'a self, period: Period, extra_day: Option<KstDate>) -> CalendarView<'a> {
@@ -142,6 +162,10 @@ impl CalendarView<'_> {
         } else {
             self.extra.expect("추가 달력 칸").0
         }
+    }
+
+    fn end_day(&self, cell: Cell) -> KstDate {
+        self.base.end_days.get(cell as usize).copied().unwrap_or_else(|| self.extra.expect("추가 달력 칸").1)
     }
 
     fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
@@ -220,17 +244,17 @@ fn standing(line: &Line, stock: &Stock<'_>, cells: &CalendarView<'_>, series: &S
 }
 
 #[derive(Clone, Copy)]
-struct Lookback {
-    bars: i64,
-    recent: u64,
+pub(super) struct Lookback {
+    pub(super) bars: i64,
+    pub(super) recent: u64,
 }
 
 impl Lookback {
-    fn of_line(line: &Line) -> Lookback {
+    pub(super) fn of_line(line: &Line) -> Lookback {
         Lookback { bars: line.needed_bars(), recent: u64::from(line.recent_bars) }
     }
 
-    fn of_custom(custom: &CustomLine) -> Lookback {
+    pub(super) fn of_custom(custom: &CustomLine) -> Lookback {
         Lookback { bars: i64::try_from(custom.judge.needed_bars()).unwrap_or(i64::MAX), recent: custom.recent_bars }
     }
 }
@@ -567,7 +591,7 @@ struct Survivor {
 
 fn cell_days(cells: &CalendarView<'_>) -> Vec<u32> {
     (0..cells.len() as Cell)
-        .map(|cell| day_number(midnight(cells.first_observation_day(cell).expect("달력 칸의 첫 관측일")).unix() as f64))
+        .map(|cell| day_number(bar_time(cells.first_observation_day(cell).expect("달력 칸의 첫 관측일"))))
         .collect()
 }
 
@@ -594,9 +618,21 @@ fn retain_custom(survivors: &mut Vec<Survivor>, matched: &[Option<Cell>], found:
     });
 }
 
-fn custom_signal(custom: &CustomLine, calendars: &Calendars<'_>, cell: Cell) -> ScreenerSignal {
+pub(super) fn last_traded_day_before(end: KstDate, day_cells: &[u32], calendar: &[KstDate]) -> Option<KstDate> {
+    let traded = day_cells.partition_point(|&cell| calendar[cell as usize] < end);
+    traded.checked_sub(1).map(|last| calendar[day_cells[last] as usize])
+}
+
+fn custom_signal(custom: &CustomLine, edition: &Edition, calendars: &Calendars<'_>, stock: &Stock<'_>, today: Option<KstDate>, cell: Cell) -> ScreenerSignal {
     let (date, at) = match CalendarPeriod::of(custom.period) {
-        Some(period) => (calendars.of(period).start_day(cell), None),
+        Some(period) => {
+            let cells = calendars.of(period);
+            let end = cells.end_day(cell);
+            let traded_today = today.filter(|&today| today < end && stock.today.is_some_and(|bar| bar.volume > 0));
+            let days = edition.bars(CalendarPeriod::Day);
+            let stored = || last_traded_day_before(end, days.cells(days.range(stock.stored)), &edition.calendar_days);
+            (traded_today.or_else(stored).unwrap_or_else(|| cells.start_day(cell)), None)
+        }
         None => (KstTime::from_unix(cell).kst_date(), Some(api::UnixSeconds(cell))),
     };
     ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(date), at }
@@ -859,7 +895,7 @@ fn matched(
             };
             let matched_at = custom_first_minute.map_or(first_minute_cell, |c| found[c][idx]);
             if !customs.is_empty() {
-                signals.insert(idx, customs.iter().zip(&found).filter_map(|(custom, found)| found[idx].map(|cell| custom_signal(custom, calendars, cell))).collect());
+                signals.insert(idx, customs.iter().zip(&found).filter_map(|(custom, found)| found[idx].map(|cell| custom_signal(custom, edition, calendars, judged[idx], with_today_bars.then_some(as_of), cell))).collect());
             }
             (idx, matched_on, matched_at.map(api::UnixSeconds))
         })
