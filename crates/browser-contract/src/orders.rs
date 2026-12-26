@@ -132,6 +132,9 @@ pub struct TradingOpenOrder {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub after_hours: Option<AfterHoursSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub stop_price: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -333,6 +336,7 @@ pub enum OrderType {
     Limit,
     Market,
     BestLimit,
+    StopLimit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -350,6 +354,9 @@ pub struct OrderPlaceInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub price: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub stop_price: Option<u64>,
     #[serde(default)]
     #[ts(as = "Option<OrderType>", optional)]
     pub order_type: OrderType,
@@ -375,6 +382,9 @@ pub struct OrderModifyInput {
     pub order_no: String,
     #[ts(type = "number")]
     pub price: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub stop_price: Option<u64>,
     #[serde(default)]
     pub confirm_high_value: bool,
 }
