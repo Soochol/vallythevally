@@ -99,6 +99,12 @@ impl Phrases<'_> {
         if grouped { format!("({written})") } else { written }
     }
 
+    fn grouped(&self, id: ExprId) -> String {
+        let written = self.raw(id);
+        let arithmetic = matches!(self.graph.node(id), Node::Arith(..)) && self.graph.ty(id).is_series();
+        if arithmetic { format!("({written})") } else { written }
+    }
+
     fn raw_inner(&self, id: ExprId) -> String {
         if let Some(n) = self.number(id).filter(|_| matches!(self.graph.node(id), Node::Number(_) | Node::Param(_) | Node::Neg(_) | Node::Arith(..)) && !self.graph.ty(id).is_series()) {
             return n;
@@ -174,8 +180,8 @@ impl Phrases<'_> {
             Builtin::Cum => format!("{} 누적", x(0)),
             Builtin::Shift => match self.number(args[1]).as_deref() {
                 Some("0") => x(0),
-                Some("1") => format!("전 봉 {}", x(0)),
-                _ => format!("{} 전 {}", n(1), x(0)),
+                Some("1") => format!("전 봉 {}", self.grouped(args[0])),
+                _ => format!("{} 전 {}", n(1), self.grouped(args[0])),
             },
             Builtin::CrossUp => format!("{} {} 위로 뚫음", subject(&x(0)), object(&x(1))),
             Builtin::CrossDown => format!("{} {} 아래로 뚫음", subject(&x(0)), object(&x(1))),

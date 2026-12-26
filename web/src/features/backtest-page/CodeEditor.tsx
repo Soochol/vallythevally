@@ -7,7 +7,7 @@ import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Exten
 import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
-import { definedNames } from "../custom-indicator/code/lexer";
+import { userNames } from "../custom-indicator/code/lexer";
 import { highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
@@ -56,7 +56,7 @@ const errorLinesField = StateField.define<DecorationSet>({
 
 function buildSyntaxDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  const own = definedNames(view.state.doc.toString());
+  const own = userNames(view.state.doc.toString());
   let lastLine = -1;
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
@@ -65,7 +65,7 @@ function buildSyntaxDecorations(view: EditorView): DecorationSet {
       if (line.number > lastLine) {
         lastLine = line.number;
         let cursor = line.from;
-        for (const token of highlightLine(line.text, own)) {
+        for (const token of highlightLine(line.text, own.at(line.from))) {
           const end = cursor + token.text.length;
           if (token.kind !== "plain" && end > cursor) {
             builder.add(cursor, end, Decoration.mark({ class: `bt-tok-${token.kind}` }));
@@ -348,7 +348,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const from = current.wordStart?.(doc, context.pos);
       const word = from === undefined ? context.matchBefore(NAME_WORD) : from === null ? null : { from, to: context.pos, text: doc.slice(from, context.pos) };
       if (!word || (word.from === word.to && !context.explicit)) return null;
-      const own = definedNames(doc);
+      const own = userNames(doc).at(word.from);
       const entries = current.complete(doc, word.text.normalize("NFC")).filter((entry) => !hiddenByUser(entry, own));
       if (entries.length === 0) return null;
       return {
@@ -365,7 +365,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const name = nameAt(doc, pos);
       if (!name) return null;
       const entry = current.describe(doc, name.normalize("NFC"));
-      if (!entry || hiddenByUser(entry, definedNames(doc))) return null;
+      if (!entry || hiddenByUser(entry, userNames(doc).at(pos))) return null;
       const before = prefixAt(doc, pos);
       const from = pos - before.length;
       return {

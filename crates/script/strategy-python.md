@@ -106,7 +106,7 @@ plot(sma(close, 60), "60일선")
 - 결측과의 산술은 결측이다. 결측과의 비교는 거짓이다. `and`/`or`/`not`에서 결측은 거짓으로 본다.
 - `!=`도 한쪽이 결측이면 거짓이다. 산술 결과가 무한대면 결측이다(`log(0)`, `x / 0`).
 - 창 함수(`sma`, `wma`, `stdev`, `bb_*`, `highest`, `lowest`, `sum`, `mfi`, `vwap_n`, `cci`, `williams_r`, `donchian_*`, `zscore`, `correlation`, `beta`, `poc`, `va_*`)는 창이 차기 전이거나 창 안에 결측이 하나라도 있으면 결측이다. 누적 함수(`ema`, `rsi`, `macd*`, `atr`, `adx`, `di_*`, `keltner_*`)는 결측 봉을 건너뛰고 앞의 상태를 이어 간다.
-- `supertrend`·`psar`는 고가·저가·종가가 결측인 봉을 결측으로 두고 앞의 상태를 이어 간다. `supertrend_up`은 값이 없는 봉에서 거짓이다.
+- `supertrend`·`psar`는 고가·저가·종가가 결측인 봉을 결측으로 두고 앞의 상태를 이어 간다. 그다음 봉의 진폭은 값이 있던 마지막 종가와 견준다. `supertrend_up`은 값이 없는 봉에서 거짓이다.
 - `buy`·`sell`의 `when=`이 결측인 봉은 신호가 없다.
 - 컴파일 때 값을 아는 0으로 나누기는 컴파일 오류다.
 
@@ -120,7 +120,7 @@ plot(sma(close, 60), "60일선")
 | 끝나지 않을 수 있는 반복 | `while True:` | `while`은 쓸 수 없습니다. 끝나지 않을 수 있는 반복이라 막습니다. 상수 횟수 반복은 `for … in range(상수)`를 쓰세요. |
 | 재귀 호출 | `def f(n): return f(n - 1)` | 재귀 호출은 쓸 수 없습니다. `f`가 자기 자신을 부릅니다(`f → f`). |
 | 파일·네트워크·코드 실행 | `open("a")`, `eval(s)`, `exec(s)`, `x.rolling(5)`, `__import__` | `open`은 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다. / 속성 접근 `.rolling`은 쓸 수 없습니다. `.shift(n)`만 받습니다. / `__`로 시작하는 이름은 쓸 수 없습니다. |
-| 미래참조 | `shift(close, -1)`, `close.shift(-2)`, `close[-1]` | 미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `-1`은 아직 오지 않은 봉을 봅니다. |
+| 미래참조 | `shift(close, -1)`, `close.shift(-2)`, `close[-1]` | 미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `-1`은 아직 오지 않은 봉을 봅니다. / `close[…]`의 봉 수는 0 이상이어야 합니다. |
 
 - 재귀는 서로 부르는 경우도 막고, 고리를 `f → g → f`처럼 보인다.
 - 막는 이름 목록: `open`, `eval`, `exec`, `compile`, `input`, `print`, `globals`, `locals`, `vars`, `getattr`, `setattr`, `delattr`, `__import__`, 그리고 `__`로 시작하는 모든 이름.
@@ -191,7 +191,7 @@ plot(sma(close, 60), "60일선")
 | | `vwap_n(n=20)` | 최근 `n`봉의 거래량 가중 평균 가격((고가+저가+종가)÷3 기준) |
 | 모멘텀·추세 | `cci(n=20)` `williams_r(n=14)` | CCI, 윌리엄스 %R(-100~0) |
 | | `adx(n=14)` `di_plus(n=14)` `di_minus(n=14)` | 추세 세기와 방향(Wilder) |
-| | `supertrend(n=10, k=3)` `supertrend_up(n=10, k=3)` | 슈퍼트렌드 선(오름 추세면 아래 띠, 내림 추세면 위 띠)과 오름 추세 여부(참거짓). 띠는 (고가+저가)÷2 ± `k × atr(n)`이고, `atr`이 처음 생기는 봉은 내림 추세다 |
+| | `supertrend(n=10, k=3)` `supertrend_up(n=10, k=3)` | 슈퍼트렌드 선(오름 추세면 아래 띠, 내림 추세면 위 띠)과 오름 추세 여부(참거짓). 띠는 (고가+저가)÷2 ± `k ×` `n`봉 평균 진폭(Wilder)이고, 띠가 처음 생기는 봉은 내림 추세다 |
 | | `psar(start=0.02, step=0.02, limit=0.2)` | 파라볼릭 SAR. 셋 다 0~1이고 첫 봉은 결측 |
 | 채널 | `keltner_upper(n=20, k=2)` `keltner_mid(n=20, k=2)` `keltner_lower(n=20, k=2)` | 켈트너 채널. 가운데는 `ema`, 폭은 `k × atr` |
 | | `donchian_upper(n=20)` `donchian_mid(n=20)` `donchian_lower(n=20)` | 최근 `n`봉(이번 봉 포함) 최고가·가운데·최저가 |

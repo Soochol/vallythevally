@@ -6,7 +6,7 @@ use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step, Variable};
-use josa::particle;
+use josa::{particle, toward};
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 
@@ -37,8 +37,16 @@ struct Merge<'m> {
     span: Span,
     test: ExprId,
     branching: Branching,
+    base: &'m HashMap<String, Value>,
     branches: &'m [Branch],
     otherwise: Option<&'m [Stmt]>,
+}
+
+struct SharedStep {
+    base: ExprId,
+    op: BinaryOp,
+    then: Option<(BinaryOp, ExprId)>,
+    otherwise: Option<(BinaryOp, ExprId)>,
 }
 
 impl Merge<'_> {
@@ -864,7 +872,7 @@ impl<'m> Checker<'m> {
         }
         let mut merged = self.env_values(env);
         for (test, outcome) in tests.iter().zip(outcomes).rev() {
-            let merge = Merge { span, test: *test, branching, branches, otherwise };
+            let merge = Merge { span, test: *test, branching, base: &base, branches, otherwise };
             merged = self.merge_branch(merge, outcome, merged);
         }
         self.env_restore(env, merged);
@@ -904,13 +912,58 @@ impl<'m> Checker<'m> {
     fn merge_values(&mut self, merge: &Merge, name: &str, then: ExprId, otherwise: ExprId) -> Value {
         let (tt, ot) = (self.graph.ty(then), self.graph.ty(otherwise));
         if tt.is_numeric() != ot.is_numeric() {
-            self.report(merge.span, Category::Invalid, format!("{} `if`의 갈래마다 {}{} {}로 달라 합칠 수 없습니다. 참거짓은 `{name} = 1 if 조건 else 0`처럼 숫자로 바꿔 형을 맞추세요.", topic(name), tt.korean(), particle(tt.korean(), "과", "와"), ot.korean()));
+            self.report(merge.span, Category::Invalid, format!("{} `if`의 갈래마다 {}{} {}{} 달라 합칠 수 없습니다. 참거짓은 `{name} = 1 if 조건 else 0`처럼 숫자로 바꿔 형을 맞추세요.", topic(name), tt.korean(), particle(tt.korean(), "과", "와"), ot.korean(), toward(ot.korean())));
             return Value::Poison;
         }
-        match self.select(merge.test, then, otherwise, merge.span) {
-            Ok(id) => Value::Expr(id),
-            Err(Fail) => Value::Poison,
+        let base = match merge.base.get(name) {
+            Some(&Value::Expr(base)) if merge.branching == Branching::Bar => Some(base),
+            _ => None,
+        };
+        let merged = match base.and_then(|base| self.shared_step(base, then, otherwise)) {
+            Some(step) => self.step_once(merge, step),
+            None => self.select(merge.test, then, otherwise, merge.span),
+        };
+        merged.map_or(Value::Poison, Value::Expr)
+    }
+
+    fn shared_step(&self, base: ExprId, then: ExprId, otherwise: ExprId) -> Option<SharedStep> {
+        let taken = |id: ExprId| match *self.graph.node(id) {
+            _ if id == base => Some(None),
+            Node::Arith(op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div), held, by) if held == base => Some(Some((op, by))),
+            _ => None,
+        };
+        let (then, otherwise) = (taken(then)?, taken(otherwise)?);
+        let op = match (then.map(|(op, _)| op), otherwise.map(|(op, _)| op)) {
+            (Some(op), None) | (None, Some(op)) => op,
+            (Some(a), Some(b)) if a == b => a,
+            (Some(BinaryOp::Add | BinaryOp::Sub), Some(BinaryOp::Add | BinaryOp::Sub)) => BinaryOp::Add,
+            _ => return None,
+        };
+        Some(SharedStep { base, op, then, otherwise })
+    }
+
+    fn step_once(&mut self, merge: &Merge, step: SharedStep) -> Check<ExprId> {
+        let then = self.amount(step.op, step.then, merge.span)?;
+        let otherwise = self.amount(step.op, step.otherwise, merge.span)?;
+        let by = self.select(merge.test, then, otherwise, merge.span)?;
+        self.add(Node::Arith(step.op, step.base, by), Ty::Series, merge.span)
+    }
+
+    fn amount(&mut self, op: BinaryOp, taken: Option<(BinaryOp, ExprId)>, span: Span) -> Check<ExprId> {
+        match (taken, op) {
+            (Some((own, by)), _) if own == op => Ok(by),
+            (Some((_, by)), _) => self.negated(by, span),
+            (None, BinaryOp::Add) => {
+                let zero = self.number(0.0, span)?;
+                self.negated(zero, span)
+            }
+            (None, BinaryOp::Sub) => self.number(0.0, span),
+            (None, _) => self.number(1.0, span),
         }
+    }
+
+    fn negated(&mut self, id: ExprId, span: Span) -> Check<ExprId> {
+        self.add(Node::Neg(id), self.graph.ty(id), span)
     }
 
     fn select(&mut self, test: ExprId, then: ExprId, otherwise: ExprId, span: Span) -> Check<ExprId> {
@@ -1094,7 +1147,7 @@ impl<'m> Checker<'m> {
         let mut candidates: Vec<String> = SeriesField::ALL.iter().map(|f| f.name().to_string()).collect();
         candidates.extend(builtins::Builtin::all().map(|b| b.name().to_string()));
         candidates.extend(builtins::PRICE_AVERAGES.iter().map(|a| a.name.to_string()));
-        candidates.extend(["bb".to_string(), "stoch".to_string()]);
+        candidates.extend(builtins::BUNDLES.iter().map(|b| b.name.to_string()));
         candidates.extend(StrategyFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend(DrawFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), "True".to_string(), "False".to_string()]);
@@ -1269,7 +1322,7 @@ impl<'m> Checker<'m> {
 
     fn subscript(&mut self, value: &Expr, index: &Expr, span: Span, locals: Option<&Locals>) -> Check<Value> {
         let (held, lag) = (self.eval(value, locals), self.eval(index, locals));
-        let written = self.snippet(value.span);
+        let written = if value.span.start.line == value.span.end.line { self.snippet(value.span) } else { "x".to_string() };
         let held = held.and_then(|held| self.as_expr(held, value.span));
         let lag = lag.and_then(|lag| match lag {
             Value::Text(_) => self.fail(index.span, Category::Invalid, format!("`{written}[…]`의 봉 수는 숫자여야 하는데 문자열입니다. `{written}[1]`처럼 씁니다.")),

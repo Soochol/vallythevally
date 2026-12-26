@@ -363,6 +363,11 @@ impl Parser<'_> {
         }
     }
 
+    fn after_doubled_sign(&self) -> bool {
+        let sign = |back: usize| self.pos.checked_sub(back).map(|at| &self.tokens[at].kind);
+        matches!((sign(2), sign(1)), (Some(TokenKind::Op("+")), Some(TokenKind::Op("+"))) | (Some(TokenKind::Op("-")), Some(TokenKind::Op("-"))))
+    }
+
     fn doubled_sign(&self) -> Option<(&str, char)> {
         let TokenKind::Name(name) = self.peek() else { return None };
         let sign = match (self.peek_at(1), self.peek_at(2)) {
@@ -414,6 +419,11 @@ impl Parser<'_> {
         let target = self.target(expr)?;
         let value = self.assigned_value(eq, "=")?;
         self.refuse_chain()?;
+        if self.is_op(",") {
+            let span = self.span();
+            self.sync();
+            return self.error(span, Category::OutsideSubset, format!("`{}` 하나에 값을 여럿 담을 수 없습니다. `a, b = 5, 20`처럼 값마다 이름을 쓰세요.", target.name));
+        }
         self.finish_simple(StmtKind::Assign { target, value }, leading)
     }
 
@@ -990,6 +1000,7 @@ impl Parser<'_> {
             TokenKind::Op("[") => self.error(span, Category::OutsideSubset, "리스트 `[…]`는 전략 코드에서 쓰지 않습니다. 여러 값은 `a, b = 5, 20`처럼 이름에 담고, 지난 값은 `x[1]`로 씁니다."),
             TokenKind::Op("{") => self.error(span, Category::OutsideSubset, "딕셔너리·집합 `{…}`는 전략 코드에서 쓰지 않습니다."),
             TokenKind::Op("...") => self.error(span, Category::OutsideSubset, "`...`는 전략 코드에서 쓰지 않습니다."),
+            _ if self.at_statement_end() && self.after_doubled_sign() => self.error(self.previous_span(), Category::OutsideSubset, "`++`·`--`는 전략 코드에서 쓰지 않습니다. `x += 1`을 한 줄에 따로 쓰세요."),
             _ => {
                 let found = self.describe_subject();
                 self.error(span, Category::Syntax, format!("값이 와야 하는데 {found} 왔습니다."))

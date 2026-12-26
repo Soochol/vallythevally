@@ -2,7 +2,7 @@ import type { ScrubField } from "../../../chart/indicators/scrubValue";
 import { FUNCTIONS } from "../dictionary/functions";
 import { keptValid, type Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
-import { blockEnd, boundNames, codeCalls, codeLines, lineAt, targetsOf, type CodeArg, type CodeCall, type CodeToken } from "./lexer";
+import { blockEnd, codeCalls, codeLines, lineAt, targetsOf, userNames, type CodeArg, type CodeCall, type CodeToken } from "./lexer";
 import { freshName } from "./names";
 
 export const MAX_PLOTS = 16;
@@ -67,9 +67,9 @@ const drawLabels = (calls: readonly PlotCall[]): Set<string> => new Set(calls.ma
 export function codeNumbers(source: string): CodeNumber[] {
   const plots = plotCalls(source);
   const lines = codeLines(source);
-  const own = boundNames(source);
+  const own = userNames(source);
   return codeCalls(source).flatMap((call) => {
-    const entry = own.has(call.name) ? undefined : FUNCTIONS.find((one) => one.name === call.name);
+    const entry = own.at(call.from).has(call.name) ? undefined : FUNCTIONS.find((one) => one.name === call.name);
     if (!entry) return [];
     return call.args.flatMap((arg, index) => {
       const spec = arg.keyword === null ? entry.args[index] : entry.args.find((one) => one.name === arg.keyword);

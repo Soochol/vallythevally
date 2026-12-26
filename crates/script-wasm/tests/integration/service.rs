@@ -119,12 +119,14 @@ fn completion_knows_the_names_every_kind_of_assignment_makes() {
 #[test]
 fn a_new_name_the_code_takes_over_is_not_explained_as_the_built_in() {
     for name in ["hl2", "hlc3", "ohlc4", "bb", "stoch"] {
-        let taken = [format!("{name} = close\n"), format!("{name}, other = close, open\n"), format!("def f({name}):\n    return {name}\n"), format!("def f(x):\n    {name} = x\n    return {name}\n"), format!("for {name} in range(2):\n    x = 1\n")];
+        let taken = [format!("{name} = close\n"), format!("{name}, other = close, open\n"), format!("for {name} in range(2):\n    x = 1\n")];
         for source in &taken {
             assert_eq!(service::describe_indicator(source, name), serde_json::Value::Null, "{source}");
             assert!(completed(source, &name[..1]).iter().all(|(found, kind)| found != name || kind.starts_with("user_")), "{source}");
         }
-        assert_eq!(service::describe_indicator("x = close\n", name)["name"], json!(name));
+        for source in ["x = close\n".to_string(), format!("def f({name}):\n    return {name}\n"), format!("def f(x):\n    {name} = x\n    return {name}\n")] {
+            assert_eq!(service::describe_indicator(&source, name)["name"], json!(name), "{source}");
+        }
         assert!(completed("x = close\n", &name[..1]).iter().any(|(found, _)| found == name), "{name}");
     }
     assert_eq!(service::describe_indicator("def bb(x):\n    return x\n", "bb")["kind"], json!("user_function"));

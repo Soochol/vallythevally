@@ -123,9 +123,7 @@ export const isBlankLine = (line: CodeLine) => line.tokens.length === 0;
 
 export const ASSIGN_OPS: readonly string[] = ["=", "+=", "-=", "*=", "/="];
 
-export function targetsOf(line: CodeLine): CodeToken[] {
-  const tokens = line.tokens.filter(isCode);
-  if (tokens[0]?.text === "for") return tokens.slice(1, 2);
+function assignedIn(tokens: readonly CodeToken[]): CodeToken[] {
   const names: CodeToken[] = [];
   let depth = 0;
   for (const token of tokens) {
@@ -136,21 +134,69 @@ export function targetsOf(line: CodeLine): CodeToken[] {
   return [];
 }
 
-export function definedNames(source: string): Set<string> {
-  return new Set(codeLines(source).flatMap((line) => {
-    const [first, second] = line.tokens.filter(isCode);
-    if (first?.text !== "def") return targetsOf(line).map((token) => token.text);
-    return second?.kind === "name" ? [second.text] : [];
-  }));
+function afterColon(tokens: readonly CodeToken[]): readonly CodeToken[] {
+  let depth = 0;
+  const colon = tokens.findIndex((token) => {
+    depth += depthStep(token);
+    return depth === 0 && token.text === ":";
+  });
+  return colon < 0 ? [] : tokens.slice(colon + 1);
 }
 
-export function boundNames(source: string): Set<string> {
-  const params = codeLines(source).flatMap((line) => {
-    const tokens = line.tokens.filter(isCode);
-    if (tokens[0]?.text !== "def") return [];
-    return tokens.filter((token, index) => token.kind === "name" && (tokens[index - 1]?.text === "(" || tokens[index - 1]?.text === ",")).map((token) => token.text);
-  });
-  return new Set([...definedNames(source), ...params]);
+export function targetsOf(line: CodeLine): CodeToken[] {
+  const tokens = line.tokens.filter(isCode);
+  const head = tokens[0]?.text ?? "";
+  if (!["if", "elif", "else", "for", "def"].includes(head)) return assignedIn(tokens);
+  return [...(head === "for" ? tokens.slice(1, 2) : []), ...assignedIn(afterColon(tokens))];
 }
+
+function paramsOf(line: CodeLine): string[] {
+  let depth = 0;
+  return line.tokens.filter(isCode).flatMap((token, index, tokens) => {
+    const before = tokens[index - 1]?.text;
+    const named = token.kind === "name" && depth === 1 && (before === "(" || before === ",");
+    depth += depthStep(token);
+    return named ? [token.text] : [];
+  });
+}
+
+interface DefScope {
+  readonly from: number;
+  readonly to: number;
+  readonly names: ReadonlySet<string>;
+}
+
+export interface UserNames {
+  readonly outside: ReadonlySet<string>;
+  at(offset: number): ReadonlySet<string>;
+}
+
+export function userNames(source: string): UserNames {
+  const lines = codeLines(source);
+  const outside = new Set<string>();
+  const defs: DefScope[] = [];
+  for (const [index, line] of lines.entries()) {
+    const [first, name] = line.tokens.filter(isCode);
+    const inside = defs.at(-1);
+    const targets = targetsOf(line).map((token) => token.text);
+    if (first?.text === "def") {
+      if (name?.kind === "name") outside.add(name.text);
+      defs.push({ from: line.from, to: blockEnd(lines, index), names: new Set([...paramsOf(line), ...targets]) });
+    } else if (inside && line.from < inside.to) {
+      defs[defs.length - 1] = { ...inside, names: new Set([...inside.names, ...targets]) };
+    } else {
+      targets.forEach((target) => outside.add(target));
+    }
+  }
+  return {
+    outside,
+    at(offset) {
+      const scope = defs.find((def) => def.from <= offset && offset <= def.to);
+      return scope ? new Set([...outside, ...scope.names]) : outside;
+    },
+  };
+}
+
+export const definedNames = (source: string): ReadonlySet<string> => userNames(source).outside;
 
 export const isStatement = (source: string) => codeLines(source).some((line) => targetsOf(line).length > 0 || ["def", "if", "for"].includes(line.tokens[0]?.text ?? ""));

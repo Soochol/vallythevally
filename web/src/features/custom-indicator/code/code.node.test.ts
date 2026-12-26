@@ -6,7 +6,9 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
-import { boundNames, definedNames, tokenize } from "./lexer";
+import { highlightLine } from "../../backtest-page/codeText";
+import { argHelpAt } from "../argHelp";
+import { definedNames, tokenize, userNames } from "./lexer";
 import { addPlotLine, codeNumbers, isOwnNumber, plotCalls, relabelForNumber, removeDrawn, renamePlot } from "./plots";
 import { entryOfSnippet, planChartDrop, planDrop, planInsert, type SnippetPlan } from "./snippet";
 
@@ -249,7 +251,31 @@ describe("새 표기", () => {
   it("대입한 이름은 여러 대상, 대입 연산, 들여쓴 줄, 반복 변수, 함수 이름까지 세고 이름 있는 인수와 첨자 안은 세지 않는다", () => {
     const source = 'a, b = 5, 20\nc += close[a]\nif close > open:\n    d = sma(close, n=b)\nfor i in range(3):\n    e -= i\ndef f(g, h=2):\n    return g\nplot(a, color=close > open)';
     expect([...definedNames(source)].sort()).toEqual(["a", "b", "c", "d", "e", "f", "i"]);
-    expect([...boundNames(source)].sort()).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+    expect([...userNames(source).at(source.indexOf("return g"))].sort()).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+  });
+
+  it("한 줄로 쓴 if·for에서 조건의 이름은 세지 않고 대입한 이름만 센다", () => {
+    const source = "x, y = 0, 0\nif close > open: x = 1\nelif hl2 > open: x = 2\nelse: z = 3\nfor i in range(3): y += i";
+    expect([...definedNames(source)].sort()).toEqual(["i", "x", "y", "z"]);
+    const drawn = "x = 0\nif close > open: x = 1\nplot(x)";
+    expect(accepts(drawn)).toBe(true);
+    expect(highlightLine("plot(close)", definedNames(drawn)).find((token) => token.text === "close")?.kind).toBe("builtin");
+    const rsi = 'x = 0\nif rsi(close, 14) > 50: x = 1\nplot(rsi(close, 14), "a")';
+    expect(codeNumbers(rsi)).toHaveLength(2);
+    const typing = "x = 0\nif rsi(close) > 50: x = 1\nplot(rsi(close, ";
+    expect(argHelpAt(typing, typing.length)?.ko).toBe("RSI");
+  });
+
+  it("함수 안의 이름과 인수는 그 함수 안에서만 내장을 가린다", () => {
+    const local = "def f():\n    psar = close\n    return psar\nplot(psar(";
+    expect(argHelpAt(local, local.length)?.ko).toBe("파라볼릭 SAR");
+    expect(accepts(`${local}), "a")`)).toBe(true);
+    expect(script.describeIndicator(`${local}), "a")`, "psar")).not.toBeNull();
+    const param = "def f(hl2, n=max(low, 1)):\n    return hl2\nplot(hl2)";
+    const inside = userNames(param).at(param.indexOf("return"));
+    expect([...inside].sort()).toEqual(["f", "hl2", "n"]);
+    expect(highlightLine("    return hl2", inside).find((token) => token.text === "hl2")?.kind).toBe("plain");
+    expect(userNames(param).at(param.length).has("hl2")).toBe(false);
   });
 
   it.each([

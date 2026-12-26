@@ -146,17 +146,6 @@ fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 
-fn binds(stmts: &[Stmt], name: &str) -> bool {
-    stmts.iter().any(|stmt| {
-        let here = stmt.targets().iter().any(|target| target.name == name);
-        let inside = match &stmt.kind {
-            StmtKind::Def(def) => def.name.name == name || def.params.iter().any(|p| p.name.name == name) || binds(&def.body, name),
-            _ => blocks(stmt).into_iter().any(|body| binds(body, name)),
-        };
-        here || inside
-    })
-}
-
 fn entry_json(entry: &Entry) -> Value {
     json!({"name": entry.name, "kind": entry.kind.wire(), "signature": entry.signature, "doc": entry.doc})
 }
@@ -186,7 +175,7 @@ fn complete_in(mode: Mode, source: &str, prefix: &str) -> Value {
 }
 
 fn taken_over(module: &Module, name: &str) -> bool {
-    can_be_renamed(name) && binds(&module.body, name)
+    can_be_renamed(name) && user_names(module).iter().any(|user| user.name == name)
 }
 
 fn callable(mode: Mode) -> impl Iterator<Item = &'static Entry> {

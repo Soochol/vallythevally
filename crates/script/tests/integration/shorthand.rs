@@ -295,3 +295,43 @@ fn a_name_the_user_takes_wins_over_every_new_built_in() {
 fn a_bundle_that_was_already_a_function_keeps_its_name() {
     has(&with_buy("macd = 1"), script::Category::Invalid, "`macd`");
 }
+
+#[test]
+fn counting_in_a_per_bar_if_stays_small_and_is_the_written_out_sum_bit_for_bit() {
+    let bars = daily();
+    let counted = "total = 0\nfor i in range(60):\n    if close[i] > open[i]:\n        total += 1\nplot(total)\n";
+    let expected = &chart("plot(count(close > open, 60), \"total\")\n", &bars)[0];
+    assert_exact("total", &chart(counted, &bars)[0][59..], &expected[59..]);
+    let scores: String = (1..=40).map(|i| format!("if close > close[{i}]:\n    score += {i}\nelif close < open[{i}]:\n    score -= volume\nelse:\n    score += 0.1\n")).collect();
+    assert!(chart(&format!("score = 0\n{scores}plot(score)\n"), &bars)[0].iter().any(|v| v.is_finite()));
+}
+
+#[test]
+fn a_shared_step_keeps_negative_zero_and_missing_values_bit_for_bit() {
+    let bars = daily();
+    for op in ["+", "-", "*", "/"] {
+        for start in ["(close - close) * -1", "close - 9000", "shift(close, 40)"] {
+            for by in ["0", "-3", "close - open", "shift(open, 90)"] {
+                let short = format!("x = {start}\nif close > open:\n    x {op}= {by}\nplot(x)\nplot(1 / x, \"y\")\n");
+                let long = format!("a = {start}\nx = a {op} ({by}) if close > open else a\nplot(x)\nplot(1 / x, \"y\")\n");
+                if op == "/" && by == "0" {
+                    continue;
+                }
+                for (ours, theirs) in chart(&short, &bars).iter().zip(&chart(&long, &bars)) {
+                    assert_exact(&short, ours, theirs);
+                }
+                for (ours, theirs) in server(&with_buy(&short), &bars).iter().zip(&server(&with_buy(&long), &bars)) {
+                    assert_exact(&short, ours, theirs);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_summary_tells_the_past_of_a_sum_from_the_sum_of_a_past_value() {
+    let said = |source: &str| script::summary::summarize_indicator(&drawn(source))[0].text.clone();
+    assert_eq!(said("plot((close - open)[1], \"x\")"), "차트에 그리기: 전 봉 (종가 - 시가)");
+    assert_eq!(said("plot((close - open)[3], \"x\")"), "차트에 그리기: 3봉 전 (종가 - 시가)");
+    assert_eq!(said("plot(close[1] - open, \"x\")"), "차트에 그리기: 전 봉 종가 - 시가");
+}

@@ -1,4 +1,4 @@
-import { codeCalls, definedNames, tokenize, type CodeCall } from "./code/lexer";
+import { codeCalls, userNames, tokenize, type CodeCall } from "./code/lexer";
 import { findEntry } from "./dictionary/dictionary";
 import type { DictionaryEntry } from "./dictionary/types";
 
@@ -33,9 +33,9 @@ function activeIndex(source: string, { call, entry }: Known, offset: number): nu
 }
 
 export function argHelpAt(source: string, offset: number): ArgHelp | null {
-  const own = definedNames(source);
+  const own = userNames(source);
   const known = codeCalls(source).flatMap((call): Known[] => {
-    const entry = own.has(call.name) ? undefined : findEntry(call.name);
+    const entry = own.at(call.from).has(call.name) ? undefined : findEntry(call.name);
     return entry && entry.args.length > 0 ? [{ call, entry }] : [];
   });
   const found = known.filter(({ call }) => call.open < offset && offset <= call.to).at(-1);

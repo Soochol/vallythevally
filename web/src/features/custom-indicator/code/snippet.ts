@@ -2,7 +2,7 @@ import { ENTRIES, findEntry } from "../dictionary/dictionary";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
-import { ASSIGN_OPS, blockEnd, boundNames, codeCalls, codeLines, continuesBlock, definedNames, isBlankLine, isCode, isStatement, lineAt, targetsOf, tokenize } from "./lexer";
+import { ASSIGN_OPS, blockEnd, codeCalls, codeLines, continuesBlock, definedNames, isBlankLine, isCode, isStatement, lineAt, targetsOf, tokenize, userNames } from "./lexer";
 import { freshName } from "./names";
 import { drawCalls, labelChange, plotCalls, quoted } from "./plots";
 
@@ -146,7 +146,7 @@ function wrapped(entry: DictionaryEntry, inner: string): string | null {
 
 function targetPlan(source: string, target: Target, entry: DictionaryEntry): SnippetPlan | null {
   const old = source.slice(target.from, target.to);
-  const known = boundNames(source).has(target.name) ? undefined : findEntry(target.name);
+  const known = userNames(source).at(target.from).has(target.name) ? undefined : findEntry(target.name);
   const named = known?.ko ?? target.name;
   if (entry.kind === "material" && !target.call) {
     if (known?.name === entry.name) return planned(source, "same", [], `이미 ${entry.ko}입니다`);

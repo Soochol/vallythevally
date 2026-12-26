@@ -302,5 +302,5 @@ impl Mode {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name())).chain(crate::builtins::PRICE_AVERAGES.iter().map(|a| a.name)).chain(["bb", "stoch"])
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name())).chain(crate::builtins::PRICE_AVERAGES.iter().map(|a| a.name)).chain(crate::builtins::BUNDLES.iter().map(|b| b.name))
 }

@@ -515,7 +515,7 @@ pub(crate) struct Bundle {
     pub example: &'static str,
 }
 
-const BUNDLES: [Bundle; 3] = [
+pub(crate) const BUNDLES: [Bundle; 3] = [
     Bundle { name: "macd", outputs: &[Builtin::Macd, Builtin::MacdSignal, Builtin::MacdHist], example: "선, 신호, 막대 = macd(close)" },
     Bundle { name: "bb", outputs: &[Builtin::BbUpper, Builtin::BbMid, Builtin::BbLower], example: "위, 가운데, 아래 = bb(close, 20, 2)" },
     Bundle { name: "stoch", outputs: &[Builtin::StochK, Builtin::StochD], example: "k, d = stoch()" },
