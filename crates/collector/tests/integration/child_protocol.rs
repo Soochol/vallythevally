@@ -18,7 +18,7 @@ use shared_data::{CollectorPaths, FlowCursor, flow_path};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -30,6 +30,7 @@ const TRADE_FRAME: &str = r#"{"trnm":"REAL","data":[{"type":"0B","item":"000001_
 const MARKET_FRAME: &str = r#"{"trnm":"REAL","data":[{"type":"0s","item":"","name":"장시작시간","values":{"215":"3","20":"090000","214":"000000"}}]}"#;
 const MARKET_HOURS_CLOCK: &str = "20261123150000";
 const PRE_OPEN_CLOCK: &str = "20261123003000";
+const LOGIN_REPLIES: u64 = 1;
 const WAIT: Duration = Duration::from_secs(30);
 
 struct Kiwoom {
@@ -37,25 +38,32 @@ struct Kiwoom {
     received: Arc<Mutex<Vec<Value>>>,
     pushes: Arc<Mutex<Option<mpsc::UnboundedSender<Message>>>>,
     rejected_tokens: Arc<Mutex<HashSet<String>>>,
+    replies: Arc<Semaphore>,
 }
 
 impl Kiwoom {
     async fn start() -> Kiwoom {
+        Kiwoom::start_with_replies(Semaphore::MAX_PERMITS).await
+    }
+
+    async fn start_with_replies(allowed: usize) -> Kiwoom {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let kiwoom = Kiwoom {
             url: format!("ws://{}", listener.local_addr().unwrap()),
             received: Arc::default(),
             pushes: Arc::default(),
             rejected_tokens: Arc::default(),
+            replies: Arc::new(Semaphore::new(allowed)),
         };
         let (received, pushes, rejected) = (kiwoom.received.clone(), kiwoom.pushes.clone(), kiwoom.rejected_tokens.clone());
+        let replies = kiwoom.replies.clone();
         tokio::spawn(async move {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
                 let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else { continue };
                 let (push, mut pushed) = mpsc::unbounded_channel();
                 *pushes.lock().unwrap() = Some(push);
-                let (received, rejected) = (received.clone(), rejected.clone());
+                let (received, rejected, replies) = (received.clone(), rejected.clone(), replies.clone());
                 tokio::spawn(async move {
                     loop {
                         tokio::select! {
@@ -67,6 +75,7 @@ impl Kiwoom {
                                 let refused = trnm == "LOGIN" && rejected.lock().unwrap().contains(request["token"].as_str().unwrap());
                                 let code = if refused { 8005 } else { 0 };
                                 let ack = json!({"trnm": trnm, "return_code": code, "return_msg": ""});
+                                replies.acquire().await.unwrap().forget();
                                 if socket.send(Message::Text(ack.to_string().into())).await.is_err() {
                                     return;
                                 }
@@ -90,6 +99,10 @@ impl Kiwoom {
 
     fn push(&self, text: &str) {
         self.pushes.lock().unwrap().as_ref().unwrap().send(Message::Text(text.to_owned().into())).unwrap();
+    }
+
+    fn allow_replies(&self, count: usize) {
+        self.replies.add_permits(count);
     }
 
     fn reject_token(&self, token: &str) {
@@ -178,6 +191,19 @@ impl Collector {
         panic!("기다린 사건이 오지 않았다: {what}: {:?}", self.seen);
     }
 
+    fn frames_reported(&self) -> u64 {
+        self.seen.iter().map(|event| if let Event::Heartbeat { frames, .. } = event { *frames } else { 0 }).sum()
+    }
+
+    async fn until_frames_since_start(&mut self, expected: u64) {
+        while self.frames_reported() < expected {
+            if let Event::Down { reason } = self.next_event().await {
+                panic!("프레임 {expected}개를 받기 전에 연결이 끊겼다({reason}): {:?}", self.seen);
+            }
+        }
+        assert_eq!(self.frames_reported(), expected, "{:?}", self.seen);
+    }
+
     async fn finish(mut self) -> (ExitStatus, String, tempfile::TempDir, Vec<Event>) {
         drop(self.stdin.take());
         while let Ok(Ok(Some(line))) = timeout(WAIT, self.lines.next_line()).await {
@@ -245,16 +271,8 @@ async fn the_child_walks_hello_token_login_register_live_and_stores_a_frame_in_i
     assert_eq!(kiwoom.requests("REG")[0]["data"][0]["item"][0], "000001_AL");
 
     kiwoom.push(REAL_FRAME);
-    let mut frames = 0;
-    let mut last_state = SessionState::WaitingForToken;
-    while frames < 5 {
-        if let Event::Heartbeat { frames: seen, state, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-            last_state = state;
-        }
-    }
-    assert_eq!(frames, 5, "LOGIN 응답 1 + REG 응답 3 + REAL 1");
-    assert_eq!(last_state, SessionState::Live);
+    child.until_frames_since_start(LOGIN_REPLIES + 3 + 1).await;
+    assert!(matches!(child.seen.last(), Some(Event::Heartbeat { state: SessionState::Live, .. })), "{:?}", child.seen);
 
     child.send(&DaemonCommand::Shutdown).await;
     let (status, stderr, data, events) = child.finish().await;
@@ -273,6 +291,21 @@ async fn the_child_walks_hello_token_login_register_live_and_stores_a_frame_in_i
         .collect();
     assert!(stored.contains(&RawContent::Frame(REAL_FRAME.to_owned())), "{stored:?}");
     assert!(stored.contains(&RawContent::Live));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn heartbeats_sent_while_replies_are_late_still_add_up_to_every_frame() {
+    let kiwoom = Kiwoom::start_with_replies(2).await;
+    let mut child = spawn_child_at(&kiwoom, &[], Some(MARKET_HOURS_CLOCK));
+    child.send(&stock_registration("r1", 120)).await;
+    child.send(&token_command(TOKEN, 1)).await;
+    child.until_frames_since_start(2).await;
+    kiwoom.allow_replies(2);
+    child.until("live", |event| matches!(event, Event::Live)).await;
+    kiwoom.push(REAL_FRAME);
+    child.until_frames_since_start(LOGIN_REPLIES + 3 + 1).await;
+    child.send(&DaemonCommand::Shutdown).await;
+    assert_eq!(child.finish().await.0.code(), Some(0));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -326,12 +359,7 @@ async fn no_token_value_reaches_stdout_stderr_or_the_raw_files() {
     child.send(&stock_registration("r1", 2)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
     kiwoom.push(REAL_FRAME);
-    let mut frames = 0u64;
-    while frames < 3 {
-        if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-        }
-    }
+    child.until_frames_since_start(LOGIN_REPLIES + 1 + 1).await;
     child.send_line(&format!("{{\"v\":1,\"cmd\":\"token\",\"token\":\"{TOKEN}\",\"generation\":\"not a number\"}}\n")).await;
     let halted = child.until("halted", |event| matches!(event, Event::Halted { .. })).await;
     let (status, stderr, data, events) = child.finish().await;
@@ -484,12 +512,7 @@ async fn a_child_given_a_shared_folder_writes_its_one_minute_bars_before_it_exit
     child.send(&stock_registration("r1", 1)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
     kiwoom.push(TRADE_FRAME);
-    let mut frames = 0u64;
-    while frames < 3 {
-        if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-        }
-    }
+    child.until_frames_since_start(LOGIN_REPLIES + 1 + 1).await;
     child.send(&DaemonCommand::Shutdown).await;
     let (status, stderr, ..) = child.finish().await;
     assert_eq!(status.code(), Some(0), "{stderr}");
@@ -514,12 +537,7 @@ async fn a_child_discards_future_minute_bars_when_clock_is_before_frame_time() {
     child.send(&stock_registration("r1", 1)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
     kiwoom.push(TRADE_FRAME);
-    let mut frames = 0u64;
-    while frames < 3 {
-        if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-        }
-    }
+    child.until_frames_since_start(LOGIN_REPLIES + 1 + 1).await;
     child.send(&DaemonCommand::Shutdown).await;
     let (status, stderr, ..) = child.finish().await;
     assert_eq!(status.code(), Some(0), "{stderr}");
@@ -534,12 +552,7 @@ async fn a_child_without_a_shared_folder_writes_no_minute_bars() {
     child.send(&stock_registration("r1", 1)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
     kiwoom.push(TRADE_FRAME);
-    let mut frames = 0u64;
-    while frames < 3 {
-        if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-        }
-    }
+    child.until_frames_since_start(LOGIN_REPLIES + 1 + 1).await;
     child.send(&DaemonCommand::Shutdown).await;
     let (status, _, data, _) = child.finish().await;
     assert_eq!(status.code(), Some(0));
@@ -625,13 +638,7 @@ async fn a_child_writes_all_new_flow_kinds_readable_by_collected() {
         kiwoom.push(&payload.to_string());
     }
 
-    let mut frames = 0u64;
-    while frames < TOTAL_FRAMES + 3 {
-        if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
-            frames += seen;
-        }
-    }
-    assert_eq!(frames, TOTAL_FRAMES + 3);
+    child.until_frames_since_start(LOGIN_REPLIES + 2 + TOTAL_FRAMES).await;
 
     child.send(&DaemonCommand::Shutdown).await;
     let (status, stderr, data, _) = child.finish().await;
