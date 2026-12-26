@@ -580,7 +580,7 @@ for (const width of [320, 360]) {
   });
 }
 
-test("연동 색이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
+test("연동 그룹이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
   const layout = scenario.documents.layout();
   scenario.documents.saveLayout({
     ...layout,

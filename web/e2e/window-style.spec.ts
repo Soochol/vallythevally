@@ -79,7 +79,7 @@ const LADDER_PROPOSAL = { toolbar: 32, summary: 28, quantityRow: 36, colhead: 22
 
 const SEARCH = '[title*="눌러서 종목 변경"]';
 const search: PopoverOpen = { name: "종목 찾기", open: SEARCH };
-const link: PopoverOpen = { name: "연동 색", open: ".link-dot" };
+const link: PopoverOpen = { name: "연동 그룹", open: ".link-dot" };
 
 const STYLE: Record<string, WindowStyle> = {
   "차트": {

@@ -844,7 +844,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
   view.client.clear();
 });
 
-test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10호가창은 실시간을 유지하면서 하단에 안내를 표시한다", async () => {
+test("다른 연동 그룹에서 틱 복기가 실행 중이면 같은 종목의 10호가창은 실시간을 유지하면서 하단에 안내를 표시한다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-25T10:00:00+09:00"));
   setupOrderEnv();
@@ -891,7 +891,7 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
     const stripB = bookB.querySelector('[data-testid="replay-strip"]');
     expect(stripB?.getAttribute("data-kind")).toBe("live");
     expect(stripB?.getAttribute("data-tone")).toBe("info");
-    expect(stripB?.textContent).toBe("실시간 · 다른 연동 색에서 틱 복기 중");
+    expect(stripB?.textContent).toBe("실시간 · 다른 연동 그룹에서 틱 복기 중");
   });
   expect(bookB.querySelector('[data-testid="price-ladder"]')).not.toBeNull();
 

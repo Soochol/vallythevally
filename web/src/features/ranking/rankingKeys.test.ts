@@ -186,7 +186,7 @@ test("연동 차트가 있는 순위 창은 commit으로 즉시 차트 종목을
   stopConnect();
 });
 
-test("차트 없는 연동 색에 따라가는 창이 있으면 groupSymbols를 갱신하고 그 종목 기준으로 이동한다", () => {
+test("차트 없는 연동 그룹에 따라가는 창이 있으면 groupSymbols를 갱신하고 그 종목 기준으로 이동한다", () => {
   const { cell, ranking } = setupLayoutWithRanking("c");
   useLayoutStore.getState().openWindow("program", undefined, { link: "c" });
   const queryClient = new QueryClient();
@@ -203,7 +203,7 @@ test("차트 없는 연동 색에 따라가는 창이 있으면 groupSymbols를 
   stopConnect();
 });
 
-test("연동 색에 따라가는 창이 없으면 차트를 바꾸지 않고 창 안 선택으로 줄을 옮긴다", () => {
+test("연동 그룹에 따라가는 창이 없으면 차트를 바꾸지 않고 창 안 선택으로 줄을 옮긴다", () => {
   const { cell, ranking } = setupLayoutWithRanking("b");
   const queryClient = new QueryClient();
   const activeRow = createRankingActiveRowStore(ranking);
@@ -277,7 +277,7 @@ test("목록에 없는 종목 줄로 옮기면 알림만 보이고 선택을 유
   stopConnect();
 });
 
-test("미연결 또는 따라가는 창 없는 연동 색에서 다른 연동 색을 다녀오면 옛 창 안 선택이 되살아나지 않는다", () => {
+test("미연결 또는 따라가는 창 없는 연동 그룹에서 다른 연동 그룹을 다녀오면 옛 창 안 선택이 되살아나지 않는다", () => {
   const queryClient = new QueryClient();
   const kiaRow = makeRow(5, "000270", "기아");
 

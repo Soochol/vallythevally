@@ -81,7 +81,7 @@ export function chartWithSymbol(chart: ChartWindowState, symbol: SymbolCode): Ch
   return chart.symbol === symbol ? chart : { ...chart, symbol };
 }
 
-export const linkLabel = (link: LinkColor): string => link.toUpperCase();
+export const linkLabel = (link: LinkColor): string => String(LINK_COLORS.indexOf(link) + 1);
 
 export const linkedWindowCount = (windows: readonly WindowState[], link: LinkColor, except: WindowId): number =>
   windows.filter((w) => w.link === link && w.id !== except).length;

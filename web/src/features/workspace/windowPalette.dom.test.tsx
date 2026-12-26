@@ -41,7 +41,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(menu.querySelector(".window-palette-link")).toBeNull();
     expect(menu.textContent).not.toContain("↙");
     expect(menu.textContent).not.toContain("↗");
-    expect(menu.textContent).not.toContain("연동 색");
+    expect(menu.textContent).not.toContain("연동 그룹");
     expect(menu.textContent).not.toContain("종목을 따름");
     expect(menu.textContent).not.toContain("종목을 보냄");
 
@@ -118,7 +118,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(menu.querySelector(".window-palette-link")).toBeNull();
     expect(menu.textContent).not.toContain("↙");
     expect(menu.textContent).not.toContain("↗");
-    expect(menu.textContent).not.toContain("연동 색");
+    expect(menu.textContent).not.toContain("연동 그룹");
     expect(menu.textContent).not.toContain("종목을 따름");
     expect(menu.textContent).not.toContain("종목을 보냄");
     expect(menu.textContent).toContain("누른 채 고르면 열어 둠");

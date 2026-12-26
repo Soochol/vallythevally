@@ -44,7 +44,7 @@ const CROSSHAIR_CHOICES = [
   { value: "off", label: "끔" },
   { value: "all", label: "모든 차트" },
   { value: "symbol", label: "같은 종목" },
-  { value: "link", label: "같은 연동 색" },
+  { value: "link", label: "같은 연동 그룹" },
 ] as const satisfies readonly SelectOption<CrosshairChoice>[];
 
 const extremeChoiceOf = ({ showExtremes, extremeBasis }: Pick<ChartSettings, "showExtremes" | "extremeBasis">): ExtremeChoice => (showExtremes ? extremeBasis : "off");
