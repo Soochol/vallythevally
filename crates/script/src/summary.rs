@@ -4,7 +4,7 @@ use crate::graph::{ExprId, Graph, Node, number_text};
 use crate::indicator::{Indicator, MarkAt};
 use crate::limits;
 use josa::{particle, toward};
-use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
+use crate::program::{Action, FillAt, Holdout, Param, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -364,7 +364,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 };
                 format!("「{name}」 {} 전략{range}, 시작 자산 {capital}{compared}.", period_name(*period))
             }
-            Action::Buy { when, rank, max_positions, size } => {
+            Action::Buy { when, rank, max_positions, size, at } => {
                 let size = match size {
                     Sizing::Equal => "같은 비중".to_string(),
                     Sizing::Fraction(f) => format!("자산의 {}%", phrases.graph.constant(*f).map_or_else(|| "?".into(), |v| number_text(v * 100.0))),
@@ -372,7 +372,11 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                     Sizing::Volatility { target, .. } => format!("연 변동성 {}%에 맞춘 비중", value(*target)),
                 };
                 let ranked = rank.map(|r| format!(" 후보가 많으면 {} 큰 순.", phrases.phrase(r))).unwrap_or_default();
-                format!("매수: {}일 때 다음 봉 시가에 산다. 최대 {}종목, {size}.{ranked}", phrases.phrase(*when), value(*max_positions))
+                let fill = match at {
+                    FillAt::Open => "다음 봉 시가",
+                    FillAt::Close => "그 봉 종가",
+                };
+                format!("매수: {}일 때 {fill}에 산다. 최대 {}종목, {size}.{ranked}", phrases.phrase(*when), value(*max_positions))
             }
             Action::Sell { when, label } => {
                 let label = label.as_ref().map(|l| format!("({l})")).unwrap_or_default();
@@ -384,7 +388,11 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 _ => format!("익절: 평균 단가보다 {}% 오르면 판다.", value(*pct)),
             },
             Action::TrailingStop { pct } => format!("트레일링: 보유 뒤 최고가보다 {}% 내리면 판다.", value(*pct)),
-            Action::TimeStop { bars } => format!("시간 청산: 진입 뒤 {}봉이 지나면 판다.", value(*bars)),
+            Action::TimeStop { bars, at: FillAt::Open } => format!("시간 청산: 진입 뒤 {}봉이 지나면 판다.", value(*bars)),
+            Action::TimeStop { bars, at: FillAt::Close } => match value(*bars).as_str() {
+                "0" => "시간 청산: 산 봉의 종가에 판다.".into(),
+                bars => format!("시간 청산: 산 봉에서 {bars}봉 뒤 종가에 판다."),
+            },
             Action::Costs { commission, slippage, tax } => {
                 costs_written = true;
                 match tax {

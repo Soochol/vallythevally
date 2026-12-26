@@ -8,7 +8,7 @@ use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, n
 use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step, Variable};
 use josa::{particle, toward};
 use crate::limits;
-use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
+use crate::program::{Action, ActionAt, Benchmark, Every, FillAt, Holdout, Param, Period, Program, Sizing};
 
 const OUTSIDE_SERIES_IN_TF: &str = "`tf` 안의 식은 그 주기의 봉으로 계산합니다. 바깥에서 만든 계열 변수는 쓸 수 없으니 `tf(\"1W\", sma(close, 20))`처럼 안에서 계열을 직접 쓰세요.";
 
@@ -145,6 +145,14 @@ struct Checker<'m> {
     conditional: Option<Branching>,
     frame: Option<Period>,
     tf_calls: Vec<(Period, Span)>,
+    buy_at_close: Option<Span>,
+    time_stop_at_close: Option<CloseStop>,
+}
+
+struct CloseStop {
+    at: Span,
+    bars: ExprId,
+    bars_span: Span,
 }
 
 fn walk<'m>(mode: Mode, source: &'m str, module: &'m Module, diagnostics: Diagnostics) -> Checker<'m> {
@@ -177,6 +185,8 @@ fn walk<'m>(mode: Mode, source: &'m str, module: &'m Module, diagnostics: Diagno
         conditional: None,
         frame: None,
         tf_calls: Vec::new(),
+        buy_at_close: None,
+        time_stop_at_close: None,
     };
     checker.find_recursion(module);
     for stmt in &module.body {
@@ -191,6 +201,7 @@ fn walk<'m>(mode: Mode, source: &'m str, module: &'m Module, diagnostics: Diagno
 pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Program, Diagnostics> {
     let mut checker = walk(Mode::Strategy, source, module, diagnostics);
     checker.check_minute_strategy();
+    checker.check_fill_times();
     checker.check_tf_periods();
     checker.check_required_call();
     if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
@@ -1632,6 +1643,41 @@ impl<'m> Checker<'m> {
         }
     }
 
+    fn check_fill_times(&mut self) {
+        let minute = self.actions.iter().find_map(|a| match &a.action {
+            Action::Strategy { period, .. } if period.is_minute() => Some(*period),
+            _ => None,
+        });
+        let rebalances = self.actions.iter().any(|a| matches!(a.action, Action::Rebalance { .. }));
+        let at_close: Vec<Span> = self.buy_at_close.into_iter().chain(self.time_stop_at_close.as_ref().map(|stop| stop.at)).collect();
+        for at in at_close {
+            if let Some(period) = minute {
+                self.report(at, Category::NotYet, format!("분봉 전략(`{}`)의 종가 체결(`at=\"close\"`)은 아직 지원하지 않는 기능입니다.", period.code()));
+            } else if rebalances {
+                self.report(at, Category::Invalid, "`rebalance`는 주기 마지막 봉에 정해 다음 봉 시가에 바꿔 담으므로 `at=\"close\"`를 함께 쓸 수 없습니다.");
+            }
+        }
+        if self.buy_at_close.is_some()
+            && let Some(stop) = &self.time_stop_at_close
+            && self.graph.constant_bounds(stop.bars).is_some_and(|bounds| bounds.into_iter().any(|bars| bars < 1.0))
+        {
+            self.report(stop.bars_span, Category::Invalid, "신호일 종가에 사면 산 봉의 종가에 팔 수 없습니다. `time_stop`의 `bars`는 1 이상이어야 합니다.");
+        }
+    }
+
+    fn fill_at(&mut self, function: StrategyFunction, slot: Option<(Value, Span)>, span: Span) -> Check<(FillAt, Span)> {
+        let name = function.name();
+        match slot {
+            None => Ok((FillAt::Open, span)),
+            Some((Value::Text(code), at_span)) => match FillAt::ALL.into_iter().find(|at| at.code() == code) {
+                Some(at) => Ok((at, at_span)),
+                None => self.fail(at_span, Category::Invalid, format!("`{name}`의 `at`은 \"open\"·\"close\" 가운데 하나입니다: \"{code}\"")),
+            },
+            Some((Value::Poison, _)) => Err(Fail),
+            Some((_, at_span)) => self.fail(at_span, Category::Invalid, format!("`{name}`의 `at`은 \"open\"이나 \"close\"입니다.")),
+        }
+    }
+
     fn check_tf_periods(&mut self) {
         let base = self.actions.iter().find_map(|a| if let Action::Strategy { period, .. } = &a.action { Some(*period) } else { None }).unwrap_or(Period::Day);
         let rank = |p: Period| Period::ALL.iter().position(|q| *q == p).unwrap_or(0);
@@ -2245,7 +2291,7 @@ impl<'m> Checker<'m> {
                 Ok(Action::Strategy { name, period, start, end, capital, benchmark })
             }
             StrategyFunction::Buy => {
-                let (when_slot, rank_slot, max_slot, size_slot) = (next(), next(), next(), next());
+                let (when_slot, rank_slot, max_slot, size_slot, at_slot) = (next(), next(), next(), next(), next());
                 let when = self.required(f, when_slot, "when", span).and_then(|s| self.condition(f, "when", s));
                 let rank = match rank_slot {
                     None => Ok(None),
@@ -2267,7 +2313,11 @@ impl<'m> Checker<'m> {
                     Some((Value::Sizing(sizing), _)) => Ok(sizing),
                     Some((value, arg_span)) => self.as_expr(value, arg_span).and_then(|id| self.number_in(id, arg_span, "`buy`의 `size`", Range::open_low(0.0, 1.0)).map(|_| Sizing::Fraction(id))),
                 };
-                Ok(Action::Buy { when: when?, rank: rank?, max_positions: max_positions?, size: size? })
+                let (at, at_span) = self.fill_at(f, at_slot, span)?;
+                if at == FillAt::Close {
+                    self.buy_at_close = Some(at_span);
+                }
+                Ok(Action::Buy { when: when?, rank: rank?, max_positions: max_positions?, size: size?, at })
             }
             StrategyFunction::Sell => {
                 let (when_slot, label_slot) = (next(), next());
@@ -2287,15 +2337,24 @@ impl<'m> Checker<'m> {
                 })
             }
             StrategyFunction::TimeStop => {
-                let (value, arg_span) = self.required(f, next(), "bars", span)?;
+                let (bars_slot, at_slot) = (next(), next());
+                let (value, arg_span) = self.required(f, bars_slot, "bars", span)?;
                 let id = self.as_expr(value, arg_span)?;
                 let ty = self.graph.ty(id);
                 if ty != Ty::Number {
                     let text = self.snippet(arg_span);
                     return self.fail(arg_span, Category::Invalid, format!("`time_stop`의 `bars`는 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
                 }
-                self.integer_in(id, arg_span, "`time_stop`의 `bars`", 1.0, limits::LENGTH_MAX)?;
-                Ok(Action::TimeStop { bars: id })
+                let (at, at_span) = self.fill_at(f, at_slot, span)?;
+                let low = match at {
+                    FillAt::Open => 1.0,
+                    FillAt::Close => 0.0,
+                };
+                self.integer_in(id, arg_span, "`time_stop`의 `bars`", low, limits::LENGTH_MAX)?;
+                if at == FillAt::Close {
+                    self.time_stop_at_close = Some(CloseStop { at: at_span, bars: id, bars_span: arg_span });
+                }
+                Ok(Action::TimeStop { bars: id, at })
             }
             StrategyFunction::Costs => {
                 let (commission_slot, slippage_slot, tax_slot) = (next(), next(), next());

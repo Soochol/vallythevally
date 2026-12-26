@@ -1,7 +1,7 @@
 use crate::support;
 
 use script::graph::Ty;
-use script::program::Action;
+use script::program::{Action, FillAt};
 use script::{Blocked, Category};
 use support::{compiled, has, only, with_buy};
 
@@ -417,4 +417,66 @@ fn holdout_accepts_a_percentage_or_start_date_once() {
     has("p = param(30, 10, 50)\nbuy(when=close > open)\nholdout(p)\n", Category::Invalid, "`param`을 쓸 수 없습니다");
     has("buy(when=close > open)\nholdout(from=\"2023-13-01\")\n", Category::Invalid, "YYYY-MM-DD");
     has("buy(when=close > open)\nholdout(20)\nholdout(30)\n", Category::Invalid, "`holdout`는 한 번만 쓸 수 있습니다");
+}
+
+#[test]
+fn buy_and_time_stop_read_at_and_default_to_the_open() {
+    let at = |source: &str| {
+        let program = compiled(source);
+        let buy = program.actions.iter().find_map(|a| if let Action::Buy { at, .. } = a.action { Some(at) } else { None }).unwrap();
+        let stop = program.actions.iter().find_map(|a| if let Action::TimeStop { at, .. } = a.action { Some(at) } else { None }).unwrap();
+        (buy, stop)
+    };
+    assert_eq!(at("buy(when=close > open)\ntime_stop(3)"), (FillAt::Open, FillAt::Open));
+    assert_eq!(at("buy(when=close > open, at=\"open\")\ntime_stop(3, at=\"open\")"), (FillAt::Open, FillAt::Open));
+    assert_eq!(at("buy(when=close > open, at=\"close\")\ntime_stop(3, at=\"close\")"), (FillAt::Close, FillAt::Close));
+    assert_eq!(at("time_stop(3, at=\"close\")\nbuy(when=close > open)"), (FillAt::Open, FillAt::Close));
+}
+
+#[test]
+fn an_at_other_than_open_or_close_is_an_error_at_that_argument() {
+    for (source, line, col, message) in [
+        ("buy(when=close > open, at=\"high\")", 1, 27, "`buy`의 `at`은 \"open\"·\"close\" 가운데 하나입니다: \"high\""),
+        ("buy(when=close > open)\ntime_stop(3, at=\"Close\")", 2, 17, "`time_stop`의 `at`은 \"open\"·\"close\" 가운데 하나입니다: \"Close\""),
+        ("buy(when=close > open, at=1)", 1, 27, "`buy`의 `at`은 \"open\"이나 \"close\"입니다."),
+    ] {
+        let error = only(source);
+        assert_eq!((error.category, error.message.as_str(), error.span.start.line, error.span.start.col), (Category::Invalid, message, line, col), "{source}");
+    }
+    has("buy(when=close > open)\ntime_stop(3, \"close\")", Category::Invalid, "`time_stop`는 위치 인수 1개를 받는데 2개");
+}
+
+#[test]
+fn zero_bars_is_allowed_only_for_an_open_buy_sold_at_the_close() {
+    compiled("buy(when=close > open)\ntime_stop(0, at=\"close\")");
+    compiled("buy(when=close > open, at=\"open\")\nn = param(1, 0, 5)\ntime_stop(n, at=\"close\")");
+    compiled("buy(when=close > open, at=\"close\")\nn = param(2, 1, 5)\ntime_stop(n, at=\"close\")");
+    let ordinary = "`time_stop`의 `bars`는 1 이상 5000 이하의 정수여야 합니다: 0";
+    let same_bar = "신호일 종가에 사면 산 봉의 종가에 팔 수 없습니다. `time_stop`의 `bars`는 1 이상이어야 합니다.";
+    for (source, line, col, message) in [
+        ("buy(when=close > open)\ntime_stop(0)", 2, 11, ordinary),
+        ("buy(when=close > open, at=\"close\")\ntime_stop(0)", 2, 11, ordinary),
+        ("buy(when=close > open, at=\"close\")\ntime_stop(0, at=\"close\")", 2, 11, same_bar),
+        ("time_stop(0, at=\"close\")\nbuy(when=close > open, at=\"close\")", 1, 11, same_bar),
+        ("buy(when=close > open, at=\"close\")\nn = param(1, 0, 5)\ntime_stop(n, at=\"close\")", 3, 11, same_bar),
+    ] {
+        let error = only(source);
+        assert_eq!((error.category, error.message.as_str(), error.span.start.line, error.span.start.col), (Category::Invalid, message, line, col), "{source}");
+    }
+}
+
+#[test]
+fn filling_at_the_close_is_refused_for_minute_and_rebalancing_strategies() {
+    let minute = "분봉 전략(`5m`)의 종가 체결(`at=\"close\"`)은 아직 지원하지 않는 기능입니다.";
+    let rebalance = "`rebalance`는 주기 마지막 봉에 정해 다음 봉 시가에 바꿔 담으므로 `at=\"close\"`를 함께 쓸 수 없습니다.";
+    for (source, category, line, col, message) in [
+        ("strategy(\"a\", period=\"5m\")\nbuy(when=close > open, at=\"close\")", Category::NotYet, 2, 27, minute),
+        ("strategy(\"a\", period=\"5m\")\nbuy(when=close > open)\ntime_stop(3, at=\"close\")", Category::NotYet, 3, 17, minute),
+        ("buy(when=close > open, at=\"close\")\nrebalance(every=\"weekly\", hold=close > 0)", Category::Invalid, 1, 27, rebalance),
+        ("buy(when=close > open)\ntime_stop(3, at=\"close\")\nrebalance(every=\"weekly\", hold=close > 0)", Category::Invalid, 2, 17, rebalance),
+    ] {
+        let error = only(source);
+        assert_eq!((error.category, error.message.as_str(), error.span.start.line, error.span.start.col), (category, message, line, col), "{source}");
+    }
+    compiled("strategy(\"a\", period=\"5m\")\nbuy(when=close > open, at=\"open\")\ntime_stop(3, at=\"open\")");
 }

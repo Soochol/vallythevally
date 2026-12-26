@@ -358,6 +358,7 @@ impl Reads {
                     .route("/api/backtest/run", post(backtest_run))
                     .route("/api/backtest/verdict", post(backtest_verdict))
                     .route("/api/backtest/candidates", post(backtest_candidates))
+                    .route("/api/backtest/timing", post(backtest_timing))
                     .route("/api/backtest/trace", post(backtest_trace))
                     .route("/api/backtest/sweep", post(backtest_sweep))
                     .route("/api/backtest/from-screen", post(reads::backtest_from_screen))
@@ -465,6 +466,10 @@ async fn backtest_verdict(State(s): State<BacktestState>, Extension(account): Ex
 
 async fn backtest_candidates(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
     reads::backtest_candidates(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_timing(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    reads::backtest_timing(&s.screener, &s.service, body, account_owner(account)).await.into_response()
 }
 
 async fn backtest_trace(State(s): State<BacktestState>, body: Body) -> Response {

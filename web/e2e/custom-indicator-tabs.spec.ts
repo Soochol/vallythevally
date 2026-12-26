@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
+import { setVisibility } from "./fixtures/tab-return";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, withFirstChart } from "./harness";
 import { closeAdd, openAdd, openGearDetail } from "./indicator-ui";
 
@@ -45,12 +46,6 @@ async function open(page: Page): Promise<void> {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
-
-const setVisibility = (page: Page, value: "hidden" | "visible") =>
-  page.evaluate((state) => {
-    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, value);
 
 const drawn = (page: Page) => cell(page).locator("[data-indicator-row]").filter({ hasText: MEAN.name });
 

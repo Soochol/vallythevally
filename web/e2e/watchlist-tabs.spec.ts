@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { setVisibility } from "./fixtures/tab-return";
 import { cell, expect, pollSaved, type Scenario, test } from "./harness";
 
 const WATCHLISTS_PATH = "/api/watchlists";
@@ -28,13 +29,6 @@ async function open(page: Page): Promise<void> {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520")).toBeVisible();
 }
-
-const setVisibility = (page: Page, value: "hidden" | "visible") =>
-  page.evaluate((state) => {
-    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-    if (state === "visible") window.dispatchEvent(new Event("focus"));
-  }, value);
 
 test("다른 탭에서 빼고 되돌리고 메모를 고친 관심종목이 돌아온 탭에 새로고침 없이 한 번의 요청으로 나온다", async ({ page, scenario, context }) => {
   seed(scenario);

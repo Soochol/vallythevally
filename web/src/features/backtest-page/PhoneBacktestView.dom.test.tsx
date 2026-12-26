@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -10,7 +10,7 @@ import type { BacktestSource } from "../../api/generated/BacktestSource";
 import type { BacktestVerdict } from "../../api/generated/BacktestVerdict";
 import { createTestQueryClient } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { writeDraft } from "./draft";
+import { readDraft, writeDraft } from "./draft";
 import { writeAutoRun } from "./workbench";
 
 const runBacktestMock = vi.fn();
@@ -33,6 +33,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
           applyOptions: () => {},
           setMarkers: () => {},
           createPriceLine: () => ({}),
+          attachPrimitive: () => {},
           removePriceLine: () => {},
         }),
         priceScale: () => ({ applyOptions: () => {} }),
@@ -67,6 +68,7 @@ vi.mock("../../api/strategies", () => ({
 
 import { BacktestPage } from "./BacktestPage";
 import { PhoneFrame } from "../../test/phoneFrame";
+import { leaveTab, returnToTab } from "../../test/tabReturn";
 
 const SAMPLE_SOURCE = `strategy("돌파 테스트", period="1D")
 n = param(20, 10, 60, step=5, label="돌파 기간")
@@ -433,4 +435,26 @@ test("조건 탭에서 파라미터 슬라이더를 바꾼 뒤 더 보기 시트
   expect(updatedCode).toContain("param(45, 10, 60");
   expect((within(screen.getByTestId("phone-bt-params")).getByRole("slider", { name: "돌파 기간" }) as HTMLInputElement).value).toBe("45");
   view.client.clear();
+});
+
+test("전략 시트를 연 채 돌아오면 다른 탭이 고친 목록이 한 번의 요청으로 보이고, 닫혀 있으면 요청하지 않으며 고치던 코드는 그대로다", async () => {
+  const saved = (name: string) => ({ id: "st-1", name, lastRun: null, revision: 1, updatedAt: 100, compiles: true });
+  fetchStrategiesMock.mockResolvedValue([saved("돌파")]);
+  renderPhone(<BacktestPage />);
+  await waitFor(() => expect(screen.getByTestId("phone-bt-verdict")).toBeTruthy());
+  leaveTab();
+  returnToTab();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(fetchStrategiesMock).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByTestId("phone-bt-strategy-trigger"));
+  const sheet = screen.getByTestId("phone-bt-strategy-sheet");
+  expect(await within(sheet).findByText("돌파")).toBeTruthy();
+  expect(fetchStrategiesMock).toHaveBeenCalledTimes(1);
+  leaveTab();
+  fetchStrategiesMock.mockResolvedValue([saved("눌림")]);
+  returnToTab();
+  expect(await within(sheet).findByText("눌림")).toBeTruthy();
+  expect(fetchStrategiesMock).toHaveBeenCalledTimes(2);
+  expect(readDraft()).toBe(SAMPLE_SOURCE);
 });

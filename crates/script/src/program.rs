@@ -111,6 +111,23 @@ impl Every {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FillAt {
+    Open,
+    Close,
+}
+
+impl FillAt {
+    pub const ALL: [FillAt; 2] = [FillAt::Open, FillAt::Close];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            FillAt::Open => "open",
+            FillAt::Close => "close",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Benchmark {
     Kospi,
@@ -144,12 +161,12 @@ pub enum Holdout {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Strategy { name: String, period: Period, start: Option<String>, end: Option<String>, capital: ExprId, benchmark: Option<Benchmark> },
-    Buy { when: ExprId, rank: Option<ExprId>, max_positions: ExprId, size: Sizing },
+    Buy { when: ExprId, rank: Option<ExprId>, max_positions: ExprId, size: Sizing, at: FillAt },
     Sell { when: ExprId, label: Option<String> },
     StopLoss { pct: ExprId },
     TakeProfit { pct: ExprId, portion: ExprId },
     TrailingStop { pct: ExprId },
-    TimeStop { bars: ExprId },
+    TimeStop { bars: ExprId, at: FillAt },
     Costs { commission: ExprId, slippage: ExprId, tax: Option<ExprId> },
     Plot { value: ExprId, label: String },
     Universe { markets: Vec<String>, exclude: Vec<String>, filter: Option<ExprId> },
@@ -169,7 +186,7 @@ impl Action {
     pub fn exprs(&self) -> Vec<ExprId> {
         match self {
             Action::Strategy { capital, .. } => vec![*capital],
-            Action::Buy { when, rank, max_positions, size } => {
+            Action::Buy { when, rank, max_positions, size, .. } => {
                 let mut ids = vec![*when, *max_positions];
                 ids.extend(rank);
                 match size {
@@ -183,7 +200,7 @@ impl Action {
             Action::Sell { when, .. } => vec![*when],
             Action::StopLoss { pct } | Action::TrailingStop { pct } => vec![*pct],
             Action::TakeProfit { pct, portion } => vec![*pct, *portion],
-            Action::TimeStop { bars } => vec![*bars],
+            Action::TimeStop { bars, .. } => vec![*bars],
             Action::Costs { commission, slippage, tax } => [*commission, *slippage].into_iter().chain(*tax).collect(),
             Action::Plot { value, .. } => vec![*value],
             Action::Universe { filter, .. } => filter.iter().copied().collect(),

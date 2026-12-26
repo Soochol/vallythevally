@@ -292,6 +292,7 @@ async fn backtest_runs_and_sweeps_have_their_own_per_account_limits_that_leave_o
     let body: serde_json::Value = limited.json().await.unwrap();
     assert_eq!((body["error"]["reason"].as_str(), body["error"]["retryAt"].as_i64().is_some()), (Some("rate_limited"), true));
     assert_eq!(alice.post("/api/backtest/verdict", &source).await.status(), 429, "실행·판정·후보·타점은 한 몫이다");
+    assert_eq!(alice.post("/api/backtest/timing", &source).await.status(), 429, "사고파는 때도 같은 몫이다");
     assert_ne!(alice.post("/api/backtest/sweep", &serde_json::json!({"source": "n = param(5, 3, 9)\nbuy(when=close > n)\n", "x": 0}).to_string()).await.status(), 429, "스윕은 따로 센다");
     assert_eq!(alice.post("/api/backtest/from-screen", "{}").await.status(), 400, "한도에 걸리지 않는 읽기는 그대로 들어간다");
     assert_eq!(alice.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 404);

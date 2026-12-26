@@ -1,21 +1,38 @@
-import { CandlestickSeries, createChart, createSeriesMarkers, HistogramSeries, LineSeries, LineStyle, type SeriesMarker, type Time } from "lightweight-charts";
-import { useEffect, useMemo, useRef } from "react";
+import { CandlestickSeries, createChart, createSeriesMarkers, HistogramSeries, LineSeries, LineStyle, type Time } from "lightweight-charts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { readThemeTokens } from "../../chart/theme";
 import { subscribeTheme } from "../../persist/theme";
+import { tradeLabels } from "./tradeLabels";
 
 const WON = { type: "price", precision: 0, minMove: 1 } as const;
 const PLOT_TOKENS = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"] as const;
 
-export function traceMarkers(trace: BacktestTrace, trades: readonly BacktestTrade[]): SeriesMarker<Time>[] {
+export interface TradePoint {
+  side: "buy" | "sell";
+  date: string;
+  price: number;
+  label: string | null;
+  tone: "text" | "up" | "down";
+}
+
+const won = (price: number) => Math.round(price).toLocaleString("ko-KR");
+
+export function tradePoints(trace: BacktestTrace, trades: readonly BacktestTrade[], focus: BacktestTrade): TradePoint[] {
   const days = new Set(trace.bars.map((b) => b.date));
-  const marks: SeriesMarker<Time>[] = [];
+  const points = new Map<string, TradePoint>();
+  const add = (side: TradePoint["side"], date: string, price: number, chosen: boolean, tone: TradePoint["tone"]) => {
+    if (!days.has(date)) return;
+    const key = `${side}|${date}|${price}`;
+    if (chosen || !points.has(key)) points.set(key, { side, date, price, label: chosen ? `${side === "buy" ? "산" : "판"} 값 ${won(price)}` : null, tone });
+  };
   for (const t of trades) {
-    if (days.has(t.entryDate)) marks.push({ time: t.entryDate as Time, position: "belowBar", shape: "arrowUp", color: "", text: "매수" });
-    if (t.exitDate && days.has(t.exitDate)) marks.push({ time: t.exitDate as Time, position: "aboveBar", shape: "arrowDown", color: "", text: `매도${t.label ? ` ${t.label}` : ""}` });
+    const chosen = t.entryDate === focus.entryDate && t.exitDate === focus.exitDate && t.exitPrice === focus.exitPrice;
+    add("buy", t.entryDate, t.entryPrice, chosen, "text");
+    if (t.exitDate && t.exitPrice !== null) add("sell", t.exitDate, t.exitPrice, chosen, (t.returnPct ?? 0) < 0 ? "down" : "up");
   }
-  return marks.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  return [...points.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function priceLines(trade: BacktestTrade): Array<{ side: "entry" | "exit"; title: string; price: number }> {
@@ -28,7 +45,11 @@ const AROUND = 25;
 
 export function TraceChart({ trace, trades, focus, holding = false }: { trace: BacktestTrace; trades: readonly BacktestTrade[]; focus: BacktestTrade; holding?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
-  const markers = useMemo(() => traceMarkers(trace, trades), [trace, trades]);
+  const points = useMemo(() => tradePoints(trace, trades, focus), [trace, trades, focus]);
+  const bought = points.find((point) => point.side === "buy" && point.label !== null);
+  const sold = points.find((point) => point.side === "sell" && point.label !== null);
+  const [themeRevision, setThemeRevision] = useState(0);
+  useEffect(() => subscribeTheme(() => setThemeRevision((revision) => revision + 1)), []);
   useEffect(() => {
     const element = host.current;
     if (!element) return;
@@ -48,7 +69,23 @@ export function TraceChart({ trace, trades, focus, holding = false }: { trace: B
       const line = chart.addSeries(LineSeries, { color, lineWidth: 2, priceFormat: WON, priceLineVisible: false, lastValueVisible: false, title: plot.label });
       line.setData(trace.bars.flatMap((b, i) => (plot.values[i] === null || plot.values[i] === undefined ? [] : [{ time: b.date as Time, value: plot.values[i]! }])));
     });
-    createSeriesMarkers(candles, markers.map((m) => ({ ...m, color: m.shape === "arrowUp" ? tokens.up : tokens.down })));
+    if (focus.exitDate && focus.exitPrice !== null && focus.exitDate > focus.entryDate && bought && sold) {
+      const link = chart.addSeries(LineSeries, { color: tokens.text, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      link.setData([
+        { time: bought.date as Time, value: bought.price },
+        { time: sold.date as Time, value: sold.price },
+      ]);
+    }
+    createSeriesMarkers(
+      candles,
+      points.map((point) => ({ time: point.date as Time, position: "atPriceMiddle" as const, price: point.price, shape: "circle" as const, color: tokens[point.tone] })),
+    );
+    candles.attachPrimitive(
+      tradeLabels(
+        points.flatMap((point) => (point.label === null ? [] : [{ side: point.side, time: point.date as Time, price: point.price, text: point.label, color: tokens[point.tone] }])),
+        { family: tokens.fontFamily, size: tokens.fontSize, halo: tokens.chartBg },
+      ),
+    );
     for (const line of priceLines(focus)) candles.createPriceLine({ price: line.price, title: line.title, color: line.side === "entry" ? tokens.up : tokens.down, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true });
     const at = trace.bars.findIndex((b) => b.date >= focus.entryDate);
     const exit = focus.exitDate ? trace.bars.findIndex((b) => b.date >= focus.exitDate!) : -1;
@@ -59,17 +96,10 @@ export function TraceChart({ trace, trades, focus, holding = false }: { trace: B
       band.setData(trace.bars.slice(at, end + 1).map((b) => ({ time: b.date as Time, value: 1 })));
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - AROUND), to: Math.min(trace.bars.length - 1, end + AROUND) });
     } else if (at >= 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 60), to: Math.min(trace.bars.length - 1, at + 60) });
-    const stop = subscribeTheme(() => {
-      const next = readThemeTokens(element);
-      chart.applyOptions({ layout: { background: { color: next.chartBg }, textColor: next.text2 } });
-    });
-    return () => {
-      stop();
-      chart.remove();
-    };
-  }, [trace, focus, markers, holding]);
+    return () => chart.remove();
+  }, [trace, focus, points, holding, themeRevision]);
   return (
-    <div className="bt-trace-chart" ref={host} role="img" aria-label={`${trace.name || trace.code} 타점 차트`} data-bars={trace.bars.length} data-plots={trace.plots.map((p) => p.label).join("|")} data-marks={markers.length} data-lines={priceLines(focus).map((line) => line.title).join("|")}>
+    <div className="bt-trace-chart" ref={host} role="img" aria-label={`${trace.name || trace.code} 타점 차트`} data-bars={trace.bars.length} data-plots={trace.plots.map((p) => p.label).join("|")} data-marks={points.length} data-buy-date={bought?.date} data-buy-price={bought?.price} data-sell-date={sold?.date} data-sell-price={sold?.price} data-lines={priceLines(focus).map((line) => line.title).join("|")}>
       <ul className="bt-trace-legend">
         {trace.plots.map((plot, index) => (
           <li key={plot.label} data-series={index % PLOT_TOKENS.length + 1}>

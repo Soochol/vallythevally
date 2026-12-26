@@ -72,7 +72,7 @@ interface Props {
   readonly onRetryHistory: () => void;
   readonly pattern: JournalPatternData;
   readonly notesOverride?: Record<string, JournalNote>;
-  readonly noteSaveState?: NoteSaveState;
+  readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
   readonly onToggleTradeTag?: (trade: JournalTrade, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
   readonly onFlushMemo?: () => void;
@@ -104,7 +104,7 @@ export function JournalStudioView({
   onRetryHistory,
   pattern,
   notesOverride,
-  noteSaveState,
+  noteSaveStateOf,
   onSaveMemo,
   onToggleTradeTag,
   onFlushMemo,
@@ -501,9 +501,8 @@ export function JournalStudioView({
                   <div className="jrn-d-foot">
                     {selectedTrade !== null && selectedNote !== null ? (
                       <MemoPanel
-                        trade={selectedTrade}
                         note={selectedNote}
-                        saveState={noteSaveState}
+                        saveState={noteSaveStateOf?.(selectedTrade.id)}
                         savedFlash={savedFlash}
                         reviewed={reviewed(selectedTrade!)}
                         hasNext={upcoming !== null}

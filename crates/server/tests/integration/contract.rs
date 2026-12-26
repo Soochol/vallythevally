@@ -11,6 +11,7 @@ use server::api::*;
 use server::backtest_benchmark::BacktestBenchmark;
 use server::backtest_trades::BacktestTradeColumns;
 use server::backtest_run::candidates::{BacktestCandidate, BacktestCandidates};
+use server::backtest_run::timing::{BacktestFillAt, BacktestReach, BacktestReachRate, BacktestTiming, BacktestTimingCell};
 use server::backtest_run::verdict::{BacktestNeighbor, BacktestVerdict};
 use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
 use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
@@ -598,6 +599,11 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BacktestCandidates>(),
         generated::<BacktestNeighbor>(),
         generated::<BacktestVerdict>(),
+        generated::<BacktestFillAt>(),
+        generated::<BacktestTimingCell>(),
+        generated::<BacktestReachRate>(),
+        generated::<BacktestReach>(),
+        generated::<BacktestTiming>(),
         generated::<AssistLimits>(),
         generated::<Strategy>(),
         generated::<CustomIndicator>(),

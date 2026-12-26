@@ -1,8 +1,8 @@
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
-import type { Located, PeriodCode } from "../codeText";
+import { callSpans, type Located, type PeriodCode } from "../codeText";
+import { AT_LABEL, canFillAtClose, fillTimesOf, fillWords, minBars } from "./fillTimes";
 import { after, expand, figure, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
 import { parseStrategy, type Expr, type Statement } from "./strategyParse";
-import { NAME_CHAR } from "../../../lib/codeName";
 
 export type { Part, Slot } from "./phrase";
 
@@ -28,11 +28,10 @@ export interface RuleSentence {
   asides: Sentence[];
   absent: ExitCall[];
   unplaced: number[];
+  approximate: boolean;
 }
 
 export const barUnitOf = (period: PeriodCode | null, minute: boolean): BarUnit => (minute ? "봉" : period === "1D" ? "일" : period === "1W" ? "주" : period === "1M" ? "달" : "봉");
-
-const QUOTED_OR_REMARK = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g;
 
 type Call = Statement & { kind: "call" };
 
@@ -84,7 +83,7 @@ export function merged(parts: Part[]): Part[] {
   }, []);
 }
 
-export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, bar: BarUnit): RuleSentence {
+export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, bar: BarUnit, minute: boolean): RuleSentence {
   const lines = summary.filter((line) => !line.text.startsWith("「"));
   const statements = parseStrategy(source);
   const program = statements ? programOf(statements) : null;
@@ -95,7 +94,12 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
   const holdings: Sentence[] = [];
   const asides: Sentence[] = [];
   const exits: { line: number; at: number; parts: Part[] }[] = [];
+  const held: Sentence[] = [];
+  const times = fillTimesOf(summary);
+  const fillable = canFillAtClose(source, minute);
+  const words = fillWords(bar);
   let fillsNextOpen = false;
+  let timedBuy = false;
 
   const literal = (expr: Expr, slot: Omit<Extract<Slot, { kind: "literal" }>, "kind" | "range" | "whole">, unit: string): Part => {
     if (expr.kind !== "number") throw new NoPhrase();
@@ -121,8 +125,9 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
         return true;
       }
       if (program.counts.get("buy") !== 1) return false;
-      only(["when", "rank", "max_positions", "size"], 1);
-      const entry = merged([...say.condition(read(when)), text(" 삽니다.")]);
+      only(["when", "rank", "max_positions", "size", "at"], 1);
+      const bought: Part[] = fillable ? [text(" "), { kind: "choice", text: words.buy[times.buyAt], side: "buy", value: times.buyAt }, text("에 삽니다.")] : [text(" 삽니다.")];
+      const entry = merged([...say.condition(read(when)), ...bought]);
       const most = call.named.max_positions;
       const seats = most
         ? literal(read(most), { key: "max_positions", label: "한 번에 담는 종목", low: 1, high: 50, step: 1 }, "종목")
@@ -137,6 +142,7 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
         if (size.name === "size_volatility" && size.args.length === 1) holding.push(text(" 비중은 연 변동성 "), say.number(read(size.args[0]!), "%"), text("에 맞춥니다."));
         else if (size.name !== "size_equal" || size.args.length > 0 || Object.keys(size.named).length > 0) return false;
       }
+      timedBuy = fillable;
       buys.push({ line: line.line, head: null, parts: entry });
       holdings.push({ line: line.line, head: null, parts: merged(holding) });
       return true;
@@ -144,10 +150,18 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
     const at = EXITS.findIndex((exit) => exit.call === call.name);
     const exit = EXITS[at];
     if (!exit || program.counts.get(exit.call) !== 1) return false;
-    only(["pct", "bars"], 1);
+    only(["pct", "bars", "at"], 1);
     const amount = call.args[0] ?? call.named.pct ?? call.named.bars;
     if (!amount) return false;
-    const chip = literal(read(amount), { key: exit.call, label: exit.label, low: exit.low, high: exit.high, step: exit.step }, exit.unit || bar);
+    const hold = exit.call === "time_stop" && fillable ? times.hold : null;
+    const low = hold ? minBars(times.buyAt, hold.at) : exit.low;
+    const chip = literal(read(amount), { key: exit.call, label: exit.label, low, high: exit.high, step: exit.step }, exit.unit || bar);
+    if (hold && chip.kind === "number") {
+      const count: Part = { ...chip, text: chip.value === 0 ? words.sameBar : `${chip.text} 뒤` };
+      const lead = chip.value === 0 ? "산 " : `${words.boughtBar}부터 `;
+      held.push({ line: line.line, head: null, parts: [text(lead), count, text(" "), { kind: "choice", text: AT_LABEL[hold.at], side: "sell", value: hold.at }, text("에 팝니다.")] });
+      return true;
+    }
     const lead = exit.call === "trailing_stop" ? "가장 높았을 때보다 " : exit.call === "time_stop" ? "산 지 " : "";
     exits.push({ line: line.line, at, parts: [text(lead), chip, text(" ")] });
     return true;
@@ -172,12 +186,12 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
   const leaving: Sentence[] =
     exits.length === 0
       ? []
-      : [{ line: exits[0]!.line, head: null, parts: merged([...exits.flatMap((exit, index) => [...exit.parts, text(index < exits.length - 1 ? `${EXITS[exit.at]!.more} ` : `${EXITS[exit.at]!.last} 바로 팝니다.`)])]) }];
-  if (fillsNextOpen) asides.push({ line: 0, head: null, parts: [text(`매수는 신호가 나온 다음 ${bar === "일" ? "날" : bar} 시가에 합니다.`)] });
+      : [{ line: exits[0]!.line, head: null, parts: merged([text(held.length > 0 ? "그 전에 " : ""), ...exits.flatMap((exit, index) => [...exit.parts, text(index < exits.length - 1 ? `${EXITS[exit.at]!.more} ` : `${EXITS[exit.at]!.last} 바로 팝니다.`)])]) }];
+  if (times.buyAt === "close" && times.hold?.at === "close") asides.push({ line: 0, head: null, parts: [text("같은 종가에 판 돈으로는 그 종가에 새로 사지 않습니다.")] });
+  if (fillsNextOpen && !timedBuy) asides.push({ line: 0, head: null, parts: [text(`매수는 신호가 나온 다음 ${bar === "일" ? "날" : bar} 시가에 합니다.`)] });
 
-  const sentences = [...buys, ...sells, ...leaving, ...holdings];
+  const sentences = [...buys, ...sells, ...held, ...leaving, ...holdings];
   const placed = new Set([...sentences, ...asides].flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "param" ? [part.slot.id] : []))));
-  const code = source.replace(QUOTED_OR_REMARK, " ");
-  const absent = program ? EXITS.filter((exit) => !new RegExp(`(?<![${NAME_CHAR}])${exit.call}\\s*\\(`).test(code)).map((exit) => exit.call) : [];
-  return { sentences, asides, absent, unplaced: (located?.params ?? []).map((param) => param.id).filter((id) => !placed.has(id)) };
+  const absent = program ? EXITS.filter((exit) => callSpans(source, exit.call).length === 0).map((exit) => exit.call) : [];
+  return { sentences, asides, absent, unplaced: (located?.params ?? []).map((param) => param.id).filter((id) => !placed.has(id)), approximate: times.buyAt === "close" };
 }

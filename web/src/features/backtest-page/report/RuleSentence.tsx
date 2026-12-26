@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { appendStatement, formatNumber, periodIn, setLiteral, setParamValue, type Located, type LocatedParam } from "../codeText";
-import { PopoverFrame } from "../../overlay/PopoverFrame";
+import { PopItem, PopoverFrame } from "../../overlay/PopoverFrame";
 import { Popover } from "../../../ui/Popover";
+import { CloseBuyNotice } from "./CloseBuyNotice";
+import { AT_LABEL, fillTimesOf, fillWords, minBars, retimed, type FillAt } from "./fillTimes";
 import { figure } from "./phrase";
 import { barUnitOf, EXITS, ruleSentence, type ExitCall, type Part, type RuleSentence, type Sentence, type Slot } from "./ruleSentence";
 
@@ -106,18 +108,59 @@ function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text:
   );
 }
 
+interface Option {
+  value: FillAt;
+  label: string;
+  next: Located | null;
+}
+
+function ChoiceChip({ name, text, value, options, disabled, onChoose }: { name: string; text: string; value: FillAt; options: () => Option[]; disabled: boolean; onChoose: (next: Located) => void }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={anchor} type="button" className="bt-rule-number" aria-label={`${name} ${text} 바꾸기`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+        {text}
+      </button>
+      {open && (
+        <Popover anchor={anchor} role="dialog" aria-label={name} className="bt-param-pop" onClose={() => setOpen(false)}>
+          <PopoverFrame head={{ title: name, onClose: () => setOpen(false) }}>
+            <div role="radiogroup" aria-label={name}>
+              {options().map((option) => (
+                <PopItem
+                  key={option.value}
+                  role="radio"
+                  selected={option.value === value}
+                  disabled={disabled || option.next === null}
+                  onClick={() => {
+                    setOpen(false);
+                    if (option.value !== value && option.next) onChoose(option.next);
+                  }}
+                >
+                  {option.label}
+                </PopItem>
+              ))}
+            </div>
+          </PopoverFrame>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 const literalsOf = (built: RuleSentence | null) =>
   new Map((built?.sentences ?? []).flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [[part.slot.key, part.value] as const] : []))));
 
 export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune }: Props) {
   const summary = analysis?.ok ? analysis.summary : null;
-  const bar = barUnitOf(located ? (periodIn(located) ?? "1D") : "1D", (analysis?.ok ? analysis.strategy.minute : false) ?? false);
+  const minute = (analysis?.ok ? analysis.strategy.minute : false) ?? false;
+  const bar = barUnitOf(located ? (periodIn(located) ?? "1D") : "1D", minute);
   const fresh = located !== null && current;
-  const built = useMemo(() => (summary && fresh ? ruleSentence(located.source, summary, located, bar) : null), [summary, located, fresh, bar]);
+  const built = useMemo(() => (summary && fresh ? ruleSentence(located.source, summary, located, bar, minute) : null), [summary, located, fresh, bar, minute]);
   const [kept, setKept] = useState(built);
   if (built !== null && built !== kept) setKept(built);
   const shown = built ?? kept;
-  const before = useMemo(() => literalsOf(summary && startedFrom ? ruleSentence(startedFrom.source, summary, startedFrom, bar) : null), [summary, startedFrom, bar]);
+  const before = useMemo(() => literalsOf(summary && startedFrom ? ruleSentence(startedFrom.source, summary, startedFrom, bar, minute) : null), [summary, startedFrom, bar, minute]);
   if (!shown || !located) return null;
   const live = current && !waiting;
   const reads = (next: Located) => analyze === null || analyze(next.source).ok;
@@ -136,8 +179,20 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
     const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineOf(located.source, slot.range.start), whole: slot.whole };
     return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next), merge)} />;
   };
+  const optionsFor = (side: "buy" | "sell") => (): Option[] => {
+    if (!summary || !analyze) return [];
+    const times = fillTimesOf(summary);
+    const words = fillWords(bar);
+    return (["open", "close"] as const).map((at) => {
+      const buyAt = side === "buy" ? at : times.buyAt;
+      const sellAt = side === "sell" ? at : times.hold?.at;
+      const hold = times.hold && sellAt ? { at: sellAt, bars: Math.max(times.hold.bars, minBars(buyAt, sellAt)) } : null;
+      return { value: at, label: side === "buy" ? words.buy[at] : AT_LABEL[at], next: retimed(located, { buyAt, hold }, analyze) };
+    });
+  };
   const part = (item: Part, at: number) => {
     if (item.kind === "text") return <span key={at}>{item.text}</span>;
+    if (item.kind === "choice") return <ChoiceChip key={at} name={item.side === "buy" ? "사는 때" : "파는 때"} text={item.text} value={item.value} options={optionsFor(item.side)} disabled={!live} onChoose={(next) => onTune(next, false)} />;
     return item.slot.kind === "param" ? paramChip(item.slot.id, item.text, `${at}`) : literalChip(item.slot, item.value, item.text, `${at}`);
   };
   const row = (sentence: Sentence, index: number) => (
@@ -162,6 +217,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
           </li>
         )}
       </ul>
+      {shown.approximate && <CloseBuyNotice />}
       {shown.asides.length > 0 && (
         <ul className="bt-rule-asides" aria-label="전략 조건">
           {shown.asides.map(row)}

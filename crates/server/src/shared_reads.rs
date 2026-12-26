@@ -349,7 +349,7 @@ impl crate::market_source::MarketSource for CollectedFirst {
 }
 
 pub use crate::bars::BarService;
-pub use crate::backtest_run::{BacktestService, candidates_from as backtest_candidates, from_screen as backtest_from_screen, run_from as backtest_run, trace_from as backtest_trace, verdict_from as backtest_verdict};
+pub use crate::backtest_run::{BacktestService, candidates_from as backtest_candidates, from_screen as backtest_from_screen, run_from as backtest_run, timing_from as backtest_timing, trace_from as backtest_trace, verdict_from as backtest_verdict};
 pub use crate::backtest_sweep::sweep_from as backtest_sweep;
 
 pub const SHARED_TRADE_PAGES: usize = crate::collected_host::SHARED_SOURCE_PAGES;

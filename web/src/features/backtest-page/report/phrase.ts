@@ -5,7 +5,7 @@ export type BarUnit = "일" | "주" | "달" | "봉";
 
 export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number; whole: boolean };
 
-export type Part = { kind: "text"; text: string } | { kind: "number"; text: string; value: number; slot: Slot };
+export type Part = { kind: "text"; text: string } | { kind: "number"; text: string; value: number; slot: Slot } | { kind: "choice"; text: string; side: "buy" | "sell"; value: "open" | "close" };
 
 export interface Clause {
   stem: Part[];

@@ -21,6 +21,8 @@ import type { Curves, Focus } from "./curves";
 import { findTradeIndex } from "./diagnostics";
 import type { SpeechMode } from "./offline";
 import { EquityChart } from "./EquityChart";
+import { CloseBuyNotice } from "./report/CloseBuyNotice";
+import { fillTimesOf } from "./report/fillTimes";
 import {
   PhoneBacktestMetricsSheet,
   PhoneBacktestMoreSheet,
@@ -58,6 +60,7 @@ export interface PhoneBacktestViewProps {
   readonly result: BacktestResult | null;
   readonly resultSource: string | null;
   readonly located: Located | null;
+  readonly approximate: boolean;
   readonly current: boolean;
   readonly stale: boolean;
   readonly failure: string | null;
@@ -144,6 +147,7 @@ export function PhoneBacktestScreen({
       phase={run.phase}
       resultSource={run.resultSource}
       located={phoneLocated}
+      approximate={analysis?.ok ? fillTimesOf(analysis.summary).buyAt === "close" : false}
       current={phoneCurrent}
       failure={minute || !serverPending ? run.failure : null}
       minute={minute}
@@ -172,6 +176,7 @@ export function PhoneBacktestView({
   result,
   resultSource,
   located,
+  approximate,
   current,
   stale,
   failure,
@@ -339,6 +344,8 @@ export function PhoneBacktestView({
                       {`${LIGHT_LABEL[verdictReport.light]} · 통과 ${passedCount}/${verdictReport.signals.length} · ${result.firstDay ?? "—"} ~ ${result.lastDay ?? "—"} · ${result.tradeCount.toLocaleString("ko-KR")}건`}
                     </p>
                   </section>
+
+                  {approximate && <CloseBuyNotice />}
 
                   <dl className="phone-bt-kpis" data-testid="phone-bt-kpis">
                     <div className="phone-bt-kpi" data-kpi="total">

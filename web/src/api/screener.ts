@@ -15,6 +15,7 @@ import type { ScreenerUpdateRequest } from "./generated/ScreenerUpdateRequest";
 import type { Screens } from "./generated/Screens";
 import { ApiRequestError, getJson, putJson, responseError, sendJson } from "./http";
 import { withReadableUpdateError } from "./readableErrorBodies";
+import { rereadOnReturn } from "./rereadOnReturn";
 
 const SCREENS_KEY = ["screens"] as const;
 const STATUS_KEY = ["screener", "status"] as const;
@@ -79,7 +80,7 @@ export async function runScreenHistory(req: ScreenerHistoryRequest, signal?: Abo
 export const pollScreenLive = (screen: Screen, known: LiveToken | null, signal?: AbortSignal) =>
   sendJson<ScreenerLive>("POST", "/api/screener/live", JSON.stringify({ screen, known } satisfies ScreenerLiveRequest), { signal });
 
-export const screensQuery = queryOptions({ queryKey: SCREENS_KEY, queryFn: ({ signal }) => getJson<Screens>("/api/screens", signal), refetchOnWindowFocus: ({ state }) => state.data !== undefined });
+export const screensQuery = queryOptions({ queryKey: SCREENS_KEY, queryFn: ({ signal }) => getJson<Screens>("/api/screens", signal), refetchOnWindowFocus: rereadOnReturn });
 
 export const useScreens = () => useQuery(screensQuery);
 
