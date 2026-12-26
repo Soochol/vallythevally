@@ -400,6 +400,9 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
             }
         }
     }
+    if rules.buy_at == FillAt::Close && rules.time_stop.is_some_and(|stop| stop.at == FillAt::Close && stop.bars == 0) {
+        return Err(StrategyError::BadValue { what: "`time_stop`", value: 0.0 });
+    }
     if !(rules.capital.is_finite() && rules.capital > 0.0) {
         return Err(StrategyError::BadValue { what: "`capital`", value: rules.capital });
     }

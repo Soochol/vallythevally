@@ -35,13 +35,13 @@ pub fn reach<B: PriceBars, S: Borrow<Signals>>(rules: &Rules, calendar: &[Date],
     let rules = Rules { take_profit: Vec::new(), ..rules.clone() };
     let ends = period_ends(&rules, calendar);
     let by_code: HashMap<&str, &Market<B, S>> = markets.iter().map(|market| (market.bars.code(), market)).collect();
-    let mut positions: BTreeMap<(&str, Date), (u64, bool)> = BTreeMap::new();
+    let mut positions: BTreeMap<(&str, Date), (&Trade, bool)> = BTreeMap::new();
     for trade in trades {
-        let position = positions.entry((trade.code.as_str(), trade.entry_date)).or_insert((trade.first_quantity, true));
+        let position = positions.entry((trade.code.as_str(), trade.entry_date)).or_insert((trade, true));
         position.1 &= trade.is_closed();
     }
     let mut highest = Vec::with_capacity(positions.len());
-    for (n, ((code, entry_date), (quantity, closed))) in positions.into_iter().enumerate() {
+    for (n, ((code, entry_date), (bought, closed))) in positions.into_iter().enumerate() {
         if n.is_multiple_of(64) && should_stop() {
             return None;
         }
@@ -49,7 +49,7 @@ pub fn reach<B: PriceBars, S: Borrow<Signals>>(rules: &Rules, calendar: &[Date],
         let days = market.bars.days();
         let entry = days.partition_point(|&day| calendar[day as usize] < entry_date);
         if days.get(entry).is_some_and(|&day| calendar[day as usize] == entry_date) {
-            highest.extend(highest_after(&rules, calendar, &ends, market, entry, quantity));
+            highest.extend(highest_after(&rules, calendar, &ends, market, entry, bought));
         }
     }
     Some(highest)

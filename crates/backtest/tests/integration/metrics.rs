@@ -7,7 +7,7 @@ fn day(m: u32, d: u32) -> Date {
 }
 
 fn trade(code: &str, entry: Date, exit: Option<Date>, paid: f64, received: f64) -> Trade {
-    Trade { code: code.to_string(), entry_date: entry, entry_price: 100.0, quantity: 10, first_quantity: 10, paid, exit_date: exit, exit_price: exit.map(|_| 100.0), received, reason: exit.map(|_| ExitReason::TakeProfit), bars_held: 1, max_favorable: 0.0, max_adverse: 0.0 }
+    Trade { code: code.to_string(), entry_date: entry, entry_price: 100.0, quantity: 10, first_quantity: 10, added: Vec::new(), paid, exit_date: exit, exit_price: exit.map(|_| 100.0), received, reason: exit.map(|_| ExitReason::TakeProfit), bars_held: 1, max_favorable: 0.0, max_adverse: 0.0 }
 }
 
 fn simulation(equity: &[f64], cash: &[f64], trades: Vec<Trade>) -> Simulation {

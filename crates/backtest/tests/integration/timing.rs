@@ -202,12 +202,47 @@ fn reach_skips_a_position_that_is_still_open() {
 }
 
 #[test]
-fn reach_averages_an_added_position_without_minding_the_cash() {
+fn reach_counts_only_the_shares_that_were_really_added() {
     let rows = [flat(100.0), flat(101.0), (100.0, 101.0, 99.0, 100.0), (95.0, 95.0, 89.0, 90.0), flat(90.0), (100.0, 114.0, 99.0, 100.0), flat(100.0), flat(100.0), flat(100.0)];
-    let source = format!("strategy(\"t\", capital=10000)\nbuy(when=close == 101, max_positions=1)\nadd_position(when=close == 90, size=1.0)\ntime_stop(5)\n{FREE}");
-    let (highest, report) = reached(&source, &[Owned::new("A", &rows)]);
-    assert_eq!((report.simulation.trades[0].quantity, report.simulation.trades[0].max_favorable), (100, 114.0 / 100.0 - 1.0));
-    assert_eq!(highest, [114.0 / 95.0 - 1.0]);
+    for (size, quantity, average) in [("size_equal()", 100, 100.0), ("0.4", 80, 95.0)] {
+        let source = format!("strategy(\"t\", capital=10000)\nbuy(when=close == 101, max_positions=1, size={size})\nadd_position(when=close == 90, size=1.0)\ntime_stop(5)\n{FREE}");
+        let (highest, report) = reached(&source, &[Owned::new("A", &rows)]);
+        let trade = &report.simulation.trades[0];
+        assert_eq!((trade.quantity, trade.max_favorable), (quantity, 114.0 / average - 1.0));
+        assert_eq!(highest, [trade.max_favorable]);
+    }
+}
+
+fn weekly(body: &str, rows: &[Row]) -> Vec<Trade> {
+    let weeks: Vec<Date> = calendar(rows.len() * 7).into_iter().skip(4).step_by(7).collect();
+    let strategy = strategy(&format!("strategy(\"t\", period=\"1W\", capital=100000)\n{body}\n{FREE_WITH_LIMITS}"));
+    backtest::run(&strategy, &weeks, &[Owned::new("A", rows).stock()]).unwrap().simulation.trades
+}
+
+const FREE_WITH_LIMITS: &str = "costs(commission=0, slippage=0, tax=0)\nfills(volume_share=100, tick=False)\n";
+
+#[test]
+fn a_week_that_moved_a_third_did_not_end_at_a_daily_limit() {
+    let up = weekly("buy(when=close == 134, max_positions=1, at=\"close\")", &[flat(100.0), (100.0, 134.0, 100.0, 134.0), flat(135.0), flat(136.0)]);
+    assert_eq!(up.iter().map(|t| t.entry_price).collect::<Vec<_>>(), [134.0]);
+    let down = weekly("buy(when=close == 101, max_positions=1)\ntime_stop(1, at=\"close\")", &[flat(100.0), flat(101.0), flat(100.0), (100.0, 100.0, 67.0, 67.0), flat(50.0), flat(50.0)]);
+    assert_eq!(down[0].exit_price, Some(67.0));
+}
+
+#[test]
+fn the_latest_week_is_not_filled_at_its_close_before_the_next_week_begins() {
+    assert_eq!(weekly("buy(when=close == 103, max_positions=1, at=\"close\")", &[flat(100.0), flat(100.0), flat(103.0)]), []);
+    let held = [flat(100.0), flat(101.0), flat(90.0), flat(95.0)];
+    let body = "buy(when=close == 101, max_positions=1, at=\"close\")\ntime_stop(1, at=\"close\")";
+    assert_eq!(weekly(body, &held[..3])[0].exit_price, None);
+    assert_eq!(weekly(body, &held)[0].exit_price, Some(90.0));
+}
+
+#[test]
+fn a_param_value_between_its_ends_cannot_sell_at_the_close_it_bought() {
+    let source = format!("n = param(4, 1, 5)\nbuy(when=close == 101, at=\"close\")\ntime_stop(abs(n - 3), at=\"close\")\n{FREE}");
+    let made = Strategy::with_params(script::compile(&source).unwrap(), &[(ParamId(0), 3.0)]);
+    assert_eq!(made.err().map(|e| e.to_string()).as_deref(), Some("`time_stop` 값 0을 쓸 수 없습니다."));
 }
 
 #[test]
