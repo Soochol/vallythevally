@@ -437,7 +437,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
 
 describe("화면 찾기 규약", () => {
   it("허용된 7개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
-    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "rank", "me", "chat", "stock", "flow"]);
+    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "find", "rank", "me", "chat", "stock", "flow"]);
     expect(screenNameFromGlobPath("../phone-home/screen.tsx")).toBe("home");
     expect(screenNameFromGlobPath("../phone-stock/screen.tsx")).toBe("stock");
     expect(screenNameFromGlobPath("../phone-unknown/screen.tsx")).toBeNull();
