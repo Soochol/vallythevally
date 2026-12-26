@@ -49,6 +49,7 @@ import { attachController } from "./controllers";
 import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "./useChartCellRuntime";
 import { usePriceLink } from "./usePriceLink";
+import { useScreenerSignals } from "./useScreenerSignals";
 import { useShownDayBand } from "./useShownDayBand";
 
 const PriceAlertLines = lazy(() => import("../price-alerts/PriceAlertLines").then((module) => ({ default: module.PriceAlertLines })));
@@ -279,6 +280,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const hasAlerts = usePriceAlertsStore((s) => s.alerts.some((alert) => alert.code === cell.symbol)) && !visitor;
   const pricePoints = usePriceLink(ctl, { cellId, symbol: cell.symbol, kind: info?.kind ?? null, enabled: crosshairScope !== null });
   useShownDayBand(ctl, cellId, cell.period === "D");
+  useScreenerSignals(ctl, cellId, cell.symbol);
 
   const runtime = useChartCellRuntime({
     cellId,
