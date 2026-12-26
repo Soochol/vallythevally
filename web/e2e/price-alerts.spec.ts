@@ -40,14 +40,12 @@ async function pointOf(page: Page, price: number) {
   }, price);
 }
 
-async function addAlert(page: Page, price: number, aside: string) {
+async function addAlert(page: Page, price: number) {
   const { x, y } = await pointOf(page, price);
   await page.mouse.move(x - 5, y);
   await page.mouse.move(x, y);
   await cell(page).getByTestId("chart-price-plus").click();
-  const item = page.getByRole("menu", { name: "이 가격 메뉴", exact: true }).getByRole("menuitem", { name: /^알림/ });
-  await expect(item).toContainText(aside);
-  await item.click();
+  await page.getByRole("dialog", { name: "이 가격 주문", exact: true }).getByRole("button", { name: "알림만 걸기" }).click();
 }
 
 async function trade(scenario: Scenario, seq: number, price: number) {
@@ -58,7 +56,7 @@ async function trade(scenario: Scenario, seq: number, price: number) {
 
 test("+ 메뉴로 건 알림은 선으로 남고, 새로 넘을 때 한 번 울린다", async ({ page, scenario }) => {
   await openChart(page);
-  await addAlert(page, BASE + 500, "위로 넘으면");
+  await addAlert(page, BASE + 500);
   await expect(line(page)).toHaveAttribute("data-state", "waiting");
   await expect(line(page)).toHaveAttribute("data-price", String(BASE + 500));
 
@@ -82,7 +80,7 @@ test("+ 메뉴로 건 알림은 선으로 남고, 새로 넘을 때 한 번 울�
 
 test("선을 끌면 가격이 바뀌고, 새로 고쳐도 남고, 선에서 지운다", async ({ page }) => {
   await openChart(page);
-  await addAlert(page, BASE + 500, "위로 넘으면");
+  await addAlert(page, BASE + 500);
   await expect(line(page)).toBeVisible();
   const from = await pointOf(page, BASE + 500);
   const to = await pointOf(page, BASE - 300);
@@ -104,8 +102,8 @@ test("선을 끌면 가격이 바뀌고, 새로 고쳐도 남고, 선에서 지�
 
 test("종 팝오버에서 기다리는 알림과 울린 알림을 본다", async ({ page, scenario }) => {
   await openChart(page);
-  await addAlert(page, BASE + 500, "위로 넘으면");
-  await addAlert(page, BASE - 500, "아래로 내려가면");
+  await addAlert(page, BASE + 500);
+  await addAlert(page, BASE - 500);
   await bell(page).click();
   await popover(page).getByRole("tab", { name: "걸어 둔 가격 2", exact: true }).click();
   await expect(popover(page).getByRole("listitem")).toHaveCount(2);

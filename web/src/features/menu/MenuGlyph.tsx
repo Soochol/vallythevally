@@ -43,8 +43,6 @@ const GLYPH_PATHS = {
   back: "m15 6-6 6 6 6",
   paste: "M6 5h12v15H6zM9 3h6v4H9zM9 12h6M9 16h4",
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
-  buy: "M12 19V5M6 11l6-6 6 6",
-  sell: "M12 5v14M6 13l6 6 6-6",
 } as const;
 
 export type MenuGlyphName = keyof typeof GLYPH_PATHS;

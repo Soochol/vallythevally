@@ -30,7 +30,7 @@ async function hoverChartAt(page: Page, price: number) {
 }
 
 const plus = (page: Page) => cell(page).getByTestId("chart-price-plus");
-const priceMenu = (page: Page) => page.getByRole("menu", { name: "이 가격 메뉴", exact: true });
+const priceDialog = (page: Page) => page.getByRole("dialog", { name: "이 가격 주문", exact: true });
 const linkedRow = (page: Page) => win(page).locator(".mw-lr[data-linked]");
 
 test("차트에서 가리킨 가격이 호가주문 창 줄에, 호가 줄에서 가리킨 가격이 차트에 보인다", async ({ page, scenario }) => {
@@ -95,40 +95,40 @@ test("그리기 도구를 켰다 끄면 + 단추는 새로 가리킨 가격을 �
   await expect(plus(page)).toHaveAttribute("data-price", String(BASE - 200));
 });
 
-test("가격축 옆 + 메뉴의 매수는 호가주문 창의 수량으로 그 가격에 한 건을 낸다", async ({ page, scenario }) => {
+test("가격축 옆 + 팝오버의 매수는 마지막으로 쓴 수량으로 그 가격에 한 건을 낸다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await hoverChartAt(page, BASE - 300);
   await expect(plus(page)).toHaveAttribute("data-price", String(BASE - 300));
   await plus(page).click();
-  await expect(priceMenu(page)).toContainText("69,700");
-  await priceMenu(page).getByRole("menuitem", { name: "매수 10주" }).click();
+  await expect(priceDialog(page)).toContainText("69,700");
+  await priceDialog(page).getByRole("button", { name: /^내리면 매수/ }).click();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "buy", quantity: 10, price: BASE - 300 });
-  await expect(priceMenu(page)).toHaveCount(0);
+  await expect(priceDialog(page)).toHaveCount(0);
 });
 
-test("주문 확인이 켜져 있으면 + 메뉴의 매도도 확인을 거친다", async ({ page, scenario }) => {
+test("주문 확인이 켜져 있으면 + 팝오버의 매도도 확인을 거친다", async ({ page, scenario }) => {
   ordersOn(scenario);
   confirmOrdersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await hoverChartAt(page, BASE + 300);
   await plus(page).click();
-  await priceMenu(page).getByRole("menuitem", { name: "매도 10주" }).click();
+  await priceDialog(page).getByRole("button", { name: /^오르면 매도/ }).click();
   await expect(page.getByRole("dialog")).toContainText("70,300");
   expect(writesTo(api, "place")).toHaveLength(0);
 });
 
-test("+ 메뉴의 수평선은 가리킨 호가에 놓인다", async ({ page, scenario }) => {
+test("+ 팝오버의 수평선은 가리킨 호가에 놓인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await hoverChartAt(page, BASE + 400);
   await plus(page).click();
   const saved = page.waitForRequest((request) => request.method() === "PATCH" && (request.postData() ?? "").includes('"tool":"hline"'));
-  await priceMenu(page).getByRole("menuitem", { name: "이 가격에 수평선" }).click();
+  await priceDialog(page).getByRole("button", { name: "이 가격에 수평선" }).click();
   expect((await saved).postData()).toContain(`"price":${BASE + 400}`);
 });
 
@@ -152,7 +152,7 @@ for (const { name, fromAxisEdge } of [
       await expect(plus(page)).toHaveAttribute("data-price", String(price));
     }
     await plus(page).click();
-    await expect(priceMenu(page)).toContainText("70,300");
+    await expect(priceDialog(page)).toContainText("70,300");
     await page.keyboard.press("Escape");
     await page.mouse.move(2, 2);
     await expect(plus(page)).toHaveCount(0);

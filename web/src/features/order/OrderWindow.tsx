@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { SIDE_LABEL } from "../../lib/orderSide";
@@ -6,7 +6,6 @@ import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { tickSize, withinBounds } from "../../lib/tick";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
@@ -39,7 +38,6 @@ import { AfterHoursTotalCell, type AfterHoursCellProps, OrderTotalCell } from ".
 import { afterHoursBasis, afterHoursName, afterHoursQuantityReference, closePriceOf } from "./afterHoursOrder";
 import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
 import { afterHoursPriceBlock } from "./orderCheck";
-import { type ChartOrderTarget, registerChartOrderTarget } from "./chartOrderTargets";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { REPLAY_LOCKED_TEXT } from "./statusText";
@@ -229,22 +227,6 @@ function OrderBody({
       },
     };
   }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
-  const link = useLayoutStore((s) => s.layout.windows.find((win) => win.id === id)?.link ?? null);
-  const readChartOrderTarget = useStableCallback((): ChartOrderTarget => ({
-    code,
-    link,
-    accountRef,
-    accountText,
-    blockAt: (price) => {
-      if (replayLocked) return REPLAY_LOCKED_TEXT;
-      if (!canOrder) return access.reason ?? "지금은 주문할 수 없습니다";
-      if (!withinBounds(price, market.bounds)) return "상·하한가를 벗어난 가격";
-      return price % tickSize(price, market.tickRule) === 0 ? null : "호가 단위에 맞지 않는 가격";
-    },
-    quantityAt: (side, price) => orderQuantityForPrice(side, price, quantity, buying, buyRatioActive),
-    place: commands.place,
-  }));
-  useEffect(() => (windowVisible ? registerChartOrderTarget(id, readChartOrderTarget) : undefined), [windowVisible, id, readChartOrderTarget]);
   const hasHolding = holding !== null;
   const settingsPopover = useMemo(
     () => <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />,
