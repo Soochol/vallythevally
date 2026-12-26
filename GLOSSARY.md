@@ -343,6 +343,10 @@ _Avoid_: ☰ 메뉴, 햄버거 서랍, 더보기 시트
 휴대폰 사이트 머리 아래에서 지금 칸 안의 보기 이름을 옆으로 늘어놓고 고르는 줄. 시장과 순위의 보기는 본문을 옆으로 밀어서도 넘긴다([ADR 0151](docs/adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)).
 _Avoid_: 화면별 하단 메뉴, 구획 탭 줄
 
+**종목 한 장**:
+휴대폰에서 **종목 페이지**가 보던 화면 위로 올라와 있는 모양. 종목 머리를 끌어내리거나 맨 위 손잡이(`종목 닫기`)를 누르거나 뒤로 가면 닫히고, 뒤의 화면은 보던 그대로다([ADR 0151](docs/adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)).
+_Avoid_: 종목 모달, 종목 팝업
+
 **종목 페이지**:
 휴대폰에서 목록·검색 어디서 종목을 누르든 열리는 단일 종목 화면(`?screen=stock&code=`). 사이트 머리 아래에서 하단 네 칸(`차트`·`호가`·`수급`·`정보`)으로 보기를 바꾸며 **하단 다섯 칸**은 없다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0151](docs/adr/0151-phone-moves-with-five-fixed-bottom-tabs-and-a-view-name-row.md)).
 _Avoid_: 종목 허브
