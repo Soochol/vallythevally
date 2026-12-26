@@ -73,7 +73,7 @@ fn chart_bars(bars: &Synthetic) -> Vec<Bar> {
 
 fn indicator_report(indicator: Indicator) -> Vec<String> {
     let base = bars();
-    let frames = || GROUPS.iter().map(|&(period, size)| ChartFrame { period, bars: chart_bars(&coarse(&base, size)) }).collect::<Vec<_>>();
+    let frames = || GROUPS.iter().map(|&(period, size)| ChartFrame::Period { period, bars: chart_bars(&coarse(&base, size)) }).collect::<Vec<_>>();
     let mut parts = vec![format!("layout={}", digest_text(&format!("{:?}", indicator.layout()))), format!("params={}", digest_text(&format!("{:?}", indicator.params))), format!("summary={}", digest_text(&summary::summarize_indicator(&indicator).into_iter().map(|line| format!("{}:{};", line.line, line.text)).collect::<String>()))];
     let outputs = indicator.outputs().len();
     match IndicatorRun::with_frames(indicator.clone(), &[], ChartBase::Day, frames(), chart_bars(&base)) {

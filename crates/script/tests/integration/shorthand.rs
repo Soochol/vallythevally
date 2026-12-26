@@ -58,7 +58,7 @@ pub fn server(source: &str, bars: &Synthetic) -> Vec<Vec<f64>> {
 
 fn frames(bars: &Synthetic) -> Vec<ChartFrame> {
     let higher = weekly(bars);
-    vec![ChartFrame { period: Period::Week, bars: (0..higher.close.len()).map(|i| chart_bar(&higher, i)).collect() }]
+    vec![ChartFrame::Period { period: Period::Week, bars: (0..higher.close.len()).map(|i| chart_bar(&higher, i)).collect() }]
 }
 
 pub fn chart(source: &str, bars: &Synthetic) -> Vec<Vec<f64>> {

@@ -7,6 +7,7 @@ mod compile_budget;
 mod drawing;
 mod exec;
 mod exec_budget;
+mod feeds;
 mod format;
 mod frames;
 mod golden;

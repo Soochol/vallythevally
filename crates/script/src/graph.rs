@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
@@ -55,6 +56,35 @@ impl Ty {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Ticker([u8; 6]);
+
+impl Ticker {
+    pub fn parse(code: &str) -> Option<Ticker> {
+        let bytes: [u8; 6] = code.as_bytes().try_into().ok()?;
+        bytes.iter().all(|b| b.is_ascii_digit() || b.is_ascii_uppercase()).then_some(Ticker(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("종목 코드는 아스키 글자만 담는다")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Feed {
+    Period(Period),
+    Symbol(Ticker),
+}
+
+impl Feed {
+    pub fn code(&self) -> &str {
+        match self {
+            Feed::Period(period) => period.code(),
+            Feed::Symbol(ticker) => ticker.as_str(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Node {
     Number(u64),
@@ -69,15 +99,15 @@ pub enum Node {
     Not(ExprId),
     Select { test: ExprId, then: ExprId, otherwise: ExprId },
     Call(Builtin, Vec<ExprId>),
-    SeriesIn(SeriesField, Period),
-    Tf(Period, ExprId),
+    SeriesIn(SeriesField, Feed),
+    Read(Feed, ExprId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Frame {
     Free,
     Base,
-    Higher(Period),
+    Read(Feed),
 }
 
 impl Frame {
@@ -151,9 +181,9 @@ impl Graph {
     pub fn frame_of(&self, node: &Node, ty: Ty) -> Option<Frame> {
         match node {
             Node::Number(_) | Node::Bool(_) | Node::Param(_) => Some(Frame::Free),
-            Node::Series(_) | Node::Tf(..) => Some(Frame::Base),
-            Node::SeriesIn(_, period) => Some(Frame::Higher(*period)),
-            other => match self.each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()]))? {
+            Node::Series(_) | Node::Read(..) => Some(Frame::Base),
+            Node::SeriesIn(_, feed) => Some(Frame::Read(*feed)),
+            other => match Self::each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()]))? {
                 Frame::Free if ty.is_series() => Some(Frame::Base),
                 joined => Some(joined),
             },
@@ -161,7 +191,7 @@ impl Graph {
     }
 
     pub fn periods(&self) -> Vec<Period> {
-        let mut periods: Vec<Period> = self.nodes.iter().filter_map(|n| if let Node::SeriesIn(_, p) = n { Some(*p) } else { None }).collect();
+        let mut periods: Vec<Period> = self.nodes.iter().filter_map(|n| if let Node::SeriesIn(_, Feed::Period(p)) = n { Some(*p) } else { None }).collect();
         periods.sort_by_key(|p| Period::ALL.iter().position(|q| q == p));
         periods.dedup();
         periods
@@ -190,7 +220,7 @@ impl Graph {
             if hit(node) {
                 return true;
             }
-            stack.extend(self.each_child(node));
+            stack.extend(Self::each_child(node));
         }
         false
     }
@@ -275,20 +305,21 @@ impl Graph {
     }
 
     fn insert(&mut self, node: Node, ty: Ty, consts: Option<[f64; 3]>) -> Result<ExprId, GraphFull> {
-        if let Some(&id) = self.index.get(&node) {
-            return Ok(id);
-        }
+        let frame = self.frame_of(&node, ty).unwrap_or(Frame::Base);
+        let slot = match self.index.entry(node) {
+            Entry::Occupied(held) => return Ok(*held.get()),
+            Entry::Vacant(slot) => slot,
+        };
         if self.nodes.len() >= crate::limits::GRAPH_NODES {
             return Err(GraphFull::Nodes);
         }
         if ty.is_series() && self.series_count >= crate::limits::SERIES_EXPRS {
             return Err(GraphFull::Series);
         }
-        let size = self.each_child(&node).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add);
-        let frame = self.frame_of(&node, ty).unwrap_or(Frame::Base);
+        let size = Self::each_child(slot.key()).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add);
         let id = ExprId(self.nodes.len() as u32);
-        self.index.insert(node.clone(), id);
-        self.nodes.push(node);
+        self.nodes.push(slot.key().clone());
+        slot.insert(id);
         self.types.push(ty);
         self.sizes.push(size);
         self.consts.push(consts);
@@ -299,10 +330,10 @@ impl Graph {
         Ok(id)
     }
 
-    fn each_child<'n>(&self, node: &'n Node) -> impl Iterator<Item = ExprId> + 'n {
+    pub(crate) fn each_child<'n>(node: &'n Node) -> impl Iterator<Item = ExprId> + 'n {
         let (pair, rest): ([Option<ExprId>; 3], &'n [ExprId]) = match node {
             Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => ([None; 3], &[]),
-            Node::Neg(a) | Node::Not(a) | Node::Tf(_, a) => ([Some(*a), None, None], &[]),
+            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) => ([Some(*a), None, None], &[]),
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => ([Some(*a), Some(*b), None], &[]),
             Node::Select { test, then, otherwise } => ([Some(*test), Some(*then), Some(*otherwise)], &[]),
             Node::Call(_, args) => ([None; 3], args.as_slice()),
@@ -313,7 +344,7 @@ impl Graph {
     pub fn children(&self, node: &Node) -> Vec<ExprId> {
         match node {
             Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => Vec::new(),
-            Node::Neg(a) | Node::Not(a) | Node::Tf(_, a) => vec![*a],
+            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) => vec![*a],
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => vec![*a, *b],
             Node::Select { test, then, otherwise } => vec![*test, *then, *otherwise],
             Node::Call(_, args) => args.clone(),
@@ -331,9 +362,13 @@ impl Graph {
             Node::Number(bits) => out.push_str(&number_text(f64::from_bits(*bits))),
             Node::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
             Node::Series(field) => out.push_str(field.name()),
-            Node::SeriesIn(field, period) => out.push_str(&format!("{}@{}", field.name(), period.code())),
-            Node::Tf(period, inner) => {
-                out.push_str(&format!("tf(\"{}\", ", period.code()));
+            Node::SeriesIn(field, feed) => out.push_str(&format!("{}@{}", field.name(), feed.code())),
+            Node::Read(feed, inner) => {
+                let function = match feed {
+                    Feed::Period(_) => "tf",
+                    Feed::Symbol(_) => "symbol",
+                };
+                out.push_str(&format!("{function}(\"{}\", ", feed.code()));
                 self.write(*inner, out);
                 out.push(')');
             }

@@ -4,7 +4,7 @@ use std::fmt;
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
-use crate::graph::{ExprId, Frame, Graph, Node, ParamId, Ty, arith};
+use crate::graph::{ExprId, Feed, Frame, Graph, Node, ParamId, Ty, arith};
 use josa::particle;
 use crate::kernels as k;
 use crate::limits;
@@ -191,9 +191,16 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         self.frames.iter().find(|f| f.period == period).ok_or(ExecError::MissingFrame(period))
     }
 
+    fn read(&self, feed: Feed) -> Result<&FrameBars<'b>, ExecError> {
+        match feed {
+            Feed::Period(period) => self.frame(period),
+            Feed::Symbol(_) => Err(ExecError::NoMarketData("symbol")),
+        }
+    }
+
     fn bars_of(&self, frame: Frame) -> Result<Bars<'b>, ExecError> {
         match frame {
-            Frame::Higher(period) => Ok(self.frame(period)?.bars),
+            Frame::Read(feed) => Ok(self.read(feed)?.bars),
             Frame::Free | Frame::Base => Ok(self.bars),
         }
     }
@@ -341,8 +348,8 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Node::Bool(b) => Column::Bool(*b),
             Node::Series(field) => Column::Series(self.bars.field(*field)?.to_vec()),
             Node::SeriesIn(field, _) => Column::Series(bars.field(*field)?.to_vec()),
-            Node::Tf(period, inner) => {
-                let visible = self.frame(*period)?.visible;
+            Node::Read(feed, inner) => {
+                let visible = self.read(*feed)?.visible;
                 match self.get(*inner) {
                     Column::Series(values) => Column::Series(visible.iter().map(|h| h.map_or(f64::NAN, |h| values[h as usize])).collect()),
                     Column::Condition(values) => Column::Condition(visible.iter().map(|h| h.is_some_and(|h| values[h as usize])).collect()),
