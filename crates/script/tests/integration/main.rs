@@ -10,6 +10,7 @@ mod exec_budget;
 mod format;
 mod frames;
 mod grammar;
+mod hangul;
 mod indicator;
 mod kernels;
 mod no_panic;

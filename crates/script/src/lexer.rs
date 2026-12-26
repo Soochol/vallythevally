@@ -43,6 +43,41 @@ const OPERATORS: [&str; 47] = [
 
 const STRING_PREFIXES: [&str; 12] = ["f", "r", "b", "u", "rb", "br", "fr", "rf", "t", "tr", "rt", "bR"];
 
+const LEADING_JAMO: (char, char) = ('\u{1100}', '\u{1112}');
+const VOWEL_JAMO: (char, char) = ('\u{1161}', '\u{1175}');
+const TRAILING_JAMO: (char, char) = ('\u{11a8}', '\u{11c2}');
+const BEFORE_TRAILING_JAMO: u32 = 0x11a7;
+const TRAILING_SOUNDS: u32 = 28;
+const VOWEL_SOUNDS: u32 = 21;
+
+fn jamo_index(c: Option<char>, (first, last): (char, char)) -> Option<u32> {
+    c.filter(|c| (first..=last).contains(c)).map(|c| u32::from(c) - u32::from(first))
+}
+
+fn name_char(chars: &[char], first: bool) -> Option<(char, usize)> {
+    let c = *chars.first()?;
+    let trailing = |at: usize| chars.get(at).filter(|t| (TRAILING_JAMO.0..=TRAILING_JAMO.1).contains(t)).map(|&t| u32::from(t) - BEFORE_TRAILING_JAMO);
+    match c {
+        'a'..='z' | 'A'..='Z' | '_' => Some((c, 1)),
+        '0'..='9' if !first => Some((c, 1)),
+        'ㄱ'..='ㅣ' => Some((c, 1)),
+        '가'..='힣' => {
+            let open = (u32::from(c) - u32::from('가')).is_multiple_of(TRAILING_SOUNDS);
+            match trailing(1).filter(|_| open) {
+                Some(last) => char::from_u32(u32::from(c) + last).map(|whole| (whole, 2)),
+                None => Some((c, 1)),
+            }
+        }
+        _ => {
+            let lead = jamo_index(Some(c), LEADING_JAMO)?;
+            let vowel = jamo_index(chars.get(1).copied(), VOWEL_JAMO)?;
+            let last = trailing(2);
+            let syllable = u32::from('가') + (lead * VOWEL_SOUNDS + vowel) * TRAILING_SOUNDS + last.unwrap_or(0);
+            char::from_u32(syllable).map(|whole| (whole, 2 + usize::from(last.is_some())))
+        }
+    }
+}
+
 struct Lexer<'a> {
     chars: Vec<char>,
     index: usize,
@@ -95,6 +130,18 @@ impl Lexer<'_> {
             self.col = 1;
         } else {
             self.col += 1;
+        }
+        Some(c)
+    }
+
+    fn peek_name_char(&self, first: bool) -> Option<(char, usize)> {
+        name_char(&self.chars[self.index..], first)
+    }
+
+    fn bump_name_char(&mut self, first: bool) -> Option<char> {
+        let (c, width) = self.peek_name_char(first)?;
+        for _ in 0..width {
+            self.bump();
         }
         Some(c)
     }
@@ -155,7 +202,7 @@ impl Lexer<'_> {
                     self.eat_line_break();
                 }
                 self.error(Span::new(start, self.pos()), Category::OutsideSubset, "줄 끝 `\\` 이어 쓰기는 전략 코드에서 쓰지 않습니다. 괄호 안에서 줄을 넘기세요.");
-            } else if c.is_ascii_alphabetic() || c == '_' {
+            } else if self.peek_name_char(true).is_some() {
                 self.read_name(start);
             } else if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit())) {
                 self.read_number(start);
@@ -171,7 +218,7 @@ impl Lexer<'_> {
                 self.bump();
                 let span = Span::new(start, self.pos());
                 if c.is_alphabetic() {
-                    self.error(span, Category::Syntax, format!("알 수 없는 글자 `{c}`입니다. 이름은 영문자·숫자·`_`로 씁니다."));
+                    self.error(span, Category::Syntax, format!("알 수 없는 글자 `{c}`입니다. 이름은 한글·영문자·숫자·`_`로 씁니다."));
                 } else {
                     self.error(span, Category::Syntax, format!("알 수 없는 글자 `{c}`입니다."));
                 }
@@ -292,13 +339,8 @@ impl Lexer<'_> {
 
     fn read_name(&mut self, start: Pos) {
         let mut name = String::new();
-        while let Some(c) = self.peek(0) {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                name.push(c);
-                self.bump();
-            } else {
-                break;
-            }
+        while let Some(c) = self.bump_name_char(false) {
+            name.push(c);
         }
         if matches!(self.peek(0), Some('"' | '\'')) && STRING_PREFIXES.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
             self.error(Span::new(start, self.pos()), Category::OutsideSubset, format!("문자열 접두사 {} 전략 코드에서 쓰지 않습니다. 문자열은 `\"…\"`로 씁니다.", topic(&name)));
@@ -359,14 +401,9 @@ impl Lexer<'_> {
                 bad = true;
             }
         }
-        while let Some(c) = self.peek(0) {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                text.push(c);
-                self.bump();
-                bad = true;
-            } else {
-                break;
-            }
+        while let Some(c) = self.bump_name_char(false) {
+            text.push(c);
+            bad = true;
         }
         let span = Span::new(start, self.pos());
         let value = text.replace('_', "").parse::<f64>().ok();
