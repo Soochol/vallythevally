@@ -150,7 +150,7 @@ fn tokenless_overlaps(lives: &[TokenLife], start: KstTime, end: KstTime) -> Vec<
 
 #[tokio::test(start_paused = true)]
 async fn the_query_pool_keeps_a_token_over_a_trading_day_a_weekend_and_the_next_trading_day() {
-    let start = kst(day(20), 5, 0, 0);
+    let start = kst(day(20), 6, 0, 0);
     let end = kst(day(24), 5, 0, 0);
     let harness = start_with_last_evening_tokens(Config { start, seed_history: false, seed_today_raw: false, ..Config::default() });
     let pool = query_pool(&harness);
