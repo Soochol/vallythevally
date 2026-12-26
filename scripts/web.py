@@ -15,6 +15,7 @@ import tempfile
 import tomllib
 
 import dev
+import e2e_queue
 import e2e_rules
 import e2e_select
 import evidence
@@ -409,15 +410,11 @@ def with_selected_specs(specs, rest):
 
 
 def report_selection(kind, selection):
-    if selection["broad"]:
-        print(f"dev-web: 여러 spec이 함께 쓰는 파일이 바뀌어 그 파일을 쓰는 spec {len(selection['broad_users'])}개를 상한 없이 더합니다({' '.join(selection['broad'])})", flush=True)
     counts = [f"핵심 {len(selection['core'])}"] if selection["core"] else []
-    counts += [f"직접 {len(selection['direct'])}", f"영향 {len(selection['domain'])}"]
-    if selection["truncated"]:
-        counts[-1] += " (영향 상한 적용, 나머지는 돌리지 않음)"
-    if selection["broad"]:
-        counts.append(f"공용 파일 사용 {len(selection['broad_users'])}")
+    counts += [f"직접 {len(selection['direct'])}", f"영향 {len(selection['affected'])}"]
     print(f"dev-web: {kind} E2E 선택 {len(selection['specs'])}개 ({', '.join(counts)}): {' '.join(selection['specs'])}", flush=True)
+    if selection["omitted"]:
+        print(f"dev-web: 관련 spec {len(selection['omitted'])}개는 상한(파일 {e2e_select.MAX_SELECTED_SPECS}개·시험 약 {e2e_select.MAX_SELECTED_TESTS}개)을 넘어 돌리지 않습니다. 배포 전 전체 E2E에서 확인합니다", flush=True)
 
 
 def resolve_changed_options(selection, rest):
@@ -435,7 +432,7 @@ def run_e2e(root, arguments):
     prune_web_runs(root)
     with evidence.Run(root, "e2e", ["web.py", "e2e", *arguments]) as record:
         directory = record.directory
-        record.plan("dependencies", "wasm", "types", "ui", "static", "playwright")
+        record.plan("dependencies", "wasm", "types", "ui", "queue", "static", "playwright")
         environment = environment_for(root, directory / "tmp")
         environment.update({"VALLY_E2E_STATIC_DIR": str(directory / "dist"), "PLAYWRIGHT_HTML_OUTPUT_DIR": str(directory / "report"), "PLAYWRIGHT_HTML_OPEN": "never"})
         if any("@measure" in arg for arg in arguments):
@@ -445,20 +442,27 @@ def run_e2e(root, arguments):
             options.append(f"--output={directory / 'results'}")
         options = capped_worker_options(options)
         record.data["results"].update(playwright_output=options, report=str(directory / "report"))
-        server = None
-        try:
-            with record.step("static"):
-                verify_ui(root, record)
-                environment["VALLY_E2E_PORT"] = "0"
-                server = evidence.Process(["node", str(root / "web/e2e/serve.mjs")], environment, directory / "static.log", record)
-                environment["VALLY_E2E_BASE_URL"] = server.address(time.monotonic() + 30)
-            with record.step("playwright"):
-                run([str(root / "web/node_modules/.bin/playwright"), "test", *options], root / "web", environment)
-                verify_ui(root, record)
-        finally:
-            if server:
-                server.stop()
+        with contextlib.ExitStack() as held:
+            with record.step("queue"):
+                held.enter_context(e2e_queue.turn(root, lambda message: print(f"dev-web: {message}", flush=True)))
+            run_playwright(root, environment, record, options)
         print(f"dev-web: E2E 산출물·결과: {directory}", flush=True)
+
+
+def run_playwright(root, environment, record, options):
+    server = None
+    try:
+        with record.step("static"):
+            verify_ui(root, record)
+            environment["VALLY_E2E_PORT"] = "0"
+            server = evidence.Process(["node", str(root / "web/e2e/serve.mjs")], environment, record.directory / "static.log", record)
+            environment["VALLY_E2E_BASE_URL"] = server.address(time.monotonic() + 30)
+        with record.step("playwright"):
+            run([str(root / "web/node_modules/.bin/playwright"), "test", *options], root / "web", environment)
+            verify_ui(root, record)
+    finally:
+        if server:
+            server.stop()
 
 
 def verify_ui(root, record):

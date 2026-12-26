@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import Path
 import re
 import subprocess
@@ -16,7 +17,8 @@ CORE_E2E_SPECS = (
 
 MEASURE_ONLY_SPECS = ("e2e/direct-measure.spec.ts",)
 
-MAX_QUICK_AFFECTED = 10
+MAX_SELECTED_SPECS = 10
+MAX_SELECTED_TESTS = 150
 BROAD_IMPORT_THRESHOLD = 20
 
 FEATURE_SPEC_PREFIXES = {
@@ -128,6 +130,7 @@ CRATE_SPEC_PREFIXES = {
     "backtest": ("backtest-",),
 }
 
+TEST_PATTERN = re.compile(r"^\s*test(?:\.only)?\(", re.MULTILINE)
 IMPORT_PATTERN = re.compile(r"""(?:from|import)\s+["'](\.[^"']+)["']""")
 
 
@@ -281,11 +284,14 @@ def matching_specs_by_prefix(specs, prefixes):
     return matched
 
 
+def by_hits(specs):
+    return [spec for spec, _ in Counter(specs).most_common()]
+
+
 def affected_specs(root, specs, changed_paths):
     spec_set = set(specs)
     direct_specs = []
     domain_specs = []
-    broad_paths = []
     broad_specs = []
     importers = direct_import_importers(root, specs)
 
@@ -296,34 +302,46 @@ def affected_specs(root, specs, changed_paths):
                 direct_specs.append(rel)
             continue
         direct_users = sorted(importers.get(path, ()))
+        matched = matching_specs_by_prefix(specs, domain_prefixes_for(path))
         if len(direct_users) > BROAD_IMPORT_THRESHOLD:
-            broad_paths.append(path)
-            broad_specs.extend(direct_users)
+            broad_specs.extend(sorted(direct_users, key=lambda spec: spec not in CORE_E2E_SPECS))
+            domain_specs.extend(matched)
         else:
-            domain_specs.extend(direct_users)
-        domain_specs.extend(matching_specs_by_prefix(specs, domain_prefixes_for(path)))
-    return list(dict.fromkeys(direct_specs)), list(dict.fromkeys(domain_specs)), broad_paths, list(dict.fromkeys(broad_specs))
+            domain_specs.extend(dict.fromkeys([*direct_users, *matched]))
+    return list(dict.fromkeys(direct_specs)), list(dict.fromkeys([*by_hits(domain_specs), *by_hits(broad_specs)]))
+
+
+def count_tests(root, spec):
+    return len(TEST_PATTERN.findall((root / "web" / spec).read_text(encoding="utf-8")))
+
+
+def within_limits(root, direct, candidates):
+    slots = MAX_SELECTED_SPECS - len(direct)
+    tests = MAX_SELECTED_TESTS - sum(count_tests(root, spec) for spec in direct)
+    kept = []
+    for spec in candidates:
+        count = count_tests(root, spec)
+        if len(kept) < slots and count <= tests:
+            kept.append(spec)
+            tests -= count
+    return kept
 
 
 def select_e2e_specs(root, base, changed, core):
     specs = available_specs(root)
     core = [spec for spec in core if spec in specs]
     changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
-    direct_specs, domain_specs, broad_paths, broad_specs = affected_specs(root, specs, changed_paths)
+    direct_specs, related = affected_specs(root, specs, changed_paths)
     chosen = list(dict.fromkeys([*direct_specs, *core]))
-    domain = [spec for spec in domain_specs if spec not in chosen]
-    truncated = len(domain) > MAX_QUICK_AFFECTED
-    domain = domain[:MAX_QUICK_AFFECTED]
-    broad_users = [spec for spec in broad_specs if spec not in chosen and spec not in domain]
+    candidates = [spec for spec in related if spec not in chosen]
+    affected = within_limits(root, direct_specs, candidates)
     return {
-        "specs": [*chosen, *domain, *broad_users],
+        "specs": [*chosen, *affected],
         "core": core,
         "direct": direct_specs,
-        "domain": domain,
-        "broad": broad_paths,
-        "broad_users": broad_users,
+        "affected": affected,
+        "omitted": [spec for spec in candidates if spec not in affected],
         "changed": changed_paths,
-        "truncated": truncated,
     }
 
 
