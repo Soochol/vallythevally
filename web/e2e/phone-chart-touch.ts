@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
+import type { Period } from "../src/api/generated/Period";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { cell, chartOf, expect, type Scenario } from "./harness";
 
@@ -16,18 +17,21 @@ export function sevenDigitBars(): Bar[] {
   });
 }
 
-export async function openPhoneStockChart(page: Page, scenario: Scenario, bars: Bar[]): Promise<void> {
+export async function openPhoneStockChart(page: Page, scenario: Scenario, bars: Bar[], period: Period = "D", visibleBars: number | null = null): Promise<void> {
   scenario.reply((url) => url.pathname === "/api/bars", {
-    body: { ...scenario.market.page({ symbol: CODE }), bars: bars.slice(0, -1), current: bars.at(-1) ?? null, nextBefore: null },
+    body: { ...scenario.market.page({ symbol: CODE }), period, bars: bars.slice(0, -1), current: bars.at(-1) ?? null, nextBefore: null },
   });
   await page.addInitScript(
-    (chartSettings) => {
-      localStorage.setItem(
-        "vally.phone.state",
-        JSON.stringify({ symbol: "005930", period: "D", lastMinute: "5m", priceAlerts: [], chartSettings }),
-      );
+    (state) => {
+      localStorage.setItem("vally.phone.state", JSON.stringify(state));
     },
-    { ...SAVED_CHART_BASE_SETTINGS, indicators: SAVED_CHART_BASE_SETTINGS.indicators.filter((item) => item.spec.kind === "ma"), panels: [] },
+    {
+      symbol: CODE,
+      period,
+      lastMinute: "5m",
+      priceAlerts: [],
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars, indicators: SAVED_CHART_BASE_SETTINGS.indicators.filter((item) => item.spec.kind === "ma"), panels: [] },
+    },
   );
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(bars.length));

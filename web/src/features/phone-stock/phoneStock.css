@@ -164,6 +164,11 @@
   line-height: 1.25;
 }
 
+.phone-stock-bar-time {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
 .phone-stock-price-tools {
   display: flex;
   flex: none;

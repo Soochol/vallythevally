@@ -46,6 +46,7 @@ export interface StockHeaderProps {
   readonly headChange: number | null;
   readonly headRate: number | null;
   readonly headExpected: boolean;
+  readonly barTime: string | null;
   readonly dayRange: DayRange | null;
   readonly previewName?: string;
   readonly menuOpen: boolean;
@@ -105,6 +106,7 @@ export function StockHeader({
   headChange,
   headRate,
   headExpected,
+  barTime,
   dayRange,
   previewName,
   menuOpen,
@@ -356,7 +358,7 @@ export function StockHeader({
                   {headExpected && <span aria-hidden="true" title="예상체결가">*</span>}
                 </strong>
                 {headExpected && <span className="sr-only">예상체결</span>}
-                {(headChange !== null || headRate !== null) && (
+                {(headChange !== null || headRate !== null || barTime !== null) && (
                   <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
                     {headRate !== null && (
                       <span>
@@ -364,7 +366,11 @@ export function StockHeader({
                         {formatPercent(headRate)}
                       </span>
                     )}
-                    {headChange !== null && <span>{formatChange(headChange, isIndex)}</span>}
+                    {barTime !== null ? (
+                      <span data-testid="phone-stock-bar-time" className="phone-stock-bar-time">{barTime}</span>
+                    ) : (
+                      headChange !== null && <span>{formatChange(headChange, isIndex)}</span>
+                    )}
                   </span>
                 )}
               </>

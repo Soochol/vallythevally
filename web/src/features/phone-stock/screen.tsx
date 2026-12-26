@@ -7,6 +7,7 @@ import type { HoverBar } from "../../chart/chartTypes";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
+import { formatBarTime, isIntraday } from "../../lib/time";
 import { isVenue, shownVenue } from "../../lib/venue";
 import { useDaySummary } from "../../stores/daySummary";
 import { useDrawingSession } from "../../stores/drawingSession";
@@ -240,6 +241,22 @@ export default function PhoneStockScreen({
   const headRate = expected?.changeRate ?? liveRate;
   const headDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
 
+  const inspected = showChartPane ? hoverBar : null;
+  const inspectedChange =
+    inspected !== null && inspected.previousClose !== null ? inspected.bar.c - inspected.previousClose : null;
+  const inspectedRate =
+    inspectedChange !== null && inspected?.previousClose ? (inspectedChange / inspected.previousClose) * 100 : null;
+  const stockHead =
+    inspected === null
+      ? { headPrice, headChange, headRate, headExpected: expected !== null, barTime: null }
+      : {
+          headPrice: inspected.bar.c,
+          headChange: inspectedChange,
+          headRate: inspectedRate,
+          headExpected: false,
+          barTime: formatBarTime(inspected.bar.t, period).slice(isIntraday(period) ? "YYYY-".length : 0),
+        };
+
   const dayRange = useMemo<DayRange | null>(() => {
     if (
       daySummary &&
@@ -322,10 +339,7 @@ export default function PhoneStockScreen({
           symbol={symbol}
           info={info}
           activeSection={activeSection}
-          headPrice={headPrice}
-          headChange={headChange}
-          headRate={headRate}
-          headExpected={expected !== null}
+          {...stockHead}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
           menuOpen={menuOpen}
