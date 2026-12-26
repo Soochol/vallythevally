@@ -5,7 +5,9 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import { ApiRequestError } from "../../api/http";
 import { pollScreenLive } from "../../api/screener";
+import { codeStamp, screenHold } from "../../lib/customCondition";
 import { hasPendingRefetch, isUpdating, runBlock } from "../../lib/screener";
+import { useCustomIndicators } from "../../stores/customIndicators";
 import { screenKey, useScreenerStore } from "../../stores/screener";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useDocumentVisible } from "../workspace/windowVisibility";
@@ -151,7 +153,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, window
   const [phase, setPhase] = useState<LivePhase>({ kind: "idle" });
   const [statusTick, setStatusTick] = useState(0);
   const phaseRef = useRef<LivePhase>(phase);
-  const targetRef = useRef<{ screen: Screen; key: string } | null>(null);
+  const targetRef = useRef<{ screen: Screen; key: string; stamp: string } | null>(null);
   const tokenRef = useRef<LiveToken | null>(null);
   const cadenceRef = useRef<LiveCadence | null>(null);
   const lastCheckedRef = useRef<number | null>(null);
@@ -219,9 +221,13 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, window
 
   const executePoll = useCallback((overrideScreen?: Screen) => {
     const activeTarget = overrideScreen
-      ? { screen: structuredClone(overrideScreen), key: screenKey(overrideScreen) }
+      ? { screen: structuredClone(overrideScreen), key: screenKey(overrideScreen), stamp: codeStamp(overrideScreen, useCustomIndicators.getState()) }
       : targetRef.current;
     if (!activeTarget) return;
+    if (screenHold(activeTarget.screen, useCustomIndicators.getState())) {
+      stop();
+      return;
+    }
     targetRef.current = activeTarget;
 
     if (!shownRef.current) {
@@ -343,7 +349,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, window
           executePoll();
         });
       });
-  }, [clearScheduled, commitPhase, scheduleAt]);
+  }, [clearScheduled, commitPhase, scheduleAt, stop]);
 
   const start = useCallback((nextScreen: Screen) => {
     tokenRef.current = null;
@@ -353,7 +359,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, window
     executePoll(nextScreen);
   }, [executePoll]);
 
-  const follows = useCallback((candidate: Screen) => isLiveActive(phaseRef.current) && targetRef.current?.key === screenKey(candidate), []);
+  const follows = useCallback((candidate: Screen) => isLiveActive(phaseRef.current) && targetRef.current?.key === screenKey(candidate) && targetRef.current.stamp === codeStamp(candidate, useCustomIndicators.getState()), []);
 
   const screenId = screen?.id ?? null;
   const currentKey = screen ? screenKey(screen) : null;

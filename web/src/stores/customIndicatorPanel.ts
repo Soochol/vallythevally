@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import type { WindowId } from "../layout/kinds";
+import type { ScriptSpan } from "../wasm/script/script.js";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 
 export type CustomCodeTarget =
   | { kind: "new"; cellId: WindowId }
-  | { kind: "mine"; indicatorId: string; configId: string | null; cellId: WindowId }
+  | { kind: "mine"; indicatorId: string; configId: string | null; cellId: WindowId; reveal?: ScriptSpan }
   | { kind: "builtin"; configId: string; cellId: WindowId; draft?: string };
 
 export const REOPEN_CODE_KEY = "vally:code-panel-reopen";

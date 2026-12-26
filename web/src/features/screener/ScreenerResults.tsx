@@ -7,6 +7,7 @@ import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useUpdateCommands } from "../../api/screener";
 import type { WindowId } from "../../layout/kinds";
+import type { Hold } from "../../lib/customCondition";
 import {
   formatMismatchSample,
   hasCalendarConditions,
@@ -69,6 +70,7 @@ export interface ResultsProps {
   onMinuteModeChange(mode: MinuteBarMode): void;
   run: ScreenRun | null;
   searching: boolean;
+  hold: Hold | null;
   livePhase: LivePhase;
   rows: readonly ScreenerRow[];
   filteredRows: readonly ScreenerRow[];
@@ -93,6 +95,7 @@ export function Results({
   onMinuteModeChange,
   run,
   searching,
+  hold,
   livePhase,
   rows,
   filteredRows,
@@ -199,6 +202,11 @@ export function Results({
       </div>
     );
   };
+  if (hold && (hold.kind === "broken" || !result)) return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <StatePanel title={hold.kind === "broken" ? "찾지 않았습니다" : "아직 찾지 않았습니다"} tone={hold.kind === "broken" ? "warning" : undefined}>{hold.message}</StatePanel>
+    </div>
+  );
   if (result) return (
     <>
       {renderFailureBanner()}
@@ -321,7 +329,7 @@ function FirstRun({ universe, queued }: { universe: number | null; queued: boole
   );
 }
 
-interface ResultListProps extends Omit<ResultsProps, "run" | "block" | "onRun" | "searching" | "livePhase"> {
+interface ResultListProps extends Omit<ResultsProps, "run" | "block" | "onRun" | "searching" | "livePhase" | "hold"> {
   result: ScreenerResult;
   running: boolean;
 }

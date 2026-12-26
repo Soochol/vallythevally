@@ -5,6 +5,7 @@ import {
   EXCLUDE_LABEL,
   isBarKind,
   isMinuteOnlyKind,
+  isMinutePeriod,
   isRankColumn,
   MARKET_LABEL,
   nextSort,
@@ -13,6 +14,7 @@ import {
   SCREENER_EXTRA_COLUMNS,
   type ScreenerExtraColumn,
 } from "../../lib/screener";
+import { conditionHold, CUSTOM_MINUTE_NOTE } from "../../lib/customCondition";
 import { useScreenerStore } from "../../stores/screener";
 import { CopyIcon, TrashIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
@@ -20,6 +22,7 @@ import { PhoneBottomSheet } from "../phone-shell";
 import {
   CHOICE_HINT,
   CHOICE_LABEL,
+  CustomParams,
   fieldName,
   KindFields,
   type LineUi,
@@ -45,6 +48,7 @@ import {
   togglePivotBreakoutOption,
 } from "../screen-dialog/screenForm";
 import { Switch } from "../ui/Switch";
+import { useCustomContext } from "./customContext";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { formatConditionLabel } from "./phoneScreenerModel";
 import { dropPendingOpen } from "./resultActions";
@@ -144,6 +148,8 @@ export function PhoneScreenerSheets({
     [allExtraColumns],
   );
 
+  const custom = useCustomContext(chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ?? false);
+
   const filteredKindGroups = useMemo(() => {
     const q = kindQuery.trim().toLowerCase();
     return KIND_GROUPS.map((group) => ({
@@ -159,8 +165,10 @@ export function PhoneScreenerSheets({
   const renderConditionSheetContent = () => {
     if (!chosen || !activeConditionLine) return null;
     const { line, index } = activeConditionLine;
-    const checked = checkCondition(line);
+    const checked = checkCondition(line, custom);
+    const hold = checked.ok && checked.condition.kind === "custom_indicator" ? conditionHold(checked.condition, custom.shelf) : null;
     const ui: LineUi = {
+      custom,
       label: `조건 ${index + 1}`,
       base: `${ids}-cond-${line.key}`,
       kind: kindChoiceOf(line),
@@ -208,6 +216,10 @@ export function PhoneScreenerSheets({
           {isBar && <span>봉이 있다</span>}
         </div>
 
+        {line.kind === "custom_indicator" && <CustomParams ui={ui} line={line} onChange={updateLine} />}
+        {line.kind === "custom_indicator" && isMinutePeriod(line.period) && <p className="text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
+        {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className="text-xs text-warning">{hold.message}</p>}
+
         {line.kind === "volume_pivot_breakout" && (
           <div className="phone-scr-sheet-chips" role="group" aria-label="돌파 추가 조건">
             {(
@@ -232,7 +244,7 @@ export function PhoneScreenerSheets({
 
         {(Object.entries(ui.errors) as [FieldKey, string][]).map(([field, message]) => (
           <p key={field} id={`${ui.base}-${field}-error`} role="alert" className="text-xs text-danger">
-            {fieldName(ui.kind, field)}: {message}
+            {fieldName(ui.kind, field, custom.shelf.entries.find((entry) => line.kind === "custom_indicator" && entry.id === line.indicatorId)?.definition?.params)}: {message}
           </p>
         ))}
 

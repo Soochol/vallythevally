@@ -103,7 +103,7 @@ test("시가총액 줄 아래에 더한 줄은 시가총액 줄이 이어 받은
 
 test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 종류의 기본값이며, 지표 기본값은 차트와 같다", () => {
   const start = editCondition(oneLine(), { ...firstLine(oneLine()), period: "W", recentBars: "3" });
-  const expected: Record<ConditionKind, Condition> = {
+  const expected: Record<Exclude<ConditionKind, "custom_indicator">, Condition> = {
     new_high: { kind: "new_high", period: "W", recentBars: 3, field: "high", n: 200 },
     new_low: { kind: "new_low", period: "W", recentBars: 3, field: "low", n: 200 },
     value_range: { kind: "value_range", period: "W", recentBars: 3, field: "close", min: 1000, max: null },
@@ -129,7 +129,7 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     quote_totals: { kind: "quote_totals", period: "5m", recentBars: 3, mode: "buy_dominant", minRatio: null, minTotalWon: null },
     quote_ratio: { kind: "quote_ratio", period: "5m", recentBars: 3, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null },
   };
-  for (const kind of Object.keys(expected) as ConditionKind[]) {
+  for (const kind of Object.keys(expected) as (keyof typeof expected)[]) {
     const changed = changeKind(start, 0, kind);
     expect(conditionOf(firstLine(changed))).toEqual(expected[kind]);
     const reverted = conditionOf(firstLine(changeKind(changed, 0, "new_high")));

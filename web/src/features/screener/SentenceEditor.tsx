@@ -10,6 +10,8 @@ import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIco
 import { ScreenerMenu } from "./ScreenerMenu";
 import { DeferredSentenceFields } from "./DeferredSentenceFields";
 import { checkPastDraft } from "./pastEligibility";
+import { hasCustomConditions, screenHold } from "../../lib/customCondition";
+import { useCustomContext } from "./customContext";
 import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
@@ -47,6 +49,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const chooser = useRef<HTMLFieldSetElement>(null);
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
+  const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)));
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
   const change = (update: (draft: ScreenDraft) => ScreenDraft) => screenEditing.edit(update);
   const create = (copy = false) => { dropPendingOpen(); screenEditing.create(copy); onEditingChange(true); };
@@ -62,7 +65,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
   const chooserItems: MenuItem[] = [
-    ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) })),
+    ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, hint: screenHold(entry.source, shelf)?.kind === "broken" ? "찾지 않음" : undefined, onSelect: () => choose(entry.source.id) })),
     { kind: "separator" },
     { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
     { kind: "separator" },

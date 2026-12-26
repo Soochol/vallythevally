@@ -7,6 +7,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { hasCustomConditions, type Hold, screenHold } from "../../lib/customCondition";
 import {
   hasMinuteConditions,
   isBarKind,
@@ -41,6 +42,7 @@ import {
 import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
 import { Segmented } from "../ui/Segmented";
 import { ChangedBadge } from "./ChangedBadge";
+import { useCustomContext } from "./customContext";
 import {
   formatConditionLabel,
   formatConditionValue,
@@ -90,6 +92,7 @@ export interface PhoneScreenerViewProps {
   readonly run: ScreenRun | null;
   readonly result: ScreenerResult | null;
   readonly searching: boolean;
+  readonly hold: Hold | null;
   readonly livePhase: LivePhase;
   readonly rows: readonly ScreenerRow[];
   readonly filteredRows: readonly ScreenerRow[];
@@ -127,6 +130,7 @@ export function PhoneScreenerView({
   run,
   result,
   searching,
+  hold,
   livePhase,
   rows,
   filteredRows,
@@ -158,6 +162,11 @@ export function PhoneScreenerView({
   const runs = useScreenerStore((s) => s.runs);
   const [sheet, setSheet] = useState<PhoneScreenerSheet | null>(null);
 
+  const custom = useCustomContext(
+    entries.some((entry) => hasCustomConditions(entry.source)) ||
+      (chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ?? false),
+  );
+
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const handleTabSelect = useCallback(
@@ -179,7 +188,7 @@ export function PhoneScreenerView({
     screen: chosen?.runnable.ok ? chosen.runnable.screen : null,
     valid: chosen?.runnable.ok ?? false,
     dirty: chosen?.dirty ?? false,
-    runBlocked,
+    runBlocked: runBlocked || hold !== null,
     currentCount: result?.rows.length ?? null,
   });
 
@@ -339,7 +348,9 @@ export function PhoneScreenerView({
                   </span>
                   <span className="phone-scr-cond-meta num">
                     <span data-result-summary="" className="phone-scr-cond-count">
-                      {result
+                      {hold?.kind === "broken"
+                        ? "찾지 않음"
+                        : result
                         ? onlyBothBuy
                           ? `${filteredRows.length.toLocaleString("ko-KR")} / ${rows.length.toLocaleString("ko-KR")}종목`
                           : `${rows.length.toLocaleString("ko-KR")}종목`
@@ -377,6 +388,7 @@ export function PhoneScreenerView({
                   onMinuteModeChange={onMinuteModeChange}
                   run={run}
                   searching={searching}
+                  hold={hold}
                   livePhase={livePhase}
                   rows={rows}
                   filteredRows={filteredRows}
@@ -409,7 +421,7 @@ export function PhoneScreenerView({
             <div className="phone-scr-scroll" data-testid="phone-screener-conditions-pane">
               <div className="phone-scr-group-label">조건</div>
               {chosen.draft.conditions.map((line) => {
-                const checked = checkCondition(line);
+                const checked = checkCondition(line, custom);
                 return (
                   <button
                     key={line.key}
@@ -441,6 +453,12 @@ export function PhoneScreenerView({
                   조건 더하기
                 </span>
               </button>
+
+              {hold && (
+                <div className="phone-scr-alerts">
+                  <p role={hold.kind === "broken" ? "alert" : "status"}>{hold.message}</p>
+                </div>
+              )}
 
               <div className="phone-scr-group-label">대상</div>
               <button
@@ -542,7 +560,9 @@ export function PhoneScreenerView({
               const isSelected = chosen?.source.id === entry.source.id;
               const cached = shownResult(runOf(runs, entry.source));
               const metaText =
-                cached !== null
+                screenHold(entry.source, custom.shelf)?.kind === "broken"
+                  ? "찾지 않음"
+                  : cached !== null
                   ? `${cached.rows.length.toLocaleString("ko-KR")}종목`
                   : `조건 ${entry.conditions}개`;
               return (

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { EditorView } from "@codemirror/view";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomIndicatorInput } from "../../api/generated/CustomIndicatorInput";
 import * as api from "../../api/customIndicators";
@@ -63,11 +65,13 @@ afterEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
 });
 
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>{children}</QueryClientProvider>;
+
 const editorText = () => screen.findByRole("textbox", { name: "지표 코드" });
 
 async function open(target: CustomCodeTarget) {
   useCustomIndicatorPanel.getState().openCode(target);
-  render(<CodePanel />);
+  render(<CodePanel />, { wrapper });
   await editorText();
   await act(async () => {});
 }
@@ -95,7 +99,7 @@ it("기본 지표에서 쓰던 틀린 코드는 로그인한 뒤에 판이 다�
   });
   useCustomIndicatorPanel.setState({ target: null, resume: true });
   usePersistStore.setState({ phase: { kind: "ready" } });
-  render(<CodePanel />);
+  render(<CodePanel />, { wrapper });
 
   expect((await editorText()).textContent).toBe("plot(sma(close, 7");
   expect(sent).toEqual([]);

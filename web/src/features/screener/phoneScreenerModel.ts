@@ -38,6 +38,8 @@ import {
   SIDE_LABEL,
   UNIT,
 } from "../../lib/screener";
+import { customClaim } from "../../lib/customCondition";
+import { customNameOf } from "../../lib/customDefinition";
 import { CHOICE_LABEL } from "../screen-dialog/ConditionFields";
 import {
   type ConditionDraft,
@@ -105,6 +107,7 @@ export function formatConditionLabel(line: ConditionDraft): string {
   if (line.kind === "rank") {
     return RANK_LABEL[line.by];
   }
+  if (line.kind === "custom_indicator") return `${periodTag(line)}${customNameOf(line.indicatorId) ?? CHOICE_LABEL.custom_indicator}`;
   const choice = kindChoiceOf(line);
   return `${periodTag(line)}${CHOICE_LABEL[choice]}`;
 }
@@ -112,6 +115,11 @@ export function formatConditionLabel(line: ConditionDraft): string {
 export function formatConditionValue(line: ConditionDraft): string {
   const unit = UNIT[line.period];
   switch (line.kind) {
+    case "custom_indicator": {
+      const against = line.against.kind === "value" ? { kind: "value" as const, value: Number(line.against.value.replaceAll(",", "")) } : line.against;
+      const test = line.op === "holds" ? { kind: "holds" as const } : { kind: "compare" as const, op: line.op, against };
+      return `${cleanNumber(line.recentBars) || "?"}봉 이내에 ${customClaim({ output: line.output, test })}`;
+    }
     case "new_high": {
       if (line.field === "volume" || line.field === "traded_value") {
         const n = cleanNumber(line.n);

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { ScreenerSignal } from "../../api/generated/ScreenerSignal";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
 import { defaultWidthFor, initialColorsFor, KINDS, type QuoteRatioSpec, type QuoteTotalsSpec } from "../../chart/indicators/kinds";
@@ -8,6 +9,7 @@ import type { MinuteScreenPeriod } from "../../lib/screener";
 import { isIntraday } from "../../lib/time";
 import { chartWindows, isWindowLocked, type SymbolTarget, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
+import { useScreenerSignalsStore } from "../../stores/screenerSignals";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
@@ -22,9 +24,15 @@ export interface MinuteOpenSync {
   readonly quoteRatio?: boolean;
 }
 
+export interface ResultSignals {
+  readonly list: readonly ScreenerSignal[];
+  readonly asOf: KstDate;
+}
+
 export interface ResultOpenOptions {
   readonly minuteSync?: MinuteOpenSync;
   readonly pastDay?: KstDate;
+  readonly signals?: ResultSignals;
 }
 
 function resolveOpenOptions(options?: MinuteOpenSync | ResultOpenOptions): ResultOpenOptions {
@@ -110,7 +118,9 @@ export async function openResult(
   sender: WindowId | null,
   options?: MinuteOpenSync | ResultOpenOptions,
 ): Promise<void> {
-  const { minuteSync, pastDay } = resolveOpenOptions(options);
+  const { minuteSync, pastDay, signals } = resolveOpenOptions(options);
+  const marked = signals && signals.list.length > 0 ? signals : null;
+  const showSignals = (chartId: WindowId, anchored: boolean) => useScreenerSignalsStore.getState().show(chartId, marked && { symbol: code, signals: marked.list, anchored });
   const { activeCell: cellId } = useSelectionStore.getState();
   const layoutState = useLayoutStore.getState();
   const senderWindow = sender === null ? undefined : layoutState.layout.windows.find((w) => w.id === sender);
@@ -140,6 +150,7 @@ export async function openResult(
       } else if (!isIntraday(chart.period)) {
         scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
       }
+      scheduleAfterOpen(seq, () => showSignals(chartId, false));
     }
   } else if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
     if (minuteSync.venue === "krx") useUiStore.getState().setVenue("krx");
@@ -154,11 +165,21 @@ export async function openResult(
       } else if (minuteSync.jumpDate === null) {
         scheduleAfterOpen(seq, () => exitCellJumpMode(chartId));
       }
+      scheduleAfterOpen(seq, () => showSignals(chartId, false));
     }
   } else {
+    const day = marked?.list.reduce((latest, signal) => (signal.date > latest ? signal.date : latest), marked.list[0]!.date);
     for (const chart of targetCharts(sender, cellId)) {
       const chartId = chart.id;
-      scheduleAfterOpen(seq, () => clearCellMatchedDay(chartId, { returnToLatest: false }));
+      const intraday = isIntraday(chart.period);
+      scheduleAfterOpen(seq, () => {
+        if (day !== undefined && !intraday) focusCellMatchedDay(chartId, day);
+        else {
+          clearCellMatchedDay(chartId, { returnToLatest: false });
+          if (day !== undefined && day < marked!.asOf) void jumpCellToDate(chartId, day);
+        }
+        showSignals(chartId, !intraday);
+      });
     }
   }
   if (notice) toast(notice);
