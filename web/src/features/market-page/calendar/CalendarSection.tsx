@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { KstDate } from "../../../api/generated/KstDate";
 import type { MarketCalendarEvent } from "../../../api/generated/MarketCalendarEvent";
 import type { UnixSeconds } from "../../../api/generated/UnixSeconds";
@@ -141,6 +141,9 @@ export function CalendarSection() {
   const [filter, setFilter] = useState<CalendarFilter>("all");
   const [span, setSpan] = useState<CalendarSpan>("days");
   const [picked, setPicked] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [tallestSeen, setTallestSeen] = useState(0);
+  const keepHeight = () => setTallestSeen((height) => Math.max(height, bodyRef.current?.offsetHeight ?? 0));
 
   const snapshot = query.data;
   if (snapshot !== undefined && snapshot.events.length === 0) return null;
@@ -152,8 +155,8 @@ export function CalendarSection() {
   const View = span === "days" ? DayColumns : MonthGrid;
   const actions = (
     <>
-      <Segmented<CalendarFilter> label="일정 종류" mode="pressed" size="sm" value={filter} options={CALENDAR_FILTERS} onChange={setFilter} />
-      <Segmented<CalendarSpan> label="일정 기간" mode="pressed" size="sm" value={span} options={SPANS} onChange={setSpan} />
+      <Segmented<CalendarFilter> label="일정 종류" mode="pressed" size="sm" value={filter} options={CALENDAR_FILTERS} onChange={(next) => { keepHeight(); setFilter(next); }} />
+      <Segmented<CalendarSpan> label="일정 기간" mode="pressed" size="sm" value={span} options={SPANS} onChange={(next) => { keepHeight(); setSpan(next); }} />
     </>
   );
   return (
@@ -161,10 +164,10 @@ export function CalendarSection() {
       {snapshot === undefined ? (
         query.isError ? <ErrorState message="일정을 불러오지 못했습니다" retry={() => void query.refetch()} /> : <Skeleton label="일정을 불러오는 중" shape="card" minHeight={260} />
       ) : (
-        <>
+        <div ref={bodyRef} className="cal-body" style={{ minHeight: tallestSeen }}>
           <View events={events} filter={filter} today={today} now={now} next={next} selected={selected} onSelect={(event) => setPicked(eventKey(event))} />
           {selected !== null && <EventDetail event={selected} />}
-        </>
+        </div>
       )}
     </MarketSection>
   );
