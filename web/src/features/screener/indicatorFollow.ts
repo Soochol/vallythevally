@@ -86,7 +86,10 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
   const persist = (ids: readonly string[], update: (screen: Screen) => Screen, { unchanged, undo }: { unchanged?: () => void; undo?: () => void } = {}) => {
     queue = queue.then(() => write(update, unchanged)).catch((error: unknown) => {
       undo?.();
-      for (const id of ids) refused.set(id, stampOf(id));
+      for (const id of ids) {
+        refused.set(id, stampOf(id));
+        dismissFollowNote(id);
+      }
       console.warn("지표를 따라 조건식을 고치지 못했습니다", error);
       useSelectionStore.getState().showToast("지표를 따라 조건식을 고쳐 저장하지 못했습니다", { tone: "error" });
     }).finally(() => {

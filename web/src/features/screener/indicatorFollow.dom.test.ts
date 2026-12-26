@@ -8,6 +8,7 @@ import type { CustomCondition } from "../../lib/customCondition";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
+import { useIndicatorFollow } from "./indicatorFollow";
 import { indicatorFollowFor, screenEditingFor } from "./useScreenEditing";
 
 beforeAll(async () => {
@@ -78,6 +79,7 @@ describe("이름을 따라 고친 조건식 저장이 실패하면", () => {
     useCustomIndicators.setState((state) => ({ entries: [...state.entries] }));
     await settle();
     expect([sent.length, toasts()]).toEqual([requests, ["지표를 따라 조건식을 고쳐 저장하지 못했습니다"]]);
+    expect(useIndicatorFollow.getState().notes[id]).toBeUndefined();
 
     latest = { revision: 2, screens: [screenOf(conditionOf(id, "signal"))] };
     client.setQueryData(screensQuery.queryKey, latest);
