@@ -168,6 +168,23 @@ for (const [name, before, shownBefore] of [
   });
 }
 
+for (const [status, code, message] of [
+  [429, "ai_too_soon", "AI 요청은 5초에 한 번입니다"],
+  [409, "ai_in_flight", "이미 AI가 답을 쓰는 중입니다. 끝난 뒤 다시 물어 주세요"],
+] as const) {
+  test(`다시 켠 뒤 첫 질문이 ${code}로 거절되면 이유를 보이고 칩이 돌아온다`, async ({ page, scenario }) => {
+    let current = statusOf({ availability: "disabled", usage: null });
+    serveBacktest(scenario);
+    serveAssist(scenario, () => ({ body: current }), () => refusalReply(status, { code, message }));
+    await page.goto("/backtest");
+    await expect(chip(page)).toHaveText("AI 보조 꺼짐");
+    current = statusOf();
+    await ask(page);
+    await expect(page.getByRole("status", { name: "AI", exact: true })).toHaveText(`AI에게 묻지 않았습니다: ${message}`);
+    await expect(chip(page)).toHaveText("AI 보조 · 오늘 30/30회 남음");
+  });
+}
+
 test("로그아웃 상태면 로그인 안내를 보이고 상태 조회 실패는 서버 문구를 드러내지 않는다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   serveAssist(scenario, () => ({ status: 401, body: { error: { code: "signed_out", message: "로그인한 뒤 AI에게 물을 수 있습니다", reason: null, retryAt: null, manualActionRequired: false } } }), () => ({}));

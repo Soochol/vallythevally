@@ -145,7 +145,8 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
         if (error instanceof AssistRefusedError) {
           const next = availabilityFromRefusal(error.refusal);
           if (next !== null) setAvailability(next);
-          setOutcome({ understood, unread, diff: [], ai: wasReady ? `AI에게 묻지 않았습니다: ${error.refusal.message}` : null });
+          else if (!wasReady) loadStatus();
+          setOutcome({ understood, unread, diff: [], ai: wasReady || next === null ? `AI에게 묻지 않았습니다: ${error.refusal.message}` : null });
           return;
         }
         const reason = error instanceof Error ? error.message : "연결에 실패했습니다";
