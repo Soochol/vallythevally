@@ -96,6 +96,7 @@ export type CellStatus =
       latest: Bar;
       prev: Bar | null;
       isCurrent: boolean;
+      pastView?: boolean;
       olderError: ApiRequestError | null;
       olderLoading: boolean;
       refreshError?: ApiRequestError | null;

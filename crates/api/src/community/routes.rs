@@ -1,20 +1,21 @@
 use super::image::{ImageError, ImageFormat, sanitize_image};
 use super::live::{ConnectionGuard, LiveRecord};
+use super::mention::validate_mentions;
 use super::model::{
-    BroadcastListResponse, BroadcastResponse, ChatListResponse, CommunityProfileResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest,
+    BroadcastListResponse, BroadcastResponse, ChatCallsResponse, ChatListResponse, CommunityProfileResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest,
     CreatePostResponse, CreateReportRequest, CreateReportResponse, CreateSanctionRequest, FeedSort, HidePostRequest, HidePostResponse, ImageUploadResponse, InboxResponse, LiveFocusRequest,
-    MarkInboxReadRequest, MuteListResponse, MyLevelResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse,
+    MarkChatCallsSeenRequest, MarkInboxReadRequest, MuteListResponse, MyLevelResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse,
     ResolveReportsRequest, ResolveReportsResponse, SanctionListResponse, SanctionResponse, SendChatRequest, SendChatResponse, UpdateNicknameRequest, UpdateNicknameResponse, VoteResponse,
 };
 use super::policy::{
     DEFAULT_BROADCAST_HOURS, DISCLAIMER, MAX_BROADCAST_HOURS, validate_broadcast_content, validate_chat_body, validate_comment_body, validate_nickname, validate_report_reason,
     validate_sanction_reason, validate_symbol, validate_user_post,
 };
-use super::store::{self, CommunityWriteError, PostFilter};
+use super::store::{self, CommunityWriteError, OutgoingChat, PostFilter};
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
 use crate::read_limit::ReadClass;
-use crate::store::{FieldUpdate, ProfileUpdate, SessionRecord};
+use crate::store::SessionRecord;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::{CONTENT_TYPE, HeaderName};
@@ -57,6 +58,8 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/community/profiles/{account_id}", get(get_profile))
         .route("/v1/community/me/level", get(get_my_level))
         .route("/v1/community/chat", get(list_chat).post(send_chat))
+        .route("/v1/community/chat/calls", get(list_chat_calls))
+        .route("/v1/community/chat/calls/seen", post(mark_chat_calls_seen))
         .route("/v1/community/chat/{id}", delete(delete_chat))
         .route("/v1/community/chat/{id}/vote", post(toggle_chat_vote))
         .route("/v1/community/inbox", get(get_inbox))
@@ -98,7 +101,7 @@ fn parse_optional_body<T: serde::de::DeserializeOwned + Default>(body: &Bytes) -
 }
 
 fn require_nickname(record: &SessionRecord) -> Result<String, ApiError> {
-    let raw = record.profile.nickname.as_deref().ok_or_else(ApiError::nickname_required)?;
+    let raw = record.chosen_nickname.as_deref().ok_or_else(ApiError::nickname_required)?;
     validate_nickname(raw).map_err(|_| ApiError::nickname_required())
 }
 
@@ -115,10 +118,7 @@ async fn update_nickname(State(state): Shared, headers: HeaderMap, body: Bytes) 
     let (_, session) = state.session(&headers).await?;
     let request: UpdateNicknameRequest = parse_body(&body)?;
     let clean = validate_nickname(&request.nickname).map_err(ApiError::invalid_request)?;
-    state
-        .store
-        .update_profile(session.account, ProfileUpdate { nickname: FieldUpdate::Set(clean.clone()), email: FieldUpdate::Keep })
-        .await?;
+    state.store.set_chosen_nickname(session.account, clean.clone()).await?;
     Ok(Json(UpdateNicknameResponse { nickname: clean }))
 }
 
@@ -346,13 +346,35 @@ async fn send_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Res
     let nickname = require_nickname(&session)?;
     let request: SendChatRequest = parse_body(&body)?;
     let clean_body = validate_chat_body(&request.body).map_err(ApiError::invalid_request)?;
+    let mentions = validate_mentions(&clean_body, &request.mentions).map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
-    let created = store::send_chat(&state.store, session.account, nickname, is_operator, clean_body, request.reply_to_id, state.clock.now_ms())
+    let now_ms = state.clock.now_ms();
+    let outgoing = OutgoingChat { body: clean_body, mentions, reply_to_id: request.reply_to_id };
+    let created = store::send_chat(&state.store, session.account, nickname, is_operator, outgoing, now_ms)
         .await
         .map_err(map_write_error)?;
     let event_id = created.live_event.id;
     state.live_hub.publish(created.live_event);
-    Ok((StatusCode::CREATED, Json(SendChatResponse { message: created.message, event_id })))
+    let message = store::get_chat_message_for_viewer(&state.store, created.id, session.account, now_ms, &state.config.operator.accounts)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok((StatusCode::CREATED, Json(SendChatResponse { message, event_id })))
+}
+
+async fn list_chat_calls(State(state): Shared, headers: HeaderMap) -> Result<Json<ChatCallsResponse>, ApiError> {
+    let (_, session) = state.session(&headers).await?;
+    let unseen_ids = store::list_unseen_calls(&state.store, session.account, state.clock.now_ms()).await?;
+    Ok(Json(ChatCallsResponse { unseen_ids }))
+}
+
+async fn mark_chat_calls_seen(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (_, session) = state.session(&headers).await?;
+    let request: MarkChatCallsSeenRequest = parse_body(&body)?;
+    if let Some(event) = store::mark_calls_seen(&state.store, session.account, request.ids, state.clock.now_ms()).await? {
+        state.live_hub.publish(event);
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn toggle_chat_vote(State(state): Shared, Path(id): Path<i64>, headers: HeaderMap) -> Result<Json<VoteResponse>, ApiError> {
@@ -661,7 +683,7 @@ async fn ops_create_broadcast(State(state): Shared, headers: HeaderMap, body: By
             now_ms + hours * 3_600_000
         }
     };
-    let operator_name = session.profile.nickname.clone().unwrap_or_else(|| "운영".to_owned());
+    let operator_name = session.chosen_nickname.clone().unwrap_or_else(|| "운영".to_owned());
     let created = store::create_broadcast(
         &state.store,
         session.account,

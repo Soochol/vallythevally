@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, PHONE, openPhoneSettings } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
-const SESSION: PublicSession = { provider: "naver", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, nickname: "별빛", email: "star@example.test" };
+const SESSION: PublicSession = { provider: "naver", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, nickname: "별빛", chosenNickname: "schu", email: "star@example.test" };
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const accountRows = (page: Page) => settings(page).locator(".acct-row");

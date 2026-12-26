@@ -13,6 +13,7 @@ export interface PublicSession {
   linkedProviders?: readonly AccountProvider[];
   createdAt: number;
   nickname?: string | null;
+  chosenNickname?: string | null;
   email?: string | null;
   account?: string;
 }
@@ -31,6 +32,7 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
       || pathname === "/api/market-overview/us-index-futures"
       || pathname === "/api/market-overview/calendar"
       || pathname === "/api/etf/flows"
+      || pathname === "/api/symbol-logos"
       || pathname === "/v1/community/posts"
     ) {
       return true;

@@ -9,6 +9,8 @@ import { SlidersIcon } from "../../ui/icons";
 import { WorkspaceRailButton } from "../overview/WorkspaceRailButton";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
+import { CallMark } from "../community/CallMark";
+import { useUnseenCallIds } from "../community/chatCalls";
 import type { PageId } from "./pages";
 import {
   railNavPagesFor,
@@ -53,6 +55,7 @@ export function PageRail({ page }: { page: PageId }) {
   const toggleChat = useCommPanelStore((s) => s.toggleChat);
 
   const showChatBadge = !chatBadgeMuted && unreadChat > 0;
+  const called = useUnseenCallIds().length > 0 && !chatOpen;
 
   return (
     <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
@@ -96,6 +99,7 @@ export function PageRail({ page }: { page: PageId }) {
           <ChatGlyph />
           <span className="sr-only">채팅</span>
           {showChatBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadChat)}</span>}
+          {called && <CallMark />}
         </button>
       </div>
 

@@ -3,14 +3,15 @@ use super::super::model::{
     BroadcastKind, BroadcastSeverity, BroadcastView, InboxItemView, MutedAccountView, ReportItemView, ReportTargetKind, SanctionDuration, SanctionView, SymbolSpikeView,
 };
 use super::super::policy::{PINNED_NOTICE_LIMIT, REPORT_AUTO_FOLD_THRESHOLD};
+use super::chat::render_chat_bodies;
 use super::level::{author_level_of, load_author_levels_batch};
-use super::{CommunityWriteError, broadcast_from_row, insert_live_event_in, new_id, resolve_fallback_display_names};
+use super::{CommunityWriteError, broadcast_from_row, current_nickname_in, insert_live_event_in, new_id, resolve_public_names};
 use crate::store::{Store, Verdict, append_audit_in, encode_error};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
 use contract::ticket::AccountId;
-use sqlx::{QueryBuilder, Row, Sqlite};
-use std::collections::{HashMap, HashSet};
+use sqlx::Row;
+use std::collections::HashSet;
 
 const UNKNOWN_MUTED_DISPLAY_NAME: &str = "알 수 없는 사용자";
 
@@ -152,54 +153,13 @@ pub(crate) async fn list_mutes(
         return Ok(Vec::new());
     }
 
-    let mut decoded_ids: Vec<(String, [u8; 16])> = Vec::with_capacity(rows.len());
-    for (muted_key, _) in &rows {
-        if let Ok(target) = AccountId::from_base64url(muted_key) {
-            decoded_ids.push((muted_key.clone(), *target.as_bytes()));
-        }
-    }
-
-    let mut nicknames: HashMap<Vec<u8>, String> = HashMap::new();
-    if !decoded_ids.is_empty() {
-        let mut qb = QueryBuilder::<Sqlite>::new("SELECT id, nickname FROM accounts WHERE id IN (");
-        let mut sep = qb.separated(", ");
-        for (_, bytes) in &decoded_ids {
-            sep.push_bind(bytes.as_slice());
-        }
-        qb.push(")");
-        for row in qb.build().fetch_all(&store.readers).await? {
-            let id_bytes: Vec<u8> = row.try_get("id")?;
-            let nickname: Option<String> = row.try_get("nickname")?;
-            if let Some(nick) = nickname.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()) {
-                nicknames.insert(id_bytes, nick);
-            }
-        }
-    }
-
-    let missing_keys: Vec<String> = rows
-        .iter()
-        .map(|(muted_key, _)| muted_key)
-        .filter(|muted_key| {
-            AccountId::from_base64url(muted_key)
-                .ok()
-                .and_then(|target| nicknames.get(target.as_bytes().as_slice()))
-                .is_none()
-        })
-        .cloned()
-        .collect();
-
-    let fallback_names = resolve_fallback_display_names(store, &missing_keys).await?;
-
     let muted_keys: Vec<String> = rows.iter().map(|(key, _)| key.clone()).collect();
+    let names = resolve_public_names(store, &muted_keys).await?;
     let levels = load_author_levels_batch(store, &muted_keys, operators).await?;
 
     let mut out = Vec::with_capacity(rows.len());
     for (muted_key, created_at_ms) in rows {
-        let display_name = AccountId::from_base64url(&muted_key)
-            .ok()
-            .and_then(|target| nicknames.get(target.as_bytes().as_slice()).cloned())
-            .or_else(|| fallback_names.get(&muted_key).cloned())
-            .unwrap_or_else(|| UNKNOWN_MUTED_DISPLAY_NAME.to_owned());
+        let display_name = names.get(&muted_key).cloned().unwrap_or_else(|| UNKNOWN_MUTED_DISPLAY_NAME.to_owned());
         let level = author_level_of(&levels, Some(muted_key.as_str()));
         out.push(MutedAccountView { account_id: muted_key, display_name, level, created_at_ms });
     }
@@ -267,6 +227,7 @@ pub(crate) async fn create_broadcast(
         .synced(move |connection| {
             Box::pin(async move {
                 let notice_post_id = if kind.creates_notice_post() {
+                    let operator_name = current_nickname_in(connection, operator, operator_name).await?;
                     let post_id = new_id("ntc");
                     sqlx::query(
                         "INSERT INTO community_posts (id, kind, category, title, body, author_account, author_name_snapshot, pinned_notice, editor_pick, hidden, hidden_reason, auto_folded, report_reviewed_at_ms, vote_count, comment_count, report_count, created_at_ms, updated_at_ms) VALUES ($1, 'notice', 'notice', $2, $3, $4, $5, 1, 0, 0, NULL, 0, NULL, 0, 0, 0, $6, $6)",
@@ -400,6 +361,17 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
     .fetch_all(&store.readers)
     .await?;
 
+    let mut chat_bodies = Vec::new();
+    for row in &rows {
+        if row.try_get::<String, _>("target_kind")? == ReportTargetKind::Chat.as_str()
+            && let Some(body) = row.try_get::<Option<String>, _>("chat_body")?
+            && let Ok(chat_id) = row.try_get::<String, _>("target_id")?.parse::<i64>()
+        {
+            chat_bodies.push((chat_id, body));
+        }
+    }
+    let rendered_chats = render_chat_bodies(store, &chat_bodies).await?;
+
     let mut reports = Vec::with_capacity(rows.len());
     for row in rows {
         let kind_text: String = row.try_get("target_kind")?;
@@ -438,7 +410,7 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
                 )
             }
             ReportTargetKind::Chat => {
-                let body: Option<String> = row.try_get("chat_body")?;
+                let body = target_id.parse::<i64>().ok().and_then(|chat_id| rendered_chats.get(&chat_id)).map(|(body, _)| body.as_str());
                 (
                     body.map(|text| text.chars().take(120).collect()),
                     row.try_get("chat_author")?,

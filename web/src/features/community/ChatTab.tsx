@@ -13,7 +13,6 @@ import {
   createOpsSanction,
   deleteChatMessage,
   deleteOpsSanction,
-  fetchChatMessages,
   fetchMutedAccounts,
   muteAccount,
   reportContent,
@@ -36,6 +35,7 @@ import {
 } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ChatBlockList } from "./ChatBlockList";
+import { useUnseenCallIds } from "./chatCalls";
 import {
   patchChatAuthorSanction,
   patchChatVote,
@@ -43,11 +43,14 @@ import {
   removeMutedAuthorFromChat,
   upsertChatMessage,
 } from "./chatCache";
-import { ChatComposer } from "./ChatComposer";
+import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
+import { CHAT_KEY, readChat } from "./chatHistory";
 import { ChatMessageGroup } from "./ChatMessageGroup";
-import { buildChatTimeline, sanctionAppliedMessage } from "./chatModel";
+import { buildChatTimeline, recentSpeakers, sanctionAppliedMessage } from "./chatModel";
 import { ChatOverlays, type ChatOverlayState } from "./ChatOverlays";
 import { liveClient } from "./liveClient";
+import { useCallJump } from "./useCallJump";
+import { useCallsOutOfView } from "./useCallsOutOfView";
 import { useChatSymbolQuotes } from "./useChatSymbolQuotes";
 import "./chat.css";
 import "./community.css";
@@ -101,7 +104,13 @@ export function ChatTab({
 
   const toastSeq = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
+  const attachList = useCallback((node: HTMLDivElement | null) => {
+    listRef.current = node;
+    setListElement(node);
+  }, []);
+  const composerRef = useRef<ChatComposerHandle>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const stickToBottomRef = useRef(true);
 
@@ -129,8 +138,8 @@ export function ChatTab({
   }, [clearUnreadChat]);
 
   const chatQuery = useQuery({
-    queryKey: ["community", "chat"],
-    queryFn: ({ signal }) => fetchChatMessages({ limit: 50 }, signal),
+    queryKey: CHAT_KEY,
+    queryFn: ({ signal }) => readChat(queryClient, signal),
     staleTime: 10_000,
   });
 
@@ -182,6 +191,9 @@ export function ChatTab({
   );
 
   const symbolQuotes = useChatSymbolQuotes(messages);
+  const speakers = useMemo(() => recentSpeakers(messages, currentAccountId), [currentAccountId, messages]);
+  const unseenIds = useUnseenCallIds();
+  const callsAway = useCallsOutOfView(listElement, unseenIds, messages);
 
   const handleListScroll = () => {
     const el = listRef.current;
@@ -197,12 +209,37 @@ export function ChatTab({
     }
   }, [messages.length, panel, symbolQuotes.size]);
 
+  const showJumpFailure = useCallback(
+    (error: unknown) => {
+      showChatToast(error instanceof ApiRequestError ? error.message : "이전 채팅을 불러오지 못했습니다");
+    },
+    [showChatToast],
+  );
+  const jumpToCall = useCallJump(listElement, messages, stickToBottomRef, showJumpFailure);
+
+  const openMentioned = (accountId: string, name: string, anchor: HTMLElement) => {
+    const latest = messages.findLast((message) => message.accountId === accountId) ?? null;
+    setActiveToolsMsgId(null);
+    setOverlay({
+      kind: "profile",
+      target: {
+        accountId,
+        authorName: name,
+        authorIsOperator: latest?.authorIsOperator ?? false,
+        level: latest?.authorLevel ?? null,
+      },
+      reportMessage: latest,
+      anchor,
+    });
+  };
+
   const handleSent = (message: ChatMessageItem) => {
     setReplyTarget(null);
     stickToBottomRef.current = true;
     queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
       upsertChatMessage(prev, message),
     );
+    if (queryClient.isFetching({ queryKey: CHAT_KEY, exact: true }) > 0) void queryClient.invalidateQueries({ queryKey: CHAT_KEY, exact: true });
   };
 
   const handleVote = async (msg: ChatMessageItem, isOwn: boolean) => {
@@ -467,60 +504,85 @@ export function ChatTab({
           />
         ) : (
           <>
-            <div
-              ref={listRef}
-              className="ch-list"
-              role="log"
-              aria-label="채팅 대화"
-              onScroll={handleListScroll}
-              onClick={() => {
-                if (activeToolsMsgId !== null) setActiveToolsMsgId(null);
-              }}
-            >
-              {chatQuery.isPending ? (
-                <Skeleton label="채팅을 불러오는 중" shape="row" rows={5} />
-              ) : chatQuery.isLoadingError ? (
-                <ErrorState
-                  message="채팅을 불러오지 못했습니다"
-                  retry={() => void chatQuery.refetch()}
-                />
-              ) : timeline.length === 0 ? (
-                <EmptyState title="아직 대화가 없습니다">
-                  $005930 또는 $삼성전자처럼 종목을 언급할 수 있습니다.
-                </EmptyState>
-              ) : (
-                timeline.map((entry) =>
-                  entry.kind === "divider" ? (
-                    <div key={entry.id} className="ch-day num" data-divider-kind={entry.variant}>
-                      {entry.label}
-                    </div>
-                  ) : (
-                    <ChatMessageGroup
-                      key={entry.id}
-                      group={entry}
-                      signedIn={signedIn}
-                      isOperator={isOperator}
-                      activeToolsMsgId={activeToolsMsgId}
-                      overlayMsgId={overlayMsgId}
-                      symbolQuotes={symbolQuotes}
-                      onToggleTools={(msgId) =>
-                        setActiveToolsMsgId((prev) => (prev === msgId ? null : msgId))
-                      }
-                      onVote={(msg, isOwn) => void handleVote(msg, isOwn)}
-                      onReply={startReply}
-                      onOpenProfile={(profileState) => {
-                        setActiveToolsMsgId(null);
-                        setOverlay({ kind: "profile", ...profileState });
-                      }}
-                      onOpenMenu={(menuState) => setOverlay({ kind: "menu", ...menuState })}
-                    />
-                  ),
-                )
+            <div className="ch-scroll">
+              <div
+                ref={attachList}
+                className="ch-list"
+                role="log"
+                aria-label="채팅 대화"
+                onScroll={handleListScroll}
+                onClick={() => {
+                  if (activeToolsMsgId !== null) setActiveToolsMsgId(null);
+                }}
+              >
+                {chatQuery.isPending ? (
+                  <Skeleton label="채팅을 불러오는 중" shape="row" rows={5} />
+                ) : chatQuery.isLoadingError ? (
+                  <ErrorState
+                    message="채팅을 불러오지 못했습니다"
+                    retry={() => void chatQuery.refetch()}
+                  />
+                ) : timeline.length === 0 ? (
+                  <EmptyState title="아직 대화가 없습니다">
+                    $005930 또는 $삼성전자처럼 종목을 언급할 수 있습니다.
+                  </EmptyState>
+                ) : (
+                  timeline.map((entry) =>
+                    entry.kind === "divider" ? (
+                      <div key={entry.id} className="ch-day num" data-divider-kind={entry.variant}>
+                        {entry.label}
+                      </div>
+                    ) : (
+                      <ChatMessageGroup
+                        key={entry.id}
+                        group={entry}
+                        signedIn={signedIn}
+                        isOperator={isOperator}
+                        activeToolsMsgId={activeToolsMsgId}
+                        overlayMsgId={overlayMsgId}
+                        symbolQuotes={symbolQuotes}
+                        onToggleTools={(msgId) =>
+                          setActiveToolsMsgId((prev) => (prev === msgId ? null : msgId))
+                        }
+                        onVote={(msg, isOwn) => void handleVote(msg, isOwn)}
+                        onReply={startReply}
+                        onOpenProfile={({ group, anchor }) => {
+                          if (group.accountId === null) return;
+                          setActiveToolsMsgId(null);
+                          setOverlay({
+                            kind: "profile",
+                            target: {
+                              accountId: group.accountId,
+                              authorName: group.authorName,
+                              authorIsOperator: group.authorIsOperator,
+                              level: group.authorLevel,
+                            },
+                            reportMessage: group.messages[group.messages.length - 1]!,
+                            anchor,
+                          });
+                        }}
+                        onOpenMention={openMentioned}
+                        onOpenMenu={(menuState) => setOverlay({ kind: "menu", ...menuState })}
+                      />
+                    ),
+                  )
+                )}
+              </div>
+              {callsAway.length > 0 && (
+                <button
+                  type="button"
+                  className="ch-called"
+                  onClick={() => void jumpToCall(callsAway[callsAway.length - 1]!)}
+                >
+                  나를 부른 말 <span className="num">{callsAway.length}</span>
+                </button>
               )}
             </div>
 
             <ChatComposer
+              ref={composerRef}
               signedIn={signedIn}
+              speakers={speakers}
               replyTarget={replyTarget}
               inputRef={inputRef}
               onCancelReply={() => setReplyTarget(null)}
@@ -560,6 +622,7 @@ export function ChatTab({
         onConfirmDelete={handleDeleteMessage}
         onReport={handleReport}
         onBlock={handleBlock}
+        onCall={(accountId, authorName) => composerRef.current?.call(accountId, authorName)}
         onSanction={handleSanction}
         onLiftSanction={handleLiftSanction}
       />

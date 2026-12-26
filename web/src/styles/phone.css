@@ -653,6 +653,7 @@ button.phone-matrix-cell {
 }
 
 .phone-shell-icon-btn {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -954,6 +955,7 @@ button.phone-matrix-cell {
 }
 
 .phone-tab-bar-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

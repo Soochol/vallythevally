@@ -12,7 +12,7 @@ resetDomAfterEach();
 function refusedDevice(providers: readonly AccountProvider[], email: string | null) {
   installDomShims();
   useLinkedProvidersStore.setState({ providers });
-  useSessionProfileStore.setState({ nickname: null, email });
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: null, email });
   useNewDeviceStore.setState({
     account: "acct",
     ledger: { cursor: 1, joined: true, confirmed: [], waiting: [{ deviceKey: "other", atMs: 0, device: null, refusal: { blobDeleted: false, othersLoggedOut: false } }] },

@@ -189,3 +189,12 @@ export function setupPublicOpsSession(
   scenario.reply("/v1/ops/requests", isOperator ? { body: { items: [], waitingCount: 0, totalCount: 0 } } : forbiddenReply);
   scenario.reply("/v1/requests", { body: { items: [], unreadCount: 0 } });
 }
+
+export async function expectMarketWithoutOps(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name: "히트맵" }).click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  await expect(rail.getByRole("link", { name: "히트맵" })).toBeVisible();
+  await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
+}

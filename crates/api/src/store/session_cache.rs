@@ -119,6 +119,7 @@ mod tests {
             created_at,
             device_key: None,
             profile: AccountProfile::default(),
+            chosen_nickname: None,
         }
     }
 

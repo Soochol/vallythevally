@@ -3,9 +3,8 @@ import type { ChatAuthorSanctionItem, ChatMessageItem, SanctionDuration } from "
 import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { AuthorProfilePopover } from "./AuthorProfilePopover";
+import { AuthorProfilePopover, type AuthorProfileTarget } from "./AuthorProfilePopover";
 import { focusMessageTools, useChatSelfDeleteOpen } from "./chatDeleteWindow";
-import type { ChatGroupItem } from "./chatModel";
 import { SanctionFormPopover } from "./SanctionFormPopover";
 import "./authorProfile.css";
 
@@ -13,7 +12,8 @@ export type ChatOverlayState =
   | { readonly kind: "none" }
   | {
       readonly kind: "profile";
-      readonly group: ChatGroupItem;
+      readonly target: Omit<AuthorProfileTarget, "anchor" | "openNonce">;
+      readonly reportMessage: ChatMessageItem | null;
       readonly anchor: HTMLElement;
     }
   | {
@@ -48,6 +48,7 @@ export interface ChatOverlaysProps {
   readonly onConfirmDelete: (message: ChatMessageItem) => Promise<void>;
   readonly onReport: (message: ChatMessageItem) => Promise<void>;
   readonly onBlock: (accountId: string, authorName: string) => Promise<void>;
+  readonly onCall: (accountId: string, authorName: string) => void;
   readonly onSanction: (params: {
     readonly message: ChatMessageItem | null;
     readonly accountId: string;
@@ -182,6 +183,7 @@ export function ChatOverlays({
   onConfirmDelete,
   onReport,
   onBlock,
+  onCall,
   onSanction,
   onLiftSanction,
 }: ChatOverlaysProps) {
@@ -195,24 +197,18 @@ export function ChatOverlays({
   if (overlay.kind === "none") return null;
 
   if (overlay.kind === "profile") {
-    if (overlay.group.accountId === null) return null;
-    const representativeMessage = overlay.group.messages[overlay.group.messages.length - 1]!;
+    const { reportMessage } = overlay;
     return (
       <AuthorProfilePopover
-        target={{
-          accountId: overlay.group.accountId,
-          authorName: overlay.group.authorName,
-          authorIsOperator: overlay.group.authorIsOperator,
-          level: overlay.group.authorLevel,
-          anchor: overlay.anchor,
-        }}
+        target={{ ...overlay.target, anchor: overlay.anchor }}
         surface={surface}
         signedIn={signedIn}
         isOperator={isOperator}
         currentAccountId={currentAccountId}
         onClose={close}
-        onReport={() => onReport(representativeMessage)}
+        onReport={reportMessage === null ? undefined : () => onReport(reportMessage)}
         onBlock={onBlock}
+        onCall={onCall}
         onSanction={({ accountId, authorName, duration, reason }) =>
           onSanction({
             message: null,

@@ -1,6 +1,8 @@
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
+import { CallMark } from "../community/CallMark";
+import { useUnseenCallIds } from "../community/chatCalls";
 import { type PhonePlace, type PhonePlaceId, placesOfTab } from "../phone-shell/places";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import "./phone-me.css";
@@ -17,6 +19,7 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
   const publicMode = usePublicMode();
   const operator = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const called = useUnseenCallIds().length > 0;
   const places = placesOfTab("me", publicMode, { operator, signedIn });
   const shownIn = (ids: readonly PhonePlaceId[]): readonly PhonePlace[] => places.filter((place) => ids.includes(place.id));
 
@@ -38,6 +41,7 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
                     onClick={() => onOpenPlace?.(place.id)}
                   >
                     {place.label}
+                    {place.id === "chat" && called && <CallMark />}
                   </button>
                 ))}
               </div>

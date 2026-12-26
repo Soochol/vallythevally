@@ -54,8 +54,7 @@ fn map_write_error(error: RequestWriteError) -> ApiError {
 
 fn resolve_author_name(record: &SessionRecord) -> String {
     record
-        .profile
-        .nickname
+        .chosen_nickname
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty())
