@@ -71,7 +71,7 @@ const SAMPLE_NORMAL_BROADCAST: BroadcastItem = {
   kind: "broadcast",
   severity: "normal",
   title: "일반 안내",
-  body: "소식 탭에만 표시됩니다",
+  body: "알림 목록에만 표시됩니다",
   createdAtMs: 1000,
   visibleUntilMs: 9999999,
 };
