@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { toWireWindow } from "../../persist/windowStates";
-import { readLocalCustomIndicators, resetCustomIndicators } from "../../stores/customIndicatorLibrary";
-import { ensureCustomIndicators, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
+import { readLocalCustomIndicators, refreshLibrary, resetCustomIndicators } from "../../stores/customIndicatorLibrary";
+import type { CustomCodeTarget } from "../../stores/customIndicatorPanel";
+import { ensureCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
@@ -328,5 +329,47 @@ describe("판을 연 채 차트가 달라질 때", () => {
     write(again, 'plot(open, "값")');
     await settle();
     expect(kinds()).toEqual(["ma", "ma", "custom"]);
+  });
+});
+
+describe("다른 탭에서 고친 지표", () => {
+  const OLD = 'plot(close, "옛것")';
+  const NEW = 'plot(open, "새것")';
+  const editElsewhere = (source: string) => {
+    const [held] = readLocalCustomIndicators();
+    localStorage.setItem(LOCAL_CUSTOM_INDICATORS_KEY, JSON.stringify([{ ...held, source, revision: held!.revision + 1 }]));
+    return refreshLibrary();
+  };
+  const openedMine = async (reopen: (target: CustomCodeTarget) => void) => {
+    await saveEntry({ id: "a", name: "내것", source: OLD, look: { place: null, plots: [] } });
+    const result = openPanelSession({ kind: "mine", indicatorId: "a", configId: null, cellId: CELL }, analyze, () => {}, undefined, reopen);
+    if (!("session" in result)) throw new Error(result.refused);
+    return result.session;
+  };
+
+  it("고치던 것이 없으면 새 코드로 다시 연다", async () => {
+    const reopen = vi.fn();
+    await openedMine(reopen);
+    await editElsewhere(NEW);
+    expect(reopen).toHaveBeenCalledExactlyOnceWith({ kind: "mine", indicatorId: "a", configId: null, cellId: CELL });
+  });
+
+  it("저장할 수 없는 코드를 고치던 중이면 그 코드를 그대로 둔다", async () => {
+    const reopen = vi.fn();
+    const session = await openedMine(reopen);
+    write(session, "plot(clos");
+    await editElsewhere(NEW);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(session.snapshot().panel.source).toBe("plot(clos");
+  });
+
+  it("이 판에서 고쳐 저장한 것은 다시 열지 않는다", async () => {
+    const reopen = vi.fn();
+    const session = await openedMine(reopen);
+    write(session, NEW);
+    await vi.waitFor(() => expect(session.snapshot().save).toBe("saved"));
+    await refreshLibrary();
+    expect(readLocalCustomIndicators()[0]!.source).toBe(NEW);
+    expect(reopen).not.toHaveBeenCalled();
   });
 });

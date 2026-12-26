@@ -705,7 +705,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, belowHe
 function ScreenPicker({ windowId, screenEditing, entries, chosen, panelItems }: { windowId: WindowId | null; screenEditing: ScreenEditing; entries: readonly ScreenEntry[]; chosen: ChosenScreen; panelItems: readonly MenuItem[] }) {
   const menu = useMenuToggle();
   const name = chosen.title;
-  const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)));
+  const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)) ? "used" : "none");
   const items: MenuItem[] = [
     ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, hint: screenHold(entry.source, shelf)?.kind === "broken" ? "찾지 않음" : entry.dirty ? CHANGED : undefined, checked: entry.source.id === chosen.source.id, onSelect: () => { dropPendingOpen(); screenEditing.choose(entry.source.id); } })),
     { kind: "separator" },

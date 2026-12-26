@@ -7,7 +7,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { confirmAction } from "../overlay/Confirm";
 import { hasCustomConditions, screenHold } from "../../lib/customCondition";
-import { ensureCustomIndicators, useCustomIndicators } from "../../stores/customIndicators";
+import { followCustomIndicators, useCustomIndicators } from "../../stores/customIndicators";
 import { currentCustomContext } from "./customContext";
 import { loadScreenPart } from "../shell/screenPart";
 import type { IndicatorFollow } from "./indicatorFollow";
@@ -59,7 +59,7 @@ const storeRunner = (client: QueryClient): ScreenRunner => ({
   run: async (screen) => {
     const hold = screenHold(screen, useCustomIndicators.getState());
     if (hold) {
-      void ensureCustomIndicators();
+      void followCustomIndicators();
       throw new Error(hold.message);
     }
     await useScreenerStore.getState().run(screen);

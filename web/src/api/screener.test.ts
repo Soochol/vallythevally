@@ -191,6 +191,31 @@ test("편집을 연 뒤 재연결로 목록을 다시 읽어도 연 때의 목�
   stop();
 });
 
+const returnToTab = () => {
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  focusManager.setFocused(undefined);
+};
+const mine: Screen = { ...high, id: "d", conditions: [{ kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "a", output: { from: "variable", name: "신호" }, test: { kind: "holds" } }] };
+
+test("내 지표 조건이 있으면 탭으로 돌아올 때 다른 탭이 고친 조건식을 읽는다", async () => {
+  const server = screensServer({ screens: [mine], revision: 1 });
+  const { stop } = await watchScreens();
+  server.saveElsewhere([{ ...mine, name: "고친 이름" }]);
+  returnToTab();
+  await vi.waitFor(() => expect(client.getQueryData(screensQuery.queryKey)).toEqual(server.stored()));
+  stop();
+});
+
+test("내 지표 조건이 없으면 탭으로 돌아와도 조건식 목록을 다시 요청하지 않는다", async () => {
+  screensServer({ screens: [high], revision: 1 });
+  const { stop } = await watchScreens();
+  returnToTab();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 test("runScreenHistory는 /api/screener/history에 요청을 보내고 결과를 반환한다", async () => {
   const req: ScreenerHistoryRequest = { screen: high, from: "2025-12-19", to: "2026-12-18", sort: "day_desc" };
   const historyResult: ScreenerHistoryResult = {
