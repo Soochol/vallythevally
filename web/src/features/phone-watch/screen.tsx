@@ -16,6 +16,7 @@ import {
   type PhoneScreenProps,
   type PhoneWatchTabId,
   usePhoneShellStore,
+  usePhoneViews,
 } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
@@ -31,7 +32,7 @@ import {
   sortSectionSymbols,
   type WatchSortSnapshot,
 } from "./model";
-import { PhoneWatchHeaderActions, PhoneWatchListPicker, putGroupForPhoneList } from "./PhoneWatchHeader";
+import { PhoneWatchHeaderActions, putGroupForPhoneList } from "./PhoneWatchHeader";
 import { PhoneWatchMapView } from "./PhoneWatchMapView";
 import { PhoneWatchMemoRow } from "./PhoneWatchMemoRow";
 import { PhoneWatchPulse } from "./PhoneWatchPulse";
@@ -57,6 +58,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
   const offline = useBeforeConnect() !== null;
   const cap = useWatchlistSymbolCap();
+  usePhoneViews({
+    label: "관심 목록",
+    items: lists.map((candidate) => ({ id: candidate.id, label: candidate.name })),
+    activeId: list.id,
+    onSelect: (id) => usePhoneShellStore.getState().setWatchListId(id),
+  });
 
   const [sort, setSort] = useState<PhoneWatchSortState>(MANUAL_SORT);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -526,13 +533,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       <PhoneHeaderPortal
         owner="watch"
         active={active}
-        titleSlot={
-          <PhoneWatchListPicker
-            list={list}
-            lists={lists}
-            onSelectList={(id) => usePhoneShellStore.getState().setWatchListId(id)}
-          />
-        }
         actions={
           <PhoneWatchHeaderActions
             editing={editing}

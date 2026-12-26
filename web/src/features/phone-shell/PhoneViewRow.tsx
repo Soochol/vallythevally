@@ -2,6 +2,8 @@ import { type KeyboardEvent, type RefObject, useCallback, useImperativeHandle, u
 import { nextTabIndex } from "./PhoneBottomBar";
 import type { PhoneViews } from "./phoneViews";
 
+const LIT_SHARE = "--phone-view-lit";
+
 export interface PhoneViewRowHandle {
   drag(fraction: number | null): void;
 }
@@ -14,7 +16,6 @@ export function PhoneViewRow({
   handleRef,
 }: PhoneViews & { readonly handleRef?: RefObject<PhoneViewRowHandle | null> }) {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const pillRef = useRef<HTMLSpanElement | null>(null);
   const activeIndex = items.findIndex((item) => item.id === activeId);
 
   const tabs = useCallback(
@@ -22,42 +23,32 @@ export function PhoneViewRow({
     [],
   );
 
-  const place = useCallback((left: number, width: number) => {
-    const pill = pillRef.current;
-    if (!pill) return;
-    pill.style.transform = `translateX(${left}px)`;
-    pill.style.width = `${width}px`;
-  }, []);
-
   const settle = useCallback(() => {
-    const pill = pillRef.current;
-    if (pill) delete pill.dataset.dragging;
-    const tab = tabs()[activeIndex];
-    place(tab?.offsetLeft ?? 0, tab?.offsetWidth ?? 0);
-  }, [activeIndex, place, tabs]);
+    delete listRef.current?.dataset.dragging;
+    for (const tab of tabs()) tab.style.removeProperty(LIT_SHARE);
+  }, [tabs]);
 
   useImperativeHandle(
     handleRef,
     () => ({
       drag: (fraction) => {
-        const pill = pillRef.current;
-        const all = tabs();
-        const from = all[activeIndex];
-        const to = fraction === null ? undefined : all[activeIndex + Math.sign(fraction)];
-        if (fraction === null || !pill || !from) {
+        const list = listRef.current;
+        if (fraction === null || !list) {
           settle();
           return;
         }
-        pill.dataset.dragging = "true";
-        const share = to ? Math.min(1, Math.abs(fraction)) : 0;
-        const target = to ?? from;
-        place(
-          from.offsetLeft + (target.offsetLeft - from.offsetLeft) * share,
-          from.offsetWidth + (target.offsetWidth - from.offsetWidth) * share,
-        );
+        const all = tabs();
+        const nextIndex = activeIndex + Math.sign(fraction);
+        const share = nextIndex !== activeIndex && all[nextIndex] ? Math.min(1, Math.abs(fraction)) : 0;
+        list.dataset.dragging = "true";
+        all.forEach((tab, index) => {
+          if (index === activeIndex) tab.style.setProperty(LIT_SHARE, `${(1 - share) * 100}%`);
+          else if (index === nextIndex) tab.style.setProperty(LIT_SHARE, `${share * 100}%`);
+          else tab.style.removeProperty(LIT_SHARE);
+        });
       },
     }),
-    [activeIndex, place, settle, tabs],
+    [activeIndex, settle, tabs],
   );
 
   const itemsKey = items.map((item) => `${item.id}:${item.label}`).join("|");
@@ -67,10 +58,6 @@ export function PhoneViewRow({
     const tab = tabs()[activeIndex];
     if (!list || !tab) return;
     list.scrollTo?.({ left: tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2 });
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(settle);
-    observer.observe(tab);
-    return () => observer.disconnect();
   }, [activeIndex, itemsKey, settle, tabs]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -86,7 +73,6 @@ export function PhoneViewRow({
 
   return (
     <div ref={listRef} role="tablist" aria-label={label} className="phone-view-row" data-testid="phone-view-row" onKeyDown={onKeyDown}>
-      <span ref={pillRef} className="phone-view-pill" aria-hidden="true" />
       {items.map((item, index) => (
         <button
           key={item.id}

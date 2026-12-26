@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { defaultPutGroup } from "../../lib/watchlist";
-import { BookIcon, ChevronIcon, HeatmapIcon, ListIcon, MoreIcon, PlusIcon } from "../../ui/icons";
+import { BookIcon, HeatmapIcon, ListIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import type { PhonePersistedWatchTabId } from "../phone-shell/routes";
 import type { SortDirection } from "../phone-ui";
@@ -35,62 +35,6 @@ const SORT_LABELS: Readonly<Record<PhoneWatchSortKey, string>> = {
 
 export function putGroupForPhoneList(list: Watchlist): string {
   return defaultPutGroup(list) ?? list.groups[0]!.id;
-}
-
-export interface PhoneWatchListPickerProps {
-  readonly list: Watchlist;
-  readonly lists: readonly Watchlist[];
-  readonly onSelectList: (id: string) => void;
-}
-
-export function PhoneWatchListPicker({
-  list,
-  lists,
-  onSelectList,
-}: PhoneWatchListPickerProps) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    if (restoreFocus) button.current?.focus();
-  }, []);
-
-  const items: MenuItem[] = lists.map((candidate): MenuItem => ({
-    kind: "radio",
-    label: candidate.name,
-    value: candidate.id,
-    hint: `${candidate.symbols.length}종목`,
-    checked: candidate.id === list.id,
-    onSelect: () => onSelectList(candidate.id),
-  }));
-
-  return (
-    <div ref={root} className="phone-watch-list-picker">
-      <button
-        ref={button}
-        type="button"
-        className="phone-watch-list-trigger"
-        data-phone-watch-list-picker=""
-        aria-label={`목록 고르기: ${list.name}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <span className="truncate">{list.name}</span>
-        <ChevronIcon size={14} />
-      </button>
-      {open && (
-        <Menu
-          label="목록 고르기"
-          items={items}
-          onClose={close}
-          root={root}
-          className="fixed max-h-[70vh] overflow-auto"
-        />
-      )}
-    </div>
-  );
 }
 
 const WATCH_VIEWS = [

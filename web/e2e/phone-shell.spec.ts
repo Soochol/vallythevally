@@ -52,7 +52,8 @@ test("사이트 머리·이름 줄·하단 다섯 칸·종목 머리가 safe-are
 
   await openPhonePlace(page, "관심종목");
   await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
-  await expect(siteHeader.locator("[data-phone-watch-list-picker]")).toBeVisible();
+  await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("관심종목");
+  await expect(page.getByTestId("phone-view-row").getByRole("tab")).not.toHaveCount(0);
   await openPhonePlace(page, "순위");
   await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
   await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("순위");

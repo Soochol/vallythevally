@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
@@ -19,6 +19,8 @@ import {
   PhoneShellHeader,
   usePhoneShellStore,
 } from "../phone-shell";
+import { PhoneViewRow } from "../phone-shell/PhoneViewRow";
+import { PhoneViewsProvider, usePhoneViewRegistry } from "../phone-shell/phoneViews";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
 import { watchLeaseCoordinator } from "../watch/watchLease";
 import { PhoneWatchRowMenu } from "./PhoneWatchRowMenu";
@@ -50,6 +52,16 @@ function makeClient(
   return client;
 }
 
+function ViewRowHost({ children }: { readonly children: ReactNode }) {
+  const { registered, register } = usePhoneViewRegistry();
+  return (
+    <PhoneViewsProvider register={register}>
+      {registered && <PhoneViewRow {...registered} />}
+      {children}
+    </PhoneViewsProvider>
+  );
+}
+
 function WatchHarness({
   client,
   screenProps,
@@ -61,7 +73,9 @@ function WatchHarness({
     <QueryClientProvider client={client}>
       <PhoneHeaderSlotsProvider>
         <PhoneShellHeader title="관심종목" onOpenSearch={screenProps.onOpenSearch} />
-        <PhoneWatchScreen {...screenProps} />
+        <ViewRowHost>
+          <PhoneWatchScreen {...screenProps} />
+        </ViewRowHost>
       </PhoneHeaderSlotsProvider>
     </QueryClientProvider>
   );
@@ -435,7 +449,7 @@ describe("PhoneWatchScreen DOM", () => {
     expect(symbols).toEqual(["005930", "000660"]);
   });
 
-  it("머리 목록 선택기로 활성 목록을 바꾸면 해당 목록 종목만 보이고 watchListId가 유지된다", () => {
+  it("이름 줄에서 활성 목록을 바꾸면 해당 목록 종목만 보이고 watchListId가 유지된다", () => {
     const { container } = renderWatch(["005930"]);
     act(() => {
       useWatchlistStore.setState({
@@ -461,16 +475,14 @@ describe("PhoneWatchScreen DOM", () => {
     expect(container.querySelector("li[data-code='005930']")).not.toBeNull();
     expect(container.querySelector("li[data-code='000660']")).toBeNull();
 
-    const header = screen.getByTestId("phone-site-header");
-    const trigger = header.querySelector<HTMLButtonElement>("[data-phone-watch-list-picker]")!;
-    expect(trigger.textContent).toContain("기본");
-    fireEvent.click(trigger);
+    const viewRow = screen.getByTestId("phone-view-row");
+    expect(within(viewRow).getByRole("tab", { name: "기본" }).getAttribute("aria-selected")).toBe("true");
 
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^스윙/ }));
+    fireEvent.click(within(viewRow).getByRole("tab", { name: "스윙" }));
     expect(usePhoneShellStore.getState().watchListId).toBe("list-swing");
     expect(container.querySelector("li[data-code='005930']")).toBeNull();
     expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
-    expect(trigger.textContent).toContain("스윙");
+    expect(within(viewRow).getByRole("tab", { name: "스윙" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it.each([true, false])("휴대폰 행 메뉴는 canArrange=%s일 때도 다른 목록으로 옮기기·복사를 보이고 피커를 연다", (canArrange) => {

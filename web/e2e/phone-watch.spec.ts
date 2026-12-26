@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { expect, pollSaved, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE, openPhonePlace, openPhoneWatchView } from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE, openPhonePlace, openPhoneWatchView, phoneView } from "./phone";
 
 test.use(PHONE);
 
@@ -343,7 +343,7 @@ test("화면이 숨겨진 뒤 5초가 지나면 관심종목 시세 구독이 0�
   await pollSaved(() => latestWatch()?.length ?? 0).toBe(3);
 });
 
-test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종목만 보인다", async ({ page, scenario }) => {
+test("휴대폰 관심종목 이름 줄의 목록 이름을 누르면 해당 목록 종목만 보인다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
     version: 3,
@@ -354,19 +354,41 @@ test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종�
   });
 
   const watch = await openWatchTab(page);
-  const picker = page.locator("[data-phone-watch-list-picker]");
-  await expect(picker).toContainText("반도체");
+  await expect(phoneView(page, "반도체")).toHaveAttribute("aria-selected", "true");
   await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
   await expect(watch.locator('li[data-code="000660"]')).toBeVisible();
   await expect(watch.locator('li[data-code="086520"]')).toHaveCount(0);
 
-  await picker.click();
-  await page.getByRole("menu", { name: "목록 고르기" }).getByRole("menuitemradio", { name: /^2차전지/ }).click();
-  await expect(picker).toContainText("2차전지");
+  await phoneView(page, "2차전지").click();
+  await expect(phoneView(page, "2차전지")).toHaveAttribute("aria-selected", "true");
   await expect(watch.locator('li[data-code="086520"]')).toBeVisible();
   await expect(watch.locator('li[data-code="035420"]')).toBeVisible();
   await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
   await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+});
+
+test("목록이 많으면 이름 줄이 가로로 밀리고 고른 이름이 보이게 온다", async ({ page, scenario }) => {
+  const names = ["반도체", "2차전지", "바이오와 헬스케어", "조선과 방위산업", "인터넷과 게임", "자동차 부품"];
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: names.map((name, index) => ({
+      id: `list-${index}`,
+      name,
+      symbols: ["005930"],
+      groups: [{ id: `group-${index}`, name: "", symbols: ["005930"] }],
+    })),
+  });
+
+  await openWatchTab(page);
+  const row = page.getByTestId("phone-view-row");
+  await expect(row.getByRole("tab")).toHaveText(names);
+  expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+
+  await phoneView(page, "자동차 부품").click();
+  await expect(phoneView(page, "자동차 부품")).toHaveAttribute("aria-selected", "true");
+  await expect(phoneView(page, "자동차 부품")).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalScroll(page);
 });
 

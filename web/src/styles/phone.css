@@ -587,7 +587,7 @@ button.phone-matrix-cell {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-l);
+  font-size: var(--fs-h);
   font-weight: 600;
   line-height: 1.25;
   color: var(--text);
@@ -890,9 +890,9 @@ button.phone-matrix-cell {
   position: relative;
   display: flex;
   flex: none;
-  gap: var(--s1);
+  gap: var(--s0);
   height: var(--touch-min);
-  padding: 0 var(--s2);
+  padding: 0 var(--s1);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -904,38 +904,27 @@ button.phone-matrix-cell {
   display: none;
 }
 
-.phone-view-pill {
-  position: absolute;
-  top: var(--s1);
-  bottom: var(--s1);
-  left: 0;
-  width: 0;
-  border-radius: var(--r-m);
-  background: var(--raised);
-  transition: transform 260ms cubic-bezier(.2, .8, .2, 1), width 260ms cubic-bezier(.2, .8, .2, 1);
-}
-
-.phone-view-pill[data-dragging] {
-  transition: none;
-}
-
 .phone-view-tab {
-  position: relative;
-  flex: 1 0 auto;
+  flex: none;
   min-width: var(--touch-min);
   height: var(--touch-min);
   padding: 0 var(--s2);
   border: 0;
   background: transparent;
-  color: var(--text-3);
-  font-size: var(--fs-m);
+  color: color-mix(in srgb, var(--text) var(--phone-view-lit, 0%), var(--text-3));
+  font-size: var(--fs-l);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition: color 260ms cubic-bezier(.2, .8, .2, 1);
 }
 
 .phone-view-tab[aria-selected="true"] {
-  color: var(--text);
+  --phone-view-lit: 100%;
+}
+
+.phone-view-row[data-dragging] .phone-view-tab {
+  transition: none;
 }
 
 .phone-tab-bar {
@@ -1015,7 +1004,7 @@ button.phone-matrix-cell {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .phone-view-pill {
+  .phone-view-tab {
     transition: none;
   }
 }

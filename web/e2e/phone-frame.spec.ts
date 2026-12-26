@@ -202,6 +202,7 @@ const pagerPage = (page: Page, tab: "market" | "rank", view: string) =>
   page.locator(`[data-phone-tab-pane='${tab}'] .phone-pager-page[data-phone-view='${view}']`);
 
 const offsetOf = (element: Element) => new DOMMatrix(getComputedStyle(element).transform).m41;
+const colorOf = (element: Element) => getComputedStyle(element).color;
 
 test("순위 본문은 손가락을 따라 움직이고 이름 줄 표시가 함께 가며 조금만 끌면 제자리로 돌아온다", async ({ page, scenario }) => {
   serveRankings(scenario);
@@ -209,22 +210,23 @@ test("순위 본문은 손가락을 따라 움직이고 이름 줄 표시가 함
   const current = pagerPage(page, "rank", "tradeAmount");
   const next = pagerPage(page, "rank", "gainers");
   await expect(current.locator(".phone-rank-row").first()).toBeVisible();
-  const pill = page.locator(".phone-view-pill");
-  const pillAt = (await pill.boundingBox())!.x;
+  const following = phoneView(page, "상승");
+  const resting = await following.evaluate(colorOf);
+  expect(await phoneView(page, "거래대금").evaluate(colorOf)).not.toBe(resting);
 
   const finger = await touch(page, 320, 420);
   await finger.move(260, 420);
   await expect.poll(() => current.evaluate(offsetOf)).toBeLessThan(-40);
   await expect(next).toBeVisible();
   expect((await next.boundingBox())!.x).toBeLessThan(PHONE.viewport.width);
-  await expect.poll(async () => (await pill.boundingBox())!.x).toBeGreaterThan(pillAt + 4);
+  await expect.poll(() => following.evaluate(colorOf)).not.toBe(resting);
   await fixedWait(page, 150, "손가락을 멈춘 뒤 떼어야 속도가 아니라 끈 거리로 판정한다");
   await finger.lift();
 
   await expect.poll(() => current.evaluate(offsetOf)).toBe(0);
   await expect(next).toBeHidden();
   await expect(page).toHaveURL(/section=tradeAmount/);
-  await expect.poll(async () => Math.round((await pill.boundingBox())!.x)).toBe(Math.round(pillAt));
+  await expect.poll(() => following.evaluate(colorOf)).toBe(resting);
 
   await swipe(page, [340, 420], [60, 424]);
   await expect(page).toHaveURL(/section=gainers/);

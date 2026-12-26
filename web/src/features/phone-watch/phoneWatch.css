@@ -12,35 +12,6 @@
   --phone-row-h: 60px;
 }
 
-.phone-watch-list-picker {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.phone-watch-list-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
-  min-width: var(--touch-min);
-  max-width: 100%;
-  min-height: var(--touch-min);
-  height: var(--touch-min);
-  padding: 0 var(--s1);
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--fs-l);
-  font-weight: 600;
-  line-height: 1.25;
-  cursor: pointer;
-}
-
-.phone-watch-list-trigger:active {
-  background: var(--raised);
-}
-
 .phone-watch-sort-btn {
   display: inline-flex;
   flex: none;

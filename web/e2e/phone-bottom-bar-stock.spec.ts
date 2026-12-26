@@ -324,7 +324,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
     open: async (page) => {
       await page.goto("/?screen=watch");
       await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
-      await expect(page.locator("[data-phone-watch-list-picker]")).toBeVisible();
+      await expect(page.getByTestId("phone-view-row").getByRole("tab")).not.toHaveCount(0);
     },
   },
   {
