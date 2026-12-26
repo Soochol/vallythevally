@@ -23,7 +23,7 @@
 | `TIKK_API_SMTP_SECURITY` | `starttls`(기본)나 `tls`(보통 465). 평문 전송은 없다 |
 | `TIKK_API_SMTP_USERNAME`, `TIKK_API_SMTP_PASSWORD` | 발송 전용 자격 |
 | `TIKK_API_MAIL_FROM` | 보내는 사람. 예: `retrading <login@retrading.io>` |
-| `TIKK_API_MAIL_DAILY_LIMIT` | 서버 전체의 24시간 발송 상한. 기본 `300`. 업체의 하루 한도보다 작게 둔다 |
+| `TIKK_API_MAIL_DAILY_LIMIT` | 서버 전체의 24시간 발송 상한. 기본 `300`. 업체의 하루 한도보다 작게 둔다. `/ops`의 서비스 설정에서 1~10,000으로 바꾸면 그 값이 env보다 앞서고 다음 발송부터 적용된다 |
 
 호스트를 주면 사용자 이름·비밀번호·보내는 사람이 모두 있어야 시작한다. 비밀번호는 env 파일에만 둔다.
 
@@ -56,7 +56,7 @@
 
 백테스트 AI 도우미는 운영자 키 하나로 모든 계정이 쓴다([ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)). 비용 통제는 세 겹이다.
 
-- **개인 한도.** 계정당 하루 10회·한 달 100회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 계정별 덮어쓰기와 차단은 화면이 없어 `POST /internal/v1/ai/limits`로 한다. 본문은 `crates/api/src/script_assist/limits.rs`의 `LimitsChange`이고, 차단은 `tier`를 `blocked`로 보낸다. 보낼 때마다 그 계정의 설정을 통째로 바꾸므로 빼고 보낸 한도는 서버 기본값으로 돌아간다. 부르는 방법은 [운영 내부 경로](multiuser-deploy.md#운영-내부-경로)를 따른다. DB의 `ai_limits`는 직접 고치지 않는다.
+- **개인 한도.** 계정당 하루 10회·한 달 100회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 횟수는 `/ops`의 서비스 설정에서 하루 1~1,000, 한 달 1~10,000으로 바꾸면 그 값이 env보다 앞서고 다음 요청부터 적용된다. 계정별 덮어쓰기와 차단은 화면이 없어 `POST /internal/v1/ai/limits`로 한다. 본문은 `crates/api/src/script_assist/limits.rs`의 `LimitsChange`이고, 차단은 `tier`를 `blocked`로 보낸다. 보낼 때마다 그 계정의 설정을 통째로 바꾸므로 빼고 보낸 한도는 서버 기본값으로 돌아간다. 부르는 방법은 [운영 내부 경로](multiuser-deploy.md#운영-내부-경로)를 따른다. DB의 `ai_limits`는 직접 고치지 않는다.
 - **전역 예산.** 하루(KST) 10달러(`TIKK_API_AI_DAILY_BUDGET_USD`). `/ops`의 서비스 설정에서 100달러까지 바꾸면 그 값이 env보다 앞선다. 80%에 처음 닿은 날 `AI 보조 하루 예산이 경고 비율에 닿았습니다` 경고 로그가 한 번 남는다. 닫히면 사용자는 503 `ai_budget_exhausted`를 받고 다음 KST 자정에 다시 열린다.
 - **공급자 차단기.** 연속 실패가 `TIKK_API_AI_BREAKER_FAILURES`번이면 `TIKK_API_AI_BREAKER_COOLDOWN_SECS`초 동안 공급자를 부르지 않고 503 `ai_upstream_paused`를 준다. 키가 거절되면(401·403) 한 번에 열린다.
 

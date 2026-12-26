@@ -391,7 +391,7 @@ _Avoid_: 외부 서버, 공개 서버
 _Avoid_: 내부 서버, 관리자 서버
 
 **운영 라우트**:
-공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 운영 경로(`/v1/ops/*`). 상태·수집 조회(`GET`, 비운영자 `404`)는 읽기 전용으로 두고, 공지·전체 메시지 발송·운영 추천·글 숨김·사용자 제재 등 커뮤니티 운영 쓰기(비운영자 `403`)와 **방문자** 공개 범위·가입 설정·실시간 연결 상한·AI 보조 켜기·끄기와 하루 예산 쓰기(비운영자 `404`)만 허용한다. 서버 프로세스·키·환경 변수 조작은 관리 채널에 남긴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 운영 경로(`/v1/ops/*`). 상태·수집 조회(`GET`, 비운영자 `404`)는 읽기 전용으로 두고, 공지·전체 메시지 발송·운영 추천·글 숨김·사용자 제재 등 커뮤니티 운영 쓰기(비운영자 `403`)와 **방문자** 공개 범위·가입 설정·AI 보조 켜기·끄기와 하루 예산·사용 한도(실시간 연결 상한, **허브 몫** 가운데 방문자 몫, AI 사용 횟수, 로그인 메일 발송 수) 쓰기(비운영자 `404`)만 허용한다. 서버 프로세스·키·환경 변수 조작은 관리 채널에 남긴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 관리자 API, 어드민 엔드포인트
 
 **운영자 역할**:
@@ -508,7 +508,7 @@ _Avoid_: 파일 꼬리 읽기
 _Avoid_: 허브 종목
 
 **허브 몫**:
-**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. **방문자**에게는 연결 하나에 100개를 준다. 창·관심종목·**테마 확대**의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. **방문자**에게는 연결 하나에 2개를 주며 운영자가 바꾼다. 창·관심종목·**테마 확대**의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 구독 한도, 쿼터
 
 **키 주인**:
@@ -726,7 +726,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(100개)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
+실시간 자리를 받지 못해 처음 받은 값에 머문 종목. 공개 모드에서 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**(계정 100개, **방문자**는 연결마다 운영자가 정한 수)을 넘은 종목, 키 사용자에게는 직결 자리 한도를 넘긴 종목이다. 관심종목 줄에는 표시하지 않고 상태 줄 칩의 종목 목록에 보인다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0091](docs/adr/0091-public-mode-realtime-uses-direct-or-hub-only-with-no-quote-polling.md), [ADR 0101](docs/adr/0101-realtime-stops-are-judged-once-and-shown-in-one-alert-button.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **실시간 멈춤**:
