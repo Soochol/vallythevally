@@ -45,6 +45,7 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     await expect(page.getByTestId("tape-expected-0")).toContainText("35,700");
     await expect(page.getByTestId("tape-price-0")).toHaveText("35,700*");
     await expect(page.getByTestId("tape-rate-0")).toHaveText("+1.42%");
+    await expect(page.getByTestId("tape-expected-0")).toContainText("35,700 +1.42%");
   });
 
   test("예상체결가를 보이던 줄은 09:00이 지나도 그대로이고 09:00:20 첫 체결이 오면 체결가로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
