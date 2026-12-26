@@ -15,6 +15,8 @@ pub enum MarketCalendarFeedId {
     Fed,
     Ecb,
     Offerings,
+    EarningsKorea,
+    EarningsUs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +31,8 @@ pub struct MarketCalendarFeed {
 #[serde(rename_all = "camelCase")]
 pub struct MarketCalendarBody {
     pub feeds: Vec<MarketCalendarFeed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub us_earnings_asked_at: Option<i64>,
 }
 
 impl MarketCalendarBody {

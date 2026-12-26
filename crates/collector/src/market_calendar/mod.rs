@@ -17,6 +17,11 @@ use crate::calendar::{CachedHolidaysOnly, Calendar};
 use crate::collect::start::{forward_termination_signals, init_logging};
 use crate::financials::config::{OFFICIAL_DART_URL, OFFICIAL_KIND_URL, read_key};
 
+mod earnings_korea;
+mod earnings_us;
+#[cfg(test)]
+mod earnings_tests;
+mod filings;
 mod html;
 mod offerings;
 mod pages;
@@ -24,6 +29,8 @@ mod rules;
 mod yearly;
 pub(crate) mod zone;
 
+use earnings_korea::KoreanEarnings;
+use earnings_us::UsEarnings;
 use pages::{Page, PageClient, official_pages};
 use rules::{KoreanMarket, rule_events};
 use yearly::{us_market_closures, yearly_events};
@@ -34,6 +41,7 @@ const DAYS_BEFORE: i64 = 7;
 const DAYS_AHEAD: i64 = 60;
 const REFRESH_EVERY: Duration = Duration::from_secs(3 * 60 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
+const US_EARNINGS_EVERY_SECS: i64 = 24 * 60 * 60;
 const RUNTIME_STOP_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,16 +56,21 @@ pub struct MarketCalendar {
     page_client: PageClient,
     pages: Vec<Page>,
     dart: Option<Client>,
+    us_earnings: Option<UsEarnings>,
+    korean_earnings: KoreanEarnings,
+    us_earnings_asked_at: Option<i64>,
     feeds: BTreeMap<MarketCalendarFeedId, MarketCalendarFeed>,
 }
 
 impl MarketCalendar {
-    pub fn new(data_dir: PathBuf, shared_dir: PathBuf, page_client: PageClient, pages: Vec<Page>, dart: Option<Client>) -> MarketCalendar {
-        let feeds = newest_file(&shared_dir, DataKind::MarketCalendar, SNAPSHOT_EXTENSION)
+    pub fn new(data_dir: PathBuf, shared_dir: PathBuf, page_client: PageClient, pages: Vec<Page>, dart: Option<Client>, us_earnings: Option<UsEarnings>) -> MarketCalendar {
+        let body = newest_file(&shared_dir, DataKind::MarketCalendar, SNAPSHOT_EXTENSION)
             .and_then(|path| read_snapshot::<MarketCalendarBody>(&path, DataKind::MarketCalendar).ok())
-            .map(|loaded| loaded.body.feeds.into_iter().map(|feed| (feed.id, feed)).collect())
+            .map(|loaded| loaded.body)
             .unwrap_or_default();
-        MarketCalendar { data_dir, shared_dir, page_client, pages, dart, feeds }
+        let us_earnings_asked_at = body.us_earnings_asked_at;
+        let feeds = body.feeds.into_iter().map(|feed| (feed.id, feed)).collect();
+        MarketCalendar { data_dir, shared_dir, page_client, pages, dart, us_earnings, korean_earnings: KoreanEarnings::default(), us_earnings_asked_at, feeds }
     }
 
     fn keep(&mut self, id: MarketCalendarFeedId, now: KstTime, mut events: Vec<MarketCalendarEvent>) {
@@ -86,15 +99,37 @@ impl MarketCalendar {
             }
         }
         if let Some(dart) = &self.dart {
-            match offerings::offering_events(dart, today).await {
+            let offerings = offerings::offering_events(dart, today).await;
+            let previous = self.feeds.get(&MarketCalendarFeedId::EarningsKorea).map_or(&[][..], |feed| feed.events.as_slice());
+            let earnings = self.korean_earnings.events(dart, &self.shared_dir, today, previous).await;
+            match offerings {
                 Ok(events) => self.keep(MarketCalendarFeedId::Offerings, now, events),
                 Err(error) => {
                     tracing::warn!(?error, "공모·상장 일정을 받지 못해 이전 일정을 둡니다");
                     round = Round::SomeFailed;
                 }
             }
+            match earnings {
+                Ok(events) => self.keep(MarketCalendarFeedId::EarningsKorea, now, events),
+                Err(error) => {
+                    tracing::warn!(?error, "국내 실적 일정을 받지 못해 이전 일정을 둡니다");
+                    round = Round::SomeFailed;
+                }
+            }
         }
-        let body = MarketCalendarBody { feeds: self.feeds.values().cloned().collect() };
+        if let Some(yahoo) = &self.us_earnings
+            && self.us_earnings_asked_at.is_none_or(|asked| now.unix() - asked >= US_EARNINGS_EVERY_SECS)
+        {
+            self.us_earnings_asked_at = Some(now.unix());
+            match yahoo.events(now).await {
+                Ok(events) => self.keep(MarketCalendarFeedId::EarningsUs, now, events),
+                Err(error) => {
+                    tracing::warn!(%error, "미국 실적 일정을 받지 못해 이전 일정을 둡니다");
+                    round = Round::SomeFailed;
+                }
+            }
+        }
+        let body = MarketCalendarBody { feeds: self.feeds.values().cloned().collect(), us_earnings_asked_at: self.us_earnings_asked_at };
         write_snapshot(&self.shared_dir, Header::new(DataKind::MarketCalendar, today, now.unix(), now.unix(), Vec::new()), body)?;
         Ok(round)
     }
@@ -127,12 +162,12 @@ fn dart_client(key_path: Option<&str>) -> Option<Client> {
     let key = match read_key(Path::new(key_path?)) {
         Ok(key) => key,
         Err(error) => {
-            tracing::warn!(%error, "DART 키를 읽지 못해 공모·상장 일정을 뺍니다");
+            tracing::warn!(%error, "DART 키를 읽지 못해 공모·상장·국내 실적 일정을 뺍니다");
             return None;
         }
     };
     Client::new(key, OFFICIAL_DART_URL.to_owned(), OFFICIAL_KIND_URL.to_owned())
-        .inspect_err(|error| tracing::warn!(?error, "DART 연결을 만들지 못해 공모·상장 일정을 뺍니다"))
+        .inspect_err(|error| tracing::warn!(?error, "DART 연결을 만들지 못해 공모·상장·국내 실적 일정을 뺍니다"))
         .ok()
 }
 
@@ -165,7 +200,8 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     };
     let data_dir = arguments.data_dir();
     let shared_dir = arguments.value("shared").map(PathBuf::from).unwrap_or_else(|| data_dir.join("shared"));
-    let mut calendar = MarketCalendar::new(data_dir, shared_dir, page_client, official_pages(), dart_client(arguments.value("dart-key")));
+    let us_earnings = UsEarnings::official().inspect_err(|error| tracing::warn!(%error, "야후 연결을 만들지 못해 미국 실적 일정을 뺍니다")).ok();
+    let mut calendar = MarketCalendar::new(data_dir, shared_dir, page_client, official_pages(), dart_client(arguments.value("dart-key")), us_earnings);
     let clock = Clock::system();
     let once = subcommand == "once";
     let code = runtime.block_on(async move {
@@ -226,7 +262,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let start = || {
             let pages = vec![Page { feed: MarketCalendarFeedId::Ecb, url: url.clone(), parse: pages::parse_ecb }];
-            MarketCalendar::new(dir.path().to_owned(), dir.path().join("shared"), PageClient::new().unwrap(), pages, None)
+            MarketCalendar::new(dir.path().to_owned(), dir.path().join("shared"), PageClient::new().unwrap(), pages, None, None)
         };
         let shared = dir.path().join("shared");
         let now = kst(KstDate::new(2027, 1, 13).unwrap(), 9, 0, 0);

@@ -806,6 +806,7 @@ pub enum MarketCalendarKind {
     Indicator,
     Offering,
     Closure,
+    Earnings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -839,6 +840,9 @@ pub struct MarketCalendarEvent {
     pub name: String,
     pub expected: bool,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub market_cap_million_won: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
