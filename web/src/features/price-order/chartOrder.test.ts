@@ -38,7 +38,7 @@ describe("sideView", () => {
   const open = stopLimitGate({ now: Date.UTC(2026, 10, 25, 1, 0) / 1000, closedToday: false, capabilities: BROKERS.kiwoom.trading });
   const input: Omit<SideInput, "side" | "price"> = {
     last: 190_000,
-    previousClose: 190_000,
+    krxLast: 190_000,
     slackTenths: 5,
     quantity: 10,
     buyRatio: null,

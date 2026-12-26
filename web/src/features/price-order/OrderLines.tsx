@@ -45,9 +45,10 @@ interface Props {
   readonly onMove: (grabbed: TradingOpenOrder, to: number) => void;
   readonly onCancel: (orderNo: string) => void;
   readonly onDragOrder: () => void;
+  readonly onStopHeld: (held: boolean) => void;
 }
 
-export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, preview, lines, last, rule, bounds, writable, onPreview, onMove, onCancel, onDragOrder }: Props) {
+export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, preview, lines, last, rule, bounds, writable, onPreview, onMove, onCancel, onDragOrder, onStopHeld }: Props) {
   const drawing = useDrawingSession((s) => s.tool !== null || s.mode !== null);
   const [places] = useState(() => createValueStore(NO_PLACE));
   const place = useStoreValue(places, (value) => value);
@@ -57,6 +58,12 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   const draggedOrder = drag?.target.kind === "order" ? drag.target.order.orderNo : null;
   const vanished = draggedOrder !== null && !lines.some((line) => line.order.orderNo === draggedOrder);
   if (vanished) setDrag(null);
+  const stopHeld = drag?.target.kind === "order" && isStopOrder(drag.target.order);
+  useEffect(() => {
+    if (!stopHeld) return;
+    onStopHeld(true);
+    return () => onStopHeld(false);
+  }, [stopHeld, onStopHeld]);
   const priceOf = (line: ChartOrderLine): number => (drag !== null && draggedOrder === line.order.orderNo ? drag.price : line.price);
   const prices = [...lines.map(priceOf), ...(preview === null ? [] : [preview]), ...(drag === null ? [] : [drag.from])].join();
 

@@ -143,7 +143,8 @@ function recordingSink() {
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
     lastPriceNow: () => null,
-    stopGateNow: () => ({ kind: "open", beforeOpen: false }),
+    krxLastNow: () => null,
+    stopGateNow: () => ({ kind: "open" }),
   };
   return sink;
 }

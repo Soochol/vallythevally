@@ -18,7 +18,7 @@ import { useChartQuote } from "./useChartQuote";
 import "./priceOrder.css";
 
 const NO_CHECK = { buying: null, sellable: null, nxtNotTraded: false };
-const UNGATED: StopLimitGate = { kind: "open", beforeOpen: false };
+const UNGATED: StopLimitGate = { kind: "open" };
 const checkWithoutAccount = (entry: OrderEntry) => checkOrder(entry, NO_CHECK);
 const ignore = (): void => {};
 
@@ -49,14 +49,14 @@ function OpenOrderWatch({ code, onFound }: { readonly code: string; readonly onF
 }
 
 function AccountlessOrder({ cellId, code, name, ctl, axisWidth, request, plusRoot, previewTop, onClose, draft, edit, linesRoot }: ChartOrderProps & DraftState) {
-  const quote = useChartQuote(code, false);
+  const quote = useChartQuote(code);
   const replayLocked = useBookReplayOrderLock(code, cellId);
   if (request === null || draft === null) return null;
   return (
     <>
-      <OrderLines ctl={ctl} root={linesRoot} symbol={code} kind={quote.info?.kind ?? null} axisWidth={axisWidth} previewTop={previewTop} preview={draft.price} lines={[]} last={quote.last} rule={quote.rule} bounds={quote.bounds} writable={false} onPreview={(price) => edit({ price })} onMove={ignore} onCancel={ignore} onDragOrder={onClose} />
+      <OrderLines ctl={ctl} root={linesRoot} symbol={code} kind={quote.info?.kind ?? null} axisWidth={axisWidth} previewTop={previewTop} preview={draft.price} lines={[]} last={quote.last} rule={quote.rule} bounds={quote.bounds} writable={false} onPreview={(price) => edit({ price })} onMove={ignore} onCancel={ignore} onDragOrder={onClose} onStopHeld={ignore} />
       <PricePopover key={request.seq} cellId={cellId} code={code} name={name} request={request} draft={draft} quote={quote} linesRoot={linesRoot} plusRoot={plusRoot} onPrice={(price) => edit({ price })} onClose={onClose}>
-        <OrderPane cellId={cellId} code={code} draft={draft} edit={edit} quote={quote} gate={UNGATED} replayLocked={replayLocked} account={NO_PANE_ACCOUNT} sessionBlock={null} check={NO_CHECK} checkPriced={checkWithoutAccount} hasHolding={false} onPlace={ignore} />
+        <OrderPane cellId={cellId} code={code} draft={draft} edit={edit} quote={quote} krxLast={null} gate={UNGATED} replayLocked={replayLocked} account={NO_PANE_ACCOUNT} sessionBlock={null} check={NO_CHECK} checkPriced={checkWithoutAccount} hasHolding={false} onPlace={ignore} />
       </PricePopover>
     </>
   );

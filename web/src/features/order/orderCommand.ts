@@ -64,7 +64,6 @@ export interface OrderCommandContext {
   readonly quotes?: OrderQuotes;
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly stopGroups: ReadonlyMap<string, PriceGroup>;
-  readonly previousClose?: number | null;
   readonly openOrdersListedAt: number;
   readonly openOrders?: readonly TradingOpenOrder[];
   readonly confirmOrders?: boolean;
@@ -85,6 +84,7 @@ export interface OrderCommandSink {
   readonly capacityNow: (capacity: Capacity) => Capacity;
   readonly nowMs: () => number;
   readonly lastPriceNow: () => number | null;
+  readonly krxLastNow: () => number | null;
   readonly stopGateNow: (capabilities: TradingCapabilities) => StopLimitGate;
 }
 
@@ -131,6 +131,7 @@ interface Submission {
   readonly evalPrice: number;
   readonly detail: string;
   readonly usedBuyRatio: boolean;
+  readonly watchesStop?: boolean;
   readonly resend: (quantity: number) => void;
   readonly recheck?: (latest: OrderCommandContext) => string | null;
   readonly request: (latest: OrderCommandContext, check: OrderCheck, confirmHighValue: boolean) => PlaceRequest;
@@ -227,7 +228,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     const last = sink.lastPriceNow();
     if (last === null) return UNKNOWN_LAST_PRICE_TEXT;
     if (reachOf(price, last) !== expected) return REACH_PASSED_TEXT;
-    return stop ? stopBlock({ price, last, previousClose: ctx.previousClose ?? null, gate: sink.stopGateNow(ctx.capabilities) }) : null;
+    return stop ? stopBlock({ price, last, krxLast: sink.krxLastNow(), gate: sink.stopGateNow(ctx.capabilities) }) : null;
   };
 
   const knownOrder = (ctx: OrderCommandContext, orderNo: string): TradingOpenOrder | undefined =>
@@ -258,6 +259,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         side: entry.side,
         credit: submission.funding === "credit",
         verb: "주문",
+        ...(submission.watchesStop ? { stop: true as const } : {}),
         detail: submission.detail,
         amount: evalPrice > 0 ? evalPrice * entry.quantity : null,
         count: 1,
@@ -335,6 +337,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         evalPrice: price,
         detail: `${formatShares(quantity)} · ${figures}`,
         usedBuyRatio: sized.usedBuyRatio,
+        watchesStop: trigger !== undefined,
         resend,
         recheck,
         request: (latest, check, confirmHighValue) => {
@@ -387,6 +390,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         side: order.side,
         credit: order.credit,
         verb: "정정",
+        ...(stop ? { stop: true as const } : {}),
         detail: stop ? `${stopWord(order.side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved,
         amount: price * current.openQuantity,
         count: 1,

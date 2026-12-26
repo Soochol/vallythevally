@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe } from "./chart-probe";
-import { cell, expect, pollSaved, type Scenario } from "./harness";
-import { BASE, CODE, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, test, tradingApi, writesTo } from "./order-window";
+import { cell, expect, fixedWait, pollSaved, type Scenario } from "./harness";
+import { BASE, CODE, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, pinQuote, test, tradingApi, writesTo } from "./order-window";
 
 const DAY = 86_400;
 const BARS = 60;
@@ -16,6 +16,13 @@ test.beforeEach(async ({ page, scenario }) => {
     return { body: { symbol: query.get("symbol"), venue: query.get("venue"), period: query.get("period"), bars, current: null, nextBefore: null, seq: null } };
   });
 });
+
+const isKrxDaySummary = (url: string) => {
+  const { pathname, searchParams } = new URL(url);
+  return pathname === `/api/symbols/${CODE}/day-summary` && searchParams.get("venue") === "krx";
+};
+
+const krxReads = (scenario: Scenario) => scenario.requests.filter((request) => isKrxDaySummary(request.url())).length;
 
 const openChartOnly = (page: Page, scenario: Parameters<typeof openOrderWindow>[1]) =>
   openOrderWindow(page, scenario, false, undefined, undefined, undefined, undefined, (windows) => windows.filter((window) => window.kind !== "order"), false);
@@ -167,7 +174,9 @@ test("발동 전 스톱을 끌면 스톱가와 지정가를 함께 정정하고 
   const api = tradingApi(scenario, [{ ...openOrder("0000002", "buy", BASE + 900, 10), stopPrice: BASE + 500 }]);
   await openChartOnly(page, scenario);
 
+  const krx = page.waitForResponse((response) => isKrxDaySummary(response.url()));
   await grab(page, lineAt(page, "buy", BASE + 500));
+  await krx;
   await dragTo(page, BASE - 600);
   await page.mouse.up();
 
@@ -233,4 +242,54 @@ test("건 도달 가격 주문은 새로 고쳐도 도달 가격 자리에 남�
 
   await expect(lineAt(page, "buy", BASE + 500)).toContainText("오르면 매수 10주");
   await expect(orderLines(page)).toHaveCount(1);
+});
+
+test("KRX 직전가가 이미 닿은 가격은 오르면 매수를 끈다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  await openChartOnly(page, scenario);
+  pinQuote(scenario, CODE, BASE, 0, { combined: BASE - 100, krx: BASE + 200 });
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openPopover(page, BASE + 100);
+
+  await expect(dialog(page)).toContainText("현재가 대비 +0.29%");
+  const buy = dialog(page).getByRole("button", { name: /^오르면 매수/ });
+  await expect(buy).toContainText("KRX 기준 이미 도달");
+  await expect(buy).toBeDisabled();
+  expect(api.kiwoomOrders).toHaveLength(0);
+});
+
+test("KRX 시세는 팝오버를 연 동안에만 읽는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario, [{ ...openOrder("0000002", "buy", BASE + 900, 10), stopPrice: BASE + 500 }]);
+  await openChartOnly(page, scenario);
+  await expect(lineAt(page, "buy", BASE + 500)).toBeVisible();
+  await fixedWait(page, 6_000, "요약 다시 받기 주기 5초 동안 KRX 요청이 없음을 본다");
+  expect(krxReads(scenario)).toBe(0);
+
+  await openPopover(page, BASE + 800);
+  await pollSaved(() => krxReads(scenario), { timeout: 15_000 }).toBeGreaterThan(1);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  const closed = krxReads(scenario);
+  await fixedWait(page, 6_000, "팝오버를 닫은 뒤 다시 받기 주기 동안 KRX 요청이 없음을 본다");
+  expect(krxReads(scenario)).toBe(closed);
+});
+
+test("확인 창을 10초 넘게 열어 두어도 KRX 를 다시 읽어 스톱 주문이 나간다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  confirmOrdersOn(scenario);
+  const api = tradingApi(scenario);
+  await openChartOnly(page, scenario);
+  await openPopover(page, BASE + 500);
+  await dialog(page).getByRole("button", { name: /^오르면 매수/ }).click();
+  await expect(page.getByTestId("order-confirm")).toBeVisible();
+  await fixedWait(page, 11_000, "KRX 값이 낡았다고 보는 10초를 넘긴다");
+
+  await page.getByRole("button", { name: "매수 주문 보내기" }).click();
+
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
+  expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10000", body: { trde_tp: "28", cond_uv: "70500" } });
 });

@@ -48,6 +48,7 @@ export interface OrderSessionAccount {
 export interface OrderSessionMarket {
   readonly feed: Pick<BookFeed, "lastPrice" | "previousClose" | "receiving" | "rejected">;
   readonly lastPriceNow?: () => number | null;
+  readonly krxLastNow?: () => number | null;
   readonly liveQuotes: LadderQuotes | null;
   readonly bounds: LadderBounds;
   readonly replayLocked: boolean;
@@ -188,7 +189,6 @@ export function useOrderSession(
       quotes,
       groups: data.groups,
       stopGroups: data.stopGroups,
-      previousClose: feed.previousClose,
       openOrdersListedAt: data.openOrdersListedAt,
       openOrders: data.openOrders,
       confirmOrders: settings.confirmOrders,
@@ -200,6 +200,7 @@ export function useOrderSession(
       disableBookReplay: exitReplay,
       isReplayLockedNow: () => isOrderLockedNow(code, id),
       lastPriceNow: market.lastPriceNow ?? (() => feed.lastPrice),
+      krxLastNow: market.krxLastNow ?? (() => null),
     },
   );
 
@@ -251,6 +252,7 @@ interface CommandCallbacks {
   readonly disableBookReplay: () => void;
   readonly isReplayLockedNow: () => boolean;
   readonly lastPriceNow: () => number | null;
+  readonly krxLastNow: () => number | null;
 }
 
 function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, callbacks: CommandCallbacks): BoundOrderCommands {
@@ -275,6 +277,7 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
         capacityNow: spendableCash.capacityNow,
         nowMs: () => Date.now(),
         lastPriceNow: () => latest.current.callbacks.lastPriceNow(),
+        krxLastNow: () => latest.current.callbacks.krxLastNow(),
         stopGateNow: stopLimitGateNow,
       }, () => latest.current.callbacks.isReplayLockedNow()),
     [],

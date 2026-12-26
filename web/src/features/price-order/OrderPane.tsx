@@ -33,6 +33,7 @@ interface Props {
   readonly draft: PriceDraft;
   readonly edit: (patch: Partial<PriceDraft>) => void;
   readonly quote: ChartQuote;
+  readonly krxLast: number | null;
   readonly gate: StopLimitGate;
   readonly replayLocked: boolean;
   readonly account: PaneAccount;
@@ -43,14 +44,14 @@ interface Props {
   readonly onPlace: (view: SideView) => void;
 }
 
-export function OrderPane({ cellId, code, draft, edit, quote, gate, replayLocked, account, sessionBlock, check, checkPriced, hasHolding, onPlace }: Props) {
+export function OrderPane({ cellId, code, draft, edit, quote, krxLast, gate, replayLocked, account, sessionBlock, check, checkPriced, hasHolding, onPlace }: Props) {
   const settings = useOrderSettings();
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, cellId, code));
-  const { last, previousClose, bounds, rule } = quote;
+  const { last, bounds, rule } = quote;
   const mode = settings.presetMode;
   const buyRatio = mode === "buy" ? draft.buyRatio : null;
   const views = (["buy", "sell"] as const).map((side) =>
-    sideView({ side, price: draft.price, last, previousClose, slackTenths: draft.slackTenths, quantity: draftQuantity(draft), buyRatio, rule, bounds, gate, replayLocked, hasAccount: account.present, sessionBlock, check }),
+    sideView({ side, price: draft.price, last, krxLast, slackTenths: draft.slackTenths, quantity: draftQuantity(draft), buyRatio, rule, bounds, gate, replayLocked, hasAccount: account.present, sessionBlock, check }),
   );
   const stopped = views.find((view) => view.reach?.order.kind === "stop_limit");
   const stopLimit = stopped?.reach ? limitPriceOf(stopped.reach.order) : null;

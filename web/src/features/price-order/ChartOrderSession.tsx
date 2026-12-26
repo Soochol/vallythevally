@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -9,6 +10,7 @@ import type { ValueStore } from "../../lib/valueStore";
 import { useOrderSettings } from "../../stores/ui";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import { etfOrEtnAfterHoursText, isEtfOrEtnAfterHours } from "../order/holdingSummary";
+import { krxLastNow, useKrxLast } from "../order/krxLast";
 import { OrderConfirm } from "../order/OrderConfirm";
 import { checkContextOf } from "../order/orderCommand";
 import { OrderStatusBar } from "../order/OrderStatusBar";
@@ -43,10 +45,11 @@ export interface DraftState {
 
 const FALLBACK_BLOCK_TEXT = "지금은 주문할 수 없습니다";
 
-function chartMarket(code: SymbolCode, quote: ChartQuote, replayLocked: boolean): OrderSessionMarket {
+function chartMarket(code: SymbolCode, quote: ChartQuote, replayLocked: boolean, readKrxLast: () => number | null): OrderSessionMarket {
   return {
-    feed: { lastPrice: quote.last, previousClose: quote.previousClose, receiving: true, rejected: null },
+    feed: { lastPrice: quote.last, previousClose: null, receiving: true, rejected: null },
     lastPriceNow: () => currentPriceOf(code),
+    krxLastNow: readKrxLast,
     liveQuotes: null,
     bounds: quote.bounds,
     replayLocked,
@@ -69,13 +72,16 @@ function useSessionBlock(account: OrderSessionAccount, writable: boolean, quote:
 export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request, plusRoot, previewTop, onClose, draft, edit, linesRoot }: ChartOrderProps & DraftState) {
   const account = useOrderSessionAccount(cellId, code);
   const gate = useStopLimitGate(account.route.capabilities);
-  const quote = useChartQuote(code, gate.kind === "open" && gate.beforeOpen);
+  const quote = useChartQuote(code);
+  const client = useQueryClient();
+  const live = useLiveGate();
+  const [stopHeld, setStopHeld] = useState(false);
   const replayLocked = useBookReplayOrderLock(code, cellId);
   const settings = useOrderSettings();
   const session = useOrderSession(account, {
     id: cellId,
     code,
-    market: chartMarket(code, quote, replayLocked),
+    market: chartMarket(code, quote, replayLocked, () => krxLastNow(client, code)),
     entry: {
       quantity: draft === null ? 0 : draftQuantity(draft),
       buyRatio: settings.presetMode === "buy" ? draft?.buyRatio ?? null : null,
@@ -84,6 +90,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
   });
   const sessionBlock = useSessionBlock(account, session.writable, quote);
   const { data, commands, statusBar, holding, accountRef, accountText, funding } = session;
+  const krxLast = useKrxLast(code, live && (request !== null || stopHeld || commands.confirm?.stop === true));
   const lines = useMemo(() => chartOrderLines(data.groups, data.stopGroups), [data.groups, data.stopGroups]);
   const [orderedHere, setOrderedHere] = useState(false);
   const place = ({ side, reach }: SideView) => {
@@ -119,6 +126,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
           commands.cancelOne(orderNo);
         }}
         onDragOrder={onClose}
+        onStopHeld={setStopHeld}
       />
       {request !== null && draft !== null && (
         <PricePopover key={request.seq} cellId={cellId} code={code} name={name} request={request} draft={draft} quote={quote} linesRoot={linesRoot} plusRoot={plusRoot} onPrice={(price) => edit({ price })} onClose={onClose}>
@@ -128,6 +136,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
             draft={draft}
             edit={edit}
             quote={quote}
+            krxLast={krxLast}
             gate={gate}
             replayLocked={replayLocked}
             account={accountRef === null ? { ...NO_PANE_ACCOUNT, aside: "" } : { present: true, text: `${accountText} · ${FUNDING_LABEL[funding]}`, aside: `${buyingText(data.capacity.buying?.amount ?? null)} · ${holdingText(holding)}` }}

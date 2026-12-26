@@ -31,8 +31,8 @@ const NO_ORDER_ACCOUNT_TEXT = "주문 계좌 없음";
 const OUT_OF_BOUNDS_TEXT = "상·하한가를 벗어난 가격";
 const OFF_TICK_TEXT = "호가 단위에 맞지 않는 가격";
 const UNSUPPORTED_STOP_LIMIT_TEXT = "지원하지 않는 계좌";
-const NO_PREVIOUS_CLOSE_TEXT = "전일 종가 없음";
-const PREVIOUS_CLOSE_REACHED_TEXT = "전일 종가 기준 이미 도달";
+const KRX_UNKNOWN_TEXT = "KRX 가격 확인 중";
+const KRX_REACHED_TEXT = "KRX 기준 이미 도달";
 const OVER_BUYING_TEXT = "주문가능 금액 초과";
 
 const STOP_LEAD_SECONDS = 30 * 60;
@@ -84,7 +84,7 @@ export function reachOrder({ side, price, last, slackTenths, rule, bounds }: Rea
 export const limitPriceOf = (order: ReachPlacement): number => (order.kind === "stop_limit" ? order.limit : order.price);
 
 export type StopLimitGate =
-  | { readonly kind: "open"; readonly beforeOpen: boolean }
+  | { readonly kind: "open" }
   | { readonly kind: "closed"; readonly reason: "unsupported" | "hours"; readonly title: string };
 
 export interface StopLimitGateInput {
@@ -96,33 +96,31 @@ export interface StopLimitGateInput {
 
 export function stopLimitGate({ now, closedToday, capabilities, hours = DEFAULT_TRADING_HOURS }: StopLimitGateInput): StopLimitGate {
   if (!priceKindSupported(capabilities, "stop_limit")) return { kind: "closed", reason: "unsupported", title: UNSUPPORTED_STOP_LIMIT_TEXT };
-  const opensAt = hours.openMinute * 60;
-  const from = opensAt - STOP_LEAD_SECONDS;
+  const from = hours.openMinute * 60 - STOP_LEAD_SECONDS;
   const until = hours.closeMinute * 60;
   const second = secondOfKstDay(now);
   if (closedToday || second < from || second >= until) return { kind: "closed", reason: "hours", title: `${clockText(from)}~${clockText(until)}에 가능` };
-  return { kind: "open", beforeOpen: second < opensAt };
+  return { kind: "open" };
 }
 
 export interface StopBlockInput {
   readonly price: number;
   readonly last: number;
-  readonly previousClose: number | null;
+  readonly krxLast: number | null;
   readonly gate: StopLimitGate;
 }
 
-export function stopBlock({ price, last, previousClose, gate }: StopBlockInput): string | null {
+export function stopBlock({ price, last, krxLast, gate }: StopBlockInput): string | null {
   if (gate.kind === "closed") return gate.title;
-  if (!gate.beforeOpen) return null;
-  if (previousClose === null) return NO_PREVIOUS_CLOSE_TEXT;
-  return reachOf(price, previousClose) === reachOf(price, last) ? null : PREVIOUS_CLOSE_REACHED_TEXT;
+  if (krxLast === null) return KRX_UNKNOWN_TEXT;
+  return reachOf(price, krxLast) === reachOf(price, last) ? null : KRX_REACHED_TEXT;
 }
 
 export interface ReachBlockInput {
   readonly side: OrderSide;
   readonly price: number;
   readonly last: number | null;
-  readonly previousClose: number | null;
+  readonly krxLast: number | null;
   readonly slackTenths: number;
   readonly quantity: number;
   readonly rule: TickRule;
@@ -135,7 +133,7 @@ export interface ReachBlockInput {
 }
 
 export function reachBlock(input: ReachBlockInput): string | null {
-  const { side, price, last, previousClose, quantity, rule, bounds, gate, check } = input;
+  const { side, price, last, krxLast, quantity, rule, bounds, gate, check } = input;
   if (last === null) return UNKNOWN_LAST_PRICE_TEXT;
   const reach = reachOrder({ ...input, last });
   if (reach === null) return SAME_PRICE_TEXT;
@@ -144,7 +142,7 @@ export function reachBlock(input: ReachBlockInput): string | null {
   if (input.sessionBlock !== null) return input.sessionBlock;
   if (!withinBounds(price, bounds)) return OUT_OF_BOUNDS_TEXT;
   if (price % tickSize(price, rule) !== 0) return OFF_TICK_TEXT;
-  const stopped = reach.order.kind === "stop_limit" ? stopBlock({ price, last, previousClose, gate }) : null;
+  const stopped = reach.order.kind === "stop_limit" ? stopBlock({ price, last, krxLast, gate }) : null;
   if (stopped !== null) return stopped;
   const { block } = checkOrder({ side, orderType: reach.order.kind, price: limitPriceOf(reach.order), quantity }, check);
   if (block === null) return null;

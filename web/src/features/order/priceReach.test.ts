@@ -115,11 +115,6 @@ describe("stopLimitGate", () => {
     expect(stopLimitGate({ now: kst(16, 0), closedToday: false, capabilities: kiwoom, hours }).kind).toBe("open");
   });
 
-  it("tells whether the regular session has started", () => {
-    expect(gateAt(kst(8, 59, 59))).toEqual({ kind: "open", beforeOpen: true });
-    expect(gateAt(kst(9, 0))).toEqual({ kind: "open", beforeOpen: false });
-  });
-
   it("is unsupported outside Kiwoom", () => {
     expect(gateAt(kst(10, 0), false, BROKERS.toss.trading)).toMatchObject({ kind: "closed", reason: "unsupported" });
     expect(gateAt(kst(10, 0), false, BROKERS.kis.trading)).toMatchObject({ kind: "closed", reason: "unsupported" });
@@ -132,7 +127,7 @@ describe("reachBlock", () => {
     side: "buy",
     price: 197_000,
     last: 190_000,
-    previousClose: 189_000,
+    krxLast: 190_000,
     slackTenths: 5,
     quantity: 10,
     rule: "stock",
@@ -188,13 +183,22 @@ describe("reachBlock", () => {
     expect(reachBlock(input({ gate, price: 180_000 }))).toBeNull();
   });
 
-  it("asks the KRX previous close to agree before the regular session", () => {
-    const gate = gateAt(kst(8, 40));
-    expect(reachBlock(input({ gate, previousClose: 197_000 }))).toBe("전일 종가 기준 이미 도달");
-    expect(reachBlock(input({ gate, previousClose: 198_000 }))).toBe("전일 종가 기준 이미 도달");
-    expect(reachBlock(input({ gate, previousClose: null }))).toBe("전일 종가 없음");
-    expect(reachBlock(input({ gate, previousClose: 189_000 }))).toBeNull();
-    expect(reachBlock(input({ previousClose: 198_000 }))).toBeNull();
+  it("waits on the previous close one second after the open while KRX has not traded", () => {
+    const gate = gateAt(kst(9, 0, 1));
+    expect(reachBlock(input({ gate, price: 67_000, last: 65_000, krxLast: 70_000, bounds: NO_BOUNDS }))).toBe("KRX 기준 이미 도달");
+  });
+
+  it("blocks a waiting order when the chosen price lies between the venues", () => {
+    const gate = gateAt(kst(10, 0));
+    expect(reachBlock(input({ gate, price: 70_100, last: 69_900, krxLast: 70_200, bounds: NO_BOUNDS }))).toBe("KRX 기준 이미 도달");
+    expect(reachBlock(input({ gate, price: 70_100, last: 69_900, krxLast: 70_100, bounds: NO_BOUNDS }))).toBe("KRX 기준 이미 도달");
+    expect(reachBlock(input({ gate, side: "sell", price: 69_800, last: 69_900, krxLast: 69_700, bounds: NO_BOUNDS }))).toBe("KRX 기준 이미 도달");
+    expect(reachBlock(input({ gate, price: 70_100, last: 69_900, krxLast: 70_000, bounds: NO_BOUNDS }))).toBeNull();
+  });
+
+  it("holds a waiting order until the KRX price is known and leaves a resting one alone", () => {
+    expect(reachBlock(input({ krxLast: null }))).toBe("KRX 가격 확인 중");
+    expect(reachBlock(input({ krxLast: null, price: 180_000 }))).toBeNull();
   });
 
   it("lets an NXT-untraded symbol wait on KRX but not rest on NXT", () => {

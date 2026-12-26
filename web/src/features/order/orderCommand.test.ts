@@ -63,7 +63,8 @@ function makeSink() {
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
     lastPriceNow: () => null,
-    stopGateNow: () => ({ kind: "open", beforeOpen: false }),
+    krxLastNow: () => null,
+    stopGateNow: () => ({ kind: "open" }),
   };
   return { sink, confirms };
 }
@@ -735,12 +736,12 @@ describe("1억원 이상 주문", () => {
 describe("placeOnReach", () => {
   const shown = (side: "buy" | "sell", price: number, last = 190_000) => reachOrder({ side, price, last, slackTenths: 5, rule: "stock", bounds: { lower: null, upper: null } })!;
 
-  function setup({ context = {}, last = 190_000 as number | null, gate = { kind: "open", beforeOpen: false } as StopLimitGate } = {}) {
+  function setup({ context = {}, last = 190_000 as number | null, krxLast = last as number | null, gate = { kind: "open" } as StopLimitGate } = {}) {
     const { sink, confirms } = makeSink();
-    const market = { last, gate };
+    const market = { last, krxLast, gate };
     const commands = createOrderCommands(
       () => makeContext(context),
-      { ...sink, lastPriceNow: () => market.last, stopGateNow: () => market.gate },
+      { ...sink, lastPriceNow: () => market.last, krxLastNow: () => market.krxLast, stopGateNow: () => market.gate },
       NEVER_LOCKED,
     );
     return { sink, confirms, market, commands };
@@ -805,11 +806,32 @@ describe("placeOnReach", () => {
     expect(sink.place).toHaveBeenCalledOnce();
   });
 
-  it("refuses a waiting order the previous close already reached before the open", () => {
-    const { sink, commands } = setup({ context: { previousClose: 199_000 }, gate: { kind: "open", beforeOpen: true } });
+  it.each([
+    ["has already reached", 197_500, "KRX 기준 이미 도달"],
+    ["is not known", null, "KRX 가격 확인 중"],
+  ] as const)("sends no waiting order when the KRX price %s", (_, krxLast, text) => {
+    const { sink, commands } = setup({ krxLast });
     commands.placeOnReach("buy", shown("buy", 197_000));
     expect(sink.place).not.toHaveBeenCalled();
-    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: "전일 종가 기준 이미 도달" });
+    expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text });
+  });
+
+  it("reads the KRX price again when the confirm dialog sends", () => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    commands.placeOnReach("buy", shown("buy", 197_000));
+    expect(confirms[0]).toMatchObject({ stop: true });
+    market.krxLast = 197_500;
+    confirms[0]!.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: "KRX 기준 이미 도달" });
+  });
+
+  it("sends a resting order without the KRX price", () => {
+    const { sink, confirms, commands } = setup({ krxLast: null, context: { confirmOrders: true } });
+    commands.placeOnReach("buy", shown("buy", 180_000));
+    expect(confirms[0]).not.toHaveProperty("stop");
+    confirms[0]!.run();
+    expect(sink.place).toHaveBeenCalledOnce();
   });
 
   it("checks the buying power against the limit price", () => {
@@ -828,8 +850,8 @@ describe("moveOrder", () => {
 
   function setup({ context = {}, last = 190_000 as number | null } = {}) {
     const { sink, confirms } = makeSink();
-    const market = { last, open: [stopBuy, stopSell, limitBuy] as readonly TradingOpenOrder[], pending: [] as readonly PendingWrite[] };
-    const commands = createOrderCommands(() => makeContext({ openOrders: market.open, ...context }), { ...sink, lastPriceNow: () => market.last, readPending: () => market.pending }, NEVER_LOCKED);
+    const market = { last, krxLast: last, open: [stopBuy, stopSell, limitBuy] as readonly TradingOpenOrder[], pending: [] as readonly PendingWrite[] };
+    const commands = createOrderCommands(() => makeContext({ openOrders: market.open, ...context }), { ...sink, lastPriceNow: () => market.last, krxLastNow: () => market.krxLast, readPending: () => market.pending }, NEVER_LOCKED);
     return { sink, confirms, market, commands };
   }
 
@@ -895,6 +917,20 @@ describe("moveOrder", () => {
     market.open = [wide];
     commands.moveOrder(wide, 189_000, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([wide], 168_000, 189_000);
+  });
+
+  it("moves a waiting order only while the KRX price is still ahead of it", () => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    market.krxLast = 200_500;
+    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    expect(confirms).toHaveLength(0);
+    market.krxLast = 190_000;
+    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    expect(confirms[0]).toMatchObject({ stop: true });
+    market.krxLast = null;
+    confirms[0]!.run();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(vi.mocked(sink.say).mock.calls).toEqual([[{ tone: "error", text: "KRX 기준 이미 도달" }], [{ tone: "error", text: "KRX 가격 확인 중" }]]);
   });
 
   it("amends a resting order with a plain price", () => {
