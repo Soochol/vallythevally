@@ -14,7 +14,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { CreditFundsState } from "../../orders/order/funds";
 import { isNotCreditAccountError } from "../../orders/orders";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
-import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup, splitAfterHours } from "./orderRules";
+import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup, splitOpenOrders } from "./orderRules";
 import { orderableAfterHolds, spendableCash } from "./spendableCash";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchCreditOrderable, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
@@ -91,6 +91,7 @@ export interface OrderDataProblem {
 
 export interface OrderBoardData {
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly stopGroups: ReadonlyMap<string, PriceGroup>;
   readonly afterHoursGroups: ReadonlyMap<string, PriceGroup>;
   readonly blocked: boolean;
   readonly capacity: Capacity;
@@ -103,15 +104,17 @@ export interface OrderBoardData {
   readonly balance: TradingBalance | null;
   readonly executions: readonly TradingExecution[];
   readonly pending: readonly PendingWrite[];
+  readonly stopPending: readonly PendingWrite[];
   readonly afterHoursPending: readonly PendingWrite[];
 }
 
 const NONE: readonly never[] = [];
 
-type SellOrderedSource = Pick<OrderBoardData, "groups" | "afterHoursGroups" | "pending" | "afterHoursPending" | "openOrdersListedAt">;
+type SellOrderedSource = Pick<OrderBoardData, "groups" | "stopGroups" | "afterHoursGroups" | "pending" | "stopPending" | "afterHoursPending" | "openOrdersListedAt">;
 
 export const sellOrderedOf = (data: SellOrderedSource, code: string, credit: boolean): number =>
   sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, credit)
+  + sellOrderQuantity(data.stopGroups, data.stopPending, code, data.openOrdersListedAt, credit)
   + sellOrderQuantity(data.afterHoursGroups, data.afterHoursPending, code, data.openOrdersListedAt, credit);
 
 const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
@@ -178,8 +181,9 @@ export function useOrderData(
   const heldCash = useSyncExternalStore(spendableCash.subscribe, () => spendableCash.basisOf(account, buyable.data).held);
   const fetchedAt = openOrders.dataUpdatedAt;
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
-  const split = useMemo(() => splitAfterHours(orders ?? NONE, writes), [orders, writes]);
+  const split = useMemo(() => splitOpenOrders(orders ?? NONE, writes), [orders, writes]);
   const groups = useMemo(() => groupWithPending(split.regular.orders, split.regular.writes, code), [split, code]);
+  const stopGroups = useMemo(() => groupWithPending(split.stop.orders, split.stop.writes, code), [split, code]);
   const afterHoursGroups = useMemo(() => groupWithPending(split.afterHours.orders, split.afterHours.writes, code), [split, code]);
   const orderableStartedSeq = buyable.data?.startedSeq ?? 0;
   const effectiveOrderable = useMemo(
@@ -203,7 +207,7 @@ export function useOrderData(
     cash: buyingPowerOf(funding === "credit" ? "cash_margin" : funding, effectiveOrderable, credit),
     credit: buyingPowerOf("credit", effectiveOrderable, credit),
   }), [effectiveOrderable, credit, funding]);
-  const sellable = sellableQuantityOf(balance, code, funding, sellOrderedOf({ groups, afterHoursGroups, pending: split.regular.writes, afterHoursPending: split.afterHours.writes, openOrdersListedAt: fetchedAt }, code, funding === "credit"));
+  const sellable = sellableQuantityOf(balance, code, funding, sellOrderedOf({ groups, stopGroups, afterHoursGroups, pending: split.regular.writes, stopPending: split.stop.writes, afterHoursPending: split.afterHours.writes, openOrdersListedAt: fetchedAt }, code, funding === "credit"));
   const capacity = useMemo<Capacity>(() => ({
     sellableQuantity: sellable,
     buying: funding === "credit" ? buyingPowers.credit : buyingPowers.cash,
@@ -238,6 +242,7 @@ export function useOrderData(
 
   return {
     groups,
+    stopGroups,
     afterHoursGroups,
     blocked: commands.data?.blocked ?? false,
     openOrders: orders ?? NONE,
@@ -250,6 +255,7 @@ export function useOrderData(
     buyableProblem: open ? (buyable.error?.message ?? null) : null,
     problem,
     pending: split.regular.writes,
+    stopPending: split.stop.writes,
     afterHoursPending: split.afterHours.writes,
   };
 }

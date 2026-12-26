@@ -9,6 +9,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { useServerCalendarStore } from "../../api/serverMode";
 import { formatPrice } from "../../lib/format";
 import { tradingHoursForTime } from "../../lib/marketSession";
+import type { PriceBounds, TickRule } from "../../lib/tick";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
 import { UNSUPPORTED_TEXT } from "./statusText";
@@ -21,11 +22,14 @@ import { setOrderFunding } from "./orderApi";
 import { AFTER_HOURS_CLOSE_ENTRY, checkOrder, FIX_LABEL, type OrderBlock, type OrderCheck, type OrderCheckContext, type OrderEntry, type OrderEntryType, type OrderQuotes } from "./orderCheck";
 import {
   amendBuyProblem,
+  bookPriceOf,
   buyRatioLabel,
   type BuyRatioPercent,
   type Capacity,
   type DragOutcome,
   type DragSource,
+  isAfterHoursOrder,
+  isStopOrder,
   needsHighValueConfirm,
   openOrderPriceText,
   orderQuantityForPrice,
@@ -36,6 +40,7 @@ import {
 } from "./orderRules";
 import { routeLabel } from "../../layout/windows/orderSettings";
 import type { PendingWrite } from "./pendingWrites";
+import { limitPriceOf, type Reach, reachOf, type ReachOrder, requiredReach, slackLimit, slackTenthsOf, stopBlock, type StopLimitGate, stopWord, UNKNOWN_LAST_PRICE_TEXT } from "./priceReach";
 import { CANCEL_REFUSAL, type OrderStatus, statusOfReplayLocked } from "./statusText";
 import type { PlaceRequest } from "./useOrderWrites";
 import { toward } from "../../lib/josa";
@@ -58,6 +63,8 @@ export interface OrderCommandContext {
   readonly capacity: Capacity;
   readonly quotes?: OrderQuotes;
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly stopGroups: ReadonlyMap<string, PriceGroup>;
+  readonly previousClose?: number | null;
   readonly openOrdersListedAt: number;
   readonly openOrders?: readonly TradingOpenOrder[];
   readonly confirmOrders?: boolean;
@@ -65,7 +72,7 @@ export interface OrderCommandContext {
 
 export interface OrderCommandSink {
   readonly place: (request: PlaceRequest) => void;
-  readonly modifyAll: (orders: readonly TradingOpenOrder[], price: number) => void;
+  readonly modifyAll: (orders: readonly TradingOpenOrder[], price: number, stopPrice?: number) => void;
   readonly amendAll: (batch: AmendBatch) => void;
   readonly cancelOne: (orderNo: string, afterHours?: AfterHoursSession) => void;
   readonly cancelPrices: (targets: readonly PriceGroup[]) => void;
@@ -77,10 +84,14 @@ export interface OrderCommandSink {
   readonly readPending: () => readonly PendingWrite[];
   readonly capacityNow: (capacity: Capacity) => Capacity;
   readonly nowMs: () => number;
+  readonly lastPriceNow: () => number | null;
+  readonly stopGateNow: (capabilities: TradingCapabilities) => StopLimitGate;
 }
 
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
+  readonly placeOnReach: (side: OrderSide, shown: ReachOrder, cappedQuantity?: number) => void;
+  readonly moveOrder: (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => void;
   readonly placeTyped: (entry: OrderEntry) => void;
   readonly placeAfterHours: (side: OrderSide, request: AfterHoursOrderRequest, cappedQuantity?: number) => void;
   readonly cancelOrders: (orders: readonly TradingOpenOrder[]) => void;
@@ -99,6 +110,7 @@ export interface AfterHoursOrderRequest {
 }
 
 export const SCOPE_CHANGED_TEXT = "계좌나 종목이 바뀌어 보내지 않았습니다";
+export const REACH_PASSED_TEXT = "현재가가 그 가격을 이미 지나 보내지 않았습니다";
 export const NOTHING_TO_AMEND: OrderStatus = { tone: "info", text: "정정할 주문이 없습니다", fades: true };
 
 const routesOf = (orders: readonly TradingOpenOrder[]): string => [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·");
@@ -119,6 +131,7 @@ interface Submission {
   readonly detail: string;
   readonly usedBuyRatio: boolean;
   readonly resend: (quantity: number) => void;
+  readonly recheck?: (latest: OrderCommandContext) => string | null;
   readonly request: (latest: OrderCommandContext, check: OrderCheck, confirmHighValue: boolean) => PlaceRequest;
 }
 
@@ -197,11 +210,31 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     sink.say({ tone: "error", text: block.text, action });
   };
 
+  const refusedBy = (problem: string | null): boolean => {
+    if (problem === null) return false;
+    sink.say({ tone: "error", text: problem });
+    return true;
+  };
+
+  const refusedEtfAfterHours = (ctx: OrderCommandContext): boolean => {
+    const nowSec = Math.floor(sink.nowMs() / 1000);
+    const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
+    return refusedBy(isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours) ? etfOrEtnAfterHoursText(hours) : null);
+  };
+
+  const reachProblem = (ctx: OrderCommandContext, price: number, expected: Reach, stop: boolean): string | null => {
+    const last = sink.lastPriceNow();
+    if (last === null) return UNKNOWN_LAST_PRICE_TEXT;
+    if (reachOf(price, last) !== expected) return REACH_PASSED_TEXT;
+    return stop ? stopBlock({ price, last, previousClose: ctx.previousClose ?? null, gate: sink.stopGateNow(ctx.capabilities) }) : null;
+  };
+
   const submit = (ctx: OrderCommandContext, submission: Submission) => {
     const { entry, evalPrice } = submission;
     const send = (confirmHighValue: boolean) => {
       guardNewOrder(() => {
         const latest = readContext();
+        if (refusedBy(submission.recheck?.(latest) ?? null)) return;
         const latestCheck = checkOrder(entry, checkContextNow(latest));
         if (latestCheck.block !== null) {
           refuse(latest, latestCheck.block, submission.resend);
@@ -252,12 +285,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const place = (side: OrderSide, price: number, cappedQuantity?: number) => {
     guardNewOrder(() => {
       const ctx = readContext();
-      const nowSec = Math.floor(sink.nowMs() / 1000);
-      const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
-      if (isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours)) {
-        sink.say({ tone: "error", text: etfOrEtnAfterHoursText(hours) });
-        return;
-      }
+      if (refusedEtfAfterHours(ctx)) return;
       const resend = (quantity: number) => place(side, price, quantity);
       const sized = sizeOrder(ctx, { side, orderType: "limit", price, cappedQuantity, resend });
       if (sized === null) return;
@@ -275,6 +303,81 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
           const listedWhenIn = side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
           return { side, price, quantity, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn, funding };
         },
+      });
+    });
+  };
+
+  const placeOnReach = (side: OrderSide, shown: ReachOrder, cappedQuantity?: number) => {
+    guardNewOrder(() => {
+      const ctx = readContext();
+      if (refusedEtfAfterHours(ctx)) return;
+      const { order } = shown;
+      const price = limitPriceOf(order);
+      const trigger = order.kind === "stop_limit" ? order.trigger : undefined;
+      const recheck = (latest: OrderCommandContext) => reachProblem(latest, trigger ?? price, shown.reach, trigger !== undefined);
+      if (refusedBy(recheck(ctx))) return;
+      const resend = (quantity: number) => placeOnReach(side, shown, quantity);
+      const sized = sizeOrder(ctx, { side, orderType: order.kind, price, cappedQuantity, resend });
+      if (sized === null) return;
+      const { quantity } = sized.entry;
+      const funding = ctx.funding ?? "cash";
+      const figures = trigger === undefined ? `${formatPrice(price, false)}원` : `${stopWord(side)} ${formatPrice(trigger, false)}원 → 지정가 ${formatPrice(price, false)}원`;
+      submit(ctx, {
+        entry: sized.entry,
+        route: trigger === undefined ? routeLabel(ctx.orderVenue) : "KRX",
+        funding,
+        evalPrice: price,
+        detail: `${formatShares(quantity)} · ${figures}`,
+        usedBuyRatio: sized.usedBuyRatio,
+        resend,
+        recheck,
+        request: (latest, check, confirmHighValue) => {
+          const book = trigger === undefined ? latest.groups : latest.stopGroups;
+          const listedWhenIn = side === "sell" ? sellQuantityAtPrice(book, sink.readPending(), latest.code, trigger ?? price, latest.openOrdersListedAt, trigger !== undefined) + quantity : 0;
+          const stop = trigger === undefined ? {} : { orderType: "stop_limit" as const, stopPrice: trigger };
+          return { side, price, ...stop, quantity, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn, funding };
+        },
+      });
+    });
+  };
+
+  const moveOrder = (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => {
+    const from = bookPriceOf(order);
+    if (to === from || isAfterHoursOrder(order)) return;
+    guardNewOrder(() => {
+      const ctx = readContext();
+      if (!canAmend(ctx.capabilities)) {
+        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
+        return;
+      }
+      const stop = isStopOrder(order);
+      const expected = requiredReach(stop ? "stop_limit" : "limit", order.side);
+      const recheck = (latest: OrderCommandContext) => reachProblem(latest, to, expected, stop);
+      if (refusedBy(recheck(ctx))) return;
+      const price = stop ? slackLimit(order.side, to, slackTenthsOf(order.side, from, order.price, rule, bounds), rule, bounds) : to;
+      if (refusedBy(order.side === "buy" ? amendBuyProblem([order], price, sink.capacityNow(ctx.capacity)) : null)) return;
+      const run = () => {
+        guardNewOrder(() => {
+          if (refusedBy(recheck(readContext()))) return;
+          sink.modifyAll([order], price, stop ? to : undefined);
+        });
+      };
+      const highValue = needsHighValueConfirm(price, order.openQuantity);
+      if (!ctx.confirmOrders) {
+        run();
+        return;
+      }
+      const moved = `${formatPrice(from, false)}원 → ${formatPrice(to, false)}원`;
+      ask(ctx, {
+        route: routesOf([order]),
+        side: order.side,
+        credit: order.credit,
+        verb: "정정",
+        detail: stop ? `${stopWord(order.side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved,
+        amount: price * order.openQuantity,
+        count: 1,
+        highValue,
+        run,
       });
     });
   };
@@ -360,7 +463,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const sendCancelGroups = (keys: readonly PriceKey[]) => {
     guardReplayLock(() => {
       const ctx = readContext();
-      const plan = planCancel(ctx.groups, sink.readPending(), ctx.code, keys);
+      const plan = planCancel(ctx, sink.readPending(), ctx.code, keys);
       if (plan.kind === "ready") sink.cancelPrices(plan.targets);
       else sink.say(CANCEL_REFUSAL[plan.kind]);
     });
@@ -369,7 +472,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const cancelGroups = (keys: readonly PriceKey[], afterHoursOrders: readonly TradingOpenOrder[] = []) => {
     guardReplayLock(() => {
       const ctx = readContext();
-      const plan = planCancel(ctx.groups, sink.readPending(), ctx.code, keys);
+      const plan = planCancel(ctx, sink.readPending(), ctx.code, keys);
       const sendAll = () => {
         if (plan.kind === "ready" || afterHoursOrders.length === 0) sendCancelGroups(keys);
         if (afterHoursOrders.length > 0) guardReplayLock(() => afterHoursOrders.forEach((order) => sink.cancelOne(order.orderNo, order.afterHours)));
@@ -381,13 +484,13 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const targets = plan.kind === "ready" ? plan.targets : [];
       const orders = [...targets.flatMap((group) => group.orders), ...afterHoursOrders];
       const sides = [...new Set([...targets.map((group) => group.side), ...afterHoursOrders.map((order) => order.side)])];
-      const prices = [...new Set(targets.map((group) => group.price))];
+      const prices = [...new Set(targets.map((group) => `${group.stop ? `${stopWord(group.side)} ` : ""}${formatPrice(group.price, false)}원`))];
       const sending = plan.kind === "ready" ? plan.sendingQuantity : 0;
       ask(ctx, {
         route: null,
         side: sides.length === 1 ? sides[0]! : null,
         verb: "취소",
-        detail: [`${(plan.kind === "ready" ? plan.orderCount : 0) + afterHoursOrders.length}건`, formatShares(quantityOf(orders) + sending), ...(prices.length === 1 && afterHoursOrders.length === 0 ? [`${formatPrice(prices[0]!, false)}원`] : [])].join(" · "),
+        detail: [`${(plan.kind === "ready" ? plan.orderCount : 0) + afterHoursOrders.length}건`, formatShares(quantityOf(orders) + sending), ...(prices.length === 1 && afterHoursOrders.length === 0 ? prices : [])].join(" · "),
         amount: null,
         count: (plan.kind === "ready" ? plan.orderCount : 0) + afterHoursOrders.length,
         highValue: false,
@@ -450,12 +553,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     guardNewOrder(() => {
       const ctx = readContext();
       const { side, orderType, price, quantity: orderQuantity } = entry;
-      const nowSec = Math.floor(sink.nowMs() / 1000);
-      const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
-      if (isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours)) {
-        sink.say({ tone: "error", text: etfOrEtnAfterHoursText(hours) });
-        return;
-      }
+      if (refusedEtfAfterHours(ctx)) return;
       if (orderType === AFTER_HOURS_CLOSE_ENTRY || !priceKindSupported(ctx.capabilities, orderType)) {
         sink.say({ tone: "error", text: "이 계좌는 선택한 주문 유형을 지원하지 않습니다" });
         return;
@@ -540,5 +638,5 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  return { place, placeTyped, placeAfterHours, cancelOrders, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
+  return { place, placeOnReach, moveOrder, placeTyped, placeAfterHours, cancelOrders, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
 }

@@ -14,7 +14,7 @@ import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, SideFillSummary, UnknownPositionReason } from "../../journal/replayFills";
 import type { LadderFillSummary } from "../replay-fills/rowFills";
-import { groupKey, type PriceGroup } from "./orderRules";
+import { bookPriceOf, groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 import type { HeldNow } from "../replay-fills/useReplayFills";
 import { sellableQuantity } from "./orderCheck";
@@ -222,13 +222,14 @@ const listedSellQuantity = (groups: ReadonlyMap<string, PriceGroup>, price: numb
 const sendingSells = (writes: readonly PendingWrite[], code: string) =>
   writes.flatMap((write) => write.code === code && write.kind === "sending" && write.side === "sell" ? [write] : []);
 
-const notYetListed = (groups: ReadonlyMap<string, PriceGroup>, write: { readonly price: number; readonly since: number; readonly listedWhenIn: number }, listedAt: number): boolean => {
-  const listed = listedSellQuantity(groups, write.price);
+const notYetListed = (groups: ReadonlyMap<string, PriceGroup>, write: { readonly price: number; readonly stopPrice?: number; readonly since: number; readonly listedWhenIn: number }, listedAt: number): boolean => {
+  const listed = listedSellQuantity(groups, bookPriceOf(write));
   return listed > 0 && (listed < write.listedWhenIn || listedAt < write.since);
 };
 
-export const sellQuantityAtPrice = (groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, price: number, listedAt: number): number =>
-  (groups.get(groupKey("sell", price))?.quantity ?? 0) + sendingSells(writes, code).reduce((sum, write) => sum + (write.price === price && notYetListed(groups, write, listedAt) ? write.quantity : 0), 0);
+export const sellQuantityAtPrice = (groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, price: number, listedAt: number, stop = false): number =>
+  (groups.get(groupKey("sell", price))?.quantity ?? 0)
+  + sendingSells(writes, code).reduce((sum, write) => sum + ((write.stopPrice !== undefined) === stop && bookPriceOf(write) === price && notYetListed(groups, write, listedAt) ? write.quantity : 0), 0);
 
 export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, listedAt: number, credit?: boolean): number {
   let quantity = 0;
@@ -239,7 +240,7 @@ export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, write
   }
   for (const write of sendingSells(writes, code)) {
     if (credit !== undefined && (write.credit ?? false) !== credit) continue;
-    const listed = listedSellQuantity(groups, write.price);
+    const listed = listedSellQuantity(groups, bookPriceOf(write));
     if (listed === 0 ? credit !== undefined : notYetListed(groups, write, listedAt)) quantity += write.quantity;
   }
   return quantity;

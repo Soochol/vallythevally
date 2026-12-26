@@ -204,3 +204,9 @@ test("조회가 도는 동안 온 패치는 그 조회 답에 적용하고 나�
   expect((await reading).orders.map((order) => order.orderNo)).toEqual(["0000001"]);
   expect((await notices.openAfter("a", async () => ({ accountRef: "a", orders: [] }))).orders).toEqual([]);
 });
+
+test("체결 통지가 온 스톱은 발동한 것이라 도달 가격을 지우고, 다른 통지는 남긴다", () => {
+  const waiting = [{ ...openOrder("0000001", "buy", 70_100, 10), stopPrice: 70_000 }];
+  expect(openAfterNotice(waiting, noticed("0000001", "filled", 4))[0]).not.toHaveProperty("stopPrice");
+  expect(openAfterNotice(waiting, noticed("0000001", "accepted", 6))[0]).toMatchObject({ openQuantity: 6, stopPrice: 70_000 });
+});

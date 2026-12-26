@@ -3,7 +3,7 @@ import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOr
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
-import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, isAmendableOrder, splitAfterHours, judgeDrag, needsHighValueConfirm, openOrderPriceText, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, type DragSource, modifyBuyProblem, movingGroups, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, isAmendableOrder, splitOpenOrders, judgeDrag, needsHighValueConfirm, openOrderPriceText, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930", credit = false): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx", credit,
@@ -355,18 +355,18 @@ test("여러 건 취소 대상은 지금 그 가격들에 걸린 주문과 보�
   const sending = (price: number): PendingWrite => ({ ...stamped, kind: "sending", key: `s${price}`, side: "buy", price, quantity: 2, listedWhenIn: 0 });
   const groups = groupWithPending([order("0000001", "buy", 70_000, 5), order("0000002", "buy", 70_000, 7), order("0000003", "buy", 69_900, 3)], [sending(69_800)], "005930");
   const keys = [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }, { side: "buy", price: 69_800 }] as const;
-  const plan = planCancel(groups, [sending(69_800)], "005930", keys);
+  const plan = planCancel({ groups }, [sending(69_800)], "005930", keys);
   expect(plan).toMatchObject({ kind: "ready", orderCount: 4, sendingQuantity: 2 });
   expect(plan.kind === "ready" ? plan.targets.map((group) => group.price) : []).toEqual([70_000, 69_900, 69_800]);
-  expect(planCancel(groups, [], "005930", [{ side: "sell", price: 70_000 }])).toEqual({ kind: "empty" });
+  expect(planCancel({ groups }, [], "005930", [{ side: "sell", price: 70_000 }])).toEqual({ kind: "empty" });
 });
 
 test("걸린 주문과 보내는 중인 주문이 같은 가격에 있어도 취소를 계획한다", () => {
   const writes: PendingWrite[] = [{ ...stamped, kind: "sending", key: "s", side: "buy", price: 70_000, quantity: 1, listedWhenIn: 0 }];
   const groups = groupWithPending([order("0000001", "buy", 70_000, 5), order("0000003", "buy", 69_900, 3)], writes, "005930");
-  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 3, sendingQuantity: 1 });
-  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 1, sendingQuantity: 0 });
-  expect(planCancel(groups, writes, "000660", [{ side: "buy", price: 70_000 }])).toMatchObject({ kind: "ready", sendingQuantity: 0 });
+  expect(planCancel({ groups }, writes, "005930", [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 3, sendingQuantity: 1 });
+  expect(planCancel({ groups }, writes, "005930", [{ side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 1, sendingQuantity: 0 });
+  expect(planCancel({ groups }, writes, "000660", [{ side: "buy", price: 70_000 }])).toMatchObject({ kind: "ready", sendingQuantity: 0 });
 });
 
 const afterHoursOrder = (orderNo: string, side: "buy" | "sell", quantity: number, afterHours: "pre" | "post" = "post"): TradingOpenOrder => ({ ...order(orderNo, side, 0, quantity), afterHours });
@@ -380,7 +380,7 @@ test("시간외 주문은 미체결과 접수 표시 모두에서 나머지와 �
     { kind: "canceling", key: "cancel-2", code: "005930", since: 1, orderNo: "0000001" },
     { kind: "canceling-price", key: "cancel-3", code: "005930", since: 1, side: "buy", price: 71_000 },
   ];
-  const split = splitAfterHours([order("0000001", "buy", 71_000, 5), afterHoursOrder("0000003", "sell", 3, "pre")], writes);
+  const split = splitOpenOrders([order("0000001", "buy", 71_000, 5), afterHoursOrder("0000003", "sell", 3, "pre")], writes);
   expect(split.regular.orders.map((o) => o.orderNo)).toEqual(["0000001"]);
   expect(split.afterHours.orders.map((o) => o.orderNo)).toEqual(["0000003"]);
   expect(split.regular.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["send-2", "cancel-2", "cancel-3"]);
@@ -400,7 +400,7 @@ test("목록에서 사라진 시간외 주문의 취소·사라짐 쓰기도 시
     { kind: "gone", code: "005930", since: 1, orderNo: "0000004", afterHours: "post" },
     { kind: "canceling", key: "cancel-2", code: "005930", since: 1, orderNo: "0000001" },
   ];
-  const split = splitAfterHours([order("0000001", "buy", 71_000, 5)], writes);
+  const split = splitOpenOrders([order("0000001", "buy", 71_000, 5)], writes);
   expect(split.afterHours.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["cancel-1", "gone"]);
   expect(split.regular.writes.map((w) => ("key" in w ? w.key : w.kind))).toEqual(["cancel-2"]);
 });
@@ -414,4 +414,34 @@ test("openOrderPriceText는 시간외에는 종가를, 아니면 호출처가 �
   expect(openOrderPriceText(order("0000001", "buy", 71_000, 5))).toBe("71,000원");
   expect(openOrderPriceText(order("0000001", "buy", 71_000, 5), (price) => String(price))).toBe("71000");
   expect(openOrderPriceText(afterHoursOrder("0000003", "sell", 3), (price) => String(price))).toBe("종가");
+});
+
+const stopOrderOf = (orderNo: string, side: "buy" | "sell", trigger: number, limit: number, quantity: number): TradingOpenOrder => ({ ...order(orderNo, side, limit, quantity), stopPrice: trigger });
+
+test("발동 전 스톱은 지정가 묶음과 따로 도달 가격으로 묶이고, 끌어서 정정하는 대상이 되지 않는다", () => {
+  const writes: PendingWrite[] = [
+    { kind: "sending", key: "send-stop", code: "005930", since: 1, side: "buy", price: 72_000, stopPrice: 71_000, quantity: 1, listedWhenIn: 0 },
+    { kind: "canceling", key: "cancel-stop", code: "005930", since: 1, orderNo: "0000002" },
+  ];
+  const split = splitOpenOrders([order("0000001", "buy", 71_000, 5), stopOrderOf("0000002", "buy", 71_000, 72_000, 3)], writes);
+  const regular = groupWithPending(split.regular.orders, split.regular.writes, "005930");
+  const stop = groupWithPending(split.stop.orders, split.stop.writes, "005930");
+  expect([...regular.values()]).toMatchObject([{ price: 71_000, quantity: 5 }]);
+  expect([...regular.values()][0]!.stop).toBeUndefined();
+  expect([...stop.values()]).toMatchObject([{ price: 71_000, quantity: 3, stop: true, pending: "canceling" }]);
+  expect(movingGroups([...regular.values(), ...stop.values()], 70_000)).toEqual([...regular.values()]);
+  expect(isAmendableOrder(stopOrderOf("0000002", "buy", 71_000, 72_000, 3))).toBe(false);
+});
+
+test("발동 전 스톱의 가격 글은 방향과 도달 가격이다", () => {
+  expect(openOrderPriceText(stopOrderOf("0000001", "buy", 197_000, 198_000, 1))).toBe("오르면 197,000원");
+  expect(openOrderPriceText(stopOrderOf("0000002", "sell", 176_000, 175_200, 1), (price) => String(price))).toBe("내리면 176000");
+});
+
+test("보내는 중인 스톱의 지정가는 같은 값의 지정가 묶음 취소에 섞이지 않는다", () => {
+  const writes: PendingWrite[] = [{ kind: "sending", key: "send-stop", code: "005930", since: 1, side: "buy", price: 70_000, stopPrice: 69_000, quantity: 9, listedWhenIn: 0 }];
+  const groups = groupWithPending([order("0000001", "buy", 70_000, 5)], [], "005930");
+  const stopGroups = groupWithPending([], writes, "005930");
+  expect(planCancel({ groups, stopGroups }, writes, "005930", [{ side: "buy", price: 70_000 }])).toMatchObject({ orderCount: 1, sendingQuantity: 0 });
+  expect(planCancel({ groups, stopGroups }, writes, "005930", [{ side: "buy", price: 69_000, stop: true }])).toMatchObject({ orderCount: 1, sendingQuantity: 9 });
 });

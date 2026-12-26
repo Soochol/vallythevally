@@ -3,8 +3,9 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderQuotes } from "./orderCheck";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { UNSUPPORTED_TEXT } from "./statusText";
-import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
-import type { Capacity, BuyingPower } from "./orderRules";
+import { createOrderCommands, type OrderCommandContext, type OrderCommandSink, REACH_PASSED_TEXT } from "./orderCommand";
+import { reachOrder, type StopLimitGate } from "./priceReach";
+import type { Capacity, BuyingPower, PriceGroup } from "./orderRules";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL, STALE_BOOK_TEXT } from "./statusText";
@@ -38,6 +39,7 @@ function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommand
       buying: cashBuying(10_000_000),
     },
     groups: new Map(),
+    stopGroups: new Map(),
     openOrdersListedAt: 1_000,
     ...overrides,
   };
@@ -59,6 +61,8 @@ function makeSink() {
     readPending: () => [],
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
+    lastPriceNow: () => null,
+    stopGateNow: () => ({ kind: "open", beforeOpen: false }),
   };
   return { sink, confirms };
 }
@@ -724,5 +728,183 @@ describe("1억원 이상 주문", () => {
     const sell = makeSink();
     createOrderCommands(context(false, quotesWithRef), sell.sink, NEVER_LOCKED).placeTyped(marketSell);
     expect(sell.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "sell", orderType: "market", quantity: 1_200, confirmHighValue: false }));
+  });
+});
+
+describe("placeOnReach", () => {
+  const shown = (side: "buy" | "sell", price: number, last = 190_000) => reachOrder({ side, price, last, slackTenths: 5, rule: "stock", bounds: { lower: null, upper: null } })!;
+
+  function setup({ context = {}, last = 190_000 as number | null, gate = { kind: "open", beforeOpen: false } as StopLimitGate } = {}) {
+    const { sink, confirms } = makeSink();
+    const market = { last, gate };
+    const commands = createOrderCommands(
+      () => makeContext(context),
+      { ...sink, lastPriceNow: () => market.last, stopGateNow: () => market.gate },
+      NEVER_LOCKED,
+    );
+    return { sink, confirms, market, commands };
+  }
+
+  it.each([
+    ["buy", 197_000, { price: 198_000, orderType: "stop_limit", stopPrice: 197_000 }],
+    ["sell", 180_000, { price: 179_100, orderType: "stop_limit", stopPrice: 180_000 }],
+  ] as const)("sends a %s waiting order for %i", (side, price, sent) => {
+    const { sink, commands } = setup();
+    commands.placeOnReach(side, shown(side, price));
+    expect(sink.place).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ side, quantity: 10, ...sent }));
+  });
+
+  it.each([
+    ["buy", 180_000],
+    ["sell", 197_000],
+  ] as const)("sends a %s resting order for %i as a plain limit order", (side, price) => {
+    const { sink, commands } = setup();
+    commands.placeOnReach(side, shown(side, price));
+    expect(sink.place).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ side, price, quantity: 10 }));
+    expect(sink.place).toHaveBeenCalledWith(expect.not.objectContaining({ stopPrice: expect.anything() }));
+  });
+
+  it.each([
+    ["buy", 197_000, 197_000],
+    ["buy", 180_000, 179_000],
+    ["sell", 197_000, 198_000],
+    ["sell", 180_000, 180_000],
+  ] as const)("sends nothing when the last price passed a %s at %i before the press", (side, price, last) => {
+    const { sink, commands } = setup({ last });
+    commands.placeOnReach(side, shown(side, price));
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: REACH_PASSED_TEXT });
+  });
+
+  it("sends nothing when the last price passes while the confirm dialog is open", () => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    commands.placeOnReach("buy", shown("buy", 197_000));
+    expect(confirms[0]).toMatchObject({ side: "buy", route: "KRX", verb: "주문", detail: "10주 · 오르면 197,000원 → 지정가 198,000원", amount: 1_980_000 });
+    expect(sink.place).not.toHaveBeenCalled();
+    market.last = 197_500;
+    confirms[0]!.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: REACH_PASSED_TEXT });
+  });
+
+  it("sends after the confirm dialog while the price is still ahead", () => {
+    const { sink, confirms, commands } = setup({ context: { confirmOrders: true } });
+    commands.placeOnReach("buy", shown("buy", 180_000));
+    expect(confirms[0]).toMatchObject({ detail: "10주 · 180,000원", amount: 1_800_000 });
+    confirms[0]!.run();
+    expect(sink.place).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a waiting order outside the stop window but still rests a limit order", () => {
+    const { sink, commands } = setup({ gate: { kind: "closed", reason: "hours", title: "08:30~15:30에 가능" } });
+    commands.placeOnReach("buy", shown("buy", 197_000));
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: "08:30~15:30에 가능" });
+    commands.placeOnReach("buy", shown("buy", 180_000));
+    expect(sink.place).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a waiting order the previous close already reached before the open", () => {
+    const { sink, commands } = setup({ context: { previousClose: 199_000 }, gate: { kind: "open", beforeOpen: true } });
+    commands.placeOnReach("buy", shown("buy", 197_000));
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: "전일 종가 기준 이미 도달" });
+  });
+
+  it("checks the buying power against the limit price", () => {
+    const { sink, commands } = setup({ context: { capacity: { sellableQuantity: 50, buying: cashBuying(1_975_000) } } });
+    commands.placeOnReach("buy", shown("buy", 197_000));
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith(expect.objectContaining({ tone: "error" }));
+  });
+});
+
+describe("moveOrder", () => {
+  const bounds = { lower: null, upper: null };
+  const stopBuy: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "STOP-1", price: 198_000, stopPrice: 197_000 };
+  const stopSell: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "STOP-2", side: "sell", price: 179_100, stopPrice: 180_000 };
+  const limitBuy: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "LIMIT-1", price: 180_000 };
+
+  function setup({ context = {}, last = 190_000 as number | null } = {}) {
+    const { sink, confirms } = makeSink();
+    const market = { last };
+    const commands = createOrderCommands(() => makeContext(context), { ...sink, lastPriceNow: () => market.last }, NEVER_LOCKED);
+    return { sink, confirms, market, commands };
+  }
+
+  it("amends a waiting order once, keeping its slack", () => {
+    const { sink, commands } = setup();
+    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([stopBuy], 202_000, 200_500);
+  });
+
+  it("amends a waiting sell order downward", () => {
+    const { sink, commands } = setup();
+    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([stopSell], 174_100, 175_000);
+  });
+
+  it("amends a resting order with a plain price", () => {
+    const { sink, commands } = setup();
+    commands.moveOrder(limitBuy, 185_000, "stock", bounds);
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([limitBuy], 185_000, undefined);
+  });
+
+  it.each([
+    ["waiting", stopBuy, 197_000],
+    ["resting", limitBuy, 180_000],
+  ] as const)("does nothing when a %s order is dropped on its own price", (_, order, price) => {
+    const { sink, commands } = setup();
+    commands.moveOrder(order, price, "stock", bounds);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [stopBuy, 189_000],
+    [stopSell, 191_000],
+    [limitBuy, 191_000],
+  ])("sends nothing when the new price is on the wrong side of the last price", (order, to) => {
+    const { sink, commands } = setup();
+    commands.moveOrder(order, to, "stock", bounds);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: REACH_PASSED_TEXT });
+  });
+
+  it("asks first when order confirmation is on, and reads the last price again on send", () => {
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(confirms[0]).toMatchObject({ verb: "정정", detail: "오르면 197,000원 → 200,500원 · 지정가 202,000원", amount: 2_020_000 });
+    market.last = 201_000;
+    confirms[0]!.run();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    market.last = 190_000;
+    confirms[0]!.run();
+    expect(sink.modifyAll).toHaveBeenCalledOnce();
+  });
+
+  it("is refused while the book is replaying", () => {
+    const { sink, commands } = setup({ context: { replayLocked: true } });
+    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("cancelling every order includes the waiting ones", () => {
+  const resting: PriceGroup = { side: "buy", price: 180_000, quantity: 10, orders: [{ ...SAMPLE_ORDER, orderNo: "LIMIT-1", price: 180_000 }] };
+  const waiting: PriceGroup = { side: "buy", price: 180_000, quantity: 5, stop: true, orders: [{ ...SAMPLE_ORDER, orderNo: "STOP-1", price: 181_000, stopPrice: 180_000, quantity: 5, openQuantity: 5 }] };
+  const context = { groups: new Map([["buy:180000", resting]]), stopGroups: new Map([["buy:180000", waiting]]) };
+
+  it("plans both books even when they share a price", () => {
+    const { sink } = makeSink();
+    createOrderCommands(() => makeContext(context), sink, NEVER_LOCKED).cancelGroups([resting, waiting]);
+    expect(sink.cancelPrices).toHaveBeenCalledExactlyOnceWith([resting, waiting]);
+  });
+
+  it("names the waiting price in the confirm dialog", () => {
+    const { sink, confirms } = makeSink();
+    createOrderCommands(() => makeContext({ ...context, confirmOrders: true }), sink, NEVER_LOCKED).cancelGroups([waiting]);
+    expect(confirms[0]).toMatchObject({ verb: "취소", detail: "1건 · 5주 · 오르면 180,000원" });
   });
 });

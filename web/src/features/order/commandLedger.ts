@@ -93,7 +93,7 @@ export const placeAction = (code: string, side: string, price: number, quantity:
   orderType === "limit"
     ? `place|${code}|${side}|${price}|${quantity}|${venue}`
     : `place|${code}|${side}|${orderType}|${quantity}|${venue}`;
-export const modifyAction = (orderNo: string, price: number): string => `modify|${orderNo}|${price}`;
+export const modifyAction = (orderNo: string, price: number, stopPrice?: number): string => `modify|${orderNo}|${price}${stopPrice === undefined ? "" : `|${stopPrice}`}`;
 export const cancelAction = (orderNo: string): string => `cancel|${orderNo}`;
 export const amendBatchAction = (code: string, side: string, price: number, orderNos: readonly string[]): string => `batch|amend|${code}|${side}|${price}|${[...orderNos].sort().join(",")}`;
 export const cancelBatchAction = (code: string, side: string, price: number): string => `batch|${code}|${side}|${price}`;

@@ -1,6 +1,6 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { PlaceHandOver } from "../../orders/orders";
-import type { PriceKey } from "./orderRules";
+import { bookPriceOf, type PriceKey } from "./orderRules";
 import { type OrderStatus, RETRY_LABEL, statusOfCancelSweep } from "./statusText";
 
 export type SweepRetry = (sweep: CancelSweep) => void;
@@ -89,6 +89,7 @@ export interface PlaceSpot {
   readonly code: string;
   readonly side: OrderSide;
   readonly price: number;
+  readonly stopPrice?: number;
 }
 
 type FlightStage =
@@ -136,7 +137,7 @@ export function createPlaceFlights(): PlaceFlights {
     },
     unswept: (account, code, targets) =>
       [...flying].flatMap(([flight, spot]) =>
-        flight.sweep === null && spot.account === account && spot.code === code && targets.some((at) => at.side === spot.side && at.price === spot.price) ? [flight] : [],
+        flight.sweep === null && spot.account === account && spot.code === code && targets.some((at) => at.side === spot.side && at.price === bookPriceOf(spot) && (at.stop === true) === (spot.stopPrice !== undefined)) ? [flight] : [],
       ),
   };
 }
