@@ -56,20 +56,20 @@
 
 백테스트 AI 도우미는 운영자 키 하나로 모든 계정이 쓴다([ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)). 비용 통제는 세 겹이다.
 
-- **개인 한도.** 계정당 하루 30회·한 달 300회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 계정별 덮어쓰기와 차단은 `ai_limits`(등급 `free`·`plus`·`blocked`)에 넣는다. 화면이 없어 운영자가 DB에 넣는다.
+- **개인 한도.** 계정당 하루 10회·한 달 100회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 계정별 덮어쓰기와 차단은 화면이 없어 `POST /internal/v1/ai/limits`로 한다. 본문은 `crates/api/src/script_assist/limits.rs`의 `LimitsChange`이고, 차단은 `tier`를 `blocked`로 보낸다. 보낼 때마다 그 계정의 설정을 통째로 바꾸므로 빼고 보낸 한도는 서버 기본값으로 돌아간다. 부르는 방법은 [운영 내부 경로](multiuser-deploy.md#운영-내부-경로)를 따른다. DB의 `ai_limits`는 직접 고치지 않는다.
 - **전역 예산.** 하루(KST) 10달러(`TIKK_API_AI_DAILY_BUDGET_USD`). `/ops`의 서비스 설정에서 100달러까지 바꾸면 그 값이 env보다 앞선다. 80%에 처음 닿은 날 `AI 보조 하루 예산이 경고 비율에 닿았습니다` 경고 로그가 한 번 남는다. 닫히면 사용자는 503 `ai_budget_exhausted`를 받고 다음 KST 자정에 다시 열린다.
 - **공급자 차단기.** 연속 실패가 `TIKK_API_AI_BREAKER_FAILURES`번이면 `TIKK_API_AI_BREAKER_COOLDOWN_SECS`초 동안 공급자를 부르지 않고 503 `ai_upstream_paused`를 준다. 키가 거절되면(401·403) 한 번에 열린다.
 
 살펴볼 것.
 
 - 지금 열린 예약이 오래 남으면(`ai_reservations`) `ai_expire`가 돌고 있는지 본다.
-- 사용량 요약 도구나 라우트는 없다. 시도별 결과·토큰·비용은 `ai_events`에 남으니 필요하면 SQL로 직접 집계한다.
+- 전체 계정의 오늘·이번 달 호출 수와 비용은 `/ops`의 서비스 상태에서 본다. 운영자가 계정별 사용량을 보는 화면이나 라우트는 없다. 시도별 결과·토큰·비용은 `ai_events`에 남으니 필요하면 SQL로 직접 집계한다.
 - 바로 끄거나 다시 켜려면 `/ops`의 서비스 설정에서 `AI 보조`를 바꾼다. 다음 요청부터 적용되고, 진행 중인 요청은 끝까지 답한다.
 - 키를 바꾸려면 env를 고치고 재시작한다. 키가 없으면 AI 보조만 `AI 보조 꺼짐`이 된다.
 
 ## 운영자 역할(`tikk-api`)
 
-정문의 운영 화면 자료는 `/v1/ops/*`로 준다. 이 경로는 읽기 전용이고, 서버 상태를 바꾸는 조작(수집기 재시작, 키 교체, 차단 목록)은 지금처럼 Tailscale SSH에서 한다.
+정문의 운영 화면 자료는 `/v1/ops/*`로 준다. 상태와 현황 조회는 읽기 전용이다. 서비스 설정(방문자 공개 범위, 가입, 실시간 연결 상한, AI 보조 켜기·끄기와 하루 예산)은 `/ops`에서 바꾸며 경로는 `crates/api/src/ops/service_settings.rs`에 있다. 커뮤니티 운영([ADR 0113](adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md))과 요청사항 답변·상태 변경도 `/v1/ops/*`에 있다. 프로세스, 키, 환경 변수, 계정 차단 목록을 바꾸는 조작은 Tailscale SSH에서 한다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 
 - **허용 목록.** `TIKK_API_OPERATORS`에 계정 ID(base64url)를 쉼표로 이어 적는다. 형식은 `TIKK_API_CATALOG_EDITORS`와 같고, 틀린 값이 있으면 시작하지 않는다. 시작할 때 읽으므로 바꾼 뒤에는 재시작한다. 비어 있으면 운영자가 없다.
 - **포함 관계.** 운영자는 추천 테마 편집자를 포함한다. `TIKK_API_OPERATORS`에만 있는 계정도 카탈로그를 게시한다. 편집자 목록에만 있는 계정은 운영 경로를 열지 못한다.
