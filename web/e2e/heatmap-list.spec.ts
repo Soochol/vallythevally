@@ -111,7 +111,19 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
   const menu = page.getByRole("menu", { name: "삼성전자 칸 동작" });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "이 테마에서 빼기", exact: true })).toBeVisible();
+  await menu.getByRole("menuitem", { name: /^다른 테마에 추가/ }).hover();
+  const themes = page.getByRole("menu", { name: "삼성전자 다른 테마에 추가" });
+  await expect(themes).toBeVisible();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: /^관심종목에 넣기/ }).hover();
+  await expect(themes).toHaveCount(0);
+  await expect(page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: /^다른 테마에 추가/ }).click();
+  await themes.getByRole("menuitem", { name: /^지주/ }).click();
+  await expect(themes.getByRole("menuitem", { name: /^지주/ })).toContainText("이미 있음");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
 test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {

@@ -107,7 +107,7 @@ test("잘린 관심종목 이름에 마우스를 올려도 커스텀·기본 툴
   await expect(watchName(page, "0000D0")).toHaveAttribute("title", LONG_NAME);
 });
 
-test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서만 단축키가 뜨며 닫을 수 없는 이유는 title에 남는다", async ({ page, scenario }) => {
+test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단추에만 이름이나 닫을 수 없는 이유가 뜨고 나머지는 키보드 초점에서만 단축키가 뜬다", async ({ page, scenario }) => {
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
@@ -115,7 +115,7 @@ test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서�
   await hoverPastDelay(page, watchlist(page).locator("[data-list-head]"));
   await expect(tip(page)).toHaveCount(0);
   await hoverPastDelay(page, page.getByRole("button", { name: "관심종목 닫기", exact: true }));
-  await expect(tip(page)).toHaveCount(0);
+  await expect(tip(page)).toHaveText("닫기");
 
   const day = chartPeriods(page).getByRole("button", { name: "일", exact: true });
   const trendline = page.getByRole("button", { name: "추세선 고정 도구", exact: true });
@@ -124,12 +124,17 @@ test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서�
   await hoverPastDelay(page, day);
   await expect(tip(page)).toHaveCount(0);
   await hoverPastDelay(page, trendline);
-  await expect(tip(page)).toHaveCount(0);
+  await expect(tip(page)).toContainText("추세선");
+  const tool = (await trendline.boundingBox())!;
+  const name = (await tip(page).boundingBox())!;
+  expect(Math.round(name.x - tool.x - tool.width)).toBe(8);
+  expect(Math.abs(name.y + name.height / 2 - tool.y - tool.height / 2)).toBeLessThan(1);
   await closeChart.hover({ force: true });
   await page.clock.runFor(1000);
-  await expect(tip(page)).toHaveCount(0);
+  await expect(tip(page)).toHaveText("차트 창은 하나 이상 있어야 합니다");
 
   await page.mouse.move(700, 450);
+  await expect(tip(page)).toHaveCount(0);
   await expect(closeChart).toHaveAttribute("title", "차트 창은 하나 이상 있어야 합니다");
 
   await day.focus();

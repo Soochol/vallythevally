@@ -35,6 +35,6 @@ interface SymbolRowMenuItems {
 export function symbolRowMenuItems({ name, code }: SymbolRowMenuItems) {
   return {
     heading: { kind: "heading", label: `${name} ${code}` } satisfies MenuItem,
-    copyCode: { kind: "action", label: "종목코드 복사", icon: <CopyIcon />, onSelect: () => void copySymbolCode(code) } satisfies MenuItem,
+    copyCode: { kind: "action", label: "종목코드 복사", glyph: "copy", icon: <CopyIcon />, onSelect: () => void copySymbolCode(code) } satisfies MenuItem,
   };
 }

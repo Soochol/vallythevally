@@ -42,11 +42,12 @@ test.beforeEach(async ({ scenario, screener, page }) => {
 
 const openMenu = (page: Page, code: string) => rowOf(page, code).getByRole("button").click({ button: "right" });
 
-test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 목록 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
+test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 메뉴를 둔 채 옆에 목록을 연다", async ({ scenario, page }) => {
   const label = await cell(page).getAttribute("aria-label");
   await openMenu(page, second!.symbol);
   await expect(menu(page)).toBeVisible();
-  await expect(menu(page)).toContainText(`${second!.name} ${second!.symbol}`);
+  await expect(menu(page).locator(".pop-frame-title")).toContainText(second!.name);
+  await expect(menu(page).locator(".pop-frame-aside")).toHaveText(second!.symbol);
   await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^종목코드 복사/]);
   expect(await cell(page).getAttribute("aria-label")).toBe(label);
   await expect(rowOf(page, second!.symbol).getByRole("button")).not.toHaveAttribute("aria-current", "true");
@@ -57,7 +58,7 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
   const putItem = menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ });
   await expect(putItem).toContainText("선도 ▸");
   await putItem.click();
-  await expect(menu(page)).toHaveCount(0);
+  await expect(menu(page)).toBeVisible();
   await expect(listMenu(page)).toBeVisible();
   await expect(listMenu(page).getByRole("menuitemcheckbox")).toHaveCount(2);
   await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^선도/ })).toHaveAttribute("aria-checked", "true");
@@ -71,8 +72,12 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
     ["선도", [first!.symbol]],
     ["관찰", [first!.symbol]],
   ]);
+  await expect(putItem).toContainText("선도 외 1 ▸");
   await page.keyboard.press("Escape");
   await expect(listMenu(page)).toHaveCount(0);
+  await expect(putItem).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
 
   await openMenu(page, first!.symbol);
   await expect(menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ })).toContainText("선도 외 1 ▸");
@@ -83,7 +88,9 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
     ["관찰", []],
   ]);
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(listMenu(page)).toHaveCount(0);
+  await expect(menu(page)).toHaveCount(0);
 });
 
 test("Shift+↵는 활성 칸에 비교 종목을 넣고 알리며 이미 있으면 거절한다", async ({ scenario, page }) => {
@@ -96,7 +103,7 @@ test("Shift+↵는 활성 칸에 비교 종목을 넣고 알리며 이미 있으
   await expect(toast(page)).toContainText("이미 비교에 있습니다");
 });
 
-test("Shift+F10으로 열고 2단계 그룹 피커에서 Esc로 닫아도 그 줄로 초점이 돌아가며 Shift+↵는 비교에 추가다", async ({ page }) => {
+test("Shift+F10으로 열고 옆 목록까지 펼친 뒤 Esc로 닫아도 그 줄로 초점이 돌아가며 Shift+↵는 비교에 추가다", async ({ page }) => {
   const button = rowOf(page, second!.symbol).getByRole("button");
   await button.focus();
   await page.keyboard.press("Shift+F10");

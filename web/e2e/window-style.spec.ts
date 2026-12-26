@@ -6,6 +6,7 @@ import { canvasWidthAt } from "./canvas-width";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { test as orderTest } from "./order-window";
+import { tokenColor } from "./window-probes";
 import { CHART_WINDOW, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1300 };
@@ -15,6 +16,8 @@ const DENSITIES: readonly Density[] = DENSITY_SCALE.map((spec) => spec.value);
 const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
 const PAD_X = 12;
 const WIDE_PAD_X = 16;
+const CONTEXT_HEAD_PAD_X = 18;
+const CONTEXT_BODY_PAD_X = 8;
 const WIDE_ACCOUNT_POPOVERS: ReadonlySet<string> = new Set(["미체결 주문", "보유종목", "내 체결"]);
 const POSITION_TOLERANCE = 0.5;
 const CLOCK = "20261109100000";
@@ -501,18 +504,20 @@ for (const scene of SCENES) {
         run(`${theme.name}: 여는 popover ${style.popovers.length}개가 공용 틀과 같은 안쪽 여백·바탕 면을 쓴다`, async ({ page, scenario }) => {
           const frame = await openScene(page, scenario, scene, theme.key, scene.size);
           const overlay = await overlayColor(page);
+          const contextBackground = await tokenColor(page, "--menu-magnify-bg");
           for (const entry of style.popovers) {
             await test.step(entry.name, async () => {
               const layer = await openPopover(page, frame, entry);
               const sample = await samplePopover(layer);
-              const padX = entry.name.endsWith("설정") || WIDE_ACCOUNT_POPOVERS.has(entry.name) ? WIDE_PAD_X : PAD_X;
+              const contextMenu = entry.action === "contextmenu";
+              const padX = contextMenu ? CONTEXT_HEAD_PAD_X : entry.name.endsWith("설정") || WIDE_ACCOUNT_POPOVERS.has(entry.name) ? WIDE_PAD_X : PAD_X;
               expect.soft(sample.framed, `${entry.name}: .pop-frame 틀`).toBe(true);
               expect.soft(sample.parts, `${entry.name}: 머리·본문·아래 줄 순서`).toMatch(/^(pop-frame-head|pop-frame-search) > pop-frame-body( > pop-frame-foot)?$/);
               expect.soft(sample.rootPadding, `${entry.name}: popover 안쪽 여백`).toEqual([0, 0, 0, 0]);
               expect.soft(sample.headPadding.slice(1).filter((_, index) => index % 2 === 0), `${entry.name}: 머리 좌우 여백`).toEqual([padX, padX]);
-              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual([padX, padX]);
+              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual(contextMenu ? [CONTEXT_BODY_PAD_X, CONTEXT_BODY_PAD_X] : [padX, padX]);
               if (sample.footPadding !== null) expect.soft([sample.footPadding[1], sample.footPadding[3]], `${entry.name}: 아래 줄 좌우 여백`).toEqual([padX, padX]);
-              expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(overlay);
+              expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(contextMenu ? contextBackground : overlay);
               await page.keyboard.press("Escape");
               await page.keyboard.press("Escape");
               await expect(page.locator("[popover]:popover-open")).toHaveCount(0);
@@ -542,6 +547,31 @@ for (const scene of SCENES) {
         }
       });
     }
+
+    run("창 머리의 아이콘만 있는 단추는 마우스를 올리면 이름이 단추 가까이에 나온다", async ({ page, scenario }) => {
+      const frame = await openScene(page, scenario, scene, THEMES[0].key, scene.size);
+      const head = frame.locator(".window-actions");
+      const tip = page.getByRole("tooltip");
+      const body = (await frame.boundingBox())!;
+      await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+      const icons = await head.locator("button:visible").evaluateAll((buttons) =>
+        buttons.flatMap((button, index) => ((button as HTMLElement).innerText.trim() === "" ? [{ index, label: button.getAttribute("aria-label") ?? "" }] : [])));
+      expect(icons.length).toBeGreaterThan(0);
+      for (const icon of icons) {
+        const button = head.locator("button:visible").nth(icon.index);
+        const name = (await button.getAttribute("title")) ?? "";
+        expect(name, `${icon.label}: 이름`).not.toBe("");
+        await button.hover({ force: true });
+        await expect(tip, icon.label).toHaveText(name.replace(/ \(([^()]+)\)/, "$1"));
+        const target = (await button.boundingBox())!;
+        const box = (await tip.boundingBox())!;
+        expect.soft(Math.min(Math.abs(box.y - target.y - target.height), Math.abs(target.y - box.y - box.height)), `${icon.label}: 단추와의 거리`).toBeCloseTo(8, 0);
+        expect.soft(box.x, `${icon.label}: 화면 안`).toBeGreaterThanOrEqual(0);
+        expect.soft(box.x + box.width, `${icon.label}: 화면 안`).toBeLessThanOrEqual(page.viewportSize()!.width);
+      }
+      await page.mouse.move(0, 0);
+      await expect(tip).toHaveCount(0);
+    });
 
     run("최소 폭과 모든 밀도에서 도구 줄·요약 줄·열 이름 줄의 글자와 단추가 겹치거나 창 밖으로 나가지 않는다", async ({ page, scenario }) => {
       const min = minWindowSize(scene.kind);

@@ -5,7 +5,6 @@ import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { GripIcon, MoreIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
 import { PhoneHeatmapRow } from "./PhoneHeatmapListParts";
@@ -338,7 +337,7 @@ export function ThemeRows({
       root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
       root.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
     target?.focus();
-    setMenu({ code, kind: "actions", x, y });
+    setMenu({ code, x, y });
   }, []);
   const sendRow = useCallback((row: SnapshotRow) => send({ code: row.code, name: row.name }), [send]);
   const reorderRow = useCallback((code: SymbolCode, targetCode: SymbolCode, after: boolean) => edit.reorderSymbol(section.key, code, targetCode, after), [edit, section.key]);
@@ -384,9 +383,6 @@ export function ThemeRows({
           menu={menu}
           root={root}
           onSend={() => send({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
-          onBack={() => setMenu({ ...menu, kind: "actions" })}
           onAdd={(target) => edit.addSymbol(target.id, menu.code, names.get(menu.code) ?? menu.code)}
           onRemove={() => edit.removeSymbol(section.key, menu.code, names.get(menu.code) ?? menu.code)}
           onClose={() => setMenu((open) => (open === menu ? null : open))}

@@ -20,6 +20,7 @@
 @import "./phone.css";
 @import "./window-rows.css";
 @import "./popover-frame.css";
+@import "./context-menu.css";
 @import "./window-look.css";
 
 @custom-variant phone {

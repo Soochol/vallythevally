@@ -234,7 +234,7 @@ describe("닫기 가능 여부", () => {
     for (const host of HOSTS) {
       const { close, unmount } = renderHead(host, CHART);
       expect(close.disabled).toBe(false);
-      expect(close.title).toBe("");
+      expect(close.title).toBe("닫기");
       unmount();
     }
   });

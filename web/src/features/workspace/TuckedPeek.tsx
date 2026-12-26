@@ -36,7 +36,7 @@ export function TuckedPeek({ window, rect }: { window: WindowState; rect: Rect }
           <WindowNameBadges window={window} host="window" />
           <WindowBodyBadges window={window} host="window" />
           <WindowHeadLeadTools window={window} host="window" />
-          <span className="window-actions"><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" /></span>
+          <span className="window-actions" data-icon-tooltips=""><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" /></span>
         </div>
         <div id={TUCK_PEEK_PANEL_ID} className={`window-panel overflow-${WINDOW_KIND_VIEWS[window.kind].content.overflow}`} />
       </div>

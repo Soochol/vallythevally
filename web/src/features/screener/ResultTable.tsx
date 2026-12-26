@@ -306,7 +306,7 @@ export const ResultTable = memo(function ResultTable({
     if (restoreFocus) rowButton?.focus();
     else blurRowFocus();
     menuFocusRef.current = restoreFocus ? rowButton : null;
-    setMenu({ code, kind: "actions", x, y, restoreFocus });
+    setMenu({ code, x, y, restoreFocus });
   }, [blurRowFocus]);
   const menuRow = menu && rows.find((row) => row.symbol === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
@@ -556,8 +556,6 @@ export const ResultTable = memo(function ResultTable({
     </tbody>
   </table>
   {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef}
-    onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
-    onBack={() => setMenu({ ...menu, kind: "actions" })}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

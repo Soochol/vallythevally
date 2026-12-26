@@ -1,18 +1,9 @@
 import { type CSSProperties, type RefObject, useState } from "react";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { newWatchlistOffer } from "../../lib/watchlist";
 import { useWatchlists } from "../../stores/watchlist";
-import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { useLayerEscape } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { putSymbolInNewWatchlist, removeSymbolFromAllWatchlists, toggleWatchList } from "./watchlistEdits";
-
-export function symbolMembershipHint(lists: readonly Watchlist[], code: SymbolCode): string {
-  const matched = lists.filter((list) => list.symbols.includes(code));
-  if (matched.length === 0) return "▸";
-  return matched.length === 1 ? `${matched[0]!.name} ▸` : `${matched[0]!.name} 외 ${matched.length - 1} ▸`;
-}
 
 function PickerHeader({ title, onBack }: { title: string; onBack?: () => void }) {
   return (
@@ -99,91 +90,5 @@ export function WatchListPickerMenu({
     >
       {escapeBack && onBack ? <PickerEscapeBack onBack={onBack} /> : null}
     </Menu>
-  );
-}
-
-interface WatchGroupPickerProps {
-  code: SymbolCode;
-  name: string;
-  label: string;
-  root: RefObject<HTMLElement | null>;
-  focusTarget?: RefObject<HTMLElement | null>;
-  restoreFocus?: boolean;
-  style?: CSSProperties;
-  className?: string;
-  onBack?(): void;
-  onClose(restoreFocus: boolean): void;
-}
-
-export function WatchGroupPickerMenu({
-  code,
-  name,
-  label,
-  root,
-  focusTarget,
-  restoreFocus,
-  style,
-  className,
-  onBack,
-  onClose,
-}: WatchGroupPickerProps) {
-  return (
-    <WatchListPickerMenu
-      label={label}
-      title={`${name} · 넣을 곳`}
-      filterLabel="넣을 곳 찾기"
-      root={root}
-      focusTarget={focusTarget}
-      restoreFocus={restoreFocus}
-      style={style}
-      className={className}
-      onBack={onBack}
-      onClose={onClose}
-      buildItems={({ lists, matchedLists, trimmed, offer, clearTyped }) => {
-        const membershipCount = lists.filter((list) => list.symbols.includes(code)).length;
-        const inAnyList = membershipCount > 0;
-        const createAndAdd = () => {
-          if (offer === null || !offer.ok) return;
-          if (putSymbolInNewWatchlist(offer.name, { code, name })) clearTyped();
-        };
-        return [
-          ...matchedLists.map((list): MenuItem => {
-            const included = list.symbols.includes(code);
-            const isLastChecked = included && membershipCount === 1;
-            return {
-              kind: "check",
-              label: list.name,
-              value: list.id,
-              hint: isLastChecked ? "끄면 관심종목에서 빠짐" : `${list.symbols.length}`,
-              checked: included,
-              onSelect: () => toggleWatchList(list.id, { code, name }),
-            };
-          }),
-          ...(offer !== null ? [
-            { kind: "separator" } satisfies MenuItem,
-            {
-              kind: "action",
-              icon: <PlusIcon />,
-              label: `'${trimmed}' 목록 만들고 넣기`,
-              disabled: !offer.ok,
-              hint: offer.ok ? undefined : offer.problem,
-              keepOpen: true,
-              onSelect: createAndAdd,
-            } satisfies MenuItem,
-          ] : []),
-          ...(inAnyList && trimmed === "" ? [
-            { kind: "separator" } satisfies MenuItem,
-            {
-              kind: "action",
-              icon: <CloseIcon />,
-              label: "관심종목에서 완전히 빼기",
-              danger: true,
-              keepOpen: true,
-              onSelect: () => removeSymbolFromAllWatchlists({ code, name }),
-            } satisfies MenuItem,
-          ] : []),
-        ];
-      }}
-    />
   );
 }

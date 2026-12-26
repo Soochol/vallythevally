@@ -1,5 +1,4 @@
-import type { Bar } from "../../api/generated/Bar";
-import { type JumpAnchor, type JumpChart, type JumpResult, jumpAnchor, jumpNotice, jumpTargets } from "../../chart/barJump";
+import { type JumpAnchor, type JumpChart, type JumpResult, jumpNotice, jumpTargets } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -28,20 +27,4 @@ function moveCharts(charts: readonly JumpChart[], targets: readonly WindowId[], 
       outcome: (await controllerFor(id)?.jumpTo({ date: anchor.date, interval: anchor.interval })) ?? "cancelled",
     })),
   );
-}
-
-export async function showDayOnMinuteCharts(dailyChartId: WindowId, bar: Pick<Bar, "t">): Promise<void> {
-  const charts = chartWindows(useLayoutStore.getState().layout);
-  const targets = jumpTargets(charts, dailyChartId, "D").filter((id) => controllerFor(id)?.isTickReplayActive() !== true);
-  if (targets.length === 0) return;
-  const daily = controllerFor(dailyChartId);
-  if (daily?.jumpBadgeState() === null && daily.barsView()?.bars.at(-1)?.t === bar.t) {
-    for (const id of targets) controllerFor(id)?.returnToLive();
-    return;
-  }
-  const anchor = jumpAnchor(bar, "D");
-  if (anchor === null) return;
-  const unmoved = (await moveCharts(charts, targets, anchor)).filter((result) => result.outcome !== "moved");
-  const text = jumpNotice(unmoved, anchor.date);
-  if (text) useSelectionStore.getState().showToast(text);
 }

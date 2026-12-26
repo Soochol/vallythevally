@@ -98,7 +98,7 @@ export function AfterHoursTotalCell({ side, session, groups, writable, lockedTit
         onContextMenu={(e) => { e.preventDefault(); setOpen((was) => !was); }}>
         {SIDE_LABEL[side]}{total.count === 0 ? "" : ` ${compactQuantity(total.quantity)} (${total.count})`}
       </button>
-      {open && <OrderList label={`${SIDE_LABEL[side]} ${name} 접수 주문`} root={button} placement="top" drag={drag} head={head} items={items} footer={footer} onClose={() => setOpen(false)} />}
+      {open && <OrderList label={`${SIDE_LABEL[side]} ${name} 접수 주문`} root={button} placement="top" contextMenu drag={drag} head={head} items={items} footer={footer} onClose={() => setOpen(false)} />}
     </>
   );
 }

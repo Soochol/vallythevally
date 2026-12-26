@@ -597,3 +597,22 @@ test("도킹 차트에서도 주기 전환·과거 보기 진입 시 모든 버�
   const minuteRight = await boxOf(compactButton).then((b) => b.x + b.width);
   expect(Math.abs(minuteRight - weekRight)).toBeLessThanOrEqual(0.5);
 });
+
+test("봉 주기 글자에 마우스를 올리면 옆 아이콘 단추와 같은 배경이 깔린다", async ({ page, scenario }) => {
+  seedDock(scenario);
+  await openChart(page);
+  const backgroundOf = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const periods = chartPeriods(page);
+  const icon = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
+  await icon.hover();
+  await expect.poll(() => backgroundOf(icon)).not.toBe("rgba(0, 0, 0, 0)");
+  const hovered = await icon.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    return getComputedStyle(element).backgroundColor;
+  });
+  for (const period of [periods.getByRole("button", { name: "분봉", exact: true }), periods.getByRole("button", { name: "주", exact: true })]) {
+    await expect.poll(() => backgroundOf(period)).toBe("rgba(0, 0, 0, 0)");
+    await period.hover();
+    await expect.poll(() => backgroundOf(period)).toBe(hovered);
+  }
+});

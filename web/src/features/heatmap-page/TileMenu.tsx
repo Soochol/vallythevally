@@ -1,12 +1,14 @@
 import type { RefObject } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
+import { useWatchlists } from "../../stores/watchlist";
+import { symbolMenuHead } from "../list/symbolMenuHead";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { watchPutMenuItem } from "../watch/WatchPutSubmenu";
 import type { ThemeChoice } from "./themeQuickEdit";
 
 export interface TileMenuState {
   code: SymbolCode;
-  kind: "actions" | "themes";
   x: number;
   y: number;
 }
@@ -19,33 +21,42 @@ interface Props {
   menu: TileMenuState;
   root: RefObject<HTMLElement | null>;
   onSend(): void;
-  onAddToWatchlist(): void;
-  onShowThemes(): void;
-  onBack(): void;
   onAdd(theme: ThemeChoice): void;
   onRemove(): void;
   onClose(): void;
 }
 
-export function TileMenu({ name, current, themes, code, menu, root, onSend, onAddToWatchlist, onShowThemes, onBack, onAdd, onRemove, onClose }: Props) {
+export function TileMenu({ name, current, themes, code, menu, root, onSend, onAdd, onRemove, onClose }: Props) {
+  const lists = useWatchlists();
   const others = themes.filter((theme) => theme.id !== current.id);
-  const items: MenuItem[] = menu.kind === "actions"
-    ? [
-      { kind: "heading", label: name },
-      { kind: "action", label: "차트로 보내기", onSelect: onSend },
-      { kind: "action", label: "관심종목에 추가", onSelect: onAddToWatchlist },
-      { kind: "separator" },
-      { kind: "action", label: "다른 테마에 추가", hint: "▸", disabled: others.length === 0, onSelect: onShowThemes },
-      { kind: "action", label: "이 테마에서 빼기", danger: true, onSelect: onRemove },
-    ]
-    : [
-      { kind: "action", label: "‹ 뒤로", onSelect: onBack },
-      { kind: "heading", label: "다른 테마에 추가" },
-      ...others.map((theme): MenuItem => {
-        const held = theme.symbols.includes(code);
-        const full = theme.symbols.length >= MAX_THEME_SYMBOLS;
-        return { kind: "action", label: theme.name, disabled: held || full, hint: held ? "이미 있음" : full ? "가득 참" : undefined, onSelect: () => onAdd(theme) };
-      }),
-    ];
-  return <Menu key={menu.kind} label={`${name} ${menu.kind === "actions" ? "칸 동작" : "다른 테마에 추가"}`} root={root} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
+  const items: MenuItem[] = [
+    { kind: "heading", label: name },
+    { kind: "action", label: "차트로 보내기", glyph: "chart", onSelect: onSend },
+    watchPutMenuItem(lists, { code, name }),
+    { kind: "separator" },
+    {
+      kind: "action",
+      label: "다른 테마에 추가",
+      glyph: "theme",
+      hint: "▸",
+      disabled: others.length === 0,
+      submenu: (slot) => (
+        <Menu
+          label={`${name} 다른 테마에 추가`}
+          root={slot.row}
+          beside={slot}
+          className="ui-submenu"
+          items={others.map((theme): MenuItem => {
+            const held = theme.symbols.includes(code);
+            const full = theme.symbols.length >= MAX_THEME_SYMBOLS;
+            return { kind: "action", label: theme.name, glyph: "theme", disabled: held || full, hint: held ? "이미 있음" : full ? "가득 참" : String(theme.symbols.length), keepOpen: true, onSelect: () => onAdd(theme) };
+          })}
+          onClose={slot.onClose}
+        />
+      ),
+      onSelect: () => {},
+    },
+    { kind: "action", label: "이 테마에서 빼기", glyph: "close", danger: true, onSelect: onRemove },
+  ];
+  return <Menu contextHead={symbolMenuHead(code, name)} label={`${name} 칸 동작`} root={root} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
 }

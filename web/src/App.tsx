@@ -7,6 +7,7 @@ import { WorkspaceStage } from "./features/overview/WorkspaceStage";
 import { PageRail } from "./features/page-rail/PageRail";
 import { PageStage, type StagePageId } from "./features/page-rail/PageStage";
 import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
+import { preloadSentenceFields } from "./features/screener/DeferredSentenceFields";
 import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
@@ -84,7 +85,7 @@ export function ChartRoute() {
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => keepChosenClipsReady(), []);
-  useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
+  useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, () => void preloadSentenceFields().catch(() => {}), preloadShellDialogs, preloadChartPops]), []);
   if (chartAddress !== null) return <Navigate to={chartAddress} replace />;
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs>

@@ -1,5 +1,6 @@
 import { Popover } from "../../ui/Popover";
 import { Menu } from "../menu/Menu";
+import { ContextMenuHighlight, useContextMenuLook } from "../menu/contextMenu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { Icon, DRAWING_ICONS, KeycapIcon, StarIcon } from "../../ui/icons";
@@ -137,7 +138,7 @@ function DrawingRail() {
   const pinnedButton = (tool: Tool, press?: GroupPress) => <button key={tool.tool} className="draw-tool" data-active-tool data-pinned-run={pinned === tool.tool || undefined} aria-label={`${tool.label} 고정 도구`} title={toolTitle(tool, keys, pinned === tool.tool ? "연속" : "고정")} aria-pressed={active === tool.tool} onClick={() => setTool(tool)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, tool.tool, true))} {...press}><Icon path={tool.icon} /></button>;
   const folded = pinnedTools.slice(shownPins);
   const onRail = pinnedTools.slice(0, shownPins);
-  return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island phone:hidden" style={railStyle}>
+  return <nav data-chart-control aria-label="드로잉 도구" data-icon-tooltips="right" className="drawing-toolbar ui-island phone:hidden" style={railStyle}>
     <div ref={scrollArea} className="draw-rail-scroll" data-more={scrollMore}>
       <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
       <div className="draw-rail-break" />
@@ -191,6 +192,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pinned = useUiStore((s) => s.prefs.drawing.pinnedTools);
+  const look = useContextMenuLook(true);
   const typed = useRef({ text: "", at: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
@@ -210,7 +212,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
     onClickCapture: (e) => { const swallow = held.current && pointerClick(e); held.current = false; if (swallow) { e.preventDefault(); e.stopPropagation(); } },
   };
   return <div className="draw-group" data-tools="" data-open={open || undefined} ref={wrapper}>{children(press)}<div className="draw-group-toggle"><button ref={trigger} type="button" aria-label={`${label} 펼치기`} title={label} aria-haspopup="menu" aria-expanded={open} className="draw-group-dot" onClick={() => setOpen(!open)}><svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg></button>
-    {open && <Popover data-chart-control anchor={trigger} anchorRect={besideRail} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
+    {open && <Popover data-chart-control data-context-look={look} anchor={trigger} anchorRect={besideRail} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
       e.stopPropagation();
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Tab") { setOpen(false); return; }
@@ -234,6 +236,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
       buttons[menuIndex(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""), index, e.key, letters ? typed.current.text : "")]?.focus();
     }}>
       <PopoverFrame head={{ title: label }}>
+        {look && <ContextMenuHighlight look={look} />}
         <div className="draw-tool-grid" role="none">{tools.map((tool) => <div className="draw-tool-choice" key={tool.tool}>
           <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={28} strokeWidth={1.4} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <Kbd aria-hidden="true">{shortcutOf(keys, toolActionId(tool.tool))}</Kbd>}</button>
           {pinnable && <button type="button" role="menuitemcheckbox" aria-label={`${tool.label} 막대에 고정`} aria-checked={pinned.includes(tool.tool)} title="막대에 고정" onClick={() => {
@@ -274,11 +277,11 @@ function MagnetButton({ action, keys }: { action(f: () => void): void; keys: Act
         <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg>
       </button>
     </div>
-    {open && <Menu label="자석 세기" root={root} placement="right" onClose={() => setOpen(false)} items={[
-      { kind: "radio", label: "약", shortcut: "16px", checked: prefs.magnet && prefs.magnetStrength === "weak", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "weak" }) },
-      { kind: "radio", label: "강", shortcut: "항상", checked: prefs.magnet && prefs.magnetStrength === "strong", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "strong" }) },
+    {open && <Menu label="자석 세기" contextMenu contextHead={{ title: "자석 세기" }} root={root} placement="right" onClose={() => setOpen(false)} items={[
+      { kind: "radio", label: "약", glyph: "magnetWeak", shortcut: "16px", checked: prefs.magnet && prefs.magnetStrength === "weak", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "weak" }) },
+      { kind: "radio", label: "강", glyph: "magnetStrong", shortcut: "항상", checked: prefs.magnet && prefs.magnetStrength === "strong", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "strong" }) },
       { kind: "separator" },
-      { kind: "radio", label: "자석 끄기", checked: !prefs.magnet, onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: false }) },
+      { kind: "radio", label: "자석 끄기", glyph: "close", checked: !prefs.magnet, onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: false }) },
     ]} />}
   </div>;
 }

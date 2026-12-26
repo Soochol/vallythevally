@@ -51,6 +51,7 @@
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);
   --link-d: var(--series-4); --link-e: var(--series-5); --link-f: var(--series-6); --link-g: var(--series-7); --link-h: var(--series-8); --link-i: var(--series-9); --link-j: var(--series-10);
   --draw: #FFE100; --case: var(--link-d); --case-soft: color-mix(in srgb, var(--link-d) 16%, transparent); --cloud-up: rgba(255, 114, 114, 0.10); --cloud-down: rgba(111, 171, 255, 0.10);
+  --menu-invert-bg: #07080A; --menu-magnify-bg: #0B0D10; --menu-danger-ink: #140A00; --shadow-context: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 20px 48px rgba(0, 0, 0, 0.6);
   --shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px rgba(0, 0, 0, 0.56); --scrim: rgba(6, 6, 6, 0.72);
   --shadow-window: 0 -1px 0 rgba(255, 255, 255, 0.12), 0 3px 8px rgba(0, 0, 0, 0.46), 0 14px 36px rgba(0, 0, 0, 0.60);
   --shadow-drag: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 -1px 0 1px rgba(255, 255, 255, 0.14), 0 8px 18px rgba(0, 0, 0, 0.50), 0 32px 80px rgba(0, 0, 0, 0.85);
@@ -146,6 +147,7 @@
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);
   --link-d: var(--series-4); --link-e: var(--series-5); --link-f: var(--series-6); --link-g: var(--series-7); --link-h: var(--series-8); --link-i: var(--series-9); --link-j: var(--series-10);
   --draw: #330000; --case: #8C3C00; --case-soft: color-mix(in srgb, #8C3C00 12%, transparent); --cloud-up: rgba(248, 75, 84, 0.10); --cloud-down: rgba(54, 137, 247, 0.10);
+  --menu-invert-bg: #FFFFFF; --menu-magnify-bg: #FFFFFF; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(20, 20, 18, 0.1), 0 20px 48px rgba(20, 20, 18, 0.2);
   --shadow: 0 0 0 1px rgba(20, 20, 18, 0.16), 0 18px 44px rgba(20, 20, 18, 0.14); --scrim: rgba(20, 20, 18, 0.38);
   --shadow-window: 0 0 0 1px rgba(20, 20, 18, 0.06), 0 3px 8px rgba(20, 20, 18, 0.09), 0 14px 34px rgba(20, 20, 18, 0.17);
   --shadow-drag: 0 0 0 1px rgba(20, 20, 18, 0.10), 0 8px 18px rgba(20, 20, 18, 0.12), 0 32px 76px rgba(20, 20, 18, 0.32);

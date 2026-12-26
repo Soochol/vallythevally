@@ -2,6 +2,8 @@ import { type ReactNode, type RefObject, useRef } from "react";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { Popover } from "../../ui/Popover";
 import { menuIndex, type Placement } from "../../ui/position";
+import { ContextMenuHighlight, useContextMenuLook } from "../menu/contextMenu";
+import { MenuGlyph } from "../menu/MenuGlyph";
 import { PopItem, PopoverFrame } from "../overlay/PopoverFrame";
 import { TextButton } from "../ui/WindowRows";
 import { isAmendableOrder, openOrderPriceText } from "./orderRules";
@@ -35,10 +37,13 @@ interface Props {
   root: RefObject<HTMLElement | null>;
   point?: { x: number; y: number };
   placement?: Placement;
+  contextMenu?: boolean;
   onClose: () => void;
 }
 
-export function OrderList({ label, head, items, footer, drag, root, point, placement, onClose }: Props) {
+export function OrderList({ label, head, items, footer, drag, root, point, placement, contextMenu = point !== undefined, onClose }: Props) {
+  const look = useContextMenuLook(contextMenu);
+  const lead = look && <MenuGlyph name="close" />;
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("button") ?? null);
   const focusTarget = useRef<HTMLElement | null>(point ? (document.activeElement instanceof HTMLElement ? document.activeElement : null) : trigger.current);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -67,7 +72,7 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
     onClose();
   };
   return (
-    <Popover anchor={trigger} point={point} placement={placement} focusTarget={focusTarget} onClose={(reason) => { if (reason === "escape") drag.abort(); onClose(); }} role="menu" aria-label={label} onKeyDown={onKeyDown}
+    <Popover data-context-look={look} anchor={trigger} point={point} placement={placement} focusTarget={focusTarget} onClose={(reason) => { if (reason === "escape") drag.abort(); onClose(); }} role="menu" aria-label={label} onKeyDown={onKeyDown}
       className="od-list-menu z-40">
       <PopoverFrame
         head={head}
@@ -78,18 +83,19 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
           </>
         )}
       >
+        {look && <ContextMenuHighlight look={look} />}
         {items.map((item, i) => {
           if (item.kind === "note") return <p key={i} role="presentation" className="od-list-empty">{item.label}</p>;
           if (item.kind === "action") {
             return (
-              <PopItem key={i} ref={register} role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} meta={item.meta} onClick={pick(item.onSelect)}>
+              <PopItem key={i} ref={register} role="menuitem" lead={lead} disabled={item.disabled} title={item.disabled ? item.title : undefined} meta={item.meta} onClick={pick(item.onSelect)}>
                 {item.label}
               </PopItem>
             );
           }
           if (item.kind === "order") {
             return (
-              <PopItem key={i} ref={register} role="menuitem" className="od-list-order" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} meta="취소" onClick={pick(item.onSelect)}
+              <PopItem key={i} ref={register} role="menuitem" lead={lead} className="od-list-order" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} meta="취소" onClick={pick(item.onSelect)}
                 onPointerDown={(e) => {
                   if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
                   else if (e.button === 0) item.onBlockedDrag?.();
@@ -107,6 +113,7 @@ export function OrderList({ label, head, items, footer, drag, root, point, place
                 if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
                 else if (e.button === 0) item.onBlockedDrag?.();
               }}>
+              {lead && <span className="pop-item-lead" aria-hidden="true">{lead}</span>}
               <span className="od-list-value">{openOrderPriceText(item.order)}</span>
               <span className="od-list-qty">{item.order.openQuantity.toLocaleString("ko-KR")}주</span>
               <TextButton ref={register} tone="cancel" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${cancelName} 취소`} className="od-list-cancel" onClick={pick(item.onSelect)}>취소</TextButton>
