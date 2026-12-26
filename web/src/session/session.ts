@@ -84,10 +84,11 @@ export const useSessionCapabilitiesStore = create<SessionCapabilitiesStore>()(()
 
 export interface SessionProfile {
   readonly nickname: string | null;
+  readonly chosenNickname: string | null;
   readonly email: string | null;
 }
 
-const NO_PROFILE: SessionProfile = { nickname: null, email: null };
+const NO_PROFILE: SessionProfile = { nickname: null, chosenNickname: null, email: null };
 
 export const useSessionProfileStore = create<SessionProfile>()(() => NO_PROFILE);
 
@@ -121,7 +122,7 @@ function rateLimitMessage(body: unknown): string {
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
-  const { provider, linkedProviders, createdAt, account, catalogEditor, roles, nickname, email } = body as {
+  const { provider, linkedProviders, createdAt, account, catalogEditor, roles, nickname, chosenNickname, email } = body as {
     provider?: unknown;
     linkedProviders?: unknown;
     createdAt?: unknown;
@@ -129,6 +130,7 @@ export function parseSessionView(body: unknown): ParsedSession | null {
     catalogEditor?: unknown;
     roles?: unknown;
     nickname?: unknown;
+    chosenNickname?: unknown;
     email?: unknown;
   };
   if (!isProvider(provider) || typeof createdAt !== "number" || !Number.isFinite(createdAt)) return null;
@@ -145,6 +147,7 @@ export function parseSessionView(body: unknown): ParsedSession | null {
     roles: parseRoles(roles),
     profile: {
       nickname: normalizeProviderNickname(typeof nickname === "string" ? nickname : null),
+      chosenNickname: normalizeProviderNickname(typeof chosenNickname === "string" ? chosenNickname : null),
       email: textOrNull(email),
     },
   };

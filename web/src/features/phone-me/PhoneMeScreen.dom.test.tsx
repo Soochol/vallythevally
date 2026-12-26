@@ -10,6 +10,7 @@ import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useSessionProfileStore } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -60,10 +61,8 @@ beforeEach(() => {
   document.documentElement.dataset.theme = "dark";
   usePhoneShellStore.getState().setDensity("normal");
   useServerModeStore.setState({ kind: "public" });
-  useUiStore.getState().load(
-    { ...DEFAULT_UI_PREFS, profile: { displayName: "홍길동" } },
-    {},
-  );
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: "홍길동", email: null });
   useAccountStore.setState({
     status: {
       state: "signed_in",

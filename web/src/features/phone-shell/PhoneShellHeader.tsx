@@ -1,6 +1,8 @@
 import type { ReactNode, RefObject } from "react";
 import { MenuIcon, SearchIcon } from "../../ui/icons";
 import { BRAND_WORDMARK, BrandLogo } from "../brand";
+import { CallMark } from "../community/CallMark";
+import { useUnseenCallIds } from "../community/chatCalls";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { usePhoneHeaderSlots } from "./headerPortal";
 
@@ -32,6 +34,7 @@ export function PhoneShellHeader({
   onOpenSearch,
 }: PhoneShellHeaderProps) {
   const headerSlots = usePhoneHeaderSlots();
+  const called = useUnseenCallIds().length > 0;
   const hasPortaledTitle = headerSlots?.hasCustomTitle ?? false;
 
   return (
@@ -40,13 +43,14 @@ export function PhoneShellHeader({
         ref={menuButtonRef}
         type="button"
         className="phone-shell-icon-btn"
-        aria-label="메뉴"
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
         data-testid="phone-menu-button"
         onClick={onOpenMenu}
       >
         <MenuIcon size={20} />
+        <span className="sr-only">메뉴</span>
+        {called && <CallMark />}
       </button>
       {titleSlot !== undefined && titleSlot !== null ? (
         titleSlot

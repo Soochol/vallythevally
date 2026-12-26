@@ -22,6 +22,8 @@ const MESSAGE: ChatMessageItem = {
   voteCount: 0,
   voted: false,
   replyTo: null,
+  mentions: [],
+  callsMe: false,
 };
 
 function Chat() {
@@ -40,6 +42,7 @@ function Chat() {
       onReply={noop}
       onOpenProfile={noop}
       onOpenMenu={noop}
+      onOpenMention={noop}
     />
   );
 }

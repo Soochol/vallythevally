@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Profiler } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ChatMessageItem } from "../../api/community";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
-import { useSessionCapabilitiesStore } from "../../session/session";
+import { useSessionCapabilitiesStore, useSessionProfileStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -21,6 +21,7 @@ afterEach(() => {
   useServerModeStore.setState(initialServerMode);
   useAccountStore.setState({ status: null });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: null, email: null });
 });
 
 const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`);
@@ -38,6 +39,8 @@ function chatMessage(id: number, clock: string, body: string, isMine: boolean): 
     voteCount: 0,
     voted: false,
     replyTo: null,
+    mentions: [],
+    callsMe: false,
   };
 }
 
@@ -147,4 +150,48 @@ test("내 메시지의 삭제 기한이 지나는 순간에는 채팅을 다시 
 
   await advanceTo("10:30:32");
   expect(onCommit).toHaveBeenCalled();
+});
+
+test("보내기 전에 시작한 새로 읽기가 늦게 끝나도 보낸 말이 남는다", async () => {
+  const sent = chatMessage(4, "10:29:00", "방금 보낸 말", true);
+  useAccountStore.setState({
+    status: {
+      state: "signed_in",
+      provider: "google",
+      accountId: "acct-me",
+      signedInAt: at("09:00:00") / 1000,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    },
+  });
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: "내계정", email: null });
+  let answerStale = () => {};
+  let reads = 0;
+  let stored: readonly ChatMessageItem[] = [OTHERS];
+  stubFetch((call) => {
+    if (call.pathname === "/v1/community/mutes") return { body: { mutes: [] } };
+    if (call.pathname !== "/v1/community/chat") return undefined;
+    if (call.method === "POST") {
+      stored = [OTHERS, sent];
+      return { status: 201, body: { message: sent, eventId: 1 } };
+    }
+    reads += 1;
+    const snapshot = { body: { messages: stored, onlineCount: 2 } };
+    if (reads !== 2) return snapshot;
+    return new Promise((resolve) => {
+      answerStale = () => resolve(snapshot);
+    });
+  });
+  const { client } = renderWithProviders(<ChatTab />);
+  await screen.findByText(OTHERS.body);
+  void client.invalidateQueries({ queryKey: ["community"] });
+  await waitFor(() => expect(reads).toBe(2));
+
+  const input = screen.getByRole("combobox", { name: "채팅 메시지" });
+  fireEvent.change(input, { target: { value: sent.body } });
+  fireEvent.submit(input.closest("form")!);
+  await screen.findByText(sent.body);
+  await act(async () => answerStale());
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  expect(screen.getByText(sent.body)).toBeTruthy();
 });

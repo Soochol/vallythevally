@@ -31,6 +31,8 @@ import {
   SlidersIcon,
   UserIcon,
 } from "../../ui/icons";
+import { CallMark } from "../community/CallMark";
+import { useUnseenCallIds } from "../community/chatCalls";
 import { Switch } from "../ui/Switch";
 import {
   buildPhoneMenuGroups,
@@ -116,6 +118,7 @@ function PhoneMenuSheetDialog({
   const operator = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const venue = useVenue();
+  const called = useUnseenCallIds().length > 0;
   const lastSymbol = usePhoneShellStore((state) => state.symbol);
   const lastStockQuote = usePhoneShellStore((state) => state.lastStockQuote);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -241,6 +244,7 @@ function PhoneMenuSheetDialog({
                           {menuTileIcon(item.id)}
                         </span>
                         <span className="phone-menu-tile-label">{item.label}</span>
+                        {item.id === "chat" && called && <CallMark />}
                       </button>
                     );
                   })}

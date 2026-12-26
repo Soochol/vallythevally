@@ -13,6 +13,7 @@ export interface PublicSession {
   linkedProviders?: readonly AccountProvider[];
   createdAt: number;
   nickname?: string | null;
+  chosenNickname?: string | null;
   email?: string | null;
   account?: string;
 }

@@ -1,6 +1,6 @@
 import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { resolveNickname } from "../../persist/profile";
+import { normalizeProviderNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
@@ -45,7 +45,7 @@ export interface AccountMenuInput {
   link: KiwoomLinkStatus | null;
   publicLink?: QuoteLink | null;
   publicMode: boolean;
-  displayName: string | null;
+  chosenNickname: string | null;
   nickname?: string | null;
   settingsKey?: string | null;
 }
@@ -80,9 +80,9 @@ function keyCard(quote: QuoteLink | null, publicMode: boolean): AccountMenuView[
   return { tone: quote?.tone ?? "gray", title, detail, storage, action: keyAction(quote) };
 }
 
-export function accountMenuView({ status, link, publicLink = null, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
+export function accountMenuView({ status, link, publicLink = null, publicMode, chosenNickname, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
   if (status?.state === "signed_out") return null;
-  const displayName = resolveNickname(chosenName, nickname);
+  const displayName = chosenNickname ?? normalizeProviderNickname(nickname);
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const quote = publicLink ?? (link === null ? null : serverQuoteLink(link));
   const tone = quote?.tone;
