@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SymbolLogo } from "../api/generated/SymbolLogo";
+import { ApiRequestError } from "../api/http";
 import { LOGO_RETRY_DELAYS_MS, SymbolLogoBook } from "./symbolLogos";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -37,6 +38,41 @@ test("실패하면 정한 간격으로만 다시 묻고 다 쓰면 그만둔다"
   await vi.runAllTimersAsync();
   expect(fetchLogos).toHaveBeenCalledTimes(1 + LOGO_RETRY_DELAYS_MS.length);
   expect(book.image("005930")).toBeNull();
+});
+
+test("네트워크 오류는 5초·30초·120초 뒤에 다시 묻는다", async () => {
+  const fetchLogos = vi.fn(async (): Promise<SymbolLogo[]> => { throw new ApiRequestError("network", "서버에 연결하지 못했습니다"); });
+  const book = new SymbolLogoBook(fetchLogos);
+  book.want("005930");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(fetchLogos).toHaveBeenCalledTimes(1);
+  for (const [index, delay] of [5_000, 30_000, 120_000].entries()) {
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(fetchLogos).toHaveBeenCalledTimes(1 + index);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchLogos).toHaveBeenCalledTimes(2 + index);
+  }
+});
+
+test("로그인이 필요하다고 거절되면 다시 묻지 않는다", async () => {
+  const fetchLogos = vi.fn(async (): Promise<SymbolLogo[]> => { throw new ApiRequestError("signed_out", "로그인이 필요합니다"); });
+  const book = new SymbolLogoBook(fetchLogos);
+  book.want("005930");
+  await vi.runAllTimersAsync();
+  expect(fetchLogos).toHaveBeenCalledTimes(1);
+});
+
+test("거절된 종목도 조회가 다시 열린 뒤 새로 나타나면 로고를 받는다", async () => {
+  const fetchLogos = vi.fn(async (_symbols: readonly string[]): Promise<SymbolLogo[]> => [{ symbol: "005930", svg: "<svg/>" }]);
+  fetchLogos.mockRejectedValueOnce(new ApiRequestError("signed_out", "로그인이 필요합니다"));
+  const book = new SymbolLogoBook(fetchLogos);
+  book.want("005930");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(book.image("005930")).toBeNull();
+  book.want("005930");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchLogos).toHaveBeenCalledTimes(2);
+  expect(book.image("005930")).not.toBeNull();
 });
 
 test("clear는 모으는 타이머를 취소하고 상태를 비워 같은 종목을 다시 물을 수 있게 한다", async () => {
