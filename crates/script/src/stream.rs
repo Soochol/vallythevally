@@ -4,7 +4,7 @@ use crate::ast::CompareOp;
 use crate::builtins::{Builtin, SeriesField};
 use crate::exec::{ExecError, arith_checked, compare};
 use crate::graph::{ExprId, Node};
-use crate::indicator::Indicator;
+use crate::indicator::{Indicator, Step};
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::reachable;
@@ -131,7 +131,12 @@ pub struct IndicatorRun {
 
 impl IndicatorRun {
     pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        let order = reachable(&indicator.graph, indicator.plots.iter().map(|p| p.value));
+        let roots: Vec<ExprId> = indicator.plots.iter().map(|p| p.value).collect();
+        IndicatorRun::computing(roots, indicator, params, bars)
+    }
+
+    fn computing(roots: Vec<ExprId>, indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        let order = reachable(&indicator.graph, roots);
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let columns = vec![Vec::new(); indicator.graph.len()];
         let materials = order
@@ -220,6 +225,26 @@ impl IndicatorRun {
             }
         }
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct IndicatorTrace {
+    run: IndicatorRun,
+}
+
+impl IndicatorTrace {
+    pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        let roots = indicator.steps.iter().map(|s| s.value).collect();
+        IndicatorRun::computing(roots, indicator, params, bars).map(|run| IndicatorTrace { run })
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.run.tape.indicator.steps
+    }
+
+    pub fn column(&self, index: usize) -> Option<&[f64]> {
+        self.steps().get(index).map(|step| self.run.tape.columns[step.value.index()].as_slice())
     }
 }
 

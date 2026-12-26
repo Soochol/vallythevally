@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
 use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFunction};
 use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
-use crate::indicator::{Indicator, Plot};
+use crate::indicator::{Indicator, Plot, Step};
 use josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
@@ -88,6 +88,7 @@ struct Checker<'m> {
     mode: Mode,
     required_written: bool,
     plots: Vec<Plot>,
+    steps: BTreeMap<u32, Step>,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
     strategy_span: Option<Span>,
@@ -116,6 +117,7 @@ fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnosti
         mode,
         required_written: false,
         plots: Vec::new(),
+        steps: BTreeMap::new(),
         assign_target: None,
         expanded_nodes: 0,
         strategy_span: None,
@@ -148,7 +150,7 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
 pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
     let mut checker = walk(Mode::Indicator, source, module, diagnostics);
     checker.check_required_call();
-    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots }) } else { Err(checker.diagnostics) }
+    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, steps: checker.steps.into_values().collect() }) } else { Err(checker.diagnostics) }
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -511,6 +513,11 @@ impl<'m> Checker<'m> {
                 self.assign_target = None;
                 if target_ok {
                     let bound = result.unwrap_or(Value::Poison);
+                    if let Value::Expr(id) = bound
+                        && global
+                    {
+                        self.step(target.span, Some(target.name.clone()), id);
+                    }
                     self.env_set(env, target.name.clone(), bound);
                 }
             }
@@ -531,6 +538,11 @@ impl<'m> Checker<'m> {
             StmtKind::If { branches, otherwise } => self.if_statement(stmt.span, branches, otherwise.as_deref(), env),
             StmtKind::Expr(_) | StmtKind::Return(_) => {}
         }
+    }
+
+    fn step(&mut self, span: Span, name: Option<String>, value: ExprId) {
+        let line = span.start.line;
+        self.steps.insert(line, Step { line, name, value });
     }
 
     fn range_values(&mut self, iter: &Expr, locals: Option<&Locals>) -> Check<Vec<f64>> {
@@ -1614,6 +1626,7 @@ impl<'m> Checker<'m> {
         self.plot_room(self.plots.len(), span)?;
         self.expand(&[value], span)?;
         self.plots.push(Plot { value, label, shift, own_scale, span });
+        self.step(span, None, value);
         Ok(())
     }
 

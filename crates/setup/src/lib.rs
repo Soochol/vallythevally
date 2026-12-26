@@ -38,7 +38,7 @@ pub const SIMILAR_PATTERN_LIMIT: usize = JSON_LIMIT;
 
 pub const MAX_CUSTOM_INDICATORS: usize = 100;
 pub const CUSTOM_INDICATOR_SOURCE_LIMIT: usize = script::limits::INDICATOR_SOURCE_BYTES;
-pub const CUSTOM_INDICATOR_LIMIT: usize = JSON_LIMIT + 16 * 1024;
+pub const CUSTOM_INDICATOR_LIMIT: usize = 2 * JSON_LIMIT + 16 * 1024;
 
 pub const MAX_HEATMAP_THEMES: usize = 100;
 pub const MAX_HEATMAP_THEME_SYMBOLS: usize = 60;
@@ -329,7 +329,7 @@ mod tests {
     fn the_limits_keep_the_values_the_routes_had() {
         let limits = DocumentKind::ALL.map(DocumentKind::body_limit);
         assert_eq!((JSON_LIMIT, MAX_CHART_WINDOWS), (64 * 1024, 8));
-        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024, 80 * 1024]);
+        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024, 2 * 64 * 1024 + 16 * 1024]);
         assert_eq!(WATCHLISTS_LIMIT, 7_356_676);
         assert_eq!(HEATMAP_THEMES_LIMIT, 145_236);
     }

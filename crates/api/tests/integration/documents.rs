@@ -700,14 +700,21 @@ async fn custom_indicators_refuse_bad_bodies_and_stop_at_the_size_and_count_limi
     bad_view["look"]["plots"][0]["view"] = json!("pie");
     let mut no_look = custom_indicator("i1", 1);
     no_look.as_object_mut().unwrap().remove("look");
-    for bad in [other_id, blank_name, long_source, bad_view, no_look, json!("text")] {
+    let mut long_description = custom_indicator("i1", 1);
+    long_description["description"] = json!("가".repeat(81));
+    let mut long_origin = custom_indicator("i1", 1);
+    long_origin["originSource"] = json!("x".repeat(32 * 1024 + 1));
+    for bad in [other_id, blank_name, long_source, long_description, long_origin, bad_view, no_look, json!("text")] {
         assert_eq!(error_code(put(&mut alice, path, 0, bad.clone()).await).await, (400, "invalid_request".to_owned()), "{bad}");
     }
     assert!(get(&mut alice, "/v1/documents/custom_indicators").await.json::<Vec<StoredDocument>>().await.unwrap().is_empty());
 
     let mut full_source = custom_indicator("i1", 1);
-    full_source["source"] = json!("x".repeat(32 * 1024));
-    written(put(&mut alice, path, 0, full_source).await).await;
+    full_source["source"] = json!("\"".repeat(32 * 1024));
+    full_source["originSource"] = json!("\"".repeat(32 * 1024));
+    full_source["description"] = json!("가".repeat(80));
+    let saved = written(put(&mut alice, path, 0, full_source.clone()).await).await;
+    assert_eq!(saved.body, Some(full_source));
     for index in 1..MAX_CUSTOM_INDICATORS {
         let id = format!("n{index}");
         written(put(&mut alice, &format!("/v1/documents/custom_indicators/{id}"), 0, custom_indicator(&id, 1)).await).await;

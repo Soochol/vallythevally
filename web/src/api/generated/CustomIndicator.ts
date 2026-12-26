@@ -3,4 +3,4 @@ import type { CustomIndicatorLook } from "./CustomIndicatorLook";
 import type { Revision } from "./Revision";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type CustomIndicator = { id: string, name: string, source: string, look: CustomIndicatorLook, revision: Revision, updatedAt: UnixSeconds, };
+export type CustomIndicator = { id: string, name: string, source: string, look: CustomIndicatorLook, revision: Revision, updatedAt: UnixSeconds, description?: string, originSource?: string, };

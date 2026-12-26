@@ -150,7 +150,7 @@ async fn fill(machine: &Machine) {
     let run = json!({"cagr": 12.5, "maxDrawdown": -18.25, "sharpe": 1.1, "trades": 42, "generation": 7, "ranAt": 1_794_152_000});
     machine.saved("/api/strategies/ST1", &json!({"id": "ST1", "name": "60일 신고가", "source": "strategy(\"60일 신고가\")\nbuy(when=close > shift(highest(high, 60), 1))\nstop_loss(8)\n", "lastRun": run, "revision": 1_794_152_040_010_i64})).await;
     machine.saved("/api/strategies/ST2", &json!({"id": "ST2", "name": "작성 중", "source": "buy(when=smaa(close, 5) > close)\n", "lastRun": null, "revision": 1_794_152_040_011_i64})).await;
-    machine.saved("/api/setup/custom-indicators/CI1", &json!({"id": "CI1", "name": "내 이평", "source": "plot(sma(close, 20), \"이평\")\n", "look": {"place": "price", "plots": [{"label": "이평", "color": "#fa0", "width": 2.0, "view": "line"}]}, "revision": 1_794_152_040_013_i64})).await;
+    machine.saved("/api/setup/custom-indicators/CI1", &json!({"id": "CI1", "name": "내 이평", "source": "plot(sma(close, 20), \"이평\")\n", "look": {"place": "price", "plots": [{"label": "이평", "color": "#fa0", "width": 2.0, "view": "line"}]}, "revision": 1_794_152_040_013_i64, "description": "20일 평균선", "originSource": "plot(sma(close, 5), \"이평\")\n"})).await;
     let feat = json!({"body": 0.6, "upperTail": 0.2, "lowerTail": 0.1, "gap": 0.05, "volRatio": 0.3, "ma5Dist": 0.4, "ma20Dist": 0.8, "dir": "up"});
     let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
     let bar = json!({"date": "2026-10-01", "open": 10000.0, "high": 10400.0, "low": 9900.0, "close": 10300.0, "volume": 100000, "ma5": 10100.0, "ma20": 9800.0, "ma60": 9400.0, "atr20": 300.0, "vma20": 90000.0});

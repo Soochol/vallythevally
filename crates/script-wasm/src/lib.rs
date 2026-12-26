@@ -9,6 +9,7 @@ use wasm_bindgen::prelude::*;
 const TYPES: &str = r#"
 export type ScriptDiagnostic = { line: number; col: number; endLine: number; endCol: number; category: "blocked" | "outside_subset" | "syntax" | "invalid" | "limit" | "not_yet"; message: string };
 export type ScriptSummaryLine = { line: number; text: string };
+export type ScriptStep = { line: number; name: string | null };
 export type ScriptSpan = { line: number; col: number; endLine: number; endCol: number };
 export type ScriptParamSpec = { id: number; name: string | null; label: string | null; value: number; low: number; high: number; step: number | null; at: ScriptSpan };
 export type ScriptStrategy = { period: string; minute: boolean; start: string | null; end: string | null };
@@ -97,6 +98,30 @@ impl IndicatorRun {
     pub fn push_confirmed(&mut self, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, materials: &[f64]) -> Result<Vec<f64>, JsError> {
         let materials = self.0.materials(materials).map_err(thrown)?;
         self.0.push_confirmed(Bar { t, open: o, high: h, low: l, close: c, volume: v, materials }).map_err(thrown)
+    }
+}
+
+#[wasm_bindgen]
+pub struct IndicatorTrace(indicator::Trace);
+
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+impl IndicatorTrace {
+    #[wasm_bindgen(constructor)]
+    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], material_names: Vec<String>, materials: &[f64]) -> Result<IndicatorTrace, JsError> {
+        let fields = indicator::material_fields(&material_names).map_err(thrown)?;
+        let materials = indicator::material_columns(&fields, materials, t.len()).map_err(thrown)?;
+        let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, materials: &materials };
+        indicator::Trace::new(source, &param_keys, param_values, &columns).map(IndicatorTrace).map_err(thrown)
+    }
+
+    #[wasm_bindgen(unchecked_return_type = "ScriptStep[]")]
+    pub fn steps(&self) -> JsValue {
+        value(self.0.steps())
+    }
+
+    pub fn column(&self, index: usize) -> Result<Vec<f64>, JsError> {
+        self.0.column(index).map(<[f64]>::to_vec).map_err(thrown)
     }
 }
 

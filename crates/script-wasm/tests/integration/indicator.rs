@@ -1,6 +1,6 @@
 use script::builtins::SeriesField;
 use script::stream::{Bar, Materials};
-use script_wasm::indicator::{Columns, Run, material_columns, material_fields};
+use script_wasm::indicator::{Columns, Run, Trace, material_columns, material_fields};
 use script_wasm::service;
 use serde_json::{Value, json};
 
@@ -87,6 +87,7 @@ fn the_analysis_tells_the_chart_what_to_draw_and_reads_it_back_in_korean() {
     let analysis = service::analyze_indicator("n = param(20, 5, 60, step=5, label=\"기간\")\nplot(sma(close, n), \"평균\")\nplot(ichimoku_span_a(), \"A\", shift=25)\nplot(ichimoku_span_b(), \"B\", shift=25)\nplot(close, \"후행\", shift=-25)\n");
     assert_eq!(analysis["ok"], json!(true), "{analysis}");
     assert_eq!(analysis["summary"], json!([
+        {"line": 1, "text": "n: 기본값 20, 범위 5~60"},
         {"line": 2, "text": "차트에 그리기: 종가의 20봉 평균"},
         {"line": 3, "text": "차트에 그리기: 일목 선행스팬 A, 25봉 앞으로 옮겨"},
         {"line": 4, "text": "차트에 그리기: 일목 선행스팬 B, 25봉 앞으로 옮겨"},
@@ -167,4 +168,19 @@ fn the_korean_reading_keeps_the_grouping_of_the_formula() {
     assert_eq!(read("(high + low + close) / 3"), "차트에 그리기: (고가 + 저가 + 종가) ÷ 3");
     assert_eq!(read("high - (low - close)"), "차트에 그리기: 고가 - (저가 - 종가)");
     assert_eq!(read("high + low * 2 + close"), "차트에 그리기: 고가 + 저가 × 2 + 종가");
+}
+
+#[test]
+fn the_trace_answers_a_column_for_each_named_or_plot_line_with_the_chosen_params() {
+    let source = "n = param(3, 2, 10)\nup = close > shift(close, 1)\nflow = program_net\nplot(sma(close, n), \"평균\")\n";
+    let program = [(SeriesField::ProgramNet, &PROGRAM[..])];
+    let trace = Trace::new(source, &["n".to_string()], &[2.0], &columns(5, &program)).unwrap();
+    assert_eq!(trace.steps(), json!([{"line": 1, "name": "n"}, {"line": 2, "name": "up"}, {"line": 3, "name": "flow"}, {"line": 4, "name": null}]));
+    let column = |index: usize| json!(shown(trace.column(index).unwrap()));
+    assert_eq!(column(0), json!([2.0, 2.0, 2.0, 2.0, 2.0]));
+    assert_eq!(column(1), json!([0.0, 1.0, 1.0, 1.0, 1.0]));
+    assert_eq!(column(2), json!([null, 100.0, -40.0, 60.0, 5.0]));
+    assert_eq!(column(3), json!([null, 10.5, 11.5, 12.5, 13.5]));
+    assert!(trace.column(4).unwrap_err().contains("4"));
+    assert!(Trace::new("buy(when=close > 0)\n", &[], &[], &columns(5, &[])).is_err());
 }

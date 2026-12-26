@@ -104,7 +104,7 @@ impl DocumentKind {
             DocumentKind::SimilarPatterns => 64 * 1024,
             DocumentKind::Strategies => 144 * 1024,
             DocumentKind::Journal => JOURNAL_MONTH_BYTES,
-            DocumentKind::CustomIndicators => 80 * 1024,
+            DocumentKind::CustomIndicators => 144 * 1024,
         }
     }
 
