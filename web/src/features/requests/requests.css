@@ -133,21 +133,6 @@
   font-weight: 500;
 }
 
-.rq-sheet-list {
-  flex: 1;
-  padding: 0 var(--s1) var(--s3);
-}
-
-.rq-sheet-list .rq-row {
-  padding-inline: var(--s2);
-  border-radius: var(--r-m);
-}
-
-.rq-sheet-detail {
-  --bg: var(--page-well);
-  padding: var(--s1) var(--s4) var(--s4);
-}
-
 .rq-pane {
   min-height: 0;
   overflow-y: auto;

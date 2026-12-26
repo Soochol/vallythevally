@@ -332,9 +332,6 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
   const store = useCommPanelStore.getState();
   switch (event.type) {
     case "broadcast": {
-      if (!(store.open && store.tab === "news")) {
-        store.setUnreadNews(store.unreadNews + 1);
-      }
       if (event.broadcast.severity === "important") {
         store.setImportantBanner(event.broadcast);
       }
@@ -357,12 +354,6 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
       const muted = event.message.accountId !== null && store.mutedAccountIds.has(event.message.accountId);
       if (!store.chatOpen && !event.message.isMine && !muted) {
         store.incrementUnreadChat();
-      }
-      return;
-    }
-    case "inbox": {
-      if (!(store.open && store.tab === "news")) {
-        store.setUnreadNews(store.unreadNews + 1);
       }
       return;
     }

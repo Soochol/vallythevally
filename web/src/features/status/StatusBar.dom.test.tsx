@@ -1,14 +1,12 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { financialsQuery } from "../../api/financials";
 import { useServerModeStore } from "../../api/serverMode";
 import { defaultSlotColor } from "../../chart/indicators/kinds";
 import { addIndicator, SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
-import { hydrateCommPanelFromStorage, useCommPanelStore } from "../../stores/commPanel";
+import { hydrateCommPanelFromStorage } from "../../stores/commPanel";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
@@ -16,7 +14,7 @@ import { usePersistStore } from "../../stores/persist";
 import { NO_STOPS, useRealtimeStopsStore } from "../../stores/realtimeStops";
 import { useSelectionStore } from "../../stores/selection";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
-import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { resetDomAfterEach } from "../../test/domSetup";
 import { useConnectionViewStore } from "./connectionViewStore";
 import { useShellAlerts } from "./shellAlerts";
 import { StatusBar } from "./StatusBar";
@@ -257,137 +255,4 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
 test("상태 줄은 데스크톱 레일 여백을 위해 항상 data-rail 속성을 설정한다", () => {
   renderWithProviders(<StatusBar />);
   expect(screen.getByRole("contentinfo").getAttribute("data-rail")).toBe("");
-});
-
-test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 overlay 모드에서는 0px로 둔다", () => {
-  const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
-  let pushMatches = true;
-  const listeners = new Set<() => void>();
-  installDomShims();
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query === "(width >= 1280px)" ? pushMatches : query.includes("min-width") || query.includes("width >="),
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: (_event: string, listener: () => void) => {
-      listeners.add(listener);
-    },
-    removeEventListener: (_event: string, listener: () => void) => {
-      listeners.delete(listener);
-    },
-    dispatchEvent: () => false,
-  }));
-
-  const client = createTestQueryClient();
-  try {
-    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <StatusBar />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    const footer = () => screen.getByRole("contentinfo");
-    const statusComm = () => footer().style.getPropertyValue("--status-comm");
-
-    act(() => useCommPanelStore.getState().openTab("news"));
-    expect(statusComm()).toBe("calc(360px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().openTab("board"));
-    expect(statusComm()).toBe("calc(692px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().setSheetWidth("board", "wide"));
-    expect(statusComm()).toBe("calc(923px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().setSheetDragWidth(520));
-    expect(statusComm()).toBe("calc(520px + var(--island-gap))");
-
-    act(() => {
-      pushMatches = false;
-      for (const listener of [...listeners]) listener();
-    });
-    expect(statusComm()).toBe("0px");
-
-    act(() => useCommPanelStore.getState().setSheetDragWidth(600));
-    expect(statusComm()).toBe("0px");
-
-    act(() => {
-      pushMatches = true;
-      for (const listener of [...listeners]) listener();
-    });
-    expect(statusComm()).toBe("calc(600px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().setSheetDragWidth(null));
-    expect(statusComm()).toBe("calc(923px + var(--island-gap))");
-
-    act(() => useCommPanelStore.getState().close());
-    expect(statusComm()).toBe("0px");
-  } finally {
-    client.clear();
-    if (originalInnerWidth) {
-      Object.defineProperty(window, "innerWidth", originalInnerWidth);
-    }
-  }
-});
-
-test("sheetContainerRef 크기 변경과 sheetVisible=false 상태를 --status-comm에 반영한다", () => {
-  let observedCallback: (() => void) | null = null;
-  let containerWidth = 1208;
-  installDomShims();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class ResizeObserver {
-      private readonly cb: () => void;
-      constructor(cb: () => void) {
-        this.cb = cb;
-      }
-      observe() {
-        observedCallback = this.cb;
-      }
-      unobserve() {}
-      disconnect() {
-        if (observedCallback === this.cb) observedCallback = null;
-      }
-    },
-  );
-
-  const container = document.createElement("div");
-  Object.defineProperty(container, "clientWidth", {
-    configurable: true,
-    get: () => containerWidth,
-  });
-  const containerRef = { current: container };
-  const client = createTestQueryClient();
-  try {
-    const view = render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <StatusBar sheetVisible sheetContainerRef={containerRef} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    const statusComm = () => screen.getByRole("contentinfo").style.getPropertyValue("--status-comm");
-
-    act(() => useCommPanelStore.getState().openTab("board"));
-    expect(statusComm()).toBe("calc(600px + var(--island-gap))");
-
-    act(() => {
-      containerWidth = 1408;
-      observedCallback?.();
-    });
-    expect(statusComm()).toBe("calc(700px + var(--island-gap))");
-
-    view.rerender(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <StatusBar sheetVisible={false} sheetContainerRef={containerRef} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(statusComm()).toBe("0px");
-  } finally {
-    client.clear();
-  }
 });

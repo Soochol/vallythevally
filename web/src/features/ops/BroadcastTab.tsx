@@ -26,7 +26,7 @@ const KIND_OPTIONS = [
 ] as const;
 
 const SEVERITY_OPTIONS = [
-  { value: "normal", label: "일반 · 소식에만" },
+  { value: "normal", label: "일반 · 알림 목록에만" },
   { value: "important", label: "중요 · 띠 한 번" },
 ] as const;
 
@@ -331,7 +331,7 @@ export function BroadcastTab() {
           onCancel={() => setRetractTarget(null)}
         >
           <p className="ops-comm-confirm-line">{retractTarget.title}</p>
-          <p className="ops-comm-confirm-line">거둔 메시지는 공지 띠와 소식 목록에서 즉시 내려갑니다.</p>
+          <p className="ops-comm-confirm-line">거둔 메시지는 공지 띠와 알림 목록에서 즉시 내려갑니다.</p>
         </ConfirmDialog>
       )}
     </div>

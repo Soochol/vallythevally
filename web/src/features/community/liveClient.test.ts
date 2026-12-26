@@ -205,11 +205,9 @@ describe("liveClient", () => {
 
     source.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST });
     expect(useCommPanelStore.getState().importantBanner).toBeNull();
-    expect(useCommPanelStore.getState().unreadNews).toBe(1);
 
     source.emit("broadcast", { broadcast: SAMPLE_IMPORTANT_BROADCAST });
     expect(useCommPanelStore.getState().importantBanner?.id).toBe("b-important");
-    expect(useCommPanelStore.getState().unreadNews).toBe(2);
 
     source.emit("broadcast_retracted", { broadcastId: "b-important" });
     expect(useCommPanelStore.getState().importantBanner).toBeNull();
@@ -232,7 +230,6 @@ describe("liveClient", () => {
     });
 
     client.start();
-    useCommPanelStore.getState().openTab("news");
     source.emit("chat", { message: SAMPLE_CHAT });
     expect(useCommPanelStore.getState().unreadChat).toBe(1);
 
@@ -272,40 +269,6 @@ describe("liveClient", () => {
 
     source.emit("chat_voted", { id: 10, voteCount: 5 });
     expect(events).toContainEqual({ type: "chat_voted", id: 10, voteCount: 5 });
-
-    client.stop();
-  });
-
-  it("increments unreadNews only when news tab is not open", () => {
-    const source = new FakeEventSource();
-    const client = createLiveClient({
-      tabId: "news-test",
-      createChannel: () => null,
-      createEventSource: () => source,
-    });
-
-    client.start();
-    source.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST });
-    expect(useCommPanelStore.getState().unreadNews).toBe(1);
-
-    useCommPanelStore.getState().openTab("news");
-    expect(useCommPanelStore.getState().unreadNews).toBe(0);
-
-    source.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST });
-    expect(useCommPanelStore.getState().unreadNews).toBe(0);
-
-    source.emit("inbox", {
-      notification: {
-        id: "notif-1",
-        kind: "reply",
-        title: "새 댓글",
-        body: "내 글에 댓글이 달렸습니다",
-        refId: "post-1",
-        readAtMs: null,
-        createdAtMs: 4000,
-      },
-    });
-    expect(useCommPanelStore.getState().unreadNews).toBe(0);
 
     client.stop();
   });

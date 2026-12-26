@@ -310,28 +310,6 @@
   text-overflow: ellipsis;
 }
 
-.board-sheet-list {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0 var(--s1) var(--s3);
-  overflow-y: auto;
-}
-
-.board-sheet-list .bl-mini {
-  padding-inline: var(--s2);
-  border-radius: var(--r-m);
-}
-
-.board-sheet-detail {
-  padding: var(--s1) var(--s4) var(--s4);
-}
-
-.board-sheet-detail .board-detail-body {
-  font-size: var(--fs-b);
-}
-
 .board-more {
   display: flex;
   justify-content: center;

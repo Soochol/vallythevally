@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchInbox } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
 import {
   createRequestMessage,
@@ -11,7 +10,6 @@ import {
   type MyRequestListResponse,
   type RequestDetailItem,
 } from "../../api/requests";
-import { syncInboxToCommPanel } from "../../stores/commPanel";
 
 export interface MyRequestsOptions {
   readonly selectedId: string | null;
@@ -49,15 +47,7 @@ export function useMyRequests({ selectedId, onCreated, onDeleted }: MyRequestsOp
     selectedId !== null &&
     (detailQuery.data?.hasUnreadReply === true || selectedSummary?.hasUnreadReply === true);
 
-  const refreshInbox = () =>
-    queryClient
-      .fetchQuery({
-        queryKey: ["community", "inbox"],
-        queryFn: ({ signal }) => fetchInbox(signal),
-        staleTime: 0,
-      })
-      .then((data) => syncInboxToCommPanel(data))
-      .catch(() => {});
+  const refreshInbox = () => queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
 
   useEffect(() => {
     if (!shouldMarkRead || selectedId === null) return;

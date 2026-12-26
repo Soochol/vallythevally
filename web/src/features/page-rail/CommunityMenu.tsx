@@ -2,6 +2,7 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRe
 import { Link } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
+import { useAlertCenterStore } from "../../stores/alertCenter";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { passVisitorGate } from "../../stores/visitorGate";
 import { ChevronIcon } from "../../ui/icons";
@@ -10,13 +11,13 @@ import { moveMenuFocus } from "../account-menu/AccountMenu";
 import { formatBadgeCount } from "../community/badgeCount";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { isPageShown, pathOfPage } from "./pages";
-import { BoardGlyph, ChatGlyph, NewsGlyph, RequestsGlyph } from "./railGlyphs";
+import { AlertsGlyph, BoardGlyph, ChatGlyph, RequestsGlyph } from "./railGlyphs";
 
 const HOVER_CLOSE_MS = 160;
 
 type OpenedBy = "hover" | "press";
 
-function CommunityItemFace({ glyph, label, unread }: { readonly glyph: ReactNode; readonly label: string; readonly unread: number }) {
+function CommunityItemFace({ glyph, label, unread = 0 }: { readonly glyph: ReactNode; readonly label: string; readonly unread?: number }) {
   return (
     <>
       <span className="community-item-glyph" aria-hidden="true">{glyph}</span>
@@ -45,18 +46,17 @@ function CommunityPageItem({ page, onDone, children }: { readonly page: "board" 
 export function CommunityMenu() {
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
-  const unreadByTab = useCommPanelStore((s) => s.unreadByTab);
+  const unreadChat = useCommPanelStore((s) => s.unreadChat);
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const openChat = useCommPanelStore((s) => s.openChat);
-  const openTab = useCommPanelStore((s) => s.openTab);
+  const showAlerts = useAlertCenterStore((s) => s.show);
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
-  const chatUnread = chatBadgeMuted ? 0 : unreadByTab.chat;
-  const hasUnread = chatUnread + unreadByTab.news + unreadByTab.board > 0;
+  const chatUnread = chatBadgeMuted ? 0 : unreadChat;
   const close = () => {
     clearTimeout(closeTimer.current);
     setOpenedBy(null);
@@ -94,7 +94,7 @@ export function CommunityMenu() {
     <div className="community-menu" onPointerEnter={openOnHover} onPointerLeave={closeOnLeave}>
       <button ref={trigger} type="button" className="site-nav-item" aria-haspopup="menu" aria-expanded={openedBy !== null} onClick={press}>
         커뮤니티
-        {hasUnread && <span className="community-dot" data-testid="community-unread"><span className="sr-only">안 읽은 소식 있음</span></span>}
+        {chatUnread > 0 && <span className="community-dot" data-testid="community-unread"><span className="sr-only">안 읽은 채팅 있음</span></span>}
         <ChevronIcon size={12} />
       </button>
       {openedBy !== null && (
@@ -116,15 +116,15 @@ export function CommunityMenu() {
             <button type="button" role="menuitem" className="community-item" onClick={openHere(openChat)}>
               <CommunityItemFace glyph={<ChatGlyph />} label="채팅" unread={chatUnread} />
             </button>
-            <button type="button" role="menuitem" className="community-item" onClick={openHere(() => openTab("news"))}>
-              <CommunityItemFace glyph={<NewsGlyph />} label="소식" unread={unreadByTab.news} />
+            <button type="button" role="menuitem" className="community-item" onClick={openHere(() => showAlerts())}>
+              <CommunityItemFace glyph={<AlertsGlyph />} label="알림" />
             </button>
             <CommunityPageItem page="board" onDone={close}>
-              <CommunityItemFace glyph={<BoardGlyph />} label="게시판" unread={unreadByTab.board} />
+              <CommunityItemFace glyph={<BoardGlyph />} label="게시판" />
             </CommunityPageItem>
             {isPageShown("requests", publicMode, { signedIn }) && (
               <CommunityPageItem page="requests" onDone={close}>
-                <CommunityItemFace glyph={<RequestsGlyph />} label="요청사항" unread={0} />
+                <CommunityItemFace glyph={<RequestsGlyph />} label="요청사항" />
               </CommunityPageItem>
             )}
           </PopoverFrame>

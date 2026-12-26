@@ -108,16 +108,13 @@ export function BoardRowHead() {
   );
 }
 
-type BoardMiniInteraction =
-  | { readonly to: string; readonly onSelect?: () => void }
-  | { readonly to?: undefined; readonly onSelect: () => void };
-
-export type BoardMiniItemProps = {
+export interface BoardMiniItemProps {
   readonly post: PostItem;
   readonly selected?: boolean;
-} & BoardMiniInteraction;
+  readonly to: string;
+}
 
-export function BoardMiniItem({ post, selected = false, to, onSelect }: BoardMiniItemProps) {
+export function BoardMiniItem({ post, selected = false, to }: BoardMiniItemProps) {
   const isNotice = post.kind === "notice";
   const folded = post.folded;
   const heading = post.title || post.body.slice(0, 60);
@@ -129,8 +126,15 @@ export function BoardMiniItem({ post, selected = false, to, onSelect }: BoardMin
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 
-  const content = (
-    <>
+  return (
+    <Link
+      to={to}
+      className="bl-mini"
+      data-post-id={post.id}
+      data-notice={isNotice ? "true" : undefined}
+      data-selected={selected ? "true" : undefined}
+      aria-current={selected ? "true" : undefined}
+    >
       <span className={folded ? "bl-mini-title bl-folded" : "bl-mini-title"}>
         {post.editorPick && <EditorPickMark />}
         {folded ? FOLDED_PLACEHOLDER : heading}
@@ -139,36 +143,6 @@ export function BoardMiniItem({ post, selected = false, to, onSelect }: BoardMin
         <span>{metaText}</span>
         {!isNotice && <span>{`추천 ${post.voteCount} · 댓글 ${post.commentCount}`}</span>}
       </span>
-    </>
-  );
-
-  if (to !== undefined) {
-    return (
-      <Link
-        to={to}
-        className="bl-mini"
-        data-post-id={post.id}
-        data-notice={isNotice ? "true" : undefined}
-        data-selected={selected ? "true" : undefined}
-        aria-current={selected ? "true" : undefined}
-        onClick={onSelect}
-      >
-        {content}
-      </Link>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      className="bl-mini"
-      data-post-id={post.id}
-      data-notice={isNotice ? "true" : undefined}
-      data-selected={selected ? "true" : undefined}
-      aria-current={selected ? "true" : undefined}
-      onClick={onSelect}
-    >
-      {content}
-    </button>
+    </Link>
   );
 }

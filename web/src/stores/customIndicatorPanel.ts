@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import type { WindowId } from "../layout/kinds";
-import { useCommPanelStore } from "./commPanel";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 
@@ -28,7 +27,6 @@ export const useCustomIndicatorPanel = create<{
   target: null,
   resume: hasReopenMarker(),
   openCode: (target) => {
-    useCommPanelStore.getState().close();
     useSelectionStore.getState().closeChartPop();
     useSelectionStore.getState().closeIndicatorWindow();
     set({ target, resume: false });
@@ -42,10 +40,6 @@ export const useCustomIndicatorPanel = create<{
     set({ target: null });
   },
 }));
-
-useCommPanelStore.subscribe((state, previous) => {
-  if (state.open && !previous.open) useCustomIndicatorPanel.getState().close();
-});
 
 useLayoutStore.subscribe((state, previous) => {
   const { target, close } = useCustomIndicatorPanel.getState();

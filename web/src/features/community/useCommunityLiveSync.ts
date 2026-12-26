@@ -4,7 +4,7 @@ import type { ChatListResponse } from "../../api/community";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
-import { syncInboxToCommPanel, useCommPanelStore } from "../../stores/commPanel";
+import { syncImportantBanner, useCommPanelStore } from "../../stores/commPanel";
 
 export function useCommunityLiveSync() {
   const queryClient = useQueryClient();
@@ -16,7 +16,6 @@ export function useCommunityLiveSync() {
     if (!publicMode || !signedIn) {
       const store = useCommPanelStore.getState();
       if (store.importantBanner !== null) store.setImportantBanner(null);
-      if (store.unreadNews !== 0) store.setUnreadNews(0);
       if (store.mutedAccountIds.size !== 0) store.setMutedAccountIds([]);
       if (store.onlineCount !== null) store.setOnlineCount(null);
       return;
@@ -43,7 +42,7 @@ export function useCommunityLiveSync() {
             })
             .then((data) => {
               if (cancelled) return;
-              syncInboxToCommPanel(data);
+              syncImportantBanner(data);
             })
             .catch(() => {});
 
@@ -92,7 +91,7 @@ export function useCommunityLiveSync() {
           .then((data) => {
             if (cancelled) return;
             queryClient.setQueryData(["community", "inbox"], data);
-            syncInboxToCommPanel(data);
+            syncImportantBanner(data);
           })
           .catch(() => {});
         if (!isOperator) {

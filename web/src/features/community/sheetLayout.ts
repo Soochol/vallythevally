@@ -1,23 +1,9 @@
-import {
-  DEFAULT_SHEET_WIDTHS,
-  isSheetWidthPreset,
-  isSideSheetTab,
-  type SheetWidthPreset,
-  type SideSheetTab,
-} from "../../stores/commPanel";
-
-export { DEFAULT_SHEET_WIDTHS, isSheetWidthPreset, isSideSheetTab };
-export type { SheetWidthPreset, SideSheetTab };
-
-export type SheetDisplayMode = "push" | "overlay";
-export type SheetPaneLayout = "single" | "split";
+export type SheetWidthPreset = "narrow" | "half" | "wide";
 
 export const SHEET_NARROW_WIDTH = 360;
 export const SHEET_MIN_DRAG_WIDTH = 280;
-export const SHEET_SPLIT_MIN_WIDTH = 460;
 export const SHEET_PUSH_MIN_VIEWPORT = 1280;
 export const SHEET_PUSH_QUERY = `(width >= ${SHEET_PUSH_MIN_VIEWPORT}px)`;
-export const SHEET_PRESETS = ["narrow", "half", "wide"] as const satisfies readonly SheetWidthPreset[];
 export const RAIL_RESERVE_PX = 56;
 
 function sanitizeAvailableWidth(availableWidth: number): number {
@@ -42,33 +28,4 @@ export function clampSheetDragWidth(widthPx: number, availableWidth: number): nu
   const maxPx = Math.max(widePx, Math.round(usable * 0.78));
   if (!Number.isFinite(widthPx)) return narrowPx;
   return Math.min(maxPx, Math.max(minPx, Math.round(widthPx)));
-}
-
-export function nearestSheetPreset(widthPx: number, availableWidth: number): SheetWidthPreset {
-  const usable = sanitizeAvailableWidth(availableWidth);
-  if (!Number.isFinite(widthPx)) return "narrow";
-  let best: SheetWidthPreset = "narrow";
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const preset of SHEET_PRESETS) {
-    const dist = Math.abs(resolveSheetWidthPx(preset, usable) - widthPx);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = preset;
-    }
-  }
-  return best;
-}
-
-export function stepSheetPreset(preset: SheetWidthPreset, direction: "wider" | "narrower"): SheetWidthPreset {
-  const index = SHEET_PRESETS.indexOf(preset);
-  if (direction === "wider") {
-    return SHEET_PRESETS[Math.min(SHEET_PRESETS.length - 1, index + 1)]!;
-  }
-  return SHEET_PRESETS[Math.max(0, index - 1)]!;
-}
-
-export function sheetPaneLayoutFor(preset: SheetWidthPreset, widthPx?: number): SheetPaneLayout {
-  if (preset === "narrow") return "single";
-  if (widthPx !== undefined && widthPx < SHEET_SPLIT_MIN_WIDTH) return "single";
-  return "split";
 }

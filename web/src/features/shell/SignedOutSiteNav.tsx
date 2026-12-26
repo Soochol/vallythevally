@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useServerModeStore } from "../../api/serverMode";
 import { pathOfPage } from "../page-rail/pages";
-import { railNavPagesFor } from "../page-rail/railModel";
+import { siteNavPagesFor } from "../page-rail/railModel";
 
 export function SignedOutSiteNav({ openedPath, onNeedLogin }: { readonly openedPath: string | null; readonly onNeedLogin: (trigger: HTMLElement, path: string) => void }) {
   const chartOpen = useServerModeStore((s) => s.visitorAccess !== "closed");
@@ -19,7 +19,7 @@ export function SignedOutSiteNav({ openedPath, onNeedLogin }: { readonly openedP
   );
   return (
     <nav aria-label="상단 메뉴" className="site-nav">
-      {railNavPagesFor(true).map(({ id, path, label }) =>
+      {siteNavPagesFor(true).map(({ id, path, label }) =>
         id === "home" || (id === "workspace" && chartOpen) ? (
           <Link key={path} to={path} className="site-nav-item" aria-current={id === "home" ? "page" : undefined}>
             {label}
