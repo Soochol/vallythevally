@@ -390,7 +390,7 @@ _Avoid_: 외부 서버, 공개 서버
 _Avoid_: 내부 서버, 관리자 서버
 
 **운영 라우트**:
-공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 운영 경로(`/v1/ops/*`). 상태·수집 조회(`GET`, 비운영자 `404`)는 읽기 전용으로 두고, 공지·전체 메시지 발송·운영 추천·글 숨김·사용자 제재 등 커뮤니티 운영 쓰기(비운영자 `403`)와 **방문자** 공개 범위·가입 설정 쓰기(비운영자 `404`)만 허용한다. 서버 프로세스·키·환경 변수 조작은 관리 채널에 남긴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 운영 경로(`/v1/ops/*`). 상태·수집 조회(`GET`, 비운영자 `404`)는 읽기 전용으로 두고, 공지·전체 메시지 발송·운영 추천·글 숨김·사용자 제재 등 커뮤니티 운영 쓰기(비운영자 `403`)와 **방문자** 공개 범위·가입 설정·실시간 연결 상한 쓰기(비운영자 `404`)만 허용한다. 서버 프로세스·키·환경 변수 조작은 관리 채널에 남긴다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 관리자 API, 어드민 엔드포인트
 
 **운영자 역할**:
