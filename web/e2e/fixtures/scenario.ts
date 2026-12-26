@@ -39,6 +39,7 @@ import type { UiState } from "../../src/api/generated/UiState";
 import type { Venue } from "../../src/api/generated/Venue";
 import type { Watchlist } from "../../src/api/generated/Watchlist";
 import type { Watchlists } from "../../src/api/generated/Watchlists";
+import { disabledAssistBaseline } from "./assist";
 import { defaultCommunityBaselineReply } from "./communityLevel";
 import { etfBaseline } from "./etf-data";
 import { KIWOOM_MARKET_SOURCE } from "./market-source";
@@ -383,7 +384,8 @@ export class Scenario {
       };
       return { body: source === "kiwoom" ? kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) : boardOf(this.documents.heatmapThemes(), memberOf, order, null) };
     }
-    if (path === "/api/script/assist" && method === "GET") return { body: { availability: "disabled", usage: null, dayResetAt: "2026-11-10T00:00:00+09:00", monthResetAt: "2026-12-01T00:00:00+09:00", retryAt: null } };
+    const assistReply = disabledAssistBaseline(path, method);
+    if (assistReply) return assistReply;
     if (path === "/api/screens") {
       if (method === "GET") return { body: this.documents.screens() };
       if (method === "PUT") { const value: Screens = request.postDataJSON(); return value.revision <= this.documents.screens().revision ? stale() : { body: this.documents.saveScreens(value) }; }
