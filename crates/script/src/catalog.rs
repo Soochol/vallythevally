@@ -173,6 +173,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다. x가 변수 하나면 label 없이 그 이름을 쓴다."),
     entry("mark", T, "mark(c, label, at=\"below\")", "c가 참인 봉 아래에 표시와 이름을 붙인다. at=\"above\"면 봉 위에 붙인다."),
     entry("fill", T, "fill(a, b, label)", "a와 b 사이를 칠한다."),
+    entry("alert", T, "alert(c, label)", "막 끝난 봉에서 c가 참이면 label 이름으로 한 번 알려 준다. 앱이 열려 있을 때, 화면에 띄운 차트에서만 울린다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
     entry("and", K, "a and b", "봉마다 둘 다 참."),
@@ -205,6 +206,7 @@ const CONDITION_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니
 const TRADING_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 이 줄을 지우고 `plot(값, \"이름\")`으로 그릴 값만 남기세요. 사고파는 시험은 백테스트에서 합니다.";
 const CHART_ONLY_HINT: &str = "차트 지표에서만 쓰는 재료라 백테스트에서는 계산할 수 없습니다.";
 const DRAW_HINT: &str = "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다. 지표 코드에서 쓰세요.";
+const ALERT_HINT: &str = "알림은 화면에 띄운 차트의 지표에서만 울립니다. 백테스트는 지난 봉으로 시험하므로 쓸 수 없습니다. 지표 코드에서 쓰세요.";
 const RANK_HINT: &str = "모든 종목을 함께 보는 순위라 지표에서는 계산할 수 없습니다. `highest(x, n)`처럼 이 종목의 지난 봉과 견주세요.";
 
 pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
@@ -246,7 +248,12 @@ const INDICATOR_ENTRIES: &[Entry] = &[
 impl Mode {
     pub fn unavailable(self, name: &str) -> Option<&'static str> {
         match self {
-            Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT).or_else(|| DrawFunction::from_name(name).map(|_| DRAW_HINT)),
+            Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT).or_else(|| {
+                DrawFunction::from_name(name).map(|function| match function {
+                    DrawFunction::Mark | DrawFunction::Fill => DRAW_HINT,
+                    DrawFunction::Alert => ALERT_HINT,
+                })
+            }),
             Mode::Indicator => INDICATOR_UNAVAILABLE.iter().find(|u| u.name == name).map(|u| u.reason),
         }
     }
@@ -275,14 +282,14 @@ impl Mode {
     pub(crate) fn call_in_param_branch(self) -> &'static str {
         match self {
             Mode::Strategy => "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.",
-            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`·`mark`·`fill`을 부를 수 없습니다. 값만 갈래마다 정하고 그리는 함수는 `if` 밖에서 부르세요.",
+            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`alert`를 부를 수 없습니다. 값만 갈래마다 정하고 그리는 함수와 `alert`는 `if` 밖에서 부르세요.",
         }
     }
 
     pub(crate) fn call_in_bar_branch(self) -> &'static str {
         match self {
             Mode::Strategy => "봉마다 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 조건을 이름에 담아 `buy(when=조건)`처럼 넘기고, 선은 `plot(값 if 조건 else 다른값, \"이름\")`으로 `if` 밖에서 그리세요.",
-            Mode::Indicator => "봉마다 갈리는 `if` 안에서는 `plot`·`mark`·`fill`을 부를 수 없습니다. 조건을 이름에 담아 `mark(조건, \"이름\")`, `plot(값 if 조건 else 다른값, \"이름\")`처럼 `if` 밖에서 부르세요.",
+            Mode::Indicator => "봉마다 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`alert`를 부를 수 없습니다. 조건을 이름에 담아 `mark(조건, \"이름\")`, `plot(값 if 조건 else 다른값, \"이름\")`처럼 `if` 밖에서 부르세요.",
         }
     }
 

@@ -15,6 +15,7 @@ pub struct Indicator {
     pub plots: Vec<Plot>,
     pub marks: Vec<Mark>,
     pub fills: Vec<Fill>,
+    pub alerts: Vec<Alert>,
     pub steps: Vec<Step>,
     pub variables: Vec<Variable>,
     pub(crate) source: Arc<str>,
@@ -56,6 +57,13 @@ pub struct Mark {
 pub struct Fill {
     pub upper: ExprId,
     pub lower: ExprId,
+    pub label: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    pub when: ExprId,
     pub label: String,
     pub span: Span,
 }
@@ -164,7 +172,8 @@ impl Indicator {
         let colors = self.plots.iter().filter_map(|p| p.color);
         let marks = self.marks.iter().map(|m| m.when);
         let fills = self.fills.iter().flat_map(|f| [f.upper, f.lower]);
-        plots.chain(colors).chain(marks).chain(fills).collect()
+        let alerts = self.alerts.iter().map(|a| a.when);
+        plots.chain(colors).chain(marks).chain(fills).chain(alerts).collect()
     }
 
     fn is_signed(&self, id: ExprId) -> bool {

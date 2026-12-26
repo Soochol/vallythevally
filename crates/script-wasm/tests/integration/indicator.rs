@@ -217,3 +217,12 @@ fn longer_bars_arrive_column_by_column_and_the_base_period_decides_what_is_finis
     assert!(chart_frames(&["2D".to_string()], &[0], &[]).is_err());
     assert!(chart_base("x").is_err());
 }
+
+#[test]
+fn the_analysis_lists_alerts_without_offering_them_as_outputs() {
+    let analysis = service::analyze_indicator("alert(close > open, \"a\")\n");
+    assert_eq!(analysis["ok"], json!(true), "{analysis}");
+    let indicator = &analysis["indicator"];
+    assert_eq!(indicator["alerts"], json!([{"label": "a", "at": {"line": 1, "col": 1, "endLine": 1, "endCol": 25}}]));
+    assert_eq!((indicator["marks"].clone(), indicator["choices"].clone(), indicator["place"].clone()), (json!([]), json!([]), json!("price")));
+}

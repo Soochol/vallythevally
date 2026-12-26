@@ -568,15 +568,17 @@ pub(crate) struct Operands {
 pub enum DrawFunction {
     Mark,
     Fill,
+    Alert,
 }
 
 impl DrawFunction {
-    pub const ALL: [DrawFunction; 2] = [DrawFunction::Mark, DrawFunction::Fill];
+    pub const ALL: [DrawFunction; 3] = [DrawFunction::Mark, DrawFunction::Fill, DrawFunction::Alert];
 
     pub fn name(self) -> &'static str {
         match self {
             DrawFunction::Mark => "mark",
             DrawFunction::Fill => "fill",
+            DrawFunction::Alert => "alert",
         }
     }
 
@@ -588,12 +590,13 @@ impl DrawFunction {
         match self {
             DrawFunction::Mark => &["c", "label", "at"],
             DrawFunction::Fill => &["a", "b", "label"],
+            DrawFunction::Alert => &["c", "label"],
         }
     }
 
     pub(crate) fn positional(self) -> usize {
         match self {
-            DrawFunction::Mark => 2,
+            DrawFunction::Mark | DrawFunction::Alert => 2,
             DrawFunction::Fill => 3,
         }
     }

@@ -20,11 +20,12 @@ export type ScriptEntry = { name: string; kind: "series" | "function" | "strateg
 export type ScriptPlotSpec = { label: string; shift: number; ownScale: boolean; colored: boolean; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
 export type ScriptMarkSpec = { label: string; side: "above" | "below"; at: ScriptSpan };
 export type ScriptFillSpec = { label: string; scale: "price" | "volume" | "other"; at: ScriptSpan };
+export type ScriptAlertSpec = { label: string; at: ScriptSpan };
 export type ScriptOutput = { from: "variable" | "mark" | "plot"; name: string };
 export type ScriptChoice = ScriptOutput & { boolean: boolean; line: number; calc: string };
 export type ScriptRule = { output: ScriptOutput; test: { kind: "holds" } | { kind: "compare"; op: "cross_up" | "cross_down" | "above" | "below"; against: { kind: "value"; value: number } | { kind: "output"; output: ScriptOutput } } };
 export type ScriptVerdict = { kind: "refused"; key: string | null; message: string } | { kind: "overlong"; at: { kind: "recent" } | { kind: "param"; key: string } | { kind: "code"; span: ScriptSpan }; max: number };
-export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
+export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; alerts: ScriptAlertSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
 export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
 "#;
