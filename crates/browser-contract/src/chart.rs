@@ -15,6 +15,9 @@ pub struct Bar {
     pub c: f64,
     #[ts(type = "number")]
     pub v: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub a: Option<u64>,
 }
 
 impl From<&domain::ConfirmedBar> for Bar {
@@ -32,6 +35,7 @@ impl Bar {
             l: o.low().to_f64(),
             c: o.close().to_f64(),
             v: o.volume().0,
+            a: o.traded().map(|won| won.0),
         }
     }
 }

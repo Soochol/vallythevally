@@ -1,8 +1,8 @@
-use domain::{BarSession, Bucket, Feed, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
+use domain::{BarSession, Bucket, Feed, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, Symbol, TimeOfDay, Venue, Volume, Won};
 use serde::{Deserialize, Serialize};
 
 use crate::api_id::ApiId;
-use crate::market::MarketRequest;
+use crate::market::{MarketRequest, WON_PER_MILLION_U64};
 pub use crate::market::rollup::{
     MAX_REPEATED_ROLLUP_CURSOR, MAX_STAGNANT_ROLLUP_PAGES, RollupStalled, RollupState, RollupStep, rollup_rows,
 };
@@ -250,7 +250,17 @@ pub fn parse_chart_observing<B: ChartBody>(body: B, period: Period, mut on_clamp
         PriceScale::StockWon => stock_price,
         PriceScale::IndexCenti => index_price,
     };
-    let mut bars = rows.iter().rev().map(|r| parse_chart_row(r, B::TIME, period, price, &mut on_clamped)).collect::<Result<Vec<_>, _>>()?;
+    let mut bars = rows
+        .iter()
+        .rev()
+        .map(|r| {
+            let mut bar = parse_chart_row(r, B::TIME, period, price, &mut on_clamped)?;
+            if B::TIME == RowTime::Date {
+                bar.ohlcv = bar.ohlcv.with_traded(chart_traded_won(&r.trde_prica, B::SCALE, period, &bar.ohlcv));
+            }
+            Ok(bar)
+        })
+        .collect::<Result<Vec<_>, WireError>>()?;
     bars.dedup_by_key(|b| b.bucket);
     Ok(ChartRows::Rows(bars))
 }
@@ -279,6 +289,20 @@ pub fn parse_chart_row(
         }
     };
     Ok(PeriodBar { bucket, ohlcv })
+}
+
+fn chart_traded_won(raw: &str, scale: PriceScale, period: Period, ohlcv: &Ohlcv) -> Option<Won> {
+    let amount = unsigned(raw).ok()?;
+    let volume = ohlcv.volume().0;
+    if amount == 0 || volume == 0 {
+        return (amount == 0 && volume == 0).then_some(Won(0));
+    }
+    let million_won = amount.checked_mul(WON_PER_MILLION_U64).map(Won);
+    match scale {
+        PriceScale::IndexCenti => million_won.filter(|_| period != Period::Year),
+        PriceScale::StockWon if u128::from(amount) * 100_000 > u128::from(ohlcv.close().centi()) * u128::from(volume) => Some(Won(amount)),
+        PriceScale::StockWon => million_won,
+    }
 }
 
 pub fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {

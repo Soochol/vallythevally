@@ -9,7 +9,8 @@ import { useLasting } from "../backtest-page/useLasting";
 import { argHelpAt } from "./argHelp";
 import { changeBetween } from "./code/change";
 import { fixFor } from "./code/fix";
-import { addPlotLine, codeNumbers, MAX_PLOTS, removePlot, setNumber, type CodeNumber, type NumberEdit } from "./code/plots";
+import { addPlotLine, codeNumbers, MAX_PLOTS, removeDrawn, setNumber, type CodeNumber, type NumberEdit } from "./code/plots";
+import { drawnLabels } from "./drawnLabels";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
 import type { DictionaryEntry } from "./dictionary/types";
@@ -193,7 +194,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
         </div>
       );
     }
-    if (refusedAt === source) return <p>{(drawn?.indicator.plots.length ?? 0) >= MAX_PLOTS ? `선은 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
+    if (refusedAt === source) return <p>{(drawn ? drawnLabels(drawn.indicator).length : 0) >= MAX_PLOTS ? `선·표시·채움은 합쳐 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
     if (meaning) return <p><b>{cursor.line}줄의 뜻</b> {meaning}</p>;
     return <p className="ci-hint">{source.trim() === "" ? "하고 싶은 것을 아래에서 고르면 이름과 설명까지 채워집니다" : "줄을 누르면 그 줄의 뜻을 보여 줍니다"}</p>;
   };
@@ -256,13 +257,15 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
         <Knobs params={drawn?.indicator.params ?? []} values={props.params} onParam={props.onParam} />
         <PlotRows
           plots={drawn?.indicator.plots ?? []}
+          marks={drawn?.indicator.marks ?? []}
+          fills={drawn?.indicator.fills ?? []}
           looks={plots}
           numbers={numbers}
           frozen={broken}
           place={props.place}
           onPlotLook={props.onPlotLook}
           onNumber={changeNumber}
-          onRemove={(label) => language && apply(removePlot(source, label, language.accepts))}
+          onRemove={(label) => language && apply(removeDrawn(source, label, language.accepts))}
           onAdd={growable ? addLine : null}
           onPlace={props.onPlace}
         />

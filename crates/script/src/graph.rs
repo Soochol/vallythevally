@@ -148,12 +148,15 @@ impl Graph {
         self.frames[id.index()]
     }
 
-    pub fn frame_of(&self, node: &Node) -> Option<Frame> {
+    pub fn frame_of(&self, node: &Node, ty: Ty) -> Option<Frame> {
         match node {
             Node::Number(_) | Node::Bool(_) | Node::Param(_) => Some(Frame::Free),
             Node::Series(_) | Node::Tf(..) => Some(Frame::Base),
             Node::SeriesIn(_, period) => Some(Frame::Higher(*period)),
-            other => self.each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()])),
+            other => match self.each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()]))? {
+                Frame::Free if ty.is_series() => Some(Frame::Base),
+                joined => Some(joined),
+            },
         }
     }
 
@@ -282,7 +285,7 @@ impl Graph {
             return Err(GraphFull::Series);
         }
         let size = self.each_child(&node).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add);
-        let frame = self.frame_of(&node).unwrap_or(Frame::Base);
+        let frame = self.frame_of(&node, ty).unwrap_or(Frame::Base);
         let id = ExprId(self.nodes.len() as u32);
         self.index.insert(node.clone(), id);
         self.nodes.push(node);

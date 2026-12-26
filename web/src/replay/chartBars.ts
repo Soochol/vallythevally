@@ -418,6 +418,7 @@ function sameBar(a: Bar | undefined, b: Bar | undefined): boolean {
     && a.l === b.l
     && a.c === b.c
     && a.v === b.v
+    && a.a === b.a
   );
 }
 

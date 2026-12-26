@@ -3,7 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import init, * as wasm from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
-import { customLineId } from "./custom";
+import { customOutputs } from "./custom";
 import { materialsIn } from "./materials";
 import { Engines, type ScriptRuntime, type Wasm } from "./engines";
 import type { BarTuple, Columns, Created, EngineRequest, EngineResult, FromWorker, LineDraw, MaterialFeed, Point } from "./protocol";
@@ -20,7 +20,7 @@ beforeAll(async () => {
   runtime = scriptAdapter(script);
   bars = weekdays("2025-01-06", 140).map((t, i): BarTuple => {
     const close = 10_000 + Math.round(400 * Math.sin(i / 7) + 13 * (i % 11));
-    return [t, close - 20, close + 90, close - 110, close, 1_000 + (i % 13) * 75];
+    return [t, close - 20, close + 90, close - 110, close, 1_000 + (i % 13) * 75, Number.NaN];
   });
 });
 
@@ -35,13 +35,13 @@ function weekdays(from: string, n: number): number[] {
 
 const columns = (list: readonly BarTuple[]): Columns => {
   const col = (k: number) => Float64Array.from(list, (b) => b[k]!);
-  return { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5) };
+  return { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5), value: col(6) };
 };
 
 function custom(id: string, source: string, params: Record<string, number> = {}): EngineRequest {
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics.map((d) => d.message).join(" "));
-  const lines = analysis.indicator.plots.map((plot) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle" }));
+  const lines = customOutputs(analysis.indicator);
   return { id, script: { source, params, lines, materials: materialsIn(analysis.indicator.series) } };
 }
 
@@ -99,7 +99,7 @@ test("같은 봉에서 내 지표의 sma와 macd 선은 기본 지표의 선과 
     const byId = new Map(results.map((r) => [r.id, ok(r).draws]));
     drawn = ["ma", "macd", "myMa", "myMacd"].map((id, engine) => drawn[engine]!.map((points, line) => applied(points, byId.get(id)![line]!)));
   };
-  const moved: BarTuple = [bars[100]![0], bars[100]![1], bars[100]![2] + 500, bars[100]![3], bars[100]![4] + 500, bars[100]![5]];
+  const moved: BarTuple = [bars[100]![0], bars[100]![1], bars[100]![2] + 500, bars[100]![3], bars[100]![4] + 500, bars[100]![5], Number.NaN];
   step(send(engines, "preview", moved));
   step(send(engines, "confirm", bars[100]!));
   for (const b of bars.slice(101)) {
@@ -188,4 +188,50 @@ test("불러오기 전에 지운 내 지표는 만들지 않고, 불러오지 �
   create(engines, [custom("kept", "plot(close, \"값\")")], bars.slice(0, 5), null);
   await new Promise((resolve) => setTimeout(resolve));
   expect(emitted[1]).toMatchObject({ type: "created", results: [{ id: "kept", ok: true }] });
+});
+const frameOf = (list: readonly BarTuple[]): Columns => {
+  const weeks = new Map<number, BarTuple[]>();
+  for (const one of list) {
+    const day = Math.floor((one[0] + 32_400) / 86_400);
+    const monday = day - ((day + 3) % 7);
+    weeks.set(monday, [...(weeks.get(monday) ?? []), one]);
+  }
+  return columns([...weeks].map(([monday, days]): BarTuple => [monday * 86_400 - 32_400, days[0]![1], Math.max(...days.map((d) => d[2])), Math.min(...days.map((d) => d[3])), days.at(-1)![4], days.reduce((sum, d) => sum + d[5], 0), Number.NaN]));
+};
+
+const kospiAt = (i: number) => bars[i]![4] + ((i % 3) - 1) * 50;
+const valueAt = (i: number) => (i % 2 === 0 ? Number.NaN : 1_000_000 + i);
+const valued = (i: number) => [...bars[i]!.slice(0, 6), valueAt(i)] as BarTuple;
+
+test("색·표시·채움 열과 긴 봉·재료·거래대금을 한 봉씩 계산한 결과가 처음부터 계산한 결과와 같다", async () => {
+  const source = "plot(close, \"종가\", color=close > kospi)\nplot(value, \"거래대금\")\nmark(close > tf(\"1W\", high), \"돌파\", at=\"above\")\nfill(tf(\"1W\", high), tf(\"1W\", low), \"지난 주\")";
+  const request = custom("mine", source);
+  const frames = { "1W": frameOf(bars.slice(0, 121)) };
+  const run = async (confirmed: number) => {
+    const { engines } = await ready();
+    const out = engines.handle({
+      type: "create", chart: 1, gen: 1, period: "D", cols: columns(Array.from({ length: confirmed }, (_, i) => valued(i))), current: null, engines: [request], frames,
+      materials: { cols: { kospi: Float64Array.from({ length: confirmed }, (_, i) => kospiAt(i)) }, current: {} },
+    });
+    if (out?.type !== "created") throw new Error("created가 아님");
+    return { engines, drawn: made(out.results[0]).draws.map((draw) => applied([], draw)) };
+  };
+  const whole = await run(121);
+  const stepped = await run(90);
+  let drawn = stepped.drawn;
+  for (let i = 90; i < 121; i++) {
+    for (const kind of ["preview", "confirm"] as const) {
+      const out = stepped.engines.handle({ type: "bar", chart: 1, kind, bar: valued(i), materials: { kospi: kospiAt(i) } }) as Extract<FromWorker, { type: "tail" }>;
+      const { draws } = ok(out.results[0]);
+      drawn = drawn.map((points, line) => applied(points, draws[line]!));
+    }
+  }
+  expect(drawn).toEqual(whole.drawn);
+  const [close, value, mark, upper, lower] = whole.drawn;
+  expect(whole.drawn).toHaveLength(5);
+  expect(close!.map((p) => p.up)).toEqual(Array.from({ length: 121 }, (_, i) => bars[i]![4] > kospiAt(i)));
+  expect(value!.slice(0, 4).map((p) => p.v)).toEqual([0, 1, 2, 3].map((i) => (i % 2 === 0 ? bars[i]![4] * bars[i]![5] : valueAt(i))));
+  expect(mark!.some((p) => p.v === 1)).toBe(true);
+  expect(upper!.length).toBeGreaterThan(0);
+  expect(lower!.length).toBe(upper!.length);
 });

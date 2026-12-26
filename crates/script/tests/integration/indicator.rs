@@ -1,14 +1,14 @@
 use indicators::{BarInput, Engine, MaMethod, Spec, ValidSpec};
-use script::builtins::{Builtin, SeriesField};
+use script::builtins::{DrawFunction, SeriesField};
 use script::diagnostic::Diagnostic;
 use script::exec::{Column, Evaluation};
 use script::indicator::{Place, Scale, Tone, View};
 use script::plan::Plan;
-use script::program::Action;
+use script::program::{Action, Period};
 use script::stream::{Bar, IndicatorRun, IndicatorTrace, Materials, RunError};
 use script::{Category, Indicator};
 
-use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition};
+use crate::support::bars::{Rng, Synthetic, assert_close, assert_exact, condition, every_function};
 use crate::support::{compiled, render};
 
 fn indicator(source: &str) -> Indicator {
@@ -19,7 +19,7 @@ fn indicator(source: &str) -> Indicator {
 }
 
 fn bar(bars: &Synthetic, i: usize, program_net: f64) -> Bar {
-    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], materials: Materials::default().with(SeriesField::ProgramNet, program_net) }
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], value: f64::NAN, materials: Materials::default().with(SeriesField::ProgramNet, program_net) }
 }
 
 fn program_net(i: usize) -> f64 {
@@ -93,19 +93,7 @@ fn ichimoku_with_shifted_spans_matches_the_chart_bit_for_bit_and_in_place() {
 }
 
 fn every_drawable() -> Vec<String> {
-    let mut exprs: Vec<String> = Builtin::all()
-        .filter(|b| !b.is_cross_sectional())
-        .map(|b| match b {
-            Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
-            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum | Builtin::Rsi | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
-            Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),
-            Builtin::Count => "count(close > open, 10)".to_string(),
-            Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
-            Builtin::Defined => "defined(sma(close, 30))".to_string(),
-            Builtin::Rising | Builtin::Falling => format!("{}(close, 2)", b.name()),
-            other => format!("{}(close, 10)", other.name()),
-        })
-        .collect();
+    let mut exprs = every_function();
     exprs.extend(
         [
             "stdev(close, 90)",
@@ -135,7 +123,8 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
         .find_map(|a| if let Action::Plot { value, .. } = &a.action { Some(*value) } else { None })
         .expect("plot");
     let plan = Plan::new(&program);
-    let mut evaluation = Evaluation::new(&program, &plan, bars.bars());
+    let days = bars.korean_days();
+    let mut evaluation = Evaluation::new(&program, &plan, bars.bars().with_days(&days).unwrap());
     evaluation.run().unwrap();
     match evaluation.column(id) {
         Some(Column::Series(values)) => values.clone(),
@@ -145,7 +134,7 @@ fn batch(expr: &str, bars: &Synthetic) -> Vec<f64> {
 
 #[test]
 fn every_function_draws_the_same_values_the_backtest_computes() {
-    let bars = Synthetic::new(1_200, 0xfeed);
+    let bars = Synthetic::new(1_200, 0xfeed).spaced(600);
     for expr in every_drawable() {
         let drawn = indicator(&format!("plot({expr}, \"p\")\n"));
         let yes_or_no = drawn.graph.ty(drawn.plots[0].value).is_boolean();
@@ -180,6 +169,30 @@ fn bars_that_arrive_one_at_a_time_give_the_same_values_as_starting_over() {
         assert_eq!(live.len(), 700);
         for (name, (ours, expected)) in lines(&live).iter().zip(&whole).enumerate() {
             assert_exact(&format!("line {name} from {start}"), ours, expected);
+        }
+    }
+}
+
+#[test]
+fn every_function_gives_the_same_values_one_bar_at_a_time_as_all_at_once() {
+    let bars = Synthetic::new(400, 0xbead).spaced(600);
+    let drawable = every_drawable();
+    for chunk in drawable.chunks(16) {
+        let source: String = chunk.iter().enumerate().map(|(i, expr)| format!("plot({expr}, \"{i}\")\n")).collect();
+        let whole = lines(&run(&source, &bars, 400));
+        let mut live = run(&source, &bars, 70);
+        for i in 70..400 {
+            let shown = live.preview(bar(&bars, i, program_net(i))).unwrap();
+            let mut other = bar(&bars, i, -1.0);
+            other.close *= 1.5;
+            other.high = other.high.max(other.close);
+            other.volume *= 3.0;
+            live.preview(other).unwrap();
+            let pushed = live.push_confirmed(bar(&bars, i, program_net(i))).unwrap();
+            assert_exact("preview", &shown, &pushed);
+        }
+        for ((expr, ours), expected) in chunk.iter().zip(lines(&live)).zip(&whole) {
+            assert_exact(expr, &ours, expected);
         }
     }
 }
@@ -308,16 +321,7 @@ fn trading_calls_are_refused_with_what_to_do_instead() {
 
 #[test]
 fn materials_and_functions_the_chart_cannot_compute_are_refused_with_a_way_out() {
-    for (expr, needle) in [
-        ("kospi", "close"),
-        ("kosdaq", "close"),
-        ("market_cap", "value"),
-        ("whale_net", "whale_day"),
-        ("vi_count", "program_net"),
-        ("rank_top(close, 10)", "highest"),
-        ("rank_pct(close)", "highest"),
-        ("tf(\"1W\", close)", "봉 주기"),
-    ] {
+    for (expr, needle) in [("market_cap", "value"), ("rank_top(close, 10)", "highest"), ("rank_pct(close)", "highest")] {
         let name = expr.split('(').next().unwrap();
         refused_once(&format!("{LINE}plot({expr}, \"b\")\n"), 2, &[&format!("`{name}`"), needle]);
     }
@@ -329,7 +333,7 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
     for name in every_language_name() {
         assert_ne!(Mode::Indicator.entry(name).is_some(), Mode::Indicator.unavailable(name).is_some(), "{name}");
         assert_ne!(Mode::Strategy.entry(name).is_some(), Mode::Strategy.unavailable(name).is_some(), "{name}");
-        assert_eq!(Mode::Strategy.unavailable(name).is_some(), SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only), "{name}");
+        assert_eq!(Mode::Strategy.unavailable(name).is_some(), SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || DrawFunction::from_name(name).is_some(), "{name}");
     }
     for blocked in INDICATOR_UNAVAILABLE {
         assert!(every_language_name().any(|n| n == blocked.name), "{}", blocked.name);
@@ -369,8 +373,8 @@ fn mistakes_point_at_their_line_in_words_about_indicator_code() {
     refused_once("plot(clos, \"a\")\n", 1, &["`close`를 뜻했나요"]);
     let syntax = refused("x = (close\n");
     assert!(syntax.iter().all(|e| e.category == Category::Syntax), "{}", render(&syntax));
-    let suggestions = refused("plot(kospy, \"a\")\n");
-    assert!(!suggestions[0].message.contains("`kospi`"), "{}", suggestions[0].message);
+    let suggestions = refused("plot(market_ca, \"a\")\n");
+    assert!(!suggestions[0].message.contains("`market_cap`"), "{}", suggestions[0].message);
 }
 
 #[test]
@@ -384,7 +388,7 @@ fn an_indicator_longer_than_it_can_be_saved_is_an_error_with_the_reason_while_a_
 }
 
 fn at_kst(t: f64, materials: Materials) -> Bar {
-    Bar { t, open: 10.0, high: 10.0, low: 10.0, close: 10.0, volume: 1.0, materials }
+    Bar { t, open: 10.0, high: 10.0, low: 10.0, close: 10.0, volume: 1.0, value: f64::NAN, materials }
 }
 
 #[test]
@@ -470,6 +474,20 @@ fn every_named_top_level_line_and_plot_line_is_a_step_in_line_order_with_the_las
     assert_exact("above", &column(4), &expected);
     assert_exact("plot line", &column(16), run(source, &bars, 40).line(0).unwrap());
     assert!(trace.column(trace.steps().len()).is_none());
+}
+
+#[test]
+fn marks_fills_and_longer_periods_are_steps_and_a_fill_line_answers_both_edges() {
+    let source = "week = tf(\"1W\", high)\nmark(close > open, \"오름\")\nfill(high, low, \"몸\")\nplot(close, \"종가\")\n";
+    let bars = Synthetic::new(20, 5);
+    let trace = traced(source, &bars, 20);
+    assert_eq!(rows(&trace), [(1, Some("week")), (2, None), (3, None), (3, None), (4, None)]);
+    let rising: Vec<f64> = (0..20).map(|i| f64::from(u8::from(bars.close[i] > bars.open[i]))).collect();
+    assert_exact("mark", trace.column(1).unwrap(), &rising);
+    assert_exact("fill upper", trace.column(2).unwrap(), &bars.high);
+    assert_exact("fill lower", trace.column(3).unwrap(), &bars.low);
+    assert!(trace.column(0).unwrap().iter().all(|v| v.is_nan()));
+    assert_eq!(indicator(source).layout().frames, [Period::Week]);
 }
 
 #[test]

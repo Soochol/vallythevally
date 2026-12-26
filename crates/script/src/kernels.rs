@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
 
+use crate::builtins::Builtin;
+
 const NAN: f64 = f64::NAN;
 const REFRESH: usize = 256;
 const EXACT_WINDOW: usize = 64;
@@ -555,4 +557,377 @@ pub(crate) fn sqrt(x: f64) -> f64 {
 
 pub(crate) fn arith_value(v: f64) -> f64 {
     finite_or_nan(v)
+}
+
+const PROFILE_BINS: usize = 40;
+const VALUE_AREA: f64 = 0.7;
+const PROFILE_TIE: f64 = 1e-9;
+
+pub(crate) struct Feed<'a> {
+    pub open: &'a [f64],
+    pub high: &'a [f64],
+    pub low: &'a [f64],
+    pub close: &'a [f64],
+    pub volume: &'a [f64],
+    pub days: Option<&'a [u32]>,
+    pub a: &'a [f64],
+    pub b: &'a [f64],
+}
+
+impl Feed<'_> {
+    fn typical(&self, t: usize) -> f64 {
+        (self.high[t] + self.low[t] + self.close[t]) / 3.0
+    }
+
+    fn starts_day(&self, t: usize) -> bool {
+        t == 0 || self.days.is_none_or(|days| days[t] != days[t - 1])
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Flat {
+    run: usize,
+}
+
+impl Flat {
+    fn step(&mut self, x: &[f64], t: usize, n: usize) -> bool {
+        self.run = if t > 0 && x[t] == x[t - 1] { self.run + 1 } else { 1 };
+        self.run >= n
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Portion {
+    sum: Rolling,
+    positive: Tally,
+}
+
+impl Portion {
+    fn new(n: usize) -> Self {
+        Portion { sum: Rolling::new(n), positive: Tally::new(n) }
+    }
+
+    fn step(&mut self, x: &[f64], t: usize) -> f64 {
+        let positive = self.positive.step(|i| x[i] > 0.0, t);
+        let sum = self.sum.sum(x, t);
+        if sum.is_nan() || positive != 0.0 { sum } else { 0.0 }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Directional {
+    n: usize,
+    seen: usize,
+    range: f64,
+    plus: f64,
+    minus: f64,
+    average: Recursive,
+}
+
+struct DirectionalAt {
+    plus: f64,
+    minus: f64,
+    average: f64,
+}
+
+impl Directional {
+    fn new(n: usize) -> Self {
+        Directional { n, seen: 0, range: 0.0, plus: 0.0, minus: 0.0, average: Recursive::wilder(n) }
+    }
+
+    fn step(&mut self, feed: &Feed, t: usize) -> DirectionalAt {
+        const MISSING: DirectionalAt = DirectionalAt { plus: NAN, minus: NAN, average: NAN };
+        let (high, low) = (feed.high, feed.low);
+        if t == 0 {
+            return MISSING;
+        }
+        let (up, down) = (high[t] - high[t - 1], low[t - 1] - low[t]);
+        let range = true_range_at(high, low, feed.close, t);
+        if up.is_nan() || down.is_nan() || range.is_nan() {
+            return MISSING;
+        }
+        let plus = if up > down && up > 0.0 { up } else { 0.0 };
+        let minus = if down > up && down > 0.0 { down } else { 0.0 };
+        self.seen += 1;
+        let kept = if self.seen <= self.n { 1.0 } else { 1.0 - 1.0 / self.n as f64 };
+        self.range = self.range * kept + range;
+        self.plus = self.plus * kept + plus;
+        self.minus = self.minus * kept + minus;
+        if self.seen < self.n {
+            return MISSING;
+        }
+        let share = |part: f64| if self.range == 0.0 { 0.0 } else { 100.0 * part / self.range };
+        let (plus, minus) = (share(self.plus), share(self.minus));
+        let spread = if plus + minus == 0.0 { 0.0 } else { 100.0 * (plus - minus).abs() / (plus + minus) };
+        DirectionalAt { plus, minus, average: self.average.step(spread) }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Comoment {
+    n: usize,
+    seen: usize,
+    mean_a: f64,
+    mean_b: f64,
+    square_a: f64,
+    square_b: f64,
+    cross: f64,
+    flat_a: Flat,
+    flat_b: Flat,
+}
+
+struct ComomentAt {
+    square_a: f64,
+    square_b: f64,
+    cross: f64,
+}
+
+impl Comoment {
+    fn new(n: usize) -> Self {
+        Comoment { n, seen: 0, mean_a: 0.0, mean_b: 0.0, square_a: 0.0, square_b: 0.0, cross: 0.0, flat_a: Flat::default(), flat_b: Flat::default() }
+    }
+
+    fn step(&mut self, a: &[f64], b: &[f64], t: usize) -> Option<ComomentAt> {
+        let n = self.n;
+        let (flat_a, flat_b) = (self.flat_a.step(a, t, n), self.flat_b.step(b, t, n));
+        if a[t].is_nan() || b[t].is_nan() {
+            self.seen = 0;
+            return None;
+        }
+        self.seen += 1;
+        if self.seen < n {
+            return None;
+        }
+        let nf = n as f64;
+        if n <= EXACT_WINDOW || (self.seen - n).is_multiple_of(n) {
+            let (a, b) = (&a[t + 1 - n..=t], &b[t + 1 - n..=t]);
+            self.mean_a = a.iter().sum::<f64>() / nf;
+            self.mean_b = b.iter().sum::<f64>() / nf;
+            self.square_a = a.iter().map(|v| (v - self.mean_a).powi(2)).sum();
+            self.square_b = b.iter().map(|v| (v - self.mean_b).powi(2)).sum();
+            self.cross = a.iter().zip(b).map(|(x, y)| (x - self.mean_a) * (y - self.mean_b)).sum();
+        } else {
+            let (new_a, old_a, new_b, old_b) = (a[t], a[t - n], b[t], b[t - n]);
+            let (next_a, next_b) = (self.mean_a + (new_a - old_a) / nf, self.mean_b + (new_b - old_b) / nf);
+            self.square_a += (new_a - old_a) * (new_a - next_a + old_a - self.mean_a);
+            self.square_b += (new_b - old_b) * (new_b - next_b + old_b - self.mean_b);
+            self.cross += (new_a - self.mean_a) * (new_b - self.mean_b) - (old_a - self.mean_a) * (old_b - self.mean_b) - (new_a - old_a) * (new_b - old_b) / nf;
+            (self.mean_a, self.mean_b) = (next_a, next_b);
+        }
+        let square_a = if flat_a { 0.0 } else { self.square_a.max(0.0) };
+        let square_b = if flat_b { 0.0 } else { self.square_b.max(0.0) };
+        Some(ComomentAt { square_a, square_b, cross: self.cross })
+    }
+}
+
+struct Levels {
+    busiest: f64,
+    high: f64,
+    low: f64,
+}
+
+fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
+    let from = (t + 1).checked_sub(n)?;
+    let (high, low, volume) = (&feed.high[from..=t], &feed.low[from..=t], &feed.volume[from..=t]);
+    if [high, low, volume].iter().any(|column| column.iter().any(|v| v.is_nan())) || volume.iter().sum::<f64>() == 0.0 {
+        return None;
+    }
+    let top = high.iter().copied().fold(f64::MIN, f64::max);
+    let bottom = low.iter().copied().fold(f64::MAX, f64::min);
+    if top == bottom {
+        return Some(Levels { busiest: top, high: top, low: top });
+    }
+    let width = (top - bottom) / PROFILE_BINS as f64;
+    let bin = |price: f64| (((price - bottom) * PROFILE_BINS as f64 / (top - bottom)) as usize).min(PROFILE_BINS - 1);
+    let edge = |i: usize| if i == PROFILE_BINS { top } else { bottom + i as f64 * width };
+    let mut bins = [0.0; PROFILE_BINS];
+    for ((&high, &low), &volume) in high.iter().zip(low).zip(volume) {
+        if high == low {
+            bins[bin(low)] += volume;
+            continue;
+        }
+        let (first, last) = (bin(low), bin(high));
+        for (i, held) in bins.iter_mut().enumerate().take(last + 1).skip(first) {
+            *held += volume * (high.min(edge(i + 1)) - low.max(edge(i))).max(0.0) / (high - low);
+        }
+    }
+    let more = |a: f64, b: f64| a > b * (1.0 + PROFILE_TIE);
+    let busiest = (1..PROFILE_BINS).fold(0, |best, i| if more(bins[i], bins[best]) { i } else { best });
+    let wanted = bins.iter().sum::<f64>() * VALUE_AREA * (1.0 - PROFILE_TIE);
+    let (mut first, mut last, mut held) = (busiest, busiest, bins[busiest]);
+    while held < wanted && (first > 0 || last + 1 < PROFILE_BINS) {
+        let below = first.checked_sub(1).map(|i| bins[i]);
+        let above = bins.get(last + 1).copied();
+        match (below, above) {
+            (Some(below), Some(above)) if more(below, above) => {
+                first -= 1;
+                held += below;
+            }
+            (_, Some(above)) => {
+                last += 1;
+                held += above;
+            }
+            (Some(below), None) => {
+                first -= 1;
+                held += below;
+            }
+            (None, None) => break,
+        }
+    }
+    Some(Levels { busiest: bottom + (busiest as f64 + 0.5) * width, high: edge(last + 1), low: edge(first) })
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Study {
+    DayTotal(Running),
+    SinceTotal(Option<Running>),
+    Balance(Running),
+    MoneyFlow(Portion, Portion),
+    VolumeAverage(Rolling, Portion),
+    Commodity(usize, Flat),
+    Williams(Extreme, Extreme),
+    Directional(Directional),
+    Keltner(Recursive, Recursive, f64),
+    Donchian(Extreme, Extreme),
+    Candle,
+    Standard(Rolling, Deviation, usize, Flat),
+    Correlation(Comoment),
+    Beta(Comoment),
+    Profile(usize),
+}
+
+impl Study {
+    pub(crate) fn new(builtin: Builtin, n: usize, factor: f64) -> Option<Study> {
+        let extremes = || (Extreme::new(n, Side::Highest), Extreme::new(n, Side::Lowest));
+        Some(match builtin {
+            Builtin::CumDay => Study::DayTotal(Running::default()),
+            Builtin::Since => Study::SinceTotal(None),
+            Builtin::Obv => Study::Balance(Running::default()),
+            Builtin::Mfi => Study::MoneyFlow(Portion::new(n), Portion::new(n)),
+            Builtin::VwapN => Study::VolumeAverage(Rolling::new(n), Portion::new(n)),
+            Builtin::Cci => Study::Commodity(n, Flat::default()),
+            Builtin::WilliamsR => {
+                let (high, low) = extremes();
+                Study::Williams(high, low)
+            }
+            Builtin::Adx | Builtin::DiPlus | Builtin::DiMinus => Study::Directional(Directional::new(n)),
+            Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower => Study::Keltner(Recursive::exponential(n), Recursive::wilder(n), factor),
+            Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower => {
+                let (high, low) = extremes();
+                Study::Donchian(high, low)
+            }
+            Builtin::GapUp | Builtin::GapDown | Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => Study::Candle,
+            Builtin::Zscore => Study::Standard(Rolling::new(n), Deviation::new(n), n, Flat::default()),
+            Builtin::Correlation => Study::Correlation(Comoment::new(n)),
+            Builtin::Beta => Study::Beta(Comoment::new(n)),
+            Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => Study::Profile(n),
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn step(&mut self, builtin: Builtin, feed: &Feed, t: usize, fast: &mut Vec<f64>, slow: &mut Vec<f64>) -> f64 {
+        let (open, high, low, close) = (feed.open, feed.high, feed.low, feed.close);
+        match self {
+            Study::DayTotal(total) => {
+                if feed.starts_day(t) {
+                    *total = Running::default();
+                }
+                total.step(feed.a[t])
+            }
+            Study::SinceTotal(total) => {
+                if feed.a[t] != 0.0 {
+                    *total = Some(Running::default());
+                }
+                total.as_mut().map_or(NAN, |total| total.step(feed.b[t]))
+            }
+            Study::Balance(total) => {
+                let change = close[t] - close[t.saturating_sub(1)];
+                let flow = if change > 0.0 { feed.volume[t] } else if change < 0.0 { -feed.volume[t] } else { change };
+                total.step(flow)
+            }
+            Study::MoneyFlow(rising, falling) => {
+                let change = if t == 0 { NAN } else { feed.typical(t) - feed.typical(t - 1) };
+                let flow = feed.typical(t) * feed.volume[t];
+                fast.push(if change.is_nan() { NAN } else if change > 0.0 { flow } else { 0.0 });
+                slow.push(if change.is_nan() { NAN } else if change < 0.0 { flow } else { 0.0 });
+                let (up, down) = (rising.step(fast, t), falling.step(slow, t));
+                if down == 0.0 && up > 0.0 { 100.0 } else { balance(up, up + down) }
+            }
+            Study::VolumeAverage(amount, volume) => {
+                fast.push(feed.typical(t) * feed.volume[t]);
+                slow.push(feed.volume[t]);
+                let (amount, volume) = (amount.sum(fast, t), volume.step(slow, t));
+                finite_or_nan(amount / volume)
+            }
+            Study::Commodity(n, flat) => {
+                let n = *n;
+                fast.push(feed.typical(t));
+                let still = flat.step(fast, t, n);
+                if t + 1 < n {
+                    return NAN;
+                }
+                let window = &fast[t + 1 - n..=t];
+                let mean = window.iter().sum::<f64>() / n as f64;
+                let deviation = window.iter().map(|v| (v - mean).abs()).sum::<f64>() / n as f64;
+                if still || deviation == 0.0 { 0.0 } else { (fast[t] - mean) / (0.015 * deviation) }
+            }
+            Study::Williams(highest, lowest) => {
+                let (top, bottom) = (highest.step(high, t), lowest.step(low, t));
+                balance(close[t] - bottom, top - bottom) - 100.0
+            }
+            Study::Directional(directional) => {
+                let at = directional.step(feed, t);
+                match builtin {
+                    Builtin::DiPlus => at.plus,
+                    Builtin::DiMinus => at.minus,
+                    _ => at.average,
+                }
+            }
+            Study::Keltner(middle, range, factor) => {
+                let (middle, range) = (middle.step(close[t]), range.step(true_range_at(high, low, close, t)));
+                match builtin {
+                    Builtin::KeltnerUpper => middle + *factor * range,
+                    Builtin::KeltnerLower => middle - *factor * range,
+                    _ => middle,
+                }
+            }
+            Study::Donchian(highest, lowest) => {
+                let (top, bottom) = (highest.step(high, t), lowest.step(low, t));
+                match builtin {
+                    Builtin::DonchianUpper => top,
+                    Builtin::DonchianLower => bottom,
+                    _ => (top + bottom) / 2.0,
+                }
+            }
+            Study::Candle => match builtin {
+                Builtin::GapUp => f64::from(u8::from(t > 0 && open[t] > high[t - 1])),
+                Builtin::GapDown => f64::from(u8::from(t > 0 && open[t] < low[t - 1])),
+                Builtin::Body => (close[t] - open[t]).abs(),
+                Builtin::UpperWick => high[t] - nan_max(open[t], close[t]),
+                _ => nan_min(open[t], close[t]) - low[t],
+            },
+            Study::Standard(mean, spread, n, flat) => {
+                let still = flat.step(feed.a, t, *n);
+                let (mean, spread) = (mean.mean(feed.a, t), spread.step(feed.a, t));
+                if mean.is_nan() {
+                    NAN
+                } else if still || spread == 0.0 {
+                    0.0
+                } else {
+                    (feed.a[t] - mean) / spread
+                }
+            }
+            Study::Correlation(comoment) => comoment.step(feed.a, feed.b, t).map_or(NAN, |at| finite_or_nan(at.cross / (at.square_a * at.square_b).sqrt()).clamp(-1.0, 1.0)),
+            Study::Beta(comoment) => {
+                fast.push(if t == 0 { NAN } else { pct_change_at(feed.a, 1, t) });
+                slow.push(if t == 0 { NAN } else { pct_change_at(feed.b, 1, t) });
+                comoment.step(fast, slow, t).map_or(NAN, |at| finite_or_nan(at.cross / at.square_b))
+            }
+            Study::Profile(n) => profile(feed, *n, t).map_or(NAN, |levels| match builtin {
+                Builtin::VaHigh => levels.high,
+                Builtin::VaLow => levels.low,
+                _ => levels.busiest,
+            }),
+        }
+    }
 }

@@ -138,18 +138,21 @@ function quoteTotalLines(config: IndicatorConfig, spec: SpecOf<"quoteTotals">): 
 }
 
 function anchoredVwap(config: IndicatorConfig, spec: SpecOf<"anchoredVwap">): Drawing | null {
-  if (spec.anchorPreset !== "open" && spec.anchorPreset !== "custom") return null;
+  if (spec.anchorPreset !== "open" && spec.anchorPreset !== "custom" && spec.anchorPreset !== "vi") return null;
   const anchor = spec.anchorPreset === "custom" ? spec.anchorTime : null;
+  const vi = spec.anchorPreset === "vi";
   const amount = anchor === null ? "volume" : "amount";
+  const total = (series: string) => (vi ? `since(anchor, ${series})` : `cum(${series})`);
   const average = [
     `price = ${spec.priceSource === "close" ? "close" : "(high + low + close) / 3"}`,
     ...(anchor === null ? [] : [`amount = volume if time >= ${kstIsoMinute(anchor).replace(/\D/g, "")} else 0`]),
-    `vwap = cum(price * ${amount}) / cum(${amount})`,
+    ...(vi ? ["anchor = shift(vi_count, 1) > 0"] : []),
+    `vwap = ${total(`price * ${amount}`)} / ${total(amount)}`,
   ];
   const center = colored(config, "avwap", "vwap");
   if (!spec.showBands) return { setup: average, lines: [center] };
   return {
-    setup: [...average, `sd = sqrt(max(cum(price * price * ${amount}) / cum(${amount}) - vwap * vwap, 0))`],
+    setup: [...average, `sd = sqrt(max(${total(`price * price * ${amount}`)} / ${total(amount)} - vwap * vwap, 0))`],
     lines: [
       center,
       colored(config, "avwapUpper1", "vwap + sd"),

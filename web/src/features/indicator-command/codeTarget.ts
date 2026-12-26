@@ -12,7 +12,7 @@ export function opensAsCode(spec: IndicatorSpec): boolean {
     case "foreignBrokerFlow":
       return spec.source === "auto";
     case "anchoredVwap":
-      return spec.anchorPreset === "open" || spec.anchorPreset === "custom";
+      return spec.anchorPreset === "open" || spec.anchorPreset === "custom" || spec.anchorPreset === "vi";
     default:
       return true;
   }

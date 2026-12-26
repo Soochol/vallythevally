@@ -46,6 +46,7 @@ input.ci-about:hover { border-color: var(--line); }
 .ci-swatch { display: grid; place-items: center; flex: none; width: var(--ctl-s); height: var(--ctl-s); padding: 0; border: 0; border-radius: var(--r-s); background: none; cursor: pointer; }
 .ci-swatch:hover { background: var(--hover); }
 .ci-swatch i { width: 12px; height: 12px; border-radius: var(--r-s); background: var(--text-3); }
+.ci-swatch i[data-auto="neutral"] { background: var(--text-2); }
 .ci-swatch i[data-auto="signed"] { background: linear-gradient(135deg, var(--up) 50%, var(--down) 50%); }
 .ci-step { display: inline-flex; flex: none; align-items: center; border-radius: var(--r-s); background: var(--raised); }
 .ci-step button { width: var(--ctl-s); height: var(--ctl-s); padding: 0; border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); cursor: pointer; }

@@ -1,3 +1,5 @@
+use crate::graph::ExprId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SeriesField {
     Open,
@@ -39,10 +41,11 @@ pub enum SeriesField {
     Dps,
     DebtRatio,
     Time,
+    Session,
 }
 
 impl SeriesField {
-    pub const ALL: [SeriesField; 39] = [
+    pub const ALL: [SeriesField; 40] = [
         SeriesField::Open,
         SeriesField::High,
         SeriesField::Low,
@@ -82,6 +85,7 @@ impl SeriesField {
         SeriesField::Dps,
         SeriesField::DebtRatio,
         SeriesField::Time,
+        SeriesField::Session,
     ];
 
     pub fn name(self) -> &'static str {
@@ -125,6 +129,7 @@ impl SeriesField {
             SeriesField::Dps => "dps",
             SeriesField::DebtRatio => "debt_ratio",
             SeriesField::Time => "time",
+            SeriesField::Session => "session",
         }
     }
 
@@ -137,7 +142,7 @@ impl SeriesField {
     }
 
     pub fn is_chart_material(self) -> bool {
-        self == SeriesField::ProgramNet || (self.is_chart_only() && self != SeriesField::Time)
+        matches!(self, SeriesField::Kospi | SeriesField::Kosdaq) || self.is_collected() || (self.is_chart_only() && self != SeriesField::Time)
     }
 
     pub fn is_approximate(self) -> bool {
@@ -198,6 +203,33 @@ pub enum Builtin {
     Round,
     RankTop,
     RankPct,
+    CumDay,
+    Since,
+    Obv,
+    Mfi,
+    VwapN,
+    Cci,
+    WilliamsR,
+    Adx,
+    DiPlus,
+    DiMinus,
+    KeltnerUpper,
+    KeltnerMid,
+    KeltnerLower,
+    DonchianUpper,
+    DonchianMid,
+    DonchianLower,
+    GapUp,
+    GapDown,
+    Body,
+    UpperWick,
+    LowerWick,
+    Zscore,
+    Correlation,
+    Beta,
+    Poc,
+    VaHigh,
+    VaLow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,12 +291,19 @@ const COUNT: &[ParamSpec] = &[req("c", Condition), req("n", Length)];
 const BARS_SINCE: &[ParamSpec] = &[req("c", Condition)];
 const X: &[ParamSpec] = &[req("x", Series)];
 const ROUND: &[ParamSpec] = &[req("x", Series), opt("d", Digits, 0.0)];
+const DAY_TOTAL: &[ParamSpec] = &[req("x", Series)];
+const SINCE: &[ParamSpec] = &[req("c", Condition), req("x", Series)];
+const N20: &[ParamSpec] = &[opt("n", Length, 20.0)];
+const N60: &[ParamSpec] = &[opt("n", Length, 60.0)];
+const KELTNER: &[ParamSpec] = &[opt("n", Length, 20.0), opt("k", Number, 2.0)];
+const ZSCORE: &[ParamSpec] = &[req("x", Series), opt("n", Length, 20.0)];
+const PAIR_N: &[ParamSpec] = &[req("a", Series), req("b", Series), req("n", Length)];
 
 const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -> Signature {
     Signature { builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 43] = [
+const SIGNATURES: [Signature; 70] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -308,6 +347,33 @@ const SIGNATURES: [Signature; 43] = [
     sig(Builtin::RankTop, X_N, Returns::Condition),
     sig(Builtin::RankPct, X, Returns::Series),
     sig(Builtin::Cum, X, Returns::Series),
+    sig(Builtin::CumDay, DAY_TOTAL, Returns::Series),
+    sig(Builtin::Since, SINCE, Returns::Series),
+    sig(Builtin::Obv, NONE, Returns::Series),
+    sig(Builtin::Mfi, ATR, Returns::Series),
+    sig(Builtin::VwapN, N20, Returns::Series),
+    sig(Builtin::Cci, N20, Returns::Series),
+    sig(Builtin::WilliamsR, ATR, Returns::Series),
+    sig(Builtin::Adx, ATR, Returns::Series),
+    sig(Builtin::DiPlus, ATR, Returns::Series),
+    sig(Builtin::DiMinus, ATR, Returns::Series),
+    sig(Builtin::KeltnerUpper, KELTNER, Returns::Series),
+    sig(Builtin::KeltnerMid, KELTNER, Returns::Series),
+    sig(Builtin::KeltnerLower, KELTNER, Returns::Series),
+    sig(Builtin::DonchianUpper, N20, Returns::Series),
+    sig(Builtin::DonchianMid, N20, Returns::Series),
+    sig(Builtin::DonchianLower, N20, Returns::Series),
+    sig(Builtin::GapUp, NONE, Returns::Condition),
+    sig(Builtin::GapDown, NONE, Returns::Condition),
+    sig(Builtin::Body, NONE, Returns::Series),
+    sig(Builtin::UpperWick, NONE, Returns::Series),
+    sig(Builtin::LowerWick, NONE, Returns::Series),
+    sig(Builtin::Zscore, ZSCORE, Returns::Series),
+    sig(Builtin::Correlation, PAIR_N, Returns::Series),
+    sig(Builtin::Beta, PAIR_N, Returns::Series),
+    sig(Builtin::Poc, N60, Returns::Series),
+    sig(Builtin::VaHigh, N60, Returns::Series),
+    sig(Builtin::VaLow, N60, Returns::Series),
 ];
 
 impl Builtin {
@@ -356,6 +422,33 @@ impl Builtin {
             Builtin::Round => "round",
             Builtin::RankTop => "rank_top",
             Builtin::RankPct => "rank_pct",
+            Builtin::CumDay => "cum_day",
+            Builtin::Since => "since",
+            Builtin::Obv => "obv",
+            Builtin::Mfi => "mfi",
+            Builtin::VwapN => "vwap_n",
+            Builtin::Cci => "cci",
+            Builtin::WilliamsR => "williams_r",
+            Builtin::Adx => "adx",
+            Builtin::DiPlus => "di_plus",
+            Builtin::DiMinus => "di_minus",
+            Builtin::KeltnerUpper => "keltner_upper",
+            Builtin::KeltnerMid => "keltner_mid",
+            Builtin::KeltnerLower => "keltner_lower",
+            Builtin::DonchianUpper => "donchian_upper",
+            Builtin::DonchianMid => "donchian_mid",
+            Builtin::DonchianLower => "donchian_lower",
+            Builtin::GapUp => "gap_up",
+            Builtin::GapDown => "gap_down",
+            Builtin::Body => "body",
+            Builtin::UpperWick => "upper_wick",
+            Builtin::LowerWick => "lower_wick",
+            Builtin::Zscore => "zscore",
+            Builtin::Correlation => "correlation",
+            Builtin::Beta => "beta",
+            Builtin::Poc => "poc",
+            Builtin::VaHigh => "va_high",
+            Builtin::VaLow => "va_low",
         }
     }
 
@@ -363,8 +456,25 @@ impl Builtin {
         matches!(self, Builtin::RankTop | Builtin::RankPct)
     }
 
-    pub fn reads_bars(self) -> bool {
-        matches!(self, Builtin::StochK | Builtin::StochD | Builtin::TrueRange | Builtin::Atr | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB)
+    fn yields_to_user(self) -> bool {
+        matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow)
+    }
+
+    pub(crate) fn operands(self, args: &[ExprId]) -> Operands {
+        let mut operands = Operands::default();
+        let params = SIGNATURES.iter().find(|s| s.builtin == self).map_or(NONE, |s| s.params);
+        for (spec, &arg) in params.iter().zip(args) {
+            match spec.kind {
+                ArgKind::Series | ArgKind::Condition => {
+                    let slot = if operands.a.is_none() { &mut operands.a } else { &mut operands.b };
+                    *slot = Some(arg);
+                }
+                ArgKind::Length => operands.length = Some(arg),
+                ArgKind::Number => operands.factor = Some(arg),
+                ArgKind::Lag | ArgKind::Digits => {}
+            }
+        }
+        operands
     }
 
     pub fn all() -> impl Iterator<Item = Builtin> {
@@ -377,21 +487,60 @@ pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
 }
 
 pub(crate) fn shift_signature() -> &'static Signature {
-    &SIGNATURES[26]
+    signature(Builtin::Shift.name()).expect("`shift`는 서명표에 있다")
 }
 
 pub(crate) fn can_be_renamed(name: &str) -> bool {
-    name == Builtin::Cum.name() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only)
+    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Operands {
+    pub a: Option<ExprId>,
+    pub b: Option<ExprId>,
+    pub length: Option<ExprId>,
+    pub factor: Option<ExprId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawFunction {
+    Mark,
+    Fill,
+}
+
+impl DrawFunction {
+    pub const ALL: [DrawFunction; 2] = [DrawFunction::Mark, DrawFunction::Fill];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            DrawFunction::Mark => "mark",
+            DrawFunction::Fill => "fill",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<DrawFunction> {
+        DrawFunction::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    pub(crate) fn params(self) -> &'static [&'static str] {
+        match self {
+            DrawFunction::Mark => &["c", "label", "at"],
+            DrawFunction::Fill => &["a", "b", "label"],
+        }
+    }
+
+    pub(crate) fn positional(self) -> usize {
+        match self {
+            DrawFunction::Mark => 2,
+            DrawFunction::Fill => 3,
+        }
+    }
 }
 
 pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile", "input", "print", "globals", "locals", "vars", "getattr", "setattr", "delattr", "__import__"];
 
 
 pub(crate) const TF: &str = "tf";
-
-pub(crate) const NOT_YET_FUNCTIONS: [&str; 22] = [
-    "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyFunction {

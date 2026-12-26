@@ -8,7 +8,7 @@ fn bars_page_json_shape() {
         symbol: SymbolCode("IDX:001".into()),
         venue: None,
         period: Period::Day,
-        bars: vec![Bar { t: UnixSeconds(1_793_890_800), o: 5263.26, h: 5269.1, l: 4911.28, c: 5059.69, v: 323_267 }],
+        bars: vec![Bar { t: UnixSeconds(1_793_890_800), o: 5263.26, h: 5269.1, l: 4911.28, c: 5059.69, v: 323_267, a: None }],
         current: None,
         next_before: Some(UnixSeconds(1_793_890_800)),
         seq: None,
@@ -175,7 +175,7 @@ fn websocket_message_json_shape() {
     assert_eq!(null_watch, ClientMessage::Watch { symbols: vec![], venue: None });
 
     let status = ConnectionStatus { realtime: RealtimeState::Reconnecting, since: UnixSeconds(1_794_182_400), backfilling: true, market_closed_today: None };
-    let bar = Bar { t: UnixSeconds(1_794_182_400), o: 1.0, h: 2.0, l: 1.0, c: 2.0, v: 3 };
+    let bar = Bar { t: UnixSeconds(1_794_182_400), o: 1.0, h: 2.0, l: 1.0, c: 2.0, v: 3, a: None };
     let cases = [
         (
             ServerMessage::Hello { protocol: 1, server_time: UnixSeconds(5), status },

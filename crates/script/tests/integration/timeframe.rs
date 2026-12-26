@@ -8,6 +8,13 @@ use support::bars::{Synthetic, plotted};
 use support::has;
 
 const WEEK: usize = 5;
+const OUTSIDE: &str = "바깥에서 만든 계열 변수는 쓸 수 없으니";
+const CALLS_WITHOUT_SERIES: [&str; 31] = [
+    "atr(3)", "true_range()", "stoch_k(3, 2, 2)", "stoch_d(3, 2, 2)", "ichimoku_conversion(3)", "ichimoku_base(3)", "ichimoku_span_a(2, 3)", "ichimoku_span_b(4)",
+    "obv()", "mfi(3)", "vwap_n(3)", "cci(3)", "williams_r(3)", "adx(3)", "di_plus(3)", "di_minus(3)", "keltner_upper(3)", "keltner_mid(3)", "keltner_lower(3)",
+    "donchian_upper(3)", "donchian_mid(3)", "donchian_lower(3)", "body()", "upper_wick()", "lower_wick()", "poc(3)", "va_high(3)", "va_low(3)", "cum(1)", "cum_day(1)", "sum(1, 3)",
+];
+const CONDITIONS_WITHOUT_SERIES: [&str; 2] = ["gap_up()", "gap_down()"];
 
 fn weekly(days: &Synthetic) -> Synthetic {
     let mut week = days.clone();
@@ -123,7 +130,7 @@ fn tf_conditions_come_down_too_and_missing_frames_are_an_error() {
 
 #[test]
 fn mixing_periods_or_using_outer_series_inside_tf_is_refused() {
-    has("fast = sma(close, 5)\nbuy(when=tf(\"1W\", close - fast) > 0)\n", Category::Invalid, "봉 주기가 다른 계열을 한 식에 섞을 수 없습니다");
+    has("fast = sma(close, 5)\nbuy(when=tf(\"1W\", close - fast) > 0)\n", Category::Invalid, OUTSIDE);
     support::compiled("x = close > tf(\"1W\", close)\nbuy(when=x)\n");
     has("fast = sma(close, 5)\nbuy(when=tf(\"1W\", fast) > 0)\n", Category::Invalid, "`tf` 안의 식은 그 주기의 봉으로 계산합니다");
     has("buy(when=tf(\"1W\", close > open + close.shift(1) * 0) and tf(\"1M\", close > tf(\"1W\", close)))\n", Category::Invalid, "`tf` 안에 `tf`를 다시 쓸 수 없습니다");
@@ -132,4 +139,55 @@ fn mixing_periods_or_using_outer_series_inside_tf_is_refused() {
     has("tf = 3\nbuy(when=close > tf)\n", Category::Invalid, "내장 이름이라 새 값을 줄 수 없습니다");
     let program = support::compiled("def wide(n):\n    return highest(high, n)\nbuy(when=close > tf(\"1W\", wide(4)) and close > wide(4))\n");
     assert_eq!(program.graph.periods(), [Period::Week]);
+}
+
+#[test]
+fn a_bar_reading_call_kept_in_a_variable_outside_tf_is_refused_inside_it() {
+    for call in CALLS_WITHOUT_SERIES {
+        for inner in ["close - x", "x", "x * 2", "sma(x, 2)"] {
+            has(&format!("x = {call}\nplot(tf(\"1W\", {inner}), \"p\")\nbuy(when=close > open)\n"), Category::Invalid, OUTSIDE);
+        }
+        has(&format!("x = {call}\ndef gap():\n    return close - x\nplot(tf(\"1W\", gap()), \"p\")\nbuy(when=close > open)\n"), Category::Invalid, OUTSIDE);
+    }
+    for call in CONDITIONS_WITHOUT_SERIES {
+        for inner in ["x", "x and close > open", "count(x, 3)"] {
+            has(&format!("x = {call}\nplot(tf(\"1W\", {inner}), \"p\")\nbuy(when=close > open)\n"), Category::Invalid, OUTSIDE);
+        }
+    }
+}
+
+#[test]
+fn every_function_that_needs_no_series_argument_is_in_the_refusal_list() {
+    let name_of = |call: &'static str| call.split('(').next().unwrap();
+    let listed: Vec<&str> = CALLS_WITHOUT_SERIES.into_iter().chain(CONDITIONS_WITHOUT_SERIES).map(name_of).collect();
+    let mut found = 0;
+    for name in script::builtins::Builtin::all().map(|b| b.name()) {
+        let signature = script::catalog::find(name).unwrap().signature;
+        let params = signature.trim_start_matches(name).trim_matches(['(', ')']);
+        if params.is_empty() || params.split(", ").all(|param| param.contains('=')) {
+            assert!(listed.contains(&name), "{name}");
+            found += 1;
+        }
+    }
+    assert_eq!(found, 30);
+}
+
+#[test]
+fn a_call_written_inside_tf_or_in_a_def_is_computed_on_the_higher_bars() {
+    let days = Synthetic::new(60, 5);
+    let week = weekly(&days);
+    for call in CALLS_WITHOUT_SERIES {
+        let (program, id) = plotted(&format!("plot({call}, \"p\")\nbuy(when=close > open)\n"));
+        let plan = Plan::new(&program);
+        let mut on_weeks = Evaluation::new(&program, &plan, week.bars());
+        on_weeks.run().unwrap();
+        let weekly_values = values(on_weeks.column(id).cloned().unwrap());
+        let inside = values(run(&format!("plot(tf(\"1W\", {call}), \"p\")\nbuy(when=close > open)\n"), &days, &week));
+        let through_def = values(run(&format!("def made():\n    return {call}\nplot(tf(\"1W\", made()), \"p\")\nbuy(when=close > open)\n"), &days, &week));
+        for t in 0..days.close.len() {
+            let expected = if t < WEEK { f64::NAN } else { weekly_values[t / WEEK - 1] };
+            assert_eq!(inside[t].to_bits(), expected.to_bits(), "{call} {t}");
+            assert_eq!(through_def[t].to_bits(), expected.to_bits(), "def {call} {t}");
+        }
+    }
 }

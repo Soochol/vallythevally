@@ -67,7 +67,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
     })
     .sort((a, b) => FINDER_CATEGORIES.indexOf(a.category) - FINDER_CATEGORIES.indexOf(b.category)), [settings, input]);
   const customRows = useMemo((): CustomRow[] => library
-    .filter((entry) => query === "" || highlight(entry.name, query).some((part) => part.match))
+    .filter((entry) => query === "" || [entry.name, entry.description ?? ""].some((text) => highlight(text, query).some((part) => part.match)))
     .map((entry) => ({ kind: "custom", key: `custom:${entry.id}`, category: MINE_CATEGORY, entry })), [library, query]);
   const rows: Row[] = comparing ? compare.rows : [...kindRows, ...customRows];
 

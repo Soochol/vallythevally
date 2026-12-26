@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::indicator::Indicator;
+use crate::indicator::{Indicator, MarkAt};
 use crate::limits;
 use josa::{particle, toward};
 use crate::program::{Action, Holdout, Param, Period, Program, Sizing};
@@ -192,6 +192,33 @@ impl Phrases<'_> {
             Builtin::Round => format!("{} 반올림", x(0)),
             Builtin::RankTop => format!("그날 {} 상위 {}종목", of(&x(0)), self.number(args[1]).unwrap_or_default()),
             Builtin::RankPct => format!("그날 {} 백분위", of(&x(0))),
+            Builtin::CumDay => format!("{} 당일 누적", x(0)),
+            Builtin::Since => format!("({}) 봉부터 {} 누적", x(0), x(1)),
+            Builtin::Obv => "OBV".into(),
+            Builtin::Mfi => format!("{} MFI", n(0)),
+            Builtin::VwapN => format!("{} 거래량 가중 평균 가격", n(0)),
+            Builtin::Cci => format!("{} CCI", n(0)),
+            Builtin::WilliamsR => format!("{} 윌리엄스 %R", n(0)),
+            Builtin::Adx => format!("{} ADX", n(0)),
+            Builtin::DiPlus => format!("{} +DI", n(0)),
+            Builtin::DiMinus => format!("{} -DI", n(0)),
+            Builtin::KeltnerUpper => format!("{} 켈트너 위 선", n(0)),
+            Builtin::KeltnerMid => format!("{} 켈트너 가운데 선", n(0)),
+            Builtin::KeltnerLower => format!("{} 켈트너 아래 선", n(0)),
+            Builtin::DonchianUpper => format!("{} 돈치안 위 선", n(0)),
+            Builtin::DonchianMid => format!("{} 돈치안 가운데 선", n(0)),
+            Builtin::DonchianLower => format!("{} 돈치안 아래 선", n(0)),
+            Builtin::GapUp => "갭 상승".into(),
+            Builtin::GapDown => "갭 하락".into(),
+            Builtin::Body => "봉 몸통 길이".into(),
+            Builtin::UpperWick => "윗꼬리 길이".into(),
+            Builtin::LowerWick => "아랫꼬리 길이".into(),
+            Builtin::Zscore => format!("{} {} z점수", of(&x(0)), n(1)),
+            Builtin::Correlation => format!("{} {} {} 상관계수", with(&x(0)), of(&x(1)), n(2)),
+            Builtin::Beta => format!("{} 대비 {} {} 베타", x(1), of(&x(0)), n(2)),
+            Builtin::Poc => format!("{} 매물 중심 가격", n(0)),
+            Builtin::VaHigh => format!("{} 매물 구간 위 가격", n(0)),
+            Builtin::VaLow => format!("{} 매물 구간 아래 가격", n(0)),
         }
     }
 }
@@ -237,6 +264,7 @@ fn series_name(field: SeriesField) -> &'static str {
         SeriesField::Dps => "주당 배당금",
         SeriesField::DebtRatio => "부채비율",
         SeriesField::Time => "봉 시각",
+        SeriesField::Session => "장 구분",
     }
 }
 
@@ -277,25 +305,31 @@ fn won(amount: f64) -> String {
 
 pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
     let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0) };
-    let mut lines: Vec<SummaryLine> = indicator
-        .plots
-        .iter()
-        .map(|plot| {
-            let moved = match plot.shift {
-                0 => String::new(),
-                ahead @ 1.. => format!(", {ahead}봉 앞으로 옮겨"),
-                behind => format!(", {}봉 뒤로 옮겨", behind.unsigned_abs()),
-            };
-            let scaled = if plot.own_scale { ", 눈금은 따로" } else { "" };
-            SummaryLine { line: plot.span.start.line, text: format!("차트에 그리기: {}{moved}{scaled}", phrases.phrase(plot.value)) }
-        })
-        .collect();
+    let plots = indicator.plots.iter().map(|plot| {
+        let moved = match plot.shift {
+            0 => String::new(),
+            ahead @ 1.. => format!(", {ahead}봉 앞으로 옮겨"),
+            behind => format!(", {}봉 뒤로 옮겨", behind.unsigned_abs()),
+        };
+        let scaled = if plot.own_scale { ", 눈금은 따로" } else { "" };
+        let colored = plot.color.map(|when| format!(", {}일 때 색을 바꿔", phrases.phrase(when))).unwrap_or_default();
+        SummaryLine { line: plot.span.start.line, text: format!("차트에 그리기: {}{moved}{scaled}{colored}", phrases.phrase(plot.value)) }
+    });
+    let marks = indicator.marks.iter().map(|mark| {
+        let side = match mark.at {
+            MarkAt::Above => "위",
+            MarkAt::Below => "아래",
+        };
+        SummaryLine { line: mark.span.start.line, text: format!("차트에 표시: {}일 때 봉 {side}에 「{}」", phrases.phrase(mark.when), mark.label) }
+    });
+    let fills = indicator.fills.iter().map(|fill| SummaryLine { line: fill.span.start.line, text: format!("차트에 칠하기: {} {} 사이", with(&phrases.phrase(fill.upper)), phrases.phrase(fill.lower)) });
+    let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).collect();
     let mut room = limits::EXPANDED_NODES;
     lines.extend(indicator.steps.iter().filter_map(|step| {
         let name = step.name.as_deref()?;
         Some(SummaryLine { line: step.line, text: format!("{name}: {}", phrases.named(name, step.value, &mut room)) })
     }));
-    lines.sort_by_key(|l| l.line);
+    lines.sort_by_key(|line| line.line);
     lines
 }
 

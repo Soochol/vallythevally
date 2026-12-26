@@ -48,6 +48,14 @@ describe("PR 14 문법", () => {
   });
 });
 
+describe("tf 밖에서 만든 변수", () => {
+  it("인수에 계열이 없는 함수를 담은 변수도 고칠 자리와 방법을 알려 준다", () => {
+    const analysis = script.analyze('x = atr(3)\nbuy(when=tf("1W", close - x) > 0)\n');
+    expect(!analysis.ok && analysis.diagnostics).toMatchObject([{ line: 2, col: 19, message: expect.stringContaining("안에서 계열을 직접 쓰세요") }]);
+    expect(script.analyze('buy(when=tf("1W", close - atr(3)) > 0)\n').ok).toBe(true);
+  });
+});
+
 describe("PR 15 문법", () => {
   it("추가 매수·분할 익절·리스크 사이징·리밸런싱을 읽고 요약한다", () => {
     const source = [

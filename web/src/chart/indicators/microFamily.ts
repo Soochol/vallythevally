@@ -61,7 +61,7 @@ import {
   specLines,
   specName,
 } from "./kinds";
-import { type ForeignBrokerMaterial, type ProgramMaterial, type TapeMaterial, type TierMaterial, usesFamily, usesProgramShare } from "./materials";
+import { type ForeignBrokerMaterial, type ProgramMaterial, type TapeMaterial, type TierMaterial, netOfDayTotals, usesFamily, usesProgramShare } from "./materials";
 import type { IndicatorRow, LegendValue } from "./layer";
 import {
   applyLiveTradeToTape,
@@ -868,7 +868,11 @@ export class MicroIndicatorController {
     });
   }
 
-  tierMaterial(name: TierMaterial, bars: readonly Bar[]): Float64Array {
+  tierMaterial(name: TierMaterial | "whale_net", bars: readonly Bar[]): Float64Array {
+    if (name === "whale_net") {
+      const nets = netOfDayTotals(new Map([...this.cvd.points].map(([t, point]) => [t, TIER_VALUE.whale_day(point)])));
+      return Float64Array.from(bars, (bar) => nets.get(bar.t) ?? Number.NaN);
+    }
     const read = TIER_VALUE[name];
     return Float64Array.from(bars, (bar) => {
       const point = this.cvd.points.get(bar.t);

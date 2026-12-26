@@ -539,6 +539,16 @@ describe("지수 봉 조회 주기", () => {
     expect(h.asked).toHaveLength(1);
   });
 
+  test("일봉의 실제 거래대금은 조회한 뒤 늘어난 거래량만큼 함께 늘어난다", async () => {
+    const h = harness("D", kst("10:00:00"), () => page([], { ...bar(sec("00:00:00"), [2_500, 2_500, 2_500, 2_500], 1_000), a: 5_000_000_000 }));
+    await settle();
+    await h.tickEverySecond(kst("10:05:00"), () => 2_510);
+    const last = h.last() as Extract<SubEvent, { type: "bar" }>;
+    expect(h.asked).toHaveLength(1);
+    expect(last.bar.v).toBeGreaterThan(1_000);
+    expect(last.bar.a! / last.bar.v).toBeCloseTo(5_000_000, 0);
+  });
+
   test("닫으면 실시간 구독과 조회를 모두 멈춘다", async () => {
     const h = harness("1m", kst("10:00:00"), steady);
     await settle();

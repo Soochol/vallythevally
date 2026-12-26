@@ -31,6 +31,11 @@ const PLACES = [
   { value: "panel", label: "아래 패널" },
 ] as const satisfies readonly SegmentedOption<"price" | "panel">[];
 
+const SHOWN = [
+  { value: "shown", label: "보임" },
+  { value: "hidden", label: "숨김" },
+] as const satisfies readonly SegmentedOption<"shown" | "hidden">[];
+
 const widthChoice = (width: number | undefined): "1" | "2" | "3" => (width === undefined || width < 1.5 ? "1" : width < 2.5 ? "2" : "3");
 
 export const useCustomEntry = (indicatorId: string | null): LibraryEntry | undefined =>
@@ -83,7 +88,8 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
   const more = useColorMore();
   const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, plot.label) ?? {};
   const view = chosen.view ?? plot.view;
-  const toned = coloredByValue(plot, view);
+  const toned = plot.colored || coloredByValue(plot, view);
+  const follow = plot.colored ? "상승 색 따르기" : plot.tone === "candle" ? "봉 색 따르기" : "오름·내림 색 따르기";
   const patch = (next: CustomPlotStyle) =>
     useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [plot.label]: next } } });
   const { color: _color, ...uncolored } = chosen;
@@ -102,7 +108,7 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
       {toned && (
         <Row label="색">
           <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(slot) } : uncolored)}>
-            {chosen.color !== undefined ? (plot.tone === "candle" ? "봉 색 따르기" : "오름·내림 색 따르기") : "한 가지 색 고르기"}
+            {chosen.color !== undefined ? follow : plot.colored ? "참일 때 색 고르기" : "한 가지 색 고르기"}
           </button>
         </Row>
       )}
@@ -113,6 +119,45 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
           theme={DASHED_INDICATOR_SWATCHES}
           legacyTheme={LEGACY_INDICATOR_SWATCHES}
           width={Number(widthChoice(chosen.width))}
+          more={more}
+          startFolded
+          adaptContrast
+          onChange={(color) => patch({ ...chosen, color })}
+        />
+      )}
+    </section>
+  );
+}
+
+function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId; config: IndicatorConfig; kind: "표시" | "채움"; label: string; follow: string }) {
+  const ids = useId();
+  const more = useColorMore();
+  const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, label) ?? {};
+  const hidden = chosen.view === "hidden";
+  const patch = (next: CustomPlotStyle) =>
+    useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [label]: next } } });
+  const { color: _color, ...uncolored } = chosen;
+  const { view: _view, ...visible } = chosen;
+
+  return (
+    <section aria-labelledby={ids} className="ind-form-sec">
+      <h4 id={ids} className="ind-form-heading">{kind} {label}</h4>
+      <Row label="보기">
+        <Segmented label={`${label} 보기`} mode="pressed" variant="plain" size="xs" options={SHOWN} value={hidden ? "hidden" : "shown"} onChange={(next) => patch(next === "hidden" ? { ...chosen, view: "hidden" } : visible)} />
+      </Row>
+      {!hidden && (
+        <Row label="색">
+          <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(0) } : uncolored)}>
+            {chosen.color !== undefined ? follow : "한 가지 색 고르기"}
+          </button>
+        </Row>
+      )}
+      {!hidden && chosen.color !== undefined && (
+        <ColorTable
+          label={`${label} 색`}
+          value={chosen.color}
+          theme={DASHED_INDICATOR_SWATCHES}
+          legacyTheme={LEGACY_INDICATOR_SWATCHES}
           more={more}
           startFolded
           adaptContrast
@@ -139,11 +184,15 @@ export function CustomSettings({ cellId, configId, field = null }: { cellId: Win
         </section>
       )}
       {definition.plots.map((plot, slot) => <CustomLine key={plot.label} cellId={cellId} config={config} plot={plot} slot={slot} />)}
-      <section aria-label="그리는 자리" className="ind-form-sec">
-        <Row label="그리는 자리">
-          <Segmented label="그리는 자리" mode="pressed" variant="plain" size="xs" options={PLACES} value={config.panel === "price" ? "price" : "panel"} onChange={(place) => useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, place)} />
-        </Row>
-      </section>
+      {definition.marks.map(({ label }) => <CustomShape key={label} cellId={cellId} config={config} kind="표시" label={label} follow="글자 색 따르기" />)}
+      {definition.fills.map(({ label }) => <CustomShape key={label} cellId={cellId} config={config} kind="채움" label={label} follow="오름·내림 색 따르기" />)}
+      {definition.plots.length + definition.fills.length > 0 && (
+        <section aria-label="그리는 자리" className="ind-form-sec">
+          <Row label="그리는 자리">
+            <Segmented label="그리는 자리" mode="pressed" variant="plain" size="xs" options={PLACES} value={config.panel === "price" ? "price" : "panel"} onChange={(place) => useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, place)} />
+          </Row>
+        </section>
+      )}
     </div>
   );
 }

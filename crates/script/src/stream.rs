@@ -2,12 +2,14 @@ use std::fmt;
 
 use crate::ast::CompareOp;
 use crate::builtins::{Builtin, SeriesField};
+use crate::calendar::{self, ChartBase};
 use crate::exec::{ExecError, arith_checked, compare};
-use crate::graph::{ExprId, Node};
+use crate::graph::{ExprId, Frame, Node};
 use crate::indicator::{Indicator, Step};
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::reachable;
+use crate::program::Period;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bar {
@@ -17,7 +19,14 @@ pub struct Bar {
     pub low: f64,
     pub close: f64,
     pub volume: f64,
+    pub value: f64,
     pub materials: Materials,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartFrame {
+    pub period: Period,
+    pub bars: Vec<Bar>,
 }
 
 const FIELDS: usize = SeriesField::ALL.len();
@@ -40,24 +49,6 @@ impl Materials {
     fn get(&self, field: SeriesField) -> f64 {
         self.0[field as usize]
     }
-}
-
-const KST_OFFSET_SECONDS: i64 = 9 * 3600;
-const DAY_SECONDS: i64 = 86_400;
-
-fn kst_clock(t: f64) -> f64 {
-    let local = t.floor() as i64 + KST_OFFSET_SECONDS;
-    let (days, second) = (local.div_euclid(DAY_SECONDS), local.rem_euclid(DAY_SECONDS));
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let from_march = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
-    let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    ((((year * 100 + month) * 100 + day) * 100 + second / 3600) * 100 + second % 3600 / 60) as f64
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +89,7 @@ enum State {
     Tally(k::Tally),
     Since(k::Since),
     Running(k::Running),
+    Study(k::Study),
 }
 
 #[derive(Debug)]
@@ -108,105 +100,138 @@ struct Cell {
     slow: Vec<f64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Tape {
-    indicator: Indicator,
-    params: Vec<f64>,
     open: Vec<f64>,
     high: Vec<f64>,
     low: Vec<f64>,
     close: Vec<f64>,
     volume: Vec<f64>,
     value: Vec<f64>,
+    days: Option<Vec<u32>>,
     materials: Vec<(SeriesField, Vec<f64>)>,
     columns: Vec<Vec<f64>>,
+    last_t: Option<f64>,
+}
+
+#[derive(Debug)]
+struct Higher {
+    period: Period,
+    ends: Vec<i64>,
+    tape: Tape,
+}
+
+#[derive(Debug)]
+struct Script {
+    indicator: Indicator,
+    params: Vec<f64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Below<'a> {
+    base: ChartBase,
+    higher: &'a [Higher],
 }
 
 #[derive(Debug)]
 pub struct IndicatorRun {
+    script: Script,
+    base: ChartBase,
+    higher: Vec<Higher>,
+    outputs: Vec<ExprId>,
     tape: Tape,
     cells: Vec<Cell>,
-    last_t: Option<f64>,
 }
 
 impl IndicatorRun {
     pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        let roots: Vec<ExprId> = indicator.plots.iter().map(|p| p.value).collect();
-        IndicatorRun::computing(roots, indicator, params, bars)
+        Self::with_frames(indicator, params, ChartBase::Day, Vec::new(), bars)
     }
 
-    fn computing(roots: Vec<ExprId>, indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        let order = reachable(&indicator.graph, roots);
+    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        Self::computing(indicator.outputs(), indicator, params, base, frames, bars)
+    }
+
+    fn computing(outputs: Vec<ExprId>, indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        let used = reachable(&indicator.graph, outputs.iter().copied());
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
-        let columns = vec![Vec::new(); indicator.graph.len()];
-        let materials = order
-            .iter()
-            .filter_map(|&id| match indicator.graph.node(id) {
-                Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some((*field, Vec::new())),
-                _ => None,
-            })
-            .collect();
-        let tape = Tape { indicator, params, open: Vec::new(), high: Vec::new(), low: Vec::new(), close: Vec::new(), volume: Vec::new(), value: Vec::new(), materials, columns };
-        let scalars = tape.scalars(&order);
-        let mut cells = Vec::with_capacity(order.len());
-        for &id in &order {
-            cells.push(Cell { id, state: tape.state(id, &scalars).map_err(RunError::Exec)?, fast: Vec::new(), slow: Vec::new() });
-        }
-        let mut run = IndicatorRun { tape, cells, last_t: None };
-        for bar in bars {
-            run.check_next(&bar)?;
-            run.last_t = Some(bar.t);
-            run.tape.push_bar(&bar);
-        }
-        let len = run.tape.close.len();
-        for cell in &mut run.cells {
-            for t in 0..len {
-                let v = run.tape.step(cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
-                run.tape.columns[cell.id.index()].push(v);
+        let script = Script { indicator, params };
+        let graph = &script.indicator.graph;
+
+        let mut higher: Vec<Higher> = Vec::new();
+        for period in Period::ALL {
+            let roots: Vec<ExprId> = used
+                .iter()
+                .filter_map(|&id| match graph.node(id) {
+                    Node::Tf(wanted, inner) if *wanted == period => Some(*inner),
+                    _ => None,
+                })
+                .collect();
+            if roots.is_empty() {
+                continue;
             }
+            let order = reachable(graph, roots);
+            let mut tape = script.tape(&order, None);
+            let mut ends = Vec::new();
+            for bar in frames.iter().filter(|frame| frame.period == period).flat_map(|frame| &frame.bars) {
+                tape.push_next(bar)?;
+                ends.push(calendar::next_start(period, calendar::kst_day(bar.t)));
+            }
+            let mut cells = script.cells(&order).map_err(RunError::Exec)?;
+            script.settle(&mut cells, &mut tape, Below { base, higher: &[] });
+            higher.push(Higher { period, ends, tape });
         }
-        Ok(run)
+
+        let order: Vec<ExprId> = used.into_iter().filter(|&id| !matches!(graph.frame(id), Frame::Higher(_))).collect();
+        let mut tape = script.tape(&order, Some(Vec::new()));
+        for bar in bars {
+            tape.push_next(&bar)?;
+        }
+        let mut cells = script.cells(&order).map_err(RunError::Exec)?;
+        script.settle(&mut cells, &mut tape, Below { base, higher: &higher });
+        Ok(IndicatorRun { script, base, higher, outputs, tape, cells })
     }
 
     pub fn indicator(&self) -> &Indicator {
-        &self.tape.indicator
+        &self.script.indicator
     }
 
     pub fn len(&self) -> usize {
-        self.tape.close.len()
+        self.tape.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tape.close.is_empty()
+        self.tape.len() == 0
     }
 
     pub fn line(&self, index: usize) -> Option<&[f64]> {
-        self.tape.indicator.plots.get(index).map(|p| self.tape.columns[p.value.index()].as_slice())
+        self.outputs.get(index).map(|id| self.tape.columns[id.index()].as_slice())
     }
 
     pub fn push_confirmed(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
-        self.check_next(&bar)?;
-        self.last_t = Some(bar.t);
         let t = self.len();
-        self.tape.push_bar(&bar);
+        self.tape.push_next(&bar)?;
+        let below = Below { base: self.base, higher: &self.higher };
         for cell in &mut self.cells {
-            let v = self.tape.step(cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
+            let v = self.script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
-        Ok(self.tape.row(t))
+        Ok(self.row(t))
     }
 
     pub fn preview(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
-        self.check_next(&bar)?;
         let t = self.len();
-        self.tape.push_bar(&bar);
+        let last_t = self.tape.last_t;
+        self.tape.push_next(&bar)?;
+        let below = Below { base: self.base, higher: &self.higher };
         for cell in &mut self.cells {
             let mut state = cell.state.clone();
-            let v = self.tape.step(cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
+            let v = self.script.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
-        let row = self.tape.row(t);
+        let row = self.row(t);
         self.tape.truncate(t);
+        self.tape.last_t = last_t;
         for cell in &mut self.cells {
             cell.fast.truncate(t);
             cell.slow.truncate(t);
@@ -214,17 +239,8 @@ impl IndicatorRun {
         Ok(row)
     }
 
-    fn check_next(&self, bar: &Bar) -> Result<(), RunError> {
-        let index = self.len();
-        if self.last_t.is_some_and(|last| bar.t <= last) {
-            return Err(RunError::NotAscending { index });
-        }
-        for (field, v) in [("t", bar.t), ("open", bar.open), ("high", bar.high), ("low", bar.low), ("close", bar.close), ("volume", bar.volume)] {
-            if !v.is_finite() {
-                return Err(RunError::NotFinite { index, field });
-            }
-        }
-        Ok(())
+    fn row(&self, t: usize) -> Vec<f64> {
+        self.outputs.iter().map(|id| self.tape.columns[id.index()][t]).collect()
     }
 }
 
@@ -235,16 +251,20 @@ pub struct IndicatorTrace {
 
 impl IndicatorTrace {
     pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
-        let roots = indicator.steps.iter().map(|s| s.value).collect();
-        IndicatorRun::computing(roots, indicator, params, bars).map(|run| IndicatorTrace { run })
+        Self::with_frames(indicator, params, ChartBase::Day, Vec::new(), bars)
+    }
+
+    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+        let values = indicator.steps.iter().map(|s| s.value).collect();
+        IndicatorRun::computing(values, indicator, params, base, frames, bars).map(|run| IndicatorTrace { run })
     }
 
     pub fn steps(&self) -> &[Step] {
-        &self.run.tape.indicator.steps
+        &self.run.indicator().steps
     }
 
     pub fn column(&self, index: usize) -> Option<&[f64]> {
-        self.steps().get(index).map(|step| self.run.tape.columns[step.value.index()].as_slice())
+        self.run.line(index)
     }
 }
 
@@ -257,21 +277,45 @@ fn number(holds: bool) -> f64 {
 }
 
 impl Tape {
-    fn push_bar(&mut self, bar: &Bar) {
+    fn len(&self) -> usize {
+        self.close.len()
+    }
+
+    fn push_next(&mut self, bar: &Bar) -> Result<(), RunError> {
+        let index = self.len();
+        if self.last_t.is_some_and(|last| bar.t <= last) {
+            return Err(RunError::NotAscending { index });
+        }
+        for (field, v) in [("t", bar.t), ("open", bar.open), ("high", bar.high), ("low", bar.low), ("close", bar.close), ("volume", bar.volume)] {
+            if !v.is_finite() {
+                return Err(RunError::NotFinite { index, field });
+            }
+        }
+        if bar.value.is_infinite() {
+            return Err(RunError::NotFinite { index, field: "value" });
+        }
+        self.last_t = Some(bar.t);
         self.open.push(bar.open);
         self.high.push(bar.high);
         self.low.push(bar.low);
         self.close.push(bar.close);
         self.volume.push(bar.volume);
-        self.value.push(bar.close * bar.volume);
-        for (field, column) in &mut self.materials {
-            column.push(if *field == SeriesField::Time { kst_clock(bar.t) } else { bar.materials.get(*field) });
+        self.value.push(if bar.value.is_nan() { bar.close * bar.volume } else { bar.value });
+        if let Some(days) = &mut self.days {
+            days.push(calendar::day_number(bar.t));
         }
+        for (field, column) in &mut self.materials {
+            column.push(if *field == SeriesField::Time { calendar::kst_clock(bar.t) } else { bar.materials.get(*field) });
+        }
+        Ok(())
     }
 
     fn truncate(&mut self, len: usize) {
         for column in [&mut self.open, &mut self.high, &mut self.low, &mut self.close, &mut self.volume, &mut self.value] {
             column.truncate(len);
+        }
+        if let Some(days) = &mut self.days {
+            days.truncate(len);
         }
         for (_, column) in &mut self.materials {
             column.truncate(len);
@@ -279,10 +323,6 @@ impl Tape {
         for column in &mut self.columns {
             column.truncate(len);
         }
-    }
-
-    fn row(&self, t: usize) -> Vec<f64> {
-        self.indicator.plots.iter().map(|p| self.columns[p.value.index()][t]).collect()
     }
 
     fn series(&self, field: SeriesField) -> &[f64] {
@@ -294,6 +334,43 @@ impl Tape {
             SeriesField::Volume => &self.volume,
             SeriesField::Value => &self.value,
             field => self.materials.iter().find(|(held, _)| *held == field).map(|(_, column)| column.as_slice()).expect("지표 검사가 막지 않은 재료는 모두 담는다"),
+        }
+    }
+}
+
+impl Higher {
+    fn latest_finished(&self, base: ChartBase, day: i64) -> Option<usize> {
+        if !base.shorter_than(self.period) {
+            return None;
+        }
+        let limit = base.last_day(day);
+        self.ends.partition_point(|&end| end <= limit).checked_sub(1)
+    }
+}
+
+impl Script {
+    fn tape(&self, order: &[ExprId], days: Option<Vec<u32>>) -> Tape {
+        let materials = order
+            .iter()
+            .filter_map(|&id| match self.indicator.graph.node(id) {
+                Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some((*field, Vec::new())),
+                _ => None,
+            })
+            .collect();
+        Tape { days, materials, columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
+    }
+
+    fn cells(&self, order: &[ExprId]) -> Result<Vec<Cell>, ExecError> {
+        let scalars = self.scalars(order);
+        order.iter().map(|&id| Ok(Cell { id, state: self.state(id, &scalars)?, fast: Vec::new(), slow: Vec::new() })).collect()
+    }
+
+    fn settle(&self, cells: &mut [Cell], tape: &mut Tape, below: Below) {
+        for cell in cells {
+            for t in 0..tape.len() {
+                let v = self.step(tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
+                tape.columns[cell.id.index()].push(v);
+            }
         }
     }
 
@@ -313,13 +390,13 @@ impl Tape {
     fn state(&self, id: ExprId, scalars: &[f64]) -> Result<State, ExecError> {
         let Node::Call(builtin, args) = self.indicator.graph.node(id) else { return Ok(State::Stateless) };
         let builtin = *builtin;
-        let at_least = |i: usize, min: f64| -> Result<usize, ExecError> {
-            let value = scalars[args[i].index()];
+        let length_of = |value: f64, min: f64| -> Result<usize, ExecError> {
             if value.fract() != 0.0 || value < min || value > limits::LENGTH_MAX {
                 return Err(ExecError::BadLength { function: builtin.name(), value });
             }
             Ok(value as usize)
         };
+        let at_least = |i: usize, min: f64| length_of(scalars[args[i].index()], min);
         let n = |i: usize| at_least(i, 1.0);
         Ok(match builtin {
             Builtin::Shift => State::Lag(at_least(1, 0.0)?),
@@ -344,6 +421,15 @@ impl Tape {
             Builtin::Cum => State::Running(k::Running::default()),
             Builtin::TrueRange | Builtin::CrossUp | Builtin::CrossDown | Builtin::Defined | Builtin::Abs | Builtin::Min | Builtin::Max | Builtin::Log | Builtin::Sqrt | Builtin::Round => State::Stateless,
             Builtin::RankTop | Builtin::RankPct => return Err(ExecError::CrossSection(builtin.name())),
+            _ => {
+                let operands = builtin.operands(args);
+                let length = match operands.length {
+                    Some(id) => length_of(scalars[id.index()], 1.0)?,
+                    None => 0,
+                };
+                let factor = operands.factor.map_or(0.0, |id| scalars[id.index()]);
+                State::Study(k::Study::new(builtin, length, factor).expect("나머지 함수는 모두 study다"))
+            }
         })
     }
 
@@ -377,19 +463,25 @@ impl Tape {
         })
     }
 
-    fn step(&self, id: ExprId, t: usize, state: &mut State, fast: &mut Vec<f64>, slow: &mut Vec<f64>) -> f64 {
-        if let Some(v) = self.pointwise(id, |child| self.columns[child.index()][t]) {
+    #[allow(clippy::too_many_arguments)]
+    fn step(&self, tape: &Tape, below: Below, id: ExprId, t: usize, state: &mut State, fast: &mut Vec<f64>, slow: &mut Vec<f64>) -> f64 {
+        if let Some(v) = self.pointwise(id, |child| tape.columns[child.index()][t]) {
             return v;
         }
         let (builtin, args) = match self.indicator.graph.node(id) {
-            Node::Series(field) => return self.series(*field)[t],
+            Node::Series(field) | Node::SeriesIn(field, _) => return tape.series(*field)[t],
+            Node::Tf(period, inner) => {
+                let day = tape.days.as_ref().map(|days| calendar::numbered_day(days[t]));
+                let found = below.higher.iter().find(|h| h.period == *period).zip(day).and_then(|(h, day)| h.latest_finished(below.base, day).map(|at| h.tape.columns[inner.index()][at]));
+                return found.unwrap_or(if self.indicator.graph.ty(id).is_boolean() { 0.0 } else { f64::NAN });
+            }
             Node::Call(builtin, args) => (*builtin, args),
-            _ => unreachable!("지표에는 상위 봉 식이 없다"),
+            _ => unreachable!("나머지 마디는 pointwise가 낸다"),
         };
-        let column = |i: usize| self.columns[args[i].index()].as_slice();
+        let column = |i: usize| tape.columns[args[i].index()].as_slice();
         match state {
             State::Stateless => match builtin {
-                Builtin::TrueRange => k::true_range_at(&self.high, &self.low, &self.close, t),
+                Builtin::TrueRange => k::true_range_at(&tape.high, &tape.low, &tape.close, t),
                 _ => number(k::cross_at(column(0), column(1), builtin == Builtin::CrossUp, t)),
             },
             State::Lag(n) => match builtin {
@@ -416,7 +508,7 @@ impl Tape {
             }
             State::Extreme(extreme) => extreme.step(column(0), t),
             State::Recursive(recursive) => {
-                let v = if builtin == Builtin::Atr { k::true_range_at(&self.high, &self.low, &self.close, t) } else { column(0)[t] };
+                let v = if builtin == Builtin::Atr { k::true_range_at(&tape.high, &tape.low, &tape.close, t) } else { column(0)[t] };
                 recursive.step(v)
             }
             State::Strength(strength) => strength.step(column(0)[t]),
@@ -429,15 +521,21 @@ impl Tape {
                 }
             }
             State::Stochastic(stochastic) => {
-                let (slow_k, slow_d) = stochastic.step(&self.high, &self.low, &self.close, fast, slow, t);
+                let (slow_k, slow_d) = stochastic.step(&tape.high, &tape.low, &tape.close, fast, slow, t);
                 if builtin == Builtin::StochK { slow_k } else { slow_d }
             }
-            State::Midpoint(midpoint) => midpoint.step(&self.high, &self.low, t),
-            State::Midpoints(conversion, base) => (conversion.step(&self.high, &self.low, t) + base.step(&self.high, &self.low, t)) / 2.0,
+            State::Midpoint(midpoint) => midpoint.step(&tape.high, &tape.low, t),
+            State::Midpoints(conversion, base) => (conversion.step(&tape.high, &tape.low, t) + base.step(&tape.high, &tape.low, t)) / 2.0,
             State::Streak(streak) => number(streak.step(column(0), t)),
             State::Tally(tally) => tally.step(|i| truth(column(0)[i]), t),
             State::Since(since) => since.step(truth(column(0)[t]), t),
             State::Running(running) => running.step(column(0)[t]),
+            State::Study(study) => {
+                let operands = builtin.operands(args);
+                let input = |id: Option<ExprId>| id.map_or(&[] as &[f64], |id| tape.columns[id.index()].as_slice());
+                let feed = k::Feed { open: &tape.open, high: &tape.high, low: &tape.low, close: &tape.close, volume: &tape.volume, days: tape.days.as_deref(), a: input(operands.a), b: input(operands.b) };
+                study.step(builtin, &feed, t, fast, slow)
+            }
         }
     }
 }

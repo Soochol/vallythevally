@@ -1,6 +1,7 @@
 import { customNameOf, type CustomDefinition } from "../../lib/customDefinition";
 import type { ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
 import type { IndicatorColor, IndicatorSpec } from "./kinds";
+import type { OutputLine } from "./protocol";
 
 export type { CustomDefinition };
 
@@ -62,6 +63,18 @@ export function customLineId(label: string): CustomLineId {
 
 export function customLineIds(spec: CustomSpec): CustomLineId[] {
   return spec.definition?.plots.map((plot) => customLineId(plot.label)) ?? [];
+}
+
+export function customOutputs({ plots, marks, fills }: Pick<CustomDefinition, "plots" | "marks" | "fills">): OutputLine[] {
+  let column = plots.length;
+  const lines: OutputLine[] = plots.map((plot, i) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle", column: i, color: plot.colored ? column++ : null }));
+  const unshifted = (id: OutputLine["id"]) => lines.push({ id, shift: 0, candle: false, column: column++, color: null });
+  for (const { label } of marks) unshifted(`mark:${label}`);
+  for (const { label } of fills) {
+    unshifted(`fill:${label}:a`);
+    unshifted(`fill:${label}:b`);
+  }
+  return lines;
 }
 
 export function customPlot(spec: CustomSpec, lineId: string): ScriptPlotSpec | undefined {

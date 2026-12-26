@@ -4,7 +4,7 @@ import { CUSTOM_VIEWS, isPlotWidth, type CustomDefinition, type CustomPlotStyle,
 import { firstUnusedColor, isIndicatorColor, type IndicatorColor, type Placement } from "./kinds";
 
 export const customPlacement = (definition: CustomDefinition, look: CustomIndicatorLook): Placement =>
-  (look.place ?? definition.place) === "price" ? "price" : "panel";
+  definition.plots.length + definition.fills.length === 0 || (look.place ?? definition.place) === "price" ? "price" : "panel";
 
 const isView = (value: string | null): value is CustomView => CUSTOM_VIEWS.some((view) => view === value);
 
@@ -15,13 +15,20 @@ export function customStyle(definition: CustomDefinition, look: CustomIndicatorL
     const saved = look.plots.find((entry) => entry.label === plot.label);
     const view = isView(saved?.view ?? null) ? (saved!.view as CustomView) : undefined;
     const chosen = isIndicatorColor(saved?.color) ? saved.color : undefined;
-    const color = chosen ?? ((view ?? plot.view) === "bar" || plot.tone === "sign" ? undefined : firstUnusedColor(taken));
+    const color = chosen ?? ((view ?? plot.view) === "bar" || plot.tone === "sign" || plot.colored ? undefined : firstUnusedColor(taken));
     if (color !== undefined) taken.push(color);
     plots.push([plot.label, {
       ...(color === undefined ? {} : { color }),
       ...(isPlotWidth(saved?.width) ? { width: saved.width } : {}),
       ...(view === undefined ? {} : { view }),
       ...(saved?.dashed ? { dashed: true } : {}),
+    }]);
+  }
+  for (const { label } of [...definition.marks, ...definition.fills]) {
+    const saved = look.plots.find((entry) => entry.label === label);
+    plots.push([label, {
+      ...(isIndicatorColor(saved?.color) ? { color: saved.color } : {}),
+      ...(saved?.view === "hidden" ? { view: "hidden" as const } : {}),
     }]);
   }
   return { colors: [], width: 1, plots: Object.fromEntries(plots) };

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHART_BASE_SETTINGS } from "../settings";
 import { customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
 import { type CustomLibraryItem, resolveCustomIndicators } from "./customResolve";
-import { customStyle } from "./customStyle";
+import { customPlacement, customStyle } from "./customStyle";
 import { chartIndicators, chartPanels } from "./shown";
 
 const SPAN = { line: 1, col: 1, endLine: 1, endCol: 1 };
@@ -11,8 +11,11 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   name: "내 힘",
   source: "",
   params: [{ id: 0, name: "n", label: "기간", value: 20, low: 2, high: 200, step: null, at: SPAN }],
-  plots: labels.map((label) => ({ label, shift: 0, ownScale: false, scale: "other", tone: "none", view: "line", at: SPAN })),
+  plots: labels.map((label) => ({ label, shift: 0, ownScale: false, scale: "other", tone: "none", view: "line", colored: false, at: SPAN })),
+  marks: [],
+  fills: [],
   series: ["close"],
+  frames: [],
   place: "own",
   cloud: null,
 });
@@ -76,4 +79,14 @@ test("1에서 5 사이의 소수 굵기는 그대로 저장하고 다시 읽는�
   expect(style.plots).toEqual({ 힘: { color: "ind-3", width: 1.6 } });
   const saved: ChartSettings = { ...SAVED_CHART_BASE_SETTINGS, indicators: [{ ...config("a", {}, "ind-2"), style }], panels: [{ id: "p", stretch: 0.25 }] };
   expect(parseChartSettings(JSON.parse(JSON.stringify(saved))).indicators[0]?.style.plots).toEqual(style.plots);
+});
+
+test("표시만 있는 지표는 패널을 만들지 않고, 표시·채움과 색 조건 선은 고르지 않은 색을 채워 넣지 않는다", () => {
+  const signals: CustomDefinition = { ...definition(["선"]), marks: [{ label: "돌파", side: "above", at: SPAN }], fills: [{ label: "구름", scale: "price", at: SPAN }] };
+  const colored = { ...signals, plots: signals.plots.map((plot) => ({ ...plot, colored: true })) };
+  const look: Parameters<typeof customStyle>[1] = { place: null, plots: [{ label: "돌파", color: "ind-3", width: null, view: null, dashed: false }, { label: "구름", color: null, width: null, view: "hidden", dashed: false }] };
+
+  expect(customStyle(colored, look, []).plots).toEqual({ 선: {}, 돌파: { color: "ind-3" }, 구름: { view: "hidden" } });
+  expect(customPlacement({ ...signals, plots: [], fills: [] }, look)).toBe("price");
+  expect(customPlacement({ ...signals, plots: [] }, look)).toBe("panel");
 });

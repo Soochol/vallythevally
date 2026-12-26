@@ -30,7 +30,6 @@ import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
-import { PriceLinkScope, usePriceLinkSource } from "../market-window/PriceLinkScope";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
@@ -51,7 +50,7 @@ function isBusy(entries: readonly TapeEntry[]): boolean {
 
 export function TradesWindow({ id }: { id: WindowId }) {
   const venue = useVenue();
-  return <MarketWindowGate id={id}>{(code) => <PriceLinkScope windowId={id} code={code}><TradesBody key={`${code}:${venue}`} id={id} code={code} venue={venue} /></PriceLinkScope>}</MarketWindowGate>;
+  return <MarketWindowGate id={id}>{(code) => <TradesBody key={`${code}:${venue}`} id={id} code={code} venue={venue} />}</MarketWindowGate>;
 }
 
 interface TradesContentSnapshot {
@@ -66,7 +65,6 @@ interface TradesContentSnapshot {
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const collapsed = useSymbolRowCollapsed(id);
-  const priceLinkSource = usePriceLinkSource();
   const figure = useLayoutStore((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
     return win?.kind === "trades" ? (win.figure ?? "strength") : "strength";
@@ -298,7 +296,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                 <span role="columnheader">체결량</span>
               </ColHead>
               <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} onScroll={onTapeScroll}>
-                <div ref={windowed.list} className="tr-rows" style={windowed.spacing} {...priceLinkSource} data-busy={isBusy(entries) ? "" : undefined}>
+                <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
                   {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
                     entry.kind === "gap" ? (
                       <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">

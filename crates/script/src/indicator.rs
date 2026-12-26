@@ -5,13 +5,15 @@ use crate::builtins::{Builtin, SeriesField};
 use crate::diagnostic::Span;
 use crate::graph::{ExprId, Graph, Node, Ty};
 use crate::plan::reachable;
-use crate::program::Param;
+use crate::program::{Param, Period};
 
 #[derive(Debug, Clone)]
 pub struct Indicator {
     pub graph: Graph,
     pub params: Vec<Param>,
     pub plots: Vec<Plot>,
+    pub marks: Vec<Mark>,
+    pub fills: Vec<Fill>,
     pub steps: Vec<Step>,
 }
 
@@ -28,7 +30,41 @@ pub struct Plot {
     pub label: String,
     pub shift: i32,
     pub own_scale: bool,
+    pub color: Option<ExprId>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub when: ExprId,
+    pub label: String,
+    pub at: MarkAt,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fill {
+    pub upper: ExprId,
+    pub lower: ExprId,
+    pub label: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkAt {
+    Above,
+    Below,
+}
+
+impl MarkAt {
+    pub const ALL: [MarkAt; 2] = [MarkAt::Above, MarkAt::Below];
+
+    pub fn wire(self) -> &'static str {
+        match self {
+            MarkAt::Above => "above",
+            MarkAt::Below => "below",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,14 +144,25 @@ pub struct Layout {
     pub series: Vec<SeriesField>,
     pub place: Place,
     pub cloud: Option<[usize; 2]>,
+    pub frames: Vec<Period>,
+    pub fills: Vec<Scale>,
 }
 
 impl Indicator {
+    pub fn outputs(&self) -> Vec<ExprId> {
+        let plots = self.plots.iter().map(|p| p.value);
+        let colors = self.plots.iter().filter_map(|p| p.color);
+        let marks = self.marks.iter().map(|m| m.when);
+        let fills = self.fills.iter().flat_map(|f| [f.upper, f.lower]);
+        plots.chain(colors).chain(marks).chain(fills).collect()
+    }
+
     fn is_signed(&self, id: ExprId) -> bool {
         match self.graph.node(id) {
             Node::Series(field) => is_signed_flow(*field) || is_signed_level(*field),
             Node::Arith(BinaryOp::Div, amount, _) => self.is_signed(*amount),
-            Node::Call(Builtin::Cum, args) => self.is_signed(args[0]),
+            Node::Call(Builtin::Cum | Builtin::CumDay, args) => self.is_signed(args[0]),
+            Node::Call(Builtin::Since, args) => self.is_signed(args[1]),
             _ => false,
         }
     }
@@ -130,9 +177,11 @@ impl Indicator {
 
     pub fn layout(&self) -> Layout {
         let units = units(&self.graph);
-        let measured: Vec<Option<Scale>> = self.plots.iter().map(|p| (units[p.value.index()] != Unit::Constant).then(|| units[p.value.index()].scale())).collect();
-        let mut others = measured.iter().flatten();
-        let shared = others.next().copied().filter(|first| others.all(|s| s == first)).unwrap_or(Scale::Other);
+        let scale_of = |id: ExprId| (units[id.index()] != Unit::Constant).then(|| units[id.index()].scale());
+        let measured: Vec<Option<Scale>> = self.plots.iter().map(|p| scale_of(p.value)).collect();
+        let bounds: Vec<[Option<Scale>; 2]> = self.fills.iter().map(|f| [scale_of(f.upper), scale_of(f.lower)]).collect();
+        let shared = common(measured.iter().chain(bounds.iter().flatten()).flatten().copied()).unwrap_or(Scale::Other);
+        let fills: Vec<Scale> = bounds.iter().map(|pair| common(pair.iter().flatten().copied()).unwrap_or(shared)).collect();
         let looks: Vec<Look> = self
             .plots
             .iter()
@@ -147,18 +196,25 @@ impl Indicator {
                 Look { scale: scale.unwrap_or(shared), tone, view }
             })
             .collect();
-        let place = if looks.iter().all(|l| l.scale == Scale::Price) { Place::Price } else { Place::Own };
+        let place = if looks.iter().map(|l| l.scale).chain(fills.iter().copied()).all(|s| s == Scale::Price) { Place::Price } else { Place::Own };
         let first = |wanted: Builtin| self.plots.iter().position(|p| matches!(self.graph.node(p.value), Node::Call(builtin, _) if *builtin == wanted));
         let cloud = first(Builtin::IchimokuSpanA).zip(first(Builtin::IchimokuSpanB)).map(|(a, b)| [a, b]);
-        let series: BTreeSet<SeriesField> = reachable(&self.graph, self.plots.iter().map(|p| p.value).chain(self.steps.iter().map(|s| s.value)))
+        let used = reachable(&self.graph, self.outputs().into_iter().chain(self.steps.iter().map(|s| s.value)));
+        let frames = Period::ALL.into_iter().filter(|wanted| used.iter().any(|&id| matches!(self.graph.node(id), Node::SeriesIn(_, period) if period == wanted))).collect();
+        let series: BTreeSet<SeriesField> = used
             .into_iter()
             .filter_map(|id| match self.graph.node(id) {
                 Node::Series(field) => Some(*field),
                 _ => None,
             })
             .collect();
-        Layout { looks, series: series.into_iter().collect(), place, cloud }
+        Layout { looks, series: series.into_iter().collect(), place, cloud, frames, fills }
     }
+}
+
+fn common(mut scales: impl Iterator<Item = Scale>) -> Option<Scale> {
+    let first = scales.next()?;
+    Some(if scales.all(|s| s == first) { first } else { Scale::Other })
 }
 
 fn is_signed_level(field: SeriesField) -> bool {
@@ -169,6 +225,7 @@ fn is_signed_flow(field: SeriesField) -> bool {
     matches!(
         field,
         SeriesField::ProgramNet
+            | SeriesField::WhaleNet
             | SeriesField::ProgramQty
             | SeriesField::ForeignNet
             | SeriesField::InstitutionNet
@@ -273,9 +330,10 @@ fn units(graph: &Graph) -> Vec<Unit> {
         let of = |child: ExprId| units[child.index()];
         let constant = |child: ExprId| graph.constant(child).unwrap_or(1.0);
         let unit = match graph.node(id) {
-            Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) => PRICE,
-            Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) => VOLUME,
-            Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) => AMOUNT,
+            Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) | Node::SeriesIn(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close, _) => PRICE,
+            Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) | Node::SeriesIn(SeriesField::Volume, _) => VOLUME,
+            Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) | Node::SeriesIn(SeriesField::Value, _) => AMOUNT,
+            Node::Tf(_, a) => of(*a),
             Node::Neg(a) => Unit::Constant.plus(of(*a), -1.0),
             Node::Arith(op, a, b) => match op {
                 BinaryOp::Add => of(*a).plus(of(*b), 1.0),
@@ -287,7 +345,7 @@ fn units(graph: &Graph) -> Vec<Unit> {
             Node::Select { then, otherwise, .. } => of(*then).either(of(*otherwise)),
             Node::Call(builtin, args) => match builtin {
                 Builtin::Sma | Builtin::Ema | Builtin::Wma | Builtin::Highest | Builtin::Lowest | Builtin::Shift | Builtin::Abs | Builtin::Round | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => of(args[0]),
-                Builtin::Sum | Builtin::Cum => match of(args[0]) {
+                Builtin::Sum | Builtin::Cum | Builtin::CumDay | Builtin::Since => match of(args[usize::from(*builtin == Builtin::Since)]) {
                     Unit::Measured { volume: 0, .. } => Unit::Unitless,
                     other => other,
                 },
@@ -295,6 +353,9 @@ fn units(graph: &Graph) -> Vec<Unit> {
                 Builtin::Sqrt => of(args[0]).root(),
                 Builtin::TrueRange | Builtin::Atr => PRICE.spread(),
                 Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB => PRICE,
+                Builtin::VwapN | Builtin::KeltnerUpper | Builtin::KeltnerMid | Builtin::KeltnerLower | Builtin::DonchianUpper | Builtin::DonchianMid | Builtin::DonchianLower | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow => PRICE,
+                Builtin::Body | Builtin::UpperWick | Builtin::LowerWick => PRICE.spread(),
+                Builtin::Obv => VOLUME.spread(),
                 Builtin::Min | Builtin::Max => of(args[0]).either(of(args[1])),
                 _ => Unit::Unitless,
             },

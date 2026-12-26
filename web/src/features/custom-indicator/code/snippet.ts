@@ -4,7 +4,7 @@ import type { Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
 import { blockEnd, codeCalls, codeLines, isBlankLine, isCode, lineAt, tokenize, type CodeToken } from "./lexer";
 import { freshName } from "./names";
-import { plotCalls, quoted } from "./plots";
+import { drawCalls, plotCalls, quoted } from "./plots";
 
 export interface CodeSelection {
   readonly from: number;
@@ -44,8 +44,8 @@ function assignedNames(tokens: readonly CodeToken[]): Set<string> {
 }
 
 function relabelled(snippet: string, source: string): string {
-  const taken = new Set(plotCalls(source).map((plot) => plot.label));
-  const labels = plotCalls(snippet).map((plot) => {
+  const taken = new Set(drawCalls(source).map((drawn) => drawn.label));
+  const labels = drawCalls(snippet).map((plot) => {
     const label = freshName(plot.label, taken);
     taken.add(label);
     return { from: plot.labelArg.from, to: plot.labelArg.to, insert: quoted(label) };
@@ -71,9 +71,11 @@ function plotLine(expression: string, ko: string, condition: boolean): string {
   return `plot(${condition ? `1 if ${expression} else 0` : expression}, ${quoted(ko)})`;
 }
 
+const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill"]);
+
 function lineSnippet(entry: DictionaryEntry): string {
   if (entry.kind === "recipe") return entry.insert;
-  if (entry.kind === "syntax") return entry.name === "plot" ? entry.insert : entry.example;
+  if (entry.kind === "syntax") return DRAWS.has(entry.name) ? entry.insert : entry.example;
   return plotLine(entry.insert, entry.ko, entry.condition);
 }
 
@@ -85,7 +87,7 @@ interface Expression {
 function expressionOf(entry: DictionaryEntry): Expression | null {
   if (entry.kind === "material" || entry.kind === "function") return { text: entry.insert, compound: false };
   if (entry.name === "param") return { text: entry.insert.slice(entry.insert.indexOf("param(")), compound: false };
-  if (entry.kind === "recipe" || entry.name === "plot" || entry.name === "def") return null;
+  if (entry.kind === "recipe" || DRAWS.has(entry.name) || entry.name === "def") return null;
   return { text: entry.insert, compound: true };
 }
 

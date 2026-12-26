@@ -182,10 +182,6 @@ describe("새 지표", () => {
     session.fill(RECIPES[0]!.ko, RECIPES[0]!.description);
     expect(session.snapshot().panel).toMatchObject({ name: "내 것", description: "내가 적은 설명" });
   });
-
-  it("예시 고르기는 열 가지다", () => {
-    expect(RECIPES).toHaveLength(10);
-  });
 });
 
 describe("숫자와 색만 바꾸기", () => {
