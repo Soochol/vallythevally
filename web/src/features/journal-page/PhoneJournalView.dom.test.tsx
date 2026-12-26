@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { useServerModeStore } from "../../api/serverMode";
+import "../../journal/publicForensics";
+import "../../journal/publicHistory";
 import * as ordersStart from "../../orders/start";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";

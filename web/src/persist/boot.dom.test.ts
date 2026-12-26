@@ -4,6 +4,7 @@ import { FIRST_WATCHLIST_ID } from "../lib/watchlist";
 import { stubFetch } from "../test/domHarness";
 import { DEFAULT_LAYOUT } from "../stores/layout";
 import { usePersistStore } from "../stores/persist";
+import "./boot";
 
 const DIRTY_LAYOUT = {
   id: DEFAULT_LAYOUT.id,

@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import "./RouteShell";
+import "./ShellErrorBoundary";
 
 const LAZY_DIALOG_WAIT_MS = 10_000;
 const LAZY_DIALOG_TEST_TIMEOUT_MS = 25_000;

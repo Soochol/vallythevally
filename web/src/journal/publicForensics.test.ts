@@ -12,6 +12,7 @@ import { createForensicsClient, type ForensicsClient, type ForensicsWorkerLike }
 import type { ForensicsDayInput, FromForensicsWorker, ToForensicsWorker } from "./forensicsProtocol";
 import { applyJournalDraft, saveJournalEntry } from "./journalDocuments";
 import { computePublicExecutionForensicsWith, createDefaultMarketFetcher, gatherForensicsDayInput, normalizeProgramRows } from "./publicForensics";
+import "./publicHistory";
 
 afterEach(() => {
   useServerModeStore.setState({ kind: "local" });

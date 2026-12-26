@@ -68,7 +68,7 @@ function buildTestConfig() {
     projects: [
       { extends: true, test: { ...shared, name: "node", environment: "node", isolate: false, include: groups.node } },
       { extends: true, test: { ...shared, setupFiles: ["src/test/domAfterAll.ts", "src/test/appApiSession.ts"], name: "dom", environment: "happy-dom", isolate: false, include: groups.dom } },
-      { extends: true, test: { ...shared, name: "isolated", environment: "node", isolate: true, include: groups.isolated } },
+      { extends: true, test: { ...shared, setupFiles: [...shared.setupFiles, "src/test/firstReadLimit.ts"], name: "isolated", environment: "node", isolate: true, include: groups.isolated } },
     ].filter((project) => project.test.include.length > 0),
   };
 }
