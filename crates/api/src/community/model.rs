@@ -411,6 +411,8 @@ pub struct ChatMessageView {
     pub author_attendance_days: Option<u64>,
     pub is_mine: bool,
     pub body: String,
+    pub mentions: Vec<ChatMentionView>,
+    pub calls_me: bool,
     pub hidden: bool,
     pub vote_count: i64,
     pub voted: bool,
@@ -433,6 +435,28 @@ pub struct SendChatRequest {
     pub body: String,
     #[serde(default)]
     pub reply_to_id: Option<i64>,
+    #[serde(default)]
+    pub mentions: Vec<ChatMentionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatMentionView {
+    pub start: usize,
+    pub length: usize,
+    pub account_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatCallsResponse {
+    pub unseen_ids: Vec<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarkChatCallsSeenRequest {
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]

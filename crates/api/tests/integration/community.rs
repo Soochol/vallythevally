@@ -119,7 +119,7 @@ async fn upload_raw_image(browser: &mut Browser, content_type: &str, bytes: Vec<
     req.send().await.unwrap()
 }
 
-async fn open_sse(browser: &Browser, path: &str, last_event_id: Option<i64>) -> reqwest::Response {
+pub(crate) async fn open_sse(browser: &Browser, path: &str, last_event_id: Option<i64>) -> reqwest::Response {
     let mut req = browser.http.get(format!("{}{path}", browser.base));
     let cookies: Vec<String> = browser.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect();
     if !cookies.is_empty() {
@@ -133,7 +133,7 @@ async fn open_sse(browser: &Browser, path: &str, last_event_id: Option<i64>) -> 
     response
 }
 
-async fn read_sse_frame(response: &mut reqwest::Response, buf: &mut String) -> (Option<String>, Option<String>, String) {
+pub(crate) async fn read_sse_frame(response: &mut reqwest::Response, buf: &mut String) -> (Option<String>, Option<String>, String) {
     loop {
         if let Some(idx) = buf.find("\n\n") {
             let block = buf[..idx].to_owned();
@@ -178,7 +178,7 @@ async fn analysis_post_limits_nickname_policy_disclaimer_and_forbidden_content()
     }
     let ok_nick = set_nickname(&mut a.alice, "별빛분석가").await;
     assert_eq!(ok_nick.status(), 200);
-    assert_eq!(session_of(&mut a.alice, &a.base).await.nickname.as_deref(), Some("별빛분석가"));
+    assert_eq!(session_of(&mut a.alice, &a.base).await.chosen_nickname.as_deref(), Some("별빛분석가"));
 
     assert_eq!(
         a.alice.post("/v1/community/posts", &json!({ "title": "가".repeat(61), "body": "본문" }).to_string()).await.status(),

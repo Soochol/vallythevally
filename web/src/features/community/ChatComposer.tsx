@@ -1,41 +1,125 @@
-import { type FormEvent, type RefObject, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type Ref,
+  type RefObject,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { type ChatMessageItem, sendChatMessage } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
 import { CloseIcon } from "../../ui/icons";
+import { useLayerEscape } from "../../ui/Popover";
+import {
+  activeCallQuery,
+  calledPeople,
+  chatDraftReducer,
+  draftToWire,
+  EMPTY_DRAFT,
+  matchesCallQuery,
+  MAX_CALLED_PEOPLE,
+  placeCall,
+} from "./chatDraft";
+import { ChatMentionList, chatMentionOptionId } from "./ChatMentionList";
+import type { ChatSpeaker } from "./chatModel";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import { stripDollarPrefix } from "./SymbolChip";
 
 const CHAT_MAX_LENGTH = 300;
 const CHAT_COOLDOWN_MS = 3000;
+const NEWEST_SPEAKER = { query: "", index: 0 };
+
+export interface ChatComposerHandle {
+  call(accountId: string, name: string): void;
+}
 
 export interface ChatComposerProps {
+  readonly ref?: Ref<ChatComposerHandle>;
   readonly signedIn: boolean;
   readonly replyTarget: ChatMessageItem | null;
+  readonly speakers: readonly ChatSpeaker[];
   readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly onCancelReply: () => void;
   readonly onSent: (message: ChatMessageItem) => void;
 }
 
 export function ChatComposer({
+  ref,
   signedIn,
   replyTarget,
+  speakers,
   inputRef,
   onCancelReply,
   onSent,
 }: ChatComposerProps) {
   const nickname = useResolvedNickname();
-  const [body, setBody] = useState("");
+  const [draft, dispatch] = useReducer(chatDraftReducer, EMPTY_DRAFT);
+  const [caret, setCaret] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [choice, setChoice] = useState(NEWEST_SPEAKER);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastSentAt, setLastSentAt] = useState(0);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
   const pendingSend = useRef(false);
+  const pendingCaret = useRef<number | null>(null);
+  const listId = useId();
+
+  const callQuery = focused ? activeCallQuery(draft, caret) : null;
+  const options =
+    callQuery !== null && callQuery.from !== dismissedAt
+      ? speakers.filter((speaker) => matchesCallQuery(speaker.name, callQuery.query))
+      : [];
+  const listOpen = options.length > 0;
+  const choiceKey = callQuery === null ? "" : `${callQuery.from}:${callQuery.query}`;
+  const activeIndex = choice.query === choiceKey ? Math.min(choice.index, options.length - 1) : 0;
+  const chooseIndex = (index: number) => setChoice({ query: choiceKey, index });
+
+  useLayerEscape(listOpen, () => setDismissedAt(callQuery!.from));
+
+  const call = (accountId: string, name: string, from: number, to: number) => {
+    const insert = { accountId, name, from, to };
+    pendingCaret.current = placeCall(draft, insert).caret;
+    setCaret(pendingCaret.current);
+    dispatch({ type: "call", ...insert });
+    setDismissedAt(null);
+    setError(null);
+  };
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    const next = pendingCaret.current;
+    if (input === null || next === null) return;
+    pendingCaret.current = null;
+    input.focus();
+    input.setSelectionRange(next, next);
+  }, [draft, inputRef]);
+
+  useImperativeHandle(ref, () => ({
+    call: (accountId, name) => {
+      const from = inputRef.current?.selectionStart ?? draft.text.length;
+      call(accountId, name, from, inputRef.current?.selectionEnd ?? from);
+    },
+  }));
+
+  const pick = (speaker: ChatSpeaker) => {
+    if (callQuery !== null) call(speaker.accountId, speaker.name, callQuery.from, callQuery.to);
+  };
 
   const performSend = async () => {
-    const trimmed = body.trim();
-    if (!trimmed || sending) return;
-    if ([...trimmed].length > CHAT_MAX_LENGTH) {
+    const { body, mentions } = draftToWire(draft);
+    if (!body || sending) return;
+    if ([...body].length > CHAT_MAX_LENGTH) {
       setError(`채팅은 ${CHAT_MAX_LENGTH}자 이내로 입력해 주세요`);
+      return;
+    }
+    if (calledPeople(draft) > MAX_CALLED_PEOPLE) {
+      setError(`한 메시지에서는 ${MAX_CALLED_PEOPLE}명까지 부를 수 있습니다`);
       return;
     }
     const waitMs = CHAT_COOLDOWN_MS - (Date.now() - lastSentAt);
@@ -48,9 +132,11 @@ export function ChatComposer({
     setError(null);
     const targetReplyId = replyTarget?.id ?? null;
     try {
-      const res = await sendChatMessage(trimmed, targetReplyId);
+      const res = await sendChatMessage(body, targetReplyId, mentions);
       setLastSentAt(Date.now());
-      setBody("");
+      dispatch({ type: "clear" });
+      setDismissedAt(null);
+      setCaret(0);
       onSent(res.message);
     } catch (err) {
       if (
@@ -72,7 +158,7 @@ export function ChatComposer({
       setError("로그인이 필요합니다");
       return;
     }
-    if (!body.trim()) return;
+    if (!draft.text.trim()) return;
     if (nickname === null) {
       pendingSend.current = true;
       setNickDialogOpen(true);
@@ -81,9 +167,34 @@ export function ChatComposer({
     void performSend();
   };
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
+    if (!listOpen) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      chooseIndex((activeIndex + step + options.length) % options.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      pick(options[activeIndex]!);
+    }
+  };
+
   return (
     <>
       <div className="ch-send">
+        {listOpen && (
+          <ChatMentionList
+            id={listId}
+            speakers={options}
+            activeIndex={activeIndex}
+            onActivate={chooseIndex}
+            onPick={pick}
+          />
+        )}
         {replyTarget !== null && (
           <div className="ch-re" data-testid="chat-reply-preview">
             <span className="ch-re-text">
@@ -104,19 +215,34 @@ export function ChatComposer({
             ref={inputRef}
             type="text"
             className="ch-send-input"
-            value={body}
+            value={draft.text}
             disabled={!signedIn}
+            role="combobox"
             aria-label="채팅 메시지"
+            aria-autocomplete="list"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? listId : undefined}
+            aria-activedescendant={listOpen ? chatMentionOptionId(listId, activeIndex) : undefined}
+            autoComplete="off"
             placeholder={signedIn ? "메시지 입력 ($종목명)" : "로그인 후 채팅할 수 있습니다"}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+            onKeyDown={handleKeyDown}
             onChange={(event) => {
-              setBody(event.target.value);
+              const text = event.target.value;
+              const at = event.target.selectionStart ?? text.length;
+              dispatch({ type: "edit", text, caret: at });
+              setCaret(at);
+              setChoice(NEWEST_SPEAKER);
+              if (activeCallQuery({ text, mentions: [] }, at)?.from !== dismissedAt) setDismissedAt(null);
               if (error !== null) setError(null);
             }}
           />
           <button
             type="submit"
             className="ch-send-btn"
-            disabled={!signedIn || sending || body.trim() === ""}
+            disabled={!signedIn || sending || draft.text.trim() === ""}
           >
             전송
           </button>

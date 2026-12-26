@@ -1,22 +1,12 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
-import { updateNickname } from "../../api/community";
-import { ApiRequestError } from "../../api/http";
-import { usePublicMode } from "../../api/serverMode";
-import { normalizeProviderNickname, resolveNickname } from "../../persist/profile";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSessionProfileStore } from "../../session/session";
-import { useUiStore } from "../../stores/ui";
 import { DialogFrame } from "../../ui/DialogParts";
 import { LEGAL_PATHS } from "../account/LegalLinksSection";
-
-const COMMUNITY_NICKNAME_MIN = 1;
-const COMMUNITY_NICKNAME_MAX = 24;
+import { checkNickname, COMMUNITY_NICKNAME_MAX, nicknameSaveFailure, saveNickname } from "../account/saveNickname";
 
 export function useResolvedNickname(): string | null {
-  const publicMode = usePublicMode();
-  const providerNickname = useSessionProfileStore((s) => s.nickname);
-  const customName = useUiStore((s) => s.prefs.profile.displayName);
-  if (publicMode) return normalizeProviderNickname(providerNickname);
-  return resolveNickname(customName, providerNickname);
+  return useSessionProfileStore((s) => s.chosenNickname);
 }
 
 interface NicknameDialogProps {
@@ -29,13 +19,14 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
   const titleId = useId();
   const descId = useId();
   const inputId = useId();
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setDraft(useSessionProfileStore.getState().nickname ?? "");
+    setDraft("");
     setError(null);
   }, [open]);
 
@@ -43,24 +34,17 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const cleaned = normalizeProviderNickname(draft);
-    if (cleaned === null) {
-      setError("닉네임을 입력하세요");
-      return;
-    }
-    const len = Array.from(cleaned).length;
-    if (len < COMMUNITY_NICKNAME_MIN || len > COMMUNITY_NICKNAME_MAX) {
-      setError(`닉네임은 ${COMMUNITY_NICKNAME_MIN}자 이상 ${COMMUNITY_NICKNAME_MAX}자 이하로 입력하세요`);
+    const checked = checkNickname(draft);
+    if (checked.kind === "refused") {
+      setError(checked.message);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const result = await updateNickname(cleaned);
-      useSessionProfileStore.setState((prev) => ({ ...prev, nickname: result.nickname }));
-      onSaved(result.nickname);
+      onSaved(await saveNickname(checked.name, queryClient));
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "닉네임을 저장하지 못했습니다");
+      setError(nicknameSaveFailure(err));
     } finally {
       setBusy(false);
     }
@@ -75,7 +59,7 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
     >
       <div className="comm-nick-dialog">
         <h2 id={titleId} className="comm-nick-title">커뮤니티 닉네임 정하기</h2>
-        <p id={descId} className="comm-nick-desc">글과 댓글, 채팅에 표시할 닉네임을 먼저 정해 주세요. ({COMMUNITY_NICKNAME_MIN}~{COMMUNITY_NICKNAME_MAX}자)</p>
+        <p id={descId} className="comm-nick-desc">글과 댓글, 채팅에 표시할 닉네임을 먼저 정해 주세요. (1~{COMMUNITY_NICKNAME_MAX}자)</p>
         <p className="comm-nick-notice">
           닉네임과 글은 다른 사용자에게 공개됩니다. 채팅은 30일 뒤 지워집니다.{" "}
           <a href={LEGAL_PATHS.communityTerms} target="_blank" rel="noopener noreferrer" className="comm-nick-link">

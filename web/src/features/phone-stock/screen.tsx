@@ -209,11 +209,13 @@ export default function PhoneStockScreen({
     : (activeBookQuote?.price ?? daySummary?.price ?? ready?.latest.c ?? stockContext?.previewPrice ?? null);
   const indexPreviousClose = useQuotePreviousClose(symbol, effectiveVenue ?? "combined", active && liveActive && isIndex);
   const chartInPastView = useJumpBadge(PHONE_STOCK_CELL_ID) !== null;
-  const chartHidesLiveQuote = showChartPane && (chartInPastView || chartSource?.origin === "saved");
+  const chartHidesExpected = showChartPane && (chartInPastView || chartSource?.origin === "saved");
   const quotePreviousClose = daySummary?.previousClose ?? activeBookQuote?.previousClose ?? indexPreviousClose;
   const barPreviousClose = ready?.prev?.c ?? null;
-  const dailyPreviousClose =
-    chartHidesLiveQuote && period === "D" ? (barPreviousClose ?? quotePreviousClose) : (quotePreviousClose ?? barPreviousClose);
+  const livePreviousClose = quotePreviousClose ?? barPreviousClose;
+  const priceIsFromChart = ready !== null && (showChartPane || (activeBookQuote?.price ?? daySummary?.price ?? null) === null);
+  const priceIsPastBar = priceIsFromChart && (ready.pastView === true || chartSource?.origin === "saved");
+  const dailyPreviousClose = priceIsPastBar ? barPreviousClose : livePreviousClose;
   const liveChange =
     currentPrice !== null && dailyPreviousClose !== null
       ? currentPrice - dailyPreviousClose
@@ -221,10 +223,10 @@ export default function PhoneStockScreen({
   const liveRate =
     liveChange !== null && dailyPreviousClose !== null && dailyPreviousClose > 0
       ? (liveChange / dailyPreviousClose) * 100
-      : (stockContext?.previewChangeRate ?? null);
+      : priceIsPastBar ? null : (stockContext?.previewChangeRate ?? null);
   const tickReplay = useTickReplayMatch(PHONE_STOCK_CELL_ID, symbol);
   const expectedQuote = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
-  const expected = chartHidesLiveQuote ? null : expectedQuote;
+  const expected = chartHidesExpected ? null : expectedQuote;
   const headPrice = expected?.price ?? currentPrice;
   const headChange = expected?.change ?? liveChange;
   const headRate = expected?.changeRate ?? liveRate;
@@ -428,7 +430,7 @@ export default function PhoneStockScreen({
               active={active}
               liveActive={liveActive}
               initialShowAllTrades={initialShowAllTrades}
-              previousClose={dailyPreviousClose}
+              previousClose={livePreviousClose}
               daySummary={daySummary}
               onBackFromTrades={initialShowAllTrades ? () => onSetSection("book") : undefined}
               onLivePrice={handleLiveBookPrice}

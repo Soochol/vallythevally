@@ -7,18 +7,32 @@ import type {
 
 const UNAVAILABLE_REPLY: ChatReplyItem = { status: "unavailable", id: null };
 
+function withLatestName(messages: readonly ChatMessageItem[], accountId: string | null): readonly ChatMessageItem[] {
+  if (accountId === null) return messages;
+  const spoken = messages.filter((item) => item.accountId === accountId);
+  const name = spoken.reduce((newest, item) => (item.id > newest.id ? item : newest)).authorName;
+  if (spoken.every((item) => item.authorName === name)) return messages;
+  const spokenIds = new Set(spoken.map((item) => item.id));
+  return messages.map((item) => {
+    const authorName = spokenIds.has(item.id) ? name : item.authorName;
+    const replyTo =
+      item.replyTo?.status === "available" && spokenIds.has(item.replyTo.id)
+        ? { ...item.replyTo, authorName: name }
+        : item.replyTo;
+    return { ...item, authorName, replyTo };
+  });
+}
+
 export function upsertChatMessage(
   prev: ChatListResponse | undefined,
   message: ChatMessageItem,
 ): ChatListResponse | undefined {
   if (!prev) return prev;
-  const idx = prev.messages.findIndex((item) => item.id === message.id);
-  if (idx >= 0) {
-    const next = [...prev.messages];
-    next[idx] = message;
-    return { ...prev, messages: next };
-  }
-  return { ...prev, messages: [...prev.messages, message] };
+  const held = prev.messages.some((item) => item.id === message.id);
+  const messages = held
+    ? prev.messages.map((item) => (item.id === message.id ? message : item))
+    : [...prev.messages, message];
+  return { ...prev, messages: withLatestName(messages, message.accountId) };
 }
 
 export function removeChatMessage(

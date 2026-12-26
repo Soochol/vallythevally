@@ -11,7 +11,7 @@ beforeEach(() => {
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   useAccountStore.setState({ status: null });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
-  useSessionProfileStore.setState({ nickname: null, email: null });
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: null, email: null });
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
@@ -186,23 +186,23 @@ describe("연결된 로그인 방법", () => {
 
 describe("닉네임·이메일 반영", () => {
   test("세션 응답의 닉네임과 이메일을 읽고 비었거나 문자열이 아니면 null로 둔다", () => {
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" })?.profile).toEqual({ nickname: "별빛", email: "star@example.test" });
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "  별\u200B빛\u0000  ", email: "  star@example.test  " })?.profile).toEqual({ nickname: "별빛", email: "star@example.test" });
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "👨‍👩‍👧 가족", email: null })?.profile).toEqual({ nickname: "👨‍👩‍👧 가족", email: null });
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "🏳️‍🌈", email: null })?.profile).toEqual({ nickname: "🏳️‍🌈", email: null });
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: " \u200B\u0007 ", email: "  " })?.profile).toEqual({ nickname: null, email: null });
-    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: null, email: "  " })?.profile).toEqual({ nickname: null, email: null });
-    expect(parseSessionView({ provider: "google", createdAt: 5, nickname: 7 })?.profile).toEqual({ nickname: null, email: null });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" })?.profile).toEqual({ nickname: "별빛", chosenNickname: null, email: "star@example.test" });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "  별\u200B빛\u0000  ", email: "  star@example.test  " })?.profile).toEqual({ nickname: "별빛", chosenNickname: null, email: "star@example.test" });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "👨‍👩‍👧 가족", email: null })?.profile).toEqual({ nickname: "👨‍👩‍👧 가족", chosenNickname: null, email: null });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "🏳️‍🌈", email: null })?.profile).toEqual({ nickname: "🏳️‍🌈", chosenNickname: null, email: null });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: " \u200B\u0007 ", email: "  " })?.profile).toEqual({ nickname: null, chosenNickname: null, email: null });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: null, email: "  " })?.profile).toEqual({ nickname: null, chosenNickname: null, email: null });
+    expect(parseSessionView({ provider: "google", createdAt: 5, nickname: 7 })?.profile).toEqual({ nickname: null, chosenNickname: null, email: null });
   });
 
   test("읽을 때마다 저장하고 401이면 지운다", async () => {
     await readSession(reply(200, { provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" }));
-    expect(useSessionProfileStore.getState()).toEqual({ nickname: "별빛", email: "star@example.test" });
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: "별빛", chosenNickname: null, email: "star@example.test" });
 
-    await readSession(reply(200, { provider: "naver", createdAt: 6, nickname: "달빛", email: null }));
-    expect(useSessionProfileStore.getState()).toEqual({ nickname: "달빛", email: null });
+    await readSession(reply(200, { provider: "naver", createdAt: 6, nickname: "달빛", chosenNickname: "schu", email: null }));
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: "달빛", chosenNickname: "schu", email: null });
 
     await readSession(reply(401, { code: "unauthorized" }));
-    expect(useSessionProfileStore.getState()).toEqual({ nickname: null, email: null });
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: null, chosenNickname: null, email: null });
   });
 });

@@ -5,7 +5,9 @@ import {
   type ChatTimelineCalendar,
   formatBlockedDateKst,
   formatChatClockKst,
+  recentSpeakers,
   sanctionDurationLabel,
+  splitBodyByMentions,
 } from "./chatModel";
 import { stripDollarPrefix } from "./SymbolChip";
 
@@ -33,6 +35,8 @@ function makeMsg(
     voteCount: 0,
     voted: false,
     replyTo: null,
+    mentions: [],
+    callsMe: false,
     ...patch,
   };
 }
@@ -130,5 +134,43 @@ describe("chatModel", () => {
     expect(sanctionDurationLabel("7d")).toBe("7일");
     expect(sanctionDurationLabel("permanent")).toBe("영구");
     expect(stripDollarPrefix("$삼성전자 와 $000660 강세")).toBe("삼성전자 와 000660 강세");
+  });
+});
+
+describe("recentSpeakers", () => {
+  it("최근에 말한 순서로 한 사람씩 모으고 나와 탈퇴한 계정은 뺀다", () => {
+    const at = "2026-11-09T10:00:00+09:00";
+    const speakers = recentSpeakers(
+      [
+        makeMsg(1, at, { accountId: "a", authorName: "가" }),
+        makeMsg(2, at, { accountId: "b", authorName: "나", authorLevel: 7 }),
+        makeMsg(3, at, { accountId: null, authorName: "탈퇴한 사용자" }),
+        makeMsg(4, at, { accountId: "me", authorName: "본인" }),
+        makeMsg(5, at, { accountId: "mine", authorName: "본인2", isMine: true }),
+        makeMsg(6, at, { accountId: "op", authorName: "지기", authorIsOperator: true, authorLevel: 9 }),
+        makeMsg(7, at, { accountId: "a", authorName: "가" }),
+      ],
+      "me",
+    );
+    expect(speakers).toEqual([
+      { accountId: "a", name: "가", isOperator: false, level: null },
+      { accountId: "op", name: "지기", isOperator: true, level: null },
+      { accountId: "b", name: "나", isOperator: false, level: 7 },
+    ]);
+  });
+});
+
+describe("splitBodyByMentions", () => {
+  it("코드 포인트 자리로 부르기를 나눈다", () => {
+    expect(splitBodyByMentions("🚀 @schu 봐", [{ start: 2, length: 5, accountId: "a" }])).toEqual([
+      { kind: "text", text: "🚀 " },
+      { kind: "call", text: "@schu", accountId: "a" },
+      { kind: "text", text: " 봐" },
+    ]);
+  });
+
+  it("계정이 없는 자리와 본문을 벗어난 자리는 보통 글자로 둔다", () => {
+    expect(splitBodyByMentions("탈퇴한 사용자 안녕", [{ start: 0, length: 7, accountId: null }])).toEqual([{ kind: "text", text: "탈퇴한 사용자 안녕" }]);
+    expect(splitBodyByMentions("짧다", [{ start: 1, length: 9, accountId: "a" }])).toEqual([{ kind: "text", text: "짧다" }]);
   });
 });

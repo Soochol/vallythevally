@@ -771,6 +771,7 @@ fn view(state: &AppState, record: &SessionRecord) -> SessionView {
         catalog_editor: roles.contains(&contract::ops::Role::CatalogEditor),
         roles,
         nickname: record.profile.nickname.clone(),
+        chosen_nickname: record.chosen_nickname.clone(),
         email: record.profile.email.clone(),
     }
 }

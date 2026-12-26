@@ -10,9 +10,44 @@ import {
   type ChatGroupItem,
   formatChatClockKst,
   sanctionDurationLabel,
+  splitBodyByMentions,
 } from "./chatModel";
 import { parseSymbolMentions, stripDollarPrefix } from "./SymbolChip";
 import { chatMentionKey, type ResolvedChatSymbol } from "./useChatSymbolQuotes";
+
+function ChatBody({
+  message,
+  symbolQuotes,
+  onOpenMention,
+}: {
+  readonly message: ChatMessageItem;
+  readonly symbolQuotes: ReadonlyMap<string, ResolvedChatSymbol>;
+  readonly onOpenMention: (accountId: string, name: string, anchor: HTMLElement) => void;
+}) {
+  const parts = useMemo(() => splitBodyByMentions(message.body, message.mentions), [message.body, message.mentions]);
+
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.kind === "text" ? (
+          <ChatRichText key={index} text={part.text} symbolQuotes={symbolQuotes} />
+        ) : (
+          <button
+            key={index}
+            type="button"
+            className="ch-call"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenMention(part.accountId, part.text.replace(/^@/, ""), event.currentTarget);
+            }}
+          >
+            {part.text}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
 
 function ChatRichText({
   text,
@@ -105,6 +140,7 @@ export interface ChatMessageGroupProps {
     readonly group: ChatGroupItem;
     readonly anchor: HTMLElement;
   }) => void;
+  readonly onOpenMention: (accountId: string, name: string, anchor: HTMLElement) => void;
   readonly onOpenMenu: (params: {
     readonly message: ChatMessageItem;
     readonly isOwn: boolean;
@@ -125,6 +161,7 @@ export function ChatMessageGroup({
   onVote,
   onReply,
   onOpenProfile,
+  onOpenMention,
   onOpenMenu,
 }: ChatMessageGroupProps) {
   const lastIndex = group.messages.length - 1;
@@ -153,6 +190,7 @@ export function ChatMessageGroup({
         data-message-id={msg.id}
         data-mine={isOwn ? "true" : undefined}
         data-on={toolsOn ? "true" : undefined}
+        data-calls-me={msg.callsMe ? "true" : undefined}
       >
         {msg.replyTo !== null && (
           <div className="ch-q" data-reply-status={msg.replyTo.status}>
@@ -175,7 +213,7 @@ export function ChatMessageGroup({
               onToggleTools(msg.id);
             }}
           >
-            <ChatRichText text={msg.body} symbolQuotes={symbolQuotes} />
+            <ChatBody message={msg} symbolQuotes={symbolQuotes} onOpenMention={onOpenMention} />
           </div>
 
           {isOwn && isLast && (

@@ -63,6 +63,7 @@ export interface AuthorProfilePopoverProps {
   readonly currentAccountId: string | null;
   readonly onClose: () => void;
   readonly onReport?: () => Promise<void>;
+  readonly onCall?: (accountId: string, authorName: string) => void;
   readonly onBlock?: (accountId: string, authorName: string) => Promise<void>;
   readonly onSanction?: (params: {
     readonly accountId: string;
@@ -89,6 +90,7 @@ function AuthorProfilePopoverContent({
   currentAccountId,
   onClose,
   onReport,
+  onCall,
   onBlock,
   onSanction,
   onLiftSanction,
@@ -200,64 +202,79 @@ function AuthorProfilePopoverContent({
                     <div><dt>댓글</dt><dd className="num">{profile.commentCount ?? 0}</dd></div>
                     <div><dt>운영 추천</dt><dd className="num">{profile.editorPickCount ?? 0}</dd></div>
                   </dl>
-
-                  {signedIn && !isMine && (
-                    <div className="ap-act">
-                      {isOperator ? (
-                        activeSanction !== null && onLiftSanction ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={actionBusy}
-                            onClick={() =>
-                              void runAction(() =>
-                                onLiftSanction(activeSanction.id, target.accountId, displayName),
-                              )
-                            }
-                          >
-                            제한 풀기
-                          </button>
-                        ) : onSanction ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={actionBusy}
-                            onClick={() => setMode("sanction")}
-                          >
-                            활동 제한
-                          </button>
-                        ) : null
-                      ) : (
-                        <>
-                          {onReport && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              disabled={actionBusy}
-                              onClick={() => void runAction(onReport)}
-                            >
-                              신고
-                            </button>
-                          )}
-                          {onBlock && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              disabled={actionBusy}
-                              onClick={() =>
-                                void runAction(() => onBlock(target.accountId, displayName))
-                              }
-                            >
-                              차단
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
                 </>
               )}
             </>
+          )}
+          {signedIn && !isMine && (onCall || (!isTargetOperator && profile !== undefined)) && (
+            <div className="ap-act">
+              {onCall && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    onClose();
+                    onCall(target.accountId, displayName);
+                  }}
+                >
+                  부르기
+                </button>
+              )}
+              {!isTargetOperator && profile !== undefined && (
+                <>
+                  {isOperator ? (
+                    activeSanction !== null && onLiftSanction ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={actionBusy}
+                        onClick={() =>
+                          void runAction(() =>
+                            onLiftSanction(activeSanction.id, target.accountId, displayName),
+                          )
+                        }
+                      >
+                        제한 풀기
+                      </button>
+                    ) : onSanction ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={actionBusy}
+                        onClick={() => setMode("sanction")}
+                      >
+                        활동 제한
+                      </button>
+                    ) : null
+                  ) : (
+                    <>
+                      {onReport && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={actionBusy}
+                          onClick={() => void runAction(onReport)}
+                        >
+                          신고
+                        </button>
+                      )}
+                      {onBlock && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={actionBusy}
+                          onClick={() =>
+                            void runAction(() => onBlock(target.accountId, displayName))
+                          }
+                        >
+                          차단
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
       </PopoverFrame>

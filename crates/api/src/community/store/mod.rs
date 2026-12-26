@@ -4,7 +4,7 @@ pub(crate) mod level;
 pub(crate) mod moderation;
 pub(crate) mod posts;
 
-pub(crate) use chat::{delete_chat, get_chat_message_for_viewer, list_chat, send_chat, toggle_chat_vote};
+pub(crate) use chat::{OutgoingChat, delete_chat, get_chat_message_for_viewer, list_chat, list_unseen_calls, mark_calls_seen, send_chat, toggle_chat_vote};
 pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inbox_read};
 pub(crate) use level::{load_community_profile, load_my_level};
 pub(crate) use moderation::{
@@ -22,7 +22,7 @@ use contract::ticket::AccountId;
 use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 
-const FALLBACK_NAME_CHUNK_SIZE: usize = 250;
+const PUBLIC_NAME_CHUNK_SIZE: usize = 250;
 
 pub(super) const POST_SELECT_COLS: &str = "p.id, p.kind, p.category, p.title, p.body, p.author_account, p.author_name_snapshot, p.pinned_notice, p.editor_pick, p.hidden, p.hidden_reason, p.auto_folded, p.vote_count, p.comment_count, p.report_count, p.created_at_ms, p.updated_at_ms";
 
@@ -72,6 +72,14 @@ pub(super) async fn is_muted<'e, E: Executor<'e, Database = Sqlite>>(
         .bind(author_key)
         .fetch_one(executor)
         .await
+}
+
+pub(super) async fn current_nickname_in(connection: &mut SqliteConnection, account: AccountId, read_before: String) -> Result<String, sqlx::Error> {
+    let chosen: Option<Option<String>> = sqlx::query_scalar("SELECT chosen_nickname FROM accounts WHERE id = $1")
+        .bind(account.as_bytes().as_slice())
+        .fetch_optional(&mut *connection)
+        .await?;
+    Ok(chosen.flatten().unwrap_or(read_before))
 }
 
 pub(super) async fn active_sanction_in(connection: &mut SqliteConnection, account_key: &str, now_ms: i64) -> Result<Option<String>, sqlx::Error> {
@@ -218,14 +226,39 @@ pub(super) fn parse_sanction_view_row(row: &sqlx::sqlite::SqliteRow) -> Result<C
     })
 }
 
-pub(super) async fn resolve_fallback_display_names(
+pub(super) async fn resolve_public_names(
+    store: &Store,
+    account_keys: &[String],
+) -> Result<HashMap<String, String>, sqlx::Error> {
+    let accounts: Vec<AccountId> = account_keys.iter().filter_map(|key| AccountId::from_base64url(key).ok()).collect();
+    let mut names: HashMap<String, String> = HashMap::new();
+    for chunk in accounts.chunks(PUBLIC_NAME_CHUNK_SIZE) {
+        let mut qb = QueryBuilder::<Sqlite>::new("SELECT id, chosen_nickname FROM accounts WHERE chosen_nickname IS NOT NULL AND id IN (");
+        let mut sep = qb.separated(", ");
+        for account in chunk {
+            sep.push_bind(account.as_bytes().as_slice());
+        }
+        qb.push(")");
+        for row in qb.build().fetch_all(&store.readers).await? {
+            let id: Vec<u8> = row.try_get("id")?;
+            if let Ok(bytes) = id.try_into() {
+                names.insert(AccountId::from_bytes(bytes).to_base64url(), row.try_get("chosen_nickname")?);
+            }
+        }
+    }
+    let unnamed: Vec<String> = account_keys.iter().filter(|key| !names.contains_key(*key)).cloned().collect();
+    names.extend(latest_snapshot_names(store, &unnamed).await?);
+    Ok(names)
+}
+
+async fn latest_snapshot_names(
     store: &Store,
     account_keys: &[String],
 ) -> Result<HashMap<String, String>, sqlx::Error> {
     let mut seen = HashSet::new();
     let unique_keys: Vec<&String> = account_keys.iter().filter(|key| seen.insert(key.as_str())).collect();
     let mut fallback_names: HashMap<String, String> = HashMap::new();
-    for chunk in unique_keys.chunks(FALLBACK_NAME_CHUNK_SIZE) {
+    for chunk in unique_keys.chunks(PUBLIC_NAME_CHUNK_SIZE) {
         let mut snap_qb = QueryBuilder::<Sqlite>::new(
             "SELECT account_key, author_name_snapshot FROM (SELECT account_id AS account_key, author_name_snapshot, created_at_ms FROM community_chat_messages WHERE account_id IN (",
         );

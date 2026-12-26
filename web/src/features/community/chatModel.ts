@@ -1,4 +1,4 @@
-import type { ChatAuthorSanctionItem, ChatMessageItem, SanctionDuration } from "../../api/community";
+import type { ChatAuthorSanctionItem, ChatMention, ChatMessageItem, SanctionDuration } from "../../api/community";
 import { KST_OFFSET_SECONDS } from "../../lib/kst";
 import {
   formatClockMinute,
@@ -195,4 +195,47 @@ export function buildChatTimeline(
   }
 
   return timeline;
+}
+
+export interface ChatSpeaker {
+  readonly accountId: string;
+  readonly name: string;
+  readonly isOperator: boolean;
+  readonly level: number | null;
+}
+
+export function recentSpeakers(
+  oldestFirst: readonly ChatMessageItem[],
+  currentAccountId: string | null,
+): readonly ChatSpeaker[] {
+  const speakers = new Map<string, ChatSpeaker>();
+  for (let index = oldestFirst.length - 1; index >= 0; index -= 1) {
+    const { accountId, isMine, authorName, authorIsOperator, authorLevel } = oldestFirst[index]!;
+    if (accountId === null || isMine || accountId === currentAccountId || speakers.has(accountId)) continue;
+    speakers.set(accountId, {
+      accountId,
+      name: authorName,
+      isOperator: authorIsOperator,
+      level: authorIsOperator ? null : (authorLevel ?? null),
+    });
+  }
+  return [...speakers.values()];
+}
+
+export type ChatBodyPart =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "call"; readonly text: string; readonly accountId: string };
+
+export function splitBodyByMentions(body: string, mentions: readonly ChatMention[] = []): readonly ChatBodyPart[] {
+  const points = Array.from(body);
+  const parts: ChatBodyPart[] = [];
+  let done = 0;
+  for (const { start, length, accountId } of mentions) {
+    if (accountId === null || start < done || start + length > points.length) continue;
+    if (start > done) parts.push({ kind: "text", text: points.slice(done, start).join("") });
+    parts.push({ kind: "call", text: points.slice(start, start + length).join(""), accountId });
+    done = start + length;
+  }
+  if (done < points.length) parts.push({ kind: "text", text: points.slice(done).join("") });
+  return parts;
 }

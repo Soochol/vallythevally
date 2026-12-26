@@ -10,6 +10,7 @@ pub(crate) mod email_login_sqlite;
 mod key_owner;
 mod key_owner_sqlite;
 pub(crate) mod login_sqlite;
+mod nickname_sqlite;
 mod order_intents;
 mod order_intents_sqlite;
 mod service_settings_sqlite;
@@ -205,6 +206,7 @@ pub struct SessionRecord {
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
     pub profile: AccountProfile,
+    pub chosen_nickname: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

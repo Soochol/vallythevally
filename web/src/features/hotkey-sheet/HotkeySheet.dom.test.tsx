@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test } from "vitest";
@@ -7,6 +8,7 @@ import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
+import { createTestQueryClient } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { PageRail } from "../page-rail/PageRail";
@@ -14,17 +16,20 @@ import { useHotkeys } from "../useHotkeys";
 import { HotkeySheet } from "./HotkeySheet";
 
 const SEARCH_TITLE = "종목 검색 (/)";
+const queryClient = createTestQueryClient();
 
 function Harness() {
   useHotkeys(true);
   return (
-    <MemoryRouter>
-      <PageRail page="workspace" />
-      <AccountMenuButton />
-      <button type="button" title={SEARCH_TITLE}>검색</button>
-      <input aria-label="입력 칸" />
-      <HotkeySheet />
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <PageRail page="workspace" />
+        <AccountMenuButton />
+        <button type="button" title={SEARCH_TITLE}>검색</button>
+        <input aria-label="입력 칸" />
+        <HotkeySheet />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 

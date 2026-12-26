@@ -5,6 +5,7 @@ import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { syncImportantBanner, useCommPanelStore } from "../../stores/commPanel";
+import { addUnseenCall, CHAT_CALLS_KEY, dropUnseenCalls } from "./chatCalls";
 
 export function useCommunityLiveSync() {
   const queryClient = useQueryClient();
@@ -68,12 +69,20 @@ export function useCommunityLiveSync() {
               queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
                 upsertChatMessage(prev, event.message),
               );
+              if (event.message.callsMe) addUnseenCall(queryClient, event.message.id);
               break;
             }
             case "chat_deleted":
               queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
                 removeChatMessage(prev, event.id),
               );
+              dropUnseenCalls(queryClient, [event.id]);
+              break;
+            case "chat_calls_seen":
+              dropUnseenCalls(queryClient, event.ids);
+              break;
+            case "ready":
+              void queryClient.invalidateQueries({ queryKey: CHAT_CALLS_KEY });
               break;
             case "chat_voted":
               queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>

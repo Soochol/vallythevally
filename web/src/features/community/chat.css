@@ -169,6 +169,34 @@
   min-width: 0;
 }
 
+.ch-scroll {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ch-called {
+  position: absolute;
+  z-index: var(--z-sticky);
+  top: var(--s2);
+  left: 50%;
+  height: var(--ctl-m);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-round);
+  background: var(--accent);
+  box-shadow: var(--shadow-s);
+  color: var(--accent-ink);
+  font-family: inherit;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
 .ch-list {
   flex: 1;
   min-height: 0;
@@ -329,6 +357,10 @@
   background: var(--ch-bubble-mine);
 }
 
+.ch-m[data-calls-me] .ch-b {
+  background: color-mix(in srgb, var(--warning) 16%, var(--overlay));
+}
+
 .ch-q {
   display: flex;
   align-items: center;
@@ -391,6 +423,24 @@
 
 .ch-sym-rate[data-tone="down"] {
   color: var(--down);
+}
+
+.ch-call {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.ch-call:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ch-like {
@@ -465,7 +515,48 @@
   color: var(--text);
 }
 
+.ch-calls {
+  position: absolute;
+  z-index: var(--z-pop);
+  right: var(--s3);
+  bottom: calc(100% - var(--s2));
+  left: var(--s3);
+  max-height: calc(var(--ctl-l) * 5);
+  margin: 0;
+  padding: var(--s1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+.ch-calls-option {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--ctl-l);
+  padding: 0 var(--s2);
+  border-radius: var(--r-s);
+  cursor: pointer;
+}
+
+.ch-calls-option[aria-selected="true"] {
+  background: var(--hover);
+}
+
+.ch-calls-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--fs-b);
+}
+
 .ch-send {
+  position: relative;
   flex: none;
   padding: var(--s2) var(--s3) var(--s3);
 }
@@ -679,6 +770,19 @@
   content: "";
   position: absolute;
   inset: -10px -8px;
+}
+
+.ch-phone .ch-calls-option {
+  min-height: var(--touch-min);
+}
+
+.ch-phone .ch-calls-name {
+  font-size: var(--fs-m);
+}
+
+.ch-phone .ch-called {
+  height: var(--touch-min);
+  padding: 0 var(--s4);
 }
 
 .ch-phone .ch-send {

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { OpsServiceSettings } from "../src/api/generated/contract/OpsServiceSettings";
 import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, test } from "./harness";
-import { assertNoForbiddenCopy, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -97,10 +97,7 @@ test("비운영자 세션은 레일에 운영이 없고 /ops 직접 접근은 �
   setupPublicOpsSession(scenario, { roles: [] });
   await page.goto("/ops");
 
-  await expect(page).toHaveURL(/\/$/);
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  await expect(rail.getByRole("link", { name: "히트맵" })).toBeVisible();
-  await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
+  await expectMarketWithoutOps(page);
   await expect(toasts(page)).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
 });

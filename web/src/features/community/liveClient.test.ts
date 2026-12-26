@@ -98,6 +98,8 @@ const SAMPLE_CHAT: ChatMessageItem = {
   voteCount: 0,
   voted: false,
   replyTo: null,
+  mentions: [],
+  callsMe: false,
 };
 
 describe("liveClient", () => {
@@ -337,5 +339,34 @@ describe("liveClient", () => {
     expect(sources[1]!.url).toBe("/v1/live?lastEventId=47");
 
     followerTab.stop();
+  });
+
+  it("부르기 자리와 callsMe, 본 부르기 이벤트를 읽고 틀린 자리는 그 메시지를 버린다", () => {
+    const sources: FakeEventSource[] = [];
+    const client = createLiveClient({
+      tabId: "solo",
+      createChannel: () => new FakeChannelBus().connect(),
+      createEventSource: () => {
+        const source = new FakeEventSource();
+        sources.push(source);
+        return source;
+      },
+      electionDelayMs: 100,
+    });
+    const events: LiveEvent[] = [];
+    client.subscribe((event) => events.push(event));
+    client.start();
+    vi.advanceTimersByTime(120);
+    const source = sources[0]!;
+
+    source.emit("chat", { message: { ...SAMPLE_CHAT, id: 7, body: "@schu 안녕", mentions: [{ start: 0, length: 5, accountId: "acc-me" }], callsMe: true } });
+    source.emit("chat", { message: { ...SAMPLE_CHAT, id: 8, mentions: [{ start: "0", length: 5, accountId: "acc-me" }] } });
+    source.emit("chat_calls_seen", { ids: [7, 9] });
+
+    expect(events.filter((event) => event.type === "chat")).toEqual([
+      expect.objectContaining({ message: expect.objectContaining({ id: 7, callsMe: true, mentions: [{ start: 0, length: 5, accountId: "acc-me" }] }) }),
+    ]);
+    expect(events).toContainEqual({ type: "chat_calls_seen", ids: [7, 9] });
+    client.stop();
   });
 });

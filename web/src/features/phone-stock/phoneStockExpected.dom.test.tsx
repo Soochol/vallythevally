@@ -24,12 +24,14 @@ vi.mock("./StockInfoSection", () => ({ StockInfoSection: () => null }));
 vi.mock("./PhoneStockChart", () => ({
   PHONE_STOCK_CELL_ID: "phone-stock-chart",
   PhoneStockChart: ({ onStatus, onSource }: { onStatus: (status: CellStatus) => void; onSource?: (source: ChartSource | null) => void }) => {
-    const [trades] = useState(() => (price: number) =>
-      onStatus({ kind: "ready", latest: { t: 0, o: price, h: price, l: price, c: price, v: 1 }, prev: { t: 0, o: 35_000, h: 35_000, l: 35_000, c: 35_000, v: 1 } } as CellStatus));
+    const [trades] = useState(() => (price: number, previous: number | null = 35_000, pastView = false) =>
+      onStatus({ kind: "ready", latest: { t: 0, o: price, h: price, l: price, c: price, v: 1 }, prev: previous === null ? null : { t: 0, o: previous, h: previous, l: previous, c: previous, v: 1 }, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null, pastView }));
     return (
       <>
         <button type="button" onClick={() => trades(35_400)}>마지막 체결</button>
         <button type="button" onClick={() => trades(35_650)}>첫 체결</button>
+        <button type="button" onClick={() => trades(30_300, 30_000, true)}>과거 봉 도착</button>
+        <button type="button" onClick={() => trades(30_300, null, true)}>앞 봉 없는 과거 봉 도착</button>
         <button type="button" onClick={() => onSource?.({ origin: "saved", saved: null, nextCheckAt: null })}>저장본 도착</button>
         <button type="button" onClick={() => onSource?.(null)}>저장본 해제</button>
       </>
@@ -125,6 +127,7 @@ const header = () => ({
 });
 
 const TRADED = { price: "35,400", change: "▲ +1.14%+400", spoken: false };
+const QUOTED = { price: "35,400", change: "▲ +2.02%+700", spoken: false };
 const EXPECTED = { price: "35,700*", change: "▲ +2.00%+700", spoken: true };
 
 beforeEach(() => {
@@ -237,13 +240,46 @@ describe("휴대폰 종목 머리의 등락률 기준", () => {
   it.each(["D", "5m", "W"] as const)("앞 봉 종가와 시세의 전일 종가가 다르면 %s에서 시세의 전일 종가로 잰다", async (period) => {
     usePhoneShellStore.setState({ period });
     await openStock(34_700);
-    expect(header()).toEqual({ price: "35,400", change: "▲ +2.02%+700", spoken: false });
+    expect(header()).toEqual(QUOTED);
     expect(usePhoneShellStore.getState().lastStockQuote!.changeRate!.toFixed(2)).toBe("2.02");
   });
 
-  it("과거 보기의 일봉은 보이는 봉의 앞 봉 종가로 잰다", async () => {
+  it.each(["D", "5m", "W"] as const)("%s 차트가 과거 봉을 보이면 그 앞 봉 종가로 재고 돌아오면 시세의 전일 종가로 잰다", async (period) => {
+    usePhoneShellStore.setState({ period });
     await openStock(34_700);
-    await act(async () => useJumpBadgeStore.getState().setJumpBadge(windowId("phone-stock-chart"), { date: "20261101", viewingDate: null, receiving: false, returningToLive: false, unadjustedDays: [], compareHidden: false }));
+    await press("과거 봉 도착");
+    expect(header()).toEqual({ price: "30,300", change: "▲ +1.00%+300", spoken: false });
+    await press("마지막 체결");
+    expect(header()).toEqual(QUOTED);
+  });
+
+  it.each(["D", "5m", "W"] as const)("%s 차트가 저장 자료를 보이면 앞 봉 종가로 재고 벗어나면 시세의 전일 종가로 잰다", async (period) => {
+    usePhoneShellStore.setState({ period });
+    await openStock(34_700);
+    await press("저장본 도착");
     expect(header()).toEqual(TRADED);
+    await press("저장본 해제");
+    expect(header()).toEqual(QUOTED);
+  });
+
+  it("앞 봉이 없는 과거 봉에는 등락을 보이지 않는다", async () => {
+    await openStock(34_700);
+    await press("앞 봉 없는 과거 봉 도착");
+    expect(screen.getByTestId("phone-stock-price").textContent).toBe("30,300");
+    expect(screen.queryByTestId("phone-stock-change")?.textContent ?? "").not.toMatch(/\d/);
+  });
+
+  it("과거 봉을 받는 동안에는 보이는 오늘 가격을 시세의 전일 종가로 잰다", async () => {
+    usePhoneShellStore.setState({ period: "5m" });
+    await openStock(34_700);
+    await act(async () => useJumpBadgeStore.getState().setJumpBadge(windowId("phone-stock-chart"), { date: "20261101", viewingDate: null, receiving: true, returningToLive: false, unadjustedDays: [], compareHidden: false }));
+    expect(header()).toEqual(QUOTED);
+  });
+
+  it("차트가 과거 봉을 보여도 다른 탭의 머리는 오늘 가격과 시세의 전일 종가다", async () => {
+    await openStock(34_700);
+    await press("과거 봉 도착");
+    await openTab("수급");
+    expect(header()).toEqual(QUOTED);
   });
 });

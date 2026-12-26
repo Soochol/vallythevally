@@ -208,7 +208,7 @@ export class ChartController {
     this.el.dataset.chartHover = "false";
     this.onCorner = deps.onCorner;
     this.tokens = deps.tokens;
-    this.onStatus = deps.onStatus;
+    this.onStatus = (status) => deps.onStatus(status.kind === "ready" ? { ...status, pastView: this.timeTravel.isPastView() } : status);
     this.elVisible = crosshairVisible(el);
     this.elHeight = el.clientHeight;
     this.legendScheduler = new LegendScheduler({

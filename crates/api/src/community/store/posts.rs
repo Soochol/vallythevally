@@ -2,7 +2,7 @@ use super::super::live::LiveRecord;
 use super::super::model::{CommentView, FeedSort, InboxItemView, PostCategory, PostImageView, PostKind, PostView};
 use super::super::policy::{PINNED_NOTICE_LIMIT, ValidatedPost};
 use super::level::{author_level_of, load_author_level_summary_in, load_author_levels_batch};
-use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, new_id};
+use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_in, current_nickname_in, insert_live_event_in, is_muted, is_operator_key, new_id};
 use crate::store::{Store, Verdict, encode_error};
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite};
@@ -467,6 +467,7 @@ pub(crate) async fn create_post(
                         height: row.try_get("height")?,
                     });
                 }
+                let author_name = current_nickname_in(connection, author, author_name).await?;
                 sqlx::query(
                     "INSERT INTO community_posts (id, kind, category, title, body, author_account, author_name_snapshot, pinned_notice, editor_pick, hidden, hidden_reason, auto_folded, report_reviewed_at_ms, vote_count, comment_count, report_count, created_at_ms, updated_at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, NULL, 0, NULL, 0, 0, 0, $8, $8)",
                 )
@@ -683,6 +684,7 @@ pub(crate) async fn create_comment(
                 if hidden != 0 && !author_is_operator {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 }
+                let author_name = current_nickname_in(connection, author, author_name).await?;
                 sqlx::query(
                     "INSERT INTO community_comments (id, post_id, body, author_account, author_name_snapshot, hidden, hidden_reason, created_at_ms) VALUES ($1, $2, $3, $4, $5, 0, NULL, $6)",
                 )
