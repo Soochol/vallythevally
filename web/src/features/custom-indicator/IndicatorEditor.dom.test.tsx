@@ -304,3 +304,147 @@ describe("지표 코드 판", () => {
     expect(run).toHaveBeenCalled();
   });
 });
+
+const PINE = `//@version=5
+indicator("두 평균", overlay=true)
+fast = ta.sma(close, 5)
+slow = ta.ema(close, 20)
+var count = 0
+plot(fast, "빠름")
+plot(slow, "느림")`;
+const QUESTION = "파인스크립트로 보입니다. 지표 코드로 바꿀까요?";
+
+async function paste(container: HTMLElement, text: string, from?: number, to = from) {
+  const view = await editorView(container);
+  const end = view.state.doc.length;
+  act(() => view.dispatch({ selection: { anchor: from ?? end, head: to ?? end } }));
+  fireEvent.paste(view.contentDOM, { clipboardData: { types: ["text/plain"], getData: (type: string) => (type === "text/plain" ? text : "") } });
+  return view;
+}
+
+const undoKey = (view: Awaited<ReturnType<typeof editorView>>) => fireEvent.keyDown(view.contentDOM, { key: "z", code: "KeyZ", keyCode: 90, ctrlKey: true });
+
+const typeAtEnd = (view: Awaited<ReturnType<typeof editorView>>, text: string) =>
+  act(() => {
+    view.contentDOM.blur();
+    view.dispatch({ changes: { from: view.state.doc.length, insert: text }, selection: { anchor: view.state.doc.length + text.length }, userEvent: "input.type" });
+  });
+
+const said = (container: HTMLElement) => container.querySelector(".ci-say")!.textContent;
+
+describe("파인스크립트 붙여 넣기", () => {
+  it("붙여 넣은 글을 그대로 넣고, 바꿀지 묻는다", async () => {
+    const { container, source } = await mount("");
+    await paste(container, PINE);
+    expect(source()).toBe(PINE);
+    expect(said(container)).toContain(QUESTION);
+  });
+
+  it("바꾸기를 누르면 지표 코드가 되고, 옮긴 줄과 못 옮긴 줄과 다른 줄을 알린다", async () => {
+    const { container, source, watch } = await mount("");
+    const view = await paste(container, PINE);
+    fireEvent.click(button("바꾸기"));
+    expect(source()).toContain("fast = sma(close, 5)");
+    expect(source()).toContain("# var count = 0  ← ");
+    expect(source()).not.toContain("ta.");
+    expect((loaded.analyze(source()) as { ok: boolean }).ok).toBe(true);
+    expect(said(container)).toMatch(/^\d+줄을 바꿨습니다\. 옮기지 못한 1줄은 이유와 함께 주석으로 남겼습니다\. 1줄은 파인과 계산이 다릅니다/);
+    expect(screen.queryByRole("button", { name: "바꾸기" })).toBeNull();
+    expect(view.hasFocus).toBe(true);
+    expect(watch.onFill).toHaveBeenCalledExactlyOnceWith("두 평균", "");
+    expect(watch.onPlace).toHaveBeenCalledExactlyOnceWith("price");
+    typeAtEnd(view, "\n");
+    expect(said(container)).not.toContain("바꿨습니다");
+  });
+
+  it("바꾼 뒤 지금 코드가 틀렸으면 바꾼 결과와 함께 오류도 보인다", async () => {
+    vi.useFakeTimers();
+    const { container } = await mount("plot(nothing)\n");
+    await paste(container, PINE);
+    act(() => vi.advanceTimersByTime(700));
+    expect(said(container)).toContain(QUESTION);
+    expect(screen.getByRole("button", { name: /^\d+줄:/ })).toBeTruthy();
+    fireEvent.click(button("바꾸기"));
+    act(() => vi.advanceTimersByTime(700));
+    expect(said(container)).toContain("바꿨습니다");
+    expect(screen.getByRole("button", { name: /^1줄:/ })).toBeTruthy();
+  });
+
+  it("그대로 두기를 누르면 붙여 넣은 글을 두고 묻기를 마친다", async () => {
+    const { container, source } = await mount("");
+    const view = await paste(container, PINE);
+    fireEvent.click(button("그대로 두기"));
+    expect(source()).toBe(PINE);
+    expect(said(container)).not.toContain(QUESTION);
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it("다른 것을 고치면 묻기를 마치고, 되돌려도 다시 묻지 않는다", async () => {
+    const { container } = await mount("");
+    const view = await paste(container, PINE);
+    typeAtEnd(view, "x");
+    expect(said(container)).not.toContain(QUESTION);
+    undoKey(view);
+    expect(view.state.doc.toString()).not.toBe(`${PINE}x`);
+    expect(said(container)).not.toContain(QUESTION);
+  });
+
+  it("파인이 아닌 글은 묻지 않고 그대로 넣는다", async () => {
+    const { container, source } = await mount("");
+    const ours = 'fast = sma(close, 5)\nplot(fast, "빠름")';
+    await paste(container, ours);
+    expect(source()).toBe(ours);
+    expect(screen.queryByRole("button", { name: "바꾸기" })).toBeNull();
+    expect(said(container)).not.toContain(QUESTION);
+  });
+
+  it("코드 가운데에 붙여 넣으면 나머지는 두고 겹치는 이름을 바꾼다", async () => {
+    const before = 'fast = sma(close, 10)\nplot(fast, "빠름")';
+    const after = 'plot(volume, "거래량")';
+    const { container, source, watch } = await mount(`${before}\n${after}`);
+    await paste(container, PINE, before.length);
+    fireEvent.click(button("바꾸기"));
+    expect(source().startsWith(`${before}\n`)).toBe(true);
+    expect(source().endsWith(`\n${after}`)).toBe(true);
+    expect(source()).toContain("fast_2 = sma(close, 5)");
+    expect((loaded.analyze(source()) as { ok: boolean }).ok).toBe(true);
+    expect(watch.onFill).not.toHaveBeenCalled();
+    expect(watch.onPlace).not.toHaveBeenCalled();
+  });
+
+  it("바꾼 것은 Ctrl+Z 한 번으로 붙여 넣은 글이 되고, 다음에 치는 글자와 섞이지 않는다", async () => {
+    const { container, source } = await mount("");
+    const view = await paste(container, PINE);
+    fireEvent.click(button("바꾸기"));
+    const converted = view.state.doc.toString();
+    typeAtEnd(view, "x");
+    undoKey(view);
+    expect(view.state.doc.toString()).toBe(converted);
+    undoKey(view);
+    expect(view.state.doc.toString()).toBe(PINE);
+    expect(source()).toBe(PINE);
+  });
+
+  it("친 직후에 고치기를 눌러도 Ctrl+Z 한 번은 고친 것만 되돌린다", async () => {
+    vi.useFakeTimers();
+    const { container, source } = await mount('plot(clos, "값")');
+    act(() => vi.advanceTimersByTime(700));
+    const view = await editorView(container);
+    act(() => view.dispatch({ changes: { from: 'plot(clos'.length, insert: " " }, userEvent: "input.type" }));
+    fireEvent.click(button("고치기 → close"));
+    expect(source()).toBe('plot(close , "값")');
+    expect(view.hasFocus).toBe(true);
+    undoKey(view);
+    expect(source()).toBe('plot(clos , "값")');
+  });
+
+  it("바꾼 코드가 한도를 넘으면 붙여 넣은 글을 두고 알린다", async () => {
+    const { container, source } = await mount("");
+    const long = ["//@version=5", "if barstate.islast", ...Array.from({ length: 300 }, (_, i) => `    table.cell(board, 0, ${i}, "항목 ${i}", text_color=color.white)`)].join("\n");
+    await paste(container, long);
+    fireEvent.click(button("바꾸기"));
+    expect(source()).toBe(long);
+    expect(said(container)).toContain("바꾼 코드가 너무 길어 바꾸지 않았습니다");
+    expect(screen.queryByRole("button", { name: "바꾸기" })).toBeNull();
+  });
+});

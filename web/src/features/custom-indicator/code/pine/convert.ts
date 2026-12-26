@@ -1,0 +1,208 @@
+import type { ScriptDiagnostic } from "../../../../wasm/script/script";
+import { childrenOf, type Expr } from "../expression";
+import { freshName } from "../names";
+import { declaredVersion } from "./detect";
+import { stringValue } from "./input";
+import { differs, noted, PineRefusal } from "./operand";
+import { isReserved, reservedNames } from "./reserved";
+import { strictEnv, type Session } from "./scope";
+import { pineItems, type PineItem, type PineStatement } from "./source";
+import { assignedNames, parseStatement, type Assigned, type CallNode, type Parsed } from "./statement";
+import { convertStatement, handleOf, type Conversion, type Outcome } from "./statements";
+import type { PineContext, PineConversion } from "./types";
+import type { PineVersion } from "./translate";
+
+export { looksLikePine } from "./detect";
+
+const HIDDEN = "화면에 그리지 않는 선입니다";
+const ADRIFT = "위 블록의 들여쓰기가 없어 어디까지가 블록인지 알 수 없습니다";
+const TIMEFRAMED = "다른 시간대로 계산하는 지표(timeframe)는 옮길 수 없습니다";
+
+interface Planned {
+  readonly item: PineItem;
+  readonly parsed: Parsed | null;
+  readonly assigned: readonly Assigned[];
+}
+
+interface Indicator {
+  readonly at: number;
+  readonly title: string | null;
+  readonly overlay: boolean;
+  readonly timeframed: boolean;
+  readonly limited: boolean;
+}
+
+interface Plan {
+  readonly changing: ReadonlySet<string>;
+  readonly version: PineVersion;
+  readonly statements: readonly Planned[];
+  readonly lastReassign: ReadonlyMap<string, number>;
+  readonly renames: ReadonlyMap<string, string>;
+  readonly naName: string;
+  readonly indicator: Indicator | null;
+}
+
+function indicatorOf(call: CallNode, at: number): Indicator {
+  const argument = (name: string, position: number) => call.args.find((arg) => arg.name === name)?.value ?? call.args.filter((arg) => arg.name === null)[position]?.value ?? null;
+  const overlay = argument("overlay", 2);
+  const timeframe = argument("timeframe", 7);
+  return {
+    at,
+    title: stringValue(argument("title", 0))?.replace(/\s+/g, " ").trim() || null,
+    overlay: overlay?.kind === "name" && overlay.name === "true",
+    timeframed: timeframe !== null && stringValue(timeframe) !== "",
+    limited: call.args.some((arg) => arg.name === "calc_bars_count"),
+  };
+}
+
+function renaming(statements: readonly Planned[], taken: ReadonlySet<string>): Pick<Plan, "renames" | "naName"> {
+  const names = [...new Set(statements.flatMap((one) => one.assigned.map((each) => each.name)))];
+  const used = new Set([...reservedNames(), ...taken, ...names]);
+  const renames = new Map<string, string>();
+  for (const name of names) {
+    if (!isReserved(name) && !taken.has(name)) continue;
+    const base = name.startsWith("__") ? `v${name.replace(/^_+/, "_")}` : name;
+    const renamed = freshName(base, used, "_");
+    used.add(renamed);
+    renames.set(name, renamed);
+  }
+  return { renames, naName: freshName("na", new Set([...taken, ...names]), "_") };
+}
+
+const CHOOSING = new Set(["?", "if", "switch"]);
+
+function changingNames(statements: readonly Planned[]): ReadonlySet<string> {
+  const changing = new Set<string>();
+  for (const { item, assigned } of statements) {
+    if (item.kind === "gap" || assigned.length === 0) continue;
+    if (item.tokens.some((token) => CHOOSING.has(token.text) || changing.has(token.text))) assigned.forEach(({ name }) => changing.add(name));
+  }
+  return changing;
+}
+
+const isChanging = (node: Expr, changing: ReadonlySet<string>): boolean =>
+  node.kind === "conditional" || (node.kind === "name" && (changing.has(node.name) || node.name === "color.from_gradient")) || childrenOf(node).some((child) => isChanging(child, changing));
+
+function planned(text: string, context: PineContext): Plan {
+  const statements = pineItems(text).map((item): Planned => (item.kind === "gap" ? { item, parsed: null, assigned: [] } : { item, parsed: parseStatement(item), assigned: assignedNames(item) }));
+  const lastReassign = new Map<string, number>();
+  const seen = new Set<string>();
+  statements.forEach(({ assigned }, at) => {
+    for (const { name, op } of assigned) {
+      if (op !== "=" || seen.has(name)) lastReassign.set(name, at);
+      seen.add(name);
+    }
+  });
+  const declaring = statements.findIndex(({ parsed }) => parsed?.kind === "call" && parsed.name === "indicator");
+  const call = statements[declaring]?.parsed;
+  const version = declaredVersion(text);
+  return {
+    version: version === 5 || version === 6 ? version : null,
+    statements,
+    changing: changingNames(statements),
+    lastReassign,
+    indicator: call?.kind === "call" ? indicatorOf(call.call, declaring) : null,
+    ...renaming(statements, context.takenNames ?? new Set()),
+  };
+}
+
+interface Built {
+  readonly result: Omit<PineConversion, "fits">;
+  readonly owners: readonly (number | null)[];
+}
+
+const commented = (comment: string) => (comment === "" ? "" : `  # ${comment}`);
+
+function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, string>): Built {
+  const { indicator } = plan;
+  const session: Session = { version: plan.version, bindings: new Map(), lastReassign: plan.lastReassign, rename: (name) => plan.renames.get(name) ?? name, naName: plan.naName };
+  const used = new Set(context.takenLabels);
+  const lines: string[] = [];
+  const owners: (number | null)[] = [];
+  const counts = { moved: 0, differing: 0, refused: 0 };
+  let usedMissing = false;
+  let adrift = false;
+
+  const write = (line: string, owner: number | null = null) => {
+    lines.push(line);
+    owners.push(owner);
+  };
+  const refuseLines = (item: PineStatement, reason: string) => {
+    for (const line of item.lines) {
+      if (line.trim() === "") write("");
+      else {
+        write(`# ${line.trimEnd()}  ← ${reason}`);
+        counts.refused += 1;
+      }
+    }
+  };
+
+  plan.statements.forEach(({ item, parsed, assigned }, at) => {
+    if (item.kind === "gap") {
+      write(item.line.trim() === "" ? "" : `#${item.line.trim().slice(2)}`);
+      return;
+    }
+    if (indicator && at === indicator.at && !forced.has(at)) {
+      const limit = indicator.limited ? [differs("계산하는 봉 수 제한(calc_bars_count)은 옮기지 않았습니다")] : [];
+      const comment = noted(item.comments.join(" "), limit);
+      if (indicator.title !== null) write(`# 지표 이름: ${indicator.title}${comment === "" ? "" : ` · ${comment}`}`);
+      return;
+    }
+    const env = strictEnv(session, at);
+    let outcome: Outcome | null = null;
+    let reason = forced.get(at) ?? (indicator?.timeframed ? TIMEFRAMED : adrift ? ADRIFT : null);
+    adrift ||= item.unindented;
+    if (reason === null) {
+      const conversion: Conversion = { session, env, context: { env, at, used, changingColor: (node) => isChanging(node, plan.changing), handle: (name) => handleOf(session, name) } };
+      try {
+        outcome = convertStatement(conversion, parsed!);
+      } catch (error) {
+        if (!(error instanceof PineRefusal)) throw error;
+        reason = error.message;
+      }
+    }
+    const bound = new Set(outcome?.binds.map(([name]) => name));
+    if (!outcome || outcome.hidden) {
+      refuseLines(item, reason ?? HIDDEN);
+      for (const { name } of assigned) if (!bound.has(name)) session.bindings.set(name, { kind: "tainted" });
+    }
+    if (!outcome) return;
+    for (const [name, binding] of outcome.binds) session.bindings.set(name, binding);
+    if (outcome.label !== null) used.add(outcome.label);
+    if (outcome.hidden) return;
+    usedMissing ||= env.usedMissing;
+    outcome.lines.forEach((line, i) => {
+      write(`${line.code}${commented(noted(i === 0 ? item.comments.join(" ") : "", line.notes))}`, at);
+      counts.moved += 1;
+      if (line.notes.some((note) => note.differs)) counts.differing += 1;
+    });
+  });
+
+  if (usedMissing) {
+    lines.unshift(`${plan.naName} = log(0)  # 값이 없는 봉`);
+    owners.unshift(null);
+  }
+  return {
+    owners,
+    result: { source: lines.join("\n"), title: indicator?.title ?? null, overlay: indicator?.overlay ?? null, movedLines: counts.moved, differingLines: counts.differing, refusedLines: counts.refused },
+  };
+}
+
+const isWholeSource = ({ category, line, col }: ScriptDiagnostic) => category === "limit" && line === 1 && col === 1;
+
+export function convertPine(text: string, context: PineContext): PineConversion {
+  const plan = planned(text, context);
+  const forced = new Map<number, string>();
+  for (;;) {
+    const { result, owners } = build(plan, context, forced);
+    const analysis = context.analyze(result.source);
+    if (analysis.ok) return { ...result, fits: true };
+    if (analysis.diagnostics.some(isWholeSource)) return { ...result, fits: false };
+    const known = forced.size;
+    for (const diagnostic of analysis.diagnostics) {
+      const at = owners[diagnostic.line - 1];
+      if (at !== undefined && at !== null && !forced.has(at)) forced.set(at, diagnostic.message);
+    }
+    if (forced.size === known) return { ...result, fits: true };
+  }
+}
