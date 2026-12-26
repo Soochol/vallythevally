@@ -62,18 +62,18 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     for (const handle of handles.splice(0)) handle.free();
   });
 
-  test("저장된 v3 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 맞고 v1·v2 구형도 읽는다", () => {
-    const v3Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v3.json", import.meta.url);
-    const v3Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v3.bin", import.meta.url);
-    const items = JSON.parse(readFileSync(v3Json, "utf8")) as EngineMarketData[];
-    const expected = new Uint8Array(readFileSync(v3Bin));
+  test("저장된 v4 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 맞고 v1·v2·v3 구형도 읽는다", () => {
+    const v4Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v4.json", import.meta.url);
+    const v4Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v4.bin", import.meta.url);
+    const items = JSON.parse(readFileSync(v4Json, "utf8")) as EngineMarketData[];
+    const expected = new Uint8Array(readFileSync(v4Bin));
     expect(decodeMarketBatch(expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength))).toEqual(items);
     expect(new Uint8Array(encodeMarketBatch(items))).toEqual(expected);
-    const v3Refs = skimMarketBatch(expected);
-    expect(v3Refs).not.toBeNull();
-    expect(decodeMarketBatch(joinMarketItems(v3Refs!))).toEqual(items);
+    const v4Refs = skimMarketBatch(expected);
+    expect(v4Refs).not.toBeNull();
+    expect(decodeMarketBatch(joinMarketItems(v4Refs!))).toEqual(items);
 
-    for (const ver of ["v2", "v1"] as const) {
+    for (const ver of ["v3", "v2", "v1"] as const) {
       const legacyJson = new URL(`../../../../crates/engine-wasm/tests/fixtures/market_wire_${ver}.json`, import.meta.url);
       const legacyBin = new URL(`../../../../crates/engine-wasm/tests/fixtures/market_wire_${ver}.bin`, import.meta.url);
       const legacyItems = JSON.parse(readFileSync(legacyJson, "utf8")) as EngineMarketData[];
@@ -93,7 +93,7 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
       }),
       JSON.stringify({
         trnm: "REAL",
-        data: [{ type: "0D", item: "005930_AL", values: { "21": "093002", "41": "71300", "61": "10", "51": "71200", "71": "20", "121": "500", "125": "600" } }],
+        data: [{ type: "0D", item: "005930_AL", values: { "21": "093002", "41": "71300", "61": "10", "51": "71200", "71": "20", "121": "500", "125": "600", "291": "+71200", "292": "10", "294": "+200" } }],
       }),
       JSON.stringify({
         trnm: "REAL",
@@ -161,6 +161,7 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     }
     expect(actual).toEqual(expected);
     expect(actual.some((item) => item.type === "quote")).toBe(true);
+    expect(actual.filter((item) => item.type === "expected").map((item) => [item.symbol, item.state.price, item.state.previousClose])).toEqual([["005930", 71_200, 71_000]]);
     host.dispose();
   });
 

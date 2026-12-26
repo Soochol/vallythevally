@@ -235,13 +235,19 @@ fn book_side(values: &dyn FidText, price_base: u32, qty_base: u32) -> Result<[Op
     Ok(levels)
 }
 
-fn book_expected(values: &dyn FidText) -> Option<ExpectedTrade> {
-    let read = |price_fid: u32, qty_fid: u32| -> Option<ExpectedTrade> {
+fn previous_close(values: &dyn FidText, price: Price, change_fid: u32) -> Option<Price> {
+    let change = signed(&values.fid_text(&change_fid.to_string())?).ok()?;
+    let centi = i64::try_from(price.centi()).ok()?.checked_sub(change.checked_mul(100)?)?;
+    Price::from_centi(u64::try_from(centi).ok()?)
+}
+
+fn book_expected(values: &dyn FidText) -> Option<(ExpectedTrade, Option<Price>)> {
+    let read = |price_fid: u32, qty_fid: u32, change_fid: u32| -> Option<(ExpectedTrade, Option<Price>)> {
         let price = won_or_absent(values, price_fid).ok()??;
         let qty = fid_or(values, qty_fid, unsigned).ok()?;
-        Some(ExpectedTrade { price, qty: Volume(qty) })
+        Some((ExpectedTrade { price, qty: Volume(qty) }, previous_close(values, price, change_fid)))
     };
-    read(291, 292).or_else(|| read(23, 24))
+    read(291, 292, 294).or_else(|| read(23, 24, 200))
 }
 
 struct ExchangeFids {
@@ -303,15 +309,15 @@ fn exchange_books(values: &dyn FidText, combined: &BookSnapshot) -> [Option<Book
 }
 
 fn parse_book(item: &str, values: &dyn FidText) -> Result<BookFrame, WireError> {
-    let registered = parse_registered_book(item, values)?;
+    let (registered, expected_previous_close) = parse_registered_book(item, values)?;
     let exchanges = if registered.venue == Venue::Combined { exchange_books(values, &registered) } else { [None; 2] };
-    Ok(BookFrame { registered, exchanges })
+    Ok(BookFrame { registered, exchanges, expected_previous_close })
 }
 
-fn parse_registered_book(item: &str, values: &dyn FidText) -> Result<BookSnapshot, WireError> {
-    let expected = book_expected(values);
+fn parse_registered_book(item: &str, values: &dyn FidText) -> Result<(BookSnapshot, Option<Price>), WireError> {
+    let (expected, expected_previous_close) = book_expected(values).unzip();
     let (symbol, venue) = book_item(item)?;
-    Ok(BookSnapshot {
+    let book = BookSnapshot {
         symbol,
         venue,
         hhmmss: required_time(values, "21", "0D", item)?,
@@ -321,7 +327,8 @@ fn parse_registered_book(item: &str, values: &dyn FidText) -> Result<BookSnapsho
         total_bid_qty: Volume(fid_or(values, 125, unsigned)?),
         expected,
         extracted_range: None,
-    })
+    };
+    Ok((book, expected_previous_close.flatten()))
 }
 
 fn parse_after_hours(item: &str, values: &dyn FidText) -> Result<AfterHoursTotals, WireError> {

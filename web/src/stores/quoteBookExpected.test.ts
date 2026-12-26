@@ -590,7 +590,7 @@ describe("직결 자리의 예상체결가", () => {
     const engineTrade = (clock: string, price: number) => feed.receiveMarket([{ type: "quote", symbol: CODE, venue: "combined", state: stockState(clock, price) }]);
     engineTrade("08:49:59", 35_400);
     const engineExpected = (clock: string, price: number) =>
-      feed.receiveMarket([{ type: "book", symbol: CODE, venue: "combined", state: { atMs: atMs(clock), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: { price, quantity: 10 } } }]);
+      feed.receiveMarket([{ type: "expected", symbol: CODE, state: { atMs: atMs(clock), price, previousClose: 0 } }]);
     engineExpected("08:51:00", 35_700);
     expect(shownAt(app.book)).toEqual(expectedShown(35_700, 700));
     const seat = async (codes: string[]) => {

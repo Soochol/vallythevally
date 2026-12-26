@@ -263,9 +263,13 @@ export async function expectFilledLadders(app: OpeningApp, bestAsk: number, best
   }
 }
 
-export function sendBook(app: Pick<OpeningApp, "kiwoom">, clock: string, bestBid: number, expected: number | null, code = ETF): void {
+export function sendBook(app: Pick<OpeningApp, "kiwoom">, clock: string, bestBid: number, expected: number | null, code = ETF, previousClose?: number): void {
   const values: Record<string, string> = { "21": clock.replaceAll(":", ""), "121": "5500", "125": "5500" };
   if (expected !== null) Object.assign(values, { "23": String(expected), "24": "1200" });
+  if (expected !== null && previousClose !== undefined) {
+    const change = expected > previousClose ? `+${expected - previousClose}` : String(expected - previousClose);
+    Object.assign(values, { "200": change, "291": String(expected), "292": "1200", "294": change });
+  }
   for (let depth = 0; depth < LEVELS; depth += 1) {
     values[String(41 + depth)] = `+${bestBid + TICK * (depth + 1)}`;
     values[String(51 + depth)] = `+${bestBid - TICK * depth}`;

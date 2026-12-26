@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { parseConfig } from "../config";
 import { ENGINE_MAX_SYMBOLS, ENGINE_VERSION, parseCommand } from "../protocol";
+import { MARKET_WIRE_VERSION } from "./marketWire";
 import { KIWOOM_REST_URL, KIWOOM_WS_URL, overrideEndpoints, parseEndpoints } from "./endpoints";
 import { parseAppPortMessage, type AppToWorker, type ControlToWorker, type WorkerToApp, type WorkerToControl } from "./portProtocol";
 
@@ -24,6 +25,10 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
     ]) {
       expect(parseCommand(bad), JSON.stringify(bad)).toEqual({ type: "unknown", id: 4 });
     }
+  });
+
+  test("시세 전송 판을 올리면 엔진 판도 함께 올린다", () => {
+    expect({ engine: ENGINE_VERSION, wire: MARKET_WIRE_VERSION }).toEqual({ engine: 7, wire: 4 });
   });
 
   test("금고 인사는 버전·claimFirst·measure만 받고, 엔진 명령은 금고 창 명령이 아니다", () => {
