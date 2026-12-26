@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
+import type { Condition } from "../../api/generated/Condition";
 import type { IndicatorOutput } from "../../api/generated/IndicatorOutput";
 import type { Screen } from "../../api/generated/Screen";
 import { saveScreens, screensQuery } from "../../api/screener";
@@ -57,21 +58,28 @@ const counted = (pending: Readonly<Record<string, number>>, ids: readonly string
 
 export function followIndicators(client: QueryClient, hub: ScreenEditingHub): IndicatorFollow {
   const memory: RenameMemory = new Map();
+  const refused = new Map<string, string>();
   let queue: Promise<void> = Promise.resolve();
 
-  const write = async (update: (screen: Screen) => Screen) => {
+  const stampOf = (indicatorId: string) => JSON.stringify([
+    useCustomIndicators.getState().entries.find((entry) => entry.id === indicatorId)?.source,
+    client.getQueryData(screensQuery.queryKey)?.revision,
+  ]);
+
+  const write = async (update: (screen: Screen) => Screen, unchanged?: () => void) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const list = await client.ensureQueryData(screensQuery);
       const next = list.screens.map(update);
-      if (next.every((screen, at) => screen === list.screens[at])) return;
+      if (next.every((screen, at) => screen === list.screens[at])) return unchanged?.();
       const outcome = await saveScreens(client, next, list.revision);
       if (outcome.kind === "ok") return hub.rebase(list.revision, outcome.saved);
     }
     throw new Error("조건식 목록이 계속 바뀝니다");
   };
 
-  const persist = (ids: readonly string[], update: (screen: Screen) => Screen) => {
-    queue = queue.then(() => write(update)).catch((error: unknown) => {
+  const persist = (ids: readonly string[], update: (screen: Screen) => Screen, unchanged?: () => void) => {
+    queue = queue.then(() => write(update, unchanged)).catch((error: unknown) => {
+      for (const id of ids) refused.set(id, stampOf(id));
       console.warn("지표를 따라 조건식을 고치지 못했습니다", error);
       useSelectionStore.getState().showToast("지표를 따라 조건식을 고쳐 저장하지 못했습니다", { tone: "error" });
     }).finally(() => {
@@ -86,7 +94,7 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
     const refs = [
       ...saved.flatMap((screen) => screen.conditions.filter(isCustomCondition).map(refsOf)),
       ...hub.drafts().filter((line): line is CustomDraft => line.kind === "custom_indicator").map(draftRefs),
-    ].filter((ref) => !pending[ref.indicatorId]);
+    ].filter((ref) => !pending[ref.indicatorId] && refused.get(ref.indicatorId) !== stampOf(ref.indicatorId));
     const renames = followRenames(refs, useCustomIndicators.getState(), memory);
     if (renames.size === 0) return;
     const ids = [...renames.keys()];
@@ -112,10 +120,14 @@ export function followIndicators(client: QueryClient, hub: ScreenEditingHub): In
       const condition = screen?.conditions[index];
       if (!condition || !isCustomCondition(condition)) return;
       const ids = [condition.indicatorId];
+      const chosen = JSON.stringify(condition);
+      const same = (current: Condition | undefined) => JSON.stringify(current) === chosen;
       useIndicatorFollow.setState((state) => ({ pending: counted(state.pending, ids, 1) }));
-      persist(ids, (held) => (held.id === screenId
-        ? { ...held, conditions: held.conditions.map((current, at) => (at === index && isCustomCondition(current) ? replacedCondition(current, slot, value) : current)) }
-        : held));
+      persist(ids, (held) => {
+        if (held.id !== screenId) return held;
+        const found = same(held.conditions[index]) ? index : held.conditions.findIndex(same);
+        return found < 0 ? held : { ...held, conditions: held.conditions.map((current, at) => (at === found && isCustomCondition(current) ? replacedCondition(current, slot, value) : current)) };
+      }, () => useSelectionStore.getState().showToast("조건식이 그사이 바뀌어 고치지 않았습니다. 다시 골라 주세요", { tone: "error" }));
     },
   };
 }
