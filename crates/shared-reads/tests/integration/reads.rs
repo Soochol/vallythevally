@@ -54,6 +54,10 @@ impl AccountDocuments for Themes {
         let body = (account == ALICE).then(|| self.0.clone());
         Box::pin(async move { Ok(body) })
     }
+
+    fn custom_indicator<'a>(&'a self, _: AccountId, _: &'a str) -> DocumentFuture<'a> {
+        Box::pin(async move { Ok(None) })
+    }
 }
 
 const ALICE: AccountId = AccountId::from_bytes([1; 16]);
