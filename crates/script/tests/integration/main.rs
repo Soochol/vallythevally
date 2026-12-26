@@ -9,6 +9,7 @@ mod exec;
 mod exec_budget;
 mod format;
 mod frames;
+mod golden;
 mod grammar;
 mod hangul;
 mod indicator;

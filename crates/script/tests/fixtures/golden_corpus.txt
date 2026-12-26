@@ -1,0 +1,600 @@
+@@@ indicator builtin-ma-1m
+plot(sma(close, 20), "20")
+@@@ indicator builtin-bollinger-1m
+plot(bb_upper(close, 20, 2), "상단")
+plot(bb_mid(close, 20, 2), "중심")
+plot(bb_lower(close, 20, 2), "하단")
+@@@ indicator builtin-ichimoku-1m
+plot(ichimoku_conversion(9), "전환선")
+plot(ichimoku_base(26), "기준선")
+plot(ichimoku_span_a(9, 26), "선행스팬 A", shift=25)
+plot(ichimoku_span_b(52), "선행스팬 B", shift=25)
+plot(close, "후행스팬", shift=-25)
+@@@ indicator builtin-anchoredVwap-1m
+price = (high + low + close) / 3
+vwap = cum(price * volume) / cum(volume)
+sd = sqrt(max(cum(price * price * volume) / cum(volume) - vwap * vwap, 0))
+plot(vwap, "AVWAP")
+plot(vwap + sd, "+1σ")
+plot(vwap - sd, "-1σ")
+plot(vwap + sd * 2, "+2σ")
+plot(vwap - sd * 2, "-2σ")
+@@@ indicator builtin-volume-1m
+plot(volume, "거래량")
+plot(sma(volume, 20), "이동평균")
+@@@ indicator builtin-rsi-1m
+plot(rsi(close, 14), "RSI")
+plot(70, "70")
+plot(30, "30")
+@@@ indicator builtin-macd-1m
+plot(macd(close, 12, 26, 9), "MACD")
+plot(macd_signal(close, 12, 26, 9), "시그널")
+plot(macd_hist(close, 12, 26, 9), "히스토그램")
+@@@ indicator builtin-stochSlow-1m
+plot(stoch_k(5, 3, 3), "%K")
+plot(stoch_d(5, 3, 3), "%D")
+plot(80, "80")
+plot(20, "20")
+@@@ indicator builtin-tickCvd-1m
+plot(whale_day, "초대형")
+plot(retail_day, "소형")
+@@@ indicator builtin-tapeVelocity-1m
+plot(trade_speed, "체결속도")
+plot(trade_strength, "체결강도", own_scale=True)
+@@@ indicator builtin-foreignBrokerFlow-1m
+plot(foreign_broker_net, "분당 증감", own_scale=True)
+plot(foreign_broker_day, "누적 순매수")
+@@@ indicator builtin-programFlow-1m
+plot(program_day, "누적")
+@@@ indicator builtin-programFlow-D
+plot(cum(program_net), "누적")
+@@@ indicator builtin-foreignFlow-1m
+plot(foreign_net, "순매수")
+@@@ indicator builtin-institutionFlow-1m
+plot(institution_net, "순매수")
+@@@ indicator builtin-quoteTotals-1m
+plot(ask_total - bid_total, "매도 - 매수")
+@@@ indicator builtin-quoteRatio-1m
+plot(ask_total / bid_total, "호가비")
+plot(1, "1")
+@@@ indicator builtin-revenue-1m
+plot(revenue, "매출액")
+@@@ indicator builtin-operating_income-1m
+plot(operating_income, "영업이익")
+@@@ indicator builtin-owner_roe-1m
+plot(owner_roe, "지배주주 ROE")
+@@@ indicator builtin-investing_cash_flow-1m
+plot(investing_cash_flow, "투자활동 현금흐름")
+@@@ indicator builtin-dps-1m
+plot(dps, "DPS")
+@@@ indicator builtin-debt_ratio-1m
+plot(debt_ratio, "부채비율")
+@@@ indicator dictionary-recipe-ma20-example
+plot(sma(close, 20), "20일 평균")
+@@@ indicator dictionary-recipe-value-ratio-example
+plot(value / sma(value, 20), "평소 대비")
+@@@ indicator dictionary-recipe-program-sum-example
+plot(sum(program_net, 5), "프로그램 5일")
+@@@ indicator dictionary-recipe-golden-cross-example
+plot(sma(close, 5), "5일")
+plot(sma(close, 20), "20일")
+plot(1 if cross_up(sma(close, 5), sma(close, 20)) else 0, "골든크로스")
+@@@ indicator dictionary-recipe-golden-cross-insert
+plot(1 if cross_up(sma(close, 5), sma(close, 20)) else 0, "골든크로스")
+@@@ indicator dictionary-recipe-from-high-example
+plot((close / highest(high, 60) - 1) * 100, "고점 대비")
+@@@ indicator dictionary-recipe-disparity-example
+plot(close / sma(close, 20) * 100, "이격도")
+@@@ indicator dictionary-recipe-overheat-example
+plot(rsi(close, 14), "RSI")
+plot(70, "과열")
+plot(30, "침체")
+@@@ indicator dictionary-recipe-band-example
+plot(bb_upper(close, 20, 2), "위")
+plot(bb_mid(close, 20), "가운데")
+plot(bb_lower(close, 20, 2), "아래")
+@@@ indicator dictionary-recipe-daily-range-example
+plot(atr(14) / close * 100, "하루 진폭 %")
+@@@ indicator dictionary-recipe-up-volume-example
+plot(volume if close > open else 0, "오른 날 거래량")
+@@@ indicator dictionary-recipe-day-vwap-example
+plot(cum_day(value) / cum_day(volume), "당일 VWAP")
+@@@ indicator dictionary-recipe-burst-vwap-example
+burst = volume > sma(volume, 20) * 3
+plot(since(burst, value) / since(burst, volume), "급증 뒤 VWAP")
+@@@ indicator dictionary-recipe-trend-fill-example
+fast = sma(close, 5)
+slow = sma(close, 20)
+fill(fast, slow, "추세")
+mark(cross_up(fast, slow), "골든", at="below")
+@@@ indicator dictionary-recipe-versus-kospi-example
+plot((close / shift(close, 60)) / (kospi / shift(kospi, 60)) * 100, "코스피 대비")
+@@@ indicator dictionary-recipe-weekly-line-example
+plot(tf("1W", sma(close, 5)), "5주선")
+@@@ indicator dictionary-recipe-regular-volume-example
+plot(cum_day(volume if session == 1 else 0), "정규장 거래량")
+@@@ indicator dictionary-recipe-volume-center-example
+plot(poc(60), "매물 중심")
+@@@ indicator dictionary-function-sma-example
+plot(sma(close, 20), "단순 이동평균")
+@@@ indicator dictionary-function-ema-example
+plot(ema(close, 20), "지수 이동평균")
+@@@ indicator dictionary-function-wma-example
+plot(wma(close, 20), "가중 이동평균")
+@@@ indicator dictionary-function-sum-example
+plot(sum(program_net, 20), "합계")
+@@@ indicator dictionary-function-cum-example
+plot(cum(program_net), "처음부터 합계")
+@@@ indicator dictionary-function-highest-example
+plot(highest(high, 60), "최고값")
+@@@ indicator dictionary-function-lowest-example
+plot(lowest(low, 60), "최저값")
+@@@ indicator dictionary-function-rsi-example
+plot(rsi(close, 14), "RSI")
+@@@ indicator dictionary-function-macd-example
+plot(macd(close), "MACD")
+@@@ indicator dictionary-function-macd_signal-example
+plot(macd_signal(close), "MACD 신호선")
+@@@ indicator dictionary-function-macd_hist-example
+plot(macd_hist(close), "MACD 막대")
+@@@ indicator dictionary-function-stoch_k-example
+plot(stoch_k(14, 3, 3), "스토캐스틱 %K")
+@@@ indicator dictionary-function-stoch_d-example
+plot(stoch_d(14, 3, 3), "스토캐스틱 %D")
+@@@ indicator dictionary-function-roc-example
+plot(roc(close, 20), "변화율")
+@@@ indicator dictionary-function-momentum-example
+plot(momentum(close, 10), "모멘텀")
+@@@ indicator dictionary-function-stdev-example
+plot(stdev(close, 20), "표준편차")
+@@@ indicator dictionary-function-true_range-example
+plot(true_range(), "하루 진폭")
+@@@ indicator dictionary-function-atr-example
+plot(atr(14), "평균 진폭")
+@@@ indicator dictionary-function-bb_upper-example
+plot(bb_upper(close, 20, 2), "볼린저 밴드 위")
+@@@ indicator dictionary-function-bb_mid-example
+plot(bb_mid(close, 20), "볼린저 밴드 가운데")
+@@@ indicator dictionary-function-bb_lower-example
+plot(bb_lower(close, 20, 2), "볼린저 밴드 아래")
+@@@ indicator dictionary-function-shift-example
+plot(shift(close, 1), "몇 봉 전 값")
+@@@ indicator dictionary-function-change-example
+plot(change(close, 1), "전과의 차이")
+@@@ indicator dictionary-function-pct_change-example
+plot(pct_change(close, 1), "전과의 변화율")
+@@@ indicator dictionary-function-cross_up-example
+plot(sma(close, 5), "5일")
+plot(sma(close, 20), "20일")
+plot(1 if cross_up(sma(close, 5), sma(close, 20)) else 0, "위로 뚫음")
+@@@ indicator dictionary-function-cross_down-example
+plot(sma(close, 5), "5일")
+plot(sma(close, 20), "20일")
+plot(1 if cross_down(sma(close, 5), sma(close, 20)) else 0, "아래로 뚫음")
+@@@ indicator dictionary-function-rising-example
+plot(1 if rising(close, 3) else 0, "연속 오름")
+@@@ indicator dictionary-function-falling-example
+plot(1 if falling(close, 3) else 0, "연속 내림")
+@@@ indicator dictionary-function-count-example
+plot(count(close > open, 20), "맞은 횟수")
+@@@ indicator dictionary-function-bars_since-example
+plot(bars_since(close > shift(highest(high, 20), 1)), "지난 봉 수")
+@@@ indicator dictionary-function-defined-example
+plot(1 if defined(sma(close, 60)) else 0, "값이 있음")
+@@@ indicator dictionary-function-ichimoku_conversion-example
+plot(ichimoku_conversion(9), "일목 전환선")
+@@@ indicator dictionary-function-ichimoku_base-example
+plot(ichimoku_base(26), "일목 기준선")
+@@@ indicator dictionary-function-ichimoku_span_a-example
+plot(ichimoku_span_a(), "일목 선행스팬 1")
+@@@ indicator dictionary-function-ichimoku_span_b-example
+plot(ichimoku_span_b(52), "일목 선행스팬 2")
+@@@ indicator dictionary-function-abs-example
+plot(abs(change(close, 1)), "절댓값")
+@@@ indicator dictionary-function-max-example
+plot(max(close, open), "둘 중 큰 값")
+@@@ indicator dictionary-function-min-example
+plot(min(close, open), "둘 중 작은 값")
+@@@ indicator dictionary-function-round-example
+plot(round(rsi(close, 14), 0), "반올림")
+@@@ indicator dictionary-function-log-example
+plot(log(volume), "로그")
+@@@ indicator dictionary-function-sqrt-example
+plot(sqrt(volume), "제곱근")
+@@@ indicator dictionary-function-vwap_n-example
+plot(vwap_n(20), "N봉 VWAP")
+@@@ indicator dictionary-function-cum_day-example
+plot(cum_day(volume), "하루 안 합계")
+@@@ indicator dictionary-function-since-example
+plot(since(close > shift(highest(high, 20), 1), volume), "조건 뒤 합계")
+@@@ indicator dictionary-function-donchian_upper-example
+plot(donchian_upper(20), "돈치안 채널 위")
+@@@ indicator dictionary-function-donchian_mid-example
+plot(donchian_mid(20), "돈치안 채널 가운데")
+@@@ indicator dictionary-function-donchian_lower-example
+plot(donchian_lower(20), "돈치안 채널 아래")
+@@@ indicator dictionary-function-obv-example
+plot(obv(), "OBV 거래량 누적")
+@@@ indicator dictionary-function-mfi-example
+plot(mfi(14), "자금 흐름 지수")
+@@@ indicator dictionary-function-cci-example
+plot(cci(20), "CCI")
+@@@ indicator dictionary-function-williams_r-example
+plot(williams_r(14), "윌리엄스 %R")
+@@@ indicator dictionary-function-adx-example
+plot(adx(14), "추세의 세기 ADX")
+@@@ indicator dictionary-function-di_plus-example
+plot(di_plus(14), "오르는 힘 +DI")
+@@@ indicator dictionary-function-di_minus-example
+plot(di_minus(14), "내리는 힘 -DI")
+@@@ indicator dictionary-function-keltner_upper-example
+plot(keltner_upper(20, 2), "켈트너 채널 위")
+@@@ indicator dictionary-function-keltner_mid-example
+plot(keltner_mid(20), "켈트너 채널 가운데")
+@@@ indicator dictionary-function-keltner_lower-example
+plot(keltner_lower(20, 2), "켈트너 채널 아래")
+@@@ indicator dictionary-function-zscore-example
+plot(zscore(close, 20), "평균에서 벗어난 정도")
+@@@ indicator dictionary-function-gap_up-example
+plot(1 if gap_up() else 0, "갭 상승")
+@@@ indicator dictionary-function-gap_down-example
+plot(1 if gap_down() else 0, "갭 하락")
+@@@ indicator dictionary-function-tf-example
+plot(tf("1W", sma(close, 5)), "긴 봉의 값")
+@@@ indicator dictionary-function-poc-example
+plot(poc(60), "매물 중심 가격")
+@@@ indicator dictionary-function-va_high-example
+plot(va_high(60), "매물 구간 위")
+@@@ indicator dictionary-function-va_low-example
+plot(va_low(60), "매물 구간 아래")
+@@@ indicator dictionary-function-correlation-example
+plot(correlation(close, kospi, 20), "함께 움직인 정도")
+@@@ indicator dictionary-function-beta-example
+plot(beta(close, kospi, 60), "베타")
+@@@ indicator dictionary-function-body-example
+plot(body(), "봉 몸통 길이")
+@@@ indicator dictionary-function-upper_wick-example
+plot(upper_wick(), "윗꼬리 길이")
+@@@ indicator dictionary-function-lower_wick-example
+plot(lower_wick(), "아랫꼬리 길이")
+@@@ indicator dictionary-syntax-+ − × ÷-example
+plot((high + low) / 2, "가운데 가격")
+@@@ indicator dictionary-syntax-> <-example
+plot(1 if close > open else 0, "양봉")
+@@@ indicator dictionary-syntax-and·or·not-example
+plot(1 if close > open and value > sma(value, 20) else 0, "거래 실린 양봉")
+@@@ indicator dictionary-syntax-param-example
+n = param(20, 5, 60, label="기간")
+plot(sma(close, n), "평균")
+@@@ indicator dictionary-syntax-plot-example
+plot(close, "종가")
+@@@ indicator dictionary-syntax-mark-example
+mark(cross_up(sma(close, 5), sma(close, 20)), "골든")
+@@@ indicator dictionary-syntax-fill-example
+fill(sma(close, 5), sma(close, 20), "추세")
+@@@ indicator dictionary-syntax-def-example
+def breakout(n):
+    return close > shift(highest(high, n), 1)
+plot(1 if breakout(20) else 0, "돌파")
+@@@ indicator dictionary-material-open-example
+plot(open, "시가")
+@@@ indicator dictionary-material-high-example
+plot(high, "고가")
+@@@ indicator dictionary-material-low-example
+plot(low, "저가")
+@@@ indicator dictionary-material-volume-example
+plot(volume, "거래량")
+@@@ indicator dictionary-material-value-example
+plot(value, "거래대금")
+@@@ indicator dictionary-material-kospi-example
+plot(kospi, "코스피 지수")
+@@@ indicator dictionary-material-kosdaq-example
+plot(kosdaq, "코스닥 지수")
+@@@ indicator dictionary-material-program_net-example
+plot(program_net, "프로그램 순매수")
+@@@ indicator dictionary-material-program_day-example
+plot(program_day, "프로그램 당일 누적")
+@@@ indicator dictionary-material-program_qty-example
+plot(program_qty, "프로그램 순매수 수량")
+@@@ indicator dictionary-material-program_qty_day-example
+plot(program_qty_day, "프로그램 수량 당일 누적")
+@@@ indicator dictionary-material-program_share-example
+plot(program_share, "프로그램 비중")
+@@@ indicator dictionary-material-foreign_net-example
+plot(foreign_net, "외국인 순매수")
+@@@ indicator dictionary-material-institution_net-example
+plot(institution_net, "기관 순매수")
+@@@ indicator dictionary-material-foreign_broker_net-example
+plot(foreign_broker_net, "외국계 순매수")
+@@@ indicator dictionary-material-foreign_broker_day-example
+plot(foreign_broker_day, "외국계 당일 누적")
+@@@ indicator dictionary-material-whale_net-example
+plot(whale_net, "고래 순매수")
+@@@ indicator dictionary-material-whale_day-example
+plot(whale_day, "초대형 체결 누적")
+@@@ indicator dictionary-material-large_day-example
+plot(large_day, "대형 체결 누적")
+@@@ indicator dictionary-material-mid_day-example
+plot(mid_day, "중형 체결 누적")
+@@@ indicator dictionary-material-retail_day-example
+plot(retail_day, "소형 체결 누적")
+@@@ indicator dictionary-material-trade_speed-example
+plot(trade_speed, "체결속도")
+@@@ indicator dictionary-material-trade_amount-example
+plot(trade_amount, "체결대금")
+@@@ indicator dictionary-material-buy_ratio-example
+plot(buy_ratio, "매수 비율")
+@@@ indicator dictionary-material-trade_strength-example
+plot(trade_strength, "체결강도")
+@@@ indicator dictionary-material-vi_count-example
+plot(vi_count, "VI 발동 횟수")
+@@@ indicator dictionary-material-ask_total-example
+plot(ask_total, "매도 총잔량")
+@@@ indicator dictionary-material-bid_total-example
+plot(bid_total, "매수 총잔량")
+@@@ indicator dictionary-material-ask_total_won-example
+plot(ask_total_won, "매도 총잔량 금액")
+@@@ indicator dictionary-material-bid_total_won-example
+plot(bid_total_won, "매수 총잔량 금액")
+@@@ indicator dictionary-material-dps-example
+plot(dps, "주당 배당금")
+@@@ indicator dictionary-material-session-example
+plot(volume if session == 1 else 0, "정규장 거래량")
+@@@ indicator dictionary-material-time-example
+plot(cum(volume if time >= 202506020000 else 0), "6월 2일부터 거래량")
+@@@ strategy default
+strategy("60일 신고가 돌파", period="1D", capital=100_000_000)
+
+n = param(60, 10, 180, step=5, label="신고가 봉 수")
+mult = param(2.0, 1.0, 5.0, step=0.5, label="거래대금 배수")
+
+def breakout(length):
+    top = highest(high, length)
+    return close > shift(top, 1)
+
+busy = value > sma(value, 20) * mult
+trend = close > sma(close, 60) and not (rsi(close, 14) > 80)
+
+buy(when=breakout(n) and busy and trend, rank=roc(close, 60), max_positions=10, size=size_equal())
+sell(when=cross_down(close, sma(close, 5)), label="5일선 이탈")
+stop_loss(8)
+take_profit(20)
+time_stop(40)
+@@@ strategy blank
+strategy("새 전략", period="1D", capital=100_000_000)
+
+n = param(20, 5, 60, step=5, label="이동평균")
+line = sma(close, n)
+
+buy(when=cross_up(close, line), max_positions=10)
+sell(when=cross_down(close, line), label="이동평균 이탈")
+stop_loss(8)
+@@@ strategy template-atr-breakout
+strategy("ATR 채널 돌파", period="1D", capital=100_000_000)
+
+k = param(2.0, 1.0, 4.0, step=0.5, label="ATR 배수")
+line = sma(close, 20)
+
+buy(when=close > line + atr(14) * k, rank=roc(close, 20), max_positions=10)
+sell(when=close < line, label="20일선 이탈")
+stop_loss(8)
+@@@ strategy template-bb-squeeze-breakout
+strategy("볼린저 상단 돌파", period="1D", capital=100_000_000)
+
+n = param(20, 10, 40, step=5, label="밴드 봉 수")
+k = param(2.0, 1.5, 3.0, step=0.5, label="표준편차 배수")
+
+buy(when=close > bb_upper(close, n, k) and value > sma(value, 20) * 1.5, rank=roc(close, 20), max_positions=10)
+sell(when=close < bb_mid(close, n), label="중심선 이탈")
+stop_loss(8)
+@@@ strategy template-ma20-pullback
+strategy("20일선 눌림목 재돌파", period="1D", capital=100_000_000)
+
+short_n = param(20, 10, 40, step=5, label="눌림 기준선")
+long_n = param(60, 40, 120, step=10, label="추세선")
+mid = sma(close, short_n)
+
+buy(when=mid > sma(close, long_n) and cross_up(close, mid) and value > 1e9, rank=roc(close, 60), max_positions=10)
+sell(when=close < mid * 0.97, label="기준선 이탈")
+stop_loss(7)
+time_stop(20)
+@@@ strategy template-high-pullback
+strategy("신고가 뒤 5일선 눌림", period="1D", capital=100_000_000)
+
+lookback = param(60, 20, 120, step=10, label="신고가 봉 수")
+cool = param(5, 2, 15, step=1, label="눌림 허용 봉")
+broke = close > shift(highest(high, lookback), 1)
+recent = bars_since(broke) >= 1 and bars_since(broke) <= cool
+
+buy(when=recent and close > sma(close, 5) and low <= sma(close, 10), rank=roc(close, 20), max_positions=8)
+sell(when=close < sma(close, 10), label="10일선 이탈")
+stop_loss(7)
+@@@ strategy template-ema-pullback
+strategy("지수이평 추세 눌림", period="1D", capital=100_000_000)
+
+fast = param(20, 10, 40, step=5, label="빠른 EMA")
+dip = param(45, 30, 55, step=5, label="눌림 RSI")
+trend = ema(close, fast) > ema(close, 60)
+
+buy(when=trend and rsi(close, 14) < dip and close > open, rank=roc(close, 60), max_positions=10)
+sell(when=close < ema(close, 60), label="추세 이탈")
+trailing_stop(10)
+stop_loss(8)
+@@@ strategy template-golden-cross
+strategy("이동평균 골든크로스", period="1D", capital=100_000_000)
+
+fast = param(5, 3, 20, step=1, label="짧은 선")
+slow = param(20, 10, 120, step=5, label="긴 선")
+
+buy(when=cross_up(sma(close, fast), sma(close, slow)), max_positions=10)
+sell(when=cross_down(sma(close, fast), sma(close, slow)), label="데드크로스")
+stop_loss(7)
+@@@ strategy template-aligned-trend
+strategy("정배열 추세 추종", period="1D", capital=100_000_000)
+
+short = sma(close, 20)
+middle = sma(close, 60)
+long = sma(close, 120)
+
+buy(when=close > short and short > middle and middle > long, rank=roc(close, 60), max_positions=10)
+sell(when=close < short, label="20일선 이탈")
+trailing_stop(param(12, 5, 25, step=1, label="트레일링 %"))
+@@@ strategy template-ichimoku-cloud
+strategy("일목 구름대 돌파", period="1D", capital=100_000_000)
+
+trail = param(12, 6, 20, step=2, label="트레일링 %")
+cloud_top = max(ichimoku_span_a(9, 26), ichimoku_span_b(52))
+base = ichimoku_base(26)
+
+buy(when=cross_up(close, cloud_top) and close > base and value > 1e9, rank=roc(close, 60), max_positions=10)
+sell(when=close < base, label="기준선 이탈")
+trailing_stop(trail)
+stop_loss(8)
+@@@ strategy template-rsi-oversold
+strategy("RSI 과매도 반등", period="1D", capital=100_000_000)
+
+floor = param(30, 10, 40, step=5, label="과매도 RSI")
+
+buy(when=rsi(close, 14) < floor and close > sma(close, 120), max_positions=10)
+sell(when=rsi(close, 14) > 60, label="RSI 회복")
+stop_loss(10)
+time_stop(20)
+@@@ strategy template-disparity
+strategy("이격도 되돌림", period="1D", capital=100_000_000)
+
+gap = param(0.9, 0.8, 0.97, step=0.01, label="이격도")
+line = sma(close, 20)
+
+buy(when=close < line * gap and value > 1e9, max_positions=10)
+sell(when=close > line, label="20일선 복귀")
+stop_loss(12)
+time_stop(15)
+@@@ strategy template-bb-lower-rebound
+strategy("볼린저 하단 반등", period="1D", capital=100_000_000)
+
+n = param(20, 10, 40, step=5, label="밴드 봉 수")
+k = param(2.0, 1.5, 3.0, step=0.5, label="하단 배수")
+
+buy(when=close < bb_lower(close, n, k) and rsi(close, 14) < 35 and value > 1e9, max_positions=10)
+sell(when=close > bb_mid(close, n), label="중심선 도달")
+stop_loss(10)
+time_stop(15)
+@@@ strategy template-momentum-top
+strategy("상위 모멘텀 종목", period="1D", capital=100_000_000)
+universe(markets="kospi+kosdaq", exclude="etf,spac", where=value > 1e9)
+
+top = param(10, 5, 30, step=5, label="상위 몇 종목")
+score = roc(close, 120)
+
+buy(when=rank_top(score, top), max_positions=10)
+sell(when=not rank_top(score, top * 3), label="순위 밀림")
+@@@ strategy template-weekly-momentum
+strategy("주봉 추세 속 모멘텀", period="1D", capital=100_000_000)
+universe(exclude="etf,spac", where=value > 5e8)
+
+trend = close > tf("1W", sma(close, 10))
+
+buy(when=trend and rank_top(roc(close, 60), 20), rank=roc(close, 60), max_positions=10)
+sell(when=not trend, label="주봉 추세 이탈")
+stop_loss(10)
+@@@ strategy template-vol-target-momentum
+strategy("변동성 조절 모멘텀", period="1D", capital=100_000_000)
+universe(markets="kospi+kosdaq", exclude="etf,spac", where=value > 1e9)
+
+target = param(15, 10, 30, step=5, label="목표 변동성 %")
+top = param(12, 5, 25, step=1, label="상위 몇 종목")
+score = roc(close, 60)
+
+buy(when=rank_top(score, top) and close > sma(close, 60), rank=score, max_positions=12, size=size_volatility(target))
+sell(when=close < sma(close, 60), label="60일선 이탈")
+stop_loss(9)
+@@@ strategy template-monthly-rebalance
+strategy("월간 모멘텀 리밸런싱", period="1D", capital=100_000_000)
+universe(exclude="etf,spac", where=value > 1e9)
+
+pick = rank_top(roc(close, 60), 10)
+
+buy(when=pick, max_positions=10, size=size_equal())
+rebalance(every="monthly", hold=pick)
+@@@ strategy template-quarterly-large
+strategy("분기 대형주 리밸런싱", period="1D", capital=100_000_000)
+universe(markets="kospi", exclude="etf,spac")
+
+pick = rank_top(market_cap, 20) and close > sma(close, 120)
+
+buy(when=pick, max_positions=20, size=size_equal())
+rebalance(every="quarterly", hold=pick)
+@@@ strategy template-weekly-lowvol
+strategy("주간 저변동 리밸런싱", period="1D", capital=100_000_000)
+universe(markets="kospi", exclude="etf,spac", where=value > 2e9)
+
+top = param(15, 5, 30, step=5, label="종목 수")
+calm = -stdev(pct_change(close, 1), 20)
+pick = rank_top(calm, top) and close > sma(close, 60)
+
+buy(when=pick, max_positions=15, size=size_equal())
+rebalance(every="weekly", hold=pick)
+@@@ strategy template-program-turn
+strategy("프로그램 순매수 전환", period="1D", capital=100_000_000)
+universe(markets="kospi+kosdaq", exclude="etf,spac", where=value > 2e9)
+
+days = param(5, 3, 15, step=1, label="누적 봉 수")
+min_net = param(5, 1, 30, step=1, label="순매수 하한(억)")
+flow = sum(program_net, days)
+
+buy(when=flow > min_net * 1e8 and program_net > 0 and close > sma(close, 20), rank=flow, max_positions=10)
+sell(when=flow < 0, label="프로그램 이탈")
+stop_loss(7)
+@@@ strategy template-whale-breakout
+strategy("고래 순매수 돌파", period="1D", capital=100_000_000)
+universe(markets="kospi+kosdaq", exclude="etf,spac", where=value > 1e9)
+
+n = param(20, 10, 60, step=5, label="돌파 봉 수")
+trail = param(10, 5, 20, step=1, label="트레일링 %")
+broke = close > shift(highest(high, n), 1)
+
+buy(when=broke and whale_net > 0 and sum(whale_net, 3) > 0, rank=whale_net, max_positions=8)
+trailing_stop(trail)
+stop_loss(7)
+@@@ strategy template-vi-rebreakout
+strategy("VI 발동 뒤 강세 돌파", period="1D", capital=100_000_000)
+universe(markets="kospi+kosdaq", exclude="etf,spac", where=value > 3e9)
+
+win = param(5, 2, 15, step=1, label="VI 확인 봉")
+hold = param(10, 5, 20, step=1, label="최대 보유 봉")
+had_vi = count(vi_count > 0, win) >= 1
+
+buy(when=had_vi and close > shift(highest(high, 10), 1) and close > open, rank=roc(close, 5), max_positions=6)
+stop_loss(6)
+take_profit(15)
+time_stop(hold)
+@@@ strategy template-minute-range
+strategy("5분봉 박스 돌파", period="5m", capital=10_000_000)
+
+top = shift(highest(high, 12), 1)
+
+buy(when=close > top and volume > sma(volume, 12) * 2, max_positions=3)
+stop_loss(2)
+take_profit(3)
+time_stop(12)
+@@@ strategy template-minute-volume
+strategy("1분봉 거래량 급증", period="1m", capital=10_000_000)
+
+mult = param(3, 2, 10, step=1, label="거래량 배수")
+
+buy(when=volume > sma(volume, 20) * mult and close > open, max_positions=3)
+stop_loss(1.5)
+take_profit(2)
+time_stop(10)
+@@@ strategy template-minute-macd
+strategy("15분봉 MACD 추세", period="15m", capital=10_000_000)
+
+fast = param(12, 6, 18, step=2, label="빠른 MACD")
+slow = param(26, 20, 40, step=2, label="느린 MACD")
+line = macd(close, fast, slow, 9)
+sig = macd_signal(close, fast, slow, 9)
+
+buy(when=cross_up(line, sig) and close > sma(close, 20), max_positions=3)
+sell(when=cross_down(line, sig), label="MACD 이탈")
+stop_loss(2)
+time_stop(16)
