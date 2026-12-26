@@ -11,7 +11,8 @@ import type { FeedEvent, FeedRequest, SubEvent } from "../feed/marketSocket";
 import { tradeHistoryPath } from "../feed/tradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/hubRoutes";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
-import { serverNow, useServerClock } from "../api/serverClock";
+import { serverNow, useServerClock, wallNow } from "../api/serverClock";
+import { barSettledAtMs, sameBar, samePrices } from "../lib/barClose";
 import { BACKOFF_STEPS_MS, retryDelayMs } from "../lib/backoff";
 import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 
@@ -28,6 +29,7 @@ export interface PollDeps {
   readonly clear: (handle: unknown) => void;
   readonly hidden: () => boolean;
   readonly nowMs: () => number;
+  readonly wallMs?: () => number;
   readonly getJson: <T>(path: string, signal: AbortSignal) => Promise<T>;
   readonly random?: () => number;
 }
@@ -37,6 +39,7 @@ export const browserPollDeps: PollDeps = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   hidden: () => document.visibilityState === "hidden",
   nowMs: () => serverNow(useServerClock.getState().serverTimeOrigin),
+  wallMs: wallNow,
   getJson: (path, signal) => getJson(path, signal),
 };
 
@@ -215,8 +218,6 @@ export function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): RestPoll {
   };
 }
 
-export const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.a === b.a);
-
 export function latestBarsPath(key: SeriesKey): string {
   const params = new URLSearchParams({ symbol: key.symbol, period: key.period, limit: "2" });
   if (key.venue !== null) params.set("venue", key.venue);
@@ -230,12 +231,27 @@ function barSpec(sub: string, key: SeriesKey, deliver: (event: SubEvent) => void
   let subscribed = false;
   let sent: Bar | null = null;
   const path = latestBarsPath(key);
+  const unsettled = new Map<number, Bar>();
+  let newestClosedT = Number.NEGATIVE_INFINITY;
+  const confirm = (bar: Bar, complete: boolean) => deliver({ type: "confirmed", sub, seq: UNSEQUENCED_HUB_BAR, bar, ...(complete ? {} : { incomplete: true }) });
+  const reload = (reason: "gap_filled" | "replaced", from: number) => deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason, from });
+  const settle = (page: BarsPage, askedAtMs: number) => {
+    for (const [t, shown] of unsettled) {
+      if (askedAtMs < barSettledAtMs(t, key.period)) continue;
+      const official = page.bars.find((bar) => bar.t === t);
+      const passed = (page.bars[0]?.t ?? Number.NEGATIVE_INFINITY) > t;
+      if (official === undefined && !passed) continue;
+      unsettled.delete(t);
+      if (official !== undefined && (t === newestClosedT || samePrices(official, shown))) confirm(official, true);
+      else reload("replaced", t);
+    }
+  };
   return {
     path: () => path,
     shareKey: path,
     intervalMs: barPollMs(key),
     stop: (code) => deliver({ type: "sub_error", sub, code }),
-    receive: (page) => {
+    receive: (page, askedAtMs) => {
       const current = page.current;
       if (!subscribed) {
         subscribed = true;
@@ -243,14 +259,25 @@ function barSpec(sub: string, key: SeriesKey, deliver: (event: SubEvent) => void
         deliver({ type: "subscribed", sub, seq: UNSEQUENCED_HUB_BAR, current });
         return;
       }
+      settle(page, askedAtMs);
       const previous = sent;
       const closed = previous === null ? [] : page.bars.filter((bar) => bar.t >= previous.t && (current === null || bar.t < current.t));
       if (previous !== null && closed.length > 0) {
-        if (closed[0]!.t === previous.t) for (const bar of closed) deliver({ type: "confirmed", sub, seq: UNSEQUENCED_HUB_BAR, bar });
-        else deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "gap_filled", from: previous.t });
+        if (closed[0]!.t === previous.t)
+          for (const bar of closed) {
+            const complete = askedAtMs >= barSettledAtMs(bar.t, key.period);
+            if (!complete) unsettled.set(bar.t, bar);
+            newestClosedT = bar.t;
+            confirm(bar, complete);
+          }
+        else {
+          unsettled.clear();
+          reload("gap_filled", previous.t);
+        }
         sent = null;
       } else if (previous !== null && current !== null && current.t > previous.t) {
-        deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "gap_filled", from: previous.t });
+        unsettled.clear();
+        reload("gap_filled", previous.t);
         sent = null;
       }
       if (current === null || sameBar(current, sent)) return;

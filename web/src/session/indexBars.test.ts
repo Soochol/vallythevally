@@ -7,7 +7,8 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SeriesKey } from "../api/bars";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
-import { IndexBarEvents, INDEX_CHECK_SPREAD_MS, indexBarRoute, type LiveIndexSource, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS } from "./indexBars";
+import { IndexBarEvents, INDEX_CHECK_SPREAD_MS, indexBarRoute, type LiveIndexSource } from "./indexBars";
+import { REST_BAR_CLOSE_MS, REST_BAR_LAG_MS } from "../lib/barClose";
 import { PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, type PollDeps, restBarRoute } from "./restFeeds";
 
 const KIWOOM_SLOWEST_TICK_MS = 10_803;
@@ -152,7 +153,7 @@ describe("지수 실시간 봉", () => {
     await h.advanceTo(end * 1000);
     h.push(2_505);
     expect(h.events.slice(before)).toEqual([
-      { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70) },
+      { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70), incomplete: true },
       { type: "bar", sub: "c1", seq: expect.any(Number), bar: bar(end, [2_505, 2_505, 2_505, 2_505], 1) },
     ]);
   });
@@ -171,7 +172,7 @@ describe("지수 실시간 봉", () => {
     await h.advanceTo(end * 1000);
     h.push(2_505);
     expect(h.events.slice(before)).toEqual([
-      { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70) },
+      { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70), incomplete: true },
       { type: "bar", sub: "c1", seq: expect.any(Number), bar: bar(end, [2_505, 2_505, 2_505, 2_505], 1) },
     ]);
   });
@@ -341,7 +342,7 @@ describe("조회와 실시간 맞추기", () => {
     expect([...settled.values()]).toEqual([0, 1, 2, 3, 4].map((minute) => official(t + minute * 60)));
   });
 
-  test("닫힌 봉이 조회 값과 같으면 다시 알리지 않는다", () => {
+  test("닫힌 봉이 조회 값과 같으면 완전한 confirmed를 한 번 더 보낸다", () => {
     const events: SubEvent[] = [];
     const bars = new IndexBarEvents("c1", key("1m"), (event) => events.push(event));
     const closed = bar(t, [2_500, 2_501, 2_499, 2_500], 70);
@@ -350,7 +351,7 @@ describe("조회와 실시간 맞추기", () => {
     bars.tick({ atMs: kst("10:01:00"), level: 2_505, cumulativeVolume: 15 });
     const before = events.length;
     bars.page(page([closed], bar(t + 60, [2_505, 2_505, 2_505, 2_505], 5)), kst("10:01:14"));
-    expect(events.slice(before).filter((event) => event.type !== "bar")).toEqual([]);
+    expect(events.slice(before).filter((event) => event.type !== "bar")).toStrictEqual([{ type: "confirmed", sub: "c1", seq: expect.any(Number), bar: closed }]);
     expect(bars.checkAtMs).toBeNull();
   });
 
@@ -556,5 +557,71 @@ describe("지수 봉 조회 주기", () => {
     h.stop();
     expect(h.followed()).toBe(false);
     expect(h.timerCount()).toBe(0);
+  });
+});
+
+describe("조회로만 받는 봉의 끝 알림", () => {
+  const t = sec("10:00:00");
+  const forming = bar(t, [2_500, 2_500, 2_500, 2_500], 10);
+  const closed = bar(t, [2_500, 2_502, 2_500, 2_501], 12);
+  const next = bar(t + 60, [2_501, 2_501, 2_501, 2_501], 1);
+  const confirmed = (events: SubEvent[]) => events.flatMap((event) => (event.type === "confirmed" ? [[event.bar.c, event.incomplete === true ? "incomplete" : "complete"]] : []));
+
+  const run = async (final: Bar) => {
+    let nowMs = kst("10:00:58");
+    let timers: (() => void)[] = [];
+    const events: SubEvent[] = [];
+    let reply = page([], forming);
+    const stop = restBarRoute({
+      set: (poll) => {
+        timers.push(poll);
+        return poll;
+      },
+      clear: () => {},
+      hidden: () => false,
+      nowMs: () => nowMs,
+      getJson: async <T,>() => reply as T,
+    }).subscribe(key("1m"), "r1", (event) => events.push(event));
+    const poll = async (clock: string, answer: BarsPage) => {
+      nowMs = kst(clock);
+      reply = answer;
+      const due = timers;
+      timers = [];
+      for (const fire of due) fire();
+      await settle();
+    };
+    await settle();
+    await poll("10:01:03", page([closed], next));
+    await poll("10:01:08", page([closed], next));
+    const early = confirmed(events);
+    await poll("10:01:13", page([final], next));
+    await poll("10:01:18", page([final], next));
+    stop();
+    return { early, all: confirmed(events), reloads: events.filter((event) => event.type === "reload") };
+  };
+
+  test("끝난 지 13초 전에 받은 닫힌 봉은 incomplete이고 그 뒤 조회로 완전한 값을 한 번 보낸다", async () => {
+    const same = await run(closed);
+    expect(same.early).toEqual([[2_501, "incomplete"]]);
+    expect(same.all).toEqual([[2_501, "incomplete"], [2_501, "complete"]]);
+    const changed = await run(bar(t, [2_500, 2_503, 2_500, 2_503], 15));
+    expect(changed.all).toEqual([[2_501, "incomplete"], [2_503, "complete"]]);
+    expect(changed.reloads).toEqual([]);
+  });
+});
+
+describe("지수 봉의 끝 알림", () => {
+  test("거래 없는 값만 이어져도 봉이 끝난 2초 뒤 incomplete로 확정하고 조회로 마무리한다", async () => {
+    const t = sec("10:00:00");
+    const official = bar(t, [2_500, 2_500, 2_500, 2_500], 10);
+    const h = harness("1m", kst("10:00:30"), (nowMs) => (nowMs < kst("10:01:00") ? page([], official) : page([official], null)));
+    await settle();
+    h.push(2_500, kst("10:00:30"), 900);
+    for (let at = kst("10:00:40"); at <= kst("10:01:30"); at += 10_000) {
+      await h.advanceTo(at);
+      h.push(2_500, at, 900);
+    }
+    expect(h.events.flatMap((event) => (event.type === "confirmed" ? [event.incomplete === true] : []))).toEqual([true, false]);
+    expect(h.asked).toEqual([kst("10:00:30"), kst("10:01:14.500")]);
   });
 });
