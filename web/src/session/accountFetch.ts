@@ -6,10 +6,16 @@ const SCREEN_ACCOUNT_HEADER = "x-vally-account";
 let reading: Promise<void> | null = null;
 
 function readAccount(): Promise<void> {
-  reading ??= loadAccount().finally(() => {
-    reading = null;
+  if (reading !== null) return reading;
+  const started: Promise<void> = loadAccount().finally(() => {
+    if (reading === started) reading = null;
   });
-  return reading;
+  reading = started;
+  return started;
+}
+
+export function forgetAccountRead(): void {
+  reading = null;
 }
 
 export async function ensureAccountRead(): Promise<void> {
