@@ -49,7 +49,7 @@ test("키보드 초점을 옮기면 툴팁이 뜨고 Shift를 눌러 닫아도 �
   const tip = page.getByRole("tooltip");
 
   await search.focus();
-  await expect(tip).toHaveText("종목 검색/");
+  await expect(tip).toHaveText("종목 검색");
   await page.keyboard.press("Shift");
   await expect(tip).toHaveCount(0);
   expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");

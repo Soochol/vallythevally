@@ -1,5 +1,6 @@
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { serveEmptyProgramTrades, serveEmptyTrades } from "./fixtures/empty-trades";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -329,6 +330,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 열고 시스템 설정 일반 탭에서 색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
   scenario.documents.deleteLayout(DEFAULT_LAYOUT_ID);
   scenario.publicMode.enable(SESSION);
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
   serveRankings(scenario, { rows: () => rankingRows(10), pageSize: 10 });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -336,7 +339,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 
   await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(1);
   await expect(cell(page).locator("[data-indicator-row]", { hasText: "거래량" })).toHaveCount(1);
   await expect(cell(page).locator('[data-indicator-group="ma:sma"] [data-indicator-group-item]')).toHaveCount(5);
-  for (const winId of ["cell-0", "watchlist", "screener"]) {
+  for (const winId of ["cell-0", "order", "trades", "program", "watchlist"]) {
     await expect(windowHeaderById(page, winId).locator(".link-dot")).toHaveAccessibleName("연동 색: A");
   }
 

@@ -8,6 +8,8 @@ import { withReadRetry } from "../../api/retry";
 import { fetchLayout, fetchLayouts, layoutPath } from "../../api/userData";
 import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
+import type { Size } from "../../layout/canvas/geometry";
+import { windowWorkspaceSize } from "../../layout/windowWorkspaceSize";
 import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
 import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
 import { clearBrokerBoardScopes, hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
@@ -85,6 +87,7 @@ export interface LayoutCommandsDeps {
   restore(stored: Layout, options?: { ignoreDraft?: boolean }): Promise<RestoredLayout>;
   install(next: RestoredLayout): void;
   uuid(): string;
+  workspaceSize(): Size;
 }
 
 export function createLayoutCommands(deps: LayoutCommandsDeps) {
@@ -211,7 +214,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     createFromPreset: (presetId: LayoutPresetId) => run(async () => {
       const preset = presetById(presetId);
       const nextName = nextPresetLayoutName(preset.name, await refresh());
-      const draft = layoutFromPreset(preset, deps.uuid(), nextName, useUiStore.getState().prefs.chartPeriodTemplates);
+      const draft = layoutFromPreset(preset, deps.uuid(), nextName, useUiStore.getState().prefs.chartPeriodTemplates, deps.workspaceSize());
       const saved = await deps.put({ ...draft, windows: draft.windows.map(toWireWindow), revision: Date.now() });
       try {
         const next = await deps.restore(saved, { ignoreDraft: true });
@@ -273,4 +276,5 @@ export const layoutCommands = createLayoutCommands({
   restore: (stored, options) => restoreLayout(stored, { unsaved: readUnsaved, layoutDraft: readLayoutDraft }, useWatchlistStore.getState().lists, options),
   install,
   uuid: () => crypto.randomUUID(),
+  workspaceSize: windowWorkspaceSize,
 });

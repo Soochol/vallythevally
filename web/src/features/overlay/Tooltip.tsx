@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Kbd } from "../ui/Kbd";
+import { titleWithoutKeys } from "../../lib/hotkeys";
 import { Popover } from "../../ui/Popover";
 import type { Placement } from "../../ui/position";
 
@@ -54,6 +54,8 @@ function showsWholeText(target: HTMLElement, text: string): boolean {
   const holder = getComputedStyle(target).display === "inline" ? target.parentElement : null;
   return ![target, ...(holder ? [holder] : []), ...target.querySelectorAll<HTMLElement>("*")].some(isCut);
 }
+
+const shownText = (title: string | null): string | null => (title === null ? null : titleWithoutKeys(title));
 
 const dropTitle = (target: HTMLElement) => Element.prototype.removeAttribute.call(target, "title");
 
@@ -145,7 +147,7 @@ export function TooltipHost() {
           active = null;
           return;
         }
-        const text = titleOf(next.target);
+        const text = shownText(titleOf(next.target));
         if (!text || showsWholeText(next.target, text)) {
           active = null;
           return;
@@ -155,7 +157,8 @@ export function TooltipHost() {
       if (delay === 0) reveal(); else timer = setTimeout(reveal, delay);
     };
 
-    const onTitleChange = (el: HTMLElement, nextText: string | null) => {
+    const onTitleChange = (el: HTMLElement, nextTitle: string | null) => {
+      const nextText = shownText(nextTitle);
       if (active?.target !== el) return;
       if (active.kind === "hover" && !isHoverTooltipTarget(el)) {
         hide();
@@ -277,13 +280,5 @@ export function TooltipHost() {
       if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby");
     };
   }, [id, tip]);
-  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={placementFor(tip.target)} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
-}
-
-const KEYS_IN_TITLE = /^(.*?) \(([^()]+)\)(.*)$/;
-
-function TipText({ text }: { text: string }) {
-  const [, name, keys, rest] = KEYS_IN_TITLE.exec(text) ?? [];
-  if (name === undefined || keys === undefined) return text;
-  return <span className="inline-flex items-center gap-1.5">{name}<Kbd variant="box">{keys}</Kbd>{rest}</span>;
+  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={placementFor(tip.target)} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip">{tip.text}</Popover>;
 }

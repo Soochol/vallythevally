@@ -75,7 +75,7 @@
 
 ## 뜨는 틀과 고르기 단추
 
-단추 이름을 알려 주는 풍선은 `title`에 글자를 넣고 `overlay/Tooltip`의 `TooltipHost`가 그린다. 이름 뒤 괄호에 단축키를 적으면(`keyTitle`) 키 모양으로 나온다. 마우스를 올렸을 때는 표시해 둔 단추에만 뜬다. 창 머리처럼 아이콘 단추가 모인 곳은 묶음에 `data-icon-tooltips`를 붙이고, 그 안에서 글자가 없는 단추에만 0.4초 뒤 단추 아래 가운데에 뜨며 옆 단추로 옮기면 바로 바뀐다. 그리기 도구처럼 왼쪽에 세로로 선 묶음은 `data-icon-tooltips="right"`로 오른쪽에 띄운다. 옆 막대처럼 세로로 선 아이콘은 단추마다 `data-hover-tooltip="icon"`을 붙여 왼쪽에 띄운다. 글자가 있는 단추에는 붙이지 않는다.
+단추 이름을 알려 주는 풍선은 `title`에 글자를 넣고 `overlay/Tooltip`의 `TooltipHost`가 그린다. 풍선에는 이름만 보인다. 이름 뒤 괄호의 단축키(`keyTitle`)는 화면 읽기용 설명에 남고 풍선에서는 `titleWithoutKeys`가 뺀다. 마우스를 올렸을 때는 표시해 둔 단추에만 뜬다. 창 머리처럼 아이콘 단추가 모인 곳은 묶음에 `data-icon-tooltips`를 붙이고, 그 안에서 글자가 없는 단추에만 0.4초 뒤 단추 아래 가운데에 뜨며 옆 단추로 옮기면 바로 바뀐다. 그리기 도구처럼 왼쪽에 세로로 선 묶음은 `data-icon-tooltips="right"`로 오른쪽에 띄운다. 옆 막대처럼 세로로 선 아이콘은 단추마다 `data-hover-tooltip="icon"`을 붙여 왼쪽에 띄운다. 글자가 있는 단추에는 붙이지 않는다.
 
 뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄), `PopToggles`(두 칸씩 놓인 켜고 끄는 단추)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
 

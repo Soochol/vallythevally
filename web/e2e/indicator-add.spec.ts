@@ -290,7 +290,9 @@ test("차트 머리의 지표·설정 단추가 창을 열고 차트 설정 탭�
   seed(scenario, [MA20]);
   await open(page);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
-  await expect(headerToggle(page)).toHaveText("지표·설정");
+  await expect(headerToggle(page)).toHaveText("");
+  await headerToggle(page).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("지표와 차트 설정");
   await headerToggle(page).click();
   const panel = rightPanel(page);
   await expect(panel).toBeVisible();

@@ -4,11 +4,9 @@ import { chartWindows, useLayoutStore } from "../stores/layout";
 import { usePersistStore } from "../stores/persist";
 import { useSelectionStore } from "../stores/selection";
 import { useUiStore } from "../stores/ui";
+import { windowWorkspaceSize } from "../layout/windowWorkspaceSize";
 import { DEFAULT_UI_PREFS, parseUiState } from "./uiState";
 import { readVisitorDraft, writeVisitorDraft } from "./visitorDraft";
-
-const WORKSPACE_SIDE_BARS_PX = 116;
-const WORKSPACE_TOP_AND_STATUS_BARS_PX = 92;
 
 function keepInBrowser(): void {
   const write = () => {
@@ -36,7 +34,7 @@ export function bootVisitor(): void {
   }
   const draft = readVisitorDraft();
   const ui = draft ? parseUiState(draft.ui) : { prefs: DEFAULT_UI_PREFS, extra: {} };
-  const layout = draft?.layout ?? visitorLayout(ui.prefs.venue, { w: window.innerWidth - WORKSPACE_SIDE_BARS_PX, h: window.innerHeight - WORKSPACE_TOP_AND_STATUS_BARS_PX });
+  const layout = draft?.layout ?? visitorLayout(ui.prefs.venue, windowWorkspaceSize());
   useLayoutStore.getState().load(layout, { savedLayout: layout, dirty: false, hasDraft: false });
   useSelectionStore.setState({ activeCell: draft?.activeCell ?? chartWindows(layout)[0]!.id, hoveredCell: null });
   useUiStore.getState().load({ ...ui.prefs, lastLayoutId: layout.id }, ui.extra);

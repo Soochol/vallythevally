@@ -177,7 +177,6 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
 .window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .window-action:disabled, .window-action:disabled *, .window-action[aria-disabled=true], .window-action[aria-disabled=true] * { color: var(--text-off); cursor:not-allowed; }
-button.chart-panel-text[data-chart-panel-toggle]:is(.window-action.window-chart-settings, .dock-chart-settings) { width:auto; padding:0 var(--s0); font-size:var(--fs-xs); white-space:nowrap; }
 @media (hover:hover) and (pointer:fine) {
   .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) :is(.window-actions .window-action:not(.window-frame-ctl > *), .window-actions .head-tools-sep, .head-lead-tools .sim-head-btn) { opacity:0; }
   .window-frame:not([data-active-window], :hover, :focus-within) .window-resize-se::after { opacity:0; }

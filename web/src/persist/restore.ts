@@ -5,11 +5,12 @@ import type { LayoutSummary } from "../api/generated/LayoutSummary";
 import type { Watchlist } from "../api/generated/Watchlist";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { ApiRequestError } from "../api/http";
-import { withDefaultChartSettings } from "../layout/chartDefaults";
+import type { Size } from "../layout/canvas/geometry";
+import { memberLayout } from "../layout/presets";
 import { MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import type { WatchGrid } from "../layout/windows/watchGrid";
-import { alignLinks, DEFAULT_LAYOUT, type EditableLayout } from "../stores/layout";
+import { alignLinks, type EditableLayout } from "../stores/layout";
 import { UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import {
   normalizeWatchlists,
@@ -33,6 +34,7 @@ export interface RestoreSources {
   unsaved(target: SaveTarget): Unsaved | null;
   layoutDraft?(layoutId: string): LayoutDraft | null;
   firstLayout?(): EditableLayout | null;
+  workspaceSize?: Size;
   publicMode?: boolean;
 }
 
@@ -155,10 +157,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     }
   }
 
-  const defaultLayout: EditableLayout = src.firstLayout?.() ?? {
-    ...DEFAULT_LAYOUT,
-    windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates),
-  };
+  const defaultLayout: EditableLayout = src.firstLayout?.() ?? memberLayout(src.workspaceSize ?? { w: 0, h: 0 }, ui.prefs.chartPeriodTemplates);
   const restored: RestoredLayout = stored && resolved
     ? restoreOpenedLayout(stored, resolved.opened, resolved.draft, resolved.discardedDraft, watchlists, migratedWindowGrids)
     : {

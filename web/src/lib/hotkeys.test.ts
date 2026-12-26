@@ -3,7 +3,7 @@ import { TOOLS } from "../chart/drawings/tools";
 import { PERIODS } from "./symbol";
 import {
   actualKeys, addKey, ariaShortcutsOf, DEFAULT_KEYS, findAction, HOTKEY_ACTIONS, hotkeyAction, keyCapsLabel, keyLabel, keyOf, matchDrawingHotkey, matchHotkey,
-  matchWatchRowHotkey, moveKey, ownerOf, parseHotkeys, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, toolActionId, type KeyLike, type HotkeyOverrides,
+  matchWatchRowHotkey, moveKey, ownerOf, parseHotkeys, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, titleWithoutKeys, toolActionId, type KeyLike, type HotkeyOverrides,
 } from "./hotkeys";
 
 const key = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -340,4 +340,18 @@ describe("저장한 단축키 불러오기", () => {
       clean: false,
     });
   });
+});
+
+test.each([
+  ["과거 날짜 선택 (Alt+Shift+G)", "과거 날짜 선택"],
+  ["종목 검색 (/ 또는 Q)", "종목 검색"],
+  ["추세선 (Alt+T / Num +) · 고정", "추세선 · 고정"],
+  ["기본 · 작업 화면 펼쳐 보기 (Alt W)", "기본 · 작업 화면 펼쳐 보기"],
+  ["단축키 (?)", "단축키"],
+  ["닫기 (Esc)", "닫기"],
+  ["빨강 (#FF0000)", "빨강 (#FF0000)"],
+  ["상승 3 / 전체 5 (60%)", "상승 3 / 전체 5 (60%)"],
+  ["활성 차트 종목 가져오기 (삼성전자)", "활성 차트 종목 가져오기 (삼성전자)"],
+])("툴팁 문구 %s에서 단축키만 뺀다", (title, shown) => {
+  expect(titleWithoutKeys(title)).toBe(shown);
 });

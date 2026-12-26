@@ -5,6 +5,7 @@ import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory
 import { COACH_STEPS } from "../src/features/coach/tour";
 import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/lib/watchPacks";
 import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { serveEmptyProgramTrades, serveEmptyTrades } from "./fixtures/empty-trades";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -27,6 +28,8 @@ function assertPublicOnlyCalls(scenario: Scenario) {
 }
 
 function registerPublicMarketFixtures(scenario: Scenario) {
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
   scenario.on(
     (url) => url.pathname === "/api/symbols/005930/order-book",
     () => ({
@@ -178,8 +181,7 @@ test("펼쳐 보기에서 틀로 새 레이아웃을 만들면 목록이 2개가
   await createLayout(page);
   await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 기본 2");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
-  await expect(windowHeaderById(page, "screener")).toBeVisible();
+  for (const id of ["order", "trades", "program", "watchlist"]) await expect(windowHeaderById(page, id)).toBeVisible();
 
   await openOverview(page);
   await expect(layoutCards(page)).toHaveCount(2);
@@ -265,6 +267,8 @@ test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이
 });
 
 function seedFreshPublicAccount(scenario: Scenario) {
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
   scenario.publicMode.enable(SESSION);
   scenario.publicMode.documents.omit("layouts", DEFAULT_LAYOUT_ID);
   scenario.publicMode.documents.omit("settings");
@@ -293,10 +297,10 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour).toHaveAttribute("data-coach-step", "replay");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`2 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
-  const minuteButton = (await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).boundingBox())!;
+  const periodButton = (await chartPeriods(page).getByRole("button", { name: "봉 주기 일", exact: true }).boundingBox())!;
   await expect.poll(async () => {
     const ring = (await tour.locator("[data-coach-ring]").boundingBox())!;
-    return ring.x <= minuteButton.x && ring.x + ring.width >= minuteButton.x + minuteButton.width && ring.width < minuteButton.width * 2;
+    return ring.x <= periodButton.x && ring.x + ring.width >= periodButton.x + periodButton.width && ring.width < periodButton.width * 2;
   }).toBe(true);
 
   await tour.locator("[data-coach-shield]").click();
