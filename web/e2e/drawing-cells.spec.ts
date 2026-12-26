@@ -162,7 +162,7 @@ test("칸 1에서 첫 점만 찍고 칸 2를 누르면 그리던 것이 취소�
 test("칸 1의 봉 주기를 바꿔도 칸 2의 선택과 스타일 막대는 남는다", async ({ page, scenario }) => {
   await ready(page, scenario);
   await trendline(page, 2);
-  const at = await chartPoint(page, 0.9, 0.1, 1);
+  const at = await chartPoint(page, 0.7, 0.8, 1);
   await page.mouse.click(at.x, at.y);
   await expect(activeGroup(page, 1)).toHaveAttribute("data-active-cell", "");
   await pickChartPeriod(page, "월", 1);
@@ -176,7 +176,7 @@ test("칸 2를 눌러도 칸 1의 선택은 남고 칸 2에서 Delete를 눌러�
   await ready(page, scenario);
   await trendline(page, 1);
   await expect(styleBar(page, 1)).toBeVisible();
-  const at = await chartPoint(page, 0.9, 0.1, 2);
+  const at = await chartPoint(page, 0.7, 0.8, 2);
   await page.mouse.click(at.x, at.y);
   await expect(activeGroup(page, 2)).toHaveAttribute("data-active-cell", "");
   await expect(styleBar(page, 1)).toBeVisible();

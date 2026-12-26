@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { toChartTime } from "../src/lib/time";
 import { nextChartFrame } from "./chart-probe";
-import { canvasWindow, expect, fixedWait, pollSaved } from "./harness";
+import { canvasWindow, expect, pollSaved } from "./harness";
 import { type Api, test, writesTo } from "./order-window";
 import {
   atSec,
@@ -114,7 +114,7 @@ test("다른 종목으로 고정된 호가주문창은 같은 연동 색 복기 
   await expect(orderA).toHaveAttribute("data-replay-locked", "");
 });
 
-test("다른 종목으로 고정된 차트의 복기 버튼은 비활성화되고 호버에서는 툴팁을 띄우지 않으며 초점·토스트로 이유를 보이고 고정을 풀면 다시 동작한다", async ({ page, scenario }) => {
+test("다른 종목으로 고정된 차트의 복기 버튼은 비활성화되고 호버·초점·토스트로 이유를 보이고 고정을 풀면 다시 동작한다", async ({ page, scenario }) => {
   await openPlan(page, scenario, FIXED_SYMBOL_PLAN);
   await setWindowLocked(page, "cell-2", true);
   await setWindowLocked(page, "order-a2", true);
@@ -139,12 +139,11 @@ test("다른 종목으로 고정된 차트의 복기 버튼은 비활성화되�
   expect(colors.opacity).toBe("1");
 
   const tooltip = page.getByRole("tooltip");
-  await expect(cell2Toggle).not.toHaveAttribute("title");
-  await fixedWait(page, 450, "비활성 복기 버튼 호버 시 툴팁이 뜨지 않음을 확인");
-  await expect(tooltip).toHaveCount(0);
+  await expect(tooltip).toHaveText(BLOCKED_REASON);
 
   await page.mouse.move(0, 0);
   await releaseFocus(page);
+  await expect(tooltip).toHaveCount(0);
   await expect(cell2Toggle).toHaveAttribute("title", BLOCKED_REASON);
 
   await cell2Toggle.focus();
