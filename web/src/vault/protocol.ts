@@ -166,6 +166,7 @@ function parseOrderPrice(value: unknown): OrderPrice | null {
   if (!isRecord(value)) return null;
   if (value.kind === "market" || value.kind === "best_limit") return { kind: value.kind };
   if (value.kind === "after_hours_close") return value.session === "pre" || value.session === "post" ? { kind: "after_hours_close", session: value.session } : null;
+  if (value.kind === "stop_limit") return isUnsigned(value.trigger, U32_MAX) && isUnsigned(value.limit, U32_MAX) ? { kind: "stop_limit", trigger: value.trigger, limit: value.limit } : null;
   return value.kind === "limit" && isUnsigned(value.price, U32_MAX) ? { kind: "limit", price: value.price } : null;
 }
 

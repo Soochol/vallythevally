@@ -37,6 +37,12 @@ describe("주문 서명 입력", () => {
     expect(orderSigningInput({ type: "amend", target: KIWOOM, symbol: "005930", originalOrderNo: "0000123", price: { kind: "limit", price: 70000 }, quantity: 3 }, KEY, 7)).toBe(
       "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nlimit:70000\n3",
     );
+    expect(orderSigningInput({ type: "place", target: KIWOOM, symbol: "005930", side: "buy", venue: "krx", price: { kind: "stop_limit", trigger: 197_000, limit: 198_000 }, quantity: 10 }, "cmd-0000000000000001", 8)).toBe(
+      "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n005930\nbuy\nkrx\nstop_limit:197000:198000\n10",
+    );
+    expect(orderSigningInput({ type: "amend", target: KIWOOM, symbol: "005930", originalOrderNo: "0000123", price: { kind: "stop_limit", trigger: 176_000, limit: 175_000 }, quantity: 3 }, "cmd-0000000000000001", 7)).toBe(
+      "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nstop_limit:176000:175000\n3",
+    );
     expect(orderSigningInput({ type: "place", target: KIWOOM, symbol: "005930", side: "buy", venue: "krx", price: { kind: "after_hours_close", session: "pre" }, quantity: 3 }, KEY, 9)).toBe(
       "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\nplace\n005930\nbuy\nkrx\nafter_hours_close:pre\n3",
     );
