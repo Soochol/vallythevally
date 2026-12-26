@@ -66,6 +66,7 @@ const SPEC: ArgSpec = ArgSpec {
         "plan-at",
         "launch-at",
         "close-at",
+        "reissue-at",
         "open-grace-minutes",
         "reissue-spacing-secs",
         "finalize-threads",
@@ -81,11 +82,12 @@ const SPEC: ArgSpec = ArgSpec {
     flag_options: &["query-pool"],
 };
 
-const DAEMON_ONLY_OPTIONS: [&str; 14] = [
+const DAEMON_ONLY_OPTIONS: [&str; 15] = [
     "judge-at",
     "plan-at",
     "launch-at",
     "close-at",
+    "reissue-at",
     "open-grace-minutes",
     "reissue-spacing-secs",
     "finalize-threads",
@@ -183,6 +185,7 @@ fn parse_schedule(arguments: &Arguments) -> Result<ScheduleSettings, String> {
     clock("plan-at", &mut schedule.plan_at)?;
     clock("launch-at", &mut schedule.launch_at)?;
     clock("close-at", &mut schedule.close_at)?;
+    clock("reissue-at", &mut schedule.reissue_at)?;
     let number = |name: &str| -> Result<Option<u64>, String> {
         arguments.value(name).map(|text| text.parse::<u64>().map_err(|_| format!("--{name}은 0 이상의 정수여야 합니다: {text:?}"))).transpose()
     };

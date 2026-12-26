@@ -1,7 +1,7 @@
 use domain::KstTime;
 
 use super::{
-    AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearConnectRecords, PendingClearCredentials, State, TokenGen,
+    AuthError, AuthInner, BeginIssueError, BeginRevokeError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearConnectRecords, PendingClearCredentials, State, TokenGen,
 };
 use kiwoom_core::secret::Secret;
 use crate::kiwoom::error::{CodeKey, Failure};
@@ -265,6 +265,28 @@ impl AuthInner {
             return Err(BeginIssueError::File(e));
         }
         Ok(body)
+    }
+
+    pub(super) fn begin_revoke_blocking(&self) -> Result<Option<Secret<String>>, BeginRevokeError> {
+        let _io = self.lock_file();
+        if let Some(halt) = self.halted() {
+            return Err(BeginRevokeError::Halted(halt));
+        }
+        let (body, held, rebind_gen, token) = {
+            let mut st = self.lock();
+            let (Some(credentials), Some(issued)) = (&st.credentials, &st.issued) else { return Ok(None) };
+            let body = Secret::new(kiwoom_core::wire::revoke_request_body(credentials.app_key.expose(), credentials.app_secret.expose(), issued.token.expose()));
+            let held = st.issued.take();
+            (body, held, st.rebind_gen, st.token_snapshot())
+        };
+        if let Err(e) = Self::save_token_payload(token) {
+            let mut st = self.lock();
+            if st.rebind_gen == rebind_gen {
+                st.issued = held;
+            }
+            return Err(BeginRevokeError::File(e));
+        }
+        Ok(Some(body))
     }
 
     #[cfg(test)]

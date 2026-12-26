@@ -82,6 +82,7 @@ impl TradingApiId {
 pub enum ApiId {
     /// 접근토큰 발급
     Au10001,
+    Au10002,
     /// 종목정보 리스트
     Ka10099,
     /// 종목정보 하나
@@ -153,7 +154,11 @@ pub enum ApiId {
 }
 
 impl ApiId {
-    pub const ALL: [ApiId; 54] = [ApiId::Au10001, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka11080, ApiId::Ka10081, ApiId::Ka11081, ApiId::Ka10082, ApiId::Ka11082, ApiId::Ka10083, ApiId::Ka11083, ApiId::Ka10094, ApiId::Ka11094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka10016, ApiId::Ka10017, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004, ApiId::Ka07020, ApiId::Ka07021];
+    pub const ALL: [ApiId; 55] = [ApiId::Au10001, ApiId::Au10002, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka11080, ApiId::Ka10081, ApiId::Ka11081, ApiId::Ka10082, ApiId::Ka11082, ApiId::Ka10083, ApiId::Ka11083, ApiId::Ka10094, ApiId::Ka11094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka10016, ApiId::Ka10017, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004, ApiId::Ka07020, ApiId::Ka07021];
+
+    pub fn is_token_api(self) -> bool {
+        matches!(self, ApiId::Au10001 | ApiId::Au10002)
+    }
 
     pub fn from_wire(text: &str) -> Option<ApiId> {
         ApiId::ALL.into_iter().find(|id| id.as_str() == text)
@@ -162,6 +167,7 @@ impl ApiId {
     pub const fn path(self) -> &'static str {
         match self {
             ApiId::Au10001 => "/oauth2/token",
+            ApiId::Au10002 => "/oauth2/revoke",
             ApiId::Ka10099
             | ApiId::Ka10100
             | ApiId::Ka10101
@@ -211,6 +217,7 @@ impl ApiId {
     pub const fn as_str(self) -> &'static str {
         match self {
             ApiId::Au10001 => "au10001",
+            ApiId::Au10002 => "au10002",
             ApiId::Ka10099 => "ka10099",
             ApiId::Ka10100 => "ka10100",
             ApiId::Ka10101 => "ka10101",
@@ -276,6 +283,7 @@ pub enum Endpoint {
 
 impl Endpoint {
     pub const ISSUE: Endpoint = Endpoint::Market(ApiId::Au10001);
+    pub const REVOKE: Endpoint = Endpoint::Market(ApiId::Au10002);
 
     pub const fn path(self) -> &'static str {
         match self {

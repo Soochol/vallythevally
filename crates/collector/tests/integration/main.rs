@@ -54,6 +54,7 @@ mod supervise;
 mod supervise_day;
 mod supervise_process;
 mod supervise_status;
+mod token_rotation;
 mod turnover;
 mod universe;
 mod universe_replacement_unwritable;

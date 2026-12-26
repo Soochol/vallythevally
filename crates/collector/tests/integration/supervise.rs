@@ -267,8 +267,6 @@ struct World {
     status: watch::Receiver<DaemonStatus>,
     stop: watch::Sender<bool>,
     done: tokio::task::JoinHandle<()>,
-    control: collector::supervise::Control,
-    clock: Clock,
 }
 
 impl World {
@@ -283,15 +281,15 @@ impl World {
         prepare(&launcher, &transport);
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 18).unwrap(), 9, 0, 0));
         let keys = active_keys_for(folder.path(), &plan);
-        let injected = Injected { launcher: launcher.clone(), transport: transport.clone(), clock: clock.clone() };
+        let injected = Injected { launcher: launcher.clone(), transport: transport.clone(), clock };
         let supervisor = match Supervisor::start(Inputs { plan, keys, data_dir: folder.path().join("data"), settings }, injected) {
             Ok(supervisor) => supervisor,
             Err(error) => panic!("시작하지 못했다: {error}"),
         };
-        let (status, control) = (supervisor.status(), supervisor.control());
+        let status = supervisor.status();
         let (stop, shutdown) = watch::channel(false);
         let done = tokio::spawn(supervisor.run(shutdown));
-        World { folder, launcher, transport, status, stop, done, control, clock }
+        World { folder, launcher, transport, status, stop, done }
     }
 
     fn journal(&self) -> Vec<Value> {
@@ -496,20 +494,6 @@ async fn a_token_invalid_report_gets_a_new_token_only_after_the_issue_interval()
     assert_eq!(issues.len(), 2);
     assert!(issues[1] - issues[0] >= Duration::from_secs(600), "{issues:?} {first_issue:?}");
     assert!(spacing(&world.transport.all_issue_times()).iter().all(|gap| *gap >= 5));
-    world.finish().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_staggered_reissue_replaces_the_token_at_the_requested_time_for_that_key_only() {
-    let world = World::start(plan_for(2, 2));
-    world.pass(30).await;
-    let now = world.clock.now();
-    world.control.reissue_token_at(KeyName::parse("collect-02").unwrap(), now.plus_secs(700));
-    world.pass(650).await;
-    assert_eq!(world.launcher.only("collect-02").tokens().len(), 1);
-    world.pass(100).await;
-    assert_eq!(world.launcher.only("collect-02").tokens().len(), 2);
-    assert_eq!(world.launcher.only("collect-01").tokens().len(), 1);
     world.finish().await;
 }
 
@@ -780,27 +764,6 @@ async fn handing_off_the_market_type_holder_rewrites_the_plan_file_atomically_an
         Injected { launcher: Arc::new(FakeLauncher::default()), transport, clock },
     );
     assert!(restarted.is_ok(), "인계 뒤 같은 날 재시작은 기록된 역할 교환을 받아들여야 한다: {:?}", restarted.err());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_reissue_due_inside_the_issue_interval_keeps_the_valid_token_until_the_new_one_can_be_issued() {
-    let world = World::start(plan_for(2, 2));
-    world.pass(30).await;
-    let now = world.clock.now();
-    world.control.reissue_token_at(KeyName::parse("collect-02").unwrap(), now.plus_secs(100));
-    world.pass(200).await;
-    let first = world.launcher.only("collect-02");
-    first.exit(1);
-    world.pass(30).await;
-
-    let children = world.launcher.children_of("collect-02");
-    assert_eq!(children.len(), 2);
-    assert_eq!(children[1].tokens().len(), 1, "다시 뜬 자식은 아직 유효한 토큰을 바로 받는다");
-    assert_eq!(children[1].tokens()[0].0, first.tokens()[0].0);
-    world.pass(700).await;
-    assert_eq!(world.transport.issues("collect-02").len(), 2);
-    assert_eq!(world.launcher.children_of("collect-02")[1].tokens().len(), 2, "새 토큰은 발급 간격이 지난 뒤 간다");
-    world.finish().await;
 }
 
 #[tokio::test(start_paused = true)]
