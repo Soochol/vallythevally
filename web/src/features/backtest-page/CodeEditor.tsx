@@ -7,6 +7,7 @@ import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Exten
 import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
+import { definedNames } from "../custom-indicator/code/lexer";
 import { highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
@@ -55,6 +56,7 @@ const errorLinesField = StateField.define<DecorationSet>({
 
 function buildSyntaxDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
+  const own = definedNames(view.state.doc.toString());
   let lastLine = -1;
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
@@ -63,7 +65,7 @@ function buildSyntaxDecorations(view: EditorView): DecorationSet {
       if (line.number > lastLine) {
         lastLine = line.number;
         let cursor = line.from;
-        for (const token of highlightLine(line.text)) {
+        for (const token of highlightLine(line.text, own)) {
           const end = cursor + token.text.length;
           if (token.kind !== "plain" && end > cursor) {
             builder.add(cursor, end, Decoration.mark({ class: `bt-tok-${token.kind}` }));
@@ -132,6 +134,8 @@ export interface EditorLanguage extends Pick<LanguageService, "complete" | "desc
 }
 
 const NAME_WORD = new RegExp(NAME_PATTERN);
+
+const hiddenByUser = (entry: ScriptEntry, own: ReadonlySet<string>) => entry.kind !== "user_function" && entry.kind !== "user_variable" && own.has(entry.name);
 
 function toCompletion(entry: ScriptEntry): Completion {
   return {
@@ -344,7 +348,8 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const from = current.wordStart?.(doc, context.pos);
       const word = from === undefined ? context.matchBefore(NAME_WORD) : from === null ? null : { from, to: context.pos, text: doc.slice(from, context.pos) };
       if (!word || (word.from === word.to && !context.explicit)) return null;
-      const entries = current.complete(doc, word.text.normalize("NFC"));
+      const own = definedNames(doc);
+      const entries = current.complete(doc, word.text.normalize("NFC")).filter((entry) => !hiddenByUser(entry, own));
       if (entries.length === 0) return null;
       return {
         from: word.from,
@@ -360,7 +365,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const name = nameAt(doc, pos);
       if (!name) return null;
       const entry = current.describe(doc, name.normalize("NFC"));
-      if (!entry) return null;
+      if (!entry || hiddenByUser(entry, definedNames(doc))) return null;
       const before = prefixAt(doc, pos);
       const from = pos - before.length;
       return {

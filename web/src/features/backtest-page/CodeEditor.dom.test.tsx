@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { CodeEditor } from "./CodeEditor";
+import { CodeEditor, type EditorLanguage } from "./CodeEditor";
 import type { LanguageService } from "./languageService";
 
 installDomShims();
@@ -45,5 +45,30 @@ describe("CodeEditor 자동완성 interactionDelay 보호", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(acceptCompletion(view)).toBe(true);
     expect(view.state.doc.toString()).toBe("fast = cross_up(");
+  });
+});
+
+describe("사용자가 가린 이름", () => {
+  const entry = (name: string, kind: "function" | "user_variable") => ({ name, kind, signature: name, doc: "", example: "" });
+
+  it("자동 완성에서 내장은 빼고 사용자 이름은 남긴다", async () => {
+    const service: EditorLanguage = { complete: () => [entry("bb", "function"), entry("bb_upper", "function"), entry("bb", "user_variable")], describe: () => null };
+    const { container } = render(<CodeEditor source={"bb = close\nplot(bb"} onChange={vi.fn()} diagnostics={[]} service={service} />);
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    startCompletion(view);
+    for (let elapsed = 0; elapsed < 1000 && !container.querySelector('[role="listbox"]'); elapsed += 1) {
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect([...container.querySelectorAll('[role="option"] .cm-completionLabel')].map((label) => label.textContent)).toEqual(["bb_upper", "bb"]);
+  });
+
+  it("내장 색은 새 대입이 생기면 걷힌다", () => {
+    const { container } = render(<CodeEditor source="plot(hl2)" onChange={vi.fn()} diagnostics={[]} service={null} />);
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+    const coloured = () => [...container.querySelectorAll(".bt-tok-builtin")].map((token) => token.textContent);
+    expect(coloured()).toEqual(["hl2"]);
+    view.dispatch({ changes: { from: 0, insert: "hl2 = close\n" } });
+    expect(coloured()).toEqual(["close"]);
   });
 });

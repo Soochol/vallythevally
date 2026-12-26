@@ -90,10 +90,12 @@ export function valueRows(source: string, steps: readonly LineStep[], drawn: Dra
 }
 
 export function valueText(row: ValueRow, index: number): string {
-  return row.traces.map(({ values }) => {
+  const written = row.traces.map(({ values }) => {
     const value = values[index] ?? Number.NaN;
     return Number.isNaN(value) ? "—" : row.format(value);
-  }).join("\n");
+  });
+  const across = written.length > 2 ? 2 : 1;
+  return Array.from({ length: Math.ceil(written.length / across) }, (_, at) => written.slice(at * across, (at + 1) * across).join(" · ")).join("\n");
 }
 
 export const sparkX = (index: number, from: number, to: number): number => ((index - from + 0.5) * SPARK_WIDTH) / (to - from);

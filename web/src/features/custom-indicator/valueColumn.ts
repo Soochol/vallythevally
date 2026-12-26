@@ -45,6 +45,7 @@ function paint(box: HTMLElement, cell: Cell, board: ValueBoard): void {
   box.toggleAttribute("data-stale", board.stale);
   if (!row) {
     cell.drawn = null;
+    box.removeAttribute("data-many");
     cell.paths.replaceChildren();
     cell.text.textContent = "";
     cell.cursor.setAttribute("visibility", "hidden");
@@ -66,6 +67,7 @@ function paint(box: HTMLElement, cell: Cell, board: ValueBoard): void {
   cell.text.textContent = valueText(row, index);
   cell.text.title = cell.text.textContent;
   box.toggleAttribute("data-pair", row.traces.length > 1);
+  box.toggleAttribute("data-many", row.traces.length > 2);
   const shown = board.cursor !== null && index >= board.from && index < board.to;
   cell.cursor.setAttribute("visibility", shown ? "visible" : "hidden");
   if (!shown) return;
