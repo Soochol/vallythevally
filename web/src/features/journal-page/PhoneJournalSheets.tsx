@@ -301,7 +301,7 @@ export interface PhoneJournalTradeSheetProps {
   readonly afterCost: boolean;
   readonly tfOverride: JournalTf | null;
   readonly notes: Record<string, JournalNote>;
-  readonly noteSaveState?: NoteSaveState;
+  readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly forensicsItems: readonly ExecutionForensic[];
   readonly forensicsLoading: boolean;
   readonly onClose: () => void;
@@ -317,7 +317,7 @@ export function PhoneJournalTradeSheet({
   afterCost,
   tfOverride,
   notes,
-  noteSaveState,
+  noteSaveStateOf,
   forensicsItems,
   forensicsLoading,
   onClose,
@@ -333,6 +333,7 @@ export function PhoneJournalTradeSheet({
   }, [trade?.id]);
 
   const chartTrades = useMemo(() => (trade ? [trade] : []), [trade]);
+  const noteSaveState = trade === null ? undefined : noteSaveStateOf?.(trade.id);
 
   const handleClose = () => {
     onFlushMemo?.();
@@ -497,20 +498,17 @@ export function PhoneJournalTradeSheet({
               <label htmlFor="phone-journal-memo-input" className="phone-jrn-sheet-label">
                 복기 메모 · 태그
               </label>
-              {noteSaveState !== undefined && noteSaveState.tradeId === trade.id && (
+              {noteSaveState !== undefined && (
                 <span className="phone-jrn-memo-status">
                   {noteSaveState.status === "saving" ? "저장 중" : noteSaveState.status === "saved" ? "저장됨" : ""}
                 </span>
               )}
             </div>
-            {noteSaveState !== undefined &&
-              noteSaveState.status === "error" &&
-              noteSaveState.error !== null &&
-              (noteSaveState.tradeId === "" || noteSaveState.tradeId === trade.id) && (
-                <p className="phone-jrn-memo-error" role="alert">
-                  {noteSaveState.error}
-                </p>
-              )}
+            {noteSaveState?.status === "error" && noteSaveState.error !== null && (
+              <p className="phone-jrn-memo-error" role="alert">
+                {noteSaveState.error}
+              </p>
+            )}
             <div className="phone-jrn-chip-wrap" role="group" aria-label="복기 태그">
               {DEFAULT_TAGS.map((tg) => {
                 const active = note?.tags.includes(tg) ?? false;

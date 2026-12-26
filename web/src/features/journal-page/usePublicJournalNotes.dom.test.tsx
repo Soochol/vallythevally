@@ -7,6 +7,7 @@ import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalMonth } from "../../api/generated/contract/JournalMonth";
 import { opaqueAccountRef } from "../../journal/opaqueAccount";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { leaveTab, returnToTab } from "../../test/tabReturn";
 import { buildRoundTrips } from "./journalEngine";
 import type { StoredDayExecutions } from "./journalTypes";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
@@ -51,12 +52,12 @@ async function storedNote(day: string, orderNo: string, memo: string): Promise<J
   return { accountRef: await opaqueAccountRef(ACCOUNT), day, orderNo, code: "005930", memo, tags: [] };
 }
 
-function renderNotes(initialTrades: typeof fullTrades) {
-  const client = new QueryClient();
+function renderNotes(initialTrades: typeof fullTrades, enabled = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(({ trades }) => usePublicJournalNotes(true, ACCOUNT, RANGE, trades), {
+  return renderHook(({ trades }) => usePublicJournalNotes(enabled, ACCOUNT, RANGE, trades), {
     wrapper,
     initialProps: { trades: initialTrades },
   });
@@ -90,7 +91,7 @@ test("받는 중에 쓴 메모는 앞날의 매수가 더해져 첫 매수가 �
   const view = renderNotes(partialTrades);
   await waitFor(() => expect(fetch).toHaveBeenCalled());
   act(() => view.result.current.saveMemo(partial!, "받는 중에 쓴 메모", []));
-  await waitFor(() => expect(view.result.current.saveState.status).toBe("saved"));
+  await waitFor(() => expect(view.result.current.saveStateOf(partial!.id).status).toBe("saved"));
   expect(stored).toMatchObject([{ day: "2026-12-23", orderNo: "B2", memo: "받는 중에 쓴 메모" }]);
 
   view.rerender({ trades: fullTrades });
@@ -124,7 +125,7 @@ test("나중 매수에 묶인 메모를 고치거나 지우면 그 자리에 반
 
   act(() => view.result.current.saveMemo(full!, "고친 메모", []));
   await waitFor(() => expect(stored).toMatchObject([{ orderNo: "B2", memo: "고친 메모" }]));
-  await waitFor(() => expect(view.result.current.saveState.status).toBe("saved"));
+  await waitFor(() => expect(view.result.current.saveStateOf(full!.id).status).toBe("saved"));
   expect(stored).toHaveLength(1);
 
   act(() => view.result.current.saveMemo(full!, "", []));
@@ -188,4 +189,106 @@ test("지난달 문서를 더 받는 동안 이미 보이던 이번 달 메모�
   releaseNovember();
   await waitFor(() => expect(view.result.current.notes[novemberTrade!.id]?.memo).toBe("지난달 매수 메모"));
   expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모");
+});
+
+const DECEMBER_TRADE = fullTrades[0]!;
+const reads = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method !== "PUT").map(([url]) => String(url));
+
+async function openWithMemo(memo: string) {
+  stored = [await storedNote("2026-12-22", "B1", memo)];
+  version = 1;
+  const view = renderNotes(fullTrades);
+  await waitFor(() => expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe(memo));
+  return view;
+}
+
+async function saveElsewhere(memo: string, tags: string[] = []): Promise<void> {
+  stored = [{ ...(await storedNote("2026-12-22", "B1", memo)), tags }];
+  version += 1;
+}
+
+test("다른 탭에서 고친 메모와 태그가 돌아온 탭에 달마다 한 번의 요청으로 보인다", async () => {
+  const view = await openWithMemo("처음 메모");
+  const opened = reads().length;
+  leaveTab();
+  await saveElsewhere("다른 탭 메모", ["돌파"]);
+  returnToTab();
+  await waitFor(() => expect(view.result.current.notes[DECEMBER_TRADE.id]).toEqual({ memo: "다른 탭 메모", tags: ["돌파"] }));
+  expect(reads().slice(opened)).toEqual(["/v1/documents/journal/2026-12"]);
+});
+
+test("저장을 기다리는 메모는 돌아와서 다시 읽은 값이 덮지 않고 그대로 저장된다", async () => {
+  const view = await openWithMemo("처음 메모");
+  const opened = reads().length;
+  leaveTab();
+  await saveElsewhere("다른 탭 메모");
+  act(() => view.result.current.saveMemo(DECEMBER_TRADE, "기다리는 메모", []));
+  returnToTab();
+  await waitFor(() => expect(reads().length).toBeGreaterThan(opened));
+  expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("기다리는 메모");
+  await waitFor(() => expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("saved"));
+  expect(stored).toMatchObject([{ memo: "기다리는 메모" }]);
+  expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("기다리는 메모");
+});
+
+test("저장에 실패한 메모는 오류와 함께 남고 돌아와도 다시 읽은 값이 덮지 않는다", async () => {
+  const view = await openWithMemo("처음 메모");
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) =>
+    init?.method === "PUT" ? Response.json({ code: "internal", message: "저장소 오류" }, { status: 500 }) : answer(url, init));
+  act(() => view.result.current.saveMemo(DECEMBER_TRADE, "실패한 메모", []));
+  await waitFor(() => expect(view.result.current.saveStateOf(DECEMBER_TRADE.id)).toEqual({ status: "error", error: "저장소 오류" }));
+  const opened = reads().length;
+  leaveTab();
+  await saveElsewhere("다른 탭 메모");
+  returnToTab();
+  await waitFor(() => expect(reads().length).toBe(opened + 1));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("실패한 메모");
+  expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("error");
+
+  vi.mocked(fetch).mockImplementation(answer);
+  act(() => view.result.current.saveMemo(DECEMBER_TRADE, "다시 쓴 메모", []));
+  await waitFor(() => expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("saved"));
+  expect(stored).toMatchObject([{ memo: "다시 쓴 메모" }]);
+});
+
+test("돌아올 때 떠난 읽기가 저장보다 늦게 끝나도 저장한 메모를 옛 값으로 되돌리지 않는다", async () => {
+  const view = await openWithMemo("처음 메모");
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  let release = () => {};
+  let holding = true;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    const response = await answer(url, init);
+    if (holding && init?.method !== "PUT") {
+      holding = false;
+      await new Promise<void>((resolve) => { release = resolve; });
+    }
+    return response;
+  });
+  leaveTab();
+  returnToTab();
+  await waitFor(() => expect(holding).toBe(false));
+  act(() => view.result.current.saveMemo(DECEMBER_TRADE, "방금 저장한 메모", []));
+  await waitFor(() => expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("saved"));
+  release();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("방금 저장한 메모");
+});
+
+test("메모를 읽지 않는 화면이나 로그인 전이라 거절된 화면은 돌아와도 요청하지 않는다", async () => {
+  renderNotes(fullTrades, false);
+  leaveTab();
+  returnToTab();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(fetch).not.toHaveBeenCalled();
+
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ code: "unauthorized", message: "로그인이 필요합니다" }, { status: 401 }));
+  renderNotes(fullTrades);
+  await waitFor(() => expect(reads()).toHaveLength(1));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  leaveTab();
+  returnToTab();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(reads()).toHaveLength(1);
 });

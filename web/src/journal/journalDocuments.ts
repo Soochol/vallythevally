@@ -10,6 +10,7 @@ import { useServerClock } from "../api/serverClock";
 import { accountFetch } from "../session/accountFetch";
 import { journalEntryToContext, monthsInRange } from "../session/documents";
 import { reportSignedOut } from "../session/signedOut";
+import { journalMonthQuery, type LoadedJournalMonth } from "./journalMonthQuery";
 import { opaqueAccountRef } from "./opaqueAccount";
 
 const JOURNAL_DOCUMENT_BASE = "/v1/documents/journal";
@@ -19,12 +20,6 @@ interface StoredJournalDocument {
   readonly version: number;
   readonly body: unknown;
   readonly deleted: boolean;
-}
-
-export interface LoadedJournalMonth {
-  readonly month: string;
-  readonly version: number;
-  readonly body: JournalMonth;
 }
 
 export interface JournalNoteDraft {
@@ -128,12 +123,6 @@ export async function readJournalMonth(
   return { month, version: doc.version, body: parseMonthBody(doc.body) };
 }
 
-const JOURNAL_MONTH_STALE_MS = 30_000;
-
-export function journalMonthQueryKey(month: string): readonly ["journal", "month", string] {
-  return ["journal", "month", month];
-}
-
 export function readJournalMonths(
   months: readonly string[],
   fetcher: typeof fetch = accountFetch,
@@ -144,15 +133,7 @@ export function readJournalMonths(
   if (queryClient === undefined) {
     return Promise.all(unique.map((month) => withReadRetry((s) => readJournalMonth(month, fetcher, s), signal)));
   }
-  return Promise.all(
-    unique.map((month) =>
-      queryClient.fetchQuery({
-        queryKey: journalMonthQueryKey(month),
-        queryFn: ({ signal: querySignal }) => readJournalMonth(month, fetcher, querySignal),
-        staleTime: JOURNAL_MONTH_STALE_MS,
-      }),
-    ),
-  );
+  return Promise.all(unique.map((month) => queryClient.fetchQuery(journalMonthQuery(month, fetcher))));
 }
 
 function sanitizeEntry(entry: JournalEntry): JournalEntry {

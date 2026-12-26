@@ -41,10 +41,22 @@ export function loadJournalNotes(): Record<string, JournalNote> {
   }
 }
 
+let lastSaveFailed = false;
+
 export function saveJournalNotes(notes: Record<string, JournalNote>): void {
   try {
     localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
-  } catch {}
+    lastSaveFailed = false;
+  } catch {
+    lastSaveFailed = true;
+  }
+}
+
+export function followNotesOfOtherTabs(onChange: (notes: Record<string, JournalNote>) => void): void {
+  if (typeof window === "undefined") return;
+  window.addEventListener("storage", (event) => {
+    if ((event.key === null || event.key === NOTES_STORAGE_KEY) && !lastSaveFailed) onChange(loadJournalNotes());
+  });
 }
 
 export function combineDayExecutionsWithForensics(

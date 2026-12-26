@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalNoteDraft } from "../../journal/journalDocuments";
+import { journalMonthQuery, type LoadedJournalMonth } from "../../journal/journalMonthQuery";
 import { monthsInRange } from "../../session/documents";
 import type { JournalNote, JournalTrade } from "./journalTypes";
 
 const MEMO_DEBOUNCE_MS = 150;
 
 export interface NoteSaveState {
-  readonly tradeId: string;
   readonly status: "idle" | "saving" | "saved" | "error";
   readonly error: string | null;
 }
@@ -17,9 +17,14 @@ interface PendingSave {
   readonly timer: ReturnType<typeof setTimeout>;
   readonly tradeId: string;
   readonly seq: number;
-  readonly previousNote: JournalNote | undefined;
   readonly draft: JournalNoteDraft;
 }
+
+const IDLE: NoteSaveState = { status: "idle", error: null };
+const NO_SAVES: Readonly<Record<string, NoteSaveState>> = {};
+
+const loadedMonths = (results: readonly UseQueryResult<LoadedJournalMonth>[]): readonly LoadedJournalMonth[] =>
+  results.flatMap(({ data }) => data ?? []);
 
 interface ResolvedAccount {
   readonly raw: string;
@@ -64,7 +69,8 @@ export function usePublicJournalNotes(
   const queryClient = useQueryClient();
   const [resolvedAccount, setResolvedAccount] = useState<ResolvedAccount | null>(null);
   const [optimistic, setOptimistic] = useState<Record<string, JournalNote>>({});
-  const [saveState, setSaveState] = useState<NoteSaveState>({ tradeId: "", status: "idle", error: null });
+  const [accountError, setAccountError] = useState<NoteSaveState | null>(null);
+  const [saves, setSaves] = useState(NO_SAVES);
   const pendingRef = useRef<Map<string, PendingSave>>(new Map());
   const seqRef = useRef<Map<string, number>>(new Map());
   const accountRefRef = useRef<string | null>(accountRef);
@@ -72,6 +78,7 @@ export function usePublicJournalNotes(
 
   useEffect(() => {
     setResolvedAccount(null);
+    setAccountError(null);
     if (!enabled || accountRef === null || accountRef === "") return;
     let active = true;
     void import("../../journal/opaqueAccount")
@@ -82,8 +89,7 @@ export function usePublicJournalNotes(
         },
         (error: unknown) => {
           if (active) {
-            setSaveState({
-              tradeId: "",
+            setAccountError({
               status: "error",
               error: error instanceof Error && error.message !== "" ? error.message : "계좌 식별자를 계산하지 못했습니다",
             });
@@ -97,37 +103,28 @@ export function usePublicJournalNotes(
 
   useEffect(() => {
     setOptimistic({});
-    setSaveState({ tradeId: "", status: "idle", error: null });
+    setSaves(NO_SAVES);
     seqRef.current.clear();
   }, [accountRef]);
 
   const months = useMemo(() => (enabled ? noteMonths(range, trades) : []), [enabled, range, trades]);
   const accountMatches = resolvedAccount !== null && resolvedAccount.raw === accountRef;
-  const queryKey = useMemo(() => ["journal", "documents", accountRef ?? "", ...months] as const, [accountRef, months]);
-
-  const monthsQuery = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const { readJournalMonths } = await import("../../journal/journalDocuments");
-      return readJournalMonths(months, undefined, signal, queryClient);
-    },
-    enabled: enabled && accountRef !== null && accountMatches && months.length > 0,
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
-    retry: false,
+  const monthDocs = useQueries({
+    queries: accountMatches ? months.map((month) => journalMonthQuery(month)) : [],
+    combine: loadedMonths,
   });
 
   const remoteByOrder = useMemo(() => {
     const map = new Map<string, JournalEntry>();
-    if (!accountMatches || monthsQuery.data === undefined) return map;
-    for (const monthDoc of monthsQuery.data) {
+    if (!accountMatches) return map;
+    for (const monthDoc of monthDocs) {
       for (const entry of monthDoc.body.entries) {
         if (entry.accountRef !== resolvedAccount.opaque && entry.accountRef !== accountRef) continue;
         map.set(entryKey(entry.day, entry.orderNo), entry);
       }
     }
     return map;
-  }, [accountMatches, monthsQuery.data, resolvedAccount, accountRef]);
+  }, [accountMatches, monthDocs, resolvedAccount, accountRef]);
 
   const notes = useMemo<Record<string, JournalNote>>(() => {
     const out: Record<string, JournalNote> = {};
@@ -143,18 +140,18 @@ export function usePublicJournalNotes(
     return out;
   }, [trades, remoteByOrder, optimistic]);
 
+  const showSave = useCallback((tradeId: string, state: NoteSaveState) => setSaves((prev) => ({ ...prev, [tradeId]: state })), []);
+
   const commitDraft = useCallback(
-    (tradeId: string, seq: number, previousNote: JournalNote | undefined, draft: JournalNoteDraft) => {
-      setSaveState({ tradeId, status: "saving", error: null });
+    (tradeId: string, seq: number, draft: JournalNoteDraft) => {
+      showSave(tradeId, { status: "saving", error: null });
       void import("../../journal/journalDocuments")
-        .then(async ({ journalMonthQueryKey, saveJournalEntry }) => {
+        .then(async ({ saveJournalEntry }) => {
           const saved = await saveJournalEntry(draft);
-          queryClient.setQueryData(journalMonthQueryKey(saved.month), saved);
-          return saved;
+          queryClient.setQueryData(journalMonthQuery(saved.month).queryKey, saved);
         })
         .then(
           () => {
-            void queryClient.invalidateQueries({ queryKey: ["journal", "documents", draft.accountRef] });
             if (accountRefRef.current !== draft.accountRef || seqRef.current.get(tradeId) !== seq) return;
             setOptimistic((prev) => {
               if (!Object.hasOwn(prev, tradeId)) return prev;
@@ -162,36 +159,30 @@ export function usePublicJournalNotes(
               delete next[tradeId];
               return next;
             });
-            setSaveState({ tradeId, status: "saved", error: null });
+            showSave(tradeId, { status: "saved", error: null });
           },
           (error: unknown) => {
             if (accountRefRef.current !== draft.accountRef || seqRef.current.get(tradeId) !== seq) return;
-            setOptimistic((prev) => {
-              const next = { ...prev };
-              if (previousNote !== undefined) next[tradeId] = previousNote;
-              else delete next[tradeId];
-              return next;
-            });
             const message = error instanceof Error && error.message !== "" ? error.message : "메모를 저장하지 못했습니다";
-            setSaveState({ tradeId, status: "error", error: message });
+            showSave(tradeId, { status: "error", error: message });
           },
         );
     },
-    [queryClient],
+    [queryClient, showSave],
   );
 
   const flushPending = useCallback(() => {
     for (const [key, pending] of pendingRef.current.entries()) {
       clearTimeout(pending.timer);
       pendingRef.current.delete(key);
-      commitDraft(pending.tradeId, pending.seq, pending.previousNote, pending.draft);
+      commitDraft(pending.tradeId, pending.seq, pending.draft);
     }
   }, [commitDraft]);
 
   useEffect(() => flushPending, [flushPending]);
 
   const scheduleDraft = useCallback(
-    (trade: JournalTrade, note: JournalNote, previousNote: JournalNote | undefined, immediate: boolean) => {
+    (trade: JournalTrade, note: JournalNote, immediate: boolean) => {
       if (accountRef === null || accountRef === "") return;
       const ref = findTradeEntry(trade, remoteByOrder) ?? tradeEntryRef(trade);
       const draft: JournalNoteDraft = {
@@ -204,7 +195,6 @@ export function usePublicJournalNotes(
       };
       const key = entryKey(ref.day, ref.orderNo);
       const prev = pendingRef.current.get(key);
-      const baseline = prev !== undefined ? prev.previousNote : previousNote;
       if (prev !== undefined) {
         clearTimeout(prev.timer);
         pendingRef.current.delete(key);
@@ -212,17 +202,17 @@ export function usePublicJournalNotes(
       const seq = (seqRef.current.get(trade.id) ?? 0) + 1;
       seqRef.current.set(trade.id, seq);
       if (immediate) {
-        commitDraft(trade.id, seq, baseline, draft);
+        commitDraft(trade.id, seq, draft);
         return;
       }
-      setSaveState({ tradeId: trade.id, status: "saving", error: null });
+      showSave(trade.id, { status: "saving", error: null });
       const timer = setTimeout(() => {
         pendingRef.current.delete(key);
-        commitDraft(trade.id, seq, baseline, draft);
+        commitDraft(trade.id, seq, draft);
       }, MEMO_DEBOUNCE_MS);
-      pendingRef.current.set(key, { timer, tradeId: trade.id, seq, previousNote: baseline, draft });
+      pendingRef.current.set(key, { timer, tradeId: trade.id, seq, draft });
     },
-    [accountRef, commitDraft, remoteByOrder],
+    [accountRef, commitDraft, remoteByOrder, showSave],
   );
 
   const saveMemo = useCallback(
@@ -230,9 +220,9 @@ export function usePublicJournalNotes(
       const current = notes[trade.id];
       const nextNote: JournalNote = { memo, tags: current?.tags ?? fallbackTags };
       setOptimistic((prev) => ({ ...prev, [trade.id]: nextNote }));
-      scheduleDraft(trade, nextNote, optimistic[trade.id], false);
+      scheduleDraft(trade, nextNote, false);
     },
-    [notes, optimistic, scheduleDraft],
+    [notes, scheduleDraft],
   );
 
   const toggleTradeTag = useCallback(
@@ -243,10 +233,12 @@ export function usePublicJournalNotes(
       else tags.add(tag);
       const nextNote: JournalNote = { memo: current?.memo ?? fallbackMemo, tags: [...tags] };
       setOptimistic((prev) => ({ ...prev, [trade.id]: nextNote }));
-      scheduleDraft(trade, nextNote, optimistic[trade.id], true);
+      scheduleDraft(trade, nextNote, true);
     },
-    [notes, optimistic, scheduleDraft],
+    [notes, scheduleDraft],
   );
 
-  return { notes, saveState, saveMemo, toggleTradeTag, flushPending };
+  const saveStateOf = useCallback((tradeId: string): NoteSaveState => accountError ?? saves[tradeId] ?? IDLE, [accountError, saves]);
+
+  return { notes, saveStateOf, saveMemo, toggleTradeTag, flushPending };
 }

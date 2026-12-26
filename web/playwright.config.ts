@@ -24,6 +24,7 @@ const BROKER_SPECS = [
   "**/journal-page.spec.ts",
   "**/journal-progressive.spec.ts",
   "**/journal-public.spec.ts",
+  "**/journal-tabs.spec.ts",
   "**/journal-realized-first.spec.ts",
   "**/krx-only-opening.spec.ts",
   "**/ladder-follows-density.spec.ts",

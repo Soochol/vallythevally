@@ -5,17 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PatternBar } from "../../api/generated/PatternBar";
 import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
 import type { PatternSimilarResponse } from "../../api/generated/PatternSimilarResponse";
+import type { SimilarPatternSummary } from "../../api/generated/SimilarPatternSummary";
 import { ApiRequestError } from "../../api/http";
 import * as api from "../../api/similarPatterns";
+import { useServerModeStore } from "../../api/serverMode";
 import { windowId } from "../../layout/kinds";
 import { installDomShims } from "../../test/domSetup";
+import { leaveTab, returnToTab } from "../../test/tabReturn";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { useAccountStore } from "../../stores/account";
 import { useSimilarStore } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { SimilarChartHeadTools } from "./SimilarChartHeadTools";
 import { SimilarNavBar } from "./SimilarNavBar";
 import { SimilarWindow } from "./SimilarWindow";
+import { useSimilarLibraryStore } from "./libraryStore";
 import { useSimilarHotkeys } from "./useSimilarHotkeys";
 
 const sampleBar: PatternBar = {
@@ -505,5 +510,105 @@ describe("SimilarWindow list and cards", () => {
     expect(within(panel).getByTestId("similar-vol-spike")).toBeTruthy();
     expect(list.getBoundingClientRect().top).toBe(topBefore);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("SimilarWindow 탭으로 돌아올 때", () => {
+  const summary = (id: string, name: string): SimilarPatternSummary => ({
+    id,
+    name,
+    memo: "",
+    tags: [],
+    code: "005930",
+    stockName: "삼성전자",
+    start: "2026-11-02",
+    end: "2026-11-06",
+    barCount: 3,
+    frame: sampleResponse().reference.frame,
+    bars: [sampleBar, sampleBar, sampleBar],
+    coreStartIndex: 0,
+    filters: DEFAULT_SIMILAR_FILTERS,
+    bookmarkCount: 0,
+    snapshotCount: 0,
+    savedLastDay: "2026-11-06",
+    revision: 1,
+    updatedAt: 1,
+  });
+  const names = () => useSimilarLibraryStore.getState().accountItems.map((item) => item.summary.name);
+  const windows = [windowId("sim-return-1"), windowId("sim-return-2")] as const;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    installDomShims();
+    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarLibraryStore.setState({ accountItems: [], localItems: [], deletingKeys: [] });
+  });
+
+  afterEach(() => {
+    cleanup();
+    useServerModeStore.setState({ kind: "local" });
+    useAccountStore.setState({ status: null });
+  });
+
+  it("창이 둘이어도 다른 탭에서 고친 목록을 한 번의 요청으로 보이고, 창을 닫으면 요청하지 않는다", async () => {
+    const list = vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([summary("a", "처음")]);
+    const view = render(<>{windows.map((id) => <SimilarWindow key={id} id={id} />)}</>);
+    await waitFor(() => expect(names()).toEqual(["처음"]));
+    fireEvent.click(screen.getAllByTestId("similar-library-trigger")[0]!);
+    expect(await screen.findByText("처음")).toBeTruthy();
+    await waitFor(() => expect(useSimilarLibraryStore.getState().loading).toBe(false));
+
+    const opened = list.mock.calls.length;
+    leaveTab();
+    list.mockResolvedValue([summary("a", "고친 이름"), summary("b", "새 패턴")]);
+    returnToTab();
+    expect(await screen.findByText("고친 이름")).toBeTruthy();
+    expect(screen.getByText("새 패턴")).toBeTruthy();
+    expect(list.mock.calls.length).toBe(opened + 1);
+
+    view.unmount();
+    leaveTab();
+    returnToTab();
+    expect(list.mock.calls.length).toBe(opened + 1);
+  });
+
+  it("로그인 전이면 돌아와도 요청하지 않는다", async () => {
+    useServerModeStore.setState({ kind: "public" });
+    const list = vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([]);
+    render(<SimilarWindow id={windows[0]} />);
+    leaveTab();
+    returnToTab();
+    await waitFor(() => expect(useSimilarLibraryStore.getState().loading).toBe(false));
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it.each([["지우기 전에", false], ["지운 뒤에", true]])("지우는 중에 돌아와 받은 옛 목록이 %s 도착해도 지운 패턴을 되살리지 않는다", async (_, deleteFirst) => {
+    vi.spyOn(api, "fetchSimilarPattern").mockRejectedValue(new ApiRequestError("not_found", "없음"));
+    const list = vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([summary("a", "지울 패턴"), summary("b", "남는 패턴")]);
+    let finishDelete = () => {};
+    vi.spyOn(api, "deleteSimilarPattern").mockImplementation(() => new Promise<void>((resolve) => { finishDelete = resolve; }));
+    render(<SimilarWindow id={windows[0]} />);
+    await waitFor(() => expect(names()).toEqual(["지울 패턴", "남는 패턴"]));
+
+    let finishRead = () => {};
+    list.mockImplementation(() => new Promise((resolve) => { finishRead = () => resolve([summary("a", "지울 패턴"), summary("b", "남는 패턴")]); }));
+    const deleting = useSimilarLibraryStore.getState().deleteWithUndo("a", "account");
+    await waitFor(() => expect(names()).toEqual(["남는 패턴"]));
+    leaveTab();
+    returnToTab();
+    await act(async () => {
+      if (deleteFirst) {
+        finishDelete();
+        await deleting;
+        finishRead();
+      } else {
+        finishRead();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        finishDelete();
+        await deleting;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(names()).toEqual(["남는 패턴"]);
   });
 });

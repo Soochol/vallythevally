@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import type { StrategySummary } from "../../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../../api/http";
 import { withReadRetry } from "../../../api/retry";
-import { deleteStrategy, fetchStrategies, fetchStrategy, saveStrategy } from "../../../api/strategies";
+import { deleteStrategy, fetchStrategy, saveStrategy } from "../../../api/strategies";
 import { copyName, nameOf, newId, nextRevision, readOpened, runOf, writeOpened, type Opened } from "../drawer";
+import { strategiesQuery } from "../strategiesQuery";
 import { object } from "../../../lib/josa";
 
 export type SaveState = "new" | "saved" | "changed";
@@ -21,10 +23,11 @@ export interface FetchedStrategy {
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof ApiRequestError ? error.message : fallback);
 
+const listFailureOf = (error: unknown) => reasonOf(error, "저장한 전략을 읽지 못했습니다");
+
 export function useStrategies(source: string, result: BacktestResult | null, onOpen: (source: string) => void, listed: boolean) {
   const [opened, setOpened] = useState<Opened | null>(readOpened);
-  const [list, setList] = useState<StrategySummary[] | null>(null);
-  const [listFailure, setListFailure] = useState<string | null>(null);
+  const { data, error: listError, refetch } = useQuery({ ...strategiesQuery, enabled: listed });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<StrategyNote | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
@@ -44,26 +47,10 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     setOpened(next);
     writeOpened(next);
   };
-  const refresh = useCallback(
-    (quiet = false) => {
-      const signal = signalOfReads();
-      setListFailure(null);
-      return withReadRetry((s) => fetchStrategies(s), signal)
-        .then((items) => {
-          if (!signal.aborted) setList(items);
-        })
-        .catch((error: unknown) => {
-          if (signal.aborted) return;
-          const text = reasonOf(error, "저장한 전략을 읽지 못했습니다");
-          setListFailure(text);
-          if (!quiet) setNote({ tone: "error", text });
-        });
-    },
-    [signalOfReads],
-  );
-  useEffect(() => {
-    if (listed) void refresh(true);
-  }, [refresh, listed]);
+  const refresh = useCallback(async () => {
+    const { error } = await refetch();
+    if (error) setNote({ tone: "error", text: listFailureOf(error) });
+  }, [refetch]);
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -130,7 +117,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     }
   };
   const state: SaveState = opened === null ? "new" : opened.source === source ? "saved" : "changed";
-  return { state, opened, reopen: remember, openedId: opened?.id ?? null, list, listFailure, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
+  return { state, opened, reopen: remember, openedId: opened?.id ?? null, list: data ?? null, listFailure: listError ? listFailureOf(listError) : null, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
 }
 
 export type Strategies = ReturnType<typeof useStrategies>;
