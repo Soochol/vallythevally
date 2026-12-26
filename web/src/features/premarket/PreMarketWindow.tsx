@@ -193,6 +193,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           className="pm-help-btn"
           data-testid="premarket-help-btn"
           aria-label="범위 밴드 설명"
+          title="범위 밴드 읽는 법"
           expanded={helpOpen}
           onClick={() => setHelpOpen((prev) => !prev)}
         >

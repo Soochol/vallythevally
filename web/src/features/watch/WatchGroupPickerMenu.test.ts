@@ -6,7 +6,8 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { symbolMembershipHint, WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
+import { Menu } from "../menu/Menu";
+import { symbolMembershipHint, watchPutMenuItem } from "./WatchPutSubmenu";
 import { WatchRowTransferMenu } from "./WatchRowTransferMenu";
 
 const LISTS: readonly Watchlist[] = [
@@ -48,15 +49,13 @@ test("피커 메뉴에는 목록 이름만 보이고 메모 묶음은 보이지 
     createElement(
       "div",
       { ref: root },
-      createElement(WatchGroupPickerMenu, {
-        code: "005930",
-        name: "삼성전자",
-        label: "삼성전자 관심종목에 넣기",
-        root,
-        onClose: () => {},
-      }),
+      createElement(Menu, { label: "행 동작", root, items: [watchPutMenuItem(LISTS, { code: "005930", name: "삼성전자" })], onClose: () => {} }),
     ),
   );
+  const put = screen.getByRole("menuitem", { name: /^관심종목에 넣기/ });
+  expect(put.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(put);
+  expect(put.getAttribute("aria-expanded")).toBe("true");
 
   expect(screen.getByRole("menuitemcheckbox", { name: /^기본/ }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("menuitemcheckbox", { name: /^스윙/ }).getAttribute("aria-checked")).toBe("false");
@@ -68,31 +67,10 @@ test("피커 메뉴에는 목록 이름만 보이고 메모 묶음은 보이지 
   expect(useWatchlistStore.getState().lists.find((list) => list.id === "swing")?.symbols).toContain("005930");
 });
 
-test("WatchGroupPickerMenu는 Escape에 뒤로 대신 닫기를 호출하고 WatchRowTransferMenu는 뒤로를 호출한다", () => {
+test("WatchRowTransferMenu는 Escape에 뒤로를 호출한다", () => {
   const root = createRef<HTMLDivElement>();
   const onBack = vi.fn();
   const onClose = vi.fn();
-  const { unmount } = render(
-    createElement(
-      "div",
-      { ref: root },
-      createElement(WatchGroupPickerMenu, {
-        code: "005930",
-        name: "삼성전자",
-        label: "삼성전자 관심종목에 넣기",
-        root,
-        onBack,
-        onClose,
-      }),
-    ),
-  );
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(onBack).not.toHaveBeenCalled();
-  expect(onClose).toHaveBeenCalledWith(true);
-  unmount();
-
-  onBack.mockReset();
-  onClose.mockReset();
   render(
     createElement(
       "div",

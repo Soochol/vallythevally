@@ -14,7 +14,7 @@ import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layou
 import { useReplayStore } from "../../stores/replay";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
+import { symbolMembershipHint } from "../watch/WatchPutSubmenu";
 import { attachController } from "../grid/controllers";
 import type { MenuItem } from "../menu/Menu";
 import { replayBlockedReason } from "../tick-replay/scope";
@@ -288,12 +288,11 @@ describe("emptyAreaMenu past-view item", () => {
     expect(findPastViewItem(items)).toBeUndefined();
   });
 
-  test("관심종목에 넣기는 그룹 수와 담김 여부에 상관없이 keepOpen 피커 콜백을 연다", () => {
+  test("관심종목에 넣기는 그룹 수와 담김 여부에 상관없이 옆 목록을 연다", () => {
     const findWatchItem = (items: readonly MenuItem[]) =>
       items.find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label === "관심종목에 넣기");
     useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs } }));
-    const openPicker = vi.fn();
-    const watchItem = () => findWatchItem(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 }, null, openPicker));
+    const watchItem = () => findWatchItem(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 }));
 
     useWatchlistStore.getState().load(
       [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }],
@@ -301,9 +300,7 @@ describe("emptyAreaMenu past-view item", () => {
     );
     const singleItem = watchItem();
     expect(singleItem?.disabled).toBeUndefined();
-    expect(singleItem?.keepOpen).toBe(true);
-    singleItem?.onSelect();
-    expect(openPicker).toHaveBeenCalledTimes(1);
+    expect(singleItem?.submenu).toBeTypeOf("function");
     expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual([]);
 
     useWatchlistStore.getState().load(
@@ -312,10 +309,8 @@ describe("emptyAreaMenu past-view item", () => {
     );
     const containedItem = watchItem();
     expect(containedItem?.disabled).toBeUndefined();
-    expect(containedItem?.keepOpen).toBe(true);
+    expect(containedItem?.submenu).toBeTypeOf("function");
     expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists, "005930"));
-    containedItem?.onSelect();
-    expect(openPicker).toHaveBeenCalledTimes(2);
 
     useWatchlistStore.getState().load(
       [
@@ -338,10 +333,8 @@ describe("emptyAreaMenu past-view item", () => {
       3,
     );
     const multiItem = watchItem();
-    expect(multiItem?.keepOpen).toBe(true);
+    expect(multiItem?.submenu).toBeTypeOf("function");
     expect(multiItem?.hint).toBe("기본 외 1 ▸");
-    multiItem?.onSelect();
-    expect(openPicker).toHaveBeenCalledTimes(3);
   });
 });
 

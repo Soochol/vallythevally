@@ -31,21 +31,22 @@ export function WatchSpotMenu({ list, memo, x, y, root, focusTarget, className =
   const removeKey = shortcutOf(useActionKeys(), "watchRemove");
   const items: MenuItem[] = memo === null
     ? [
-        { kind: "action", label: "종목 추가…", icon: <PlusIcon />, onSelect: () => searchAtEnd(list) },
-        { kind: "action", label: "빈칸/메모 추가", onSelect: () => onEdit(insertMemoAtEnd(list)) },
+        { kind: "action", label: "종목 추가…", glyph: "plus", icon: <PlusIcon />, onSelect: () => searchAtEnd(list) },
+        { kind: "action", label: "빈칸/메모 추가", glyph: "noteAdd", onSelect: () => onEdit(insertMemoAtEnd(list)) },
       ]
     : [
-        { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveMemo(list, memo) },
-        { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEdit(insertMemoAboveMemo(list, memo.id)) },
+        { kind: "action", label: "위에 종목 추가…", glyph: "plus", icon: <PlusIcon />, onSelect: () => searchAboveMemo(list, memo) },
+        { kind: "action", label: "위에 빈칸/메모 추가", glyph: "noteAdd", onSelect: () => onEdit(insertMemoAboveMemo(list, memo.id)) },
         { kind: "separator" },
-        { kind: "action", label: "글자·배경색·아이콘 바꾸기", onSelect: () => onEdit(memo.id) },
+        { kind: "action", label: "글자·배경색·아이콘 바꾸기", glyph: "pen", onSelect: () => onEdit(memo.id) },
         { kind: "separator" },
-        { kind: "action", label: "빈칸/메모 지우기", icon: <TrashIcon />, hint: removeKey, danger: true, onSelect: () => eraseMemo(list, memo) },
+        { kind: "action", label: "빈칸/메모 지우기", glyph: "trash", icon: <TrashIcon />, hint: removeKey, danger: true, onSelect: () => eraseMemo(list, memo) },
       ];
   return (
     <Menu
       label={memo === null ? "빈 자리 메뉴" : `${memoTitle(memo)} 메뉴`}
       items={items}
+      contextHead={{ title: memo === null ? list.name : memoTitle(memo) }}
       root={root}
       focusTarget={focusTarget}
       style={{ left: x, top: y }}

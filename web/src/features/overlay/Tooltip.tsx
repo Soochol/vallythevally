@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from "react";
 import { Kbd } from "../ui/Kbd";
 import { Popover } from "../../ui/Popover";
+import type { Placement } from "../../ui/position";
 
 const SHOW_DELAY_MS = 400;
 const ICON_NAME_DELAY_MS = 100;
+const NEIGHBOR_WINDOW_MS = 300;
 
 interface SuppressedElement {
   read: () => string | null;
@@ -19,10 +21,22 @@ type ActiveTip =
   | { readonly kind: "focus"; readonly target: HTMLElement }
   | { readonly kind: "hover"; readonly target: HTMLElement };
 
+const isIconInGroup = (el: HTMLElement): boolean =>
+  el.matches("button")
+  && el.closest("[data-icon-tooltips], [popover]")?.hasAttribute("data-icon-tooltips") === true
+  && el.innerText.trim() === "";
+
+const opensPanelNow = (el: HTMLElement): boolean => el.getAttribute("aria-expanded") === "true";
+
 const isHoverTooltipTarget = (el: HTMLElement): boolean =>
-  el.hasAttribute("data-hover-tooltip") && !el.hasAttribute("data-own-tooltip");
+  !el.hasAttribute("data-own-tooltip") && (el.hasAttribute("data-hover-tooltip") || (isIconInGroup(el) && !opensPanelNow(el)));
 
 const namesIcon = (el: HTMLElement): boolean => el.getAttribute("data-hover-tooltip") === "icon";
+
+const placementFor = (el: HTMLElement): Placement | undefined =>
+  namesIcon(el) ? "left-center"
+    : isIconInGroup(el) ? el.closest("[data-icon-tooltips=right]") ? "right-center" : "bottom-center"
+    : undefined;
 
 const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
 const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
@@ -90,6 +104,7 @@ export function TooltipHost() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active: ActiveTip | null = null;
     let focusFromPointer = false;
+    let iconTipLeftAt = -Infinity;
 
     const titleOf = (el: HTMLElement): string | null => suppressedTitles.get(el)?.() ?? el.getAttribute("title");
 
@@ -110,7 +125,14 @@ export function TooltipHost() {
     };
 
     const hideHover = () => {
-      if (active?.kind === "hover") hide();
+      if (active?.kind !== "hover") return;
+      if (timer === undefined && isIconInGroup(active.target)) iconTipLeftAt = performance.now();
+      hide();
+    };
+
+    const hoverDelay = (el: HTMLElement): number => {
+      if (namesIcon(el)) return ICON_NAME_DELAY_MS;
+      return isIconInGroup(el) && performance.now() - iconTipLeftAt < NEIGHBOR_WINDOW_MS ? 0 : SHOW_DELAY_MS;
     };
 
     const showAfter = (next: ActiveTip, delay: number) => {
@@ -183,7 +205,7 @@ export function TooltipHost() {
       if (!next || !nextTitle) return;
       suppressed = suppressNativeTip(next);
       if (!(e instanceof PointerEvent && e.pointerType === "touch") && isHoverTooltipTarget(next) && active?.target !== next) {
-        showAfter({ kind: "hover", target: next }, namesIcon(next) ? ICON_NAME_DELAY_MS : SHOW_DELAY_MS);
+        showAfter({ kind: "hover", target: next }, hoverDelay(next));
       }
     };
 
@@ -267,7 +289,7 @@ export function TooltipHost() {
       if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby");
     };
   }, [id, tip]);
-  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={namesIcon(tip.target) ? "left-center" : undefined} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
+  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={placementFor(tip.target)} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
 }
 
 const KEYS_IN_TITLE = /^(.*?) \(([^()]+)\)(.*)$/;

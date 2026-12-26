@@ -20,7 +20,7 @@
 | 카드 없는 페이지 제목 | `--fs-section` `--fs-part` | 24 구획 제목 · 18 구획 안 작은 제목. [카드 없는 페이지](#카드-없는-페이지)의 제목 클래스에서만 쓴다. |
 | 굵기 | 400 · 500 · 600 | 본문·이름표·열 머리·체결 시각 · 창 제목·값 · 현재가·고른 것·큰 체결량. 700은 카드 없는 페이지의 세 제목에만 쓴다. |
 | 반경 | `--r-s` `--r-m` `--r-l` | 4 조작부 · 6 뜨는 면 · 8 창. 알약(`--r-round`)은 칩·스위치와 종목 글자 원(`.symbol-mark`)만. |
-| 그림자·고리 | `--shadow-s` `--shadow` `--shadow-window` `--shadow-drag` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 다른 창 위에 올라간 창과 끌어낸 탭 · 끄는 창 · 안쪽 선. `--ring-focus`는 글자 입력 칸에만 쓴다. 단추·링크·창은 초점 테두리를 그리지 않고, 메뉴와 목록에서 초점이 있는 항목은 `--hover` 배경으로 보인다. 나란히 놓인 창에는 그림자를 두지 않는다. |
+| 그림자·고리 | `--shadow-s` `--shadow` `--shadow-window` `--shadow-drag` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 다른 창 위에 올라간 창과 끌어낸 탭 · 끄는 창 · 안쪽 선. `--ring-focus`는 글자 입력 칸에만 쓴다. 단추·링크·창은 초점 테두리를 그리지 않고, 메뉴와 목록에서 초점이 있는 항목은 `--hover` 배경으로 보인다(반전·돋보기 우클릭 메뉴는 가리킨 줄과 같은 모양). 나란히 놓인 창에는 그림자를 두지 않는다. |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-float` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
 | 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고, 지수를 고르면 숫자와 빛이 `--rv-pick-dur`(420ms) 동안 옮겨 가며, 둘 다 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). 같은 구획의 재생은 사용자가 누를 때만 날짜를 1.7초마다 넘긴다([ADR 0144](../adr/0144-etf-page-sizes-moves-in-won-and-labels-its-estimates.md)). 작업 화면 펼쳐 보기는 화면이 물러나고 돌아오는 데 `--dur-overview`(300ms)를 쓴다. 같은 설정에서 움직이지 않는다([ADR 0134](../adr/0134-windows-and-layouts-are-managed-in-a-workspace-overview.md)). 가격 알림이 울릴 때의 선과 상단 한 줄은 `--dur-alert-*`를 쓰고 같은 설정에서 움직이지 않는다([ADR 0140](../adr/0140-price-alerts-live-in-the-browser-and-ring-on-trades.md)). 소리 설정의 파형은 미리듣기 길이만큼 채워진다. 시장 화면 왼쪽 목차([`outline.css`](../../web/src/features/market-page/outline/outline.css))의 세 줄기는 스크롤하거나 마우스를 올릴 때만 투자자 색이 켜지고 멈추면 `--mo-cool`(1200ms) 동안 회색으로 돌아간다. 같은 설정에서는 전환 없이 바뀐다. |
@@ -75,6 +75,8 @@
 
 ## 뜨는 틀과 고르기 단추
 
+단추 이름을 알려 주는 풍선은 `title`에 글자를 넣고 `overlay/Tooltip`의 `TooltipHost`가 그린다. 이름 뒤 괄호에 단축키를 적으면(`keyTitle`) 키 모양으로 나온다. 마우스를 올렸을 때는 표시해 둔 단추에만 뜬다. 창 머리처럼 아이콘 단추가 모인 곳은 묶음에 `data-icon-tooltips`를 붙이고, 그 안에서 글자가 없는 단추에만 0.4초 뒤 단추 아래 가운데에 뜨며 옆 단추로 옮기면 바로 바뀐다. 그리기 도구처럼 왼쪽에 세로로 선 묶음은 `data-icon-tooltips="right"`로 오른쪽에 띄운다. 옆 막대처럼 세로로 선 아이콘은 단추마다 `data-hover-tooltip="icon"`을 붙여 왼쪽에 띄운다. 글자가 있는 단추에는 붙이지 않는다.
+
 뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄), `PopToggles`(두 칸씩 놓인 켜고 끄는 단추)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
 
 | 항목 | 팝오버·메뉴 | 대화 상자 |
@@ -87,6 +89,8 @@
 | 묶음 이름표 | 12px(`--fs-xs`) · 500 · `--text-3` | 500 · `--text-3` |
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
+- 데스크톱 우클릭 메뉴에서 목록을 고르는 줄은 메뉴를 바꾸지 않고 옆에 목록을 연다. `Menu` 항목의 `submenu`에 `beside`를 받은 `Menu`를 넘긴다(`web/src/features/menu/submenu.tsx`). 관심종목 목록을 고르는 곳은 `watch/ListSubmenu`를 쓴다.
+- 데스크톱 우클릭 메뉴의 모양은 시스템 설정의 화면 탭에서 현재·반전·돋보기 가운데 고르고 이 브라우저에 저장한다(`web/src/persist/contextMenuLook.ts`, 처음 값은 돋보기). 반전과 돋보기는 `web/src/styles/context-menu.css`가 그린다. 배경은 `--menu-invert-bg`·`--menu-magnify-bg`, 그림자는 `--shadow-context`이고, 줄은 32px·14px이며 묶음은 선 없이 9px 띄운다. 반전은 고른 줄에 `--accent` 면(되돌리기 어려운 동작은 `--danger`)을, 돋보기는 면 없이 글자 크기만 쓴다. 두 모양은 모든 줄에 아이콘을 두므로 우클릭 메뉴에 줄을 더할 때 `MenuItem`의 `glyph`도 정한다. 휴대폰과 일반 드롭다운에는 적용하지 않는다.
 - 창 설정 팝오버 8종(`.ui-popover[data-settings]`: 차트, 호가주문, 10호가, 체결, 호가 미니 그리드, 지수 당일, 스크리너 열, 관심종목 열)은 폭 320px, 좌우 안쪽 여백 `--s4`이고, `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
 - 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 창 안과 창 머리에서 두 묶음이 나란히 붙으면 사이에 `--line` 색의 짧은 세로선을 둔다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
 - 종목 검색의 창 더하기 줄과 창 목록은 아이콘과 이름을 담은 알약(`--r-round`, `--hover` 면)으로 놓고, 고른 알약은 `--accent` 면과 `--accent-ink` 글자로 나타낸다([`WindowOption.tsx`](../../web/src/features/search/WindowOption.tsx)).

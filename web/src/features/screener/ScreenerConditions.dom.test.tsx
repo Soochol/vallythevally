@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeAll, beforeEach, expect, test } from "vitest";
 import type { Condition } from "../../api/generated/Condition";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
@@ -14,6 +14,9 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { windowId } from "../../layout/kinds";
 import { ScreenerPanel } from "./ScreenerPanel";
+import { preloadSentenceFields } from "./DeferredSentenceFields";
+
+beforeAll(preloadSentenceFields);
 
 const STATUS: ScreenerStatus = {
   lastDay: "2026-11-06",

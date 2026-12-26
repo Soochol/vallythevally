@@ -416,7 +416,7 @@ test("차트 우클릭 메뉴는 공용 틀의 머리(가격·시각)에 항목�
   await expect(menu.locator(".pop-frame-aside")).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
   await expect(menu.getByRole("presentation")).toHaveCount(0);
   await expect(menu.getByRole("separator")).toHaveCount(2);
-  await expect(menu.locator("[data-menu-icon]")).toHaveCount(0);
+  await expect(menu.locator("[data-menu-icon] svg")).toHaveCount(5);
   await expect(menu.getByRole("menuitem")).toHaveText([
     /^이 가격에 수평선\s*Alt\+H$/,
     /^관심종목에 넣기/,

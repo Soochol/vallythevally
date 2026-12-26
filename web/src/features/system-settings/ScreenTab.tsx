@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ContextMenuSection } from "./ContextMenuSection";
 import { DensitySection } from "./DensitySection";
 import { LadderSpacingSection } from "./LadderSpacingSection";
 import { PlacementModeSection } from "./PlacementModeSection";
@@ -31,12 +32,13 @@ export function ScreenTab({ rowsBefore, rowsAfter }: Props) {
         <SettingsGroup title={windowTitle}>
           {rowsBefore}
           <PlacementModeSection />
+          <ContextMenuSection />
           <ZoomHintSection />
           {rowsAfter}
         </SettingsGroup>
       )}
       <SettingsGroupTail>
-        <p className="sys-screen-note">밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다</p>
+        <p className="sys-screen-note">{desktop ? "밀도, 색상 모드, 우클릭 메뉴는" : "밀도와 색상 모드는"} 이 브라우저에, 호가 간격은 계정에 저장합니다</p>
       </SettingsGroupTail>
     </div>
   );

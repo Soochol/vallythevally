@@ -8,7 +8,7 @@ import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/scre
 import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
 import { ScreenerMenu } from "./ScreenerMenu";
-import { SentenceFields } from "./SentenceFields";
+import { DeferredSentenceFields } from "./DeferredSentenceFields";
 import { checkPastDraft } from "./pastEligibility";
 import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
@@ -166,7 +166,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       </div>
     </div>
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3">
-      <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
+      <DeferredSentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
     </div>
     <footer className="flex flex-none items-center gap-2 px-4 pb-3 pt-1">
       <div className="min-w-0 flex-1 text-xs">

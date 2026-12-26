@@ -590,7 +590,6 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이�
   const picker = page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" });
   await expect(picker.getByRole("menuitemcheckbox")).toHaveCount(2);
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
-  await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 관심종목에서 빠짐");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
   await expect(picker.getByText("HBM")).toHaveCount(0);
   await expect(picker.getByText("LLM")).toHaveCount(0);
@@ -603,30 +602,26 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이�
     ["AI", ["005930"]],
   ]);
 
-  const filter = picker.getByRole("textbox", { name: "넣을 곳 찾기" });
-  await filter.fill("주도주");
-  await picker.getByRole("menuitem", { name: "'주도주' 목록 만들고 넣기" }).click();
-  await expect(picker).toBeVisible();
+  await picker.getByRole("menuitem", { name: "새 목록에 넣기" }).click();
+  const naming = picker.getByRole("textbox", { name: "새 목록 이름" });
+  await expect(naming).toBeFocused();
+  await naming.fill("AI");
+  await expect(picker.getByRole("alert")).toHaveText("같은 이름의 목록이 이미 있습니다");
+  await naming.fill("주도주");
+  await naming.press("Enter");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^주도주/ })).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
     ["반도체", ["005930"]],
     ["AI", ["005930"]],
     ["주도주", ["005930"]],
   ]);
-
-  await picker.getByRole("menuitem", { name: "관심종목에서 완전히 빼기" }).click();
-  await expect(picker).toBeVisible();
-  await expect(picker.getByRole("textbox", { name: "넣을 곳 찾기" })).toBeFocused();
-  await pollSaved(() => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols])).toEqual([
-    ["반도체", []],
-    ["AI", []],
-    ["주도주", []],
-  ]);
-
-  await page.keyboard.press("Shift+Tab");
-  await expect(picker.getByRole("button", { name: "뒤로" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toBeVisible();
+  await picker.getByRole("menuitem", { name: "새 목록에 넣기" }).click();
+  await page.keyboard.press("Escape");
+  await expect(naming).toHaveCount(0);
+  await expect(picker.getByRole("menuitem", { name: "새 목록에 넣기" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toHaveCount(0);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);

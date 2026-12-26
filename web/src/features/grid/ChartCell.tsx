@@ -26,7 +26,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
-import { showDayOnMinuteCharts } from "../jump/jumpToBar";
 import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
 import { codeTargetOf } from "../indicator-command/codeTarget";
 import { addMaLine, removeMaGroup, toggleMaGroup } from "../indicator-command/maActions";
@@ -233,7 +232,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         return;
       }
       if (useSimilarStore.getState().selectModeByCell[cellId] ?? false) return;
-      if (bar.period === "D") void showDayOnMinuteCharts(cellId, bar);
       if (link === null) return;
       const today = kstDateOf(Math.floor(Date.now() / 1000));
       useGroupDateStore.getState().publishGroupDate(link, barTargetDate(bar.t, bar.period, today));

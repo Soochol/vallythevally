@@ -23,7 +23,6 @@ import { controllerFor } from "./controllers";
 
 const BUTTON_PX = 20;
 const AXIS_OVERLAP_PX = 8;
-const PLOT_COVER_PX = BUTTON_PX - AXIS_OVERLAP_PX;
 const ORDER_CHANGED_TEXT = "주문 수량이나 계좌가 바뀌어 보내지 않았습니다";
 
 interface OpenMenu {
@@ -41,6 +40,7 @@ function orderItems(found: FoundOrderTarget, price: number): MenuItem[] {
     return {
       kind: "action",
       label: quantity > 0 ? `${SIDE_LABEL[side]} ${quantity.toLocaleString("ko-KR")}주` : SIDE_LABEL[side],
+      glyph: side,
       disabled: reason !== null,
       disabledReason: reason ?? undefined,
       onSelect: () => {
@@ -61,7 +61,7 @@ function alertItems(target: { readonly code: SymbolCode; readonly name: string; 
   const side = last === null ? null : sideFrom(target.price, last);
   const blocked = last === null ? NO_PRICE_TEXT : side === null ? REFUSAL_TEXT["same-price"] : undefined;
   return [
-    { kind: "action", label: "알림", meta: side === null ? undefined : WAITING_TEXT[side], disabled: blocked !== undefined, disabledReason: blocked, onSelect: () => {
+    { kind: "action", label: "알림", glyph: "bell", meta: side === null ? undefined : WAITING_TEXT[side], disabled: blocked !== undefined, disabledReason: blocked, onSelect: () => {
       if (last === null || !passVisitorGate("settings")) return;
       const refusal = addPriceAlert({ ...target, last });
       if (refusal !== null) useSelectionStore.getState().showToast(REFUSAL_TEXT[refusal]);
@@ -75,7 +75,7 @@ export function ChartPriceMenu({ cellId, name, points, axisWidth }: { readonly c
   const isIndex = isIndexCode(symbol);
   const drawing = useDrawingSession((s) => s.tool !== null || s.mode !== null);
   const [held] = useState(() => createValueStore<ChartPricePoint | null>(null));
-  const pointed = useStoreValue(points, (point) => (point !== null && point.fromAxis > PLOT_COVER_PX ? point : null));
+  const pointed = useStoreValue(points, (point) => point);
   const kept = useStoreValue(held, (point) => point);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const alertable = menu === null || isIndex ? null : symbol;
@@ -92,7 +92,7 @@ export function ChartPriceMenu({ cellId, name, points, axisWidth }: { readonly c
   const items: MenuItem[] = menu === null ? [] : [
     ...(isIndex ? [] : alertItems({ code: symbol, name, price: menu.price, last })),
     ...(menu.order === null ? [] : orderItems(menu.order, menu.price)),
-    { kind: "action", label: "이 가격에 수평선", onSelect: () => {
+    { kind: "action", label: "이 가격에 수평선", glyph: "priceLine", onSelect: () => {
       if (passVisitorGate("drawing")) surfaceFor(cellId)?.placeHorizontalLineAtPrice(menu.price);
     } },
   ];

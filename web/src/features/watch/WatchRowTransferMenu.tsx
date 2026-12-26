@@ -1,7 +1,11 @@
 import { type CSSProperties, type RefObject, useState } from "react";
 import type { WatchRowRef } from "../../lib/watchlist";
+import type { Watchlist } from "../../api/generated/Watchlist";
+import { useWatchlists } from "../../stores/watchlist";
 import { ArrowIcon, CopyIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import type { SubmenuSlot } from "../menu/submenu";
+import { ListSubmenu } from "./ListSubmenu";
 import { sendWatchRowToList, sendWatchRowToNewList, type WatchRowDrop } from "./watchlistEdits";
 import { WatchListPickerMenu } from "./WatchGroupPickerMenu";
 
@@ -28,6 +32,54 @@ export function watchRowTransferMenuItems(onPick: (how: WatchRowDrop) => void): 
     { kind: "action", label: "다른 목록으로 옮기기", icon: <ArrowIcon dir="right" />, hint: "▸", keepOpen: true, onSelect: () => onPick("move") },
     { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, hint: "▸", keepOpen: true, onSelect: () => onPick("copy") },
   ];
+}
+
+function transferItems(lists: readonly Watchlist[], fromListId: string, row: WatchRowRef, name: string, how: WatchRowDrop, keepOpen = false): MenuItem[] {
+  const ordered = [...lists.filter((list) => list.id === fromListId), ...lists.filter((list) => list.id !== fromListId)];
+  return ordered.map((list): MenuItem => {
+    const held = list.symbols.includes(row.code);
+    const item = { kind: "action", label: list.name, glyph: "list" } as const;
+    if (list.id === fromListId) return { ...item, disabled: true, hint: "지금 목록", onSelect: () => {} };
+    if (held && how === "copy") return { ...item, disabled: true, hint: "이미 있음", onSelect: () => {} };
+    return {
+      ...item,
+      hint: held ? "이미 있음 · 여기서 빠짐" : String(list.symbols.length),
+      keepOpen,
+      onSelect: () => sendWatchRowToList(fromListId, row, list.id, how, name),
+    };
+  });
+}
+
+interface TransferSource {
+  readonly fromListId: string;
+  readonly row: WatchRowRef;
+  readonly name: string;
+}
+
+export function watchRowTransferSubmenuItems(source: TransferSource): MenuItem[] {
+  const beside = (how: WatchRowDrop) => (slot: SubmenuSlot) => <WatchRowTransferSubmenu {...source} how={how} slot={slot} />;
+  return [
+    { kind: "action", label: TRANSFER_COPY.move.menuLabel, glyph: "moveOut", icon: <ArrowIcon dir="right" />, hint: "▸", submenu: beside("move"), onSelect: () => {} },
+    { kind: "action", label: TRANSFER_COPY.copy.menuLabel, glyph: "copy", icon: <CopyIcon />, hint: "▸", submenu: beside("copy"), onSelect: () => {} },
+  ];
+}
+
+function WatchRowTransferSubmenu({ fromListId, row, name, how, slot }: TransferSource & { readonly how: WatchRowDrop; readonly slot: SubmenuSlot }) {
+  const lists = useWatchlists();
+  const copy = TRANSFER_COPY[how];
+  return (
+    <ListSubmenu
+      label={`${name} ${copy.menuLabel}`}
+      newListLabel={`새 목록${how === "move" ? "으로 옮기기" : "에 복사"}`}
+      slot={slot}
+      items={transferItems(lists, fromListId, row, name, how, how === "copy")}
+      onCreate={(listName) => {
+        const sent = sendWatchRowToNewList(fromListId, row, listName, how, name);
+        if (sent && how === "move") slot.onClose(true);
+        return sent;
+      }}
+    />
+  );
 }
 
 interface WatchRowTransferMenuProps {
@@ -72,34 +124,11 @@ export function WatchRowTransferMenu({
       onBack={onBack}
       onClose={onClose}
       buildItems={({ matchedLists, trimmed, offer }) => {
-        const orderedLists = [
-          ...matchedLists.filter((list) => list.id === fromListId),
-          ...matchedLists.filter((list) => list.id !== fromListId),
-        ];
+        const listItems = transferItems(matchedLists, fromListId, row, name, how);
         return [
-          ...orderedLists.map((list): MenuItem => {
-            if (list.id === fromListId) {
-              return { kind: "action", label: list.name, disabled: true, hint: "지금 목록", onSelect: () => {} };
-            }
-            if (list.symbols.includes(row.code)) {
-              return how === "copy"
-                ? { kind: "action", label: list.name, disabled: true, hint: "이미 있음", onSelect: () => {} }
-                : {
-                    kind: "action",
-                    label: list.name,
-                    hint: "이미 있음 · 여기서 빠짐",
-                    onSelect: () => sendWatchRowToList(fromListId, row, list.id, "move", name),
-                  };
-            }
-            return {
-              kind: "action",
-              label: list.name,
-              hint: String(list.symbols.length),
-              onSelect: () => sendWatchRowToList(fromListId, row, list.id, how, name),
-            };
-          }),
+          ...listItems,
           ...(offer !== null ? [
-            ...(orderedLists.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
+            ...(listItems.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
             {
               kind: "action",
               icon: <PlusIcon />,

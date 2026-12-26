@@ -268,7 +268,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·제�
   expect([removeKey.width, removeKey.height]).toEqual([24, 24]);
 });
 
-test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", async ({ scenario, page }) => {
+test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -282,7 +282,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(menuByDensity[density], density).toEqual({ height: 28, fontSize: 13 });
+    expect(menuByDensity[density], density).toEqual({ height: 32, fontSize: 14 });
   }
 });
 
