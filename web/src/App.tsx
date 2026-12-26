@@ -61,6 +61,7 @@ const SearchDialog = lazyDialog("search", () => import("./features/search/Search
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 const LazyCommPanel = lazy(() => loadScreenPart(() => import("./features/community/CommPanel")).then((module) => ({ default: module.CommPanel })));
 const LazyCodePanel = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodePanel")).then((module) => ({ default: module.CodePanel })));
+const LazyCodeStage = lazy(() => loadScreenPart(() => import("./features/workspace/CodeStage")).then((module) => ({ default: module.CodeStage })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
@@ -160,6 +161,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               <ScreenPartBoundary>
                 <Suspense fallback={null}>
                   <LazyCodePanel />
+                  {onWorkspace && <LazyCodeStage />}
                 </Suspense>
               </ScreenPartBoundary>
             )}

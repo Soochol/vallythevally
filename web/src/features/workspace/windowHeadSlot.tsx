@@ -5,6 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 export type WindowHeadSlotKind = "badges" | "tools" | "title" | "inline";
 
 const slots = new Map<string, HTMLElement>();
+const stageSlots = new Map<string, HTMLElement>();
 const listeners = new Map<string, Set<() => void>>();
 
 const slotKey = (windowId: WindowId, slot: WindowHeadSlotKind): string => `${windowId}:${slot}`;
@@ -31,24 +32,27 @@ function subscribe(key: string, listener: () => void): () => void {
 export function WindowHeadSlotHost({
   windowId,
   slot,
+  stage = false,
 }: {
   readonly windowId: WindowId;
   readonly slot: WindowHeadSlotKind;
+  readonly stage?: boolean;
 }) {
   const key = slotKey(windowId, slot);
   const register = useCallback(
     (node: HTMLSpanElement | null) => {
       if (node === null) return;
-      slots.set(key, node);
+      const held = stage ? stageSlots : slots;
+      held.set(key, node);
       notify(key);
       return () => {
-        if (slots.get(key) === node) {
-          slots.delete(key);
+        if (held.get(key) === node) {
+          held.delete(key);
           notify(key);
         }
       };
     },
-    [key],
+    [key, stage],
   );
   return (
     <span
@@ -64,7 +68,7 @@ export function useWindowHeadSlot(windowId: WindowId | null, slot: WindowHeadSlo
   const key = windowId === null ? "" : slotKey(windowId, slot);
   return useSyncExternalStore(
     useCallback((listener) => subscribe(key, listener), [key]),
-    () => slots.get(key) ?? null,
+    () => stageSlots.get(key) ?? slots.get(key) ?? null,
     () => null,
   );
 }

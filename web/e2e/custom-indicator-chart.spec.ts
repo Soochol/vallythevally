@@ -30,7 +30,7 @@ test("저장한 내 지표를 목록에서 켜면 선과 범례 값이 그려지
   const before = await legend.filter({ hasText: "이격" }).innerText();
 
   await legend.getByRole("button", { name: "이격 20 20 바꾸기" }).click();
-  const popover = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "코드 열기" }) }).filter({ hasText: "이격 기간" });
+  const popover = page.getByRole("dialog", { name: "이격", exact: true });
   await expect(popover.getByRole("textbox", { name: "기간" })).toBeFocused();
   await popover.getByRole("button", { name: "설정 닫기" }).click();
   const detail = await openGearDetail(page, "이격");

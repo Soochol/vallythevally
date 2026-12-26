@@ -248,6 +248,7 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
 
   return (
     <IndicatorEditor
+      cellId={cellId}
       name={panel.name}
       onRename={(name) => session.edit({ type: "name", name })}
       base={original ? session.base : null}

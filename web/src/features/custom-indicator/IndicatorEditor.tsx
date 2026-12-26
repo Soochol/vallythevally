@@ -1,5 +1,6 @@
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import type { WindowId } from "../../layout/kinds";
 import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis } from "../../wasm/script/script";
 import { CloseIcon } from "../../ui/icons";
 import { CodeEditor } from "../backtest-page/CodeEditor";
@@ -22,12 +23,15 @@ import { MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS } from "./panelSession";
 import { nextColor, PlotRows } from "./PlotRows";
 import { saveText, type SaveView } from "./saveStatus";
 import type { Place, PlotLook } from "./types";
+import { useLineValues } from "./useLineValues";
+import { createValueColumn } from "./valueColumn";
 import "./indicatorEditor.css";
 
 const ERROR_DELAY_MS = 700;
 const NO_DIAGNOSTICS: readonly ScriptDiagnostic[] = [];
 
 export interface IndicatorEditorProps {
+  cellId: WindowId;
   name: string;
   onRename(name: string): void;
   base: { readonly label: string; readonly about: string } | null;
@@ -169,7 +173,9 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
       touched.current = true;
     },
   };
-  const [extensions] = useState(() => indicatorExtensions(hooks));
+  const [column] = useState(createValueColumn);
+  const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, EditorView.lineWrapping]);
+  useLineValues(column, { cellId: props.cellId, language, drawn, source, broken, params: props.params, plots });
 
   const goTo = (at: ScriptDiagnostic) => {
     const view = editor.current;
@@ -247,11 +253,8 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
           {props.onCopy && <button type="button" className={base ? "btn btn-sm btn-primary" : "btn btn-sm btn-ghost"} onClick={props.onCopy}>복사본 만들기</button>}
         </span>
       </div>
-      <div className="ci-editor-row">
-        <div className="ci-editor">
-          <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
-        </div>
-        <div className="ci-values" aria-hidden="true" />
+      <div className="ci-editor">
+        <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
       </div>
       <div className="ci-controls">
         <Knobs params={drawn?.indicator.params ?? []} values={props.params} onParam={props.onParam} />

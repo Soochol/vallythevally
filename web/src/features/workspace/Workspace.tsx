@@ -13,6 +13,7 @@ import type { DockPlacement, Rect } from "../../layout/placement";
 import { groupOfWindow, listGroups } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import { useScrollbarWidth } from "../../lib/scrollbarWidth";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { touchWindow, windowIdFromTarget } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
@@ -76,7 +77,8 @@ export function Workspace() {
   const shown = useMemo(() => (space && pending !== drawn.dock ? drawDock(pending, space, pick).dock : pending), [pending, drawn.dock, space, pick]);
   const maximize = useDockMaximize({ dock: drawn.dock, enabled: mode === "dock", dragging: interaction.dragging });
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows]);
+  const staged = useCodeStage((s) => s.windowId);
+  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active), ...(staged === null ? [] : [staged])].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, staged]);
   const folded = drawn.folds > 0;
   const watchNoticeRef = useRef<{ session: number; availableW: number; undersized: number } | null>(null);
   const commitRatios = (next: DockPlacement, from: DockPlacement) => useLayoutStore.getState().setDock(carryRatios(dock, from, next));

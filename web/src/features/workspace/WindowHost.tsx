@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import type { WindowState } from "../../stores/layout";
 import { isRealtimeWindow, useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
@@ -19,12 +20,13 @@ export const WindowHost = memo(
       return element;
     });
     const workspaceVisible = useWindowVisible();
-    const active = panel !== null;
+    const stage = useCodeStage((s) => (s.windowId === window.id ? s.element : null));
+    const active = panel !== null || stage !== null;
     const visible = workspaceVisible && active;
     const [everPlaced, setEverPlaced] = useState(active);
     if (active && !everPlaced) setEverPlaced(true);
     useLayoutEffect(() => {
-      const destination = (panel && document.getElementById(panel)) || parking.current;
+      const destination = stage ?? ((panel && document.getElementById(panel)) || parking.current);
       if (destination && host.parentElement !== destination) destination.appendChild(host);
     });
     useLayoutEffect(() => () => host.remove(), [host]);

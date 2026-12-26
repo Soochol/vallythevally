@@ -14,13 +14,20 @@ input.ci-about:hover { border-color: var(--line); }
 .ci-state-actions { display: flex; flex-wrap: wrap; gap: var(--s0); margin-left: auto; }
 .ci-saved { color: var(--text-3); font-size: var(--fs-xs); }
 .ci-saved[data-state="failed"] { color: var(--danger); }
-.ci-editor-row { display: flex; flex: 1 1 200px; min-height: 170px; background: var(--bg); }
-.ci-values { flex: 0 1 208px; }
-.ci-editor { display: flex; flex: 1 1 0; min-width: 0; }
+.ci-editor { display: flex; flex: 1 1 200px; min-width: 0; min-height: 170px; background: var(--bg); }
 .ci-editor .bt-editor { flex: 1; height: auto; }
 .ci-editor .cm-foldGutter, .ci-editor .cm-gutter-lint { display: none; }
 .ci-editor .bt-editor { border-radius: 0; }
 .ci-editor .cm-placeholder { font-family: var(--font-sans); }
+.ci-editor .bt-editor .cm-scroller { line-height: var(--ctl-m); }
+.ci-editor .bt-editor .cm-gutters-after { border: 0; background: var(--bg); }
+.ci-value { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: var(--s3); box-sizing: border-box; width: 208px; height: 100%; max-height: var(--ctl-m); padding-right: var(--s3); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.ci-value svg { width: 112px; height: 20px; overflow: visible; fill: none; }
+.ci-value line { stroke: var(--text-3); stroke-width: 1; }
+.ci-value span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ci-value[data-pair] span { font-size: var(--fs-row-sub); line-height: 1.2; }
+.ci-value[data-empty] { visibility: hidden; }
+.ci-value[data-stale] { opacity: 0.45; transition: opacity 0s 700ms; }
 .ci-editor .ci-num { cursor: ew-resize; }
 .ci-editor .ci-drop-target { border-radius: var(--r-s); background: var(--accent-soft); box-shadow: var(--ring-strong); }
 .ci-editor .ci-ghost { color: var(--text-2); }
@@ -59,4 +66,4 @@ input.ci-about:hover { border-color: var(--line); }
 .ci-knob { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 48px; align-items: center; gap: var(--s3); min-height: var(--ctl-m); }
 .ci-knob input { min-width: 0; accent-color: var(--accent); }
 .ci-knob b { font-weight: 600; text-align: right; }
-.ci-dictionary { flex: 0 0 38%; min-height: 220px; border-top: 1px solid var(--line-subtle); }
+.ci-dictionary { flex: 0 0 252px; min-height: 0; border-top: 1px solid var(--line-subtle); }

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
-import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario } from "./harness";
 import { addDialog, closeAdd, openAdd, openGearDetail, switchOn } from "./indicator-ui";
 
 const stored = (id: string, name: string, source: string): CustomIndicator => ({ id, name, source, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 });
@@ -253,7 +253,7 @@ test("기본 지표를 고친 뒤 봉 주기를 바꾸고 되돌려도 고친 �
   await code(page).fill('plot(sma(close, 7), "7")');
   await expect.poll(names(held)).toEqual(["내 이동평균"]);
 
-  const periods = chartPeriods(page);
+  const periods = page.locator("[data-code-stage]").getByRole("group", { name: "봉 주기", exact: true });
   await status(page).click();
   await page.keyboard.press("BracketRight");
   await expect(periods.getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");

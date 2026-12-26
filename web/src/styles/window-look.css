@@ -1,5 +1,5 @@
 :root:root {
-  .window-frame .window-head { height:calc(var(--ctl-l) + var(--s1)); min-height:calc(var(--ctl-l) + var(--s1)); gap:var(--s2); padding:0 var(--s2) 0 var(--win-pad-x); }
+  :is(.window-frame, .code-stage) .window-head { height:calc(var(--ctl-l) + var(--s1)); min-height:calc(var(--ctl-l) + var(--s1)); gap:var(--s2); padding:0 var(--s2) 0 var(--win-pad-x); }
   :is(.window-head, .tabbed-head-line) .link-dot { width:auto; min-width:var(--s3); height:var(--win-legend-row-h); border-radius:var(--r-s); background:transparent; color:var(--link); font-size:var(--fs-s); font-weight:600; }
   :is(.window-head, .tabbed-head-line) :is(.window-symbol, .window-title) { flex:0 1 auto; min-width:0; overflow:hidden; color:var(--text); font-size:var(--fs-m); font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
   :is(.window-head, .tabbed-head-line) .window-symbol { flex-shrink:1; }

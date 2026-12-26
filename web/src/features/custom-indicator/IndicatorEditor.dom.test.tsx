@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { windowId } from "../../layout/kinds";
 import { IndicatorEditor, type IndicatorEditorProps } from "./IndicatorEditor";
 import type { PlotLook } from "./types";
 
@@ -32,6 +33,7 @@ function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType
   const [params, setParams] = useState<Record<string, number>>({});
   return (
     <IndicatorEditor
+      cellId={windowId("chart-1")}
       name="내 이동평균"
       onRename={watch.onRename}
       base={null}

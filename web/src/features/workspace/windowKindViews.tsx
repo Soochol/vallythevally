@@ -1,5 +1,6 @@
 import { lazy, type ComponentType, type ReactNode } from "react";
 import type { WindowId, WindowKind } from "../../layout/kinds";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import { loadScreenPart } from "../shell/screenPart";
 import { BookIcon, BrokersIcon, ChartIcon, FunnelIcon, IndexIntradayIcon, InvestorsIcon, ListIcon, NewspaperIcon, NormalOrderIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TapeMatrixIcon, ThemesIcon, TradesIcon, WhaleIcon } from "../../ui/icons";
 import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
@@ -14,7 +15,8 @@ type WindowBody = ComponentType<{ id: WindowId }>;
 export type WindowContent = { readonly Content: WindowBody; readonly overflow: "auto" | "hidden"; readonly preload: () => void };
 
 export type WindowHeadHost = "window" | "dock";
-type HeadPart = ComponentType<{ readonly windowId: WindowId; readonly host: WindowHeadHost }>;
+type HeadPartProps = { readonly windowId: WindowId; readonly host: WindowHeadHost };
+type HeadPart = ComponentType<HeadPartProps>;
 
 export interface KindHead {
   readonly nameBadges?: HeadPart;
@@ -50,8 +52,14 @@ const eagerWindow = (Content: WindowBody): WindowContent => ({ Content, overflow
 const BodyBadges: HeadPart = ({ windowId }) => <WindowHeadSlotHost windowId={windowId} slot="badges" />;
 const BodyTools: HeadPart = ({ windowId }) => <WindowHeadSlotHost windowId={windowId} slot="tools" />;
 const FollowingVenue: HeadPart = ({ windowId }) => <IntegratedBadge id={windowId} />;
-const ChartLeadTools: HeadPart = ({ windowId, host }) => <ChartHeadLeadTools cellId={windowId} variant={host} />;
-const ChartTools: HeadPart = ({ windowId, host }) => <ChartHeadTools cellId={windowId} variant={host} />;
+function ChartLeadTools({ windowId, host }: HeadPartProps) {
+  const staged = useCodeStage((s) => s.windowId === windowId);
+  return staged ? null : <ChartHeadLeadTools cellId={windowId} variant={host} />;
+}
+function ChartTools({ windowId, host }: HeadPartProps) {
+  const staged = useCodeStage((s) => s.windowId === windowId);
+  return staged ? null : <ChartHeadTools cellId={windowId} variant={host} />;
+}
 const IndexTools: HeadPart = ({ windowId, host }) => <IndexIntradayHeadTools windowId={windowId} variant={host} />;
 
 export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } = {
