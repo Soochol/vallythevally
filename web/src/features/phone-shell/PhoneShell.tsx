@@ -10,6 +10,7 @@ import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { type ContentPageId, isContentPage, type PageId } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
+import { preloadWhenIdle } from "../shell/idlePreload";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { resolvePage } from "../page-rail/currentPage";
 import { registerPhoneSurface } from "../surface/surfacePort";
@@ -167,6 +168,7 @@ export function PhoneShell({
   const rankTab = usePhoneShellStore((state) => state.rankTab);
 
   const hasHomeScreen = registry.has("home");
+  useEffect(() => preloadWhenIdle([() => registry.preload("stock")]), [registry]);
   const onWorkspace = page === "workspace";
   const landing = page === "home";
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);

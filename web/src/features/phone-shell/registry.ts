@@ -40,6 +40,7 @@ export type PhoneScreenLoader = () => Promise<PhoneScreenModule>;
 export interface PhoneScreenRegistry {
   has(name: PhoneScreenName): boolean;
   get(name: PhoneScreenName): LazyExoticComponent<ComponentType<PhoneScreenProps>> | null;
+  preload(name: PhoneScreenName): void;
   names(): readonly PhoneScreenName[];
 }
 
@@ -74,6 +75,7 @@ export function createScreenRegistry(
       cache.set(name, component);
       return component;
     },
+    preload: (name) => void byName.get(name)?.().catch(() => {}),
     names: () => [...byName.keys()],
   };
 }

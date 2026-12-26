@@ -131,6 +131,19 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
     await findScreen();
   }, 30_000);
 
+  it("목록 화면이 뜨면 종목 화면 코드를 미리 받아 첫 종목을 빈 화면 없이 연다", async () => {
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => {
+      run();
+      return 0;
+    });
+    const loadStock = vi.fn(async () => ({ default: () => null }));
+    renderWithQuery(
+      ["/?screen=home"],
+      <PhoneShell page="workspace" registry={createScreenRegistry({ "../phone-stock/screen.tsx": loadStock })} />,
+    );
+    expect(loadStock).toHaveBeenCalled();
+  });
+
   it("단일 행 헤더와 아래 다섯 칸으로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {
     const activeSubs = { home: 0, watch: 0 };
     const subEvents: string[] = [];
