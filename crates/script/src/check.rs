@@ -109,7 +109,7 @@ impl Range {
 }
 
 struct Checker<'m> {
-    lines: Vec<Vec<char>>,
+    source: &'m str,
     graph: Graph,
     params: Vec<Param>,
     actions: Vec<ActionAt>,
@@ -139,9 +139,9 @@ struct Checker<'m> {
     tf_calls: Vec<(Period, Span)>,
 }
 
-fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnostics) -> Checker<'m> {
+fn walk<'m>(mode: Mode, source: &'m str, module: &'m Module, diagnostics: Diagnostics) -> Checker<'m> {
     let mut checker = Checker {
-        lines: source.split('\n').map(|l| l.chars().collect()).collect(),
+        source,
         graph: Graph::default(),
         params: Vec::new(),
         actions: Vec::new(),
@@ -411,7 +411,8 @@ impl<'m> Checker<'m> {
     }
 
     fn snippet(&self, span: Span) -> String {
-        let Some(line) = self.lines.get(span.start.line.saturating_sub(1) as usize) else { return String::new() };
+        let Some(line) = self.source.split('\n').nth(span.start.line.saturating_sub(1) as usize) else { return String::new() };
+        let line: Vec<char> = line.chars().collect();
         let start = span.start.col.saturating_sub(1) as usize;
         let end = if span.end.line == span.start.line { (span.end.col.saturating_sub(1) as usize).min(line.len()) } else { line.len() };
         let text: String = line.get(start..end.max(start)).unwrap_or_default().iter().collect();

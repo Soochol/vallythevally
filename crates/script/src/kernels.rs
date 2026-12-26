@@ -797,6 +797,7 @@ impl Supertrend {
         Supertrend { range: Recursive::wilder(n), factor, previous_close: NAN, bands: None }
     }
 
+    #[inline(never)]
     fn step(&mut self, high: f64, low: f64, close: f64) -> Option<Bands> {
         if high.is_nan() || low.is_nan() || close.is_nan() {
             return None;
@@ -853,6 +854,7 @@ impl Psar {
         Psar { start, increment, limit, stop: None, last: None, before: None }
     }
 
+    #[inline(never)]
     fn step(&mut self, high: f64, low: f64, close: f64) -> f64 {
         if high.is_nan() || low.is_nan() || close.is_nan() {
             return NAN;

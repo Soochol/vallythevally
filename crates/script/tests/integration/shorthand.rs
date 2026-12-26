@@ -5,7 +5,7 @@ use script::program::Period;
 use script::stream::{ChartFrame, IndicatorRun, IndicatorTrace};
 
 use crate::support::bars::{Synthetic, assert_exact, chart_bar, drawn};
-use crate::support::{compiled, with_buy};
+use crate::support::{compiled, has, with_buy};
 
 const DAYS: usize = 260;
 const WEEK: usize = 5;
@@ -289,4 +289,9 @@ fn a_name_the_user_takes_wins_over_every_new_built_in() {
         same(&format!("def f(x):\n    {name} = x * 4\n    return {name}\nplot(f(close), \"a\")\n"), "plot(close * 4, \"a\")\n");
         same(&format!("total = 0\nfor {name} in range(3):\n    total += close[{name}]\nplot(total, \"a\")\n"), "plot(0 + close + shift(close, 1) + shift(close, 2), \"a\")\n");
     }
+}
+
+#[test]
+fn a_bundle_that_was_already_a_function_keeps_its_name() {
+    has(&with_buy("macd = 1"), script::Category::Invalid, "`macd`");
 }

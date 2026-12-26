@@ -88,7 +88,17 @@ impl SeriesField {
         SeriesField::Session,
     ];
 
-    pub fn name(self) -> &'static str {
+    const NAMES: [&'static str; SeriesField::ALL.len()] = {
+        let mut names = [""; SeriesField::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            names[at] = SeriesField::ALL[at].name();
+            at += 1;
+        }
+        names
+    };
+
+    pub const fn name(self) -> &'static str {
         match self {
             SeriesField::Open => "open",
             SeriesField::High => "high",
@@ -154,7 +164,7 @@ impl SeriesField {
     }
 
     pub fn from_name(name: &str) -> Option<SeriesField> {
-        SeriesField::ALL.into_iter().find(|f| f.name() == name)
+        SeriesField::NAMES.iter().position(|held| *held == name).map(|at| SeriesField::ALL[at])
     }
 }
 
@@ -262,6 +272,7 @@ pub(crate) enum Returns {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Signature {
+    pub name: &'static str,
     pub builtin: Builtin,
     pub params: &'static [ParamSpec],
     pub returns: Returns,
@@ -306,7 +317,7 @@ const ZSCORE: &[ParamSpec] = &[req("x", Series), opt("n", Length, 20.0)];
 const PAIR_N: &[ParamSpec] = &[req("a", Series), req("b", Series), req("n", Length)];
 
 const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -> Signature {
-    Signature { builtin, params, returns }
+    Signature { name: builtin.name(), builtin, params, returns }
 }
 
 const SIGNATURES: [Signature; 73] = [
@@ -386,7 +397,7 @@ const SIGNATURES: [Signature; 73] = [
 ];
 
 impl Builtin {
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Builtin::Sma => "sma",
             Builtin::Ema => "ema",
@@ -530,7 +541,7 @@ pub(crate) fn price_average(name: &str) -> Option<&'static PriceAverage> {
 }
 
 pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
-    SIGNATURES.iter().find(|s| s.builtin.name() == name)
+    SIGNATURES.iter().find(|s| s.name == name)
 }
 
 pub(crate) fn shift_signature() -> &'static Signature {
@@ -538,7 +549,7 @@ pub(crate) fn shift_signature() -> &'static Signature {
 }
 
 pub fn can_be_renamed(name: &str) -> bool {
-    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle(name).is_some() || price_average(name).is_some()
+    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle(name).is_some_and(|b| b.outputs[0].name() != name) || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]

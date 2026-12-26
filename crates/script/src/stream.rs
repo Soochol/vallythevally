@@ -89,7 +89,7 @@ enum State {
     Tally(k::Tally),
     Since(k::Since),
     Running(k::Running),
-    Study(k::Study),
+    Study(k::Study, [Option<ExprId>; 2]),
 }
 
 #[derive(Debug)]
@@ -428,7 +428,7 @@ impl Script {
                     None => 0,
                 };
                 let factors = operands.factors.map(|id| id.map_or(0.0, |id| scalars[id.index()]));
-                State::Study(k::Study::new(builtin, length, factors).expect("나머지 함수는 모두 study다"))
+                State::Study(k::Study::new(builtin, length, factors).expect("나머지 함수는 모두 study다"), [operands.a, operands.b])
             }
         })
     }
@@ -530,10 +530,9 @@ impl Script {
             State::Tally(tally) => tally.step(|i| truth(column(0)[i]), t),
             State::Since(since) => since.step(truth(column(0)[t]), t),
             State::Running(running) => running.step(column(0)[t]),
-            State::Study(study) => {
-                let operands = builtin.operands(args);
+            State::Study(study, [a, b]) => {
                 let input = |id: Option<ExprId>| id.map_or(&[] as &[f64], |id| tape.columns[id.index()].as_slice());
-                let feed = k::Feed { open: &tape.open, high: &tape.high, low: &tape.low, close: &tape.close, volume: &tape.volume, days: tape.days.as_deref(), a: input(operands.a), b: input(operands.b) };
+                let feed = k::Feed { open: &tape.open, high: &tape.high, low: &tape.low, close: &tape.close, volume: &tape.volume, days: tape.days.as_deref(), a: input(*a), b: input(*b) };
                 study.step(builtin, &feed, t, fast, slow)
             }
         }
