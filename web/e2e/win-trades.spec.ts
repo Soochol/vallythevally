@@ -6,6 +6,7 @@ import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved } from "./harness";
+import { expectOverlayScrollbar } from "./overlay-scrollbar";
 import { pinQuote } from "./order-window";
 import { addWindow } from "./workspace-overview";
 
@@ -1375,4 +1376,15 @@ test("최소 금액 필터가 저장된 상태로 진입해 초기 /trades가 0�
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("09:15:00");
   await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+});
+
+test("체결 목록이 넘치면 마우스를 올릴 때만 막대가 겹쳐 뜨고 끌면 목록이 움직인다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 200 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades/older" && !url.searchParams.has("collectedOnly"), {
+    body: { symbol: "005930", venue: "combined", coverage: "symbol_not_collected", trades: [], nextUntilSec: null, gaps: [] },
+  });
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+  await expectOverlayScrollbar(page, page.getByTestId("trade-tape"), page.getByTestId("trade-body").locator("[data-overlay-scrollbar]"));
 });

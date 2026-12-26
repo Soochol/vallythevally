@@ -3,6 +3,7 @@ import type { WatchSection } from "../../lib/watchlist";
 import { listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { useInView } from "../market-page/useInView";
+import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { useWatchWindowLease } from "./watchLease";
 import { findWatchRowTop, type MemoHead, memoHeadsOf, planWatchVirtual, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, type WatchSectionSlice, type WatchViewport } from "./watchVirtual";
 
@@ -124,6 +125,7 @@ export function WatchCell({ index, framed, cols, listName, sections, editing, on
           </div>
         )}
       </div>
+      <OverlayScrollbar scroller={scroller} />
     </div>
   );
 }

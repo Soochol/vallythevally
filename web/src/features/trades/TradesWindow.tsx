@@ -29,6 +29,7 @@ import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
+import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
@@ -354,6 +355,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                 )}
               </div>
             </div>
+            <OverlayScrollbar scroller={windowed.scroller} />
           </>
         )}
       </div>

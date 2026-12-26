@@ -25,6 +25,7 @@ import { type ScreenRun, shownResult, useScreenerStore } from "../../stores/scre
 import { PenIcon, SpinnerIcon } from "../../ui/icons";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
+import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import type { ResultTableDiff } from "./resultDiff";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 import { RetryButton, StatePanel } from "./ScreenerStatusBands";
@@ -377,7 +378,7 @@ function ResultList({
   };
 
   return (
-    <section aria-label="결과" aria-busy={running} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label="결과" aria-busy={running} className="relative flex min-h-0 flex-1 flex-col">
       {minuteBasis && (
         <div data-minute-basis className="flex flex-none flex-wrap items-center gap-1 border-b border-line-subtle px-3 py-1 text-xs">
           <span className="rounded-s bg-raised px-2 py-0.5 font-[500] text-text-2">{MINUTE_SESSION_LABEL[minuteBasis.session]}</span>
@@ -452,17 +453,20 @@ function ResultList({
           </StatePanel>
         </div>
       ) : (
-        <div
-          ref={scrollRef}
-          data-screener-scroll
-          className={
-            renderTable
-              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-              : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]"
-          }
-        >
-          {renderTable ? renderTable(tableProps) : <ResultTable {...tableProps} />}
-        </div>
+        <>
+          <div
+            ref={scrollRef}
+            data-screener-scroll
+            className={
+              renderTable
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]"
+            }
+          >
+            {renderTable ? renderTable(tableProps) : <ResultTable {...tableProps} />}
+          </div>
+          {!renderTable && <OverlayScrollbar scroller={scrollRef} />}
+        </>
       )}
     </section>
   );

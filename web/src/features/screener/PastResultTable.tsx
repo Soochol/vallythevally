@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryResult } from "../../api/generated/ScreenerHistoryResult";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
@@ -25,6 +25,7 @@ import {
 import { SymbolMark } from "../list/SymbolMark";
 import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
+import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
   PAST_STATUS_EXCLUDE_NOTE,
@@ -312,6 +313,7 @@ function renderPastBody(
   result: ScreenerHistoryResult | null,
   searching: boolean,
   failed: Extract<PastRun, { kind: "failed" }> | null,
+  scroller: RefObject<HTMLDivElement | null>,
 ) {
   if (result) {
     if (props.rows.length === 0) {
@@ -327,26 +329,29 @@ function renderPastBody(
       );
     }
     return (
-      <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
-        <PastResultTable
-          windowId={props.windowId}
-          screen={props.screen}
-          result={result}
-          rows={props.rows}
-          selectedKey={props.selectedKey}
-          keyboardFocus={props.keyboardFocus}
-          onSelect={props.onSelect}
-        />
-        {result.truncated && (
-          <p
-            data-past-truncated
-            role="status"
-            className="px-[var(--win-pad-x)] py-2 text-center text-xs text-text-3"
-          >
-            {count(result.total)}건 가운데 {count(result.rows.length)}건까지 표시
-          </p>
-        )}
-      </div>
+      <>
+        <div ref={scroller} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
+          <PastResultTable
+            windowId={props.windowId}
+            screen={props.screen}
+            result={result}
+            rows={props.rows}
+            selectedKey={props.selectedKey}
+            keyboardFocus={props.keyboardFocus}
+            onSelect={props.onSelect}
+          />
+          {result.truncated && (
+            <p
+              data-past-truncated
+              role="status"
+              className="px-[var(--win-pad-x)] py-2 text-center text-xs text-text-3"
+            >
+              {count(result.total)}건 가운데 {count(result.rows.length)}건까지 표시
+            </p>
+          )}
+        </div>
+        <OverlayScrollbar scroller={scroller} />
+      </>
     );
   }
   if (failed) {
@@ -394,6 +399,7 @@ function renderPastBody(
 }
 
 export function PastResults(props: PastResultsProps) {
+  const scroller = useRef<HTMLDivElement>(null);
   const result = pastShownResult(props.run);
   const searching = props.run.kind === "running";
   const failed = props.run.kind === "failed" ? props.run : null;
@@ -404,7 +410,7 @@ export function PastResults(props: PastResultsProps) {
   const skippedLabels = orderedSkipped.map((kind) => EXCLUDE_LABEL[kind] ?? kind).join("·");
 
   return (
-    <section aria-label="과거 결과" aria-busy={searching} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label="과거 결과" aria-busy={searching} className="relative flex min-h-0 flex-1 flex-col">
       <PastBlockBand blocks={props.blocks} onEdit={props.onEdit} />
       {failed && result && (
         <div role="alert" className="flex flex-none items-start gap-2 border-b border-line-subtle px-3 py-2">
@@ -427,7 +433,7 @@ export function PastResults(props: PastResultsProps) {
           <span>{PAST_STATUS_EXCLUDE_NOTE}</span>
         </p>
       )}
-      {renderPastBody(props, result, searching, failed)}
+      {renderPastBody(props, result, searching, failed, scroller)}
     </section>
   );
 }
