@@ -237,7 +237,7 @@ function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: Screen
 
 const labelOf = <T extends string>(options: Options<T>, value: T) => options.find(([v]) => v === value)?.[1] ?? "";
 
-export const Word = ({ children }: { children: ReactNode }) => <span className="sentence-word">{children}</span>;
+export const Word = ({ children, spaced = false }: { children: ReactNode; spaced?: boolean }) => <span className={spaced ? "sentence-word gap-1" : "sentence-word"}>{children}</span>;
 
 interface NumberProps {
   ui: LineUi;
@@ -310,7 +310,7 @@ function CustomFields({ ui, line, onChange }: { ui: LineUi; line: CustomDraft; o
     const choice = choices.find((held) => outputKey(held) === key);
     if (choice) onChange(chooseOutput(line, choice));
   }} className="ui-field px-2" />;
-  if (line.op === "holds") return <Word>{output}맞은</Word>;
+  if (line.op === "holds") return <Word spaced>{output}맞은</Word>;
   const against = line.against.kind === "output" ? line.against.output : null;
   const others = [
     { value: AGAINST_VALUE, label: "기준값" },
@@ -318,8 +318,8 @@ function CustomFields({ ui, line, onChange }: { ui: LineUi; line: CustomDraft; o
     ...choices.filter((choice) => !choice.boolean && outputKey(choice) !== outputKey(line.output)).map((choice) => ({ value: outputKey(choice), label: choiceLabel(choice, choices) })),
   ];
   return <>
-    <Word>{output}값이</Word>
-    <Word>
+    <Word spaced>{output}값이</Word>
+    <Word spaced>
       <Select label={`${ui.label} 견줄 것`} value={against ? outputKey(against) : AGAINST_VALUE} options={others} onChange={(key) => {
         const choice = choices.find((held) => outputKey(held) === key);
         if (choice) onChange({ ...line, against: { kind: "output", output: { from: choice.from, name: choice.name } } });
@@ -341,7 +341,7 @@ export function CustomParams({ ui, line, onChange }: { ui: LineUi; line: CustomD
   return <>
     {specs.map((spec) => {
       const key = customParamKey(spec);
-      return <Word key={key}>
+      return <Word key={key} spaced>
         <span className="text-text-3">{paramName(spec)}</span>
         <NumberBox ui={ui} field={`param.${key}`} name={paramName(spec)} value={line.params[key] ?? numberText(spec.value)} onChange={(text) => onChange({ ...line, params: Number(text.replaceAll(",", "")) === spec.value ? without(key) : { ...line.params, [key]: text } })} />
       </Word>;
