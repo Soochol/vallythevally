@@ -36,6 +36,7 @@ import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed, type QuoteTotalsSpec } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
+import { type QuoteMaterial, usesFamily } from "./materials";
 import { avgTurnoverPerMinAt, formatNetQuoteTotal, formatQuoteTotalValue, netQuoteTotal, quoteTotalValue, formatQuoteRatio, periodMinutes, readQuoteRatio, type QuoteRatioReading } from "./quoteTotals";
 
 export interface QuoteTarget {
@@ -77,6 +78,13 @@ const QUOTE_STATE_TEXT: Readonly<Partial<Record<QuoteState, string>>> = {
 export function quoteStateMessage(state: QuoteState): string | null {
   return QUOTE_STATE_TEXT[state] ?? null;
 }
+
+const QUOTE_VALUE: Record<QuoteMaterial, (point: QuoteTotalPoint) => number> = {
+  ask_total: (point) => point.ask,
+  bid_total: (point) => point.bid,
+  ask_total_won: (point) => point.askWon,
+  bid_total_won: (point) => point.bidWon,
+};
 
 const LOGIN_NEEDED_TEXT = "로그인 필요";
 
@@ -239,7 +247,7 @@ export class QuoteIndicatorController {
     const configs = this.host.configs();
     const eligible = target !== null && target.venue !== null && !isIndexCode(target.symbol) && isIntraday(target.period);
 
-    const totalsWanted = eligible && configs.some((c) => usesQuoteTotalsFeed(c.spec) && c.visible);
+    const totalsWanted = eligible && configs.some((c) => (usesQuoteTotalsFeed(c.spec) || usesFamily(c.spec, "quote")) && c.visible);
     this.totalsActive = totalsWanted;
     if (!totalsWanted) {
       this.totalsFeed.open(null);
@@ -412,6 +420,15 @@ export class QuoteIndicatorController {
   totalsView(): QuoteView<QuoteTotalPoint> | null {
     if (this.totalsOverride !== undefined) return this.totalsOverride;
     return this.totalsActive ? this.totalsFeed : null;
+  }
+
+  material(name: QuoteMaterial, bars: readonly Bar[]): Float64Array {
+    const view = this.totalsView();
+    const read = QUOTE_VALUE[name];
+    return Float64Array.from(bars, (bar) => {
+      const point = view?.at(bar.t);
+      return point ? read(point) : Number.NaN;
+    });
   }
 
   depthView(id: string): QuoteView<QuoteDepthPoint> | undefined {

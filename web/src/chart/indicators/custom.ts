@@ -26,6 +26,9 @@ export type CustomPlotStyles = Readonly<Record<string, CustomPlotStyle>>;
 export const plotStyleOf = (styles: CustomPlotStyles | undefined, label: string): CustomPlotStyle | undefined =>
   styles !== undefined && Object.hasOwn(styles, label) ? styles[label] : undefined;
 
+export const coloredByValue = ({ tone }: Pick<ScriptPlotSpec, "tone">, view: CustomView): boolean =>
+  view !== "hidden" && (tone === "sign" || (tone === "candle" && view === "bar"));
+
 export const isPlotWidth = (value: unknown): value is number => typeof value === "number" && value >= 1 && value <= 5;
 
 export type CustomLineId = `plot:${string}`;
@@ -96,10 +99,6 @@ export function customParams(spec: CustomSpec): CustomParam[] {
 }
 
 export const keptOutOfStorage = new Set<string>();
-
-export function usesProgramNet(spec: IndicatorSpec): boolean {
-  return isCustom(spec) && spec.definition?.series.includes("program_net") === true;
-}
 
 export function storedSpec(spec: IndicatorSpec): IndicatorSpec {
   return isCustom(spec) && spec.definition !== null ? { ...spec, definition: null } : spec;

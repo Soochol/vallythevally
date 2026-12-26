@@ -15,7 +15,7 @@ export function customStyle(definition: CustomDefinition, look: CustomIndicatorL
     const saved = look.plots.find((entry) => entry.label === plot.label);
     const view = isView(saved?.view ?? null) ? (saved!.view as CustomView) : undefined;
     const chosen = isIndicatorColor(saved?.color) ? saved.color : undefined;
-    const color = chosen ?? ((view ?? plot.view) === "bar" ? undefined : firstUnusedColor(taken));
+    const color = chosen ?? ((view ?? plot.view) === "bar" || plot.tone === "sign" ? undefined : firstUnusedColor(taken));
     if (color !== undefined) taken.push(color);
     plots.push([plot.label, {
       ...(color === undefined ? {} : { color }),

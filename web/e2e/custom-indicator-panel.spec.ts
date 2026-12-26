@@ -281,3 +281,55 @@ test("없는 내 지표를 가리키는 레이아웃도 오류 없이 열린다"
   await expect(legend(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("프로그램 수급과 기준점 VWAP도 코드로 열리고, 고치면 복사본이 차트가 받은 자료로 그린다", async ({ page, scenario }) => {
+  const held = library(scenario);
+  const sample = scenario.market.page({ symbol: "005930", period: "1m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/program-series$/.test(url.pathname),
+    () => ({
+      body: {
+        symbol: "005930", period: "1m", state: "ready",
+        points: bars.map((bar, i) => ({ t: bar.t, netBuyAmountMillionWon: Math.round(9_000 * Math.sin(i / 25)), netBuyQty: 3_000 + i, buyAmountMillionWon: 500, sellAmountMillionWon: 260, programSharePct: 18 + (i % 9) })),
+      },
+    }),
+  );
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const chartSettings = {
+    v: 2, style: "candle", scale: "normal", compare: [], panels: [{ id: "flow", stretch: 0.6 }],
+    indicators: [
+      { id: "vwap", spec: { kind: "anchoredVwap", priceSource: "hlc3", showBands: true, anchorPreset: "open", anchorTime: null }, panel: "price", visible: true, style: { colors: [], width: 1 } },
+      { id: "program", spec: { kind: "programFlow", view: "lineOscillator", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: true }, panel: "flow", visible: true, style: { colors: [], width: 1 } },
+    ],
+  };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    placement: {},
+    windows: [{ id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "1m", chartSettings }],
+  });
+  await open(page);
+
+  const openFrom = async (id: string) => {
+    await page.locator(`[data-indicator-row="${id}"] [data-indicator-edit]`).click();
+    await page.locator("[data-legend-pop]").getByRole("button", { name: "코드 열기" }).click();
+  };
+  await openFrom("program");
+  await expect(code(page)).toContainText('plot(program_net, "순매수", own_scale=True)');
+  await expect(code(page)).toContainText('plot(program_day, "누적")');
+  await code(page).fill('plot(program_net, "순매수", own_scale=True)\nplot(program_day, "당일 누적")\nplot(program_share, "비중", own_scale=True)');
+  const copy = legend(page).filter({ hasText: "내 프로그램 수급" });
+  await expect(copy).toContainText(/당일 누적 [−\d]/);
+  await expect(copy).toContainText(/비중 [\d.]+/);
+  await expect(page.locator('[data-indicator-row="program"]')).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "당일 누적 색 바꾸기" }).locator("i")).toHaveAttribute("data-auto", "signed");
+
+  await panel(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await openFrom("vwap");
+  await expect(code(page)).toContainText("vwap = cum(price * volume) / cum(volume)");
+  await code(page).press("Control+End");
+  await page.keyboard.type('\nplot(vwap + sd * 3, "+3σ")');
+  await expect(legend(page).filter({ hasText: "내 기준점 VWAP" })).toContainText(/\+3σ [\d,]+/);
+  await expect.poll(names(held)).toEqual(["내 프로그램 수급", "내 기준점 VWAP"]);
+});

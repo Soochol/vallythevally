@@ -28,7 +28,7 @@ fn every_builtin() -> Vec<String> {
         .filter(|b| !b.is_cross_sectional())
         .map(|b| match b {
             Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
-            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round => format!("{}(close)", b.name()),
+            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round | Builtin::Cum => format!("{}(close)", b.name()),
             Builtin::Rsi => "rsi(close)".to_string(),
             Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => format!("{}(close)", b.name()),
             Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),

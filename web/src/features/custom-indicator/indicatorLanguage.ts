@@ -41,8 +41,8 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
     runExample(source) {
       const analysis = analyze(source);
       if (!analysis.ok) return [];
-      const { t, open, high, low, close, volume, program } = EXAMPLE_BARS;
-      const run = new module.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, program);
+      const { t, open, high, low, close, volume, materialNames, materials } = EXAMPLE_BARS;
+      const run = new module.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, materialNames, materials);
       const series = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, view: plot.view, values: run.line(index) }));
       run.free();
       return series;

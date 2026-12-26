@@ -11,7 +11,7 @@ describe("지표 코드의 자동 완성", () => {
   const names = (source: string, word: string) => indicatorLanguage(script).complete(source, word).map((entry) => entry.name);
 
   it("재료와 함수를 한글 이름과 비슷한 말로 찾는다", () => {
-    expect(names("plot(거래", "거래")).toEqual(["volume", "value"]);
+    expect(names("plot(거래", "거래")).toEqual(["volume", "value", "foreign_broker_net"]);
     expect(names("plot(이평", "이평")).toContain("sma");
   });
 

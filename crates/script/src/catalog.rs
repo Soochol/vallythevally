@@ -46,6 +46,33 @@ pub const ENTRIES: &[Entry] = &[
     entry("program_net", S, "program_net", "프로그램 순매수(원). 자료 시작일부터 있어 쓰면 실행 범위가 그날부터로 준다. 상위 봉은 기간 합."),
     entry("whale_net", S, "whale_net", "고래 순매수(원). 자료 시작일부터 있다. 상위 봉은 기간 합."),
     entry("vi_count", S, "vi_count", "VI 발동 횟수. 자료 시작일부터 있다. 상위 봉은 기간 합."),
+    entry("program_day", S, "program_day", "프로그램 순매수(원)를 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("program_qty", S, "program_qty", "프로그램 순매수 수량(주). 자료가 없는 봉은 비어 있다."),
+    entry("program_qty_day", S, "program_qty_day", "프로그램 순매수 수량(주)을 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("program_share", S, "program_share", "거래대금에서 프로그램 매매가 차지하는 비중(%)."),
+    entry("foreign_net", S, "foreign_net", "외국인 순매수(원). 순매수 수량 × 종가로 어림하고 일봉 이상에서만 있다."),
+    entry("institution_net", S, "institution_net", "기관 순매수(원). 순매수 수량 × 종가로 어림하고 일봉 이상에서만 있다."),
+    entry("foreign_broker_net", S, "foreign_broker_net", "외국계 창구의 추정 순매수 수량(주). 분봉에서만 있다."),
+    entry("foreign_broker_day", S, "foreign_broker_day", "외국계 창구의 추정 순매수 수량(주)을 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("whale_day", S, "whale_day", "한 번에 1억 원 이상 체결된 거래의 순매수(원)를 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("large_day", S, "large_day", "한 번에 3천만~1억 원 체결된 거래의 순매수(원)를 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("mid_day", S, "mid_day", "한 번에 5백만~3천만 원 체결된 거래의 순매수(원)를 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("retail_day", S, "retail_day", "한 번에 5백만 원 미만 체결된 거래의 순매수(원)를 그날 처음부터 더한 값. 분봉에서만 있다."),
+    entry("trade_speed", S, "trade_speed", "1초에 체결된 건수. 분봉에서만 있다."),
+    entry("trade_amount", S, "trade_amount", "봉에서 체결된 금액(원). 분봉에서만 있다."),
+    entry("buy_ratio", S, "buy_ratio", "체결대금에서 매수 체결이 차지하는 비율(%). 분봉에서만 있다."),
+    entry("trade_strength", S, "trade_strength", "체결강도(%). 분봉에서만 있다."),
+    entry("ask_total", S, "ask_total", "매도 총잔량(주). 분봉에서만 있다."),
+    entry("bid_total", S, "bid_total", "매수 총잔량(주). 분봉에서만 있다."),
+    entry("ask_total_won", S, "ask_total_won", "매도 총잔량 금액(원). 분봉에서만 있다."),
+    entry("bid_total_won", S, "bid_total_won", "매수 총잔량 금액(원). 분봉에서만 있다."),
+    entry("revenue", S, "revenue", "매출액. 분기봉과 년봉에서만 있다."),
+    entry("operating_income", S, "operating_income", "영업이익. 분기봉과 년봉에서만 있다."),
+    entry("owner_roe", S, "owner_roe", "지배주주 ROE(%). 분기봉과 년봉에서만 있다."),
+    entry("investing_cash_flow", S, "investing_cash_flow", "투자활동 현금흐름. 분기봉과 년봉에서만 있다."),
+    entry("dps", S, "dps", "주당 배당금. 년봉에서만 있다."),
+    entry("debt_ratio", S, "debt_ratio", "부채비율(%). 분기봉과 년봉에서만 있다."),
+    entry("time", S, "time", "봉이 시작한 한국 시각. 2026년 12월 26일 9시 5분이면 202612260905다."),
     entry("sma", F, "sma(x, n)", "n봉 단순 이동평균. 차트 이평선과 같은 값이다."),
     entry("ema", F, "ema(x, n)", "n봉 지수 이동평균. 처음 n봉의 단순 평균으로 시작한다."),
     entry("wma", F, "wma(x, n)", "n봉 가중 이동평균. 최근 봉일수록 무겁다."),
@@ -70,6 +97,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("highest", F, "highest(x, n)", "n봉 최고값(이번 봉 포함)."),
     entry("lowest", F, "lowest(x, n)", "n봉 최저값(이번 봉 포함)."),
     entry("sum", F, "sum(x, n)", "n봉 합."),
+    entry("cum", F, "cum(x)", "차트의 첫 봉부터 더한 값. 값이 없는 봉은 건너뛴다."),
     entry("change", F, "change(x, n=1)", "n봉 전과의 차이."),
     entry("pct_change", F, "pct_change(x, n=1)", "n봉 전 대비 변화율(%)."),
     entry("shift", F, "shift(x, n)", "n봉 전 값. n은 0 이상이고, 음수는 미래참조라 막는다. x.shift(n)으로도 쓴다."),
@@ -138,7 +166,9 @@ const fn unavailable(name: &'static str, reason: &'static str) -> Unavailable {
 const CONDITION_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 조건이 맞는 봉을 보려면 `plot(조건, \"이름\")`으로 그리세요. 사고파는 시험은 백테스트에서 합니다.";
 const TRADING_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 이 줄을 지우고 `plot(값, \"이름\")`으로 그릴 값만 남기세요. 사고파는 시험은 백테스트에서 합니다.";
 const INDEX_HINT: &str = "지수는 백테스트에서만 계산합니다. 지표에서는 `close`처럼 이 종목의 재료를 쓰세요.";
+const WHALE_HINT: &str = "지표에는 봉마다의 고래 순매수가 없습니다. 그날 처음부터 더한 `whale_day`나 `program_net`을 쓰세요.";
 const FLOW_HINT: &str = "지표에는 아직 없는 재료입니다. `program_net`이나 `volume`을 쓰세요.";
+const CHART_ONLY_HINT: &str = "차트 지표에서만 쓰는 재료라 백테스트에서는 계산할 수 없습니다.";
 const RANK_HINT: &str = "모든 종목을 함께 보는 순위라 지표에서는 계산할 수 없습니다. `highest(x, n)`처럼 이 종목의 지난 봉과 견주세요.";
 
 pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
@@ -161,7 +191,7 @@ pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
     unavailable("kospi", INDEX_HINT),
     unavailable("kosdaq", INDEX_HINT),
     unavailable("market_cap", "시가총액은 백테스트에서만 계산합니다. 지표에서는 `close`나 `value`를 쓰세요."),
-    unavailable("whale_net", FLOW_HINT),
+    unavailable("whale_net", WHALE_HINT),
     unavailable("vi_count", FLOW_HINT),
     unavailable("rank_top", RANK_HINT),
     unavailable("rank_pct", RANK_HINT),
@@ -174,13 +204,13 @@ const INDICATOR_ENTRIES: &[Entry] = &[
     entry("ichimoku_span_a", F, "ichimoku_span_a(conversion=9, base=26)", "일목 선행스팬 A. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("param", T, "param(default, lo, hi, step=, label=)", "차트 설정에서 바꿀 수 있는 숫자. 바꾼 값은 그 차트에만 적용한다."),
-    entry("plot", T, "plot(x, label, shift=0)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮긴다."),
+    entry("plot", T, "plot(x, label, shift=0, own_scale=False)", "차트에 x를 선이나 막대로 그린다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓴다."),
 ];
 
 impl Mode {
     pub fn unavailable(self, name: &str) -> Option<&'static str> {
         match self {
-            Mode::Strategy => None,
+            Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT),
             Mode::Indicator => INDICATOR_UNAVAILABLE.iter().find(|u| u.name == name).map(|u| u.reason),
         }
     }

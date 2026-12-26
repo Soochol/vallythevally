@@ -111,6 +111,7 @@ impl<'a> Bars<'a> {
             SeriesField::ProgramNet => market()?.program_net,
             SeriesField::WhaleNet => market()?.whale_net,
             SeriesField::ViCount => market()?.vi_count,
+            chart_only => return Err(ExecError::NoMarketData(chart_only.name())),
         })
     }
 }
@@ -405,6 +406,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Builtin::Highest => window(k::highest)?,
             Builtin::Lowest => window(k::lowest)?,
             Builtin::Sum => window(k::sum)?,
+            Builtin::Cum => Column::Series(k::cum(&self.series(arg(0), len))),
             Builtin::Shift => Column::Series(k::shift(&self.series(arg(0), len), self.length(arg(1), name, 0.0)?)),
             Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist => {
                 let x = self.series(arg(0), len);

@@ -71,6 +71,18 @@ impl Phrases<'_> {
         text
     }
 
+    fn operand(&self, parent: BinaryOp, id: ExprId, right: bool) -> String {
+        let written = self.raw(id);
+        let grouped = match self.graph.node(id) {
+            Node::Arith(op, ..) if self.graph.ty(id).is_series() => {
+                let (own, outer) = (binding(*op), binding(parent));
+                own < outer || (own == outer && right && !(*op == parent && matches!(parent, BinaryOp::Add | BinaryOp::Mul)))
+            }
+            _ => false,
+        };
+        if grouped { format!("({written})") } else { written }
+    }
+
     fn raw_inner(&self, id: ExprId) -> String {
         if let Some(n) = self.number(id).filter(|_| matches!(self.graph.node(id), Node::Number(_) | Node::Param(_) | Node::Neg(_) | Node::Arith(..)) && !self.graph.ty(id).is_series()) {
             return n;
@@ -94,7 +106,7 @@ impl Phrases<'_> {
                     BinaryOp::Mod => "나머지",
                     BinaryOp::Pow => "^",
                 };
-                format!("{} {symbol} {}", self.raw(a), self.raw(b))
+                format!("{} {symbol} {}", self.operand(op, a, false), self.operand(op, b, true))
             }
             Node::Compare(op, a, b) => {
                 let (a, b) = (self.raw(a), self.raw(b));
@@ -143,6 +155,7 @@ impl Phrases<'_> {
             Builtin::Highest => format!("{} {} 최고값", n(1), x(0)),
             Builtin::Lowest => format!("{} {} 최저값", n(1), x(0)),
             Builtin::Sum => format!("{} {} 합", n(1), x(0)),
+            Builtin::Cum => format!("{} 누적", x(0)),
             Builtin::Shift => match self.number(args[1]).as_deref() {
                 Some("0") => x(0),
                 Some("1") => format!("전 봉 {}", x(0)),
@@ -181,6 +194,33 @@ fn series_name(field: SeriesField) -> &'static str {
         SeriesField::ProgramNet => "프로그램 순매수",
         SeriesField::WhaleNet => "고래 순매수",
         SeriesField::ViCount => "VI 발동 횟수",
+        SeriesField::ProgramDay => "프로그램 당일 누적 순매수",
+        SeriesField::ProgramQty => "프로그램 순매수 수량",
+        SeriesField::ProgramQtyDay => "프로그램 당일 누적 순매수 수량",
+        SeriesField::ProgramShare => "프로그램 비중",
+        SeriesField::ForeignNet => "외국인 순매수",
+        SeriesField::InstitutionNet => "기관 순매수",
+        SeriesField::ForeignBrokerNet => "외국계 창구 순매수 수량",
+        SeriesField::ForeignBrokerDay => "외국계 창구 당일 누적 순매수 수량",
+        SeriesField::WhaleDay => "초대형 체결 당일 누적 순매수",
+        SeriesField::LargeDay => "대형 체결 당일 누적 순매수",
+        SeriesField::MidDay => "중형 체결 당일 누적 순매수",
+        SeriesField::RetailDay => "소형 체결 당일 누적 순매수",
+        SeriesField::TradeSpeed => "초당 체결 건수",
+        SeriesField::TradeAmount => "체결대금",
+        SeriesField::BuyRatio => "매수 체결 비율",
+        SeriesField::TradeStrength => "체결강도",
+        SeriesField::AskTotal => "매도 총잔량",
+        SeriesField::BidTotal => "매수 총잔량",
+        SeriesField::AskTotalWon => "매도 총잔량 금액",
+        SeriesField::BidTotalWon => "매수 총잔량 금액",
+        SeriesField::Revenue => "매출액",
+        SeriesField::OperatingIncome => "영업이익",
+        SeriesField::OwnerRoe => "지배주주 ROE",
+        SeriesField::InvestingCashFlow => "투자활동 현금흐름",
+        SeriesField::Dps => "주당 배당금",
+        SeriesField::DebtRatio => "부채비율",
+        SeriesField::Time => "봉 시각",
     }
 }
 
@@ -198,6 +238,14 @@ fn period_name(period: Period) -> &'static str {
         Period::Month => "월봉",
         Period::Quarter => "분기봉",
         Period::Year => "년봉",
+    }
+}
+
+fn binding(op: BinaryOp) -> u8 {
+    match op {
+        BinaryOp::Add | BinaryOp::Sub => 0,
+        BinaryOp::Mul | BinaryOp::Div | BinaryOp::FloorDiv | BinaryOp::Mod => 1,
+        BinaryOp::Pow => 2,
     }
 }
 
@@ -222,7 +270,8 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
                 ahead @ 1.. => format!(", {ahead}봉 앞으로 옮겨"),
                 behind => format!(", {}봉 뒤로 옮겨", behind.unsigned_abs()),
             };
-            SummaryLine { line: plot.span.start.line, text: format!("차트에 그리기: {}{moved}", phrases.phrase(plot.value)) }
+            let scaled = if plot.own_scale { ", 눈금은 따로" } else { "" };
+            SummaryLine { line: plot.span.start.line, text: format!("차트에 그리기: {}{moved}{scaled}", phrases.phrase(plot.value)) }
         })
         .collect()
 }

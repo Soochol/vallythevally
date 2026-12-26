@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
+import { coloredByValue, customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { paramProblem } from "./paramProblem";
 import type { IndicatorConfig } from "../../chart/settings";
@@ -83,7 +83,7 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
   const more = useColorMore();
   const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, plot.label) ?? {};
   const view = chosen.view ?? plot.view;
-  const toned = view === "bar" && plot.tone !== "none";
+  const toned = coloredByValue(plot, view);
   const patch = (next: CustomPlotStyle) =>
     useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [plot.label]: next } } });
   const { color: _color, ...uncolored } = chosen;

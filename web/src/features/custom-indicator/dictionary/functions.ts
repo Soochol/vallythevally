@@ -45,6 +45,8 @@ export const FUNCTIONS: readonly DictionaryEntry[] = [
     description: "최근 봉일수록 1, 2, 3…처럼 차례로 큰 비중을 주는 평균입니다.", use: "단순 평균은 느리고 지수 평균은 너무 민감할 때 씁니다.", synonyms: "이평 가중이평 ma 평균", related: ["sma", "ema"] }),
   define({ name: "sum", ko: "합계", group: "합과 최고·최저", insert: "sum(program_net, 20)", args: [series("program_net", "더할 값. 보통 program_net, value"), bars("보통 5, 20, 60", "20")],
     description: "최근 n봉의 값을 모두 더합니다.", use: "며칠 동안 얼마나 사고팔았는지처럼 쌓인 양을 볼 때 씁니다.", synonyms: "누적 더하기 순매수합", related: ["sma", "count"] }),
+  define({ name: "cum", ko: "처음부터 합계", group: "합과 최고·최저", insert: "cum(program_net)", args: [series("program_net", "더할 값. 보통 순매수나 거래량")],
+    description: "차트의 첫 봉부터 그 봉까지 모두 더합니다. 값이 없는 봉은 건너뜁니다.", use: "순매수가 쌓여 가는 모습이나 거래량으로 무게를 둔 평균 가격을 만들 때 씁니다.", synonyms: "누적 누계 쌓기 VWAP", related: ["sum", "time"] }),
   define({ name: "highest", ko: "최고값", group: "합과 최고·최저", insert: "highest(high, 60)", args: [series("high", "보통 고가 high"), bars("52주 신고가는 일봉으로 약 250", "60")], onPrice: true,
     description: "최근 n봉 가운데 가장 큰 값입니다. 오늘 봉도 포함합니다.", use: "신고가 선을 긋거나 고점에서 얼마나 내려왔는지 볼 때 씁니다.", synonyms: "신고가 고점 전고점 저항 돌파 박스", related: ["lowest", "shift"] }),
   define({ name: "lowest", ko: "최저값", group: "합과 최고·최저", insert: "lowest(low, 60)", args: [series("low", "보통 저가 low"), bars("보통 20, 60", "60")], onPrice: true,

@@ -1,4 +1,5 @@
 import type { Period } from "../../api/generated/Period";
+import type { MaterialColumns } from "./materials";
 import type { Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
 
 export interface Engine {
@@ -17,7 +18,7 @@ export interface Wasm {
 }
 
 export interface ScriptRuntime {
-  newEngine(request: ScriptRequest, cols: Columns, program: Float64Array): Engine;
+  newEngine(request: ScriptRequest, cols: Columns, materials: MaterialColumns): Engine;
 }
 
 export interface ScriptHost {
@@ -74,7 +75,7 @@ export class Engines {
       case "create":
         return { type: "created", chart: msg.chart, results: this.create(msg) };
       case "bar":
-        return { type: "tail", chart: msg.chart, results: this.bar(msg.chart, msg.kind, [...msg.bar, msg.program ?? Number.NaN]) };
+        return { type: "tail", chart: msg.chart, results: this.bar(msg.chart, msg.kind, [...msg.bar, msg.materials ?? {}]) };
       case "drop":
         this.drop(msg.chart, msg.ids);
         return null;
@@ -138,7 +139,7 @@ export class Engines {
 
   private build(msg: Create, request: EngineRequest): Held {
     let engine: Engine;
-    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.program?.cols ?? new Float64Array());
+    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.materials?.cols ?? {});
     else {
       const errors = this.wasm.specErrors(request.spec);
       if (errors) throw new EngineFailure("spec", errors.join(" "));
@@ -151,7 +152,7 @@ export class Engines {
       const up = Array.from(msg.cols.c, (c, i) => c >= msg.cols.o[i]!);
       let current: Held["current"] = null;
       if (msg.current) {
-        current = { t: msg.current[0], values: Array.from(engine.preview(...msg.current, msg.program?.current ?? Number.NaN)) };
+        current = { t: msg.current[0], values: Array.from(engine.preview(...msg.current, msg.materials?.current ?? {})) };
         times.push(msg.current[0]);
         up.push(msg.current[4] >= msg.current[1]);
       }

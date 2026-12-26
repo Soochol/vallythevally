@@ -213,6 +213,10 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 fn reserved(name: &str) -> bool {
+    !builtins::can_be_renamed(name) && language_name(name)
+}
+
+fn language_name(name: &str) -> bool {
     SeriesField::from_name(name).is_some()
         || builtins::signature(name).is_some()
         || StrategyFunction::from_name(name).is_some()
@@ -867,7 +871,7 @@ impl<'m> Checker<'m> {
         if builtins::BLOCKED_CALLS.contains(&name) {
             return self.fail(span, Category::Blocked(Blocked::Escape), format!("{} 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다.", topic(name)));
         }
-        if reserved(name) {
+        if language_name(name) {
             return self.fail(span, Category::Invalid, format!("{} 함수입니다. `{name}(…)`처럼 부르세요.", topic(name)));
         }
         self.unknown_name(name, span, locals)
@@ -1592,14 +1596,15 @@ impl<'m> Checker<'m> {
     fn indicator_plot(&mut self, args: &[Arg], span: Span) -> Check<()> {
         let evaluated = self.evaluate_args(args, None);
         let f = StrategyFunction::Plot;
-        let slots = self.bind(f.name(), &["x", "label", "shift"], f.positional(), evaluated, span)?;
+        let slots = self.bind(f.name(), &["x", "label", "shift", "own_scale"], f.positional(), evaluated, span)?;
         let mut slots = slots.into_iter();
         let mut next = move || slots.next().flatten();
-        let (x_slot, label_slot, shift_slot) = (next(), next(), next());
+        let (x_slot, label_slot, shift_slot, own_scale_slot) = (next(), next(), next(), next());
         let value = self.required(f, x_slot, "x", span).and_then(|(value, arg_span)| self.as_expr(value, arg_span));
         let label = self.plot_label(label_slot, span);
         let shift = self.plot_shift(shift_slot);
-        let (value, label, shift) = (value?, label?, shift?);
+        let own_scale = self.plot_own_scale(own_scale_slot);
+        let (value, label, shift, own_scale) = (value?, label?, shift?, own_scale?);
         if label.trim().is_empty() {
             return self.fail(span, Category::Invalid, "`plot`의 이름이 비었습니다. 선을 알아볼 이름을 적으세요.");
         }
@@ -1608,7 +1613,7 @@ impl<'m> Checker<'m> {
         }
         self.plot_room(self.plots.len(), span)?;
         self.expand(&[value], span)?;
-        self.plots.push(Plot { value, label, shift, span });
+        self.plots.push(Plot { value, label, shift, own_scale, span });
         Ok(())
     }
 
@@ -1625,6 +1630,15 @@ impl<'m> Checker<'m> {
         }
         self.integer_in(id, span, what, -limits::PLOT_SHIFT_MAX, limits::PLOT_SHIFT_MAX)?;
         Ok(self.graph.constant(id).map_or(0, |v| v as i32))
+    }
+
+    fn plot_own_scale(&mut self, slot: Option<(Value, Span)>) -> Check<bool> {
+        let Some((value, span)) = slot else { return Ok(false) };
+        let id = self.as_expr(value, span)?;
+        match self.graph.node(id) {
+            Node::Bool(own) => Ok(*own),
+            _ => self.fail(span, Category::Invalid, "`plot`의 `own_scale`은 `True`나 `False`입니다."),
+        }
     }
 
     fn required_value(&mut self, function: &str, slot: Option<(Value, Span)>, param: &str, span: Span) -> Check<(Value, Span)> {

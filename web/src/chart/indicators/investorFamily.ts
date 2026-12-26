@@ -30,6 +30,7 @@ import {
   specName,
 } from "./kinds";
 import type { IndicatorRow, LegendValue } from "./layer";
+import { type InvestorMaterial, usesFamily } from "./materials";
 
 export type InvestorFeedState = "loading" | "ready" | "unsupported" | "failed";
 
@@ -81,6 +82,9 @@ interface SeriesCacheEntry {
   readonly data: InvestorFlowSeriesData;
 }
 
+const FLOW_IN_EOK = { view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok" } as const;
+const WON_PER_EOK = 1e8;
+
 export class InvestorFlowController {
   private readonly fetchHistory: (
     symbol: SymbolCode,
@@ -120,7 +124,7 @@ export class InvestorFlowController {
   syncFeeds(): void {
     const target = this.target;
     const configs = this.host.configs();
-    const hasInvestor = configs.some((c) => isInvestorFlow(c.spec) && c.visible);
+    const hasInvestor = configs.some((c) => (isInvestorFlow(c.spec) || usesFamily(c.spec, "investor")) && c.visible);
     const eligible = target !== null && !isIndexCode(target.symbol) && !isIntraday(target.period);
 
     this.active = eligible && hasInvestor;
@@ -186,6 +190,16 @@ export class InvestorFlowController {
     const data = buildInvestorSeries(bars, period, this.daysByDate, this.estimatedDays, party, config.spec);
     this.seriesCache.set(config.id, { rev: this.rev, bars, barsLen: bars.length, lastBar, period, spec: config.spec, data });
     return data;
+  }
+
+  material(name: InvestorMaterial, bars: readonly Bar[]): Float64Array {
+    const foreign = name === "foreign_net";
+    const spec: InvestorFlowSpec = { kind: foreign ? "foreignFlow" : "institutionFlow", ...FLOW_IN_EOK };
+    const points = buildInvestorSeries(bars, this.target?.period ?? "D", this.daysByDate, this.estimatedDays, foreign ? "foreign" : "institution", spec).byTime;
+    return Float64Array.from(bars, (bar) => {
+      const entry = points.get(bar.t);
+      return entry ? Math.round(entry.bar * WON_PER_EOK) : Number.NaN;
+    });
   }
 
   row(

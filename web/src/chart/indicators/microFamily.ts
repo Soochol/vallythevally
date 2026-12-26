@@ -38,6 +38,7 @@ import {
   buildProgramFlowSeries,
   formatFlowValue,
   formatMillionWonValue,
+  type ProgramFlowEntry,
   type ProgramFlowSeriesData,
 } from "./flowSeries";
 import {
@@ -60,7 +61,7 @@ import {
   specLines,
   specName,
 } from "./kinds";
-import { usesProgramNet } from "./custom";
+import { type ForeignBrokerMaterial, type ProgramMaterial, type TapeMaterial, type TierMaterial, usesFamily, usesProgramShare } from "./materials";
 import type { IndicatorRow, LegendValue } from "./layer";
 import {
   applyLiveTradeToTape,
@@ -72,7 +73,32 @@ import {
 } from "./tapeVelocity";
 
 const PROGRAM_WON_SPEC: ProgramFlowSpec = { kind: "programFlow", view: "oscillator", displayMode: "histogram", aggregation: "bar", unit: "eok", showShare: false };
+const PROGRAM_SHARES_SPEC: ProgramFlowSpec = { ...PROGRAM_WON_SPEC, unit: "shares" };
+const FOREIGN_BROKER_SPEC: ForeignBrokerFlowSpec = { kind: "foreignBrokerFlow", view: "oscillator", source: "auto", displayMode: "histogram" };
 const WON_PER_EOK = 1e8;
+const WON_PER_MILLION = 1e6;
+
+const TIER_VALUE: Record<TierMaterial, (point: TickCvdPoint) => number> = {
+  whale_day: (point) => point.whaleNetMillionWon * WON_PER_MILLION,
+  large_day: (point) => point.largeNetMillionWon * WON_PER_MILLION,
+  mid_day: (point) => point.midNetMillionWon * WON_PER_MILLION,
+  retail_day: (point) => point.retailNetMillionWon * WON_PER_MILLION,
+};
+
+const TAPE_VALUE: Record<TapeMaterial, (point: TapeVelocityPoint) => number | undefined> = {
+  trade_speed: (point) => point.tps,
+  trade_amount: (point) => point.turnoverMillionWon * WON_PER_MILLION,
+  buy_ratio: (point) => point.buyRatioPct,
+  trade_strength: (point) => point.strength,
+};
+
+const PROGRAM_VALUE: Record<ProgramMaterial, { readonly spec: ProgramFlowSpec; readonly dayOnly?: true; readonly read: (entry: ProgramFlowEntry) => number | null }> = {
+  program_net: { spec: PROGRAM_WON_SPEC, read: (entry) => Math.round(entry.bar * WON_PER_EOK) },
+  program_day: { spec: PROGRAM_WON_SPEC, dayOnly: true, read: (entry) => Math.round(entry.cum * WON_PER_EOK) },
+  program_qty: { spec: PROGRAM_SHARES_SPEC, read: (entry) => entry.bar },
+  program_qty_day: { spec: PROGRAM_SHARES_SPEC, dayOnly: true, read: (entry) => entry.cum },
+  program_share: { spec: PROGRAM_WON_SPEC, read: (entry) => entry.sharePct },
+};
 
 export const MID_MIN_WON = 5_000_000;
 export const LARGE_MIN_WON = 30_000_000;
@@ -538,11 +564,11 @@ export class MicroIndicatorController {
     const configs = this.host.configs();
     const programEligible = target !== null && !isIndexCode(target.symbol);
     const intradayEligible = programEligible && isIntraday(target.period);
-    const hasCvd = configs.some((c) => isTickCvd(c.spec) && c.visible);
-    const hasProgram = configs.some((c) => (isProgramFlow(c.spec) || usesProgramNet(c.spec)) && c.visible);
-    const hasProgramShare = configs.some((c) => isProgramFlow(c.spec) && c.visible && c.spec.showShare);
-    const hasTape = configs.some((c) => isTapeVelocity(c.spec) && c.visible);
-    const hasForeignBroker = configs.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
+    const hasCvd = configs.some((c) => (isTickCvd(c.spec) || usesFamily(c.spec, "tier")) && c.visible);
+    const hasProgram = configs.some((c) => (isProgramFlow(c.spec) || usesFamily(c.spec, "program")) && c.visible);
+    const hasProgramShare = configs.some((c) => c.visible && (isProgramFlow(c.spec) ? c.spec.showShare : usesProgramShare(c.spec)));
+    const hasTape = configs.some((c) => (isTapeVelocity(c.spec) || usesFamily(c.spec, "tape")) && c.visible);
+    const hasForeignBroker = configs.some((c) => (isForeignBrokerFlow(c.spec) || usesFamily(c.spec, "foreignBroker")) && c.visible);
     const prevShareActive = this.programShareActive;
 
     this.cvdActive = intradayEligible && hasCvd;
@@ -827,13 +853,45 @@ export class MicroIndicatorController {
     return { id: config.id, name: specName(config.spec), color: primary, values, state: "ok", panel };
   }
 
-  programWonFor(bars: readonly Bar[]): Float64Array {
+  programMaterials(names: readonly ProgramMaterial[], bars: readonly Bar[]): Float64Array[] {
     const period = this.target?.period ?? "1m";
-    const points = buildProgramFlowSeries(bars, period, this.program.points, this.programLiveLatestT(), PROGRAM_WON_SPEC).byTime;
-    return Float64Array.from(bars, (bar) => {
-      const entry = points.get(bar.t);
-      return entry ? Math.round(entry.bar * WON_PER_EOK) : Number.NaN;
+    const built = new Map<ProgramFlowSpec, ProgramFlowSeriesData["byTime"]>();
+    return names.map((name) => {
+      const { spec, dayOnly, read } = PROGRAM_VALUE[name];
+      if (dayOnly && !isIntraday(period)) return new Float64Array(bars.length).fill(Number.NaN);
+      const points = built.get(spec) ?? buildProgramFlowSeries(bars, period, this.program.points, this.programLiveLatestT(), spec).byTime;
+      built.set(spec, points);
+      return Float64Array.from(bars, (bar) => {
+        const entry = points.get(bar.t);
+        return entry ? read(entry) ?? Number.NaN : Number.NaN;
+      });
     });
+  }
+
+  tierMaterial(name: TierMaterial, bars: readonly Bar[]): Float64Array {
+    const read = TIER_VALUE[name];
+    return Float64Array.from(bars, (bar) => {
+      const point = this.cvd.points.get(bar.t);
+      return point ? read(point) : Number.NaN;
+    });
+  }
+
+  tapeMaterial(name: TapeMaterial, bars: readonly Bar[]): Float64Array {
+    const read = TAPE_VALUE[name];
+    return Float64Array.from(bars, (bar) => {
+      const point = this.tape.points.get(bar.t);
+      return point ? read(point) ?? Number.NaN : Number.NaN;
+    });
+  }
+
+  foreignBrokerMaterials(names: readonly ForeignBrokerMaterial[], bars: readonly Bar[]): Float64Array[] {
+    const points = buildForeignBrokerFlowSeries(bars, this.foreignBroker.points, this.foreignBrokerLiveLatestT(), FOREIGN_BROKER_SPEC).byTime;
+    return names.map((name) =>
+      Float64Array.from(bars, (bar) => {
+        const entry = points.get(bar.t);
+        return entry ? (name === "foreign_broker_net" ? entry.bar : entry.cum) : Number.NaN;
+      }),
+    );
   }
 
   programSeriesFor(config: IndicatorConfig): ProgramFlowSeriesData {

@@ -1,8 +1,12 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomIndicatorPlotView } from "../../api/generated/CustomIndicatorPlotView";
+import type { Period } from "../../api/generated/Period";
+import { baselineLineWidth, effectiveBarOpacity } from "../../chart/indicators/flowLook";
 import { ichimokuLineWidth } from "../../chart/indicators/ichimokuCloud";
-import { GUIDE_COLOR_TOKEN, isDashedIndicatorColor, KINDS, LINE_LABEL, partColor, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
+import { FINANCIAL_LABEL, GUIDE_COLOR_TOKEN, isDashedIndicatorColor, isFinancialBar, KINDS, LINE_LABEL, partColor, type FinancialSpec, type FlowView, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
 import { barOpacityOf, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
+import { kstIsoMinute } from "../../lib/kst";
+import { isIntraday } from "../../lib/time";
 import { freshName } from "./code/names";
 import { MAX_PLOTS, quoted } from "./code/plots";
 import type { PlotLook } from "./types";
@@ -26,6 +30,7 @@ interface Line {
   readonly expression: string;
   readonly label: string;
   readonly shift?: number;
+  readonly ownScale?: boolean;
   readonly look: Omit<PlotLook, "label">;
 }
 
@@ -61,34 +66,156 @@ function ichimokuLines(config: IndicatorConfig, spec: SpecOf<"ichimoku">): Line[
   ];
 }
 
-function linesOf(config: IndicatorConfig): Line[] | null {
+interface Drawing {
+  readonly setup?: readonly string[];
+  readonly lines: readonly Line[];
+}
+
+const drawing = (...lines: readonly Line[]): Drawing => ({ lines });
+
+const bySign = (expression: string, label: string, width: number, view: CustomIndicatorPlotView, ownScale = false): Line => ({ expression, label, ownScale, look: look(null, width, view) });
+
+function flowViewLines(config: IndicatorConfig, view: FlowView, bar: readonly [string, string], level: readonly [string, string]): Line[] {
+  const width = baselineLineWidth(config);
+  switch (view) {
+    case "oscillator":
+      return [bySign(...bar, 1, "bar")];
+    case "lineOscillator":
+      return [bySign(...bar, 1, "bar", true), bySign(...level, width, "line")];
+    default:
+      return [bySign(...level, width, view)];
+  }
+}
+
+function programLines(config: IndicatorConfig, spec: SpecOf<"programFlow">, period: Period): Line[] {
+  const bar = spec.unit === "shares" ? "program_qty" : "program_net";
+  const day = spec.unit === "shares" ? "program_qty_day" : "program_day";
+  const flow = flowViewLines(config, spec.view, [bar, LINE_LABEL.flowBar], [isIntraday(period) ? day : `cum(${bar})`, LINE_LABEL.flowCum]);
+  return spec.showShare ? [...flow, { ...colored(config, "programShare", "program_share"), ownScale: true }] : flow;
+}
+
+function investorLines(config: IndicatorConfig, spec: SpecOf<"foreignFlow" | "institutionFlow">): Line[] {
+  const net = spec.kind === "foreignFlow" ? "foreign_net" : "institution_net";
+  const bar = spec.unit === "shares" ? `${net} / close` : net;
+  return flowViewLines(config, spec.view, [bar, LINE_LABEL.flowBar], [`cum(${bar})`, LINE_LABEL.flowCum]);
+}
+
+const TIERS = [
+  ["showWhale", "cvdWhale", "whale_day"],
+  ["showLarge", "cvdLarge", "large_day"],
+  ["showMid", "cvdMid", "mid_day"],
+  ["showRetail", "cvdRetail", "retail_day"],
+] as const;
+
+const TAPE_BARS = {
+  tps: ["trade_speed", "체결속도"],
+  turnover: ["trade_amount", "체결대금"],
+  buyRatio: ["buy_ratio", "매수우위"],
+} as const satisfies Record<SpecOf<"tapeVelocity">["metric"], readonly [string, string]>;
+
+function tapeLines(config: IndicatorConfig, spec: SpecOf<"tapeVelocity">): Line[] {
+  const [material, label] = TAPE_BARS[spec.metric];
+  const speed: Line = { expression: material, label, look: look(null, 1, "bar") };
+  return spec.showStrength ? [speed, { ...colored(config, "tapeStrength", "trade_strength"), ownScale: true }] : [speed];
+}
+
+function quoteTotalLines(config: IndicatorConfig, spec: SpecOf<"quoteTotals">): Line[] {
+  const [ask, bid] = spec.unit === "won" ? ["ask_total_won", "bid_total_won"] : ["ask_total", "bid_total"];
+  if (spec.view !== "split") {
+    return [{ expression: `${ask} - ${bid}`, label: "매도 - 매수", look: look(partColor(spec, config.style.colors, "quoteAsk"), baselineLineWidth(config), spec.view === "net" ? "area" : "line") }];
+  }
+  const side = (part: "quoteAsk" | "quoteBid", material: string): Line => {
+    const line = colored(config, part, material);
+    return { ...line, look: { ...line.look, width: baselineLineWidth(config) } };
+  };
+  return [...(spec.showAsk ? [side("quoteAsk", ask!)] : []), ...(spec.showBid ? [side("quoteBid", bid!)] : [])];
+}
+
+function anchoredVwap(config: IndicatorConfig, spec: SpecOf<"anchoredVwap">): Drawing | null {
+  if (spec.anchorPreset !== "open" && spec.anchorPreset !== "custom") return null;
+  const anchor = spec.anchorPreset === "custom" ? spec.anchorTime : null;
+  const amount = anchor === null ? "volume" : "amount";
+  const average = [
+    `price = ${spec.priceSource === "close" ? "close" : "(high + low + close) / 3"}`,
+    ...(anchor === null ? [] : [`amount = volume if time >= ${kstIsoMinute(anchor).replace(/\D/g, "")} else 0`]),
+    `vwap = cum(price * ${amount}) / cum(${amount})`,
+  ];
+  const center = colored(config, "avwap", "vwap");
+  if (!spec.showBands) return { setup: average, lines: [center] };
+  return {
+    setup: [...average, `sd = sqrt(max(cum(price * price * ${amount}) / cum(${amount}) - vwap * vwap, 0))`],
+    lines: [
+      center,
+      colored(config, "avwapUpper1", "vwap + sd"),
+      colored(config, "avwapLower1", "vwap - sd"),
+      colored(config, "avwapUpper2", "vwap + sd * 2"),
+      colored(config, "avwapLower2", "vwap - sd * 2"),
+    ],
+  };
+}
+
+function financialLine(config: IndicatorConfig, { kind }: FinancialSpec): Line {
+  const label = FINANCIAL_LABEL[kind];
+  return isFinancialBar(kind) ? bySign(kind, label, 1, "bar") : colored(config, "financial", kind, label);
+}
+
+function drawingOf(config: IndicatorConfig, period: Period): Drawing | null {
   const { spec } = config;
   switch (spec.kind) {
     case "bollinger": {
       const band = `(close, ${spec.period}, ${spec.k})`;
-      return [colored(config, "upper", `bb_upper${band}`), colored(config, "middle", `bb_mid${band}`), colored(config, "lower", `bb_lower${band}`)];
+      return drawing(colored(config, "upper", `bb_upper${band}`), colored(config, "middle", `bb_mid${band}`), colored(config, "lower", `bb_lower${band}`));
     }
     case "ichimoku":
-      return ichimokuLines(config, spec);
+      return drawing(...ichimokuLines(config, spec));
     case "volume": {
       const volume: Line = { expression: "volume", label: LINE_LABEL.volume, look: look(null, config.style.width, "bar") };
-      return spec.maPeriod === null ? [volume] : [volume, colored(config, "ma", `sma(volume, ${spec.maPeriod})`)];
+      return spec.maPeriod === null ? drawing(volume) : drawing(volume, colored(config, "ma", `sma(volume, ${spec.maPeriod})`));
     }
     case "rsi": {
       const rsi = `rsi(close, ${spec.period})`;
       const signal = spec.signal === null ? [] : [colored(config, "signal", `sma(${rsi}, ${spec.signal})`)];
-      return [colored(config, "rsi", rsi), ...signal, guide(70), guide(30)];
+      return drawing(colored(config, "rsi", rsi), ...signal, guide(70), guide(30));
     }
     case "macd": {
       const macd = `(close, ${spec.fast}, ${spec.slow}, ${spec.signal})`;
       const histogram: Line = { expression: `macd_hist${macd}`, label: LINE_LABEL.histogram, look: look(null, config.style.width, "bar") };
-      return [colored(config, "macd", `macd${macd}`), colored(config, "signal", `macd_signal${macd}`), histogram];
+      return drawing(colored(config, "macd", `macd${macd}`), colored(config, "signal", `macd_signal${macd}`), histogram);
     }
     case "stochSlow": {
       const stoch = `(${spec.k}, ${spec.d}, ${spec.smooth})`;
-      return [colored(config, "k", `stoch_k${stoch}`), colored(config, "d", `stoch_d${stoch}`), guide(80), guide(20)];
+      return drawing(colored(config, "k", `stoch_k${stoch}`), colored(config, "d", `stoch_d${stoch}`), guide(80), guide(20));
     }
-    default:
+    case "programFlow":
+      return drawing(...programLines(config, spec, period));
+    case "foreignFlow":
+    case "institutionFlow":
+      return drawing(...investorLines(config, spec));
+    case "foreignBrokerFlow":
+      if (spec.source !== "auto") return null;
+      return drawing(...flowViewLines(config, spec.view, ["foreign_broker_net", LINE_LABEL.foreignBrokerBar], ["foreign_broker_day", LINE_LABEL.foreignBrokerCum]));
+    case "tickCvd":
+      return drawing(...TIERS.flatMap(([shown, part, material]) => (spec[shown] ? [colored(config, part, material)] : [])));
+    case "tapeVelocity":
+      return drawing(...tapeLines(config, spec));
+    case "quoteTotals":
+      return drawing(...quoteTotalLines(config, spec));
+    case "quoteRatio":
+      return drawing({ expression: "ask_total / bid_total", label: LINE_LABEL.quoteRatio, look: look(partColor(spec, config.style.colors, "ask"), config.style.width) }, guide(1));
+    case "anchoredVwap":
+      return anchoredVwap(config, spec);
+    case "revenue":
+    case "operating_income":
+    case "owner_roe":
+    case "investing_cash_flow":
+    case "dps":
+    case "debt_ratio":
+      return drawing(financialLine(config, spec));
+    case "ma":
+    case "volumeProfile":
+    case "quoteDepth":
+    case "freshWall":
+    case "custom":
       return null;
   }
 }
@@ -115,7 +242,7 @@ function movingAverages(configs: readonly IndicatorConfig[]): Line[] {
   });
 }
 
-const plotStatement = ({ expression, label, shift = 0 }: Line) => `plot(${expression}, ${quoted(label)}${shift === 0 ? "" : `, shift=${shift}`})`;
+const plotStatement = ({ expression, label, shift = 0, ownScale = false }: Line) => `plot(${expression}, ${quoted(label)}${shift === 0 ? "" : `, shift=${shift}`}${ownScale ? ", own_scale=True" : ""})`;
 
 function carriedStyle(config: IndicatorConfig): BuiltinSource["style"] {
   switch (config.spec.kind) {
@@ -125,22 +252,29 @@ function carriedStyle(config: IndicatorConfig): BuiltinSource["style"] {
       return { barOpacity: barOpacityOf(config.style, config.spec.kind) };
     case "macd":
       return { barOpacity: HISTOGRAM_OPACITY };
+    case "programFlow":
+    case "foreignFlow":
+    case "institutionFlow":
+    case "foreignBrokerFlow":
+    case "tapeVelocity":
+      return { barOpacity: effectiveBarOpacity(config) };
     default:
       return {};
   }
 }
 
-export function builtinSource(configs: readonly IndicatorConfig[], clickedId?: string): BuiltinSource | null {
+export function builtinSource(configs: readonly IndicatorConfig[], period: Period, clickedId?: string): BuiltinSource | null {
   const sources = configs[0]?.spec.kind === "ma" ? pickedAverages(configs, clickedId) : configs.slice(0, 1);
   const [first] = sources;
   if (!first) return null;
-  const lines = first.spec.kind === "ma" ? movingAverages(sources) : linesOf(first);
-  if (!lines || lines.length === 0) return null;
+  const drawn = first.spec.kind === "ma" ? drawing(...movingAverages(sources)) : drawingOf(first, period);
+  if (!drawn || drawn.lines.length === 0) return null;
+  const { setup = [], lines } = drawn;
   const base = KINDS[first.spec.kind].label;
   return {
     name: `내 ${base}`,
     base,
-    source: lines.map(plotStatement).join("\n"),
+    source: [...setup, ...lines.map(plotStatement)].join("\n"),
     look: {
       place: first.panel === "price" ? "price" : "own",
       plots: lines.map((line) => ({ label: line.label, ...line.look })),

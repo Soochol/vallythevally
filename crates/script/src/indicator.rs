@@ -19,6 +19,7 @@ pub struct Plot {
     pub value: ExprId,
     pub label: String,
     pub shift: i32,
+    pub own_scale: bool,
     pub span: Span,
 }
 
@@ -102,6 +103,23 @@ pub struct Layout {
 }
 
 impl Indicator {
+    fn is_signed(&self, id: ExprId) -> bool {
+        match self.graph.node(id) {
+            Node::Series(field) => is_signed_flow(*field) || is_signed_level(*field),
+            Node::Arith(BinaryOp::Div, amount, _) => self.is_signed(*amount),
+            Node::Call(Builtin::Cum, args) => self.is_signed(args[0]),
+            _ => false,
+        }
+    }
+
+    fn is_signed_bar(&self, id: ExprId) -> bool {
+        match self.graph.node(id) {
+            Node::Series(field) => is_signed_flow(*field),
+            Node::Arith(BinaryOp::Div, amount, _) => self.is_signed_bar(*amount),
+            _ => false,
+        }
+    }
+
     pub fn layout(&self) -> Layout {
         let units = units(&self.graph);
         let measured: Vec<Option<Scale>> = self.plots.iter().map(|p| (units[p.value.index()] != Unit::Constant).then(|| units[p.value.index()].scale())).collect();
@@ -113,11 +131,11 @@ impl Indicator {
             .zip(&measured)
             .map(|(plot, scale)| {
                 let tone = match self.graph.node(plot.value) {
-                    Node::Series(SeriesField::Volume | SeriesField::Value) => Tone::Candle,
-                    Node::Series(SeriesField::ProgramNet) => Tone::Sign,
+                    Node::Series(SeriesField::Volume | SeriesField::Value | SeriesField::TradeSpeed | SeriesField::TradeAmount | SeriesField::BuyRatio) => Tone::Candle,
+                    _ if self.is_signed(plot.value) => Tone::Sign,
                     _ => Tone::Plain,
                 };
-                let view = if tone != Tone::Plain || self.graph.ty(plot.value).is_boolean() { View::Bar } else { View::Line };
+                let view = if tone == Tone::Candle || self.is_signed_bar(plot.value) || self.graph.ty(plot.value).is_boolean() { View::Bar } else { View::Line };
                 Look { scale: scale.unwrap_or(shared), tone, view }
             })
             .collect();
@@ -133,6 +151,25 @@ impl Indicator {
             .collect();
         Layout { looks, series: series.into_iter().collect(), place, cloud }
     }
+}
+
+fn is_signed_level(field: SeriesField) -> bool {
+    matches!(field, SeriesField::ProgramDay | SeriesField::ProgramQtyDay | SeriesField::ForeignBrokerDay)
+}
+
+fn is_signed_flow(field: SeriesField) -> bool {
+    matches!(
+        field,
+        SeriesField::ProgramNet
+            | SeriesField::ProgramQty
+            | SeriesField::ForeignNet
+            | SeriesField::InstitutionNet
+            | SeriesField::ForeignBrokerNet
+            | SeriesField::Revenue
+            | SeriesField::OperatingIncome
+            | SeriesField::InvestingCashFlow
+            | SeriesField::Dps
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -201,6 +238,14 @@ impl Unit {
         }
     }
 
+    fn root(self) -> Unit {
+        match self {
+            Unit::Measured { price, volume, level } if price % 2 == 0 && volume % 2 == 0 => measured(price / 2, volume / 2, level.max(0.0).sqrt()),
+            Unit::Constant => Unit::Constant,
+            _ => Unit::Unitless,
+        }
+    }
+
     fn spread(self) -> Unit {
         match self {
             Unit::Measured { price, volume, .. } => Unit::Measured { price, volume, level: 0.0 },
@@ -221,8 +266,8 @@ fn units(graph: &Graph) -> Vec<Unit> {
         let constant = |child: ExprId| graph.constant(child).unwrap_or(1.0);
         let unit = match graph.node(id) {
             Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) => PRICE,
-            Node::Series(SeriesField::Volume) => VOLUME,
-            Node::Series(SeriesField::Value) => AMOUNT,
+            Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) => VOLUME,
+            Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) => AMOUNT,
             Node::Neg(a) => Unit::Constant.plus(of(*a), -1.0),
             Node::Arith(op, a, b) => match op {
                 BinaryOp::Add => of(*a).plus(of(*b), 1.0),
@@ -234,11 +279,12 @@ fn units(graph: &Graph) -> Vec<Unit> {
             Node::Select { then, otherwise, .. } => of(*then).either(of(*otherwise)),
             Node::Call(builtin, args) => match builtin {
                 Builtin::Sma | Builtin::Ema | Builtin::Wma | Builtin::Highest | Builtin::Lowest | Builtin::Shift | Builtin::Abs | Builtin::Round | Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => of(args[0]),
-                Builtin::Sum => match of(args[0]) {
+                Builtin::Sum | Builtin::Cum => match of(args[0]) {
                     Unit::Measured { volume: 0, .. } => Unit::Unitless,
                     other => other,
                 },
                 Builtin::Stdev | Builtin::Change | Builtin::Momentum | Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist => of(args[0]).spread(),
+                Builtin::Sqrt => of(args[0]).root(),
                 Builtin::TrueRange | Builtin::Atr => PRICE.spread(),
                 Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB => PRICE,
                 Builtin::Min | Builtin::Max => of(args[0]).either(of(args[1])),

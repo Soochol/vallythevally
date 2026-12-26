@@ -17,7 +17,47 @@ pub struct Bar {
     pub low: f64,
     pub close: f64,
     pub volume: f64,
-    pub program_net: f64,
+    pub materials: Materials,
+}
+
+const FIELDS: usize = SeriesField::ALL.len();
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Materials([f64; FIELDS]);
+
+impl Default for Materials {
+    fn default() -> Self {
+        Materials([f64::NAN; FIELDS])
+    }
+}
+
+impl Materials {
+    pub fn with(mut self, field: SeriesField, value: f64) -> Materials {
+        self.0[field as usize] = value;
+        self
+    }
+
+    fn get(&self, field: SeriesField) -> f64 {
+        self.0[field as usize]
+    }
+}
+
+const KST_OFFSET_SECONDS: i64 = 9 * 3600;
+const DAY_SECONDS: i64 = 86_400;
+
+fn kst_clock(t: f64) -> f64 {
+    let local = t.floor() as i64 + KST_OFFSET_SECONDS;
+    let (days, second) = (local.div_euclid(DAY_SECONDS), local.rem_euclid(DAY_SECONDS));
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
+    let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    ((((year * 100 + month) * 100 + day) * 100 + second / 3600) * 100 + second % 3600 / 60) as f64
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +97,7 @@ enum State {
     Streak(k::Streak),
     Tally(k::Tally),
     Since(k::Since),
+    Running(k::Running),
 }
 
 #[derive(Debug)]
@@ -77,7 +118,7 @@ struct Tape {
     close: Vec<f64>,
     volume: Vec<f64>,
     value: Vec<f64>,
-    program_net: Vec<f64>,
+    materials: Vec<(SeriesField, Vec<f64>)>,
     columns: Vec<Vec<f64>>,
 }
 
@@ -93,7 +134,14 @@ impl IndicatorRun {
         let order = reachable(&indicator.graph, indicator.plots.iter().map(|p| p.value));
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let columns = vec![Vec::new(); indicator.graph.len()];
-        let tape = Tape { indicator, params, open: Vec::new(), high: Vec::new(), low: Vec::new(), close: Vec::new(), volume: Vec::new(), value: Vec::new(), program_net: Vec::new(), columns };
+        let materials = order
+            .iter()
+            .filter_map(|&id| match indicator.graph.node(id) {
+                Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some((*field, Vec::new())),
+                _ => None,
+            })
+            .collect();
+        let tape = Tape { indicator, params, open: Vec::new(), high: Vec::new(), low: Vec::new(), close: Vec::new(), volume: Vec::new(), value: Vec::new(), materials, columns };
         let scalars = tape.scalars(&order);
         let mut cells = Vec::with_capacity(order.len());
         for &id in &order {
@@ -191,11 +239,16 @@ impl Tape {
         self.close.push(bar.close);
         self.volume.push(bar.volume);
         self.value.push(bar.close * bar.volume);
-        self.program_net.push(bar.program_net);
+        for (field, column) in &mut self.materials {
+            column.push(if *field == SeriesField::Time { kst_clock(bar.t) } else { bar.materials.get(*field) });
+        }
     }
 
     fn truncate(&mut self, len: usize) {
-        for column in [&mut self.open, &mut self.high, &mut self.low, &mut self.close, &mut self.volume, &mut self.value, &mut self.program_net] {
+        for column in [&mut self.open, &mut self.high, &mut self.low, &mut self.close, &mut self.volume, &mut self.value] {
+            column.truncate(len);
+        }
+        for (_, column) in &mut self.materials {
             column.truncate(len);
         }
         for column in &mut self.columns {
@@ -215,8 +268,7 @@ impl Tape {
             SeriesField::Close => &self.close,
             SeriesField::Volume => &self.volume,
             SeriesField::Value => &self.value,
-            SeriesField::ProgramNet => &self.program_net,
-            SeriesField::Kospi | SeriesField::Kosdaq | SeriesField::MarketCap | SeriesField::WhaleNet | SeriesField::ViCount => unreachable!("지표 검사가 막는 재료다"),
+            field => self.materials.iter().find(|(held, _)| *held == field).map(|(_, column)| column.as_slice()).expect("지표 검사가 막지 않은 재료는 모두 담는다"),
         }
     }
 
@@ -264,6 +316,7 @@ impl Tape {
             Builtin::Falling => State::Streak(k::Streak::new(n(1)?, false)),
             Builtin::Count => State::Tally(k::Tally::new(n(1)?)),
             Builtin::BarsSince => State::Since(k::Since::default()),
+            Builtin::Cum => State::Running(k::Running::default()),
             Builtin::TrueRange | Builtin::CrossUp | Builtin::CrossDown | Builtin::Defined | Builtin::Abs | Builtin::Min | Builtin::Max | Builtin::Log | Builtin::Sqrt | Builtin::Round => State::Stateless,
             Builtin::RankTop | Builtin::RankPct => return Err(ExecError::CrossSection(builtin.name())),
         })
@@ -359,6 +412,7 @@ impl Tape {
             State::Streak(streak) => number(streak.step(column(0), t)),
             State::Tally(tally) => tally.step(|i| truth(column(0)[i]), t),
             State::Since(since) => since.step(truth(column(0)[t]), t),
+            State::Running(running) => running.step(column(0)[t]),
         }
     }
 }
