@@ -289,4 +289,15 @@ describe("ChartController 현재가의 등락률 기준", () => {
     expect(title(h)).toEqual(QUOTED_TITLE);
     h.controller.dispose();
   });
+
+  test("칸 상태는 과거 시점의 봉인지를 함께 알린다", async () => {
+    const h = await openedChart();
+    expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { c: 70_000 }, pastView: false });
+    expect(await h.controller.jumpToDate("2026-11-06")).toBe("moved");
+    expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { c: 69_000 }, prev: { c: 68_000 }, pastView: true });
+    h.controller.returnToLive();
+    await flush();
+    expect(h.statuses.at(-1)).toMatchObject({ kind: "ready", latest: { c: 70_000 }, pastView: false });
+    h.controller.dispose();
+  });
 });
