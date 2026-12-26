@@ -301,7 +301,7 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
                 rules.end = end.as_deref().and_then(Date::parse);
                 rules.capital = number(*capital);
             }
-            Action::Buy { when, rank: order, max_positions, size } => {
+            Action::Buy { when, rank: order, max_positions, size, .. } => {
                 entry = Some(*when);
                 rank = *order;
                 let positions = number(*max_positions);
@@ -343,7 +343,7 @@ fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> R
                 rules.take_profit.sort_by(|a, b| a.pct.total_cmp(&b.pct));
             }
             Action::TrailingStop { pct } => rules.trailing_stop = Some(percent("`trailing_stop`", number(*pct))?),
-            Action::TimeStop { bars } => {
+            Action::TimeStop { bars, .. } => {
                 let bars = number(*bars);
                 if !(bars.fract() == 0.0 && bars >= 1.0) {
                     return Err(StrategyError::BadValue { what: "`time_stop`", value: bars });

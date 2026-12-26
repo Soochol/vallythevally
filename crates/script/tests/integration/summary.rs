@@ -81,3 +81,17 @@ fn a_named_line_too_large_to_spell_out_says_so_instead_of_hanging() {
     assert_eq!(texts[40].1, "a: 식이 길어 풀어 쓰지 않습니다");
     assert!(texts.iter().map(|(_, text)| text.chars().count()).sum::<usize>() < 10_000);
 }
+
+#[test]
+fn the_summary_says_when_it_buys_and_sells() {
+    let lines = |buy: &str, stop: &str| {
+        let lines = texts(&format!("buy(when=close > open{buy})\ntime_stop({stop})\n"));
+        (lines[0].clone(), lines[1].clone())
+    };
+    let open = "매수: 종가가 시가보다 큼일 때 다음 봉 시가에 산다. 최대 10종목, 같은 비중.".to_string();
+    let close = "매수: 종가가 시가보다 큼일 때 그 봉 종가에 산다. 최대 10종목, 같은 비중.".to_string();
+    assert_eq!(lines("", "3"), (open.clone(), "시간 청산: 진입 뒤 3봉이 지나면 판다.".into()));
+    assert_eq!(lines(", at=\"open\"", "3, at=\"open\""), (open.clone(), "시간 청산: 진입 뒤 3봉이 지나면 판다.".into()));
+    assert_eq!(lines(", at=\"close\"", "3, at=\"close\""), (close, "시간 청산: 산 봉에서 3봉 뒤 종가에 판다.".into()));
+    assert_eq!(lines("", "0, at=\"close\""), (open, "시간 청산: 산 봉의 종가에 판다.".into()));
+}
