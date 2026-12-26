@@ -10,7 +10,14 @@ import { type DictionaryEntry, SNIPPET_MIME } from "./dictionary/types";
 const PLACEHOLDER = "함수 사전에서 예시를 넣거나 여기에 바로 적으세요";
 const DRAG_THRESHOLD_PX = 3;
 
+export interface PastedRange {
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+}
+
 export interface EditorHooks {
+  onEdit(pasted: PastedRange | null): void;
   dragged(): DictionaryEntry | null;
   accepts(): Accepts | null;
   onDropPreview(label: string | null): void;
@@ -236,6 +243,14 @@ function followCursor(hooks: HooksRef): Extension {
   ];
 }
 
+function pastedRange({ transactions }: ViewUpdate): PastedRange | null {
+  const [edit, ...others] = transactions.filter((transaction) => transaction.docChanged);
+  if (!edit || others.length > 0 || !edit.isUserEvent("input.paste")) return null;
+  const ranges: PastedRange[] = [];
+  edit.changes.iterChanges((_fromBefore, _toBefore, from, to, inserted) => ranges.push({ from, to, text: inserted.toString() }));
+  return ranges.length === 1 ? ranges[0]! : null;
+}
+
 export function indicatorExtensions(hooks: HooksRef): Extension[] {
   return [
     placeholder(PLACEHOLDER),
@@ -250,5 +265,8 @@ export function indicatorExtensions(hooks: HooksRef): Extension[] {
       },
     }),
     followCursor(hooks),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) hooks.current.onEdit(pastedRange(update));
+    }),
   ];
 }
