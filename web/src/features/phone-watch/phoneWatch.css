@@ -56,6 +56,7 @@
 }
 
 .phone-watch-scroll {
+  padding-bottom: calc(var(--s4) + var(--s1));
   position: relative;
   flex: 1 1 0;
   min-width: 0;

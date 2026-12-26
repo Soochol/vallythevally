@@ -875,6 +875,8 @@ button.phone-matrix-cell {
 }
 
 .phone-save-band {
+  position: relative;
+  z-index: var(--z-chrome);
   display: flex;
   flex: none;
   align-items: center;
@@ -928,6 +930,8 @@ button.phone-matrix-cell {
 }
 
 .phone-tab-bar {
+  position: relative;
+  z-index: var(--z-sticky);
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   flex: none;
@@ -935,7 +939,18 @@ button.phone-matrix-cell {
   height: var(--phone-tab-bar-h);
   padding: 0 var(--s1);
   gap: var(--s0);
-  background: var(--surface);
+  background: var(--bg);
+}
+
+.phone-tab-bar::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: calc(var(--s4) + var(--s1));
+  background: linear-gradient(to top, var(--bg), transparent);
+  pointer-events: none;
 }
 
 .phone-tab-bar-item {
@@ -948,21 +963,29 @@ button.phone-matrix-cell {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-m);
   background: transparent;
   color: var(--text-3);
   font-size: var(--fs-xs);
+  font-weight: 500;
   line-height: 1.25;
   cursor: pointer;
 }
 
-.phone-tab-bar-item:active {
-  background: var(--raised);
+.phone-tab-bar-item svg {
+  transition: transform var(--dur) var(--ease);
+}
+
+.phone-tab-bar-item:active svg {
+  transform: scale(0.86);
 }
 
 .phone-tab-bar-item[aria-current="page"] {
   color: var(--text);
   font-weight: 600;
+}
+
+.phone-tab-bar-item[aria-current="page"] .phone-tab-icon-fill {
+  fill: currentColor;
 }
 
 .phone-pager {
@@ -1004,7 +1027,8 @@ button.phone-matrix-cell {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .phone-view-tab {
+  .phone-view-tab,
+  .phone-tab-bar-item svg {
     transition: none;
   }
 }

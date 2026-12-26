@@ -682,6 +682,8 @@
 }
 
 .ch-phone .ch-send {
+  position: relative;
+  z-index: var(--z-chrome);
   padding: var(--s2) var(--s3) max(var(--s3), var(--safe-bottom));
 }
 
