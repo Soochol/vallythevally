@@ -78,18 +78,181 @@ async fn start_with(config: HubConfig, limits: ConnectionLimits) -> Running {
     Running { hub: handle, base, ingest, demand }
 }
 
-async fn fetch_health(base: &str) -> serde_json::Value {
+async fn ask(base: &str, method: &str, path: &str, body: &str) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let addr = base.strip_prefix("ws://").expect("ws:// base");
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let request = format!("GET /internal/v1/health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    let request = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
     timeout(Duration::from_secs(5), stream.read_to_end(&mut raw)).await.unwrap().unwrap();
     let text = String::from_utf8(raw).unwrap();
     let (head, body) = text.split_once("\r\n\r\n").unwrap();
-    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
-    serde_json::from_str(body).unwrap()
+    (head.split(' ').nth(1).unwrap().parse().unwrap(), body.to_owned())
+}
+
+async fn fetch_health(base: &str) -> serde_json::Value {
+    let (status, body) = ask(base, "GET", "/internal/v1/health", "").await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn put_limits(base: &str, max_connections: u32, max_visitor_connections: u32) {
+    let body = format!(r#"{{"maxConnections":{max_connections},"maxVisitorConnections":{max_visitor_connections}}}"#);
+    let (status, applied) = ask(base, "PUT", "/internal/v1/limits", &body).await;
+    assert_eq!((status, serde_json::from_str::<serde_json::Value>(&applied).unwrap()), (200, serde_json::from_str(&body).unwrap()), "{applied}");
+}
+
+async fn wait_for_connections(base: &str, connections: usize) {
+    timeout(Duration::from_secs(5), async {
+        while fetch_health(base).await["connections"] != serde_json::json!(connections) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("연결 수가 {connections}이 되지 않았다"));
+}
+
+async fn close(mut socket: Socket) {
+    socket.close(None).await.unwrap();
+}
+
+async fn send_print(running: &Running, price: u32) -> TradePrint {
+    let print = TradePrint { at_ms: i64::from(price), price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
+    running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print] } }).await.unwrap();
+    print
+}
+
+async fn wait_for_print(socket: &mut Socket, print: TradePrint) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let Message::Binary(bytes) = socket.next().await.unwrap().unwrap() else { continue };
+            if matches!(FeedFrame::decode(&bytes).unwrap().body, FeedBody::Trades(prints) if prints.contains(&print)) {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+async fn subscribed(running: &Running, ticket: &str) -> Socket {
+    let mut socket = connect(running, ticket).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut socket).await, FeedServerMessage::Subscribed { .. }));
+    socket
+}
+
+async fn assert_refused(running: &Running, ticket: &str) {
+    assert_closed_for_connection_limit(&mut connect(running, ticket).await.unwrap()).await;
+}
+
+fn account_ticket(account: u8) -> String {
+    ticket_for(AccountId::from_bytes([account; 16]), Audience::Rt, NOW)
+}
+
+#[tokio::test]
+async fn raising_the_limit_admits_the_connection_that_was_just_refused() {
+    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), ..ConnectionLimits::default() }).await;
+    let _first = subscribed(&running, &account_ticket(1)).await;
+    let _second = subscribed(&running, &account_ticket(2)).await;
+    assert_refused(&running, &account_ticket(3)).await;
+
+    put_limits(&running.base, 3, 1).await;
+
+    let _third = subscribed(&running, &account_ticket(3)).await;
+    assert_health_counts(&running.base, 3, 3, 1).await;
+}
+
+#[tokio::test]
+async fn lowering_the_limit_below_the_open_connections_keeps_them_receiving_and_refuses_only_new_ones() {
+    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(3), ..ConnectionLimits::default() }).await;
+    let mut held = Vec::new();
+    for account in 1..=3 {
+        held.push(subscribed(&running, &account_ticket(account)).await);
+    }
+
+    put_limits(&running.base, 2, 1).await;
+
+    let print = send_print(&running, 70_100).await;
+    for socket in &mut held {
+        assert_receives_print(socket, print).await;
+    }
+    assert_refused(&running, &account_ticket(4)).await;
+    assert_health_counts(&running.base, 3, 2, 1).await;
+
+    close(held.pop().unwrap()).await;
+    wait_for_connections(&running.base, 2).await;
+    assert_refused(&running, &account_ticket(4)).await;
+
+    close(held.pop().unwrap()).await;
+    wait_for_connections(&running.base, 1).await;
+    let mut next = subscribed(&running, &account_ticket(4)).await;
+    let print = send_print(&running, 70_200).await;
+    for socket in &mut held {
+        assert_receives_print(socket, print).await;
+    }
+    wait_for_print(&mut next, print).await;
+    assert_health_counts(&running.base, 2, 2, 2).await;
+}
+
+#[tokio::test]
+async fn the_visitor_share_is_raised_and_lowered_the_same_way() {
+    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(10), max_visitor_connections: Some(nz(1)), ..ConnectionLimits::default() }).await;
+    let mut visitors = vec![subscribed(&running, &visitor_ticket(1)).await];
+    assert_refused(&running, &visitor_ticket(2)).await;
+
+    put_limits(&running.base, 10, 2).await;
+    visitors.push(subscribed(&running, &visitor_ticket(2)).await);
+
+    put_limits(&running.base, 10, 1).await;
+    let print = send_print(&running, 70_100).await;
+    for socket in &mut visitors {
+        assert_receives_print(socket, print).await;
+    }
+    assert_refused(&running, &visitor_ticket(3)).await;
+    let _account = subscribed(&running, &account_ticket(1)).await;
+    let health = fetch_health(&running.base).await;
+    assert_eq!((&health["visitorConnections"], &health["maxVisitorConnections"], &health["rejectedVisitorConnections"]), (&serde_json::json!(2), &serde_json::json!(1), &serde_json::json!(2)), "{health}");
+
+    close(visitors.pop().unwrap()).await;
+    wait_for_connections(&running.base, 2).await;
+    assert_refused(&running, &visitor_ticket(3)).await;
+    close(visitors.pop().unwrap()).await;
+    wait_for_connections(&running.base, 1).await;
+    let _next = subscribed(&running, &visitor_ticket(3)).await;
+}
+
+#[tokio::test]
+async fn a_limit_outside_the_range_or_a_broken_body_is_refused_and_changes_nothing() {
+    let running = start().await;
+    let shown = |health: serde_json::Value| (health["maxConnections"].clone(), health["maxVisitorConnections"].clone());
+    let before = shown(fetch_health(&running.base).await);
+    for body in [
+        r#"{"maxConnections":2,"maxVisitorConnections":2}"#,
+        r#"{"maxConnections":2,"maxVisitorConnections":3}"#,
+        r#"{"maxConnections":2,"maxVisitorConnections":0}"#,
+        r#"{"maxConnections":1001,"maxVisitorConnections":1}"#,
+        r#"{"maxConnections":20,"maxVisitorConnections":-1}"#,
+        r#"{"maxConnections":20.5,"maxVisitorConnections":1}"#,
+        r#"{"maxConnections":20}"#,
+        r#"{"maxConnections":20,"maxVisitorConnections":1,"extra":1}"#,
+        "[",
+        "",
+    ] {
+        assert_eq!(ask(&running.base, "PUT", "/internal/v1/limits", body).await.0, 400, "{body}");
+        assert_eq!(shown(fetch_health(&running.base).await), before, "{body}");
+    }
+    let oversized = format!(r#"{{"maxConnections":20,"maxVisitorConnections":1{}}}"#, " ".repeat(2_000));
+    assert_eq!(ask(&running.base, "PUT", "/internal/v1/limits", &oversized).await.0, 413);
+    for method in ["GET", "POST", "DELETE"] {
+        assert_eq!(ask(&running.base, method, "/internal/v1/limits", r#"{"maxConnections":20,"maxVisitorConnections":1}"#).await.0, 405, "{method}");
+    }
+    assert_eq!(shown(fetch_health(&running.base).await), before);
+
+    for (connections, visitors) in [(2, 1), (1000, 999)] {
+        put_limits(&running.base, connections, visitors).await;
+        assert_eq!(shown(fetch_health(&running.base).await), (serde_json::json!(connections), serde_json::json!(visitors)));
+    }
 }
 
 async fn assert_health_counts(base: &str, connections: usize, max_connections: usize, rejected_connections: u64) {

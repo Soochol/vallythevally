@@ -1,11 +1,9 @@
 use std::sync::Arc;
-use std::time::Duration;
 
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream, OpsVisitorConnections};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsConnectionUse, OpsHubHealth, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream};
 use broker_io::market_source::health::HealthPhase;
 use shared_data::DataKind;
 use shared_reads::Reads;
-use url::Url;
 
 use super::collector::CollectorViews;
 use super::single_flight::SingleFlight;
@@ -35,20 +33,17 @@ const BOARDS: [(DataKind, OpsBoardKind); 10] = [
 ];
 
 pub(crate) struct StatusBoard {
-    http: reqwest::Client,
     collector: Arc<CollectorViews>,
     cache: SingleFlight<OpsStatus>,
 }
 
 impl StatusBoard {
-    pub(super) fn new(collector: Arc<CollectorViews>, hub_timeout: Duration) -> Self {
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(hub_timeout)
-            .build()
-            .expect("루프백 HTTP 클라이언트");
-        Self { http, collector, cache: SingleFlight::new() }
+    pub(super) fn new(collector: Arc<CollectorViews>) -> Self {
+        Self { collector, cache: SingleFlight::new() }
+    }
+
+    pub(super) fn forget(&self) {
+        self.cache.forget();
     }
 
     pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> Option<OpsStatus> {
@@ -64,7 +59,7 @@ impl StatusBoard {
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
         let reads = state.shared_reads();
         let (hub, assist, screener_copy, accounts, account_limit, query_lanes) = tokio::join!(
-            self.hub(state.operator_config().feed_health_url.as_ref()),
+            hub_health(state),
             assist(state, now_ms),
             screener_copy(reads),
             account_count(state),
@@ -87,22 +82,24 @@ impl StatusBoard {
             upstream: reads.and_then(upstream).into(),
             assist,
             hub: hub.map(|health| health.stats).into(),
+            connections: hub.and_then(connections).into(),
             visitors: hub.and_then(visitors).into(),
             generated_at: now_ms.div_euclid(1000),
         }
     }
-
-    async fn hub(&self, url: Option<&Url>) -> Option<OpsHubHealth> {
-        let health = match self.http.get(url?.clone()).send().await.and_then(reqwest::Response::error_for_status) {
-            Ok(response) => response.json::<OpsHubHealth>().await,
-            Err(error) => Err(error),
-        };
-        health.inspect_err(|error| tracing::warn!(%error, "시세 노드 상태를 읽지 못했습니다")).ok()
-    }
 }
 
-fn visitors(health: OpsHubHealth) -> Option<OpsVisitorConnections> {
-    Some(OpsVisitorConnections { connections: health.visitor_connections?, limit: health.max_visitor_connections? })
+async fn hub_health(state: &AppState) -> Option<OpsHubHealth> {
+    state.hub_link.as_ref()?.health().await
+}
+
+fn connections(health: OpsHubHealth) -> Option<OpsConnectionUse> {
+    let rejected = health.rejected_connections?.saturating_add(health.rejected_visitor_connections?);
+    Some(OpsConnectionUse { connections: health.connections?, limit: health.max_connections?, rejected })
+}
+
+fn visitors(health: OpsHubHealth) -> Option<OpsConnectionUse> {
+    Some(OpsConnectionUse { connections: health.visitor_connections?, limit: health.max_visitor_connections?, rejected: health.rejected_visitor_connections? })
 }
 
 fn count(value: usize) -> u32 {

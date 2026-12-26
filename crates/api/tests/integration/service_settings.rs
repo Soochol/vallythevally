@@ -102,7 +102,7 @@ async fn a_each_chosen_level_shows_on_the_very_next_server_mode_without_a_restar
     assert_eq!(shown_access(&site.base).await, None);
     for access in [VisitorAccess::Charts, VisitorAccess::Realtime, VisitorAccess::Closed, VisitorAccess::Realtime] {
         let answered = choose(&mut site.operator, access).await;
-        assert_eq!(answered, OpsServiceSettings { visitor_access: access, signup: OpsSignup { gate: SignupGate::Open, max_accounts: 10 } });
+        assert_eq!(answered, OpsServiceSettings { visitor_access: access, signup: OpsSignup { gate: SignupGate::Open, max_accounts: 10 }, realtime_limits: None, realtime_connections_ceiling: 1_000 });
         assert_eq!(shown_access(&site.base).await, shown(access));
         assert_eq!(current(&mut site.operator).await, answered);
     }

@@ -196,7 +196,7 @@ impl Settings {
         let operator = OperatorConfig {
             accounts: operators,
             catalog_workspace,
-            feed_health_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_health_url(value)).transpose()?,
+            feed_internal_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_internal_url(value)).transpose()?,
             collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
             ..OperatorConfig::default()
         };
