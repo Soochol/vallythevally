@@ -467,6 +467,143 @@ test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으
   expect(page.url()).toBe(url);
 });
 
+type Finger = Point & { readonly id: number };
+
+const touch = (session: CDPSession, type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: Finger[]) =>
+  session.send("Input.dispatchTouchEvent", { type, touchPoints });
+
+async function startHeaderDrag(page: Page): Promise<{ session: CDPSession; finger: (dy: number) => Finger }> {
+  const from = await headerGrip(page);
+  const session = await page.context().newCDPSession(page);
+  const finger = (dy: number): Finger => ({ x: from.x, y: from.y + dy, id: 1 });
+  await touch(session, "touchStart", [finger(0)]);
+  for (const dy of [15, 30, 45, 60]) await touch(session, "touchMove", [finger(dy)]);
+  await expect(sheet(page)).toHaveAttribute("data-phase", "dragging");
+  return { session, finger };
+}
+
+async function expectRested(page: Page): Promise<void> {
+  await expectOpen(page);
+  await expect.poll(async () => Math.round((await sheet(page).boundingBox())!.y)).toBe(0);
+}
+
+for (const [name, travel] of [["덜 끌었으면 제자리고", 60], ["넉넉히 끌었으면 닫힌다", 260]] as const) {
+  test(`끄는 중 머리에 둘째 손가락이 닿아도 먼저 끈 손가락이 끌기의 주인이라 ${name}`, async ({ page, scenario }) => {
+    seedWatchlist(scenario);
+    await page.goto("/?screen=watch");
+    await openFromWatch(page);
+    const { session, finger } = await startHeaderDrag(page);
+    const second: Finger = { x: finger(0).x + 140, y: finger(60).y, id: 2 };
+    await touch(session, "touchStart", [finger(60), second]);
+    for (const dy of [90, travel]) await touch(session, "touchMove", [finger(dy), second]);
+    await touch(session, "touchEnd", []);
+    if (travel >= 130) await expectClosed(page);
+    else await expectRested(page);
+  });
+}
+
+const INTERRUPTIONS: readonly { readonly name: string; readonly interrupt: (page: Page, session: CDPSession) => Promise<void> }[] = [
+  { name: "포인터가 취소되면", interrupt: async (_page, session) => { await touch(session, "touchCancel", []); } },
+  {
+    name: "종목이 바뀐 뒤 손을 떼면",
+    interrupt: async (page, session) => {
+      await page.evaluate(() => {
+        history.replaceState(history.state, "", "/?screen=stock&code=000660");
+        dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      });
+      await expect(stockName(page)).toHaveText("SK하이닉스");
+      await touch(session, "touchEnd", []);
+    },
+  },
+  {
+    name: "화면이 가로로 돈 뒤 손을 떼면",
+    interrupt: async (page, session) => {
+      await page.setViewportSize(PHONE_LANDSCAPE.viewport);
+      await expect(sheet(page).getByTestId("phone-stock-header")).toHaveCount(0);
+      await touch(session, "touchEnd", []);
+    },
+  },
+];
+
+for (const { name, interrupt } of INTERRUPTIONS) {
+  test(`끄는 중 ${name} 한 장은 끄는 상태에 남지 않는다`, async ({ page, scenario }) => {
+    seedWatchlist(scenario);
+    await page.goto("/?screen=watch");
+    await openFromWatch(page);
+    const { session } = await startHeaderDrag(page);
+    await interrupt(page, session);
+    await expectRested(page);
+  });
+}
+
+test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으면 목록이다", async ({ page, scenario }) => {
+  seedWatchlist(scenario);
+  await page.goto("/?screen=watch");
+  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
+  await expect(row).toBeVisible();
+  const url = page.url();
+  const entries = await page.evaluate(() => history.length);
+  const box = (await row.boundingBox())!;
+  await page.mouse.dblclick(box.x + 80, box.y + box.height / 2);
+  await expectOpen(page);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  await handle(page).click();
+  await expectClosed(page);
+  expect(page.url()).toBe(url);
+});
+
+test("덮인 채 오래 지나도 바탕의 자료는 남아 닫으면 스크롤이 그대로고 덮인 동안에는 다시 받지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize(SHORT_PHONE);
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/etf?code=444200");
+  await expect(page.getByRole("list", { name: "구성 종목 목록" })).toBeVisible();
+  await scrollBackground(page);
+  const top = await probeTop(page);
+  expect(top).toBeGreaterThan(0);
+  await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
+  const search = page.getByRole("dialog", { name: "종목 검색" });
+  await search.getByRole("combobox").fill("삼성전자");
+  await page.clock.runFor(1_000);
+  await search.getByRole("option").first().click();
+  await expectOpen(page);
+  const etfRequests = () => scenario.requests.filter((r) => new URL(r.url()).pathname.includes("/etf")).length;
+  const covered = etfRequests();
+  await page.clock.runFor("06:00");
+  expect(etfRequests()).toBe(covered);
+  await handle(page).click();
+  await expectClosed(page);
+  await expect.poll(() => probeTop(page)).toBe(top);
+});
+
+const HIDDEN_BACKGROUNDS = [
+  { name: "마지막 화면", record: false },
+  { name: "기록에 남은 바탕", record: true },
+] as const;
+
+for (const { name, record } of HIDDEN_BACKGROUNDS) {
+  test(`${name}이 볼 수 없는 화면이면 종목 뒤와 닫은 뒤가 시장 오늘이다`, async ({ page, scenario }) => {
+    scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
+    if (record) {
+      await page.goto("/?screen=watch");
+      await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
+      await page.evaluate(() => {
+        history.replaceState(history.state, "", "/ops");
+        history.pushState({ idx: 1, key: "zz", usr: { phoneBackground: { pathname: "/ops", search: "" }, phonePushed: true } }, "", "/?screen=stock&code=005930");
+      });
+      await page.reload();
+    } else {
+      await page.addInitScript(() => localStorage.setItem("vally.phone.state", JSON.stringify({ lastPlaceHref: "/ops" })));
+      await page.goto("/?screen=stock&code=005930");
+    }
+    await expectOpen(page);
+    await expect(page.locator("[data-phone-pane='home']")).toHaveCount(1);
+    await handle(page).click();
+    await expectClosed(page);
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await expect(page.getByTestId("phone-tab-bar")).toBeVisible();
+  });
+}
+
 function watchedNow(scenario: Scenario): readonly string[] {
   return scenario.live.messages.filter((m) => m.type === "watch").at(-1)?.symbols ?? [];
 }

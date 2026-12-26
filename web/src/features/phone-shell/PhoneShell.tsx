@@ -1,7 +1,10 @@
 import { Activity, createRef, Fragment, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { IsRestoringProvider } from "@tanstack/react-query";
+import { IsRestoringProvider, QueryObserver, useQueryClient } from "@tanstack/react-query";
 import { type Location, Route, Routes, useLocation, useNavigate } from "react-router";
+import { usePublicMode } from "../../api/serverMode";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
+import { useIsOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
@@ -55,6 +58,7 @@ import {
   readSheetHistory,
   routeSheet,
   settleSheet,
+  shownBackground,
   type SheetEntry,
   type SheetState,
 } from "./sheetModel";
@@ -132,6 +136,18 @@ function readHistoryStockContext(state: unknown): PhoneStockContext | null {
   return candidate as PhoneStockContext;
 }
 
+function useKeepDataWhileCovered(covered: boolean): void {
+  const queryClient = useQueryClient();
+  useLayoutEffect(() => {
+    if (!covered) return;
+    const releases = queryClient
+      .getQueryCache()
+      .findAll({ predicate: (query) => query.getObserversCount() > 0 })
+      .map((query) => new QueryObserver(queryClient, { ...query.options, queryKey: query.queryKey, enabled: false }).subscribe(() => {}));
+    return () => releases.forEach((release) => release());
+  }, [covered, queryClient]);
+}
+
 export interface PhoneShellProps {
   readonly page: PageId;
   readonly registry?: PhoneScreenRegistry;
@@ -161,11 +177,15 @@ export function PhoneShell({
   const stockRoute = !landing && addressed.kind === "stock" ? addressed.route : null;
   const covered = stockRoute !== null;
   const history = readSheetHistory(location.state);
+  const publicMode = usePublicMode();
+  const operator = useIsOperator();
+  const signedIn = useAccountStore((state) => state.status?.state === "signed_in");
   const [seenPlace, setSeenPlace] = useState<Location | null>(null);
+  const rememberedBackground = covered ? pickBackground(history.background, seenPlace, usePhoneShellStore.getState().lastPlaceHref) : location;
+  if (seenPlace !== rememberedBackground) setSeenPlace(rememberedBackground);
   const viewLocation = covered
-    ? pickBackground(history.background, seenPlace, usePhoneShellStore.getState().lastPlaceHref, { marketTab, flowTab, rankTab, hasHomeScreen })
+    ? shownBackground(rememberedBackground, { marketTab, flowTab, rankTab, hasHomeScreen }, publicMode, { operator, signedIn })
     : location;
-  if (seenPlace !== viewLocation) setSeenPlace(viewLocation);
   const viewPage = covered ? resolvePage(viewLocation.pathname, false) : page;
   const phoneLocation = useMemo<PhoneLocation>(
     () => resolvePhoneLocation(viewLocation.pathname, viewLocation.search, { marketTab, flowTab, rankTab, hasHomeScreen }),
@@ -260,6 +280,8 @@ export function PhoneShell({
   useLayoutEffect(() => {
     if (covered && stageRef.current) dismissLayersFrom(stageRef.current);
   }, [covered]);
+
+  useKeepDataWhileCovered(covered);
 
   useEffect(() => {
     usePhoneShellStore.getState().setStockContext(routeStockContext);

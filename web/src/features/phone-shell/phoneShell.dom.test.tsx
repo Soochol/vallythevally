@@ -663,4 +663,32 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
     await waitFor(() => expect(screen.getByText("순위 본문")).toBeTruthy());
     expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=rank&section=tradeAmount");
   });
+  it("로그인 상태가 늦게 정해지면 그동안 바탕은 시장 오늘이고 정해진 뒤에는 마지막 화면이다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈 화면</div>;
+    const StockScreen = () => <div>종목</div>;
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+    });
+    useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+    usePhoneShellStore.setState({ lastPlaceHref: "/requests" });
+
+    const { container } = renderWithQuery(["/?screen=stock&code=005930"], <PhoneShell page="workspace" registry={registry} />);
+    await waitFor(() => expect(container.querySelector("[data-phone-pane='home']")).not.toBeNull());
+    expect(container.querySelector("[data-phone-pane='page-requests']")).toBeNull();
+
+    act(() => {
+      useAccountStore.setState({
+        status: {
+          state: "signed_in",
+          accountId: "acc-1",
+          provider: "naver",
+          signedInAt: 1_794_186_000,
+          sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+        },
+      });
+    });
+    expect(container.querySelector("[data-phone-pane='page-requests']")).not.toBeNull();
+  });
+
 });

@@ -1,5 +1,6 @@
 import type { Location } from "react-router";
-import { placeById, type PhoneLocationFallbacks, type PhoneStockRoute, resolvePhoneLocation } from "./places";
+import type { PageVisibility } from "../page-rail/pages";
+import { isPlaceShown, placeById, type PhoneLocationFallbacks, type PhoneStockRoute, resolvePhoneLocation } from "./places";
 import type { PhoneStockContext } from "./registry";
 
 export interface PhoneBackground {
@@ -69,20 +70,19 @@ export function locationOfHref(href: string, key: string): Location {
   return { pathname: url.pathname, search: url.search, hash: "", state: null, key };
 }
 
-export function pickBackground(
-  history: PhoneBackground | null,
-  seen: Location | null,
-  lastHref: string | null,
-  fallbacks: PhoneLocationFallbacks,
-): Location {
+const TODAY_BACKGROUND = locationOfHref(placeById("today").href, "phone-background");
+
+export function pickBackground(history: PhoneBackground | null, seen: Location | null, lastHref: string | null): Location {
   if (history !== null) {
     return seen !== null && seen.pathname === history.pathname && seen.search === history.search
       ? seen
       : locationOfHref(backgroundHref(history), "phone-background");
   }
   if (seen !== null) return seen;
-  const last = lastHref === null ? null : locationOfHref(lastHref, "phone-background");
-  return last !== null && resolvePhoneLocation(last.pathname, last.search, fallbacks).kind === "place"
-    ? last
-    : locationOfHref(placeById("today").href, "phone-background");
+  return lastHref === null ? TODAY_BACKGROUND : locationOfHref(lastHref, "phone-background");
+}
+
+export function shownBackground(background: Location, fallbacks: PhoneLocationFallbacks, publicMode: boolean, visibility: PageVisibility): Location {
+  const resolved = resolvePhoneLocation(background.pathname, background.search, fallbacks);
+  return resolved.kind === "place" && isPlaceShown(placeById(resolved.place), publicMode, visibility) ? background : TODAY_BACKGROUND;
 }
