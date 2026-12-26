@@ -368,6 +368,8 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
   }
 }
 
+const refusedOutsideQuota = (reason: FeedRejectReason | null): boolean => reason !== null && reason !== "subscription_limit";
+
 export class FeedHub {
   private readonly tabs = new Map<TabPort, Tab>();
   private readonly streams = new Map<StreamId, Upstream>();
@@ -587,18 +589,20 @@ export class FeedHub {
     for (const [id, stream] of this.streams) {
       order++;
       const baseRank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
-      if (stream.watchers === 0 || baseRank === null) continue;
+      if (stream.watchers === 0 || baseRank === null || refusedOutsideQuota(stream.rejected)) continue;
       const rank = streamRanks.get(id) ?? HIDDEN_QUOTA_OFFSET + baseRank;
       const known = ranked.get(stream.ref.symbol);
       if (known === undefined) ranked.set(stream.ref.symbol, { rank, order });
       else known.rank = Math.min(known.rank, rank);
     }
     const limit = this.announcedLimit ?? ACCOUNT_SYMBOL_QUOTA;
-    const admitted = ranked.size > limit
-      ? new Set([...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, limit).map(([symbol]) => symbol))
-      : null;
     const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null);
-    const outside = (stream: Upstream) => admitted !== null && !admitted.has(stream.ref.symbol);
+    const receiving = this.receivingSymbols();
+    const heldSymbols = new Set(quotaStreams.filter(([, stream]) => stream.held).map(([, stream]) => stream.ref.symbol));
+    const newcomer = [...ranked.keys()].some((symbol) => !receiving.has(symbol) && !heldSymbols.has(symbol));
+    const topRanked = () => [...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, limit).map(([symbol]) => symbol);
+    const admitted = receiving.size > limit && !newcomer ? receiving : new Set(topRanked());
+    const outside = (stream: Upstream) => ranked.has(stream.ref.symbol) && !admitted.has(stream.ref.symbol);
     const newlyHeld = new Set<StreamId>();
     for (const [id, stream] of quotaStreams) {
       if (outside(stream) && !stream.held) {
@@ -774,25 +778,30 @@ export class FeedHub {
 
   private onSymbolLimit(symbols: number): void {
     if (this.link.kind !== "socket" || this.link.holder !== "visitor") return;
-    const raised = symbols > (this.announcedLimit ?? ACCOUNT_SYMBOL_QUOTA);
     this.announcedLimit = symbols;
     this.broadcast({ type: "symbol_limit", symbols });
-    if (this.link.phase === "awaiting_limit") {
-      this.rebalance();
-      this.onOpen();
-    } else if (raised && this.receivingSymbols() <= symbols) this.rebalance();
+    if (this.link.phase === "awaiting_limit") this.onOpen();
+    else this.rebalance();
   }
 
-  private receivingSymbols(): number {
+  private onSymbolRefused(stream: Upstream): void {
+    if (this.link.kind !== "socket" || this.link.holder !== "visitor" || CHANNEL_QUOTA_PRIORITY[stream.ref.channel] === null) return;
+    stream.held = true;
+    const receiving = this.receivingSymbols();
+    if (!receiving.has(stream.ref.symbol) && receiving.size === this.announcedLimit) this.rebalance();
+  }
+
+  private receivingSymbols(): Set<string> {
     const symbols = new Set<string>();
     for (const stream of this.streams.values()) {
       if (stream.sent && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null) symbols.add(stream.ref.symbol);
     }
-    return symbols.size;
+    return symbols;
   }
 
   private onOpen(): void {
     if (this.link.kind !== "socket") return;
+    this.rebalance();
     this.link.phase = "open";
     this.closingReason = null;
     this.broadcast({ type: "socket", state: this.linkState() });
@@ -897,6 +906,8 @@ export class FeedHub {
           tab.limitNotified.delete(id);
           port.post({ type: "event", event: { type: "rejected", stream: stream.ref, reason: message.reason } });
         }
+        if (refusedOutsideQuota(message.reason)) this.rebalance();
+        else this.onSymbolRefused(stream);
         return;
       }
       case "source": {
