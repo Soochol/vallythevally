@@ -453,7 +453,7 @@ test("연결이 끊기기 전후로 차트 상자의 자리와 높이가 같고 
   const stageBox = () => page.getByTestId("phone-stock-chart-stage").boundingBox();
   const before = await stageBox();
   scenario.live.link({ ...CONNECTED_KIWOOM, state: "failed", problem: null, retryAt: null, message: "raw" });
-  const status = sheet(page).getByTestId("phone-stock-header").getByRole("status").filter({ hasText: "시세에 연결하지 못했습니다" });
+  const status = sheet(page).getByTestId("phone-stock-header").getByRole("status").filter({ hasText: "연결 실패" });
   await expect(status).toBeVisible();
   expect(await stageBox()).toEqual(before);
   await expectNoHorizontalScroll(page);

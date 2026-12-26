@@ -82,5 +82,6 @@ export function useConnectionMoments(base: ConnectionView): ConnectionView {
     pulse,
     recovered,
     text: recovered ? recoveredText(recovery.downSeconds) : base.text,
+    brief: recovered ? "다시 연결됨" : base.brief,
   };
 }

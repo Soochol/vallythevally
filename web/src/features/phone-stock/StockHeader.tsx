@@ -367,7 +367,7 @@ export function StockHeader({
 
           <div className="phone-stock-price-tools">
             {showConnection ? (
-              <ConnectionIndicator view={connection} short className="phone-stock-conn-bar" />
+              <ConnectionIndicator view={connection} brief className="phone-stock-conn-bar" />
             ) : (
               activeSection !== "chart" && dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
             )}

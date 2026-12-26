@@ -5,7 +5,8 @@ import type { Connection } from "../../api/connection";
 import { formatKstClock } from "../../lib/time";
 import { describeMarketDay } from "../../lib/marketSession";
 import { linkDotTone } from "../system-settings/linkDot";
-import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
+import { actionView, connectingText, disconnectedText, isWaitingStep, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
+import type { KiwoomLinkProblem } from "../../api/generated/KiwoomLinkProblem";
 
 export type ConnectionTone = "gray" | "mint" | "amber" | "red";
 
@@ -19,6 +20,7 @@ export interface ConnectionView {
   pulse: PulseRequest | null;
   recovered: boolean;
   text: string;
+  brief: string;
   action: LinkActionView | null;
 }
 
@@ -47,6 +49,36 @@ export function recoveredText(downSeconds: number): string {
 }
 
 const GO_SETTINGS = "시스템 설정에서 확인하세요";
+
+const FAILURE_BRIEF: Record<KiwoomLinkProblem, string> = {
+  authBlocked8050: "인증 차단",
+  keyNeedsCheck: "키 확인 필요",
+  tokenFileUnusable: "토큰 파일 오류",
+  keyFileUnusable: "키 파일 오류",
+  issueIntervalWait: "발급 대기",
+  authUncertain: "인증 확인 필요",
+  network: "끊김",
+  upstreamNotAnswering: "무응답",
+  pathStopped: "실시간 멈춤",
+};
+
+function beforeConnectBrief(link: KiwoomLinkStatus): string {
+  switch (link.state) {
+    case "noKey":
+      return "키 없음";
+    case "disconnected":
+    case "connected":
+      return "연결 전";
+    case "connecting":
+      return isWaitingStep(link) ? "발급 대기" : "연결 중";
+    case "failed":
+      return link.problem === null ? "연결 실패" : FAILURE_BRIEF[link.problem];
+    default: {
+      const _exhaustive: never = link.state;
+      return _exhaustive;
+    }
+  }
+}
 
 function failureText(link: KiwoomLinkStatus): string {
   switch (link.problem) {
@@ -102,31 +134,31 @@ export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLink
   return { ...view, pulse: null, recovered: false };
 }
 
-type ViewBase = Pick<ConnectionView, "tone" | "text" | "action">;
+type ViewBase = Pick<ConnectionView, "tone" | "text" | "brief" | "action">;
 
 function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null, context: ConnectionContext): ViewBase {
-  if (context.offline) return { tone: "red", action: null, text: OFFLINE_TEXT };
-  if (c.socket !== "open") return { tone: context.serverDownSeconds >= SERVER_DOWN_RED_AFTER_SECONDS ? "red" : "amber", action: null, text: "서버에 다시 연결하는 중" };
+  if (context.offline) return { tone: "red", action: null, text: OFFLINE_TEXT, brief: "인터넷 끊김" };
+  if (c.socket !== "open") return { tone: context.serverDownSeconds >= SERVER_DOWN_RED_AFTER_SECONDS ? "red" : "amber", action: null, text: "서버에 다시 연결하는 중", brief: "서버 재연결" };
   const linkText = link && beforeConnectText(link, now);
   if (link && linkText) {
     const action = linkAction(link);
-    return { tone: linkDotTone(link), text: linkText, action: action && actionView(action, now) };
+    return { tone: linkDotTone(link), text: linkText, brief: beforeConnectBrief(link), action: action && actionView(action, now) };
   }
   const { realtime, since, backfilling } = c.status;
   switch (realtime) {
     case "notConnected":
-      return { tone: "gray", action: null, text: "시세에 연결하지 않았습니다" };
+      return { tone: "gray", action: null, text: "시세에 연결하지 않았습니다", brief: "연결 전" };
     case "halted":
-      return { tone: "red", action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
+      return { tone: "red", action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요", brief: "실시간 멈춤" };
     case "reconnecting":
-      return { tone: "amber", action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
+      return { tone: "amber", action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)`, brief: "재연결 중" };
     case "live": {
-      if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중" };
+      if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중", brief: "끊김 메움 중" };
       const day = describeMarketDay(now, c.status.marketClosedToday ?? context.marketClosedToday);
       if (day.openNow) {
-        return { tone: "mint", action: null, text: "실시간 연결됨" };
+        return { tone: "mint", action: null, text: "실시간 연결됨", brief: "실시간" };
       }
-      return { tone: "mint", action: null, text: `${day.sessionLabel}: 체결 없음` };
+      return { tone: "mint", action: null, text: `${day.sessionLabel}: 체결 없음`, brief: "체결 없음" };
     }
     default: {
       const _exhaustive: never = realtime;
