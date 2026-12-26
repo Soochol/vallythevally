@@ -77,6 +77,7 @@ class Upstream:
 
             do_GET = answer
             do_POST = answer
+            do_PUT = answer
 
             def log_message(self, format, *args):
                 pass
@@ -183,16 +184,16 @@ class EntryCaddyTest(unittest.TestCase):
         result = self.caddyctl("apply")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def tunnel(self, host, path, headers=None):
+    def tunnel(self, host, path, headers=None, method="GET"):
         connection = http.client.HTTPConnection("127.0.0.1", self.tunnel_port, timeout=5)
         try:
-            connection.request("GET", path, headers={"Host": host, **(headers or {})})
+            connection.request(method, path, headers={"Host": host, **(headers or {})})
             response = connection.getresponse()
             return response.status, response.headers, response.read()
         finally:
             connection.close()
 
-    def direct(self, host, path, headers=None):
+    def direct(self, host, path, headers=None, method="GET"):
         context = ssl.create_default_context()
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
@@ -209,7 +210,7 @@ class EntryCaddyTest(unittest.TestCase):
         connection = http.client.HTTPConnection(host, timeout=5)
         connection.sock = secured
         try:
-            connection.request("GET", path, headers={"Host": host, **(headers or {})})
+            connection.request(method, path, headers={"Host": host, **(headers or {})})
             response = connection.getresponse()
             return response.status, response.headers, response.read()
         finally:
@@ -277,6 +278,15 @@ class EntryCaddyTest(unittest.TestCase):
 
         self.tunnel(APP, "/api/server-mode", {"X-Tikk-Client-Ip": "203.0.113.66"})
         self.assertEqual(self.api.seen[-1]["x-tikk-client-ip"], ["127.0.0.1"])
+
+        reached = (len(self.api.seen), len(self.feed.seen))
+        for send in (self.tunnel, self.direct):
+            for host in (APP, "rt.retrading.io"):
+                for path in ("/internal/v1/limits", "/internal/v1/health"):
+                    for method in ("GET", "PUT"):
+                        with self.subTest(entrance=send.__name__, host=host, path=path, method=method):
+                            self.assertEqual(send(host, path, method=method)[0], 404)
+        self.assertEqual((len(self.api.seen), len(self.feed.seen)), reached)
 
         asked = {"Accept-Encoding": "gzip"}
         for path in ("/", "/assets/engine.wasm"):
