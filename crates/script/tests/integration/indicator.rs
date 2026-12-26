@@ -343,9 +343,18 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
 }
 
 #[test]
-fn a_plot_is_required_and_names_cannot_repeat() {
-    refused_once("x = sma(close, 5)\n", 1, &["`plot`이 없습니다", "plot(sma(close, 20)"]);
-    refused_once("", 1, &["`plot`이 없습니다"]);
+fn nothing_has_to_be_drawn_and_drawn_names_cannot_repeat() {
+    for source in ["", "x = sma(close, 5)\nsignal = cross_up(close, x)\n", "def f(x):\n    return x\n"] {
+        let drawn = indicator(source);
+        assert!(drawn.outputs().is_empty(), "{source}");
+        let layout = drawn.layout();
+        assert_eq!((layout.looks.len(), layout.fills.len(), layout.cloud), (0, 0, None), "{source}");
+        let run = run(source, &Synthetic::new(30, 1), 30);
+        assert_eq!((run.len(), run.line(0)), (30, None), "{source}");
+    }
+    let quiet = indicator("n = sma(volume, 3)\n");
+    assert_eq!(quiet.layout().series, [SeriesField::Volume]);
+    assert_eq!(script::summary::summarize_indicator(&quiet).into_iter().map(|line| line.text).collect::<Vec<_>>(), ["n: 거래량의 3봉 평균"]);
     refused_once("plot(close, \"선\")\nplot(open, \"선\")\n", 2, &["\"선\"이 이미", "다른 이름"]);
     refused_once("for i in range(2):\n    plot(sma(close, i + 1), \"선\")\n", 2, &["이미"]);
     refused_once("plot(close, \" \")\n", 1, &["이름이 비었습니다"]);

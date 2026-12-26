@@ -154,8 +154,7 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
 }
 
 pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
-    let mut checker = walk(Mode::Indicator, source, module, diagnostics);
-    checker.check_required_call();
+    let checker = walk(Mode::Indicator, source, module, diagnostics);
     if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect() }) } else { Err(checker.diagnostics) }
 }
 
@@ -461,7 +460,7 @@ impl<'m> Checker<'m> {
     fn check_required_call(&mut self) {
         if !self.required_written {
             let origin = Span::new(Pos::origin(), Pos::origin());
-            self.diagnostics.report(origin, Category::Invalid, self.mode.missing_required_call());
+            self.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
         }
     }
 
@@ -709,7 +708,6 @@ impl<'m> Checker<'m> {
 
     fn expression_statement(&mut self, expr: &Expr) {
         if let Some((function, args)) = self.draw_call(expr) {
-            self.required_written = true;
             let _ = match function {
                 DrawFunction::Mark => self.indicator_mark(args, expr.span),
                 DrawFunction::Fill => self.indicator_fill(args, expr.span),
@@ -720,7 +718,7 @@ impl<'m> Checker<'m> {
             && let ExprKind::Name(name) = &callee.kind
             && let Some(function) = StrategyFunction::from_name(name)
         {
-            if function == self.mode.required_call() {
+            if function == StrategyFunction::Buy {
                 self.required_written = true;
             }
             let _ = match (self.mode, function) {
