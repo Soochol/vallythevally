@@ -190,8 +190,10 @@ fn global_cap_rejection_logs_counts_without_ticket_secrets() {
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
             let first = connect_status(&base, &ticket_for(&signer, AccountId::from_bytes([1; 16]))).await.unwrap();
-            assert_eq!(connect_status(&base, &ticket_b).await.err(), Some(503));
-            assert_eq!(connect_status(&base, &ticket_c).await.err(), Some(503));
+            let mut over_b = connect_status(&base, &ticket_b).await.unwrap();
+            assert!(matches!(over_b.next().await, Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4029));
+            let mut over_c = connect_status(&base, &ticket_c).await.unwrap();
+            assert!(matches!(over_c.next().await, Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4029));
 
             let _ = wait_log(&captured, |text| text.contains("rejected=2")).await;
             drop(first);

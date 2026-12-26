@@ -18,5 +18,6 @@ export function browserHubDeps(): HubDeps {
       const handle = setTimeout(run, ms);
       return () => clearTimeout(handle);
     },
+    random: () => Math.random(),
   };
 }
