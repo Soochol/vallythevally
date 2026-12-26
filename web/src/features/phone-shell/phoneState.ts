@@ -65,6 +65,7 @@ interface PersistedPhoneState {
   readonly etfFundTab: PhoneEtfFundTabId;
   readonly screenerTab: PhoneScreenerTabId;
   readonly stockSection: PhoneStockSectionId;
+  readonly lastPlaceHref: string | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -142,6 +143,7 @@ function readPersistedState(): PersistedPhoneState {
     typeof record.stockSection === "string"
       ? normalizeStockSection(record.stockSection)
       : DEFAULT_STOCK_SECTION;
+  const lastPlaceHref = typeof record.lastPlaceHref === "string" && record.lastPlaceHref.startsWith("/") ? record.lastPlaceHref : null;
   return {
     symbol,
     period,
@@ -157,6 +159,7 @@ function readPersistedState(): PersistedPhoneState {
     etfFundTab,
     screenerTab,
     stockSection,
+    lastPlaceHref,
   };
 }
 
@@ -181,6 +184,7 @@ export interface PhoneShellState extends PersistedPhoneState {
   setScreenerTab(tab: PhoneScreenerTabId): void;
   setStockSection(section: PhoneStockSectionId): void;
   setStockContext(context: PhoneStockContext | null): void;
+  setLastPlaceHref(href: string): void;
   setLastStockQuote(quote: PhoneLastStockQuote | null): void;
   setLastScreen(screen: PhonePrimaryScreen): void;
   setRankMarket(market: RankingMarket): void;
@@ -282,6 +286,11 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     patchPhoneStateRecord({ stockSection: normalized });
   },
   setStockContext: (stockContext) => set({ stockContext }),
+  setLastPlaceHref: (lastPlaceHref) => {
+    if (get().lastPlaceHref === lastPlaceHref) return;
+    set({ lastPlaceHref });
+    patchPhoneStateRecord({ lastPlaceHref });
+  },
   setLastStockQuote: (lastStockQuote) => set({ lastStockQuote }),
   setLastScreen: (lastScreen) => set({ lastScreen }),
   setRankMarket: (rankMarket) => set({ rankMarket }),

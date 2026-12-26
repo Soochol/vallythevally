@@ -1,4 +1,5 @@
 import { Activity, createRef, Fragment, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { IsRestoringProvider } from "@tanstack/react-query";
 import { type Location, Route, Routes, useLocation, useNavigate } from "react-router";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { useSelectionStore } from "../../stores/selection";
@@ -7,11 +8,15 @@ import { EmptyState, Skeleton } from "../overlay/State";
 import { type ContentPageId, isContentPage, type PageId } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
+import { resolvePage } from "../page-rail/currentPage";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
+import { dismissLayersFrom } from "../../ui/topLayer";
 import { PhoneHeaderSlotsProvider } from "./headerPortal";
+import { NavigationGate } from "./NavigationGate";
 import { PhonePager } from "./PhonePager";
 import { PhoneShellHeader } from "./PhoneShellHeader";
+import { PhoneStockSheet } from "./PhoneStockSheet";
 import { usePhoneShellStore } from "./phoneState";
 import { PhoneTabBar } from "./PhoneTabBar";
 import { PhoneViewRow, type PhoneViewRowHandle } from "./PhoneViewRow";
@@ -40,6 +45,18 @@ import {
   type PhonePrimaryScreen,
   type PhoneScreenName,
 } from "./routes";
+import {
+  backgroundHref,
+  dragSheet,
+  initialSheet,
+  locationOfHref,
+  pickBackground,
+  readSheetHistory,
+  routeSheet,
+  settleSheet,
+  type SheetEntry,
+  type SheetState,
+} from "./sheetModel";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
 
 const PHONE_SELF_CHROME_PAGES: ReadonlySet<ContentPageId> = new Set([
@@ -76,11 +93,6 @@ interface TabMemory {
   readonly market: PhonePlaceId;
   readonly rank: PhonePlaceId | null;
   readonly find: PhonePlaceId;
-}
-
-function locationOfHref(href: string, key: string): Location {
-  const url = new URL(href, "https://phone.local");
-  return { pathname: url.pathname, search: url.search, hash: "", state: null, key };
 }
 
 function namingView(location: Location, placeId: PhonePlaceId): Location {
@@ -141,16 +153,28 @@ export function PhoneShell({
   const onWorkspace = page === "workspace";
   const landing = page === "home";
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
-  const phoneLocation = useMemo<PhoneLocation>(
+  const addressed = useMemo<PhoneLocation>(
     () => resolvePhoneLocation(location.pathname, location.search, { marketTab, flowTab, rankTab, hasHomeScreen }),
     [location.pathname, location.search, marketTab, flowTab, rankTab, hasHomeScreen],
   );
-  const stockRoute = !landing && phoneLocation.kind === "stock" ? phoneLocation.route : null;
+  const stockRoute = !landing && addressed.kind === "stock" ? addressed.route : null;
+  const covered = stockRoute !== null;
+  const history = readSheetHistory(location.state);
+  const [seenPlace, setSeenPlace] = useState<Location | null>(null);
+  const viewLocation = covered
+    ? pickBackground(history.background, seenPlace, usePhoneShellStore.getState().lastPlaceHref, { marketTab, flowTab, rankTab, hasHomeScreen })
+    : location;
+  if (seenPlace !== viewLocation) setSeenPlace(viewLocation);
+  const viewPage = covered ? resolvePage(viewLocation.pathname, false) : page;
+  const phoneLocation = useMemo<PhoneLocation>(
+    () => resolvePhoneLocation(viewLocation.pathname, viewLocation.search, { marketTab, flowTab, rankTab, hasHomeScreen }),
+    [viewLocation.pathname, viewLocation.search, marketTab, flowTab, rankTab, hasHomeScreen],
+  );
   const place = !landing && phoneLocation.kind === "place" ? placeById(phoneLocation.place) : null;
   const section = phoneLocation.kind === "place" ? phoneLocation.section : null;
   const tab: PhoneTabId | null = place?.tab ?? null;
   const keptScreen = place ? (SCREEN_OF_PLACE[place.id] ?? null) : null;
-  const contentPage = !landing && isContentPage(page) && place !== null && place.tab === "me" ? page : null;
+  const contentPage = !landing && isContentPage(viewPage) && place !== null && place.tab === "me" ? viewPage : null;
 
   const [forcePortrait, setForcePortrait] = useState(false);
   const [memory, setMemory] = useState<TabMemory>({ market: "today", rank: null, find: "search" });
@@ -177,8 +201,12 @@ export function PhoneShell({
 
   const locationsRef = useRef(new Map<PhonePlaceId, Location>());
   useLayoutEffect(() => {
-    if (place !== null) locationsRef.current.set(place.id, namingView(location, place.id));
-  }, [place, location]);
+    if (place !== null) locationsRef.current.set(place.id, namingView(viewLocation, place.id));
+  }, [place, viewLocation]);
+
+  useEffect(() => {
+    if (!covered && place !== null) usePhoneShellStore.getState().setLastPlaceHref(backgroundHref(viewLocation));
+  }, [covered, place, viewLocation]);
 
   const screenScrollRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
   const scrollRefOf = useCallback((name: string) => {
@@ -197,7 +225,7 @@ export function PhoneShell({
   }, [isLandscapeViewport]);
 
   useEffect(() => {
-    if (place === null) return;
+    if (place === null || covered) return;
     const store = usePhoneShellStore.getState();
     if (place.tab === "rank") {
       store.setLastScreen("rank");
@@ -211,7 +239,7 @@ export function PhoneShell({
     } else if (keptScreen !== null) {
       store.setLastScreen(keptScreen);
     }
-  }, [place, section, keptScreen]);
+  }, [place, section, keptScreen, covered]);
 
   const onWatch = place?.id === "watch";
 
@@ -222,6 +250,15 @@ export function PhoneShell({
   }, [onWatch]);
 
   const routeStockContext = stockRoute !== null ? readHistoryStockContext(location.state) : null;
+  const entry: SheetEntry | null = stockRoute === null ? null : { location, route: stockRoute, context: routeStockContext };
+  const [sheet, setSheet] = useState<SheetState>(() => initialSheet(entry));
+  const routedSheet = routeSheet(sheet, entry);
+  if (routedSheet !== sheet) setSheet(routedSheet);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (covered && stageRef.current) dismissLayersFrom(stageRef.current);
+  }, [covered]);
 
   useEffect(() => {
     usePhoneShellStore.getState().setStockContext(routeStockContext);
@@ -280,11 +317,32 @@ export function PhoneShell({
       }
       useUiStore.getState().pushRecent(symbol);
       navigate(buildPhoneUrl({ kind: "stock", symbol, section: nextSection }), {
-        state: { phoneStockContext: nextContext },
+        replace: covered,
+        state: {
+          phoneStockContext: nextContext,
+          phoneBackground: { pathname: viewLocation.pathname, search: viewLocation.search },
+          phonePushed: covered ? history.pushed : true,
+        },
       });
     },
-    [clearOverlays, navigate],
+    [clearOverlays, navigate, covered, viewLocation.pathname, viewLocation.search, history.pushed],
   );
+
+  const closingRef = useRef(false);
+  useLayoutEffect(() => {
+    closingRef.current = false;
+  }, [location]);
+
+  const closeStock = useCallback(() => {
+    if (!covered || closingRef.current) return;
+    closingRef.current = true;
+    const historyState = window.history.state as { idx?: unknown } | null;
+    if (history.pushed && typeof historyState?.idx === "number" && historyState.idx > 0) {
+      navigate(-1);
+      return;
+    }
+    navigate(backgroundHref(viewLocation), { replace: true });
+  }, [covered, history.pushed, navigate, viewLocation]);
 
   const selectStockSymbol = useCallback(
     (symbol: string) => {
@@ -301,10 +359,10 @@ export function PhoneShell({
           section: currentSection,
           list: currentList,
         }),
-        { replace: true, state: { phoneStockContext: null } },
+        { replace: true, state: { ...(location.state as object | null), phoneStockContext: null } },
       );
     },
-    [clearOverlays, stockRoute, navigate],
+    [clearOverlays, stockRoute, navigate, location.state],
   );
 
   const openFlow = useCallback(
@@ -400,24 +458,29 @@ export function PhoneShell({
     active: boolean,
     scrollRef: RefObject<HTMLDivElement | null>,
     screenSection: string | null,
-  ): PhoneScreenProps => ({
-    active,
-    liveActive: active && visible,
-    scrollRef,
-    symbol: name === "stock" && stockRoute?.symbol ? stockRoute.symbol : phoneSymbol,
-    section: screenSection,
-    stockContext: name === "stock" ? routeStockContext : null,
-    forcePortrait: name === "stock" ? forcePortrait : undefined,
-    onSetForcePortrait: name === "stock" ? setForcePortrait : undefined,
-    onOpenStock: openStock,
-    onSelectStockSymbol: selectStockSymbol,
-    onOpenScreen: openScreen,
-    onOpenPlace: openPlace,
-    onOpenFlow: openFlow,
-    onSetSection: setSection,
-    onBack: goBack,
-    onOpenSearch: openSearch,
-  });
+  ): PhoneScreenProps => {
+    const stock = name === "stock" && sheet.phase !== "closed" ? sheet.entry : null;
+    const behind = name !== "stock" && covered;
+    const unless = <Args extends unknown[]>(act: (...args: Args) => void) => (behind ? () => {} : act);
+    return {
+      active,
+      liveActive: active && visible && (name === "stock" ? covered : !covered),
+      scrollRef,
+      symbol: stock?.route.symbol ?? phoneSymbol,
+      section: screenSection,
+      stockContext: stock?.context ?? null,
+      forcePortrait: name === "stock" ? forcePortrait : undefined,
+      onSetForcePortrait: name === "stock" ? setForcePortrait : undefined,
+      onOpenStock: unless(openStock),
+      onSelectStockSymbol: unless(selectStockSymbol),
+      onOpenScreen: unless(openScreen),
+      onOpenPlace: unless(openPlace),
+      onOpenFlow: unless(openFlow),
+      onSetSection: unless(setSection),
+      onBack: unless(goBack),
+      onOpenSearch: unless(openSearch),
+    };
+  };
 
   const renderScreen = (name: PhoneScreenName, active: boolean, scrollKey: string, screenSection: string | null) => {
     const Discovered = registry.get(name);
@@ -433,19 +496,29 @@ export function PhoneShell({
     );
   };
 
+  const stageVisible = visible && !covered;
+
   const livePane = (pane: string | undefined, active: boolean, content: ReactNode, frame: PaneFrame = {}) => (
-    <PhoneLiveProvider active={active} visible={visible} resumeCount={resumeCount}>
+    <PhoneLiveProvider active={active} visible={stageVisible} resumeCount={resumeCount}>
       <div
         className="phone-shell-pane"
         data-phone-pane={pane}
-        data-phone-live={active && visible ? "true" : "false"}
+        data-phone-live={active && stageVisible ? "true" : "false"}
         data-phone-chrome={frame.ownsChrome ? "self" : undefined}
         hidden={frame.hidden}
         inert={frame.hidden}
       >
-        {frame.gatesWindows ? <WindowVisibleProvider value={active && visible}>{content}</WindowVisibleProvider> : content}
+        <WindowVisibleProvider value={frame.gatesWindows ? active && stageVisible : !covered}>{content}</WindowVisibleProvider>
       </div>
     </PhoneLiveProvider>
+  );
+
+  const routed = (content: ReactNode) => (
+    <Routes location={viewLocation}>
+      <Route path="/board/:postId" element={content} />
+      <Route path="/requests/:requestId" element={content} />
+      <Route path="*" element={content} />
+    </Routes>
   );
 
   const renderPagerPage = (id: PhonePlaceId, current: boolean) => {
@@ -455,7 +528,7 @@ export function PhoneShell({
     const fallback = id === "flow" ? PHONE_FLOW_VIEWS.find((view) => view.id === flowView)!.href : pagePlace.href;
     const pageLocation =
       current && place?.id === id
-        ? namingView(location, id)
+        ? namingView(viewLocation, id)
         : (locationsRef.current.get(id) ?? locationOfHref(fallback, `phone-${id}`));
     const content =
       pagePlace.tab === "rank"
@@ -493,56 +566,92 @@ export function PhoneShell({
       </Activity>
     );
 
-  const stockActive = stockRoute !== null;
-  const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
-  const showSiteHeader = place !== null && place.id !== "chat" && !isStockLandscape;
+  const isStockLandscape = covered && isLandscapeViewport && !forcePortrait;
+  const showSiteHeader = place !== null && place.id !== "chat";
   const showTabBar = tab !== null;
 
   return (
-    <PhoneHeaderSlotsProvider>
-      <PhoneViewsProvider register={register}>
-        <div className="phone-shell" data-phone-visible={visible ? "true" : "false"}>
-          {showSiteHeader && (
-            <PhoneShellHeader
-              showBrand={place.tab === "market"}
-              title={phoneHeaderTitle(place, location.pathname)}
-              hideSearch={place.id === "board" && location.pathname.startsWith("/board/")}
-              onOpenHome={() => openPlace("today")}
-              onOpenSearch={openSearch}
-            />
-          )}
-          {views && <PhoneViewRow {...views} handleRef={viewRowRef} />}
+    <div className="phone-shell" data-phone-visible={visible ? "true" : "false"} data-sheet={sheet.phase === "closed" ? undefined : ""}>
+      <div
+        ref={stageRef}
+        className="phone-stage"
+        data-testid="phone-stage"
+        data-covered={covered && sheet.phase === "open" ? "" : undefined}
+        inert={covered}
+      >
+        <IsRestoringProvider value={covered}>
+          <NavigationGate blocked={covered}>
+            <PhoneHeaderSlotsProvider>
+              <PhoneViewsProvider register={register}>
+                {showSiteHeader && (
+                  <PhoneShellHeader
+                    showBrand={place.tab === "market"}
+                    title={phoneHeaderTitle(place, viewLocation.pathname)}
+                    hideSearch={place.id === "board" && viewLocation.pathname.startsWith("/board/")}
+                    onOpenHome={() => openPlace("today")}
+                    onOpenSearch={openSearch}
+                  />
+                )}
+                {views && <PhoneViewRow {...views} handleRef={viewRowRef} />}
 
-          <div ref={bodyRef} className="phone-shell-body">
-            {renderPager("market", MARKET_PLACE_IDS, memory.market)}
-            {renderPager("rank", RANK_PLACE_IDS, memory.rank ?? rankTab)}
+                <div ref={bodyRef} className="phone-shell-body">
+                  {renderPager("market", MARKET_PLACE_IDS, memory.market)}
+                  {renderPager("rank", RANK_PLACE_IDS, memory.rank ?? rankTab)}
 
-            {KEPT_SCREENS.filter((screen) => visitedScreens.includes(screen)).map((screen) => {
-              const active = keptScreen === screen;
-              const screenSection =
-                screen === "me" ? sections.me : screen === "find" ? sections.find : active ? section : null;
-              return (
-                <Fragment key={screen}>
-                  {livePane(screen, active, renderScreen(screen, active, screen, screenSection), { gatesWindows: true, hidden: !active })}
-                </Fragment>
-              );
-            })}
+                  {KEPT_SCREENS.filter((screen) => visitedScreens.includes(screen)).map((screen) => {
+                    const active = keptScreen === screen;
+                    const screenSection =
+                      screen === "me" ? sections.me : screen === "find" ? sections.find : active ? section : null;
+                    return (
+                      <Fragment key={screen}>
+                        {livePane(screen, active, routed(renderScreen(screen, active, screen, screenSection)), { gatesWindows: true, hidden: !active })}
+                      </Fragment>
+                    );
+                  })}
 
-            {stockActive && livePane("stock", true, renderScreen("stock", true, "stock", stockRoute.section))}
+                  {contentPage &&
+                    livePane(
+                      `page-${contentPage}`,
+                      true,
+                      routed(<PageStage page={contentPage} fallback={<Skeleton shape="card" rows={4} />} />),
+                      { ownsChrome: PHONE_SELF_CHROME_PAGES.has(contentPage) },
+                    )}
+                </div>
 
-            {contentPage &&
-              livePane(
-                `page-${contentPage}`,
-                true,
-                <PageStage page={contentPage} fallback={<Skeleton shape="card" rows={4} />} />,
-                { ownsChrome: PHONE_SELF_CHROME_PAGES.has(contentPage) },
-              )}
-          </div>
+                <PhoneSaveBand />
+                {showTabBar && <PhoneTabBar activeId={tab} onSelect={selectTab} />}
+              </PhoneViewsProvider>
+            </PhoneHeaderSlotsProvider>
+          </NavigationGate>
+        </IsRestoringProvider>
+      </div>
 
+      {sheet.phase !== "closed" && (
+        <PhoneStockSheet
+          phase={sheet.phase}
+          stageRef={stageRef}
+          grab={!isStockLandscape}
+          onSettled={() => setSheet(settleSheet)}
+          onDrag={(dragging) => setSheet((current) => dragSheet(current, dragging))}
+          onClose={closeStock}
+        >
+          <NavigationGate blocked={!covered}>
+            <Routes location={sheet.entry.location}>
+              <Route
+                path="*"
+                element={
+                  <PhoneLiveProvider active visible={visible && covered} resumeCount={resumeCount}>
+                    <div className="phone-shell-pane" data-phone-pane="stock" data-phone-live={covered && visible ? "true" : "false"}>
+                      {renderScreen("stock", true, "stock", sheet.entry.route.section)}
+                    </div>
+                  </PhoneLiveProvider>
+                }
+              />
+            </Routes>
+          </NavigationGate>
           <PhoneSaveBand />
-          {showTabBar && <PhoneTabBar activeId={tab} onSelect={selectTab} />}
-        </div>
-      </PhoneViewsProvider>
-    </PhoneHeaderSlotsProvider>
+        </PhoneStockSheet>
+      )}
+    </div>
   );
 }

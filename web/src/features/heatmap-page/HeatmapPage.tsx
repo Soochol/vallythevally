@@ -23,6 +23,7 @@ import { ErrorState } from "../overlay/State";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { STALE_AFTER_SECONDS } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneHeatmapTabId } from "../phone-shell/routes";
 import { Notice } from "../ui/Notice";
@@ -242,6 +243,7 @@ export function HeatmapPage() {
   });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
+  const windowVisible = useWindowVisible();
   const leasedCodes = useMemo(
     () => zoomedSection?.symbols ?? (publicMode ? [] : codes),
     [zoomedSection, publicMode, codes],
@@ -258,7 +260,7 @@ export function HeatmapPage() {
     }
     return [...unresolved];
   }, [sections, extraNames, autoUpdate.unresolvedCodes]);
-  useEffect(() => (leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes]);
+  useEffect(() => (windowVisible && leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes, windowVisible]);
   const infos = useSymbolInfos(missingCodes);
   const nameOf = useMemo(() => {
     const names = new Map(infos.map((info) => [info.code, info.name] as const));

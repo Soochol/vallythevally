@@ -272,6 +272,7 @@ export function StockHeader({
     <header
       className="phone-stock-header"
       data-testid="phone-stock-header"
+      data-sheet-grip=""
       data-swipe-enabled={swipeEnabled ? "true" : "false"}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

@@ -348,7 +348,7 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
       expect(screen.getByTestId("stock-section").textContent).toBe("flow");
     });
 
-    expect(screen.queryByTestId("phone-tab-bar")).toBeNull();
+    expect(screen.getByTestId("phone-tab-bar").closest("[inert]")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "시장으로" }));
     await waitFor(() => expect(screen.getByText("홈 화면")).toBeTruthy());
 
@@ -492,8 +492,8 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
       return (
         <>
           <span data-testid="probe-search">{loc.search}</span>
-          <button type="button" onClick={() => nav(-1)}>
-            히스토리 뒤로
+          <button type="button" onClick={() => nav("/?screen=stock&code=005930")}>
+            다른 종목 주소
           </button>
         </>
       );
@@ -524,7 +524,7 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
       expect(screen.getByTestId("stock-preview").textContent).toBe("SK하이닉스");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "히스토리 뒤로" }));
+    fireEvent.click(screen.getByRole("button", { name: "다른 종목 주소" }));
     await waitFor(() => {
       expect(screen.getByTestId("stock-symbol").textContent).toBe("005930");
       expect(screen.getByTestId("stock-preview").textContent).toBe("none");
