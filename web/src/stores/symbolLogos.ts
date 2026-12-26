@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SymbolLogo } from "../api/generated/SymbolLogo";
+import { ApiRequestError } from "../api/http";
+import { isTerminalError } from "../api/retry";
 import { fetchSymbolLogos, LOGOS_MAX_SYMBOLS } from "../api/symbolLogos";
 import { isStockCode } from "../lib/symbol";
 
@@ -64,8 +66,10 @@ export class SymbolLogoBook {
     let logos: SymbolLogo[];
     try {
       logos = await this.fetchLogos(symbols);
-    } catch {
+    } catch (error) {
       if (generation !== this.generation) return;
+      if (error instanceof ApiRequestError && error.code === "signed_out") for (const symbol of symbols) this.asked.delete(symbol);
+      if (isTerminalError(error)) return;
       const delay = LOGO_RETRY_DELAYS_MS[failures];
       if (delay !== undefined) {
         const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
