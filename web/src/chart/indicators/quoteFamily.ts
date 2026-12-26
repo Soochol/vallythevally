@@ -35,6 +35,7 @@ import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
+import { alertsOn } from "./alertJudge";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed, type QuoteTotalsSpec } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
 import { type QuoteMaterial, usesFamily } from "./materials";
@@ -176,12 +177,20 @@ export class QuoteIndicatorController {
   setActive(active: boolean): void {
     if (this.disposed || this.active === active) return;
     this.active = active;
-    this.totalsFeed.setPaused(!active);
+    this.syncTotalsPause();
     for (const feed of this.depthFeeds.values()) feed.setPaused(!active);
     for (const feed of this.wallFeeds.values()) feed.setActive(active);
     if (!active) return;
     for (const feed of this.wallFeeds.values()) feed.cover(this.host.bars());
     this.wallOverlay.redraw();
+  }
+
+  private alertReadsQuotes(): boolean {
+    return this.host.configs().some((c) => alertsOn(c) && usesFamily(c.spec, "quote"));
+  }
+
+  private syncTotalsPause(): void {
+    this.totalsFeed.setPaused(!this.active && !this.alertReadsQuotes());
   }
 
   setReplayCursor(cursorMs: number | null): void {
@@ -208,6 +217,7 @@ export class QuoteIndicatorController {
         this.host.onTotalsChanged(this.totalsActive ? this.totalsFeed : null, from);
       },
       now: this.now,
+      keepsTailWhileHidden: () => this.alertReadsQuotes(),
     });
     this.heatmap = new QuoteDepthHeatmap({
       bars: () => this.host.bars(),
@@ -257,6 +267,7 @@ export class QuoteIndicatorController {
 
     const totalsWanted = eligible && configs.some((c) => (usesQuoteTotalsFeed(c.spec) || usesFamily(c.spec, "quote")) && c.visible);
     this.totalsActive = totalsWanted;
+    this.syncTotalsPause();
     if (!totalsWanted) {
       this.totalsFeed.open(null);
       if (this.totalsOverride === undefined) this.host.onTotalsChanged(null, null);

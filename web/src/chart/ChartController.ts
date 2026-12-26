@@ -1629,8 +1629,7 @@ export class ChartController {
     if (!renderChanged && !microChanged) return;
     this.microFeedsActive = microFeedsActive;
     if (renderChanged) this.legendScheduler.setActive(active);
-    if (!microFeedsActive) this.stopMicroFeeds();
-    else this.syncMicroFeeds();
+    this.syncMicroFeeds();
   }
   private reportCorner(): void {
     const width = this.chart.priceScale("right").width();

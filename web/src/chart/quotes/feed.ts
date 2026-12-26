@@ -27,6 +27,7 @@ export interface QuoteFeedDeps<P> {
   fetch(key: QuoteKey, range: QuoteRange, signal: AbortSignal): Promise<QuotePage<P>>;
   changed(from: UnixSeconds | null): void;
   now(): UnixSeconds;
+  keepsTailWhileHidden?: () => boolean;
 }
 
 export type QuoteState = "loading" | "ready" | "notCollected" | "disabled" | "failed";
@@ -249,7 +250,7 @@ export class QuoteFeed<P extends { t: UnixSeconds }> implements QuoteView<P> {
 
   private onTick(): void {
     if (this.disposed || this.paused || !this.key) return;
-    if (typeof document !== "undefined" && document.hidden) return;
+    if (typeof document !== "undefined" && document.hidden && !this.deps.keepsTailWhileHidden?.()) return;
     const now = this.deps.now();
     if (this.failedCover && !this.covering && now >= this.nextCoverRetryAt) this.pumpCover();
     if (this.tailing || this.have.length === 0) return;
