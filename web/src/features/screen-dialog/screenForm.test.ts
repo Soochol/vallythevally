@@ -11,7 +11,6 @@ import {
   checkCondition,
   checkDraft,
   draftMinuteBars,
-  draftNeededBars,
   draftOf,
   editCondition,
   excludesIn,
@@ -504,14 +503,20 @@ test("드래그 순서 변경은 양방향·자기 자신·없는 행을 안전�
 test("분봉 조건은 보관 봉 수 상한을 넘으면 차단하고, 분봉 기준 옵션과 기본 주기를 유지한다", () => {
   const minuteDraft = addCondition(draftOf(null), "5m");
   expect(conditionOf(minuteDraft.conditions[0]!)).toEqual({ kind: "new_high", period: "5m", recentBars: 1, field: "high", n: 60 });
-  expect(draftNeededBars(minuteDraft.conditions[0]!)).toBe(60);
 
   const tradeHighOnMinute = changeKind(minuteDraft, 0, "volume_high");
   expect(conditionOf(tradeHighOnMinute.conditions[0]!)).toEqual({ kind: "new_high", period: "5m", recentBars: 1, field: "volume", n: 60 });
 
-  const over = { ...minuteDraft.conditions[0]!, n: "770", recentBars: "2" };
-  expect(draftNeededBars(over)).toBe(771);
-  expect(errorsIn(over)).toEqual({ n: "5분봉 조건은 필요 봉 수(771봉)가 보관한 5분봉(약 770봉, 10거래일)보다 깁니다" });
+  const lineOf = (period: "1m" | "5m", n: string, recentBars: string) => {
+    const line = { ...minuteDraft.conditions[0]!, period, n, recentBars };
+    return line;
+  };
+  expect(errorsIn(lineOf("5m", "770", "2"))).toEqual({ n: "5분봉에서는 769보다 크게 할 수 없습니다" });
+  expect(checkCondition(lineOf("5m", "769", "2")).ok).toBe(true);
+  expect(errorsIn(lineOf("1m", "1000", "1"))).toEqual({ n: "1분봉에서는 762보다 크게 할 수 없습니다" });
+  expect(errorsIn(lineOf("5m", "60", "900"))).toEqual({ recentBars: "5분봉에서는 711보다 크게 할 수 없습니다" });
+  expect(checkCondition(lineOf("5m", "60", "711")).ok).toBe(true);
+  expect(errorsIn(lineOf("5m", "900", "900"))).toEqual({ n: "5분봉에서는 770보다 크게 할 수 없습니다" });
 
   const withCurrent = setMinuteBars(named(minuteDraft), "current");
   expect(draftMinuteBars(withCurrent)).toBe("current");
@@ -703,13 +708,11 @@ test("호가비 연속 유지 옵션은 기본 꺼짐·주기별 당일 상한·
   }
 
   const maxRetentionOk = { ...ratioLine, period: "1m" as const, test: "breakout" as const, streakEnabled: true, streak: "381", recentBars: "381" };
-  expect(draftNeededBars(maxRetentionOk)).toBe(762);
   expect(checkCondition(maxRetentionOk).ok).toBe(true);
 
   const overRetention = { ...maxRetentionOk, recentBars: "382" };
-  expect(draftNeededBars(overRetention)).toBe(763);
   expect(errorsIn(overRetention)).toEqual({
-    recentBars: "1분봉 조건은 필요 봉 수(763봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다",
+    recentBars: "1분봉에서는 381보다 크게 할 수 없습니다",
   });
 });
 
@@ -748,7 +751,6 @@ test("순위는 빈 값, 0, 음수, 소수를 막고 1 이상의 정수와 쉼�
 
 test("순위 줄은 봉 조건이 아니라 분봉 설정과 필요 봉 수에 끼지 않는다", () => {
   const draft = changeKind(oneLine(), 0, "loss_rank");
-  expect(draftNeededBars(firstLine(draft))).toBeNull();
   const check = checkDraft(named(draft), "new", []);
   expect(check.ok && check.screen.minuteBars).toBeUndefined();
 });
@@ -808,7 +810,6 @@ test("거래량 기준봉 고가 돌파의 3개 옵션을 켜고 끄고 검증·
     closeMinPct: "0",
     closeMaxPct: "8",
   });
-  expect(draftNeededBars(draft.conditions[0]!)).toBe(8);
   const ok = checkDraft(draft, withOptions.id, [withOptions]);
   expect(ok).toEqual({ ok: true, screen: withOptions });
 

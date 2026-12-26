@@ -1,8 +1,8 @@
 import { type RefObject, useId, useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
-import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
+import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
 import { CHOICE_HINT, CHOICE_LABEL, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
-import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { addCondition, changeKind, checkCondition, draftMinuteBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
@@ -151,9 +151,6 @@ export function SentenceCondition({ ids, line, index, pastBlockReason, pastMarke
   const ui: LineUi = { label: `조건 ${index + 1}`, base: `${ids}-condition-${line.key}`, kind: kindChoiceOf(line), errors: checked.ok ? {} : checked.errors, numberPeriod: { value: line.period, apply: (field, value, period) => onChange(editNumber(line, field, value, period)) } };
   const isBar = isBarKind(line.kind);
   const minutePeriod = isBar && isMinutePeriod(line.period) ? line.period : null;
-  const retention = minutePeriod ? MINUTE_RETENTION[minutePeriod] : null;
-  const needed = minutePeriod ? draftNeededBars(line) : null;
-  const overRetention = retention !== null && needed !== null && needed > retention.bars;
   const showVolumePercentNote = minutePeriod !== null && line.kind === "volume_percent";
   const longMinuteHighN = minutePeriod !== null && checked.ok && (checked.condition.kind === "new_high" || checked.condition.kind === "new_low") && checked.condition.n >= 200 ? checked.condition.n : null;
   return <div className="min-w-0 flex-1">
@@ -168,11 +165,6 @@ export function SentenceCondition({ ids, line, index, pastBlockReason, pastMarke
       </>}
       <KindFields ui={ui} line={line} onChange={onChange} />
       {isBar && <span>봉이 있다</span>}
-      {overRetention && (
-        <span data-minute-retention className="ml-1 rounded-s bg-[var(--danger-soft)] px-2 py-0.5 text-xs tabular-nums text-danger">
-          필요 {needed.toLocaleString("ko-KR")} / 보관 {retention.bars.toLocaleString("ko-KR")}봉
-        </span>
-      )}
       {pastBlockReason && (
         <span data-past-block className="ml-1 rounded-s bg-[var(--danger-soft)] px-2 py-0.5 text-xs text-danger">
           과거 실행 불가
