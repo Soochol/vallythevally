@@ -34,6 +34,7 @@ const NEW_YORK_CLOCK = new Intl.DateTimeFormat("en-US", {
 
 const SPOT_OPEN_MINUTE = 9 * 60 + 30;
 const SPOT_CLOSE_MINUTE = 16 * 60;
+const SPOT_EARLY_CLOSE_MINUTE = 13 * 60;
 const SPOT_FRESH_SECONDS = 30 * 60;
 const FUTURES_FRESH_SECONDS = 2 * 60 * 60;
 const FUTURES_LEAD = "미국 선물";
@@ -44,6 +45,7 @@ function newYorkTime(at: UnixSeconds) {
   const parts = new Map(NEW_YORK_CLOCK.formatToParts(at * 1000).map((part) => [part.type, part.value]));
   const weekday = parts.get("weekday");
   return {
+    weekday,
     weekend: weekday === "Sat" || weekday === "Sun",
     month: Number(parts.get("month")),
     day: Number(parts.get("day")),
@@ -65,11 +67,19 @@ function closedText(asOf: UnixSeconds): string {
   return `${month}월 ${day}일 마감`;
 }
 
+type NewYorkTime = ReturnType<typeof newYorkTime>;
+
+function closesEarly({ weekday, month, day }: NewYorkTime): boolean {
+  const dayAfterThanksgiving = month === 11 && weekday === "Fri" && day >= 23 && day <= 29;
+  return dayAfterThanksgiving || (month === 12 && day === 24) || (month === 7 && day === 3);
+}
+
 export function isUsSpotOpen(globalItems: readonly GlobalIndexQuote[], now: UnixSeconds): boolean {
   const asOf = newestSpotAsOf(globalItems);
   if (asOf === null || now - asOf > SPOT_FRESH_SECONDS) return false;
-  const { weekend, minuteOfDay } = newYorkTime(now);
-  return !weekend && minuteOfDay >= SPOT_OPEN_MINUTE && minuteOfDay < SPOT_CLOSE_MINUTE;
+  const newYork = newYorkTime(now);
+  const closeMinute = closesEarly(newYork) ? SPOT_EARLY_CLOSE_MINUTE : SPOT_CLOSE_MINUTE;
+  return !newYork.weekend && newYork.minuteOfDay >= SPOT_OPEN_MINUTE && newYork.minuteOfDay < closeMinute;
 }
 
 export function tickerGroupNotes(

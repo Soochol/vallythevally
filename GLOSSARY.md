@@ -29,7 +29,7 @@ _Avoid_: 나스닥 선물지수, 해외선물
 _Avoid_: 해외 지수, 글로벌 지수
 
 **지수 기준가**:
-미국 지수와 지수선물의 등락률을 재는 값. 거래일마다 하나이며 직전 거래일의 종가(선물은 정산가)다. 선물의 거래일은 뉴욕 18시에 바뀌고 일요일 저녁은 월요일 거래일이다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
+미국 지수와 지수선물의 등락률을 재는 값. 거래일마다 하나이며 Yahoo가 주는 직전 거래일의 종가다. 장이 닫혀 있는 동안에는 열려 있을 때 저장한 값을 쓴다. 선물의 거래일은 뉴욕 18시에 바뀌고 일요일 저녁은 월요일 거래일이다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
 
 **시장 일정**:
 시장 화면의 "다가오는 일정"에 나오는 국내외 경제지표 발표, 금리 결정, 공모주 청약과 신규상장, 휴장과 만기. 공식 발표가 아니라 규칙으로 계산했거나 회사가 예정으로 적은 날짜에는 「예상」을 붙인다([ADR 0146](docs/adr/0146-the-market-calendar-merges-official-schedules-filings-and-rules.md)).

@@ -133,8 +133,11 @@ async fn quote<Id: Copy>(client: &mut YahooClient, market: Market, target: Targe
     let reading = client.fetch(market, target, now).await?;
     let day = market.trading_day(reading.as_of);
     let stored_base = stored.filter(|quoted| market.trading_day(quoted.as_of) == day).and_then(Quoted::known_base);
-    let replied_base_holds = rounded(reading.price - reading.previous, 4) != 0.0 || now - reading.as_of.0 <= QUIET_AFTER_SECS;
-    let base = match stored_base.or(replied_base_holds.then_some(reading.previous)) {
+    let moved = rounded(reading.price - reading.previous, 4) != 0.0;
+    let fresh = now - reading.as_of.0 <= QUIET_AFTER_SECS;
+    let open_market_base = (moved && fresh).then_some(reading.previous);
+    let replied_base = (moved || fresh).then_some(reading.previous);
+    let base = match open_market_base.or(stored_base).or(replied_base) {
         Some(base) => base,
         None => client.fetch_previous_close(market, target, day).await?,
     };
@@ -618,6 +621,39 @@ mod tests {
         collector.collect_due(&clock_at(NOW + 3600)).await;
 
         assert_eq!(futures_written(dir.path()), [(UsIndexFuturesId::Nasdaq100, 28122.0, 3.75, 0.0133)]);
+    }
+
+    async fn nasdaq_after(replies: &[(i64, f64, f64, i64)]) -> (f64, f64) {
+        let (fake, _, dir, mut collector) = harness().await;
+        let clock = clock_at(replies[0].0);
+        for &(now, price, previous, as_of) in replies {
+            fake.answer("NQ=F", "CME", price, previous, as_of);
+            jump_to(&clock, now);
+            collector.collect_due(&clock).await;
+        }
+        let (_, _, change, rate) = futures_written(dir.path())[0];
+        (change, rate)
+    }
+
+    #[tokio::test]
+    async fn an_open_market_reply_corrects_the_base_first_seen_that_day_and_the_correction_survives_the_close() {
+        let evening = (1_798_068_000, 28236.5, 28198.5, 1_798_067_400);
+        let morning = (1_798_123_200, 28275.5, 28142.5, 1_798_122_600);
+        let closed = (DEC_26_IN_SEOUL, 28272.5, 28272.5, DEC_24_LAST_TRADE);
+
+        assert_eq!(nasdaq_after(&[evening]).await, (38.0, 0.1348));
+        assert_eq!(nasdaq_after(&[evening, morning]).await, (133.0, 0.4726));
+        assert_eq!(nasdaq_after(&[evening, morning, closed]).await, (130.0, 0.4619));
+    }
+
+    #[tokio::test]
+    async fn a_contract_roll_within_a_trading_day_switches_to_the_new_contract_base() {
+        let december_contract = (1_797_604_200, 27300.0, 27385.75, 1_797_603_600);
+        let march_contract = (1_797_610_200, 27885.0, 27650.0, 1_797_609_600);
+        let saturday = (1_797_699_600, 28118.25, 28118.25, 1_797_631_199);
+
+        assert_eq!(nasdaq_after(&[december_contract, march_contract]).await, (235.0, 0.8499));
+        assert_eq!(nasdaq_after(&[december_contract, march_contract, saturday]).await, (468.25, 1.6935));
     }
 
     const DEC_24_CHANGES: [(UsIndexFuturesId, f64, f64, f64); 4] = [

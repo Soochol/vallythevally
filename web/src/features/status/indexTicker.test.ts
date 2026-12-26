@@ -195,6 +195,14 @@ describe("미국 현물 안내", () => {
     expect(tickerGroupNotes(items, [], now).us).toEqual(closed("12월 23일"));
   });
 
+  test("13시에 닫는 날에는 폐장 뒤에 온 값이 있어도 마감으로 적는다", () => {
+    expect(usNote("2026-12-24T13:41:06-05:00", "2026-12-24T14:05:00-05:00")).toEqual(closed("12월 24일"));
+    expect(usNote("2026-11-27T13:41:00-05:00", "2026-11-27T13:50:00-05:00")).toEqual(closed("11월 27일"));
+    expect(usNote("2028-07-03T13:20:00-04:00", "2028-07-03T13:30:00-04:00")).toEqual(closed("7월 3일"));
+    expect(usNote("2026-12-24T12:58:00-05:00", "2026-12-24T12:59:00-05:00")).toBeNull();
+    expect(usNote("2026-11-20T13:49:00-05:00", "2026-11-20T13:50:00-05:00")).toBeNull();
+  });
+
   test("새벽에도 움직이는 VIX의 시각은 현물 마감일과 열림을 바꾸지 않는다", () => {
     const now = at("2026-12-28T04:00:00-05:00");
     const overnight = spotAt(at("2026-12-24T13:41:00-05:00")).map((item) => (item.id === "vix" ? { ...item, asOf: now - 900 } : item));
