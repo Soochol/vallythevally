@@ -1,8 +1,10 @@
-import { describe, expect, test, vi } from "vitest";
-import type { BarsQuery, SeriesKey } from "../../api/bars";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { type BarsQuery, type SeriesKey, seriesKeyId } from "../../api/bars";
 import type { BacktestVi } from "../../api/generated/BacktestVi";
 import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
+import { ApiRequestError } from "../../api/http";
+import type { SubEvent } from "../../feed/marketSocket";
 import type { FetchedPage } from "../barFeed";
 import type { IndicatorConfig } from "../settings";
 import { type MaterialFeedDeps, MaterialFeeds } from "./materialFeeds";
@@ -14,7 +16,7 @@ const page = (bars: Bar[], nextBefore: number | null = null): FetchedPage => ({ 
 const NO_VI: BacktestVi = { code: "005930", covered: [], days: [] };
 
 const custom = (series: string[], frames: string[] = []): IndicatorConfig =>
-  ({ id: "mine", panel: "p", visible: true, style: { colors: [], width: 1 }, spec: { kind: "custom", indicatorId: "doc", params: {}, definition: { series, frames, plots: [], marks: [], fills: [] } } }) as unknown as IndicatorConfig;
+  ({ id: "mine", panel: "p", visible: true, style: { colors: [], width: 1 }, spec: { kind: "custom", indicatorId: "doc", params: {}, definition: { series, frames, symbols: [], plots: [], marks: [], fills: [] } } }) as unknown as IndicatorConfig;
 
 function setup(configs: IndicatorConfig[], options: { bars?: Bar[]; period?: Period; symbol?: string; venue?: SeriesKey["venue"]; pages?: (q: BarsQuery) => Promise<FetchedPage>; vi?: MaterialFeedDeps["fetchVi"]; now?: string } = {}) {
   const state = { bars: options.bars ?? [day("2026-11-09"), day("2026-11-10")], configs, now: at(options.now ?? "2026-11-10T16:00:00"), regularHours: false, viTimes: [] as number[] };
@@ -28,6 +30,9 @@ function setup(configs: IndicatorConfig[], options: { bars?: Bar[]; period?: Per
       period: () => options.period ?? "D",
       configs: () => state.configs,
       viTimes: () => state.viTimes,
+      committedT: () => null,
+      replayCursor: () => null,
+      tick: () => {},
       changed,
     },
     { fetchPage, fetchVi, now: () => state.now, tradingHours: () => ({}) },
@@ -52,7 +57,7 @@ describe("긴 봉 받기", () => {
     await settle();
     expect(f.asked()).toEqual(["005930 W", "005930 W"]);
     expect(Array.from(f.feeds.frames(f.state.configs)["1W"]!.c)).toEqual([10, 20]);
-    expect(f.changed.mock.calls).toEqual([[true], [true]]);
+    expect(f.changed.mock.calls).toEqual([[["1W"]], [["1W"]]]);
   });
 
   test("기본 봉 첫 구간의 앞 봉에 닿을 때까지 더 받고 늦은 응답이 빈 차트에 와도 조용하다", async () => {
@@ -149,5 +154,308 @@ describe("VI 받기", () => {
     expect(denied.fetchVi).toHaveBeenCalledTimes(1);
     denied.state.viTimes = [at("2026-11-10T11:00:00")];
     expect(Array.from(denied.feeds.column("vi_count", denied.state.bars))).toEqual([Number.NaN, 1]);
+  });
+});
+
+function fakeSocket() {
+  const subs = new Set<{ id: string; handler: (m: SubEvent) => void }>();
+  let seq = 0;
+  return {
+    socket: {
+      subscribe: (key: SeriesKey, handler: (m: SubEvent) => void) => {
+        const sub = { id: seriesKeyId(key), handler };
+        subs.add(sub);
+        return () => void subs.delete(sub);
+      },
+    },
+    open: () => [...subs].map((sub) => sub.id).sort(),
+    emit: (symbol: string, type: "bar" | "confirmed", bar: Bar) => {
+      seq += 1;
+      for (const sub of [...subs]) if (sub.id.startsWith(`${symbol}|`)) sub.handler({ type, seq, bar } as SubEvent);
+    },
+    resync: () => {
+      for (const sub of [...subs]) sub.handler({ type: "resync" });
+    },
+  };
+}
+
+const minute = (hhmm: string, c = 100): Bar => ({ t: at(`2026-11-10T${hhmm}:00`), o: c, h: c, l: c, c, v: 1 });
+
+const reading = (symbols: string[], frames: string[] = [], id = "mine"): IndicatorConfig => {
+  const config = custom([], frames);
+  const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+  return { ...config, id, spec: { ...spec, definition: { ...spec.definition!, symbols } } };
+};
+
+interface Chart {
+  symbol: string;
+  venue: SeriesKey["venue"];
+  period: Period;
+  regularHours: boolean;
+  bars: Bar[];
+  configs: IndicatorConfig[];
+  committed: number | null;
+  cursor: number | null;
+}
+
+function chart(configs: IndicatorConfig[], deps: Pick<MaterialFeedDeps, "fetchPage" | "socket">, options: Partial<Chart> = {}) {
+  const state: Chart = { symbol: "005930", venue: "krx", period: "1m", regularHours: false, bars: [minute("09:00"), minute("09:01")], configs, committed: at("2026-11-10T09:00:00"), cursor: null, ...options };
+  const ticks: [string, string, number, number][] = [];
+  const changed: (readonly string[] | null)[] = [];
+  const feeds = new MaterialFeeds(
+    {
+      bars: () => state.bars,
+      series: (period) => ({ symbol: state.symbol, venue: state.venue, period, ...(state.regularHours ? { regularHours: true } : {}) }),
+      period: () => state.period,
+      configs: () => state.configs,
+      viTimes: () => [],
+      committedT: () => state.committed,
+      replayCursor: () => state.cursor,
+      tick: (symbol, kind, bar) => void ticks.push([symbol, kind, bar.t, bar.c]),
+      changed: (codes) => void changed.push(codes),
+    },
+    deps,
+  );
+  const load = async () => {
+    feeds.sync(true);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  const closes = (code: string) => Array.from(feeds.frames(state.configs)[code]?.c ?? []);
+  return { feeds, state, ticks, changed, load, closes, send: () => feeds.frames(state.configs, true) };
+}
+
+const serving = (bars: (q: BarsQuery) => Bar[], current: (q: BarsQuery) => Bar | null = () => null) =>
+  vi.fn((q: BarsQuery): Promise<FetchedPage> => Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: bars(q), current: current(q), nextBefore: null, seq: 0 }));
+
+const asked = (fetchPage: ReturnType<typeof serving>) => fetchPage.mock.calls.map(([q]) => `${q.symbol} ${q.venue} ${q.period}${q.regularHours ? " 정규장" : ""}`);
+
+describe("지표 코드가 읽는 긴 분봉과 다른 종목", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const MINUTE_CODES = ["3m", "5m", "10m", "15m", "30m", "60m"];
+
+  test.each<[Period, string[]]>([
+    ["1m", ["3m", "5m", "10m", "15m", "30m", "60m"]],
+    ["3m", ["15m", "30m", "60m"]],
+    ["5m", ["10m", "15m", "30m", "60m"]],
+    ["10m", ["30m", "60m"]],
+    ["15m", ["30m", "60m"]],
+    ["30m", ["60m"]],
+    ["60m", []],
+    ["D", []],
+  ])("%s 차트는 나누어떨어지는 긴 분봉만 받는다", async (period, expected) => {
+    const fetchPage = serving(() => [minute("09:00")]);
+    const f = chart([reading([], MINUTE_CODES)], { fetchPage }, { period });
+    await f.load();
+    expect(fetchPage.mock.calls.map(([q]) => q.period)).toEqual(expected);
+    f.feeds.dispose();
+  });
+
+  test("긴 분봉은 확정 봉만 넘기고 새 확정 봉이 올 때만 다시 계산을 알린다", async () => {
+    const net = fakeSocket();
+    const fetchPage = serving(() => [minute("08:30", 1), minute("08:45", 2)], () => minute("09:00", 3));
+    const f = chart([reading([], ["15m"])], { fetchPage, socket: net.socket });
+    await f.load();
+    expect(f.changed).toEqual([["15m"]]);
+    f.send();
+    expect(f.closes("15m")).toEqual([1, 2]);
+    net.emit("005930", "bar", minute("09:00", 4));
+    expect(f.changed).toHaveLength(1);
+    net.emit("005930", "confirmed", minute("09:00", 5));
+    expect(f.changed).toEqual([["15m"], ["15m"]]);
+    expect(f.closes("15m")).toEqual([1, 2, 5]);
+    expect(f.ticks).toEqual([]);
+    f.feeds.dispose();
+  });
+
+  test.each<[SeriesKey["venue"], string, boolean, string]>([
+    ["krx", "005930", false, "000660 krx 1m"],
+    ["combined", "005930", false, "000660 combined 1m"],
+    ["nxt", "005930", false, "000660 combined 1m"],
+    ["combined", "005930", true, "000660 combined 1m 정규장"],
+    [null, "IDX:001", false, "000660 krx 1m"],
+  ])("%s 거래소의 %s 차트는 상대 종목을 비교와 같은 거래소로 받는다", async (venue, symbol, regularHours, expected) => {
+    const fetchPage = serving(() => [minute("09:00")]);
+    const f = chart([reading(["000660"])], { fetchPage }, { venue, symbol, regularHours });
+    await f.load();
+    expect(asked(fetchPage)).toEqual([expected]);
+    f.feeds.dispose();
+  });
+
+  test("차트와 같은 종목을 읽어도 받는다", async () => {
+    const fetchPage = serving(() => [minute("09:00", 7)]);
+    const f = chart([reading(["005930"])], { fetchPage });
+    await f.load();
+    expect(f.closes("005930")).toEqual([7]);
+    f.feeds.dispose();
+  });
+
+  test("상대 종목의 틱은 진행 중 봉으로, 확정은 한 번 전하고, 지난 자리가 달라지면 다시 계산한다", async () => {
+    const net = fakeSocket();
+    const fetchPage = serving(() => [minute("09:00", 10)], () => minute("09:01", 20));
+    const f = chart([reading(["000660"])], { fetchPage, socket: net.socket });
+    await f.load();
+    expect(f.send()["000660"]).toMatchObject({ forming: true });
+    expect(f.closes("000660")).toEqual([10, 20]);
+    net.emit("000660", "bar", minute("09:01", 21));
+    net.emit("000660", "confirmed", minute("09:01", 22));
+    net.emit("000660", "bar", minute("09:02", 30));
+    expect(f.ticks).toEqual([
+      ["000660", "preview", minute("09:01").t, 21],
+      ["000660", "confirm", minute("09:01").t, 22],
+      ["000660", "preview", minute("09:02").t, 30],
+    ]);
+    expect(f.changed).toHaveLength(1);
+    f.state.committed = minute("09:02").t;
+    net.emit("000660", "bar", minute("09:02", 31));
+    expect(f.changed).toEqual([["000660"], ["000660"]]);
+    f.feeds.dispose();
+  });
+
+  test("차트가 확정한 뒤에 온 상대 봉과 늘어난 앞 이력은 다시 계산한다", async () => {
+    const net = fakeSocket();
+    const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> =>
+      Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: q.before === undefined ? [minute("09:00", 2)] : [minute("08:59", 1)], current: null, nextBefore: q.before === undefined ? minute("09:00").t : null, seq: 0 }),
+    );
+    const f = chart([reading(["000660"])], { fetchPage, socket: net.socket }, { bars: [minute("09:00"), minute("09:01")], committed: minute("09:01").t });
+    await f.load();
+    f.send();
+    net.emit("000660", "confirmed", minute("09:01", 3));
+    expect(f.changed.at(-1)).toEqual(["000660"]);
+    f.send();
+    const before = f.changed.length;
+    f.state.bars = [minute("08:59"), ...f.state.bars];
+    await f.load();
+    expect(f.changed.length).toBe(before + 1);
+    expect(f.closes("000660")).toEqual([1, 2, 3]);
+    f.feeds.dispose();
+  });
+
+  test("읽는 지표가 보일 때만 받고, 여러 칸이 같은 자료를 읽어도 요청과 구독은 한 번이다", async () => {
+    const net = fakeSocket();
+    const fetchPage = serving(() => [minute("09:00", 5)]);
+    const plain = chart([reading([])], { fetchPage, socket: net.socket });
+    await plain.load();
+    expect(fetchPage).toHaveBeenCalledTimes(0);
+    expect(net.open()).toEqual([]);
+
+    const one = chart([reading(["000660"], ["15m"])], { fetchPage, socket: net.socket });
+    const two = chart([reading(["000660"], [], "a"), reading(["000660"], [], "b")], { fetchPage, socket: net.socket }, { symbol: "035420" });
+    await one.load();
+    await two.load();
+    expect(asked(fetchPage)).toEqual(["005930 krx 15m", "000660 krx 1m"]);
+    expect(net.open()).toEqual(["000660|krx|1m|A", "005930|krx|15m|A"]);
+    expect(two.closes("000660")).toEqual([5]);
+
+    one.state.configs = [{ ...one.state.configs[0]!, visible: false }];
+    await one.load();
+    expect(net.open()).toEqual(["000660|krx|1m|A"]);
+    two.state.configs = [two.state.configs[0]!];
+    await two.load();
+    expect(net.open()).toEqual(["000660|krx|1m|A"]);
+    two.state.configs = [];
+    await two.load();
+    expect(net.open()).toEqual([]);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  test("차트 종목을 바꾸면 그 종목의 긴 분봉을 놓고, 닫으면 구독이 남지 않는다", async () => {
+    const net = fakeSocket();
+    const fetchPage = serving(() => [minute("09:00")]);
+    const f = chart([reading(["000660"], ["15m"])], { fetchPage, socket: net.socket });
+    await f.load();
+    f.state.symbol = "035420";
+    f.state.bars = [];
+    await f.load();
+    expect(net.open()).toEqual(["000660|krx|1m|A", "035420|krx|15m|A"]);
+    expect(asked(fetchPage)).toEqual(["005930 krx 15m", "000660 krx 1m", "035420 krx 15m"]);
+    f.feeds.dispose();
+    expect(net.open()).toEqual([]);
+  });
+
+  test("없는 종목은 이유를 남기고 다시 받지 않으며 다른 종목은 그대로 받는다", async () => {
+    const net = fakeSocket();
+    const ok = serving(() => [minute("09:00", 5)]);
+    const fetchPage = vi.fn((q: BarsQuery) => (q.symbol === "999999" ? Promise.reject(new ApiRequestError("unknown_symbol", "없는 종목입니다")) : ok(q)));
+    const f = chart([reading(["999999", "000660"])], { fetchPage, socket: net.socket });
+    await f.load();
+    const spec = f.state.configs[0]!.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+    expect(f.feeds.reason(spec)).toBe("없는 종목: 999999");
+    expect(f.changed).toContainEqual([]);
+    expect(f.closes("000660")).toEqual([5]);
+    net.resync();
+    await vi.advanceTimersByTimeAsync(600_000);
+    await f.load();
+    expect(fetchPage.mock.calls.filter(([q]) => q.symbol === "999999")).toHaveLength(1);
+    expect(net.open()).toEqual(["000660|krx|1m|A"]);
+    f.feeds.dispose();
+  });
+
+  test("받지 못하면 받아 둔 값을 남긴 채 간격을 늘려 다시 받는다", async () => {
+    const net = fakeSocket();
+    let down = true;
+    let close = 1;
+    const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> =>
+      down ? Promise.reject(new ApiRequestError("network", "끊김")) : Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [minute("09:00", close)], current: null, nextBefore: null, seq: 0 }),
+    );
+    const f = chart([reading(["000660"])], { fetchPage, socket: net.socket });
+    await f.load();
+    expect(f.closes("000660")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    down = false;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.closes("000660")).toEqual([1]);
+    f.send();
+
+    down = true;
+    net.resync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.closes("000660")).toEqual([1]);
+    down = false;
+    close = 2;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.closes("000660")).toEqual([2]);
+    expect(f.changed.at(-1)).toEqual(["000660"]);
+    f.feeds.dispose();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetchPage).toHaveBeenCalledTimes(5);
+  });
+
+  test("과거 봉을 받지 못해도 받은 값은 남고 다시 받는다", async () => {
+    let down = true;
+    const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> => {
+      if (q.before !== undefined && down) return Promise.reject(new ApiRequestError("network", "끊김"));
+      return Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [q.before === undefined ? minute("09:00", 2) : minute("08:59", 1)], current: null, nextBefore: q.before === undefined ? minute("09:00").t : null, seq: 0 });
+    });
+    const f = chart([reading(["000660"])], { fetchPage }, { bars: [minute("08:59"), minute("09:00")] });
+    await f.load();
+    expect(f.closes("000660")).toEqual([2]);
+    down = false;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.closes("000660")).toEqual([1, 2]);
+    f.feeds.dispose();
+  });
+
+  test("다시보기에서는 현재 시각까지 끝난 상대 봉만 넘긴다", async () => {
+    const net = fakeSocket();
+    const fetchPage = serving(() => [minute("09:00", 1), minute("09:01", 2), minute("09:02", 3)], () => minute("09:03", 4));
+    const f = chart([reading(["000660"])], { fetchPage, socket: net.socket }, { cursor: minute("09:01").t + 30, committed: minute("09:00").t });
+    await f.load();
+    expect(f.send()["000660"]).not.toHaveProperty("forming");
+    expect(f.closes("000660")).toEqual([1]);
+    f.state.cursor = minute("09:02").t;
+    f.feeds.flush();
+    expect(f.ticks).toEqual([["000660", "confirm", minute("09:01").t, 2]]);
+    net.emit("000660", "bar", minute("09:03", 5));
+    expect(f.ticks).toHaveLength(1);
+    f.feeds.dispose();
   });
 });

@@ -52,6 +52,19 @@ export function formatDecimal(x: number): string {
   return (rounded < 0 ? MINUS : "") + two.format(Math.abs(rounded));
 }
 
+export const formatSignedVolume = (value: number): string => `${value < 0 ? MINUS : ""}${formatVolume(Math.abs(value))}`;
+
+export const formatPlain = (value: number): string => (Number.isInteger(value) ? formatPrice(value, false) : formatDecimal(value));
+
+const HUGE_STORED = 1e6;
+const GROUPED_STORED = 1000;
+
+export function formatStoredNumber(value: number): string {
+  const size = Math.abs(value);
+  if (size >= HUGE_STORED) return formatSignedVolume(value);
+  return size >= GROUPED_STORED ? formatPrice(value, false) : formatPlain(value);
+}
+
 const one = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const WON_PER_EOK = 1e8;

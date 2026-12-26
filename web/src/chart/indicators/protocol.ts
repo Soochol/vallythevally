@@ -18,10 +18,11 @@ export interface ScriptRequest {
   source: string;
   params: Record<string, number>;
   materials: ChartMaterial[];
+  reads: string[];
   lines: OutputLine[];
 }
 
-export type OutputId = PlotLineId | `mark:${string}` | `fill:${string}:${"a" | "b"}`;
+export type OutputId = PlotLineId | `mark:${string}` | `fill:${string}:${"a" | "b"}` | `background:${string}` | `bar_color:${string}` | `number:${string}`;
 
 export interface OutputLine {
   id: OutputId;
@@ -43,10 +44,16 @@ export interface Columns {
   value: Float64Array;
 }
 
+export interface FrameColumns extends Columns {
+  forming?: true;
+}
+
+export type Frames = Record<string, FrameColumns>;
+
 export interface ScriptInputs {
   readonly bars: readonly Bar[];
   readonly materials: MaterialColumns;
-  readonly frames: Record<string, Columns>;
+  readonly frames: Frames;
 }
 
 export interface ChartScriptInputs extends ScriptInputs {
@@ -69,7 +76,7 @@ export interface LineInfo {
   shift: number;
 }
 
-export type EngineErrorKind = "spec" | "calc";
+export type EngineErrorKind = "spec" | "calc" | "refused";
 
 export type ToWorker =
   | {
@@ -81,9 +88,10 @@ export type ToWorker =
       current: BarTuple | null;
       engines: EngineRequest[];
       materials?: MaterialFeed;
-      frames?: Record<string, Columns>;
+      frames?: Frames;
     }
   | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; materials?: MaterialValues }
+  | { type: "symbol"; chart: number; symbol: string; kind: "preview" | "confirm"; bar: BarTuple }
   | { type: "drop"; chart: number; ids: string[] | "all" };
 
 export type EngineResult =

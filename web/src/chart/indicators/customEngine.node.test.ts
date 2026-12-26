@@ -42,7 +42,7 @@ function custom(id: string, source: string, params: Record<string, number> = {})
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics.map((d) => d.message).join(" "));
   const lines = customOutputs(analysis.indicator);
-  return { id, script: { source, params, lines, materials: materialsIn(analysis.indicator.series) } };
+  return { id, script: { source, params, lines, materials: materialsIn(analysis.indicator.series), reads: [...analysis.indicator.frames, ...analysis.indicator.symbols] } };
 }
 
 const spec = (id: string, value: IndicatorSpec): EngineRequest => ({ id, spec: JSON.stringify(value) });
@@ -234,4 +234,38 @@ test("색·표시·채움 열과 긴 봉·재료·거래대금을 한 봉씩 계
   expect(mark!.some((p) => p.v === 1)).toBe(true);
   expect(upper!.length).toBeGreaterThan(0);
   expect(lower!.length).toBe(upper!.length);
+});
+
+test("다른 종목과 긴 분봉을 읽는 지표는 틱마다 이어 계산한 결과가 처음부터 계산한 결과와 같고, 나누어떨어지지 않는 분봉은 이유를 낸다", async () => {
+  const open = Date.parse("2026-11-10T09:00:00+09:00") / 1000;
+  const flat = (t: number, c: number): BarTuple => [t, c, c, c, c, 1, Number.NaN];
+  const chartBar = (i: number) => flat(open + 60 * i, 100 + i);
+  const peerBar = (i: number) => flat(open + 60 * i, 1000 + ((i * 7) % 11));
+  const first = (count: number, of: (i: number) => BarTuple) => columns(Array.from({ length: count }, (_, i) => of(i)));
+  const request = custom("mine", "plot(symbol(\"000660\", sma(close, 3)), \"상대\")\nplot(tf(\"15m\", close), \"15분\")");
+  const fifteen = first(3, (i) => flat(open + 900 * i, 500 + i));
+  const run = async (confirmed: number, period: "1m" | "10m" = "1m") => {
+    const { engines } = await ready();
+    const out = engines.handle({ type: "create", chart: 1, gen: 1, period, cols: first(confirmed, chartBar), current: null, engines: [request], frames: { "000660": first(confirmed, peerBar), "15m": fifteen } });
+    if (out?.type !== "created") throw new Error("created가 아님");
+    return { engines, result: out.results[0]! };
+  };
+  const whole = made((await run(40)).result).draws.map((draw) => applied([], draw));
+  const stepped = await run(30);
+  let drawn = made(stepped.result).draws.map((draw) => applied([], draw));
+  for (let i = 30; i < 40; i++) {
+    for (const kind of ["preview", "confirm"] as const) {
+      for (const message of [{ type: "bar", chart: 1, kind, bar: chartBar(i) }, { type: "symbol", chart: 1, symbol: "000660", kind, bar: peerBar(i) }] as const) {
+        const out = stepped.engines.handle(message) as Extract<FromWorker, { type: "tail" }> | null;
+        if (out) {
+          const { draws } = ok(out.results[0]);
+          drawn = drawn.map((points, line) => applied(points, draws[line]!));
+        }
+      }
+    }
+  }
+  expect(drawn).toEqual(whole);
+  expect(whole[0]!.length).toBe(38);
+  expect(whole[1]![0]).toEqual({ t: open + 900, v: 500 });
+  expect((await run(30, "10m")).result).toMatchObject({ ok: false, error: "refused" });
 });

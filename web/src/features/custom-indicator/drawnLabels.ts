@@ -1,3 +1,3 @@
 import type { ScriptIndicator } from "../../wasm/script/script";
 
-export const drawnLabels = ({ plots, marks, fills }: Pick<ScriptIndicator, "plots" | "marks" | "fills">): string[] => [...plots, ...marks, ...fills].map((drawn) => drawn.label);
+export const drawnLabels = ({ plots, marks, fills, paints, numbers }: Pick<ScriptIndicator, "plots" | "marks" | "fills" | "paints" | "numbers">): string[] => [...plots, ...marks, ...fills, ...paints, ...numbers].map((drawn) => drawn.label);

@@ -3,6 +3,7 @@ import type { ExampleSeries } from "./types";
 const VISIBLE_BARS = 90;
 const PAD_X = 4;
 const PAD_Y = 6;
+const NUMBER_LIFT = 4;
 const LINE_COLORS = ["var(--ind-6)", "var(--ind-2)", "var(--ind-8)", "var(--ind-4)"];
 
 export interface PicturePath {
@@ -39,6 +40,8 @@ export function drawPicture(series: readonly ExampleSeries[], priceValues: Array
   const reference = lines[0]?.values ?? price;
   const marks = reference ? shown.filter((one) => one.view === "bar" && isMark(one.values)) : [];
   const columns = shown.filter((one) => one.view === "bar" && !marks.includes(one));
+  const painted = (view: "background" | "bar_color") => shown.filter((one) => one.view === view);
+  const written = shown.filter((one) => one.view === "number");
   const measured = [...(price ?? []), ...lines.flatMap((one) => one.values), ...areas.flatMap((one) => [...one.values, ...one.other]), ...columns.flatMap((one) => one.values)].filter(Number.isFinite);
   if (measured.length === 0) return { price: null, lines: [], bars: [], dots: [], fills: [], signals: [], zero: null };
   let low = Math.min(...measured);
@@ -76,10 +79,14 @@ export function drawPicture(series: readonly ExampleSeries[], priceValues: Array
       return [{ x: Number((x(index) - barWidth / 2).toFixed(2)), y: Math.min(y(value), zero), width: barWidth, height: Math.abs(y(value) - zero), color }];
     });
   });
-  const dots = marks.map((one) => ({
-    color: "var(--ind-2)",
-    d: one.values.map((value, index) => (value === 1 && Number.isFinite(reference![index]) ? `M${x(index)} ${y(reference![index]!)}h0` : "")).join(""),
-  }));
+  const dotted = (values: readonly number[], shownAt: (value: number) => boolean, lift: number) =>
+    values.map((value, index) => (shownAt(value) && Number.isFinite(reference?.[index]) ? `M${x(index)} ${y(reference![index]!) - lift}h0` : "")).join("");
+  const isTrue = (value: number) => value === 1;
+  const dots = [
+    ...marks.map((one) => ({ color: "var(--ind-2)", d: dotted(one.values, isTrue, 0) })),
+    ...painted("bar_color").map((one) => ({ color: "var(--ind-2)", d: dotted(one.values, isTrue, 0) })),
+    ...written.map((one) => ({ color: "var(--text-2)", d: dotted(one.values, Number.isFinite, NUMBER_LIFT) })),
+  ];
   const strokes = lines.flatMap((one) => {
     const { tones, values } = one;
     if (!tones) return [{ d: path(values), color: one.color }];
@@ -88,6 +95,10 @@ export function drawPicture(series: readonly ExampleSeries[], priceValues: Array
       d: values.map((value, i) => (i > 0 && Object.is(tones[i], tone) && Number.isFinite(value) && Number.isFinite(values[i - 1]) ? `M${x(i - 1)} ${y(values[i - 1]!)}L${x(i)} ${y(value)}` : "")).join(""),
     }));
   });
+  const backgrounds = painted("background").map((one) => ({
+    color: "var(--ind-6)",
+    d: one.values.map((value, i) => (value === 1 ? `M${x(i) - step / 2} 0h${step}v${height}h${-step}z` : "")).join(""),
+  }));
   const fills = areas.flatMap(({ values, other }) =>
     [true, false].map((rising) => ({
       color: rising ? "var(--up)" : "var(--down)",
@@ -101,5 +112,5 @@ export function drawPicture(series: readonly ExampleSeries[], priceValues: Array
     const direction = one.view === "above" ? -1 : 1;
     return { color: "var(--text-2)", d: one.values.map((value, i) => (value === 1 && Number.isFinite(anchor[i]) ? `M${x(i)} ${y(anchor[i]!) + 2 * direction}l-3 ${5 * direction}h6z` : "")).join("") };
   });
-  return { price: price === null ? null : path(price), lines: strokes, bars, dots, fills, signals, zero: price === null ? zero : null };
+  return { price: price === null ? null : path(price), lines: strokes, bars, dots, fills: [...backgrounds, ...fills], signals, zero: price === null ? zero : null };
 }

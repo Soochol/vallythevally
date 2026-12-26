@@ -165,6 +165,9 @@ const MINE: LibraryEntry = {
     plots: [{ label: "힘", shift: 0, ownScale: false, colored: false, scale: "other", tone: "none", view: "line", at: SPAN }],
     marks: [],
     fills: [],
+    paints: [],
+    numbers: [],
+    symbols: [],
     frames: [],
     series: ["close"],
     place: "own",
@@ -303,4 +306,32 @@ test("이동평균 카드에서 자주 쓰는 기간을 누르면 고른 선의 
   fireEvent.click(within(screen.getByRole("group", { name: "자주 쓰는 기간" })).getByRole("button", { name: "120" }));
   await waitFor(() => expect(indicators().find((item) => item.id === line.id)!.spec).toMatchObject({ period: 120 }));
   expect(ofKind("ma")).toHaveLength(count);
+});
+
+test("내 지표 카드에서 배경·봉 색·숫자를 이름으로 숨기고 색을 고르고 처음 색으로 되돌린다", () => {
+  const painting: LibraryEntry = {
+    ...MINE,
+    definition: {
+      ...MINE.definition!,
+      paints: [{ label: "과열", kind: "background", at: SPAN }, { label: "급증", kind: "bar_color", at: SPAN }],
+      numbers: [{ label: "돌파가", side: "above", at: SPAN }],
+    },
+  };
+  useCustomIndicators.setState({ status: "ready", entries: [painting] });
+  const id = useLayoutStore.getState().addIndicator(cellId, { kind: "custom", indicatorId: "doc", params: {}, definition: null }, { colors: ["ind-1"], width: 1 }, "panel")!;
+  renderPop({ kind: "name", indicatorId: id }, id);
+  const looks = () => ofKind("custom")[0]!.style.plots;
+  const section = (name: string) => within(screen.getByRole("region", { name }));
+
+  expect(section("배경 과열").queryByRole("button", { name: "처음 색으로" })).toBeNull();
+  expect(section("배경 과열").queryByRole("button", { name: "한 가지 색 고르기" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("group", { name: "급증 보기" })).getByRole("button", { name: "숨김" }));
+  expect(looks()).toEqual({ 급증: { view: "hidden" } });
+
+  fireEvent.click(section("숫자 돌파가").getByRole("button", { name: "한 가지 색 고르기" }));
+  expect(looks()).toMatchObject({ 돌파가: { color: expect.stringMatching(/^ind-/) } });
+  fireEvent.click(section("숫자 돌파가").getByRole("button", { name: "글자 색 따르기" }));
+  expect(looks()).toMatchObject({ 돌파가: {} });
+  expect(looks()!["돌파가"]).not.toHaveProperty("color");
+  useCustomIndicators.setState({ status: "loading", entries: [] });
 });

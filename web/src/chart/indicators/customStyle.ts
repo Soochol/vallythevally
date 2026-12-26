@@ -24,7 +24,7 @@ export function customStyle(definition: CustomDefinition, look: CustomIndicatorL
       ...(saved?.dashed ? { dashed: true } : {}),
     }]);
   }
-  for (const { label } of [...definition.marks, ...definition.fills]) {
+  for (const { label } of [...definition.marks, ...definition.fills, ...definition.paints, ...definition.numbers]) {
     const saved = look.plots.find((entry) => entry.label === label);
     plots.push([label, {
       ...(isIndicatorColor(saved?.color) ? { color: saved.color } : {}),

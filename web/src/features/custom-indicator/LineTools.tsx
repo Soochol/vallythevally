@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { coloredByValue } from "../../chart/indicators/custom";
+import { coloredByValue, paintColor } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { isIndicatorColor, type IndicatorColor } from "../../chart/indicators/kinds";
 import type { ScriptIndicator } from "../../wasm/script/script";
@@ -21,11 +21,12 @@ type View = (typeof VIEWS)[number]["value"];
 type Width = (typeof WIDTHS)[number]["value"];
 
 export interface DrawnItem {
-  readonly kind: "선" | "표시" | "채움";
+  readonly kind: "선" | "표시" | "채움" | "배경" | "봉 색" | "숫자";
   readonly label: string;
   readonly at: number;
   readonly view: View;
   readonly firstColor: IndicatorColor;
+  readonly ownColor?: IndicatorColor;
   follow(view: View): string | null;
 }
 
@@ -34,11 +35,11 @@ interface Placed {
   readonly at: { readonly line: number; readonly endLine: number };
 }
 
-type Drawn = Pick<ScriptIndicator, "plots" | "marks" | "fills">;
+type Drawn = Pick<ScriptIndicator, "plots" | "marks" | "fills" | "paints" | "numbers">;
 
-export function drawnOn({ plots, marks, fills }: Drawn, line: number): DrawnItem[] {
+export function drawnOn({ plots, marks, fills, paints, numbers }: Drawn, line: number): DrawnItem[] {
   const here = ({ at }: Pick<Placed, "at">) => at.line <= line && line <= at.endLine;
-  const shape = (kind: "표시" | "채움", follow: string) => ({ label, at }: Placed): DrawnItem => ({ kind, label, at: at.line, view: "line", firstColor: defaultPlotColor(0), follow: () => follow });
+  const shape = (kind: DrawnItem["kind"], follow: string) => ({ label, at }: Placed): DrawnItem => ({ kind, label, at: at.line, view: "line", firstColor: defaultPlotColor(0), follow: () => follow });
   return [
     ...plots.flatMap((plot, slot): DrawnItem[] => (here(plot) ? [{
       kind: "선",
@@ -50,6 +51,11 @@ export function drawnOn({ plots, marks, fills }: Drawn, line: number): DrawnItem
     }] : [])),
     ...marks.filter(here).map(shape("표시", "글자 색 따르기")),
     ...fills.filter(here).map(shape("채움", "오름·내림 색 따르기")),
+    ...paints.filter(here).map((paint): DrawnItem => {
+      const own = paintColor(paints, paint);
+      return { ...shape(paint.kind === "background" ? "배경" : "봉 색", "처음 색으로")(paint), firstColor: own, ownColor: own };
+    }),
+    ...numbers.filter(here).map(shape("숫자", "글자 색 따르기")),
   ];
 }
 
@@ -72,8 +78,10 @@ function LineTools({ item, look, alone, removable, onLook, onRemove }: LineTools
   const hidden = look?.view === "hidden";
   const view = shownView(look?.view, item.view);
   const width = widthStep(look?.width ?? DEFAULT_WIDTH);
-  const color = isIndicatorColor(look?.color) ? look.color : null;
+  const chosen = isIndicatorColor(look?.color) ? look.color : null;
+  const color = chosen ?? item.ownColor ?? null;
   const follow = item.follow(view);
+  const offersColor = item.ownColor === undefined ? follow !== null || chosen === null : chosen !== null;
   return (
     <div className="ci-tools" role="group" aria-label={`${label} ${kind}`}>
       <div className="ci-tools-head">
@@ -93,8 +101,8 @@ function LineTools({ item, look, alone, removable, onLook, onRemove }: LineTools
               <Segmented<Width> label={`${label} 굵기`} variant="plain" className="pop-seg-full" options={WIDTHS} value={width} onChange={(next) => onLook({ width: Number(next) })} />
             </PopGroup>
           )}
-          {(follow !== null || color === null) && (
-            <TextButton className="ci-follow" onClick={() => onLook({ color: color === null ? item.firstColor : null })}>{color === null ? "한 가지 색 고르기" : follow}</TextButton>
+          {offersColor && (
+            <TextButton className="ci-follow" onClick={() => onLook({ color: chosen === null ? item.firstColor : null })}>{chosen === null ? "한 가지 색 고르기" : follow}</TextButton>
           )}
           {color !== null && (
             <ColorTable

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHART_BASE_SETTINGS } from "../settings";
-import { customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
+import { customOutputs, customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
 import { type CustomLibraryItem, resolveCustomIndicators } from "./customResolve";
 import { customPlacement, customStyle } from "./customStyle";
 import { chartIndicators, chartPanels } from "./shown";
@@ -14,6 +14,9 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   plots: labels.map((label) => ({ label, shift: 0, ownScale: false, scale: "other", tone: "none", view: "line", colored: false, at: SPAN })),
   marks: [],
   fills: [],
+  paints: [],
+  numbers: [],
+  symbols: [],
   series: ["close"],
   frames: [],
   place: "own",
@@ -89,4 +92,39 @@ test("표시만 있는 지표는 패널을 만들지 않고, 표시·채움과 �
   expect(customStyle(colored, look, []).plots).toEqual({ 선: {}, 돌파: { color: "ind-3" }, 구름: { view: "hidden" } });
   expect(customPlacement({ ...signals, plots: [], fills: [] }, look)).toBe("price");
   expect(customPlacement({ ...signals, plots: [] }, look)).toBe("panel");
+});
+
+test("배경색·봉 색·숫자도 이름으로 고른 색과 숨김을 읽고, 옛 저장값에 없으면 처음 색을 쓰며, 이것만 있는 지표는 봉 위에 그린다", () => {
+  const painted: CustomDefinition = {
+    ...definition([]),
+    paints: [{ label: "구간", kind: "background", at: SPAN }, { label: "급증", kind: "bar_color", at: SPAN }],
+    numbers: [{ label: "값", side: "above", at: SPAN }],
+  };
+  const look: Parameters<typeof customStyle>[1] = { place: null, plots: [{ label: "구간", color: "ind-3", width: null, view: null }, { label: "값", color: null, width: null, view: "hidden" }] };
+
+  expect(customStyle(painted, look, []).plots).toEqual({ 구간: { color: "ind-3" }, 급증: {}, 값: { view: "hidden" } });
+  expect(customStyle(painted, { place: null, plots: [] }, []).plots).toEqual({ 구간: {}, 급증: {}, 값: {} });
+  expect(customPlacement(painted, { place: null, plots: [] })).toBe("price");
+});
+
+test("엔진 결과 열은 선·색·표시·채움 뒤에 칠한 곳과 숫자의 값·조건 순서로 센다", () => {
+  const all: CustomDefinition = {
+    ...definition(["선"]),
+    marks: [{ label: "돌파", side: "above", at: SPAN }],
+    fills: [{ label: "구름", scale: "price", at: SPAN }],
+    paints: [{ label: "구간", kind: "background", at: SPAN }, { label: "급증", kind: "bar_color", at: SPAN }],
+    numbers: [{ label: "값", side: "above", at: SPAN }, { label: "폭", side: "below", at: SPAN }],
+  };
+  const colored = { ...all, plots: all.plots.map((plot) => ({ ...plot, colored: true })) };
+
+  expect(customOutputs(colored).map(({ id, column, color }) => [id, column, color])).toEqual([
+    ["plot:선", 0, 1],
+    ["mark:돌파", 2, null],
+    ["fill:구름:a", 3, null],
+    ["fill:구름:b", 4, null],
+    ["background:구간", 5, null],
+    ["bar_color:급증", 6, null],
+    ["number:값", 7, 8],
+    ["number:폭", 9, 10],
+  ]);
 });

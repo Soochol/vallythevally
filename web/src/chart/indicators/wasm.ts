@@ -2,8 +2,8 @@ import type { Period } from "../../api/generated/Period";
 import type { SpecValidation, WasmEngine } from "../../wasm/indicators/indicators";
 import type { IndicatorRun } from "../../wasm/script/script";
 import type { MaterialColumns, MaterialValues } from "./materials";
-import type { Columns, EngineBar, ScriptRequest } from "./protocol";
-import type { ScriptRuntime, Wasm } from "./engines";
+import type { Columns, EngineBar, Frames, ScriptRequest } from "./protocol";
+import { EngineFailure, type ScriptRuntime, type Wasm } from "./engines";
 
 export interface WasmModule {
   WasmEngine: typeof WasmEngine;
@@ -26,7 +26,7 @@ export function sideBySide(names: ScriptRequest["materials"], columns: MaterialC
   return flat;
 }
 
-function frameColumns(frames: Record<string, Columns>) {
+function frameColumns(frames: Frames) {
   const periods = Object.keys(frames);
   const lengths = Uint32Array.from(periods, (period) => frames[period]!.t.length);
   const flat = new Float64Array(lengths.reduce((sum, length) => sum + length * FRAME_COLUMNS.length, 0));
@@ -37,7 +37,16 @@ function frameColumns(frames: Record<string, Columns>) {
       at += frames[period]!.t.length;
     }
   }
-  return { periods, lengths, flat };
+  return { periods, lengths, flat, forming: Uint8Array.from(periods, (period) => (frames[period]!.forming ? 1 : 0)) };
+}
+
+function refusing<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (e) {
+    if (e instanceof Error && e.name === "Error") throw new EngineFailure("refused", e.message);
+    throw e;
+  }
 }
 
 export function wasmAdapter(m: WasmModule): Wasm {
@@ -61,29 +70,30 @@ export function wasmAdapter(m: WasmModule): Wasm {
   };
 }
 
-export function scriptArguments(source: string, params: ScriptRequest["params"], names: ScriptRequest["materials"], c: Columns, columns: MaterialColumns, base: Period, frames: Record<string, Columns>): ConstructorParameters<typeof IndicatorRun> {
+export function scriptArguments(source: string, params: ScriptRequest["params"], names: ScriptRequest["materials"], c: Columns, columns: MaterialColumns, base: Period, frames: Frames): ConstructorParameters<typeof IndicatorRun> {
   const higher = frameColumns(frames);
-  return [source, Object.keys(params), Float64Array.from(Object.values(params)), c.t, c.o, c.h, c.l, c.c, c.v, c.value, names, sideBySide(names, columns, c.t.length), base, higher.periods, higher.lengths, higher.flat];
+  return [source, Object.keys(params), Float64Array.from(Object.values(params)), c.t, c.o, c.h, c.l, c.c, c.v, c.value, names, sideBySide(names, columns, c.t.length), base, higher.periods, higher.lengths, higher.flat, higher.forming];
 }
 
 export function scriptAdapter(m: { IndicatorRun: typeof IndicatorRun }): ScriptRuntime {
   return {
-    newEngine: (request: ScriptRequest, c: Columns, columns: MaterialColumns, base: Period, frames: Record<string, Columns>) => {
+    newEngine: (request: ScriptRequest, c: Columns, columns: MaterialColumns, base: Period, frames: Frames) => {
       const names = request.materials;
       const valuesOf = (materials: MaterialValues) => Float64Array.from(names, (name) => materials[name] ?? Number.NaN);
-      const run = new m.IndicatorRun(...scriptArguments(request.source, request.params, names, c, columns, base, frames));
+      const run = refusing(() => new m.IndicatorRun(...scriptArguments(request.source, request.params, names, c, columns, base, frames)));
       return {
         lines: () => request.lines.map((line) => line.id),
         shift: (index) => request.lines[index]!.shift,
         line: (index) => run.line(index),
         preview: (...bar) => {
           const { candle, value, materials } = splitBar(bar);
-          return run.preview(...candle, value, valuesOf(materials));
+          return refusing(() => run.preview(...candle, value, valuesOf(materials)));
         },
         pushConfirmed: (...bar) => {
           const { candle, value, materials } = splitBar(bar);
-          return run.pushConfirmed(...candle, value, valuesOf(materials));
+          return refusing(() => run.pushConfirmed(...candle, value, valuesOf(materials)));
         },
+        advanceSymbol: (code, confirmed, bar) => refusing(() => run.advanceSymbol(code, confirmed, ...bar)),
         free: () => run.free(),
       };
     },
