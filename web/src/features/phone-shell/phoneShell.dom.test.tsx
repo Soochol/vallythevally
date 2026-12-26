@@ -13,6 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { preloadPage } from "../page-rail/PageStage";
 import { getPhoneSurface } from "../surface/surfacePort";
 import {
   createScreenRegistry,
@@ -67,6 +68,10 @@ function renderWithQuery(initialEntries: string[], ui: ReactNode) {
     </QueryClientProvider>,
   );
 }
+
+beforeAll(async () => {
+  await Promise.all([findScreen(), meScreen(), ...(["heatmap", "market", "etf", "journal", "board"] as const).map(preloadPage)]);
+}, 30_000);
 
 beforeEach(() => {
   originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");
@@ -127,10 +132,6 @@ afterEach(() => {
 });
 
 describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한", () => {
-  beforeAll(async () => {
-    await findScreen();
-  }, 30_000);
-
   it("목록 화면이 뜨면 종목 화면 코드를 미리 받아 첫 종목을 대기 화면 없이 그린다", async () => {
     vi.stubGlobal("requestIdleCallback", (run: () => void) => {
       run();

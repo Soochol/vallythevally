@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import e2e_queue
 import e2e_rules
 import e2e_select
 SPEC = importlib.util.spec_from_file_location("web_checks", ROOT / "scripts/web.py")
@@ -714,6 +715,77 @@ class E2eRulesTest(unittest.TestCase):
         self.assertIn("web/e2e/a.spec.ts:1", output.getvalue())
 
 
+def hold_turn(root, name, events, release):
+    with patch.object(web.dev, "output", return_value=str(root / ".git")), patch.object(e2e_queue, "POLL_SECONDS", .01):
+        with e2e_queue.turn(root, lambda message: events.put((name, message))):
+            events.put((name, "시작"))
+            release.wait(20)
+
+
+class E2eQueueTest(unittest.TestCase):
+    def setUp(self):
+        temporary = ROOT / "target/web-workflow-tests"
+        temporary.mkdir(parents=True, exist_ok=True)
+        self.directory = tempfile.TemporaryDirectory(dir=temporary)
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.events = multiprocessing.Queue()
+
+    def start(self, name):
+        release = multiprocessing.Event()
+        process = multiprocessing.Process(target=hold_turn, args=(self.root, name, self.events, release))
+        process.start()
+        self.addCleanup(process.join)
+        self.addCleanup(process.kill)
+        return process, release
+
+    def event(self):
+        return self.events.get(timeout=20)
+
+    def finish(self, process, release):
+        release.set()
+        process.join(20)
+        self.assertEqual(process.exitcode, 0)
+
+    def test_two_runs_start_at_once_and_the_rest_wait_in_arrival_order(self):
+        first, second = self.start("하나"), None
+        self.assertEqual(self.event(), ("하나", "시작"))
+        second = self.start("둘")
+        self.assertEqual(self.event(), ("둘", "시작"))
+        third = self.start("셋")
+        name, message = self.event()
+        self.assertEqual(name, "셋")
+        self.assertIn("먼저 기다리는 실행 0개", message)
+        fourth = self.start("넷")
+        name, message = self.event()
+        self.assertEqual(name, "넷")
+        self.assertIn("먼저 기다리는 실행 1개", message)
+        self.finish(*second)
+        started = [self.event() for _ in range(3)]
+        self.assertIn(("셋", "시작"), started)
+        self.assertNotIn(("넷", "시작"), started)
+        self.finish(*first)
+        while self.event() != ("넷", "시작"):
+            pass
+        self.finish(*third)
+        self.finish(*fourth)
+        self.assertEqual(list((self.root / ".git/e2e-queue").glob("*.ticket")), [])
+
+    def test_killed_run_gives_its_place_to_the_next(self):
+        first = self.start("하나")
+        self.assertEqual(self.event(), ("하나", "시작"))
+        second = self.start("둘")
+        self.assertEqual(self.event(), ("둘", "시작"))
+        third = self.start("셋")
+        self.assertEqual(self.event()[0], "셋")
+        first[0].kill()
+        while self.event() != ("셋", "시작"):
+            pass
+        self.finish(*second)
+        self.finish(*third)
+        self.assertEqual(list((self.root / ".git/e2e-queue").glob("*.ticket")), [])
+
+
 class E2ESelectorTests(unittest.TestCase):
     def setUp(self):
         temporary = ROOT / "target/web-workflow-tests"
@@ -739,12 +811,12 @@ class E2ESelectorTests(unittest.TestCase):
         )
         self.assertEqual(picked["direct"], ["e2e/vault.spec.ts"])
         self.assertEqual(picked["core"], [spec for spec in e2e_select.CORE_E2E_SPECS])
-        self.assertIn("e2e/win-order.spec.ts", picked["domain"])
-        self.assertIn("e2e/order-lock.spec.ts", picked["domain"])
-        self.assertIn("e2e/phone-watch.spec.ts", picked["domain"])
-        self.assertIn("e2e/backtest-page.spec.ts", picked["domain"])
+        self.assertIn("e2e/win-order.spec.ts", picked["affected"])
+        self.assertIn("e2e/order-lock.spec.ts", picked["affected"])
+        self.assertIn("e2e/phone-watch.spec.ts", picked["affected"])
+        self.assertIn("e2e/backtest-page.spec.ts", picked["affected"])
         self.assertEqual(picked["specs"][0], "e2e/vault.spec.ts")
-        self.assertFalse(picked["truncated"])
+        self.assertEqual(picked["omitted"], [])
 
     def test_select_quick_caps_broad_domain_matches_and_resolves_options(self):
         for index in range(15):
@@ -753,8 +825,8 @@ class E2ESelectorTests(unittest.TestCase):
             self.root,
             changed=["web/src/features/drawings/Tool.tsx", "web/e2e/drawing-cells.spec.ts"],
         )
-        self.assertTrue(picked["truncated"])
-        self.assertEqual(len(picked["domain"]), e2e_select.MAX_QUICK_AFFECTED)
+        self.assertEqual(len(picked["direct"] + picked["affected"]), e2e_select.MAX_SELECTED_SPECS)
+        self.assertEqual(len(picked["omitted"]), 16 - e2e_select.MAX_SELECTED_SPECS)
         self.assertEqual(picked["specs"][0], "e2e/drawing-cells.spec.ts")
 
         with patch.object(e2e_select, "select_quick_e2e_specs", return_value=picked) as mock_select:
@@ -780,16 +852,50 @@ class E2ESelectorTests(unittest.TestCase):
         )
         self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/search.spec.ts"])
 
-    def test_select_changed_runs_every_user_of_a_broad_helper_and_nothing_else(self):
+    def write_spec(self, name, tests=0, imports=""):
+        spec = f"e2e/{name}.spec.ts"
+        (self.root / "web" / spec).write_text(imports + "test('화면', async () => {});\n" * tests, encoding="utf-8")
+        return spec
+
+    def test_select_changed_caps_users_of_a_shared_helper_and_takes_core_screens_first(self):
+        shared = "import { probe } from './probe';\n"
         (self.root / "web/e2e/probe.ts").write_text("export {};\n", encoding="utf-8")
-        users = [f"e2e/extra-{index:02d}.spec.ts" for index in range(e2e_select.BROAD_IMPORT_THRESHOLD + 1)]
-        for spec in users:
-            (self.root / "web" / spec).write_text("import { probe } from './probe';\n", encoding="utf-8")
+        users = [self.write_spec(f"a-extra-{index:02d}", imports=shared) for index in range(e2e_select.BROAD_IMPORT_THRESHOLD)]
+        core = [self.write_spec(name, imports=shared) for name in ("search", "phone-shell")]
         picked = e2e_select.select_changed_e2e_specs(self.root, changed=["web/e2e/probe.ts", "web/e2e/vault.spec.ts"])
-        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", *users])
-        self.assertEqual(picked["broad"], ["web/e2e/probe.ts"])
-        self.assertEqual(picked["broad_users"], users)
-        self.assertFalse(picked["truncated"])
+        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", *sorted(core), *users[:7]])
+        self.assertEqual(picked["omitted"], users[7:])
+
+    def test_select_changed_runs_every_edited_spec_even_above_the_limits(self):
+        edited = [self.write_spec(f"drawing-{index:02d}", tests=20) for index in range(e2e_select.MAX_SELECTED_SPECS + 2)]
+        picked = e2e_select.select_changed_e2e_specs(self.root, changed=[*(f"web/{spec}" for spec in edited), "web/src/features/search/Search.tsx"])
+        self.assertEqual(picked["specs"], edited)
+        self.assertEqual(picked["omitted"], ["e2e/search.spec.ts"])
+
+    def test_select_changed_stops_adding_specs_at_the_test_limit(self):
+        self.write_spec("drawing-cells")
+        first = self.write_spec("drawing-a", tests=e2e_select.MAX_SELECTED_TESTS - 1)
+        large = self.write_spec("drawing-b", tests=2)
+        small = self.write_spec("drawing-c", tests=1)
+        picked = e2e_select.select_changed_e2e_specs(self.root, changed=["web/src/features/drawings/Tool.tsx"])
+        self.assertEqual(picked["specs"], [first, small, "e2e/drawing-cells.spec.ts"])
+        self.assertEqual(picked["omitted"], [large])
+
+    def test_select_changed_prefers_specs_touched_by_more_changed_files(self):
+        for index in range(e2e_select.MAX_SELECTED_SPECS):
+            self.write_spec(f"drawing-{index:02d}")
+        picked = e2e_select.select_changed_e2e_specs(
+            self.root, changed=["web/src/features/drawings/Tool.tsx", "web/src/features/search/Search.tsx", "web/src/features/search/List.tsx"]
+        )
+        self.assertEqual(picked["specs"][0], "e2e/search.spec.ts")
+
+    def test_omitted_specs_are_reported(self):
+        for index in range(e2e_select.MAX_SELECTED_SPECS + 3):
+            self.write_spec(f"drawing-{index:02d}")
+        output = io.StringIO()
+        with patch.object(e2e_select, "changed_files_in_repo", return_value=["web/src/features/drawings/Tool.tsx"]), contextlib.redirect_stdout(output):
+            web.resolve_e2e_options(self.root, ["--changed"])
+        self.assertIn("관련 spec 4개는 상한", output.getvalue())
 
     def test_changed_without_related_specs_runs_nothing(self):
         with patch.object(e2e_select, "changed_files_in_repo", return_value=["docs/web-checks.md"]):
@@ -891,10 +997,9 @@ class E2ESelectorTests(unittest.TestCase):
         for index in range(25):
             (self.root / f"web/e2e/broad-{index:02d}.spec.ts").write_text("import './order-window';\n", encoding="utf-8")
         picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/order-window.ts"])
-        broad_users = [f"e2e/broad-{index:02d}.spec.ts" for index in range(25)]
+        broad_users = [f"e2e/broad-{index:02d}.spec.ts" for index in range(e2e_select.MAX_SELECTED_SPECS)]
         self.assertEqual(picked["specs"], [*e2e_select.CORE_E2E_SPECS, *broad_users])
         self.assertNotIn("e2e/backtest-page.spec.ts", picked["specs"])
-        self.assertFalse(picked["truncated"])
 
     def test_select_quick_maps_direct_engine_crate_and_market_rrg(self):
         for spec in ("e2e/direct-full.spec.ts", "e2e/market-rrg.spec.ts"):
@@ -909,16 +1014,16 @@ class E2ESelectorTests(unittest.TestCase):
 
     def test_select_quick_leaves_measure_only_specs_out_of_the_capped_slots(self):
         (self.root / "web/e2e/fixtures/broker-args.ts").write_text("export {};\n", encoding="utf-8")
-        for index in range(e2e_select.MAX_QUICK_AFFECTED - 2):
+        for index in range(e2e_select.MAX_SELECTED_SPECS - 2):
             (self.root / f"web/e2e/direct-case-{index:02d}.spec.ts").write_text("import './fixtures/broker-args';\n", encoding="utf-8")
         (self.root / "web/e2e/vault-restore-broker.spec.ts").write_text("import './fixtures/broker-args';\n", encoding="utf-8")
         for spec in e2e_select.MEASURE_ONLY_SPECS:
             (self.root / "web" / spec).write_text("import './fixtures/broker-args';\n", encoding="utf-8")
         self.assertFalse(set(e2e_select.MEASURE_ONLY_SPECS) & set(e2e_select.available_specs(self.root)))
         picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/fixtures/broker-args.ts"])
-        self.assertEqual(len(picked["domain"]), e2e_select.MAX_QUICK_AFFECTED)
+        self.assertEqual(len(picked["affected"]), e2e_select.MAX_SELECTED_SPECS)
         self.assertIn("e2e/vault-restore-broker.spec.ts", picked["specs"])
-        self.assertFalse(picked["truncated"])
+        self.assertEqual(picked["omitted"], [])
 
     def test_select_quick_runs_the_desktop_kis_spec_when_the_broker_browser_args_change(self):
         (self.root / "web/e2e/desktop-kis.spec.ts").write_text("", encoding="utf-8")

@@ -621,9 +621,11 @@ test("실시간에서 켠 호가 지표가 남아도 차트만 연 등급은 닫
 const ACCESS_WATCH_MS = 30_000;
 const LOGIN_NOTICE = "로그인하면 실시간으로 볼 수 있습니다";
 
+const rankingLogosRead = (url: URL) => url.pathname === "/api/symbol-logos" && (url.searchParams.get("symbols") ?? "").split(",").includes(HYNIX);
+
 async function visitLive(page: Page, scenario: Scenario, hub: FakeFeedHub): Promise<void> {
   await page.clock.install({ time: scenario.now });
-  await visit(page, scenario, "realtime");
+  await Promise.all([page.waitForRequest((request) => rankingLogosRead(new URL(request.url()))), visit(page, scenario, "realtime")]);
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
   await expect.poll(() => hub.open().length).toBe(1);
 }
@@ -643,7 +645,7 @@ async function changeAccessWithinMinute(page: Page, scenario: Scenario, access: 
 async function expectNoClosedReads(page: Page, scenario: Scenario, hub: FakeFeedHub, access: VisitorAccess): Promise<void> {
   scenario.requests.length = 0;
   for (let watch = 0; watch < 2; watch += 1) {
-    await page.clock.runFor(20_000);
+    await page.clock.fastForward(20_000);
     await passAccessWatch(page);
   }
   expect(closedReads(scenario, access)).toEqual([]);

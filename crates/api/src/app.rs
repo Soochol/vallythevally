@@ -215,6 +215,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     crate::script_assist::spawn_sweeper(&state);
     spawn_purger(&state);
     crate::ops::spawn_hub_limits(&state);
+    crate::ops::spawn_traffic(&state);
     let authorized_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), authorize_reads)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))

@@ -7,13 +7,27 @@ import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "../shell/
 import { isPageShown, labelOfPage, type ContentPageId } from "./pages";
 import "./pageRail.css";
 
-function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, key: K): ComponentType {
-  return lazy<ComponentType>(() => loadScreenPart(load).then((module) => ({ default: module[key] })));
+interface LazyPage {
+  readonly Body: ComponentType;
+  readonly preload: () => Promise<void>;
+}
+
+function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, key: K): LazyPage {
+  let pending: Promise<Record<K, ComponentType>> | null = null;
+  const loadOnce = () =>
+    (pending ??= load().catch((error: unknown) => {
+      pending = null;
+      throw error;
+    }));
+  return {
+    Body: lazy<ComponentType>(() => loadScreenPart(loadOnce).then((module) => ({ default: module[key] }))),
+    preload: async () => void (await loadOnce()),
+  };
 }
 
 export type StagePageId = ContentPageId | "home";
 
-const BODIES: Record<StagePageId, ComponentType> = {
+const PAGES: Record<StagePageId, LazyPage> = {
   home: lazyPage(() => import("../home/HomePage"), "HomePage"),
   market: lazyPage(() => import("../market-page/MarketPage"), "MarketPage"),
   heatmap: lazyPage(() => import("../heatmap-page/HeatmapPage"), "HeatmapPage"),
@@ -25,12 +39,14 @@ const BODIES: Record<StagePageId, ComponentType> = {
   ops: lazyPage(() => import("../ops/OpsPage"), "OpsPage"),
 };
 
+export const preloadPage = (page: StagePageId): Promise<void> => PAGES[page].preload();
+
 export function PageStage({ page, fallback = null }: { page: StagePageId; fallback?: ReactNode }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   if (!isPageShown(page, publicMode, { operator, signedIn })) return <Navigate to="/" replace />;
-  const Body = BODIES[page];
+  const { Body } = PAGES[page];
   return (
     <main aria-label={labelOfPage(page)} className="page-stage">
       <ScreenPartBoundary key={page} fallback={<ScreenPartFailure />}>

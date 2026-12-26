@@ -5,6 +5,8 @@ import type { CollectorStatus } from "../../../src/api/generated/CollectorStatus
 import type { CollectorStatusPage } from "../../../src/api/generated/CollectorStatusPage";
 import type { OpsServiceSettings } from "../../../src/api/generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "../../../src/api/generated/contract/OpsStatus";
+import type { OpsTraffic } from "../../../src/api/generated/contract/OpsTraffic";
+import type { OpsTrafficRange } from "../../../src/api/generated/contract/OpsTrafficRange";
 import type { Role } from "../../../src/api/generated/contract/Role";
 import { findForbiddenPublicCopy, FORBIDDEN_PUBLIC_COPY_TERMS } from "../../../src/lib/publicCopy";
 import type { PublicSession } from "../public-mode-data";
@@ -145,6 +147,38 @@ export const SAMPLE_COLLECTOR_DISK: CollectorDisk = {
   },
 };
 
+const TRAFFIC_SPANS: Record<OpsTrafficRange, { readonly daysBefore: number; readonly stepSecs: number }> = {
+  today: { daysBefore: 0, stepSecs: 60 },
+  week: { daysBefore: 6, stepSecs: 600 },
+  month: { daysBefore: 29, stepSecs: 1800 },
+};
+
+export const OPS_TRAFFIC_GAP = { from: 300, to: 360 } as const;
+export const OPS_TRAFFIC_HUB_SILENT = { from: 450, to: 510 } as const;
+
+export function sampleOpsTraffic(range: OpsTrafficRange): OpsTraffic {
+  const { daysBefore, stepSecs } = TRAFFIC_SPANS[range];
+  const from = Date.parse("2026-11-18T00:00:00+09:00") / 1000 - daysBefore * 86_400;
+  const length = Math.floor((OPS_GENERATED_AT - from) / stepSecs);
+  const slots = Array.from({ length }, (_, slot) => slot);
+  const within = (slot: number, span: { readonly from: number; readonly to: number }) => range === "today" && slot >= span.from && slot < span.to;
+  const known = (value: (slot: number) => number, hubOnly: boolean) =>
+    slots.map((slot) => (within(slot, OPS_TRAFFIC_GAP) || (hubOnly && within(slot, OPS_TRAFFIC_HUB_SILENT)) ? null : value(slot)));
+  const scale = stepSecs / 60;
+  const connections = (slot: number) => Math.round(40 + 25 * Math.sin((slot * scale) / 230) + (slot % 7) + daysBefore);
+  const connected = known(connections, true);
+  return {
+    range,
+    from,
+    stepSecs,
+    unknownMinutes: connected.map((value) => (value === null ? scale : 0)),
+    connections: connected,
+    visitorConnections: known((slot) => Math.round(connections(slot) * 0.4), true),
+    refusedConnections: known((slot) => (slot % 97 < 6 ? (slot % 5) + scale / 10 : 0), true).map((value) => (value === null ? null : Math.round(value))),
+    refusedReads: known((slot) => (slot % 131 < 9 ? (slot % 11) + scale / 5 : 0), false).map((value) => (value === null ? null : Math.round(value))),
+  };
+}
+
 export function setupPublicOpsSession(
   scenario: Scenario,
   options: {
@@ -175,6 +209,10 @@ export function setupPublicOpsSession(
       ? { body: SAMPLE_OPS_STATUS }
       : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } }),
   );
+  scenario.on("/v1/ops/traffic", (request) => {
+    if (!options.roles.includes("operator")) return { status: 404, body: { code: "not_found", message: "없는 경로입니다" } };
+    return { body: sampleOpsTraffic(new URL(request.url()).searchParams.get("range") as OpsTrafficRange) };
+  });
   scenario.reply("/v1/ops/service-settings", options.roles.includes("operator") ? { body: SAMPLE_SERVICE_SETTINGS } : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } });
   scenario.reply("/v1/ops/collector/status", { body: options.collectorStatus ?? SAMPLE_COLLECTOR_STATUS_PAGE });
   scenario.reply("/v1/ops/collector/coverage", { body: options.collectorCoverage ?? SAMPLE_COLLECTOR_COVERAGE });
