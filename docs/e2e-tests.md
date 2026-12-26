@@ -61,6 +61,7 @@ grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 
 - `clockStart`는 브라우저 시계를 고정한다. 서버 기준 재시도 시험은 합성 응답의 `Date` 헤더와 함께 명시하고 필요하면 `clockStart: null`로 실행한다.
 - Playwright `clock.setSystemTime`은 벽시계만 바꾸고 `performance.now`는 그대로다.
+- `clock.install`은 `AbortSignal.timeout`과 `setTimeout`으로 건 요청 제한도 가짜 시계에 묶는다. 요청을 내보내는 주기와 그 제한을 `runFor` 한 번에 함께 넘기면 실제 응답이 오기 전에 요청이 끊긴다. 주기까지만 `fastForward`로 넘기고 응답을 기다린 뒤 다음 시간을 넘긴다. 예는 [`visitor-workspace.spec.ts`](../web/e2e/visitor-workspace.spec.ts)의 `passAccessWatch`다.
 
 ## 시험은 서로 독립이다
 
