@@ -1,3 +1,5 @@
+import { NAME_PATTERN } from "../../../lib/codeName";
+
 export interface Span {
   start: number;
   end: number;
@@ -27,7 +29,9 @@ interface Token extends Span {
   text: string;
 }
 
-const TOKEN = /[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|([A-Za-z_가-힣][\w가-힣]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|[+\-*/%<>=(),:])/y;
+const TOKEN = new RegExp(String.raw`[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + String.raw`)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|[+\-*/%<>=(),:])`, "y");
+const DEF_LINE = new RegExp(String.raw`^def\s+(` + NAME_PATTERN + String.raw`)\s*\(([^()=]*)\)\s*:\s*(?:#.*)?$`);
+const AUGMENTED = new RegExp(String.raw`^` + NAME_PATTERN + String.raw`\s*(\+|-|\*|\/)=`);
 
 function lex(source: string, from: number, to: number): Token[] | null {
   const tokens: Token[] = [];
@@ -38,7 +42,7 @@ function lex(source: string, from: number, to: number): Token[] | null {
     if (!match) return null;
     const [text, number, name, string, operator] = match;
     const kind = number ? "number" : name ? "name" : string ? "string" : operator ? "operator" : null;
-    if (kind) tokens.push({ kind, text, start, end: start + text.length });
+    if (kind) tokens.push({ kind, text: kind === "name" ? text.normalize("NFC") : text, start, end: start + text.length });
   }
   return tokens;
 }
@@ -191,7 +195,7 @@ function statementOf(source: string, chunk: Chunk): Statement {
 }
 
 function defineOf(source: string, head: Chunk, body: Chunk[]): Statement | null {
-  const match = /^def\s+([A-Za-z_]\w*)\s*\(([^()=]*)\)\s*:\s*(?:#.*)?$/.exec(source.slice(head.start, head.end));
+  const match = DEF_LINE.exec(source.slice(head.start, head.end));
   if (!match) return null;
   const statements = body.map((chunk) => statementOf(source, chunk));
   const flat = body.every((chunk) => chunk.indent === body[0]!.indent) && statements.every((statement) => statement.kind === "assign" || statement.kind === "return");
@@ -213,7 +217,7 @@ export function parseStrategy(source: string): Statement[] | null {
       const define = defineOf(source, chunk, body);
       if (!define) return null;
       statements.push(define);
-    } else if (/^(if|for|while|elif|else)\b/.test(text) || /^[A-Za-z_]\w*\s*(\+|-|\*|\/)=/.test(text)) return null;
+    } else if (/^(if|for|while|elif|else)\b/.test(text) || AUGMENTED.test(text)) return null;
     else statements.push(statementOf(source, chunk));
   }
   return statements;

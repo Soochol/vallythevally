@@ -11,6 +11,7 @@ import { highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
 import "./codeEditor.css";
+import { NAME_PATTERN } from "../../lib/codeName";
 
 export interface EditorDiagnostic {
   line: number;
@@ -130,7 +131,7 @@ export interface EditorLanguage extends Pick<LanguageService, "complete" | "desc
   wordStart?(source: string, caret: number): number | null;
 }
 
-const NAME_WORD = /[A-Za-z_]\w*/;
+const NAME_WORD = new RegExp(NAME_PATTERN);
 
 function toCompletion(entry: ScriptEntry): Completion {
   return {
@@ -343,7 +344,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const from = current.wordStart?.(doc, context.pos);
       const word = from === undefined ? context.matchBefore(NAME_WORD) : from === null ? null : { from, to: context.pos, text: doc.slice(from, context.pos) };
       if (!word || (word.from === word.to && !context.explicit)) return null;
-      const entries = current.complete(doc, word.text);
+      const entries = current.complete(doc, word.text.normalize("NFC"));
       if (entries.length === 0) return null;
       return {
         from: word.from,
@@ -358,7 +359,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const doc = view.state.doc.toString();
       const name = nameAt(doc, pos);
       if (!name) return null;
-      const entry = current.describe(doc, name);
+      const entry = current.describe(doc, name.normalize("NFC"));
       if (!entry) return null;
       const before = prefixAt(doc, pos);
       const from = pos - before.length;

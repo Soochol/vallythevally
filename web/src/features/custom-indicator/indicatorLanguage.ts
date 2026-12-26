@@ -9,6 +9,7 @@ import { searchDictionary } from "./dictionary/dictionary";
 import { EXAMPLE_BARS, EXAMPLE_WEEKS } from "./dictionary/exampleBars";
 import type { ExampleSeries, RunExample } from "./dictionary/types";
 import type { LineStep } from "./lineValues";
+import { NAME_PATTERN } from "../../lib/codeName";
 
 type ScriptModule = Pick<typeof import("../../wasm/script/script.js"), "analyzeIndicator" | "completeIndicator" | "describeIndicator" | "IndicatorRun" | "IndicatorTrace">;
 
@@ -22,7 +23,7 @@ export interface IndicatorLanguage {
   trace(source: string, params: Readonly<Record<string, number>>, inputs: ChartScriptInputs): LineStep[];
 }
 
-const WORD = /(?:[A-Za-z_]\w*|[ㄱ-ㅎㅏ-ㅣ가-힣]+)$/;
+const WORD = new RegExp(`${NAME_PATTERN}$`);
 const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 const KOREAN_RESULTS = 8;
 
@@ -38,7 +39,12 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
   return {
     analyze,
     accepts: (source) => analyze(source).ok,
-    complete: (source, prefix) => (KOREAN.test(prefix) ? byKoreanName(prefix) : module.completeIndicator(source, prefix)),
+    complete: (source, prefix) => {
+      const own = module.completeIndicator(source, prefix);
+      if (!KOREAN.test(prefix)) return own;
+      const named = new Set(own.map((entry) => entry.name));
+      return [...own, ...byKoreanName(prefix).filter((entry) => !named.has(entry.name))];
+    },
     describe: (source, name) => module.describeIndicator(source, name),
     wordStart(source, caret) {
       const inside = tokenize(source).some((token) => (token.kind === "string" || token.kind === "comment") && token.from < caret && caret <= token.to);
