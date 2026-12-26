@@ -12,6 +12,7 @@ mod key_owner_sqlite;
 pub(crate) mod login_sqlite;
 mod order_intents;
 mod order_intents_sqlite;
+mod service_settings_sqlite;
 mod session_cache;
 mod sqlite;
 mod sqlite_check;

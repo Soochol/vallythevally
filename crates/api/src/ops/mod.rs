@@ -1,4 +1,5 @@
 mod collector;
+mod service_settings;
 mod single_flight;
 mod status;
 mod trading_secs;
@@ -141,8 +142,9 @@ pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
         let board = board.clone();
         async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }
     };
+    let settings = service_settings::routes(app.clone());
     let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
-    collector::routes(routes, views).router
+    collector::routes(routes, views).router.merge(settings)
 }
 
 #[derive(Serialize)]

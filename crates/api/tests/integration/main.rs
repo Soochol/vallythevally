@@ -27,6 +27,7 @@ mod read_limit;
 mod requests;
 mod script_assist;
 mod secrets;
+mod service_settings;
 mod session_cache;
 mod session_connector;
 mod session_provider_migration;

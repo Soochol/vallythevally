@@ -1,8 +1,9 @@
 use super::ai::AiQuotaKey;
 use super::session_cache::Forget;
-use super::sqlite::{SqliteStore, account_id, corrupt, decode_error};
+use super::sqlite::{SqliteStore, account_id, corrupt};
 use super::sqlite_writer::Verdict;
-use super::{IdentityEntry, SignupGate, SignupSettings, TermsVersion};
+use super::service_settings_sqlite::signup_settings_in;
+use super::{IdentityEntry, SignupGate, TermsVersion};
 use crate::app_login::AppHandoff;
 use crate::secrets::random_bytes;
 use contract::session::LoginProvider;
@@ -87,14 +88,7 @@ pub(super) async fn enter_identity_in(connection: &mut SqliteConnection, method:
     if let Some(account) = identity_in(connection, method).await? {
         return Ok(IdentityEntry::Existing(account));
     }
-    let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton = 1").fetch_optional(&mut *connection).await?;
-    let signup = match row {
-        None => SignupSettings::default(),
-        Some((gate, max_accounts)) => SignupSettings {
-            gate: SignupGate::parse(&gate).ok_or_else(|| corrupt("service_settings.signup"))?,
-            max_accounts: max_accounts.map(u32::try_from).transpose().map_err(decode_error)?,
-        },
-    };
+    let signup = signup_settings_in(connection).await?;
     if signup.gate == SignupGate::Paused {
         return Ok(IdentityEntry::Paused);
     }

@@ -1,5 +1,6 @@
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
+use crate::roles::RequireRole;
 use crate::store::{IdentityEntry, SignupGate, SignupSettings, TermsVersion};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -59,7 +60,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
 async fn view(state: &AppState, settings: SignupSettings) -> Result<Json<SignupView>, ApiError> {
     Ok(Json(SignupView {
         signup: settings.gate.as_str(),
-        max_accounts: settings.max_accounts.unwrap_or(state.configured_max_accounts()),
+        max_accounts: state.effective_max_accounts(settings),
         accounts: state.store.account_count().await?,
         legal_ready: state.admission.legal_ready(),
     }))
@@ -71,21 +72,28 @@ async fn read(State(state): Shared, headers: HeaderMap) -> Result<Json<SignupVie
     view(&state, settings).await
 }
 
-async fn change(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<SignupView>, ApiError> {
-    state.require_internal(&headers)?;
-    let change: SignupChange = parse_body(&body)?;
+pub(crate) async fn apply_change(state: &AppState, body: &Bytes, operator: Option<&RequireRole>) -> Result<SignupSettings, ApiError> {
+    let change: SignupChange = parse_body(body)?;
     let gate = change.signup.as_deref().map(|text| SignupGate::parse(text).ok_or_else(|| ApiError::invalid_request("signup은 open 또는 paused입니다"))).transpose()?;
     let _one_change_at_a_time = state.admission.signup_changes.lock().await;
     let current = state.store.signup_settings().await?;
     let next = SignupSettings { gate: gate.unwrap_or(current.gate), max_accounts: change.max_accounts.unwrap_or(current.max_accounts) };
-    let effective_max = next.max_accounts.unwrap_or(state.configured_max_accounts());
     let blocked_by_legal = !state.admission.legal_ready()
-        && effective_max >= ACCOUNTS_NEEDING_LEGAL_NOTICE
+        && state.effective_max_accounts(next) >= ACCOUNTS_NEEDING_LEGAL_NOTICE
         && (change.max_accounts.is_some() || next.gate == SignupGate::Open);
     if blocked_by_legal {
         return Err(ApiError::legal_not_ready());
     }
-    state.store.set_signup_settings(next, state.clock.now_secs()).await?;
+    match operator {
+        None => state.store.set_signup_settings(next, state.clock.now_secs()).await?,
+        Some(operator) => state.store.set_signup_settings_by(next, state.configured_max_accounts(), operator.account, operator.device_key, state.clock.now_ms()).await?,
+    }
     tracing::info!(signup = next.gate.as_str(), max_accounts = ?next.max_accounts, "가입 설정 변경");
+    Ok(next)
+}
+
+async fn change(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<SignupView>, ApiError> {
+    state.require_internal(&headers)?;
+    let next = apply_change(&state, &body, None).await?;
     view(&state, next).await
 }

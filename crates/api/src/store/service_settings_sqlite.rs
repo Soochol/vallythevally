@@ -1,0 +1,109 @@
+use super::audit_sqlite::append_audit_in;
+use super::sqlite::{SqliteStore, corrupt, decode_error};
+use super::sqlite_writer::Verdict;
+use super::{SignupGate, SignupSettings};
+use contract::audit::AuditEvent;
+use contract::device::DeviceKeyFingerprint;
+use contract::ops::{OpsSignup, VisitorAccess};
+use contract::ticket::AccountId;
+use sqlx::SqliteConnection;
+use std::sync::{Arc, PoisonError, RwLock};
+
+#[derive(Clone, Default)]
+pub(super) struct VisitorAccessCell(Arc<RwLock<Option<VisitorAccess>>>);
+
+impl VisitorAccessCell {
+    pub(super) fn get(&self) -> Option<VisitorAccess> {
+        *self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn set(&self, access: Option<VisitorAccess>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = access;
+    }
+}
+
+pub(super) async fn signup_settings_in(connection: &mut SqliteConnection) -> Result<SignupSettings, sqlx::Error> {
+    let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    let Some((signup, max_accounts)) = row else { return Ok(SignupSettings::default()) };
+    Ok(SignupSettings {
+        gate: SignupGate::parse(&signup).ok_or_else(|| corrupt("service_settings.signup"))?,
+        max_accounts: max_accounts.map(u32::try_from).transpose().map_err(decode_error)?,
+    })
+}
+
+pub(super) async fn visitor_access_in(connection: &mut SqliteConnection) -> Result<Option<VisitorAccess>, sqlx::Error> {
+    let stored: Option<Option<String>> = sqlx::query_scalar("SELECT visitor_access FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    stored.flatten().map(|text| VisitorAccess::parse(&text).ok_or_else(|| corrupt("service_settings.visitor_access"))).transpose()
+}
+
+async fn write_signup_in(connection: &mut SqliteConnection, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
+        .bind(settings.gate.as_str())
+        .bind(settings.max_accounts.map(i64::from))
+        .bind(now)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+async fn record_change_in(connection: &mut SqliteConnection, account: AccountId, now_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+    sqlx::query_scalar::<_, i64>("SELECT 1 FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_one(&mut *connection).await?;
+    append_audit_in(connection, account, now_ms, device_key, event).await
+}
+
+impl SqliteStore {
+    pub fn visitor_access(&self) -> Option<VisitorAccess> {
+        self.visitor_access.get()
+    }
+
+    pub async fn set_visitor_access(&self, access: VisitorAccess, configured: VisitorAccess, account: AccountId, device_key: Option<DeviceKeyFingerprint>, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = visitor_access_in(connection).await?;
+                if stored == Some(access) {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, visitor_access) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET visitor_access = EXCLUDED.visitor_access, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(access.as_str())
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, account, now_ms, device_key, AuditEvent::VisitorAccessChanged { from: stored.unwrap_or(configured), to: access }).await?;
+                Ok(Verdict::CommitAndShow((), access))
+            })
+        })
+        .await
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        signup_settings_in(&mut connection).await
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                write_signup_in(connection, settings, now).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+
+    pub async fn set_signup_settings_by(&self, settings: SignupSettings, configured_max_accounts: u32, account: AccountId, device_key: Option<DeviceKeyFingerprint>, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let current = signup_settings_in(connection).await?;
+                if current == settings {
+                    return Ok(Verdict::Commit(()));
+                }
+                write_signup_in(connection, settings, now_ms.div_euclid(1000)).await?;
+                let shown = |settings: SignupSettings| OpsSignup { gate: settings.gate, max_accounts: settings.max_accounts.unwrap_or(configured_max_accounts) };
+                record_change_in(connection, account, now_ms, device_key, AuditEvent::SignupChanged { from: shown(current), to: shown(settings) }).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+}
