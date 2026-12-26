@@ -17,6 +17,5 @@
   "stores/realtime.ts -> features",
   "stores/replay.ts -> chart",
   "stores/replay.ts -> replay",
-  "stores/selection.ts -> chart",
   "stores/ui.ts -> chart"
 ]

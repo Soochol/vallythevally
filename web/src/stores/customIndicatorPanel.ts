@@ -29,7 +29,7 @@ export const useCustomIndicatorPanel = create<{
   openCode: (target) => {
     useCommPanelStore.getState().close();
     useSelectionStore.getState().closeChartPop();
-    useSelectionStore.getState().closeChartSettingsPanel(target.cellId);
+    useSelectionStore.getState().closeIndicatorWindow();
     set({ target, resume: false });
   },
   close: () => {

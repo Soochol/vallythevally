@@ -1,5 +1,5 @@
 import { cell, expect, test } from "./harness";
-import { listNumber, openGear, rightPanel } from "./indicator-ui";
+import { closeGear, legendCard, openGear, openGearDetail, rightPanel } from "./indicator-ui";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 
 const stored = (id: string, name: string, source: string): CustomIndicator => ({ id, name, source, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 });
@@ -19,9 +19,11 @@ test("저장한 내 지표를 목록에서 켜면 선과 범례 값이 그려지
   await openGear(page);
 
   const panel = rightPanel(page);
-  const row = (name: string) => panel.locator(".ia-line").filter({ has: page.getByRole("option", { name, exact: true }) });
-  await row("이격").locator(".ia-switch").click();
-  await row("내 평균선").locator(".ia-switch").click();
+  const row = (name: string) => panel.getByRole("option", { name, exact: true });
+  await row("이격").click();
+  await row("내 평균선").click();
+  await expect(row("내 평균선")).toContainText("차트에 있음");
+  await closeGear(page);
   const legend = cell(page).locator("[data-indicator-row]");
   await expect(legend.filter({ hasText: "이격" })).toContainText(/이격 [−-]?[\d,]+/);
   await expect(cell(page)).toContainText(/평균 [\d,]+/);
@@ -31,19 +33,18 @@ test("저장한 내 지표를 목록에서 켜면 선과 범례 값이 그려지
   const popover = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "코드 열기" }) }).filter({ hasText: "이격 기간" });
   await expect(popover.getByRole("textbox", { name: "기간" })).toBeFocused();
   await popover.getByRole("button", { name: "설정 닫기" }).click();
-  await openGear(page);
-  await listNumber(page, "이격 기간").click();
-  const detail = panel.getByRole("region", { name: "이격 설정" });
+  const detail = await openGearDetail(page, "이격");
   await detail.getByRole("textbox", { name: "기간" }).fill("5");
   await expect(legend.filter({ hasText: "이격" })).not.toHaveText(before);
   await detail.getByRole("group", { name: "이격 모양" }).getByRole("button", { name: "막대" }).click();
 
-  await detail.getByRole("button", { name: "지우기", exact: true }).click();
+  await legendCard(page).getByRole("button", { name: "지우기", exact: true }).click();
   await expect(legend.filter({ hasText: "이격" })).toHaveCount(0);
   await page.keyboard.press("Control+z");
   await expect(legend.filter({ hasText: "이격" })).toHaveCount(1);
 
-  await row("이격").locator(".ia-switch").click();
+  await openGearDetail(page, "이격");
+  await legendCard(page).getByRole("button", { name: "끄기", exact: true }).click();
   await expect(legend.filter({ hasText: "이격" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

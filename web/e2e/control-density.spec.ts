@@ -7,7 +7,7 @@ import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
-import { openSettingsFromLegend } from "./indicator-ui";
+import { legendCard, openSettingsFromLegend } from "./indicator-ui";
 import { styleBarOf, lineButton, lineDialog, unfold } from "./drawing-style";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -17,7 +17,7 @@ const CODES = ["005930", "000660", "035420"];
 
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const accountMenu = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" });
-const rightPanel = (page: Page) => page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+const rightPanel = (page: Page) => page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
 const bookSettingsPop = (page: Page) => page.getByTestId("book-settings");
 const colorPop = (page: Page) => page.locator(".color-popover");
 const chromeFrames = (page: Page): Locator[] => [
@@ -322,24 +322,12 @@ test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높�
   expect(segFont.nano).toBe(segFont.micro);
 });
 
-test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
+test("지표 창의 차트 설정 줄과 세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
-
-  await openSettingsFromLegend(page, "m20");
-  const detailHead = rightPanel(page).locator(".ia-line[data-expanded]");
-  await expect(detailHead).toBeVisible();
-  const detailByDensity: Record<string, number> = {};
-  for (const density of ALL_TIERS) {
-    await applyDensityAttr(page, density);
-    detailByDensity[density] = (await boxMetrics(detailHead)).height;
-  }
-  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([24, 28, 32, 38]);
-  expect(detailByDensity.spacious).toBe(detailByDensity.normal);
-  expect(detailByDensity.nano).toBe(detailByDensity.micro);
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
   const csRow = rightPanel(page).locator(".cs-form .pop-row").first();
@@ -412,7 +400,7 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
   seedWorkspace(scenario);
   await openDesktop(page);
 
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
   await applyDensityAttr(page, "nano");
   await checkDenseFloors(rightPanel(page));
@@ -420,7 +408,7 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
   await checkDenseFloors(rightPanel(page));
 
   await openSettingsFromLegend(page, "m20");
-  const panel = rightPanel(page);
+  const panel = legendCard(page);
   await panel.locator(".ma-dot").first().click();
   await panel.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(panel.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
@@ -501,7 +489,7 @@ for (const density of ["normal", "spacious"] as const) {
     await page.keyboard.press("Escape");
 
     await activateWindow(page, "차트");
-    await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+    await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
     await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
     await checkFitsViewport(rightPanel(page), 1280, 600);
     await page.keyboard.press("Escape");
@@ -554,9 +542,9 @@ test("창 안 plain Segmented 모양이 깨지지 않는다", async ({ scenario,
   await openDesktop(page);
 
   await openSettingsFromLegend(page, "m20");
-  const plainSeg = rightPanel(page).locator('.ui-seg[data-variant="plain"]').first();
+  const plainSeg = legendCard(page).locator('.ui-seg[data-variant="plain"]').first();
   await expect(plainSeg).toBeVisible();
-  await expect(rightPanel(page).locator('.ui-seg[data-variant="boxed"]')).toHaveCount(0);
+  await expect(legendCard(page).locator('.ui-seg[data-variant="boxed"]')).toHaveCount(0);
 
   const segShape = await plainSeg.evaluate((seg) => {
     const resolved = (token: string) => {

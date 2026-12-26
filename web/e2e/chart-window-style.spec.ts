@@ -200,10 +200,9 @@ async function openIndicatorList(page: Page): Promise<Locator> {
   return openAdd(page);
 }
 
-test("지표 더하기의 종목 비교는 검색 칸 옆 글자 단추이고 키보드 안내 줄은 없으며 키 동작은 그대로다", async ({ page, scenario }) => {
+test("지표 창의 찾기에는 키보드 안내 줄이 없고 키 동작은 그대로다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const dialog = await openIndicatorList(page);
-  await expect(dialog.getByRole("button", { name: "종목 비교", exact: true })).toHaveClass(/win-text-btn/);
   await expect(dialog.locator(".ui-seg")).toHaveCount(0);
   await expect(dialog.locator(".ia-hints")).toHaveCount(0);
   await expect(dialog.locator("kbd")).toHaveCount(0);
@@ -219,25 +218,20 @@ test("지표 더하기의 종목 비교는 검색 칸 옆 글자 단추이고 �
   await expect(addDialog(page)).toBeHidden();
 });
 
-test("차트 설정 패널의 지표·차트 설정 탭은 plain 선택 묶음이고 선택된 탭만 올라온 면이다", async ({ page, scenario }) => {
+test("지표 창의 두 탭은 선택된 탭만 면이 있다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
-  const panel = rightPanel(page);
-  const tabs = panel.getByRole("tablist", { name: "차트 설정 패널" });
-  await expect(tabs).toHaveAttribute("data-variant", "plain");
-  const selected = tabs.getByRole("tab", { selected: true });
-  const idle = tabs.getByRole("tab", { selected: false });
-  await expect(selected).toHaveClass(/ui-seg-item/);
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
+  const tabs = rightPanel(page).getByRole("tablist", { name: "지표와 차트 설정" });
   const surface = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(await surface(selected)).not.toBe(await surface(idle));
-  expect(await surface(tabs)).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await surface(tabs.getByRole("tab", { selected: true }))).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await surface(tabs.getByRole("tab", { selected: false }))).toBe("rgba(0, 0, 0, 0)");
+  expect(await surface(tabs)).toBe("rgba(0, 0, 0, 0)");
 });
 
 test("이동평균 기간 단추는 TextButton pressed에 작은 색 점이고 누르면 선이 켜지고 꺼진다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
-  const dialog = await openIndicatorList(page);
-  await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이동평균");
-  const group = dialog.getByRole("group", { name: "이동평균 기간" });
+  const card = await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 설정 열기", exact: true }));
+  const group = card.getByRole("group", { name: "이동평균 기간" });
   await expect(group).toBeVisible();
   const pressed = group.getByRole("button", { name: "이동평균 5", exact: true });
   await expect(pressed).toHaveAttribute("aria-pressed", "true");
@@ -274,7 +268,7 @@ test("이동평균 설정 화면의 기간 단추와 단순·지수 선택은 pl
 test("차트 설정 탭과 봉 모양 선택 단추는 plain이다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   await cell(page).focus();
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
   const panel = rightPanel(page);
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   const shape = panel.locator(".ui-seg").and(panel.getByRole("group", { name: "봉 모양", exact: true }));
@@ -286,7 +280,7 @@ test("차트 설정 탭과 봉 모양 선택 단추는 plain이다", async ({ pa
 
 async function openRightPanel(page: Page): Promise<Locator> {
   await cell(page).focus();
-  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
   const panel = rightPanel(page);
   await expect(panel).toBeVisible();
   return panel;
@@ -313,17 +307,13 @@ test("차트 설정 패널 바탕은 popover와 같은 --overlay 면이고 탭�
   await expect(panel.locator(".crp-count")).toHaveCount(0);
 });
 
-test("'종목 비교'는 검색 칸 오른쪽의 같은 줄 글자 단추이고 누르면 비교 목록으로, 다시 누르면 지표 목록으로 돌아온다", async ({ page, scenario }) => {
+test("'종목 비교'는 분류 열 아래의 단추이고 누르면 비교 목록으로, 다시 누르면 지표 목록으로 돌아온다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const panel = await openRightPanel(page);
-  const search = await boxOf(panel.locator(".pop-search"));
-  const compare = panel.getByRole("button", { name: "종목 비교", exact: true });
-  await expect(compare).toHaveClass(/win-text-btn/);
+  const categories = panel.getByRole("navigation", { name: "분류" });
+  await expect(categories.getByRole("button")).toHaveText(["추세", "힘과 속도", "수급", "거래", "체결", "호가", "재무", "내 지표", "종목 비교"]);
+  const compare = categories.getByRole("button", { name: "종목 비교", exact: true });
   await expect(compare).toHaveAttribute("aria-pressed", "false");
-  const button = await boxOf(compare);
-  expect(button.x, "검색 칸 오른쪽").toBeGreaterThanOrEqual(search.x + search.width - 0.5);
-  expect(Math.abs(button.y + button.height / 2 - (search.y + search.height / 2)), "같은 줄").toBeLessThanOrEqual(1);
-  await expect(panel.getByRole("group", { name: "더할 것" })).toHaveCount(0);
   await compare.click();
   await expect(compare).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("listbox", { name: "비교 종목" })).toBeVisible();
@@ -332,42 +322,25 @@ test("'종목 비교'는 검색 칸 오른쪽의 같은 줄 글자 단추이고 
   await expect(panel.getByRole("listbox", { name: "지표 종류" })).toBeVisible();
 });
 
-test("지표 목록의 이동평균 줄은 배경이 없고 값은 숫자 단추, 분봉 표지는 무채색 win-tag이다", async ({ page, scenario }) => {
+test("지표 목록의 줄은 36px이고 숫자는 글자이며 그래프·스위치 없이 분봉 표지만 무채색 win-tag이다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   const panel = await openRightPanel(page);
   const maRow = panel.getByRole("option", { name: "이동평균", exact: true });
   await expect(maRow).toBeVisible();
+  expect((await boxOf(maRow)).height).toBe(36);
   expect(await surfaceOf(maRow), "처음엔 현재 줄 강조가 없다").toBe("rgba(0, 0, 0, 0)");
-  await expect(panel.getByRole("button", { name: "이동평균 설정", exact: true })).toHaveCount(0);
-  const number = panel.getByRole("button", { name: "이동평균 5 기간", exact: true });
-  await expect(number).toHaveText("5");
-  expect(await surfaceOf(number), "숫자 단추는 옅은 면이 있다").toBe(await colorOf(page, "--hover"));
-  await expect(panel.locator(".ui-badge")).toHaveCount(0);
-  const tag = panel.locator(".ia-list .win-tag").first();
+  await expect(maRow).toContainText("차트에 3개");
+  const list = panel.getByRole("listbox", { name: "지표 종류" });
+  await expect(list.getByRole("option").locator("button, input, canvas, svg, [role=switch]")).toHaveCount(0);
+  const tag = list.locator(".win-tag").first();
   await tag.scrollIntoViewIfNeeded();
   await expect(tag).toHaveText("분봉");
   expect(await surfaceOf(tag)).toBe(await colorOf(page, "--raised"));
   const input = panel.getByRole("combobox", { name: "지표·비교 찾기" });
   await input.press("ArrowDown");
-  const current = panel.locator(".ia-row[data-current]");
+  const current = list.locator("[data-current]");
   await expect(current).toHaveCount(1);
   expect(await surfaceOf(current), "방향키로 고른 줄은 강조된다").toBe(await colorOf(page, "--hover"));
-});
-
-test("이동평균 기간 단추의 왼쪽은 줄 글자와 같은 x이고 고른 단추의 면은 패널 바탕과 다르다", async ({ page, scenario }) => {
-  await openSeeded(page, scenario);
-  const panel = await openRightPanel(page);
-  const rowText = await boxOf(panel.getByRole("option", { name: "이동평균", exact: true }).locator("> span").first());
-  const group = panel.getByRole("group", { name: "이동평균 기간" });
-  const first = await boxOf(group.getByRole("button").first());
-  expect(Math.abs(first.x - rowText.x), "기간 단추 왼쪽과 줄 글자").toBeLessThanOrEqual(1);
-  const pressed = group.getByRole("button", { name: "이동평균 5", exact: true });
-  const idle = group.getByRole("button", { name: "이동평균 10", exact: true });
-  const panelFace = await surfaceOf(panel);
-  expect(await surfaceOf(pressed)).toBe(await colorOf(page, "--raised"));
-  expect(await surfaceOf(pressed)).not.toBe(panelFace);
-  expect(await surfaceOf(idle)).not.toBe(await surfaceOf(pressed));
-  expect(await surfaceOf(idle)).not.toBe(panelFace);
 });
 
 test("차트 설정 탭은 설명 줄 없이 놓이고 바닥은 '기본값 복원'과 '모든 일봉에 적용'이 한 줄이며 적용 범위는 title에 있다", async ({ page, scenario }) => {
@@ -378,7 +351,7 @@ test("차트 설정 탭은 설명 줄 없이 놓이고 바닥은 '기본값 복�
   await expect(region).toBeVisible();
   await expect(region.locator(".cs-note")).toHaveCount(0);
   const footer = panel.locator(".cs-compact-layout .pop-frame-foot");
-  const reset = footer.getByRole("button", { name: "기본값 복원", exact: true });
+  const reset = footer.getByRole("button", { name: "처음 값으로", exact: true });
   const apply = footer.getByRole("button", { name: "모든 일봉에 적용", exact: true });
   await expect(reset).toHaveClass(/win-text-btn/);
   const resetBox = await boxOf(reset);
@@ -674,21 +647,17 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     await expect(pop.getByRole("switch")).toHaveCount(0);
   });
 
-  test("지표 더하기는 제목 대신 검색 칸이 머리이고 목록 글자가 검색 칸과 같은 x에서 시작하며 아래 줄에 일괄 적용이 있다", async ({ page, scenario }) => {
+  test("지표 창은 탭이 머리이고 그 아래 검색 칸과 일괄 적용 바닥 줄이 있다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 640);
     const dialog = await openAdd(page);
-    const frame = dialog.locator(":scope > .pop-frame");
-    await expect(frame.locator("> .pop-frame-search").getByRole("combobox", { name: "지표·비교 찾기" })).toBeVisible();
-    await expect(dialog.locator(".pop-frame-head, .ia-head, h3")).toHaveCount(0);
-    const searchBox = await boxOf(frame.locator(".pop-search"));
-    const rowLabel = await boxOf(dialog.getByRole("option", { name: "이동평균", exact: true }).locator(".ia-row-name > span").first());
-    const groupLabel = await boxOf(dialog.locator(".ia-group").first());
-    expect(Math.abs(rowLabel.x - searchBox.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(groupLabel.x - searchBox.x)).toBeLessThanOrEqual(1);
-    const foot = frame.locator("> .pop-frame-foot");
+    const tabs = await boxOf(dialog.getByRole("tablist"));
+    const search = await boxOf(dialog.locator(".pop-search"));
+    expect(search.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+    await expect(dialog.locator(".pop-frame-head, h3")).toHaveCount(0);
+    const foot = dialog.locator(".ind-find-foot");
     await expect(foot.getByRole("button", { name: /^모든 .+에 적용$/ })).toBeVisible();
     expect(await foot.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(await tokenColor(page, "--hover"));
     await dialog.getByRole("button", { name: "종목 비교", exact: true }).click();
-    await expect(frame.locator("> .pop-frame-foot")).toHaveCount(0);
+    await expect(dialog.locator(".ind-find-foot")).toHaveCount(0);
   });
 });

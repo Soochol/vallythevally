@@ -4,7 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { detailRegion, openAdd, rightPanel, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { detailRegion, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } };
@@ -75,7 +75,7 @@ test("가격 패널에 겹친 거래량은 아래 20%에 자기 축으로 그리
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("price");
   expect(saved(scenario).panels).toEqual([]);
-  await rightPanel(page).press("Escape");
+  await popover(page).press("Escape");
   await expect(popover(page)).toHaveCount(0);
 
   const bars = await volumeBars(page);
@@ -155,7 +155,7 @@ test("범례 팝오버에서 겹치기를 켠 뒤 처음 값으로는 별도 패
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("p-volume");
   expect(saved(scenario).panels).toEqual([{ id: "p-volume", stretch: 0.25 }]);
   expect(savedVolume(scenario)?.style).toEqual(VOLUME.style);
-  await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
+  await expect(row(page, "volume").locator("[data-indicator-edit]")).toBeFocused();
 });
 
 test("겹치기를 켰다 끈 뒤 처음 값으로는 열 때의 패널 순서와 높이로 되돌린다", async ({ page, scenario }) => {
@@ -174,17 +174,15 @@ test("겹치기를 켰다 끈 뒤 처음 값으로는 열 때의 패널 순서�
   await closeGear(page);
   await expect(popover(page)).toHaveCount(0);
   expect(savedVolume(scenario)?.panel).toBe("p-volume");
-  await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
+  await expect(row(page, "volume").locator("[data-indicator-edit]")).toBeFocused();
 });
 
 test("하나 더로 넣은 거래량은 말풍선에서 겹치기를 켜면 가격 패널로 옮겨진다", async ({ page, scenario }) => {
   await open(page, scenario);
-  const dialog = await openAdd(page);
-  await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("거래량");
-  await dialog.getByRole("button", { name: "거래량 하나 더", exact: true }).click();
+  await openPopover(page);
+  await popover(page).getByRole("button", { name: "＋ 하나 더", exact: true }).click();
   await expect.poll(() => paneCount(page)).toBe(3);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await closeGear(page);
   await openSettingsFromLegend(page, cell(page).locator("[data-indicator-row]", { hasText: "거래량" }).last().locator("[data-indicator-edit]"));
   const toggle = detailRegion(page, "거래량 설정").getByRole("switch", { name: "가격 패널에 겹치기", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");

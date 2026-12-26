@@ -51,51 +51,39 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 1440, height: 600 },
 ]) {
-  test(`데스크톱 ${viewport.width}×${viewport.height}: 상단·중간·하단 펼친 지표를 옮겨 가도 우측 사이드 패널 위치 이동 0px·하단 잘림 0px`, async ({ page, scenario }) => {
+  test(`데스크톱 ${viewport.width}×${viewport.height}: 상단·중간·하단 지표의 설정 카드를 옮겨 열어도 화면 안에 들어오고 잘리지 않는다`, async ({ page, scenario }) => {
     seedThreePanes(scenario);
     await page.setViewportSize(viewport);
     await open(page);
 
-    await openGearDetail(page, "이동평균");
-    await expect(page.getByRole("dialog", { name: /설정$/ })).toHaveCount(0);
-    await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
-    await expect(row(page, "m20")).toHaveAttribute("data-indicator-editing", "true");
-
-    const basePanel = await boxOf(rightPanel(page));
-    const baseHead = await boxOf(rightPanel(page).locator(".crp-head"));
+    const expectInside = async (locator: Locator) => {
+      await expect.poll(async () => {
+        const box = await boxOf(locator);
+        return box.y >= 0 && box.y + box.height <= viewport.height + 1 && box.x >= 0 && box.x + box.width <= viewport.width + 1;
+      }).toBe(true);
+    };
 
     for (const [id, label, title] of [
+      ["m20", "이동평균", "이동평균 설정"],
       ["macd", "MACD", "MACD 12 26 9 설정"],
       ["rsi", "RSI", "RSI 14 설정"],
     ] as const) {
       await openGearDetail(page, label);
-      await expect(page.getByRole("dialog", { name: /설정$/ })).toHaveCount(0);
+      await expect(rightPanel(page)).toHaveCount(0);
       const detail = detailRegion(page, title);
       await expect(detail).toBeVisible();
       await expect(row(page, id)).toHaveAttribute("data-indicator-editing", "true");
+      await expectInside(detail);
+      if (id === "m20") continue;
 
-      const nextPanel = await boxOf(rightPanel(page));
-      const nextHead = await boxOf(rightPanel(page).locator(".crp-head"));
-      const foot = await boxOf(detail.getByRole("button", { name: "처음 값으로", exact: true }));
-
-      expect(Math.abs(nextPanel.x - basePanel.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(nextPanel.y - basePanel.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(nextHead.x - baseHead.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(nextHead.y - baseHead.y)).toBeLessThanOrEqual(1);
-      expect(nextPanel.y).toBeGreaterThanOrEqual(0);
-      expect(nextPanel.y + nextPanel.height).toBeLessThanOrEqual(viewport.height + 1);
-      expect(foot.y + foot.height).toBeLessThanOrEqual(viewport.height + 1);
-
+      await expectInside(detail.getByRole("button", { name: "처음 값으로", exact: true }));
       await detail.getByRole("button", { name: /자세히/ }).click();
-      const headAfterExpand = await boxOf(rightPanel(page).locator(".crp-head"));
-      const footAfterExpand = await boxOf(detail.getByRole("button", { name: "처음 값으로", exact: true }));
-      expect(Math.abs(headAfterExpand.x - baseHead.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(headAfterExpand.y - baseHead.y)).toBeLessThanOrEqual(1);
-      expect(footAfterExpand.y + footAfterExpand.height).toBeLessThanOrEqual(viewport.height + 1);
+      await expectInside(detail);
+      await expectInside(detail.getByRole("button", { name: "처음 값으로", exact: true }));
     }
 
     await closeGear(page);
-    await expect(page.locator("[data-chart-panel-toggle]").first()).toBeFocused();
+    await expect(row(page, "rsi").locator("[data-indicator-edit]")).toBeFocused();
   });
 }
 

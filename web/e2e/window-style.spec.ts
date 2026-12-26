@@ -85,12 +85,12 @@ const STYLE: Record<string, WindowStyle> = {
       link,
       { name: "과거 날짜", open: "[data-jump-cal-trigger]" },
       { name: "가격축 방식", open: '[role="combobox"][aria-label="가격축 방식"]' },
-      { name: "지표 목록", open: "body", action: "key", key: "i" },
       { name: "오른쪽 메뉴", open: "[data-bar-count]", action: "contextmenu" },
     ],
     panels: [
-      { name: "차트 설정 패널", open: "[data-chart-panel-toggle]" },
-      { name: "이동평균 설정", open: "[data-chart-panel-toggle]", after: ['[data-indicator-kind-row="ma"] [role="option"]'] },
+      { name: "지표와 차트 설정", open: "[data-chart-panel-toggle]" },
+      { name: "지표 단축키 창", open: "body", action: "key", key: "i" },
+      { name: "이동평균 설정", open: '[aria-label="이동평균 설정 열기"]' },
     ],
   },
   "10호가": {
@@ -403,7 +403,7 @@ const samplePopover = (layer: Locator): Promise<PopoverSample> =>
     };
   });
 
-const CHART_SETTINGS_PANEL = '[role="dialog"][aria-label="차트 설정 패널"]';
+const CHART_SETTINGS_PANEL = ':is([role="dialog"][aria-label="지표와 차트 설정"], [data-legend-pop])';
 
 interface PanelSample {
   readonly background: string;

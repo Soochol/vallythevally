@@ -7,7 +7,7 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear, detailRegion, legendCard } from "./indicator-ui";
 import { selectOption } from "./select-option";
 import { lineDialog } from "./drawing-style";
 
@@ -34,12 +34,12 @@ async function open(page: Page, size: { width: number; height: number }) {
 
 const mainSeriesTypes = (page: Page) => page.evaluate(() => window.frameProbe.snapshot().filter((series) => series.data.length > 100).map((series) => series.type));
 
-test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 폭이 340px 이하이다", async ({ page }) => {
+test("1280x600에서 지표 창의 차트 설정은 화면 안으로 다 들어오고 폭이 600px이다", async ({ page }) => {
   await open(page, { width: 1280, height: 600 });
   await openChartSettings(page);
   await expect(settingsPopover(page)).toBeVisible();
   const popover = (await settingsPopover(page).boundingBox())!;
-  expect(popover.width).toBeLessThanOrEqual(340);
+  expect(popover.width).toBe(600);
   expect(popover.x).toBeGreaterThanOrEqual(0);
   expect(popover.x + popover.width).toBeLessThanOrEqual(1280);
   expect(popover.y).toBeGreaterThanOrEqual(0);
@@ -92,12 +92,12 @@ test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고
     const dialog = await openAdd(page);
     await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
-    expect(box.width).toBeLessThanOrEqual(340);
+    expect(box.width).toBe(600);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(await dialog.evaluate((node) => getComputedStyle(node).backdropFilter)).toBe("none");
-    await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toContainText("차트에");
     const footer = dialog.locator(".pop-frame-foot");
     await expect(footer.getByText("Enter", { exact: true })).toHaveCount(0);
     await expect(footer.getByRole("button", { name: "적용", exact: true })).toHaveCount(0);
@@ -116,7 +116,7 @@ test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이�
   await open(page, { width: 1440, height: 900 });
   await expect(legendRow(page, "ma")).toContainText("이동평균");
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
-  const detail = page.getByRole("dialog", { name: "차트 설정 패널", exact: true }).getByRole("region", { name: "이동평균 설정", exact: true });
+  const detail = detailRegion(page, "이동평균 설정");
   await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   const palette = detail.getByRole("group", { name: "색상표", exact: true });
@@ -138,8 +138,8 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
-  const detail = panel.getByRole("region", { name: "이동평균 설정", exact: true });
+  const panel = legendCard(page);
+  const detail = detailRegion(page, "이동평균 설정");
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();

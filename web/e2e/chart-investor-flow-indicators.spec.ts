@@ -8,7 +8,7 @@ import { kstDateOf } from "../src/chart/barJump";
 import { extractPeriodSettings, parseChartSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart } from "./harness";
-import { openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { openAdd, openSettingsFromLegend, closeGear, detailRegion } from "./indicator-ui";
 
 function investorRow(day: KstDate, foreign: number, institution: number): InvestorNetSharesDay {
   return {
@@ -162,8 +162,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   expect(programRequests.some((u) => new URL(u).searchParams.get("period") === "D")).toBe(true);
 
   await openSettingsFromLegend(page, foreignRow.locator("[data-indicator-edit]").first());
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
-  const detail = panel.getByRole("region", { name: "외국인 순매수 설정" });
+  const detail = detailRegion(page, "외국인 순매수 설정");
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
   await expect(foreignRow).toContainText("+20.0만주");
@@ -193,7 +192,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await page.mouse.move(2, 2);
 
   await openSettingsFromLegend(page, foreignRow.locator("[data-indicator-edit]").first());
-  const weeklyDetail = panel.getByRole("region", { name: "외국인 순매수 설정" });
+  const weeklyDetail = detailRegion(page, "외국인 순매수 설정");
   await weeklyDetail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
   await closeGear(page);
   await page.mouse.move(2, 2);
@@ -311,8 +310,7 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
 
   await openSettingsFromLegend(page, instRow.locator("[data-indicator-edit]").first());
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널" });
-  const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
+  const detail = detailRegion(page, "기관 순매수 설정");
   await expect(detail).toBeVisible();
   expect(await plotWidth(page)).toBe(widthBefore);
   await detail.getByRole("group", { name: "그래프" }).getByRole("button", { name: "면", exact: true }).click();

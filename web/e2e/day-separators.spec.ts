@@ -174,7 +174,7 @@ test("지표 패널을 더하면 새 패널에도 날짜 구분선을 긋는다"
   openMinute(scenario, { showDaySeparators: true });
   await open(page);
   await openAdd(page);
-  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  const dialog = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
   await dialog.getByRole("option", { name: "RSI", exact: true }).click();
   await page.keyboard.press("Escape");

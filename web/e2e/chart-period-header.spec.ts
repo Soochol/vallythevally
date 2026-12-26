@@ -29,9 +29,9 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const MINUTE_LABELS = ["1분", "3분", "5분", "10분", "15분", "30분", "60분", "120분", "240분"] as const;
 const CALENDAR_LABELS = ["일", "주", "월", "분기", "년"] as const;
 const WIDTHS = [640, 480, 360, 300] as const;
-const EXPANDED_MIN_WIDTH = { dock: 580, canvas: 660 } as const;
-const PAST_VIEW_EXPANDED_MIN_WIDTH = { dock: 800, canvas: 880 } as const;
-const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 799, 800], canvas: [660, 692, 720, 760, 800, 879, 880] } as const;
+const EXPANDED_MIN_WIDTH = { dock: 608, canvas: 688 } as const;
+const PAST_VIEW_EXPANDED_MIN_WIDTH = { dock: 828, canvas: 880 } as const;
+const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 800, 827, 828], canvas: [660, 692, 720, 760, 800, 879, 880] } as const;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -237,7 +237,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
     const periodsBox = await boxOf(chartPeriods(page));
     const leadBox = await boxOf(lead);
     const calendarBox = await boxOf(frame.getByRole("button", { name: "과거 날짜 선택", exact: true }));
-    const settingsBox = await boxOf(frame.getByRole("button", { name: "차트 설정 패널", exact: true }));
+    const settingsBox = await boxOf(frame.getByRole("button", { name: "지표·설정", exact: true }));
     expect(periodsBox.x).toBeGreaterThanOrEqual(leadBox.x + leadBox.width - 1);
     expect(periodsBox.x + periodsBox.width).toBeLessThanOrEqual(calendarBox.x + 1);
     expect(calendarBox.x + calendarBox.width).toBeLessThanOrEqual(settingsBox.x + 1);
@@ -253,7 +253,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
   });
 }
 
-test("차트 폭 660px에서 펼침, 659px에서 1개 콤팩트 메뉴, 300px에서도 더 보기 밖에 봉 주기가 남는다", async ({ page, scenario }) => {
+test("차트 폭 688px에서 펼침, 687px에서 1개 콤팩트 메뉴, 300px에서도 더 보기 밖에 봉 주기가 남는다", async ({ page, scenario }) => {
   seedCanvas(scenario, "3m", false);
   await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -261,20 +261,20 @@ test("차트 폭 660px에서 펼침, 659px에서 1개 콤팩트 메뉴, 300px에
   const frame = canvasWindow(page, "cell-0");
   const periods = chartPeriods(page);
 
-  await resizeCanvasWindow(page, "cell-0", 660);
+  await resizeCanvasWindow(page, "cell-0", 688);
   await expect(periods).not.toHaveAttribute("data-compact", "");
   await expect(periods.getByRole("button")).toHaveText(["3분", ...CALENDAR_LABELS]);
   await expect(periods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await saveScreen(page, "period-widths-660.png");
+  await saveScreen(page, "period-widths-688.png");
 
-  await resizeCanvasWindow(page, "cell-0", 659);
+  await resizeCanvasWindow(page, "cell-0", 687);
   await expect(periods).toHaveAttribute("data-compact", "");
   const compactButton = periods.getByRole("button");
   await expect(compactButton).toHaveCount(1);
   await expect(compactButton).toHaveText("3분");
   await expect(compactButton).toHaveAttribute("aria-pressed", "true");
   await expect(compactButton.locator("svg")).toHaveCount(1);
-  await saveScreen(page, "period-widths-659.png");
+  await saveScreen(page, "period-widths-687.png");
 
   await compactButton.click();
   const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
@@ -426,7 +426,7 @@ test("920px 차트 창에서 주기·분기·과거 보기·실시간 복귀·�
   const minuteBtn = periods.getByRole("button", { name: "분봉", exact: true });
   const replay = frame.getByTestId("chart-replay-toggle");
   const calendar = frame.getByRole("button", { name: "과거 날짜 선택", exact: true });
-  const settings = frame.getByRole("button", { name: "차트 설정 패널", exact: true });
+  const settings = frame.getByRole("button", { name: "지표·설정", exact: true });
 
   await expect(replay).toBeVisible();
   await expect(calendar).toBeVisible();
@@ -532,7 +532,7 @@ test("도킹 차트에서도 주기 전환·과거 보기 진입 시 모든 버�
   const minuteBtn = periods.getByRole("button", { name: "분봉", exact: true });
   const replay = frame.getByTestId("chart-replay-toggle");
   const calendar = frame.getByRole("button", { name: "과거 날짜 선택", exact: true });
-  const settings = frame.getByRole("button", { name: "차트 설정 패널", exact: true });
+  const settings = frame.getByRole("button", { name: "지표·설정", exact: true });
 
   await expect(replay).toBeVisible();
   await expect(calendar).toBeVisible();

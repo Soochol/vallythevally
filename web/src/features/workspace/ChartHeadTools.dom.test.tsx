@@ -120,9 +120,9 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(surface.querySelector('.head-lead-tools [data-testid="chart-similar-select-toggle"]')).not.toBeNull();
   });
 
-  test("접힌 도구에서 설정을 누르면 설정 패널이 열리고 도구 팝오버만 닫히며 호가 복기는 팝오버를 남긴다", async () => {
+  test("접힌 도구에서 설정을 누르면 지표 창이 열리고 도구 팝오버만 닫히며 호가 복기는 팝오버를 남긴다", async () => {
     useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
-    useSelectionStore.setState({ chartSettingsPanels: {} });
+    useSelectionStore.setState({ indicatorWindow: null });
     const surface = document.createElement("div");
     surface.className = "window-surface";
     Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
@@ -133,25 +133,25 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     fireEvent.click(await within(screen.getByTestId("chart-head-tools")).findByTestId("chart-replay-toggle"));
     expect(screen.getByTestId("chart-head-tools")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "차트 설정 패널" }));
-    expect(useSelectionStore.getState().chartSettingsPanels[CELL]).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "지표·설정" }));
+    expect(useSelectionStore.getState().indicatorWindow?.cellId).toBe(CELL);
     expect(screen.queryByTestId("chart-head-tools")).toBeNull();
     expect(screen.getByTestId("chart-head-more").getAttribute("aria-expanded")).toBe("false");
   });
 
-  test("660px에서는 봉 주기 6버튼을 펼치고 659px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
+  test("688px에서는 봉 주기 6버튼을 펼치고 687px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
     useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
     const surface = document.createElement("div");
     surface.className = "window-frame";
-    Object.defineProperty(surface, "clientWidth", { value: 660, configurable: true });
+    Object.defineProperty(surface, "clientWidth", { value: 688, configurable: true });
     document.body.append(surface);
 
     const { rerender } = renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
     const expandedGroup = within(surface).getByRole("group", { name: "봉 주기" });
     expect(within(expandedGroup).getAllByRole("button")).toHaveLength(6);
 
-    Object.defineProperty(surface, "clientWidth", { value: 659, configurable: true });
-    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w659" cellId={CELL} variant="window" /></QueryClientProvider>);
+    Object.defineProperty(surface, "clientWidth", { value: 687, configurable: true });
+    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w687" cellId={CELL} variant="window" /></QueryClientProvider>);
     const compactGroup = within(surface).getByRole("group", { name: "봉 주기" });
     expect(within(compactGroup).getAllByRole("button")).toHaveLength(1);
     expect(within(compactGroup).getByRole("button", { name: "봉 주기 일" })).toBeTruthy();
@@ -250,7 +250,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       const labels = [...tools.querySelectorAll<HTMLButtonElement>("button")].map(
         (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
       );
-      expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "차트 설정 패널"]);
+      expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "지표·설정"]);
       unmount();
     }
   });

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./harness";
 
-export const settingsPanel = (page: Page) => page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+export const settingsPanel = (page: Page) => page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
 
 export async function openChartSettingsButton(page: Page) {
   const activeToggle = page.locator("[data-active-cell] [data-chart-panel-toggle]").first();
@@ -9,7 +9,7 @@ export async function openChartSettingsButton(page: Page) {
   const activeMore = page.locator("[data-active-cell] [data-testid='chart-head-more']").first();
   if (await activeMore.isVisible()) {
     await activeMore.click();
-    return page.getByTestId("chart-head-tools").getByRole("button", { name: "차트 설정 패널", exact: true });
+    return page.getByTestId("chart-head-tools").getByRole("button", { name: "지표·설정", exact: true });
   }
   return page.locator("[data-chart-panel-toggle]").first();
 }

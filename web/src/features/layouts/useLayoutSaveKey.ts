@@ -6,7 +6,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { hasBlockingLayer } from "../../ui/topLayer";
 import { layoutMenu, useLayoutMenuPresentation } from "./presentation";
 
-const BLOCKING_DIALOG = "[role=dialog]:not([data-chart-settings-panel]), [role=alertdialog]";
+const BLOCKING_DIALOG = "[role=dialog]:not([data-indicator-window], [data-legend-pop=name], [data-legend-pop=group]), [role=alertdialog]";
 
 export type LayoutSaveKeyEvent = Pick<
   KeyboardEvent,

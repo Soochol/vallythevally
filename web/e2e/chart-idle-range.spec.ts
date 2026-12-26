@@ -230,7 +230,7 @@ test("idle jump 1m auto: longer price labels keep the axis width, VI arrives", a
 
 const ichimokuRow = (page: Page) => page.locator("[data-indicator-row]").filter({ hasText: "일목균형표" });
 
-async function toggleIchimoku(page: Page) {
+async function clickIchimoku(page: Page) {
   const dialog = await openAdd(page);
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("일목균형표");
   await dialog.getByRole("option", { name: "일목균형표", exact: true }).click();
@@ -238,12 +238,13 @@ async function toggleIchimoku(page: Page) {
 }
 
 async function addIchimoku(page: Page) {
-  await toggleIchimoku(page);
+  await clickIchimoku(page);
   await expect(ichimokuRow(page)).toBeVisible();
 }
 
 async function removeIchimoku(page: Page) {
-  await toggleIchimoku(page);
+  await ichimokuRow(page).hover();
+  await ichimokuRow(page).getByRole("button", { name: /지우기$/ }).click();
   await expect(ichimokuRow(page)).toHaveCount(0);
 }
 

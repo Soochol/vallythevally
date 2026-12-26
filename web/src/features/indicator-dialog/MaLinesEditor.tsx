@@ -7,7 +7,6 @@ import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
-import type { ChartSettingsPanelDetail } from "../../stores/selection";
 import { Errors } from "../../ui/DialogParts";
 import { addDefaultIndicator, toggleMaPeriod } from "../indicator-command/maActions";
 import { MaPeriodButtons } from "../indicator-command/MaPeriodButtons";
@@ -23,7 +22,7 @@ const MA_METHODS = [
 
 export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
   cellId: WindowId;
-  focusDetail?: ChartSettingsPanelDetail;
+  focusDetail?: { indicatorId: string; field: string | null };
   onEmpty?(): void;
 }) {
   const cell = useCell(cellId);
@@ -85,7 +84,7 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
       <button type="button" className="ia-more ma-add" onClick={() => addDefaultIndicator(cellId, "ma")}>
         ＋ 선 추가
       </button>
-      <p className="crp-detail-note">색 칸을 누르면 그 선의 굵기와 색이 펼쳐집니다. 값은 바로 반영됩니다.</p>
+      <p className="ma-ed-note">색 칸을 누르면 그 선의 굵기와 색이 펼쳐집니다. 값은 바로 반영됩니다.</p>
     </div>
   );
 }

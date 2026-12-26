@@ -1,18 +1,23 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
 import { customParams, isCustom } from "../../chart/indicators/custom";
 import { KINDS, specName } from "../../chart/indicators/kinds";
 import { codeTargetOf } from "./codeTarget";
 import { CodeButton } from "./CodeButton";
-import { CustomParamRow, useCustomEntry } from "./CustomSettings";
+import { CustomParamRow, CustomSettings, useCustomEntry } from "./CustomSettings";
+import { resetCustomIndicator } from "./customActions";
+import { addDefaultIndicator } from "./maActions";
 import { scrubField, type ScrubField } from "../../chart/indicators/scrubValue";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
+import { removeEntry } from "../../stores/customIndicators";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type LegendTarget } from "../../stores/selection";
 import { Errors, Row } from "../../ui/DialogParts";
 import { Popover } from "../../ui/Popover";
-import { useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
+import { isDrawable } from "../indicator-dialog/customConfig";
+import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
+import { MaLinesEditor } from "../indicator-dialog/MaLinesEditor";
 import { IndicatorSettingsForm } from "../indicator-dialog/IndicatorSettingsForm";
 import { removeIndicatorsWithUndo, removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { PopoverFrame } from "../overlay/PopoverFrame";
@@ -78,6 +83,7 @@ function AnchoredLegendPopover({ cellId, target, onClose }: { cellId: WindowId; 
       isInside={isTrigger}
       solid
       follow
+      blockChartKeys={target.kind === "value"}
       restoreFocus={false}
       onClose={(reason) => (reason === "escape" ? dismiss() : onClose())}
       role="dialog"
@@ -89,7 +95,7 @@ function AnchoredLegendPopover({ cellId, target, onClose }: { cellId: WindowId; 
     >
       {target.kind === "value" && config && !isCustom(config.spec) && <ValueEditor key={config.id} cellId={cellId} initial={config} fieldKey={target.field} onClose={dismiss} />}
       {target.kind === "value" && config && isCustom(config.spec) && <CustomValueForm key={config.id} cellId={cellId} config={config} fieldKey={target.field} onClose={dismiss} />}
-      {target.kind !== "value" && <NameActions cellId={cellId} target={target} title={title} onClose={dismiss} />}
+      {target.kind !== "value" && <NameSettings cellId={cellId} target={target} title={title} onClose={dismiss} />}
     </Popover>
   );
 }
@@ -183,10 +189,15 @@ function ValueForm({ cellId, editor, field, onClose }: { cellId: WindowId; edito
   );
 }
 
-function NameActions({ cellId, target, title, onClose }: { cellId: WindowId; target: Exclude<LegendTarget, { kind: "value" }>; title: string; onClose(): void }) {
+type NameTarget = Exclude<LegendTarget, { kind: "value" }>;
+
+function NameSettings({ cellId, target, title, onClose }: { cellId: WindowId; target: NameTarget; title: string; onClose(): void }) {
+  const indicators = useCell(cellId).chartSettings.indicators;
+  const config = indicators.find((item) => (target.kind === "name" ? item.id === target.indicatorId : item.spec.kind === "ma" && item.spec.method === target.method))
+    ?? (target.kind === "group" ? indicators.find((item) => item.spec.kind === "ma") : undefined);
   const configsOfTarget = (): readonly IndicatorConfig[] => {
-    const indicators = chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId)?.chartSettings.indicators ?? [];
-    return indicators.filter((item) => (target.kind === "name" ? item.id === target.indicatorId : item.spec.kind === "ma" && item.spec.method === target.method));
+    const current = chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId)?.chartSettings.indicators ?? [];
+    return current.filter((item) => (target.kind === "name" ? item.id === target.indicatorId : item.spec.kind === "ma" && item.spec.method === target.method));
   };
 
   const turnOff = () => {
@@ -195,19 +206,75 @@ function NameActions({ cellId, target, title, onClose }: { cellId: WindowId; tar
     useSelectionStore.getState().closeChartPop();
   };
 
-  const showAll = () => {
-    const first = configsOfTarget()[0];
-    if (!first) return;
-    useSelectionStore.getState().openChartSettingsPanelDetail(cellId, { kind: first.spec.kind, indicatorId: first.id, field: null });
+  if (!config) return null;
+
+  const frame: SettingsFrame = {
+    head: { title, onClose, closeLabel: "설정 닫기" },
+    footer: (actions) => (
+      <>
+        {actions}
+        <button type="button" className="ip-reset" onClick={turnOff}>끄기</button>
+        <CodeButton target={codeTargetOf(cellId, config)} />
+      </>
+    ),
   };
 
-  const first = configsOfTarget()[0];
+  if (config.spec.kind === "ma") return <MaSettings cellId={cellId} indicatorId={config.id} frame={frame} onClose={onClose} />;
+  if (isCustom(config.spec)) return <CustomNameSettings key={config.id} cellId={cellId} config={config} indicatorId={config.spec.indicatorId} frame={frame} onClose={onClose} />;
+  return <SingleSettings key={config.id} cellId={cellId} initial={config} frame={frame} onClose={onClose} />;
+}
 
+interface SettingsFrame {
+  head: { title: string; onClose(): void; closeLabel: string };
+  footer(actions?: ReactNode): ReactNode;
+}
+
+function MaSettings({ cellId, indicatorId, frame, onClose }: { cellId: WindowId; indicatorId: string; frame: SettingsFrame; onClose(): void }) {
+  const [focusDetail] = useState(() => ({ indicatorId, field: null }));
   return (
-    <PopoverFrame head={{ title, onClose, closeLabel: "설정 닫기" }}>
-      <button type="button" className="ia-more" onClick={turnOff}>끄기</button>
-      <button type="button" className="ia-more" onClick={showAll}>설정 모두 보기</button>
-      {first && <CodeButton target={codeTargetOf(cellId, first)} />}
+    <PopoverFrame head={frame.head} className="ip-frame" footer={frame.footer()}>
+      <section role="region" aria-label="이동평균 설정" data-indicator-detail="ma">
+        <MaLinesEditor cellId={cellId} focusDetail={focusDetail} onEmpty={onClose} />
+      </section>
+    </PopoverFrame>
+  );
+}
+
+function CustomNameSettings({ cellId, config, indicatorId, frame, onClose }: { cellId: WindowId; config: IndicatorConfig; indicatorId: string; frame: SettingsFrame; onClose(): void }) {
+  const entry = useCustomEntry(indicatorId);
+  const actions = entry && (
+    <>
+      <button type="button" className="ip-reset" disabled={!isDrawable(entry)} onClick={() => { if (isDrawable(entry)) resetCustomIndicator(cellId, config, entry); }}>처음 값으로</button>
+      <button type="button" className="ip-reset" onClick={() => { onClose(); removeEntry(entry.id); }}>지우기</button>
+    </>
+  );
+  return (
+    <PopoverFrame head={frame.head} className="ip-frame" footer={frame.footer(actions)}>
+      <section role="region" aria-label={`${frame.head.title} 설정`} data-indicator-detail="custom">
+        <CustomSettings cellId={cellId} configId={config.id} field={null} />
+      </section>
+    </PopoverFrame>
+  );
+}
+
+function SingleSettings({ cellId, initial, frame, onClose }: { cellId: WindowId; initial: IndicatorConfig; frame: SettingsFrame; onClose(): void }) {
+  const started = useRef(initial);
+  const editor = useIndicatorEditor(cellId, started.current);
+  const { kind } = started.current.spec;
+  const addAnother = () => {
+    const created = addDefaultIndicator(cellId, kind);
+    if (created) useSelectionStore.getState().openChartPop({ kind: "legend", cellId, target: { kind: "name", indicatorId: created } });
+  };
+  const actions = <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>처음 값으로</button>;
+  return (
+    <PopoverFrame head={frame.head} className="ip-frame" footer={frame.footer(actions)}>
+      <section role="region" aria-label={`${specName(started.current.spec)} 설정`} data-indicator-detail={kind} onKeyDown={editor.undoKeys}>
+        <div className="legend-pop-bar">
+          {KINDS[kind].fields.length > 0 && <button type="button" className="ia-more" title="같은 지표를 하나 더 넣습니다" onClick={addAnother}>＋ 하나 더</button>}
+          <span className="legend-pop-actions"><IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={onClose} /></span>
+        </div>
+        <IndicatorEditorBody cellId={cellId} editor={editor} onClose={onClose} rearrange />
+      </section>
     </PopoverFrame>
   );
 }

@@ -8,7 +8,7 @@ import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { chartPoint, drawings, expandDock, mirror, open, pickTool } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
-import { addInput, closeAdd, kindOption, openAdd, openPanelPlace, switchOn } from "./indicator-ui";
+import { closeAdd, openPanelPlace, switchOn } from "./indicator-ui";
 import { unfold } from "./drawing-style";
 
 const SYMBOL = "005930";
@@ -202,11 +202,10 @@ test("수직선은 RSI를 더하고 지운 뒤에도 아래 패널에 남는다"
   await expect.poll(() => paneHasVLinePixels(page, 1, vlineX)).toBe(true);
   await expect.poll(() => paneHasVLinePixels(page, 2, vlineX)).toBe(true);
 
-  await openAdd(page);
-  await addInput(page).fill("RSI");
-  await kindOption(page, "RSI").click();
-  await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
-  await closeAdd(page);
+  const rsiRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" });
+  await rsiRow.hover();
+  await rsiRow.getByRole("button", { name: /(지우기|패널 닫기)$/ }).click();
+  await expect(rsiRow).toHaveCount(0);
   await expect.poll(() => paneCount(page)).toBe(2);
 
   await expect.poll(() => paneHasVLinePixels(page, 1, vlineX)).toBe(true);

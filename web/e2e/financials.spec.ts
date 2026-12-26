@@ -9,7 +9,7 @@ import { DEFAULT_PRICE_LINE } from "../src/chart/priceLine";
 import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
-import { closeAdd, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { closeAdd, openAdd, openSettingsFromLegend, closeGear, detailRegion } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
 const LABELS = ["매출액", "영업이익", "지배주주 ROE", "투자활동 현금흐름", "DPS", "부채비율"];
@@ -153,7 +153,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ })).toHaveCount(0);
     } else {
       await openSettingsFromLegend(page, revenue.locator("[data-indicator-edit]"));
-      const place = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
+      const place = detailRegion(page, "매출액 설정");
       await place.getByRole("button", { name: /자세히/ }).click();
       await place.getByRole("button", { name: "아래로", exact: true }).click();
       await closeGear(page);
@@ -359,6 +359,9 @@ test("재무지표를 켜면 재무자료 상태가 보이고 끄면 함께 사�
   await pollSaved(kinds).toContain("revenue");
   const reopened = await openAdd(page);
   await reopened.getByRole("option", { name: "매출액", exact: true }).click();
+  await expect(revenueRow).toHaveCount(1);
+  await revenueRow.hover();
+  await revenueRow.getByRole("button", { name: /(지우기|패널 닫기)$/ }).click();
   await expect(revenueRow).toHaveCount(0);
   await expect(status).toHaveCount(0);
   await expect(reopened).toBeVisible();

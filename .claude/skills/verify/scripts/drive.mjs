@@ -86,11 +86,11 @@ const journeys = {
     const rsiRow = cell.locator("[data-indicator-row]").filter({ hasText: "RSI 14" });
     await expect(rsiRow).toHaveCount(0);
     await page.keyboard.press("i");
-    const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+    const dialog = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
     await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
     const option = dialog.getByRole("option", { name: "RSI", exact: true });
     await option.click();
-    await expect(option).toHaveAttribute("aria-selected", "true");
+    await expect(option).toHaveAccessibleDescription("차트에 있음");
     await page.screenshot({ path: shot("01-indicator-picked.png") });
     await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Escape");
     await expect(dialog).toBeHidden();

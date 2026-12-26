@@ -252,7 +252,7 @@ export class IndicatorLegend {
     if (!this.open) return;
     const target = event.target;
     if (typeof Node !== "undefined" && target instanceof Node && typeof this.priceBox.contains === "function" && this.priceBox.contains(target)) return;
-    if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover, [data-chart-settings-panel]")) return;
+    if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover")) return;
     this.closeFold();
   };
 

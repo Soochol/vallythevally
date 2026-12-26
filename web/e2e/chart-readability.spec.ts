@@ -7,7 +7,7 @@ import { installChartProbe } from "./chart-probe";
 import { expandDock } from "./drawing-probe";
 import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved, openChart } from "./harness";
 import { chartHead, chartPriceRow } from "./chart-head";
-import { openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { openSettingsFromLegend, closeGear, detailRegion } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -246,8 +246,7 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await expect(hide).toHaveCSS("opacity", "1");
   readable(await geometry(page));
   await openSettingsFromLegend(page, name);
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
-  const detail = panel.getByRole("region", { name: "거래량 설정", exact: true });
+  const detail = detailRegion(page, "거래량 설정");
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("거래량");
   await closeGear(page);

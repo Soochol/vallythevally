@@ -18,7 +18,12 @@ export interface ChartHeadLayoutInput {
 }
 
 const LIVE_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 580,
+  dock: 608,
+  window: 688,
+};
+
+const PINNED_VIEW_BASE_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
+  dock: 608,
   window: 660,
 };
 
@@ -39,8 +44,7 @@ export function resolveChartHeadLayout(input: ChartHeadLayoutInput): ChartHeadLa
       ? "more-keep-jump"
       : "more-all";
 
-  const periodMinWidth = LIVE_VIEW_MIN_WIDTH[variant]
-    + (hasPinnedChip ? DATE_CHIP_WIDTH : 0)
+  const periodMinWidth = (hasPinnedChip ? PINNED_VIEW_BASE_WIDTH[variant] + DATE_CHIP_WIDTH : LIVE_VIEW_MIN_WIDTH[variant])
     + (hasReplaySlot ? REPLAY_TOOL_WIDTH : 0)
     + (hasSimilar ? SIMILAR_TOOLS_WIDTH : 0);
   const period: PeriodDisplay = width < periodMinWidth ? "compact" : "expanded";

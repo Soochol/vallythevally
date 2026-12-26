@@ -6,6 +6,7 @@ import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
+import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 
 const RIGHT_OFFSET = 6;
 
@@ -15,7 +16,7 @@ const shownBars = (page: Page) => page.evaluate(() => {
   return range && Math.round(range.to - range.from + 1);
 });
 const expectShownBars = (page: Page, bars: number) => expect.poll(() => shownBars(page)).toBe(bars + RIGHT_OFFSET);
-const settingsButton = (page: Page) => page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+const settingsButton = (page: Page) => page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true });
 const popover = settingsPanel;
 
 async function clickOutsideOnWatchlist(page: Page) {
@@ -53,11 +54,11 @@ test("위 막대에는 차트 개별 설정이 없고 차트 창 머리의 차�
   await openSettings(page);
   await expect(popover(page)).toBeVisible();
   await expect(settingsButton(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("dialog", { name: "지표 더하기" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "지표·비교 찾기" })).toHaveCount(0);
   await expect(popover(page).getByRole("tab")).toHaveText([/^지표/, "차트 설정"]);
   await expect(popover(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("aria-selected", "true");
   const box = (await popover(page).boundingBox())!;
-  expect(box.width).toBeLessThanOrEqual(340);
+  expect(box.width).toBe(600);
   expect(box.y + box.height).toBeLessThanOrEqual(900);
 });
 
@@ -992,27 +993,50 @@ test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최�
   }).toPass();
 });
 
-test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지 않고 차트 캔버스를 클릭하면 닫힌다", async ({ page }) => {
+test("지표와 차트 설정 창은 내부 조작과 차트 캔버스 클릭으로 닫히지 않고 단추·Esc·닫기로 닫힌다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
   const toggle = page.locator('[data-chart-panel-toggle="cell-0"]');
-  const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
   await toggle.click();
-  await expect(rightPanel).toBeVisible();
+  await expect(rightPanel(page)).toBeVisible();
 
-  await rightPanel.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await rightPanel.getByRole("switch", { name: /^가로 격자선/ }).click();
+  await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
+  await rightPanel(page).getByRole("switch", { name: /^가로 격자선/ }).click();
   await barCountButton(page, "보이는 봉").click();
   await page.getByRole("spinbutton", { name: "보이는 봉 수 직접 입력" }).click();
   await page.keyboard.press("Escape");
-  await expect(rightPanel).toBeVisible();
+  await expect(rightPanel(page)).toBeVisible();
 
-  await rightPanel.getByRole("tab", { name: /^지표/ }).click();
-  await rightPanel.getByRole("option", { name: "RSI", exact: true }).click();
-  await rightPanel.getByRole("option", { name: "RSI", exact: true }).click();
-  const rsiDetail = rightPanel.getByRole("region", { name: "RSI 14 설정", exact: true });
-  await expect(rsiDetail).toBeVisible();
+  const canvasBox = (await chartOf(cell(page)).locator("canvas").first().boundingBox())!;
+  await page.mouse.click(canvasBox.x + 40, canvasBox.y + canvasBox.height - 40);
+  await expect(rightPanel(page)).toBeVisible();
+
+  await toggle.click();
+  await expect(rightPanel(page)).toBeHidden();
+
+  await toggle.click();
+  await expect(rightPanel(page)).toBeVisible();
+  await rightPanel(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(rightPanel(page)).toBeHidden();
+
+  await toggle.click();
+  await expect(rightPanel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
+});
+
+test("지표 설정 카드에서 연 색 창을 Esc로 닫아도 카드는 남는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+
+  const toggle = page.locator('[data-chart-panel-toggle="cell-0"]');
+  await toggle.click();
+  await rightPanel(page).getByRole("tab", { name: /^지표/ }).click();
+  await rightPanel(page).getByRole("option", { name: "RSI", exact: true }).click();
+  await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true }));
+  await expect(rightPanel(page)).toHaveCount(0);
+  const rsiDetail = detailRegion(page, "RSI 14 설정");
   const moreColors = rsiDetail.getByRole("button", { name: "색 더 보기", exact: true });
   if (await moreColors.count()) await moreColors.click();
   await rsiDetail.getByRole("button", { name: "직접 고르기", exact: true }).click();
@@ -1020,55 +1044,17 @@ test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지
   await expect(colorDialog).toBeVisible();
   await colorDialog.getByRole("tab", { name: "사용자 지정", exact: true }).click();
   await expect(colorDialog).toBeVisible();
-  await expect(rightPanel).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(colorDialog).toBeHidden();
-  await expect(rightPanel).toBeVisible();
-
-  const canvasBox = (await chartOf(cell(page)).locator("canvas").first().boundingBox())!;
-  await page.mouse.click(canvasBox.x + 40, canvasBox.y + canvasBox.height - 40);
-  await expect(rightPanel).toBeHidden();
-
-  await toggle.click();
-  await expect(rightPanel).toBeVisible();
-  await toggle.click();
-  await expect(rightPanel).toBeHidden();
-
-  await toggle.click();
-  await expect(rightPanel).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(rightPanel).toBeHidden();
+  await expect(rsiDetail).toBeVisible();
 });
 
-test("차트 창 설정 버튼으로 연 패널은 다른 창을 클릭하면 닫힌다", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-
-  const toggle = page.locator('[data-chart-panel-toggle="cell-0"]');
-  const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
-  await toggle.click();
-  await expect(rightPanel).toBeVisible();
-
-  await rightPanel.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await expect(rightPanel).toBeVisible();
-
-  await clickOutsideOnWatchlist(page);
-  await expect(rightPanel).toBeHidden();
-});
-
-test("위 막대 차트 설정 팝오버는 차트 캔버스나 다른 창을 클릭하면 닫힌다", async ({ page }) => {
+test("지표와 차트 설정 창은 다른 창을 클릭해도 닫히지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
   await openSettings(page);
   await popover(page).getByRole("switch", { name: /^가로 격자선/ }).click();
-  await expect(popover(page)).toBeVisible();
-
-  const canvasBox = (await chartOf(cell(page)).locator("canvas").first().boundingBox())!;
-  await page.mouse.click(canvasBox.x + 40, canvasBox.y + canvasBox.height - 40);
-  await expect(popover(page)).toBeHidden();
-
-  await openSettings(page);
   await clickOutsideOnWatchlist(page);
-  await expect(popover(page)).toBeHidden();
+  await expect(popover(page)).toBeVisible();
 });

@@ -43,7 +43,7 @@ export function selectorsForCoachStep(stepId: CoachStepId, menuOpen: boolean): S
     case "legend":
       return { mode: "first", selectors: [".chart-legend [data-indicator-fold-box]", ".chart-legend"] };
     case "chart-settings":
-      return { mode: "first", selectors: ["[data-chart-panel-toggle]", 'button[aria-label="차트 설정 패널"]'] };
+      return { mode: "first", selectors: ["[data-chart-panel-toggle]", 'button[aria-label="지표·설정"]'] };
     case "layout":
       return menuOpen
         ? { mode: "union", selectors: ["[data-layout-trigger]", "[data-workspace-overview]"] }

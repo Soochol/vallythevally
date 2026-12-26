@@ -3,7 +3,7 @@ import type { CellStatus } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
-import { ChartSettingsPanel } from "../indicator-command/ChartSettingsPanel";
+import { IndicatorWindowSlot } from "../indicator-command/IndicatorWindowSlot";
 import { PHONE_SCOPE_KEY, type ReplayScopeKey, useReplayStore } from "../../stores/replay";
 import { hasBlockingLayer } from "../../ui/topLayer";
 import { ChartReplayBar } from "../tick-replay/ChartReplayBar";
@@ -54,7 +54,7 @@ export function ChartWindow({ id }: { id: WindowId }) {
         onPointerLeave={leave}
       >
         <ChartCell cellId={id} status={status} onStatus={setStatus} />
-        {visible && <ChartSettingsPanel cellId={id} />}
+        {visible && <IndicatorWindowSlot cellId={id} />}
       </div>
       {replayBarKey !== null && <ChartReplayBar replayKey={replayBarKey} />}
     </div>

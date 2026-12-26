@@ -4,7 +4,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type ChartPop } from "../../stores/selection";
 import { Popover } from "../../ui/Popover";
 import { IndicatorAdd, loadIndicatorAdd } from "./IndicatorAdd";
-import { loadIndicatorDetail } from "./IndicatorDetail";
+import { loadIndicatorWindow } from "./IndicatorWindowSlot";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
@@ -28,7 +28,7 @@ export function preloadChartPops(): void {
   void loadChartSettings().catch(() => {});
   void loadIndicatorPopover().catch(() => {});
   void loadLegendPopover().catch(() => {});
-  void loadIndicatorDetail().catch(() => {});
+  void loadIndicatorWindow().catch(() => {});
   void loadIndicatorAdd().catch(() => {});
 }
 
@@ -42,7 +42,7 @@ export function ChartPopHost() {
     if (pop.kind === "indicator") return cell.chartSettings.indicators.some((item) => item.id === pop.indicatorId);
     if (pop.kind !== "legend") return true;
     const { target } = pop;
-    return cell.chartSettings.indicators.some((item) => (target.kind === "group" ? item.spec.kind === "ma" && item.spec.method === target.method : item.id === target.indicatorId));
+    return cell.chartSettings.indicators.some((item) => (target.kind === "group" ? item.spec.kind === "ma" : item.id === target.indicatorId));
   });
   if (!pop || !exists) return null;
   if (pop.kind === "legend") return <Suspense key={`legend:${pop.cellId}:${JSON.stringify(pop.target)}`} fallback={null}><LegendPopover cellId={pop.cellId} target={pop.target} onClose={close} /></Suspense>;

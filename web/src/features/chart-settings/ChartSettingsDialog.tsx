@@ -243,7 +243,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const footerActions = (
     <>
       <div className="cs-reset-group">
-        <TextButton className="cs-reset" disabled={changes === 0} onClick={resetDefaults}>기본값 복원</TextButton>
+        <TextButton className="cs-reset" disabled={changes === 0} onClick={resetDefaults}>{embedded ? "처음 값으로" : "기본값 복원"}</TextButton>
         {changes > 0 && <span className="cs-changes">{`바꾼 것 ${changes}`}</span>}
       </div>
       <button

@@ -3,7 +3,7 @@ import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { parseChartSettings } from "../src/chart/settings";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
 import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart } from "./harness";
-import { addInput, detailRegion, kindOption, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { addInput, expectOnChart, rightPanel, detailRegion, kindOption, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
@@ -70,7 +70,7 @@ test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일�
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
   await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
-  await expect(page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
+  await expect(detailRegion(page, "총잔량 설정")).toContainText("주식·ETF 분봉의 호가 자료입니다");
   await closeGear(page);
   await expect(totalsRow.locator("[data-indicator-values]")).toHaveText(`${NET_SHARES}${RATIO}`);
 
@@ -139,7 +139,7 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
   await expect(totalsRow).toContainText(NET_SHARES);
 
   await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
-  const popover = page.getByRole("dialog", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
+  const popover = detailRegion(page, "총잔량 설정");
   await popover.getByRole("button", { name: "금액(억 원)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 금액");
   await expect(totalsRow).toContainText(NET_WON);
@@ -356,7 +356,7 @@ async function assertUnitGridNoOverlap(container: import("@playwright/test").Loc
   expect(result.cols, `${context} 2열`).toBe(2);
 }
 
-test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지가 모든 테마에서 겹침 없이 한 줄 2열로 보인다", async ({ page, scenario }) => {
+test("지표 설정 카드에서 총잔량 표시 단위 두 가지가 모든 테마에서 겹침 없이 한 줄 2열로 보인다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -392,33 +392,19 @@ test("차트 설정 패널과 팝오버에서 총잔량 표시 단위 두 가지
   const totalsRow = page.locator("[data-indicator-row='qt']");
   await expect(totalsRow).toContainText("총잔량 금액");
 
-  await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
-  const rightPanel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
-  await expect(rightPanel).toBeVisible();
-  const detail = rightPanel.getByRole("region", { name: "총잔량 금액 설정", exact: true });
-  await expect(detail).toBeVisible();
-  for (const theme of THEME_CASES) {
-    await page.evaluate((t) => {
-      document.documentElement.dataset.theme = t;
-    }, theme);
-    await assertUnitGridNoOverlap(detail, `legend-panel ${theme}`);
-  }
-  await closeGear(page);
-  await expect(rightPanel).toHaveCount(0);
-
-  const gear = page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true });
   await gear.click();
-  await expect(rightPanel).toBeVisible();
-  const panelBox = await rightPanel.boundingBox();
-  expect(Math.round(panelBox!.width)).toBe(320);
+  await expect(rightPanel(page)).toBeVisible();
 
   await openSettingsFromLegend(page, totalsRow.locator("[data-indicator-edit]"));
-  await expect(rightPanel.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();
+  await expect(rightPanel(page)).toHaveCount(0);
+  const detail = detailRegion(page, "총잔량 금액 설정");
+  await expect(detail.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();
   for (const theme of THEME_CASES) {
     await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
     }, theme);
-    await assertUnitGridNoOverlap(rightPanel, `right-panel ${theme}`);
+    await assertUnitGridNoOverlap(detail, `legend-card ${theme}`);
   }
 });
 
@@ -555,14 +541,14 @@ test.describe("호가비 지표", () => {
 
     const dialog = await openAdd(page);
     await addInput(page).fill("호가비");
-    await expect(dialog.locator(".ia-group")).toHaveText(["호가지표"]);
+    await expect(dialog.locator("[data-category]")).toHaveText(["호가"]);
     await expect(kindOption(page, "호가비")).toBeVisible();
     await kindOption(page, "호가비").click();
-    await expect(kindOption(page, "호가비")).toHaveAttribute("aria-selected", "true");
+    await expectOnChart(page, "호가비");
 
     await addInput(page).fill("총잔량");
     await kindOption(page, "총잔량").click();
-    await expect(kindOption(page, "총잔량")).toHaveAttribute("aria-selected", "true");
+    await expectOnChart(page, "총잔량");
     await page.keyboard.press("Escape");
     await page.mouse.move(2, 2);
 

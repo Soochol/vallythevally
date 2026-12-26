@@ -6,7 +6,7 @@ import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, activateWindow, canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
 import { clickHead } from "./window-grab";
-import { openSettingsFromLegend } from "./indicator-ui";
+import { legendCard, openSettingsFromLegend } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -177,15 +177,15 @@ test("범례에서 연 지표 설정 팝오버는 범례 줄을 가리지 않고
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = cell(page).locator('[data-indicator-row="ma"]');
   await openSettingsFromLegend(page, row.getByRole("button", { name: /설정 열기/ }));
-  const panel = page.getByRole("dialog", { name: "차트 설정 패널", exact: true });
+  const panel = legendCard(page);
   await expect(panel).toBeVisible();
-  const rightOfRow = async () => (await boxOf(panel)).x - ((await boxOf(row)).x + (await boxOf(row)).width);
-  await expect.poll(rightOfRow).toBeGreaterThanOrEqual(-1);
-  await row.hover();
-  await row.getByRole("button", { name: /숨기기/ }).click();
-  await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
+  const belowRow = async () => (await boxOf(panel)).y - ((await boxOf(row)).y + (await boxOf(row)).height);
+  await expect.poll(belowRow).toBeGreaterThanOrEqual(-1);
   await page.setViewportSize({ width: 900, height: 900 });
   await expect.poll(async () => (await boxOf(panel)).x + (await boxOf(panel)).width).toBeLessThanOrEqual(900);
+  await panel.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+  await row.hover();
+  await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
   await panel.getByRole("button", { name: "지표 보이기", exact: true }).click();
   await row.hover();
   await expect(row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
