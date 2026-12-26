@@ -64,6 +64,7 @@ export interface IndicatorConfig {
   spec: IndicatorSpec;
   panel: "price" | Panel["id"];
   visible: boolean;
+  alertsOff?: true;
   style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles };
   axis?: IndicatorAxis;
 }
@@ -664,6 +665,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
     spec,
     panel: raw.panel,
     visible: raw.visible,
+    ...(raw.alertsOff === true ? { alertsOff: true as const } : {}),
     style: {
       colors,
       width: style.width,
@@ -854,10 +856,17 @@ export function addIndicator(
 }
 
 /** 같은 종류 안에서만 바꾼다. 놓인 패널은 그대로다. */
-export function updateIndicator(s: ChartSettings, id: string, patch: Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">>): ChartSettings {
+export type IndicatorPatch = Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">> & { alertsOff?: true | undefined };
+
+export function updateIndicator(s: ChartSettings, id: string, patch: IndicatorPatch): ChartSettings {
   const saved = patch.spec ? { ...patch, spec: storedSpec(patch.spec) } : patch;
-  const indicators = s.indicators.map((i) => (i.id === id && (!patch.spec || patch.spec.kind === i.spec.kind) ? { ...i, ...saved } : i));
+  const indicators = s.indicators.map((i) => (i.id === id && (!patch.spec || patch.spec.kind === i.spec.kind) ? patched(i, saved) : i));
   return indicators.every((i, n) => i === s.indicators[n]) ? s : { ...s, indicators };
+}
+
+function patched(config: IndicatorConfig, patch: IndicatorPatch): IndicatorConfig {
+  const { alertsOff, ...next } = { ...config, ...patch };
+  return alertsOff ? { ...next, alertsOff } : next;
 }
 
 function withoutAxis(config: IndicatorConfig): IndicatorConfig {
