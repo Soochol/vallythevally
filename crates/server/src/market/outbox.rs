@@ -242,7 +242,7 @@ mod tests {
     use crate::api::{ReloadReason, UnixSeconds};
 
     fn bar(c: f64) -> Bar {
-        Bar { t: UnixSeconds(0), o: c, h: c, l: c, c, v: 1 }
+        Bar { t: UnixSeconds(0), o: c, h: c, l: c, c, v: 1, a: None }
     }
 
     fn seq_of(m: &ServerMessage) -> Option<(&str, u64)> {

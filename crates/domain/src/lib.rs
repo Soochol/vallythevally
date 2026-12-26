@@ -17,7 +17,7 @@ pub use fresh_wall::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, F
 pub use listing::{AuditStatus, Listing, ListingRow, classify};
 pub use micro::{BookSideLevel, MicroConfig, MicroEvent, MicroEventDetector, MicroEventKind, MicroSide, OfiSnapshot};
 pub use period::{Bucket, CLOSE_GRACE_SECS, Period, PeriodError, SESSION_CLOSE, SESSION_OPEN};
-pub use price::{Price, Volume};
+pub use price::{Price, Volume, Won};
 pub use symbol::{Feed, IndexCode, Market, StockCode, Symbol, SymbolError, SymbolInfo, SymbolKind, Venue};
 pub use time::{KstDate, KstTime, TimeOfDay, Weekday};
 pub use trade::{TRADING_OPEN, Trade, TradeTimeError, resolve_trade_time};

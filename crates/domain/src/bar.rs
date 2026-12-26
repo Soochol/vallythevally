@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::period::{Bucket, Period};
-use crate::price::{Price, Volume};
+use crate::price::{Price, Volume, Won};
 use crate::symbol::{Feed, Venue};
 use crate::time::{KstTime, TimeOfDay};
 use crate::trade::Trade;
@@ -37,20 +37,21 @@ pub struct Ohlcv {
     low: Price,
     close: Price,
     volume: Volume,
+    traded: Option<Won>,
 }
 
 impl Ohlcv {
     /// 키움 응답처럼 바깥에서 온 값. 불변식을 검사한다.
     pub fn try_new(open: Price, high: Price, low: Price, close: Price, volume: Volume) -> Result<Self, OhlcvError> {
         if low <= open.min(close) && open.max(close) <= high {
-            Ok(Ohlcv { open, high, low, close, volume })
+            Ok(Ohlcv { open, high, low, close, volume, traded: None })
         } else {
             Err(OhlcvError { open, high, low, close })
         }
     }
 
     pub fn from_trade(t: &Trade) -> Self {
-        Ohlcv { open: t.price, high: t.price, low: t.price, close: t.price, volume: t.qty }
+        Ohlcv { open: t.price, high: t.price, low: t.price, close: t.price, volume: t.qty, traded: None }
     }
 
     pub fn absorb(&mut self, t: &Trade) {
@@ -58,6 +59,11 @@ impl Ohlcv {
         self.low = self.low.min(t.price);
         self.close = t.price;
         self.volume = Volume(self.volume.0.saturating_add(t.qty.0));
+        self.traded = self.traded.map(|held| Won(held.0.saturating_add((t.price.centi() / 100).saturating_mul(t.qty.0))));
+    }
+
+    pub fn with_traded(self, traded: Option<Won>) -> Self {
+        Ohlcv { traded, ..self }
     }
 
     pub fn open(&self) -> Price {
@@ -78,6 +84,10 @@ impl Ohlcv {
 
     pub fn volume(&self) -> Volume {
         self.volume
+    }
+
+    pub fn traded(&self) -> Option<Won> {
+        self.traded
     }
 }
 

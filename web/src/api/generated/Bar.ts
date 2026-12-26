@@ -4,4 +4,4 @@ import type { UnixSeconds } from "./UnixSeconds";
 /**
  * 봉 하나. 가격은 자연 단위(주식 원, 지수 포인트), 거래량은 정수.
  */
-export type Bar = { t: UnixSeconds, o: number, h: number, l: number, c: number, v: number, };
+export type Bar = { t: UnixSeconds, o: number, h: number, l: number, c: number, v: number, a?: number, };

@@ -265,7 +265,8 @@ impl Rate {
     fn adjusted(self, bar: &ConfirmedBar) -> ConfirmedBar {
         let o = &bar.ohlcv;
         let ohlcv = Ohlcv::try_new(self.apply(o.open()), self.apply(o.high()), self.apply(o.low()), self.apply(o.close()), o.volume())
-            .expect("같은 비율을 곱한 가격은 low ≤ open, close ≤ high를 지킨다");
+            .expect("같은 비율을 곱한 가격은 low ≤ open, close ≤ high를 지킨다")
+            .with_traded(o.traded());
         ConfirmedBar { ohlcv, ..*bar }
     }
 
