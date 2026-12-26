@@ -125,6 +125,22 @@ function sellableQuantityOf(balance: TradingBalance | null, code: string, fundin
   return sellableQuantity(holdingOf(holdingsForFunding(balance, funding), code), sellOrdered);
 }
 
+export function useOpenOrders(account: string | null, open: boolean) {
+  const client = useQueryClient();
+  const live = useLiveGate(open);
+  const pollMs = useOutagePausedInterval(POLL_MS);
+  useAccountUpdates(live ? account : null, (notice: AccountUpdate) => {
+    const detail = detailOf(notice);
+    if (detail === null || account === null) {
+      refreshOrderQueries(client, accountQueryKey(account));
+      return;
+    }
+    noticesOf(client).hear(account, detail, { open: openOrdersQueryKey(account), balance: balanceQueryKey(account) });
+    refreshAfterQuiet(client, account);
+  });
+  return useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrderRead(client, () => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
+}
+
 export function useOrderData(
   account: string | null,
   code: string,
@@ -138,17 +154,8 @@ export function useOrderData(
   const live = useLiveGate(open);
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useAccountUpdates(live ? account : null, (notice: AccountUpdate) => {
-    const detail = detailOf(notice);
-    if (detail === null || account === null) {
-      refreshOrderQueries(client, accountQueryKey(account));
-      return;
-    }
-    noticesOf(client).hear(account, detail, { open: openOrdersQueryKey(account), balance: balanceQueryKey(account) });
-    refreshAfterQuiet(client, account);
-  });
+  const openOrders = useOpenOrders(account, open);
   const guardOrders = <T,>(run: () => Promise<T>): Promise<T> => guardOrderRead(client, run);
-  const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
   const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({ ...orderExecutionsQuery(client, account), enabled: live, refetchInterval: live ? slowPollMs : false });
   const orderableEnabled = live && referencePrice !== null;
