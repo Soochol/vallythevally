@@ -111,6 +111,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
   }, [pausedUntilReady, waitLeft, loadStatus]);
   const askAi = (sentence: string, mode: SpeechMode, understood: string[], unread: string[]) => {
     const asked = source;
+    const wasReady = availability.kind === "ready";
     const ask = new AbortController();
     controller.current = ask;
     setTurn({ kind: "asking", stage: "asking", attempt: 1, startedAt: Date.now() });
@@ -120,7 +121,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
     )
       .then((response) => {
         if ("usage" in response) setAvailability((current) => withUsage(current, response.usage));
-        if (response.kind === "limited") loadStatus();
+        if (response.kind === "limited" || !wasReady) loadStatus();
         if (response.kind !== "done") {
           setOutcome({ understood, unread, diff: [], ai: aiNote(response) });
           setTurn({ kind: "idle" });
@@ -144,7 +145,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
         if (error instanceof AssistRefusedError) {
           const next = availabilityFromRefusal(error.refusal);
           if (next !== null) setAvailability(next);
-          setOutcome({ understood, unread, diff: [], ai: `AI에게 묻지 않았습니다: ${error.refusal.message}` });
+          setOutcome({ understood, unread, diff: [], ai: wasReady ? `AI에게 묻지 않았습니다: ${error.refusal.message}` : null });
           return;
         }
         const reason = error instanceof Error ? error.message : "연결에 실패했습니다";
@@ -159,7 +160,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
     if (sentence.trim() === "" || asking) return;
     setTurn({ kind: "idle" });
     const result = interpret(sentence, source, mode);
-    if (!result.ok && availability.kind === "ready") {
+    if (!result.ok && (availability.kind === "ready" || availability.kind === "disabled" || availability.kind === "budget")) {
       setOutcome({ understood: result.understood, unread: result.unread, diff: [], ai: "못 읽은 말이 있어 AI에게 묻는 중입니다" });
       askAi(sentence, mode, result.understood, result.unread);
       return;

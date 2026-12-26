@@ -6,12 +6,16 @@ import {
   AGE_WARN_SECS,
   ageDisplay,
   ageSeconds,
+  assistSpendText,
   attentionItems,
   BOARD_KIND_LABEL,
   boardAgeDisplay,
   boardKindLabel,
+  budgetInputText,
+  budgetRangeText,
   durationText,
   formatAgeSeconds,
+  formatBudgetMicros,
   formatCell,
   formatConnectionUse,
   formatCount,
@@ -19,6 +23,7 @@ import {
   formatUsdMicros,
   isAgeWarn,
   lateBoardsFirst,
+  parseBudgetMicros,
   parseRealtimeLimits,
   READ_CLASS_LABEL,
   readClassLabel,
@@ -105,7 +110,7 @@ const HEALTHY: OpsStatus = {
   sharedData: { state: "known", value: [{ kind: "symbols", asOf: NOW - 5400, tradingSecsSince: null }, { kind: "rankings", asOf: NOW - 60, tradingSecsSince: null }] },
   screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 600 } },
   upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
-  assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
+  assist: { enabled: true, dailyBudgetMicros: { state: "known", value: 10_000_000 }, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
   hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true, receivedToQueued: NO_LATENCY, queuedToWritten: NO_LATENCY } },
   connections: { state: "known", value: { connections: 0, limit: 300, rejected: 0 } },
   visitors: { state: "known", value: { connections: 0, limit: 200, rejected: 0 } },
@@ -192,5 +197,22 @@ describe("실시간 연결 상한", () => {
     const unconfirmed = "적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다";
     expect(realtimeLimitsNote(saved, { connections: unknown, visitors: unknown })).toBe(unconfirmed);
     expect(realtimeLimitsNote(saved, { ...HEALTHY, visitors: unknown })).toBe(unconfirmed);
+  });
+});
+
+describe("AI 하루 예산", () => {
+  test("달러 글자를 부동소수점 없이 마이크로달러로 바꾼다", () => {
+    const parse = (text: string) => parseBudgetMicros(text, 100_000_000);
+    expect(["10", "0.000001", "100", "100.000000", "2.5", "1.000009", "0.1"].map(parse)).toEqual([10_000_000, 1, 100_000_000, 100_000_000, 2_500_000, 1_000_009, 100_000]);
+    expect(["", "0", "0.000000", "-1", "100.000001", "101", "1.0000001", ".5", "5.", "1e2", " 5", "1,000"].map(parse)).toEqual(Array(12).fill(null));
+  });
+
+  test("저장한 값은 입력 칸과 안내에 같은 금액으로 보인다", () => {
+    expect([10_000_000, 2_500_000, 1].map(budgetInputText)).toEqual(["10", "2.5", "0.000001"]);
+    expect([10_000_000, 2_500_000, 1].map(formatBudgetMicros)).toEqual(["$10.00", "$2.50", "$0.000001"]);
+    expect(budgetRangeText(100_000_000)).toBe("0보다 크고 100 이하인 금액을 소수점 여섯 자리까지 입력하세요");
+    const today = { state: "known", value: { calls: 1, costMicros: 125_000, heldMicros: 0 } } as const;
+    expect(assistSpendText({ enabled: false, dailyBudgetMicros: { state: "known", value: 10_000_000 }, today, month: today })).toBe("오늘 비용 $0.1250 / 하루 예산 $10.00");
+    expect(assistSpendText({ enabled: false, dailyBudgetMicros: { state: "unknown" }, today: { state: "unknown" }, month: today })).toBe(`오늘 비용 ${UNKNOWN_LABEL} / 하루 예산 ${UNKNOWN_LABEL}`);
   });
 });

@@ -158,6 +158,35 @@ export function formatUsdMicros(micros: number): string {
   return dollars < 0 ? `-$${Math.abs(dollars).toFixed(4)}` : `$${dollars.toFixed(4)}`;
 }
 
+const MICROS_PER_DOLLAR = 1_000_000;
+
+export function parseBudgetMicros(text: string, ceilingMicros: number): number | null {
+  const match = /^(\d+)(?:\.(\d{1,6}))?$/.exec(text);
+  if (match === null) return null;
+  const micros = Number(`${match[1]}${(match[2] ?? "").padEnd(6, "0")}`);
+  return micros >= 1 && micros <= ceilingMicros ? micros : null;
+}
+
+export function budgetInputText(micros: number): string {
+  const fraction = String(micros % MICROS_PER_DOLLAR).padStart(6, "0").replace(/0+$/, "");
+  const whole = String(Math.floor(micros / MICROS_PER_DOLLAR));
+  return fraction === "" ? whole : `${whole}.${fraction}`;
+}
+
+export function budgetRangeText(ceilingMicros: number): string {
+  return `0보다 크고 ${budgetInputText(ceilingMicros)} 이하인 금액을 소수점 여섯 자리까지 입력하세요`;
+}
+
+export function formatBudgetMicros(micros: number): string {
+  if (!Number.isFinite(micros)) return UNKNOWN_LABEL;
+  return `$${(micros / MICROS_PER_DOLLAR).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
+}
+
+export function assistSpendText(assist: OpsStatus["assist"]): string {
+  const cost = formatCell(assist.today, (value) => formatUsdMicros(value.costMicros));
+  return `오늘 비용 ${cost} / 하루 예산 ${formatCell(assist.dailyBudgetMicros, formatBudgetMicros)}`;
+}
+
 export function formatFramesPerBatch(framesSent: number, batches: number): string {
   if (!Number.isFinite(framesSent) || !Number.isFinite(batches) || batches <= 0) return "—";
   return (framesSent / batches).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
@@ -223,7 +252,7 @@ export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
 export function unknownCount(status: OpsStatus): number {
   const cells = [
     status.accounts.count, status.reads.queryLanes, status.reads.backtest, status.sharedData, status.screenerCopy,
-    status.upstream, status.assist.today, status.assist.month, status.hub, status.connections, status.visitors,
+    status.upstream, status.assist.dailyBudgetMicros, status.assist.today, status.assist.month, status.hub, status.connections, status.visitors,
   ];
   const boards = status.sharedData.state === "known" ? status.sharedData.value.filter((board) => board.asOf === null).length : 0;
   return cells.filter((cell) => cell.state === "unknown").length + boards;

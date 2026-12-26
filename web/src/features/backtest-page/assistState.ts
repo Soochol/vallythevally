@@ -86,7 +86,7 @@ export function copyFor(availability: Availability): Copy {
     case "signedOut":
       return { chip: "AI 보조 꺼짐", note: "로그인하면 AI 보조를 쓸 수 있습니다", tone: "off" };
     case "disabled":
-      return { chip: "AI 보조 꺼짐", note: "이 서버에는 AI 연결이 없습니다. 말로 쓰기는 AI 없이 계속 쓸 수 있습니다", tone: "off" };
+      return { chip: "AI 보조 꺼짐", note: "지금은 AI 보조를 쓸 수 없습니다. 말로 쓰기는 AI 없이 계속 쓸 수 있습니다", tone: "off" };
     case "error":
       return { chip: "AI 보조 꺼짐", note: availability.message, tone: "off" };
     case "ready":
