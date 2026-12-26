@@ -8,7 +8,7 @@ use rest_pool::{CoolingCause, Health, LaneId, PoolError, PoolSettings, RestPool}
 use broker_io::kiwoom::api::{StockList, StockQuotes};
 use broker_io::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use super::support::{clock_on, pool_of, token_of, token_path, unpaced_pool_of, write_token};
+use super::support::{clock_on, pool_of, token_of, token_path, unpaced_pool_of, write_token, write_token_file};
 use tokio::time::{Instant, sleep};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +36,7 @@ struct FakeKiwoom {
     sent: Mutex<Vec<Sent>>,
     latency: Duration,
     slow: Mutex<HashMap<String, Duration>>,
+    revoked: Arc<Mutex<HashSet<String>>>,
 }
 
 impl FakeKiwoom {
@@ -83,8 +84,12 @@ impl Transport for FakeKiwoom {
             Reply::BadRequest => respond(200, serde_json::json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None),
         };
         let latency = self.slow.lock().unwrap().get(&req_token).copied().unwrap_or(self.latency);
+        let revoked = self.revoked.clone();
         Box::pin(async move {
             sleep(latency).await;
+            if revoked.lock().unwrap().contains(&req_token) {
+                return respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}), None);
+            }
             response
         })
     }
@@ -100,7 +105,7 @@ struct Harness {
 impl Harness {
     fn start(lanes: usize, latency: Duration, settings: PoolSettings) -> Harness {
         let root = tempfile::tempdir().unwrap();
-        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency, slow: Mutex::default() });
+        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency, slow: Mutex::default(), revoked: Arc::default() });
         let clock = clock_on(KstDate::new(2026, 12, 2).unwrap());
         let pool = Arc::new(pool_of(root.path(), lanes, true, kiwoom.clone(), clock.clone(), settings));
         Harness { root, pool, kiwoom, clock }
@@ -114,7 +119,7 @@ impl Harness {
 
     fn opened_unpaced(lanes: usize, latency: Duration, settings: PoolSettings) -> Harness {
         let root = tempfile::tempdir().unwrap();
-        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency, slow: Mutex::default() });
+        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency, slow: Mutex::default(), revoked: Arc::default() });
         let clock = clock_on(KstDate::new(2026, 12, 2).unwrap());
         let pool = Arc::new(unpaced_pool_of(root.path(), lanes, true, kiwoom.clone(), clock.clone(), settings));
         pool.refresh_tokens();
@@ -240,6 +245,36 @@ async fn a_rejected_token_closes_only_its_lane_until_the_daemon_replaces_the_tok
         harness.call().await.unwrap();
     }
     assert!(harness.kiwoom.sent()[before..].iter().any(|sent| sent.token == "FAKE-TOKEN-lane-0-reissued"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_in_flight_when_its_token_is_revoked_is_answered_by_another_lane_and_the_lane_reopens_with_the_new_token() {
+    for seen_before_the_answer in [false, true] {
+        let harness = Harness::opened(2, Duration::from_secs(2), PoolSettings::default());
+        let calling = tokio::spawn({
+            let pool = harness.pool.clone();
+            async move { quote(&pool).await }
+        });
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(harness.kiwoom.sent().last().unwrap().token, token_of(0));
+        write_token_file(harness.root.path(), 0, None);
+        harness.kiwoom.revoked.lock().unwrap().insert(token_of(0));
+        if seen_before_the_answer {
+            harness.pool.refresh_tokens();
+        }
+        calling.await.unwrap().expect("8005를 받은 조회는 다른 차선에서 답한다");
+        assert_eq!(harness.kiwoom.sent().last().unwrap().token, token_of(1), "{seen_before_the_answer}");
+        assert_eq!(harness.health(0), Health::NoToken, "{seen_before_the_answer}");
+        harness.pool.refresh_tokens();
+        assert_eq!(harness.health(0), Health::NoToken, "{seen_before_the_answer}");
+        write_token(harness.root.path(), 0, "FAKE-TOKEN-lane-0-rotated");
+        harness.pool.refresh_tokens();
+        assert_eq!(harness.health(0), Health::Open, "{seen_before_the_answer}");
+        for _ in 0..4 {
+            harness.call().await.unwrap();
+        }
+        assert!(harness.kiwoom.sent().iter().any(|sent| sent.token == "FAKE-TOKEN-lane-0-rotated"), "{seen_before_the_answer}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

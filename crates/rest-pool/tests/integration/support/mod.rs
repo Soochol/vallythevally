@@ -21,11 +21,15 @@ fn credential(lane: usize) -> String {
 }
 
 pub fn write_token(root: &Path, lane: usize, value: &str) {
+    write_token_file(root, lane, Some(value));
+}
+
+pub fn write_token_file(root: &Path, lane: usize, value: Option<&str>) {
     let path = token_path(root, lane);
     let lock = InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
     let saved = Saved {
         credential: Some(credential(lane)),
-        token: Some(SavedToken { value: value.to_owned(), expires_dt: "20991231000000".to_owned(), issued_at: 1_796_000_000 }),
+        token: value.map(|value| SavedToken { value: value.to_owned(), expires_dt: "20991231000000".to_owned(), issued_at: 1_796_000_000 }),
         last_request_at: 1_796_000_000,
         ..Saved::default()
     };
