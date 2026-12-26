@@ -51,7 +51,7 @@ import type { NoteSaveState } from "./usePublicJournalNotes";
 
 export type PhoneJournalTab = "trades" | "analytics";
 
-export const PHONE_JOURNAL_VIEWS: readonly { readonly id: PhoneJournalTab; readonly label: string }[] = [
+const PHONE_JOURNAL_VIEWS: readonly { readonly id: PhoneJournalTab; readonly label: string }[] = [
   { id: "trades", label: "거래" },
   { id: "analytics", label: "분석" },
 ];

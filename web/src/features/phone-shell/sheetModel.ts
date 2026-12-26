@@ -25,7 +25,7 @@ export type SheetState =
 
 export type SheetPhase = SheetState["phase"];
 
-export const CLOSED_SHEET: SheetState = { phase: "closed" };
+const CLOSED_SHEET: SheetState = { phase: "closed" };
 
 export function initialSheet(entry: SheetEntry | null): SheetState {
   return entry === null ? CLOSED_SHEET : { phase: "open", entry };

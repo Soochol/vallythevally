@@ -49,13 +49,13 @@ import {
 } from "./etfUrlState";
 import "./phoneEtf.css";
 
-export const PHONE_ETF_MARKET_ITEMS: readonly { readonly value: PhoneEtfTabId; readonly label: string }[] = [
+const PHONE_ETF_MARKET_ITEMS: readonly { readonly value: PhoneEtfTabId; readonly label: string }[] = [
   { value: "list", label: "목록" },
   { value: "flows", label: "자금 흐름" },
   { value: "accumulation", label: "함께 산 종목" },
 ];
 
-export const PHONE_ETF_FUND_ITEMS: readonly { readonly value: PhoneEtfFundTabId; readonly label: string }[] = [
+const PHONE_ETF_FUND_ITEMS: readonly { readonly value: PhoneEtfFundTabId; readonly label: string }[] = [
   { value: "holdings", label: "구성" },
   { value: "history", label: "바뀐 종목" },
   { value: "shares", label: "좌수 · 자금" },

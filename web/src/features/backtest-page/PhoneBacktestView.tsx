@@ -37,7 +37,7 @@ import type { WindowReturn } from "./workbench";
 
 export type PhoneBacktestTab = "result" | "trades" | "params";
 
-export const PHONE_BACKTEST_VIEWS: readonly { readonly id: PhoneBacktestTab; readonly label: string }[] = [
+const PHONE_BACKTEST_VIEWS: readonly { readonly id: PhoneBacktestTab; readonly label: string }[] = [
   { id: "result", label: "결과" },
   { id: "trades", label: "거래" },
   { id: "params", label: "조건" },

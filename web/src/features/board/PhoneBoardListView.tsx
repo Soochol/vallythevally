@@ -23,7 +23,7 @@ import "./phoneBoard.css";
 
 export type PhoneBoardFeed = BoardFeed;
 
-export const PHONE_BOARD_VIEWS: readonly { readonly id: PhoneBoardFeed; readonly label: string }[] = [
+const PHONE_BOARD_VIEWS: readonly { readonly id: PhoneBoardFeed; readonly label: string }[] = [
   { id: "popular", label: "인기" },
   { id: "latest", label: "최신" },
 ];
