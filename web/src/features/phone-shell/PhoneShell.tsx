@@ -168,7 +168,7 @@ export function PhoneShell({
   const rankTab = usePhoneShellStore((state) => state.rankTab);
 
   const hasHomeScreen = registry.has("home");
-  useEffect(() => preloadWhenIdle([() => registry.preload("stock")]), [registry]);
+  useEffect(() => preloadWhenIdle([() => void registry.preload("stock")]), [registry]);
   const onWorkspace = page === "workspace";
   const landing = page === "home";
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);

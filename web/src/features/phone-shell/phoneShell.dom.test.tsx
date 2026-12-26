@@ -131,17 +131,19 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
     await findScreen();
   }, 30_000);
 
-  it("목록 화면이 뜨면 종목 화면 코드를 미리 받아 첫 종목을 빈 화면 없이 연다", async () => {
+  it("목록 화면이 뜨면 종목 화면 코드를 미리 받아 첫 종목을 대기 화면 없이 그린다", async () => {
     vi.stubGlobal("requestIdleCallback", (run: () => void) => {
       run();
       return 0;
     });
-    const loadStock = vi.fn(async () => ({ default: () => null }));
-    renderWithQuery(
-      ["/?screen=home"],
-      <PhoneShell page="workspace" registry={createScreenRegistry({ "../phone-stock/screen.tsx": loadStock })} />,
-    );
-    expect(loadStock).toHaveBeenCalled();
+    const registry = createScreenRegistry({
+      "../phone-stock/screen.tsx": async () => ({ default: () => <p>종목 본문</p> }),
+    });
+    renderWithQuery(["/?screen=home"], <PhoneShell page="workspace" registry={registry} />);
+    await act(async () => {});
+
+    act(() => getPhoneSurface()?.openStock({ code: "005930", name: "삼성전자" }));
+    expect(screen.getByText("종목 본문")).toBeTruthy();
   });
 
   it("단일 행 헤더와 아래 다섯 칸으로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {

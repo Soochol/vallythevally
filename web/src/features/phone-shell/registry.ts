@@ -35,12 +35,14 @@ export interface PhoneScreenModule {
   readonly default: ComponentType<PhoneScreenProps>;
 }
 
+type PhoneScreenComponent = ComponentType<PhoneScreenProps> | LazyExoticComponent<ComponentType<PhoneScreenProps>>;
+
 export type PhoneScreenLoader = () => Promise<PhoneScreenModule>;
 
 export interface PhoneScreenRegistry {
   has(name: PhoneScreenName): boolean;
-  get(name: PhoneScreenName): LazyExoticComponent<ComponentType<PhoneScreenProps>> | null;
-  preload(name: PhoneScreenName): void;
+  get(name: PhoneScreenName): PhoneScreenComponent | null;
+  preload(name: PhoneScreenName): Promise<void>;
   names(): readonly PhoneScreenName[];
 }
 
@@ -57,7 +59,7 @@ export function createScreenRegistry(
   loaders: Readonly<Record<string, PhoneScreenLoader>>,
 ): PhoneScreenRegistry {
   const byName = new Map<PhoneScreenName, PhoneScreenLoader>();
-  const cache = new Map<PhoneScreenName, LazyExoticComponent<ComponentType<PhoneScreenProps>>>();
+  const cache = new Map<PhoneScreenName, PhoneScreenComponent>();
 
   for (const [path, loader] of Object.entries(loaders)) {
     const name = screenNameFromGlobPath(path);
@@ -75,7 +77,12 @@ export function createScreenRegistry(
       cache.set(name, component);
       return component;
     },
-    preload: (name) => void byName.get(name)?.().catch(() => {}),
+    preload: async (name) => {
+      const loader = byName.get(name);
+      if (!loader || cache.has(name)) return;
+      const loaded = await loader().catch(() => null);
+      if (loaded !== null && !cache.has(name)) cache.set(name, loaded.default);
+    },
     names: () => [...byName.keys()],
   };
 }
