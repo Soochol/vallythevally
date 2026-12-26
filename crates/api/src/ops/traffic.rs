@@ -56,11 +56,8 @@ pub(crate) fn spawn_traffic(state: &Arc<AppState>) {
     let weak = Arc::downgrade(state);
     let mut shutdown = state.shutdown.clone();
     let every = state.operator_config().traffic_poll_interval;
-    if every.is_zero() {
-        return;
-    }
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(every);
+        let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last: Option<Sample> = None;
         loop {
