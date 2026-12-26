@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { COMMUNITY_DISCLAIMER, type PostItem } from "../../api/community";
 import { useAccountStore } from "../../stores/account";
+import { useSessionProfileStore } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { stubQuoteBook } from "../../test/stubQuoteBook";
@@ -75,10 +76,8 @@ function renderBoard(initialEntry = "/board") {
 beforeEach(() => {
   installDomShims();
   layout.desktop = false;
-  useUiStore.getState().load(
-    { ...DEFAULT_UI_PREFS, profile: { displayName: "테스터" } },
-    {},
-  );
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: "테스터", email: null });
   useAccountStore.setState({
     status: {
       state: "signed_in",

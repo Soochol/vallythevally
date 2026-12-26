@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cell, expect, pollSaved, test } from "./harness";
+import { cell, expect, test, type Scenario } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expectNoHorizontalScroll, PHONE, openPhoneSettings } from "./phone";
 
@@ -15,6 +15,18 @@ const NAVER_SESSION: PublicSession = { provider: "naver", createdAt: SESSION.cre
 const NAVER_WITHOUT_PROFILE: PublicSession = { provider: "naver", createdAt: SESSION.createdAt, nickname: null, email: null };
 const GOOGLE_SESSION: PublicSession = { provider: "google", createdAt: SESSION.createdAt, nickname: "하늘", email: "sky@example.test" };
 const GOOGLE_WITHOUT_PROFILE: PublicSession = { provider: "google", createdAt: SESSION.createdAt, nickname: null, email: null };
+const NAMED_SESSION: PublicSession = { ...NAVER_SESSION, chosenNickname: "schu" };
+
+function acceptNicknames(scenario: Scenario): readonly string[] {
+  const saved: string[] = [];
+  scenario.on("/v1/profile/nickname", (request) => {
+    const { nickname } = request.postDataJSON() as { nickname: string };
+    saved.push(nickname);
+    scenario.publicMode.session = { ...scenario.publicMode.session!, chosenNickname: nickname };
+    return { body: { nickname } };
+  });
+  return saved;
+}
 
 test("작업 영역과 히트맵 위 막대 오른쪽 끝에서 아바타 메뉴가 열리고 닫힌다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
@@ -57,8 +69,9 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 });
 
-test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌고 셋업에 저장된다", async ({ page, scenario }) => {
+test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌고 서버에 저장된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
+  const saved = acceptNicknames(scenario);
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
@@ -71,7 +84,7 @@ test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌�
   await expect(myInfo(page).getByRole("button", { name: "닉네임 바꾸기" })).toBeVisible();
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
   await expect(avatar(page)).toHaveAccessibleName(/수진 계정 메뉴/);
-  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBe("수진");
+  expect(saved).toEqual(["수진"]);
 });
 
 test("local_only는 같은 자리 톱니 단추가 같은 메뉴를 열고 로그아웃·계정 설정이 없다", async ({ page }) => {
@@ -122,21 +135,29 @@ for (const size of [{ width: 1280, height: 900 }, { width: 1024, height: 768 }])
   });
 }
 
-test("네이버 로그인의 닉네임이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(NAVER_SESSION);
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(avatar(page)).toHaveAccessibleName(/별빛 계정 메뉴/);
-  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("별");
+for (const login of [
+  { name: "네이버", session: NAVER_SESSION, provider: "별빛", initial: "별", email: "star@example.test", line: "네이버로 로그인" },
+  { name: "Google", session: GOOGLE_SESSION, provider: "하늘", initial: "하", email: "sky@example.test", line: "Google로 로그인" },
+]) {
+  test(`${login.name} 로그인에서 받은 이름은 본인 계정 표시에만 쓰이고 내 정보는 정하기 전까지 닉네임 없음이다`, async ({ page, scenario }) => {
+    scenario.publicMode.enable(login.session);
+    await page.goto("/chart");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(avatar(page)).toHaveAccessibleName(new RegExp(`${login.provider} 계정 메뉴`));
+    await expect(avatar(page).locator(".acct-avatar-text")).toHaveText(login.initial);
 
-  await avatar(page).click();
-  await expect(menu(page).getByText("별빛", { exact: true })).toBeVisible();
-  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
-  await expect(myInfo(page)).toBeVisible();
-  await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
-});
+    await avatar(page).click();
+    await expect(menu(page).getByText(login.provider, { exact: true })).toBeVisible();
+    await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+    await expect(myInfo(page).getByText("닉네임 없음", { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText(login.provider, { exact: true })).toHaveCount(0);
+    await expect(myInfo(page).getByText(login.email, { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText(login.line)).toBeVisible();
+
+    await myInfo(page).getByRole("button", { name: "닉네임 정하기" }).click();
+    await expect(myInfo(page).getByRole("textbox", { name: "닉네임" })).toHaveValue("");
+  });
+}
 
 test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_WITHOUT_PROFILE);
@@ -152,22 +173,6 @@ test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 �
   await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
 });
 
-test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(GOOGLE_SESSION);
-  await page.goto("/chart");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(avatar(page)).toHaveAccessibleName(/하늘 계정 메뉴/);
-  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("하");
-
-  await avatar(page).click();
-  await expect(menu(page).getByText("하늘", { exact: true })).toBeVisible();
-  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
-  await expect(myInfo(page)).toBeVisible();
-  await expect(myInfo(page).getByText("하늘", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("sky@example.test", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("Google로 로그인")).toBeVisible();
-});
-
 test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(GOOGLE_WITHOUT_PROFILE);
   await page.goto("/chart");
@@ -180,32 +185,33 @@ test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉�
   await expect(myInfo(page).getByText("Google로 로그인")).toBeVisible();
 });
 
-test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저장 상태가 함께 따라간다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(NAVER_SESSION);
+test("정한 닉네임을 바꾸면 아바타와 내 정보가 따라가고 13자는 내 정보에서 거절한다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(NAMED_SESSION);
+  const saved = acceptNicknames(scenario);
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(avatar(page)).toHaveAccessibleName(/schu 계정 메뉴/);
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
-  await expect(myInfo(page)).toBeVisible();
+  await expect(myInfo(page).getByText("schu", { exact: true })).toBeVisible();
+
   await myInfo(page).getByRole("button", { name: "닉네임 바꾸기" }).click();
-  await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("수진");
+  const input = myInfo(page).getByRole("textbox", { name: "닉네임" });
+  await input.fill("가".repeat(13));
+  await myInfo(page).getByRole("button", { name: "저장" }).click();
+  await expect(myInfo(page).getByRole("alert")).toContainText("최대 12자");
+  expect(saved).toEqual([]);
+
+  await input.fill("수진");
   await myInfo(page).getByRole("button", { name: "저장" }).click();
   await expect(myInfo(page).getByText("수진", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("네이버 닉네임: 별빛", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByRole("button", { name: "되돌리기" })).toBeVisible();
-  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
-  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBe("수진");
-
-  await myInfo(page).getByRole("button", { name: "되돌리기" }).click();
-  await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
-  await expect(myInfo(page).getByText("네이버 닉네임: 별빛", { exact: true })).toHaveCount(0);
   await expect(myInfo(page).getByRole("button", { name: "되돌리기" })).toHaveCount(0);
-  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("별");
-  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBeNull();
+  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
+  expect(saved).toEqual(["수진"]);
 });
 
 test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 다시 누르면 창을 닫는다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(NAVER_SESSION);
+  scenario.publicMode.enable(NAMED_SESSION);
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
@@ -218,7 +224,7 @@ test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 
   await expect(input).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(input).toHaveCount(0);
-  await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("schu", { exact: true })).toBeVisible();
   await expect(settings(page)).toBeVisible();
 
   await myInfo(page).getByRole("button", { name: "닉네임 바꾸기" }).click();
@@ -237,15 +243,16 @@ test.describe("휴대폰 폭", () => {
   test.use(PHONE);
 
   test("내 것 탭의 계정 카드에 닉네임이 보이고 계정 설정의 내 정보가 화면 안에 들어온다", async ({ page, scenario }) => {
-    scenario.publicMode.enable(NAVER_SESSION);
+    scenario.publicMode.enable(NAMED_SESSION);
+    acceptNicknames(scenario);
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await openPhoneSettings(page);
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane).toBeVisible();
-    await expect(mePane.getByText("별빛", { exact: true })).toBeVisible();
+    await expect(mePane.getByText("schu", { exact: true })).toBeVisible();
     await mePane.getByRole("button", { name: "계정 설정", exact: true }).click();
-    await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText("schu", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("네이버로 로그인")).toBeVisible();
 
@@ -260,9 +267,7 @@ test.describe("휴대폰 폭", () => {
 
     await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("수진");
     await saveButton.click();
-    const revertButton = myInfo(page).getByRole("button", { name: "되돌리기" });
-    await expect(revertButton).toBeVisible();
-    expect((await revertButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(myInfo(page).getByText("수진", { exact: true })).toBeVisible();
 
     await expectNoHorizontalScroll(page);
   });

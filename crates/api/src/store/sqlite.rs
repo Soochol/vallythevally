@@ -123,6 +123,7 @@ impl SqliteStore {
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
         let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access };
         store.finish_closures().await?;
+        store.carry_over_display_names().await?;
         Ok(store)
     }
 
@@ -319,7 +320,7 @@ impl SqliteStore {
             return Ok(Some(record));
         }
         let ticket = self.sessions.begin_fill();
-        let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, COALESCE(s.provider, a.provider) AS provider, (SELECT group_concat(i.provider ORDER BY i.provider) FROM identities i WHERE i.account_id = s.account_id) AS linked_providers, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
+        let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, COALESCE(s.provider, a.provider) AS provider, (SELECT group_concat(i.provider ORDER BY i.provider) FROM identities i WHERE i.account_id = s.account_id) AS linked_providers, a.nickname, a.chosen_nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
             .bind(hash.as_slice())
             .fetch_optional(&self.readers)
             .await?;
@@ -356,7 +357,7 @@ impl SqliteStore {
         let Some(account) = account_id(row.get("account_id")) else { return Ok(None) };
         let Some(provider) = LoginProvider::parse(row.get::<&str, _>("provider")) else { return Ok(None) };
         let linked_providers = linked_providers(row.get("linked_providers"))?;
-        let record = SessionRecord { account, provider, linked_providers, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } };
+        let record = SessionRecord { account, provider, linked_providers, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") }, chosen_nickname: row.get("chosen_nickname") };
         self.sessions.fill(ticket, hash, &record, last_used_at_after_touch, now);
         self.record_attendance_best_effort(record.account, now).await;
         Ok(Some(record))

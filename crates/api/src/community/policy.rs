@@ -4,7 +4,7 @@ pub const DISCLAIMER: &str = "사용자 의견이며 투자 권유가 아닙니�
 pub const WITHDRAWN_AUTHOR_NAME: &str = "탈퇴한 사용자";
 
 pub const NICKNAME_MIN_CHARS: usize = 1;
-pub const NICKNAME_MAX_CHARS: usize = 24;
+pub const NICKNAME_MAX_CHARS: usize = 12;
 
 pub const ANALYSIS_TITLE_MAX_CHARS: usize = 60;
 pub const ANALYSIS_BODY_MAX_CHARS: usize = 5_000;
@@ -81,7 +81,7 @@ pub fn validate_nickname(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     let count = trimmed.chars().count();
     if !(NICKNAME_MIN_CHARS..=NICKNAME_MAX_CHARS).contains(&count) {
-        return Err("닉네임은 1자 이상 24자 이하여야 합니다");
+        return Err("닉네임은 1자 이상 12자 이하여야 합니다");
     }
     if trimmed.chars().any(char::is_control) {
         return Err("닉네임에 제어 문자를 넣을 수 없습니다");
@@ -316,9 +316,9 @@ mod tests {
         ] {
             assert!(validate_nickname(bad).is_err(), "{bad}");
         }
-        assert!(validate_nickname(&"가".repeat(25)).is_err());
+        assert!(validate_nickname(&"가".repeat(13)).is_err());
         assert_eq!(validate_nickname(" 별빛트레이더 ").unwrap(), "별빛트레이더");
-        assert_eq!(validate_nickname(&"가".repeat(24)).unwrap().chars().count(), 24);
+        assert_eq!(validate_nickname(&"가".repeat(12)).unwrap().chars().count(), 12);
     }
 
     #[test]

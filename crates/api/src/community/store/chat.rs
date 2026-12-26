@@ -1,20 +1,27 @@
 use super::super::live::LiveRecord;
-use super::super::model::{ChatAuthorSanctionView, ChatMessageView, ChatReplyView};
+use super::super::mention::render_mentions;
+use super::super::model::{ChatAuthorSanctionView, ChatMentionView, ChatMessageView, ChatReplyView};
 use super::super::policy::{CHAT_COOLDOWN_MS, CHAT_REPLY_EXCERPT_MAX_CHARS, CHAT_RETENTION_MS, CHAT_SELF_DELETE_WINDOW_MS};
-use super::level::{author_summary_of, load_author_level_summary_in, load_author_levels_batch};
+use super::level::{DEFAULT_USER_DISPLAY_NAME, author_summary_of, load_author_levels_batch};
 use super::{
-    CommunityWriteError, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, parse_sanction_view_row, purge_expired_chat_in,
+    CommunityWriteError, active_sanction_in, current_nickname_in, insert_live_event_in, is_muted, is_operator_key, parse_sanction_view_row, purge_expired_chat_in, resolve_public_names,
 };
 use crate::store::{Store, Verdict};
 use contract::ticket::AccountId;
-use sqlx::{QueryBuilder, Row, Sqlite};
-use std::collections::{HashMap, HashSet};
+use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const CHAT_SELECT_COLS: &str = "m.id, m.account_id, m.author_name_snapshot, m.body, m.hidden, m.vote_count, m.reply_to_id, m.created_at_ms";
 
 pub(crate) struct CreatedChat {
-    pub(crate) message: ChatMessageView,
+    pub(crate) id: i64,
     pub(crate) live_event: LiveRecord,
+}
+
+pub(crate) struct OutgoingChat {
+    pub(crate) body: String,
+    pub(crate) mentions: Vec<ChatMentionView>,
+    pub(crate) reply_to_id: Option<i64>,
 }
 
 pub(crate) struct ChatVoteOutcome {
@@ -69,6 +76,120 @@ fn push_chat_visibility_filters(qb: &mut QueryBuilder<Sqlite>, cutoff_ms: i64, v
         qb.push_bind(viewer_key.to_owned());
         qb.push(" AND mu.muted_account_id = m.account_id))");
     }
+}
+
+pub(super) async fn render_chat_bodies(store: &Store, bodies: &[(i64, String)]) -> Result<HashMap<i64, (String, Vec<ChatMentionView>)>, sqlx::Error> {
+    let mut stored: HashMap<i64, Vec<ChatMentionView>> = HashMap::new();
+    if !bodies.is_empty() {
+        let mut qb = QueryBuilder::<Sqlite>::new("SELECT chat_id, start, length, account_id FROM community_chat_mentions WHERE chat_id IN (");
+        let mut sep = qb.separated(", ");
+        for (id, _) in bodies {
+            sep.push_bind(*id);
+        }
+        qb.push(") ORDER BY chat_id, start");
+        for row in qb.build().fetch_all(&store.readers).await? {
+            stored.entry(row.try_get("chat_id")?).or_default().push(ChatMentionView {
+                start: usize::try_from(row.try_get::<i64, _>("start")?).unwrap_or(usize::MAX),
+                length: usize::try_from(row.try_get::<i64, _>("length")?).unwrap_or(0),
+                account_id: row.try_get("account_id")?,
+            });
+        }
+    }
+    let mentioned: Vec<String> = stored.values().flatten().filter_map(|mention| mention.account_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let names = resolve_public_names(store, &mentioned).await?;
+    Ok(bodies
+        .iter()
+        .map(|(id, body)| (*id, render_mentions(body, stored.get(id).map_or(&[][..], Vec::as_slice), &names, DEFAULT_USER_DISPLAY_NAME)))
+        .collect())
+}
+
+fn push_live_calls_of(qb: &mut QueryBuilder<Sqlite>, viewer_key: &str, cutoff_ms: i64) {
+    qb.push("SELECT c.chat_id FROM community_chat_calls c JOIN community_chat_messages m ON m.id = c.chat_id WHERE m.deleted_at_ms IS NULL AND m.hidden = 0 AND m.created_at_ms > ");
+    qb.push_bind(cutoff_ms);
+    qb.push(" AND c.account_id = ");
+    qb.push_bind(viewer_key.to_owned());
+    qb.push(" AND (m.account_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_mutes mu WHERE mu.account_id = c.account_id AND mu.muted_account_id = m.account_id))");
+}
+
+pub(crate) async fn list_unseen_calls(store: &Store, viewer: AccountId, now_ms: i64) -> Result<Vec<i64>, sqlx::Error> {
+    let mut qb = QueryBuilder::<Sqlite>::new("");
+    push_live_calls_of(&mut qb, &viewer.to_base64url(), now_ms - CHAT_RETENTION_MS);
+    qb.push(" AND c.seen_at_ms IS NULL ORDER BY c.chat_id");
+    qb.build_query_scalar().fetch_all(&store.readers).await
+}
+
+pub(crate) async fn mark_calls_seen(store: &Store, viewer: AccountId, ids: Vec<i64>, now_ms: i64) -> Result<Option<LiveRecord>, sqlx::Error> {
+    let viewer_key = viewer.to_base64url();
+    let requested = serde_json::json!(ids).to_string();
+    store
+        .synced(move |connection| {
+            Box::pin(async move {
+                let mut seen: Vec<i64> = sqlx::query_scalar(
+                    "UPDATE community_chat_calls SET seen_at_ms = $2 WHERE account_id = $1 AND seen_at_ms IS NULL AND chat_id IN (SELECT value FROM json_each($3)) RETURNING chat_id",
+                )
+                .bind(&viewer_key)
+                .bind(now_ms)
+                .bind(&requested)
+                .fetch_all(&mut *connection)
+                .await?;
+                if seen.is_empty() {
+                    return Ok(Verdict::Rollback(None));
+                }
+                seen.sort_unstable();
+                let payload = serde_json::json!({ "ids": seen }).to_string();
+                let live_event = insert_live_event_in(connection, "chat_calls_seen", Some(&viewer_key), None, &payload, now_ms).await?;
+                Ok(Verdict::Commit(Some(live_event)))
+            })
+        })
+        .await
+}
+
+async fn is_live_account_in(connection: &mut SqliteConnection, account_key: &str) -> Result<bool, sqlx::Error> {
+    let Ok(account) = AccountId::from_base64url(account_key) else {
+        return Ok(false);
+    };
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a WHERE a.id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = a.id))")
+        .bind(account.as_bytes().as_slice())
+        .fetch_one(connection)
+        .await
+}
+
+async fn record_mentions_and_calls_in(
+    connection: &mut SqliteConnection,
+    chat_id: i64,
+    author_key: &str,
+    mentions: Vec<ChatMentionView>,
+    reply_author: Option<String>,
+) -> Result<(), sqlx::Error> {
+    let mut called = BTreeSet::new();
+    if let Some(account) = reply_author
+        && is_live_account_in(connection, &account).await?
+    {
+        called.insert(account);
+    }
+    for mention in mentions {
+        let account = match mention.account_id {
+            Some(account) if is_live_account_in(connection, &account).await? => Some(account),
+            _ => None,
+        };
+        sqlx::query("INSERT INTO community_chat_mentions (chat_id, start, length, account_id) VALUES ($1, $2, $3, $4)")
+            .bind(chat_id)
+            .bind(i64::try_from(mention.start).unwrap_or(i64::MAX))
+            .bind(i64::try_from(mention.length).unwrap_or(i64::MAX))
+            .bind(&account)
+            .execute(&mut *connection)
+            .await?;
+        called.extend(account);
+    }
+    called.remove(author_key);
+    for account in called {
+        sqlx::query("INSERT INTO community_chat_calls (account_id, chat_id, seen_at_ms) VALUES ($1, $2, NULL)")
+            .bind(account)
+            .bind(chat_id)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn project_chat_messages(
@@ -153,6 +274,23 @@ async fn project_chat_messages(
         }
     }
 
+    let bodies: Vec<(i64, String)> = rows
+        .iter()
+        .map(|row| (row.id, row.body.clone()))
+        .chain(reply_targets.iter().map(|(id, target)| (*id, target.body.clone())))
+        .collect();
+    let rendered = render_chat_bodies(store, &bodies).await?;
+
+    let mut call_qb = QueryBuilder::<Sqlite>::new("");
+    push_live_calls_of(&mut call_qb, &viewer_key, cutoff_ms);
+    call_qb.push(" AND c.chat_id IN (");
+    let mut sep = call_qb.separated(", ");
+    for row in &rows {
+        sep.push_bind(row.id);
+    }
+    call_qb.push(")");
+    let calling_ids: HashSet<i64> = call_qb.build_query_scalar().fetch_all(&store.readers).await?.into_iter().collect();
+
     let mut active_sanctions: HashMap<String, ChatAuthorSanctionView> = HashMap::new();
     if viewer_is_operator {
         let authors: Vec<String> = rows
@@ -203,7 +341,7 @@ async fn project_chat_messages(
                     ChatReplyView::Available {
                         id: rid,
                         author_name: target.author_name_snapshot.clone(),
-                        excerpt: chat_reply_excerpt(&target.body),
+                        excerpt: chat_reply_excerpt(rendered.get(&rid).map_or(target.body.as_str(), |(body, _)| body)),
                     }
                 }
                 _ => ChatReplyView::Unavailable { id: Some(rid) },
@@ -213,6 +351,7 @@ async fn project_chat_messages(
             } else {
                 None
             };
+            let (body, mentions) = rendered.get(&row.id).cloned().unwrap_or((row.body, Vec::new()));
             ChatMessageView {
                 id: row.id,
                 account_id: row.account_id,
@@ -221,7 +360,9 @@ async fn project_chat_messages(
                 author_level: summary.map(|item| item.level),
                 author_attendance_days: summary.map(|item| item.attendance_days),
                 is_mine,
-                body: row.body,
+                body,
+                mentions,
+                calls_me: calling_ids.contains(&row.id),
                 hidden: row.hidden,
                 vote_count: row.vote_count,
                 voted,
@@ -296,10 +437,10 @@ pub(crate) async fn send_chat(
     author: AccountId,
     author_name: String,
     author_is_operator: bool,
-    body: String,
-    reply_to_id: Option<i64>,
+    outgoing: OutgoingChat,
     now_ms: i64,
 ) -> Result<CreatedChat, CommunityWriteError> {
+    let OutgoingChat { body, mentions, reply_to_id } = outgoing;
     let author_key = author.to_base64url();
     let cutoff_ms = now_ms - CHAT_RETENTION_MS;
     store
@@ -322,22 +463,16 @@ pub(crate) async fn send_chat(
                 }
                 purge_expired_chat_in(connection, cutoff_ms).await?;
 
-                let reply_to = if let Some(target_id) = reply_to_id {
-                    let target = sqlx::query(
-                        "SELECT account_id, author_name_snapshot, body, hidden, deleted_at_ms, created_at_ms FROM community_chat_messages WHERE id = $1",
+                let reply_author = if let Some(target_id) = reply_to_id {
+                    let target: Option<(Option<String>, i64, Option<i64>, i64)> = sqlx::query_as(
+                        "SELECT account_id, hidden, deleted_at_ms, created_at_ms FROM community_chat_messages WHERE id = $1",
                     )
                     .bind(target_id)
                     .fetch_optional(&mut *connection)
                     .await?;
-                    let Some(target) = target else {
+                    let Some((target_account, hidden, deleted_at_ms, target_created_at_ms)) = target else {
                         return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                     };
-                    let target_account: Option<String> = target.try_get("account_id")?;
-                    let target_author_name: String = target.try_get("author_name_snapshot")?;
-                    let target_body: String = target.try_get("body")?;
-                    let hidden: i64 = target.try_get("hidden")?;
-                    let deleted_at_ms: Option<i64> = target.try_get("deleted_at_ms")?;
-                    let target_created_at_ms: i64 = target.try_get("created_at_ms")?;
                     if deleted_at_ms.is_some() || hidden != 0 || target_created_at_ms <= cutoff_ms {
                         return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                     }
@@ -347,15 +482,12 @@ pub(crate) async fn send_chat(
                     {
                         return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                     }
-                    Some(ChatReplyView::Available {
-                        id: target_id,
-                        author_name: target_author_name,
-                        excerpt: chat_reply_excerpt(&target_body),
-                    })
+                    target_account
                 } else {
                     None
                 };
 
+                let author_name = current_nickname_in(connection, author, author_name).await?;
                 let id: i64 = sqlx::query_scalar(
                     "INSERT INTO community_chat_messages (account_id, author_name_snapshot, body, hidden, deleted_at_ms, created_at_ms, reply_to_id, vote_count) VALUES ($1, $2, $3, 0, NULL, $4, $5, 0) RETURNING id",
                 )
@@ -366,30 +498,10 @@ pub(crate) async fn send_chat(
                 .bind(reply_to_id)
                 .fetch_one(&mut *connection)
                 .await?;
+                record_mentions_and_calls_in(connection, id, &author_key, mentions, reply_author).await?;
                 let payload = serde_json::json!({ "id": id }).to_string();
                 let live_event = insert_live_event_in(connection, "chat", None, None, &payload, now_ms).await?;
-                let summary = if author_is_operator {
-                    None
-                } else {
-                    Some(load_author_level_summary_in(connection, author).await?)
-                };
-                let message = ChatMessageView {
-                    id,
-                    account_id: Some(author_key),
-                    author_name,
-                    author_is_operator,
-                    author_level: summary.map(|item| item.level),
-                    author_attendance_days: summary.map(|item| item.attendance_days),
-                    is_mine: true,
-                    body,
-                    hidden: false,
-                    vote_count: 0,
-                    voted: false,
-                    reply_to,
-                    author_sanction: None,
-                    created_at_ms: now_ms,
-                };
-                Ok(Verdict::Commit(Ok(CreatedChat { message, live_event })))
+                Ok(Verdict::Commit(Ok(CreatedChat { id, live_event })))
             })
         })
         .await?

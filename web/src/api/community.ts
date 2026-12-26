@@ -83,6 +83,22 @@ export interface ChatAuthorSanctionItem {
   readonly expiresAtMs: number | null;
 }
 
+export interface ChatMention {
+  readonly start: number;
+  readonly length: number;
+  readonly accountId: string | null;
+}
+
+export interface ChatMentionInput {
+  readonly accountId: string;
+  readonly start: number;
+  readonly length: number;
+}
+
+export interface ChatCalls {
+  readonly unseenIds: readonly number[];
+}
+
 export interface ChatMessageItem {
   readonly id: number;
   readonly accountId: string | null;
@@ -97,6 +113,8 @@ export interface ChatMessageItem {
   readonly voteCount: number;
   readonly voted: boolean;
   readonly replyTo: ChatReplyItem | null;
+  readonly mentions: readonly ChatMention[];
+  readonly callsMe: boolean;
   readonly authorSanction?: ChatAuthorSanctionItem | null;
 }
 
@@ -396,12 +414,25 @@ export function fetchChatMessages(
 export function sendChatMessage(
   body: string,
   replyToId?: number | null,
+  mentions: readonly ChatMentionInput[] = [],
 ): Promise<{ message: ChatMessageItem; eventId: number }> {
   return sendJson<{ message: ChatMessageItem; eventId: number }>(
     "POST",
     "/v1/community/chat",
-    JSON.stringify(replyToId != null ? { body, replyToId } : { body }),
+    JSON.stringify({
+      body,
+      ...(replyToId != null ? { replyToId } : {}),
+      ...(mentions.length > 0 ? { mentions } : {}),
+    }),
   );
+}
+
+export function fetchChatCalls(signal?: AbortSignal): Promise<ChatCalls> {
+  return getJson<ChatCalls>("/v1/community/chat/calls", signal);
+}
+
+export function postChatCallsSeen(ids: readonly number[]): Promise<void> {
+  return sendNoContent("POST", "/v1/community/chat/calls/seen", JSON.stringify({ ids }));
 }
 
 export function toggleChatVote(id: number): Promise<{ voted: boolean; voteCount: number }> {

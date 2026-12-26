@@ -1,9 +1,11 @@
-import type { Page, Request } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 import type { Role } from "../../src/api/generated/contract/Role";
 import {
   COMMUNITY_DISCLAIMER,
   type ChatAuthorSanctionItem,
   type ChatListResponse,
+  type ChatMention,
+  type ChatMentionInput,
   type ChatMessageItem,
   type CommentItem,
   type CommunityProfile,
@@ -34,6 +36,8 @@ import {
   makeSampleBroadcast,
   makeSamplePost,
   materializeChatSeed,
+  mentionIn,
+  renderMentions,
   resolveAccountDisplayName,
   resolveAuthorAttendanceDays,
   resolveAuthorLevel,
@@ -42,12 +46,14 @@ import {
 import type { PublicSession } from "./public-mode-data";
 import type { FixtureReply, Scenario } from "./scenario";
 
-export { type ChatMessageSeed, makeSampleBroadcast, makeSamplePost };
+export { type ChatMessageSeed, makeSampleBroadcast, makeSamplePost, mentionIn };
 
 export interface CommunityFixtureOptions {
   readonly session?: PublicSession | null;
   readonly accountId?: string;
   readonly nickname?: string | null;
+  readonly providerName?: string | null;
+  readonly names?: Readonly<Record<string, string>>;
   readonly roles?: readonly Role[];
   readonly posts?: readonly PostItem[];
   readonly comments?: Readonly<Record<string, readonly CommentItem[]>>;
@@ -71,10 +77,39 @@ const failure = (status: number, code: string, message: string): FixtureReply =>
   body: { code, message },
 });
 
+const NICKNAME_MAX_CHARS = 12;
+const RESERVED_NICKNAMES = ["운영자", "관리자"];
+const MAX_CALLED_ACCOUNTS = 3;
+const NO_MUTES: ReadonlyMap<string, MutedAccountItem> = new Map();
+
+export interface SeatOptions {
+  readonly accountId: string;
+  readonly nickname: string | null;
+  readonly providerName?: string | null;
+}
+
+interface Viewer {
+  readonly accountId: string;
+  readonly providerName: string | null;
+  chosenNickname: string | null;
+  readonly roles: readonly Role[];
+}
+
+const validMentions = (body: string, mentions: readonly ChatMentionInput[]): boolean => {
+  const chars = Array.from(body);
+  let end = 0;
+  for (const mention of [...mentions].sort((a, b) => a.start - b.start)) {
+    if (mention.start < end || mention.length < 2 || mention.start + mention.length > chars.length || chars[mention.start] !== "@") return false;
+    end = mention.start + mention.length;
+  }
+  return new Set(mentions.map((mention) => mention.accountId)).size <= MAX_CALLED_ACCOUNTS;
+};
+
+const nicknameRequired = () => failure(400, "nickname_required", "닉네임을 먼저 설정해 주세요");
+
 export class CommunityFixture {
   readonly accountId: string;
   readonly roles: readonly Role[];
-  nickname: string | null;
   onlineCount: number;
   readonly posts: PostItem[];
   readonly comments = new Map<string, CommentItem[]>();
@@ -100,6 +135,10 @@ export class CommunityFixture {
     q: string | null;
   }> = [];
 
+  private readonly primary: Viewer;
+  private readonly seats = new WeakMap<BrowserContext, Viewer>();
+  private readonly names = new Map<string, string>();
+  private readonly seenCalls = new Map<string, Set<number>>();
   private readonly nowFn: () => number;
   private readonly liveEvents: LiveEventRecord[] = [];
   private readonly liveWaiters = new Set<() => void>();
@@ -118,7 +157,15 @@ export class CommunityFixture {
   constructor(private readonly scenario: Scenario, options: CommunityFixtureOptions = {}) {
     this.accountId = options.accountId ?? "acct-user-1";
     this.roles = options.roles ?? [];
-    this.nickname = options.nickname === undefined ? "개미투자자" : options.nickname;
+    const nickname = options.nickname === undefined ? "개미투자자" : options.nickname;
+    this.primary = {
+      accountId: this.accountId,
+      providerName: options.providerName === undefined ? nickname : options.providerName,
+      chosenNickname: nickname,
+      roles: this.roles,
+    };
+    for (const [accountId, name] of Object.entries(options.names ?? {})) this.names.set(accountId, name);
+    if (nickname !== null) this.names.set(this.accountId, nickname);
     this.onlineCount = options.onlineCount ?? 12;
     this.nowFn = options.now ?? (() => Date.now());
     this.posts = (options.posts ?? []).map((p) => ({ ...p }));
@@ -159,13 +206,56 @@ export class CommunityFixture {
     return this.roles.includes("operator");
   }
 
+  get nickname(): string | null {
+    return this.primary.chosenNickname;
+  }
+
+  async seat(context: BrowserContext, options: SeatOptions): Promise<void> {
+    this.seats.set(context, {
+      accountId: options.accountId,
+      providerName: options.providerName === undefined ? options.nickname : options.providerName,
+      chosenNickname: options.nickname,
+      roles: [],
+    });
+    if (options.nickname !== null) this.names.set(options.accountId, options.nickname);
+    await this.scenario.install(context);
+  }
+
+  private viewerOf(request: Request): Viewer {
+    return this.seats.get(request.frame().page().context()) ?? this.primary;
+  }
+
+  private mutesOf(viewer: Viewer): ReadonlyMap<string, MutedAccountItem> {
+    return viewer === this.primary ? this.mutedAccounts : NO_MUTES;
+  }
+
+  private callsViewer(message: ChatMessageItem, viewer: Viewer): boolean {
+    if (message.hidden || message.accountId === viewer.accountId) return false;
+    if (message.accountId !== null && this.mutesOf(viewer).has(message.accountId)) return false;
+    const targetId = this.chatReplyTargetIds.get(message.id);
+    return message.mentions.some((mention) => mention.accountId === viewer.accountId)
+      || this.chatMessages.some((target) => target.id === targetId && target.accountId === viewer.accountId);
+  }
+
+  private unseenCallIds(viewer: Viewer): number[] {
+    const seen = this.seenCalls.get(viewer.accountId);
+    return this.chatMessages
+      .filter((message) => this.callsViewer(message, viewer) && !seen?.has(message.id))
+      .map((message) => message.id)
+      .sort((a, b) => a - b);
+  }
+
+  private shown(message: ChatMessageItem): { readonly body: string; readonly mentions: readonly ChatMention[] } {
+    return renderMentions(message.body, message.mentions, (accountId) => this.names.get(accountId));
+  }
+
   get liveWaitingCount(): number {
     return this.liveWaiters.size;
   }
 
-  pushLiveEvent(event: string, data: unknown): number {
+  pushLiveEvent(event: string, data: unknown, target?: string): number {
     const id = this.nextEventId++;
-    this.liveEvents.push({ id, event, data });
+    this.liveEvents.push({ id, event, data, ...(target === undefined ? {} : { target }) });
     for (const wake of [...this.liveWaiters]) wake();
     return id;
   }
@@ -179,13 +269,16 @@ export class CommunityFixture {
     const id = this.nextChatId++;
     const item = materializeChatSeed(message, id, this.chatReplyTargetIds);
     this.chatMessages.push(item);
-    const decorated = this.decorateChatMessage(item, false);
-    const eventId = this.pushLiveEvent("chat", {
-      message: decorated,
-      eventId: this.nextEventId,
-    });
-    void eventId;
+    const decorated = this.decorateChatMessage(item, this.primary);
+    this.pushLiveEvent("chat", { message: decorated, eventId: this.nextEventId });
     return decorated;
+  }
+
+  deleteChatMessage(id: number): void {
+    const index = this.chatMessages.findIndex((message) => message.id === id);
+    if (index < 0) throw new Error(`없는 채팅 메시지: ${id}`);
+    this.chatMessages[index] = { ...this.chatMessages[index]!, hidden: true };
+    this.pushLiveEvent("chat_deleted", { id });
   }
 
   resetChatCooldown(): void {
@@ -210,7 +303,7 @@ export class CommunityFixture {
     const defaultSession: PublicSession = {
       provider: "google",
       createdAt: Math.floor(this.scenario.now / 1000) - 1800,
-      nickname: this.nickname,
+      nickname: this.primary.providerName,
     };
     this.scenario.publicMode.enable(initialSession === undefined ? defaultSession : initialSession);
     this.scenario.onClose(() => this.close());
@@ -224,13 +317,15 @@ export class CommunityFixture {
           body: { error: { code: "signed_out", message: "로그인이 필요합니다", reason: null, retryAt: null, manualActionRequired: false } },
         };
       }
+      const viewer = this.viewerOf(request);
       return {
         body: {
           ...current,
-          account: this.accountId,
-          nickname: this.nickname,
-          catalogEditor: this.roles.includes("catalog_editor") || this.isOperator,
-          roles: [...this.roles],
+          account: viewer.accountId,
+          nickname: viewer.providerName,
+          chosenNickname: viewer.chosenNickname,
+          catalogEditor: viewer.roles.includes("catalog_editor") || viewer.roles.includes("operator"),
+          roles: [...viewer.roles],
         },
       };
     });
@@ -240,8 +335,10 @@ export class CommunityFixture {
         if (request.method() !== "PUT") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
         const payload = request.postDataJSON() as { nickname?: string };
         const cleaned = (payload.nickname ?? "").trim();
-        if ([...cleaned].length < 2) return failure(400, "bad_request", "닉네임은 2자 이상 입력하세요");
-        this.nickname = cleaned;
+        const length = [...cleaned].length;
+        if (length < 1 || length > NICKNAME_MAX_CHARS) return failure(400, "invalid_request", "닉네임은 1자 이상 12자 이하여야 합니다");
+        if (RESERVED_NICKNAMES.some((reserved) => cleaned.includes(reserved))) return failure(400, "invalid_request", "사용할 수 없는 예약 닉네임입니다");
+        this.rename(this.viewerOf(request), cleaned);
         return { body: { nickname: cleaned } };
       }),
     );
@@ -277,6 +374,8 @@ export class CommunityFixture {
       (request) => this.requireSession(() => this.handleProfile(request)),
     );
     this.scenario.on("/v1/community/chat", (request) => this.requireSession(() => this.handleChatCollection(request)));
+    this.scenario.on("/v1/community/chat/calls", (request) => this.requireSession(() => ({ body: { unseenIds: this.unseenCallIds(this.viewerOf(request)) } })));
+    this.scenario.on("/v1/community/chat/calls/seen", (request) => this.requireSession(() => this.handleCallsSeen(request)));
     this.scenario.on(
       (url) => /^\/v1\/community\/chat\/\d+\/vote$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleChatVote(request)),
@@ -327,9 +426,36 @@ export class CommunityFixture {
     );
   }
 
+  private rename(viewer: Viewer, nickname: string): void {
+    viewer.chosenNickname = nickname;
+    this.names.set(viewer.accountId, nickname);
+    for (const [index, message] of this.chatMessages.entries()) {
+      if (message.accountId === viewer.accountId) this.chatMessages[index] = { ...message, authorName: nickname };
+    }
+    for (const [index, post] of this.posts.entries()) {
+      if (post.authorAccount === viewer.accountId) this.posts[index] = { ...post, authorName: nickname };
+    }
+    for (const list of this.comments.values()) {
+      for (const [index, comment] of list.entries()) {
+        if (comment.authorAccount === viewer.accountId) list[index] = { ...comment, authorName: nickname };
+      }
+    }
+  }
+
+  private handleCallsSeen(request: Request): FixtureReply {
+    if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+    const viewer = this.viewerOf(request);
+    const { ids = [] } = request.postDataJSON() as { ids?: readonly number[] };
+    const newlySeen = this.unseenCallIds(viewer).filter((id) => ids.includes(id));
+    this.seenCalls.set(viewer.accountId, new Set([...(this.seenCalls.get(viewer.accountId) ?? []), ...newlySeen]));
+    if (newlySeen.length > 0) this.pushLiveEvent("chat_calls_seen", { ids: newlySeen }, viewer.accountId);
+    return { status: 204 };
+  }
+
   private async handleLiveSse(request: Request): Promise<FixtureReply> {
     if (this.closed) return { status: 204 };
     const page = request.frame().page();
+    const viewer = this.viewerOf(request);
     if (!this.pageLiveCursor.has(page)) {
       const connectionId = `conn-${this.nextConnId++}`;
       const cursor = this.liveEvents.at(-1)?.id ?? 0;
@@ -338,7 +464,7 @@ export class CommunityFixture {
       return { text };
     }
     const baselineId = this.pageLiveCursor.get(page) ?? 0;
-    const immediate = this.filterLiveEventsForViewer(this.liveEvents.filter((e) => e.id > baselineId));
+    const immediate = this.filterLiveEventsForViewer(this.liveEvents.filter((e) => e.id > baselineId), viewer);
     if (immediate.length > 0) {
       this.pageLiveCursor.set(page, this.liveEvents.at(-1)!.id);
       return { text: formatSseEvents(immediate) };
@@ -358,7 +484,7 @@ export class CommunityFixture {
         const rawPending = this.liveEvents.filter((e) => e.id > baselineId);
         if (rawPending.length > 0) {
           this.pageLiveCursor.set(page, rawPending.at(-1)!.id);
-          const pending = this.filterLiveEventsForViewer(rawPending);
+          const pending = this.filterLiveEventsForViewer(rawPending, viewer);
           if (pending.length > 0) {
             resolve({ text: formatSseEvents(pending) });
             return;
@@ -410,6 +536,8 @@ export class CommunityFixture {
       if (this.scenario.publicMode.session === null) {
         return failure(401, "unauthorized", "로그인이 필요합니다");
       }
+      const viewer = this.viewerOf(request);
+      if (viewer.chosenNickname === null) return nicknameRequired();
       const payload = request.postDataJSON() as CreatePostInput;
       const trimmedBody = (payload.body ?? "").trim();
       if (!trimmedBody) return failure(400, "bad_request", "내용을 입력하세요");
@@ -422,9 +550,9 @@ export class CommunityFixture {
         body: trimmedBody,
         symbols: [...(payload.symbols ?? [])],
         images: [],
-        authorAccount: this.accountId,
-        authorName: this.nickname ?? "익명",
-        authorIsOperator: this.isOperator,
+        authorAccount: viewer.accountId,
+        authorName: viewer.chosenNickname,
+        authorIsOperator: viewer.roles.includes("operator"),
         isMine: true,
         pinnedNotice: false,
         editorPick: false,
@@ -461,7 +589,7 @@ export class CommunityFixture {
         .map((c) => ({
           ...c,
           authorLevel: resolveAuthorLevel(this.profiles, c.authorAccount, c.authorIsOperator, c.authorLevel),
-          isMine: c.authorAccount === this.accountId,
+          isMine: c.authorAccount === this.viewerOf(request).accountId,
         }));
       const body: PostDetailResponse = { post, comments, disclaimer: COMMUNITY_DISCLAIMER };
       return { body };
@@ -496,13 +624,15 @@ export class CommunityFixture {
     const payload = request.postDataJSON() as { body?: string };
     const trimmed = (payload.body ?? "").trim();
     if (!trimmed) return failure(400, "bad_request", "댓글 내용을 입력하세요");
+    const viewer = this.viewerOf(request);
+    if (viewer.chosenNickname === null) return nicknameRequired();
     const comment: CommentItem = {
       id: `cmt-new-${this.nextCommentSeq++}`,
       postId,
       body: trimmed,
-      authorAccount: this.accountId,
-      authorName: this.nickname ?? "익명",
-      authorIsOperator: this.isOperator,
+      authorAccount: viewer.accountId,
+      authorName: viewer.chosenNickname,
+      authorIsOperator: viewer.roles.includes("operator"),
       isMine: true,
       hidden: false,
       hiddenReason: null,
@@ -623,25 +753,36 @@ export class CommunityFixture {
   private handleProfile(request: Request): FixtureReply {
     if (request.method() !== "GET") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const accountId = decodeURIComponent(new URL(request.url()).pathname.split("/")[4] ?? "");
-    return {
-      body: buildCommunityProfile({
-        accountId,
-        viewerAccountId: this.accountId,
-        viewerNickname: this.nickname,
-        viewerIsOperator: this.isOperator,
-        profiles: this.profiles,
-        chatMessages: this.chatMessages,
-        posts: this.posts,
-        comments: this.comments,
-        activeSanction: this.activeSanctionFor(accountId),
-      }),
-    };
+    const viewer = this.viewerOf(request);
+    const profile = buildCommunityProfile({
+      accountId,
+      viewerAccountId: viewer.accountId,
+      viewerNickname: viewer.chosenNickname,
+      viewerIsOperator: viewer.roles.includes("operator"),
+      profiles: this.profiles,
+      chatMessages: this.chatMessages,
+      posts: this.posts,
+      comments: this.comments,
+      activeSanction: this.activeSanctionFor(accountId),
+    });
+    const current = this.names.get(accountId);
+    return { body: current === undefined ? profile : { ...profile, displayName: current } };
   }
 
-  private decorateChatMessage(msg: ChatMessageItem, isMineOverride?: boolean): ChatMessageItem {
-    const isMine = isMineOverride !== undefined ? isMineOverride : msg.accountId === this.accountId;
+  private decorateChatMessage(msg: ChatMessageItem, viewer: Viewer): ChatMessageItem {
+    const isOperator = viewer.roles.includes("operator");
+    const replyTo = resolveChatReplyTo({
+      msg,
+      replyTargetIds: this.chatReplyTargetIds,
+      chatMessages: this.chatMessages,
+      isOperator,
+      mutedAccounts: this.mutesOf(viewer),
+    });
+    const target = replyTo?.status === "available" ? this.chatMessages.find((item) => item.id === replyTo.id) : undefined;
     const base: ChatMessageItem = {
       ...msg,
+      ...this.shown(msg),
+      callsMe: this.callsViewer(msg, viewer),
       authorLevel: resolveAuthorLevel(this.profiles, msg.accountId, msg.authorIsOperator, msg.authorLevel),
       authorAttendanceDays: resolveAuthorAttendanceDays(
         this.profiles,
@@ -649,17 +790,11 @@ export class CommunityFixture {
         msg.authorIsOperator,
         msg.authorAttendanceDays,
       ),
-      isMine,
+      isMine: msg.accountId === viewer.accountId,
       voted: this.votedChatIds.has(msg.id),
-      replyTo: resolveChatReplyTo({
-        msg,
-        replyTargetIds: this.chatReplyTargetIds,
-        chatMessages: this.chatMessages,
-        isOperator: this.isOperator,
-        mutedAccounts: this.mutedAccounts,
-      }),
+      replyTo: target !== undefined && replyTo?.status === "available" ? { ...replyTo, excerpt: this.shown(target).body.slice(0, 80) } : replyTo,
     };
-    if (this.isOperator) {
+    if (isOperator) {
       return { ...base, authorSanction: this.activeSanctionFor(msg.accountId) };
     }
     const { authorSanction: _omitted, ...withoutSanction } = base;
@@ -667,31 +802,33 @@ export class CommunityFixture {
     return withoutSanction;
   }
 
-  private filterLiveEventsForViewer(events: readonly LiveEventRecord[]): LiveEventRecord[] {
+  private filterLiveEventsForViewer(events: readonly LiveEventRecord[], viewer: Viewer): LiveEventRecord[] {
     return filterLiveEventsForViewer({
-      events,
-      isOperator: this.isOperator,
-      mutedAccounts: this.mutedAccounts,
+      events: events.filter((event) => event.target === undefined || event.target === viewer.accountId),
+      isOperator: viewer.roles.includes("operator"),
+      mutedAccounts: this.mutesOf(viewer),
       chatMessages: this.chatMessages,
-      decorateChat: (msg, isMineOverride) => this.decorateChatMessage(msg, isMineOverride),
+      decorateChat: (msg) => this.decorateChatMessage(msg, viewer),
     });
   }
 
   private handleChatCollection(request: Request): FixtureReply {
+    const viewer = this.viewerOf(request);
     if (request.method() === "GET") {
       const url = new URL(request.url());
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const beforeParam = url.searchParams.get("before");
       const before = beforeParam ? Number(beforeParam) : null;
+      const mutes = this.mutesOf(viewer);
       const visible = this.chatMessages
         .filter(
           (m) =>
             !m.hidden &&
             (before === null || m.id < before) &&
-            (this.isOperator || m.accountId === null || !this.mutedAccounts.has(m.accountId)),
+            (viewer.roles.includes("operator") || m.accountId === null || !mutes.has(m.accountId)),
         )
         .slice(-limit)
-        .map((m) => this.decorateChatMessage(m));
+        .map((m) => this.decorateChatMessage(m, viewer));
       const body: ChatListResponse = { messages: visible, onlineCount: this.onlineCount };
       return { body };
     }
@@ -700,36 +837,39 @@ export class CommunityFixture {
       if (this.scenario.publicMode.session === null) {
         return failure(401, "unauthorized", "로그인이 필요합니다");
       }
+      if (viewer.chosenNickname === null) return nicknameRequired();
       const activeSanction = this.sanctions.find(
         (s) =>
-          s.accountId === this.accountId &&
+          s.accountId === viewer.accountId &&
           s.active &&
           (s.expiresAtMs === null || s.expiresAtMs > this.nowFn()),
       );
       if (activeSanction) {
         return failure(403, "sanctioned", `활동이 제한되었습니다: ${activeSanction.reason}`);
       }
-      const payload = request.postDataJSON() as { body?: string; replyToId?: number | null };
+      const payload = request.postDataJSON() as { body?: string; replyToId?: number | null; mentions?: readonly ChatMentionInput[] };
       const trimmed = (payload.body ?? "").trim();
       if (!trimmed) return failure(400, "bad_request", "메시지를 입력하세요");
       if ([...trimmed].length > CHAT_MAX_CHARS) {
         return failure(400, "bad_request", `채팅은 ${CHAT_MAX_CHARS}자 이내로 입력해 주세요`);
       }
+      const mentions = payload.mentions ?? [];
+      if (!validMentions(trimmed, mentions)) return failure(400, "invalid_request", "부르기 자리가 맞지 않습니다");
       const now = this.nowFn();
-      const prev = this.lastChatSentAt.get(this.accountId) ?? 0;
+      const prev = this.lastChatSentAt.get(viewer.accountId) ?? 0;
       if (now - prev < CHAT_COOLDOWN_MS) {
         return failure(429, "rate_limited", "채팅은 3초 간격으로 보낼 수 있습니다");
       }
-      this.lastChatSentAt.set(this.accountId, now);
+      this.lastChatSentAt.set(viewer.accountId, now);
       const id = this.nextChatId++;
       if (typeof payload.replyToId === "number") {
         this.chatReplyTargetIds.set(id, payload.replyToId);
       }
       const message: ChatMessageItem = {
         id,
-        accountId: this.accountId,
-        authorName: this.nickname ?? "익명",
-        authorIsOperator: this.isOperator,
+        accountId: viewer.accountId,
+        authorName: viewer.chosenNickname,
+        authorIsOperator: viewer.roles.includes("operator"),
         isMine: true,
         body: trimmed,
         hidden: false,
@@ -737,12 +877,13 @@ export class CommunityFixture {
         voteCount: 0,
         voted: false,
         replyTo: null,
+        mentions: [...mentions].sort((a, b) => a.start - b.start),
+        callsMe: false,
       };
       this.chatMessages.push(message);
-      const decoratedSelf = this.decorateChatMessage(message, true);
-      const decoratedBroadcast = this.decorateChatMessage(message, false);
+      const decoratedSelf = this.decorateChatMessage(message, viewer);
       const eventId = this.pushLiveEvent("chat", {
-        message: decoratedBroadcast,
+        message: decoratedSelf,
         eventId: this.nextEventId,
       });
       return { status: 201, body: { message: decoratedSelf, eventId } };

@@ -3,6 +3,7 @@ import {
   type BroadcastKind,
   type BroadcastSeverity,
   type ChatAuthorSanctionItem,
+  type ChatMention,
   type ChatMessageItem,
   type ChatReplyItem,
   type InboxNotificationItem,
@@ -22,6 +23,7 @@ export type LiveEvent =
   | { readonly type: "chat"; readonly message: ChatMessageItem; readonly eventId?: number }
   | { readonly type: "chat_deleted"; readonly id: number }
   | { readonly type: "chat_voted"; readonly id: number; readonly voteCount: number }
+  | { readonly type: "chat_calls_seen"; readonly ids: readonly number[] }
   | { readonly type: "broadcast"; readonly broadcast: BroadcastItem }
   | { readonly type: "broadcast_retracted"; readonly id: string }
   | { readonly type: "broadcast_dismissed"; readonly id: string }
@@ -162,6 +164,24 @@ function parseChatAuthorSanctionItem(raw: unknown): ChatAuthorSanctionItem | nul
   };
 }
 
+function parseChatMentions(raw: unknown): readonly ChatMention[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const mentions: ChatMention[] = [];
+  for (const item of raw) {
+    if (
+      !isRecord(item) ||
+      typeof item.start !== "number" ||
+      typeof item.length !== "number" ||
+      !isNullableString(item.accountId)
+    ) {
+      return null;
+    }
+    mentions.push({ start: item.start, length: item.length, accountId: item.accountId });
+  }
+  return mentions;
+}
+
 function parseEventId(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return raw;
   if (typeof raw === "string") {
@@ -191,7 +211,8 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
   const voteCount = raw.voteCount === undefined ? 0 : typeof raw.voteCount === "number" ? raw.voteCount : null;
   const voted = raw.voted === undefined ? false : typeof raw.voted === "boolean" ? raw.voted : null;
   const replyTo = parseChatReplyItem(raw.replyTo);
-  if (voteCount === null || voted === null || replyTo === undefined) return null;
+  const mentions = parseChatMentions(raw.mentions);
+  if (voteCount === null || voted === null || replyTo === undefined || mentions === null) return null;
   const authorSanction = parseChatAuthorSanctionItem(raw.authorSanction);
   const authorLevel = parseOptionalNullableNumber(raw.authorLevel);
   const authorAttendanceDays = parseOptionalNullableNumber(raw.authorAttendanceDays);
@@ -210,6 +231,8 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
     voteCount,
     voted,
     replyTo,
+    mentions,
+    callsMe: raw.callsMe === true,
     ...(authorSanction !== undefined ? { authorSanction } : {}),
   };
 }
@@ -290,6 +313,10 @@ function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): Li
       if (typeof parsed.id !== "number" || typeof parsed.voteCount !== "number") return null;
       return { type: "chat_voted", id: parsed.id, voteCount: parsed.voteCount };
     }
+    case "chat_calls_seen": {
+      if (!Array.isArray(parsed.ids) || !parsed.ids.every((id) => typeof id === "number")) return null;
+      return { type: "chat_calls_seen", ids: parsed.ids };
+    }
     case "broadcast": {
       const candidate = isRecord(parsed.broadcast) ? parsed.broadcast : parsed;
       const broadcast = parseBroadcastItem(candidate);
@@ -367,6 +394,7 @@ const NAMED_SSE_EVENTS = [
   "chat",
   "chat_deleted",
   "chat_voted",
+  "chat_calls_seen",
   "broadcast",
   "broadcast_retracted",
   "broadcast_dismissed",

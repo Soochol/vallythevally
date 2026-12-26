@@ -2,14 +2,14 @@ use super::super::level::{
     ATTENDANCE_POINTS, COMMENT_POINTS, DAILY_WRITING_CAP, LevelProgress, POST_POINTS, SYMBOL_NOTE_POINTS, level_for_score,
 };
 use super::super::model::{ChatAuthorSanctionView, CommunityProfileResponse, MyLevelResponse};
-use super::{parse_sanction_view_row, resolve_fallback_display_names};
+use super::{parse_sanction_view_row, resolve_public_names};
 use crate::store::Store;
 use contract::ticket::AccountId;
 use domain::KstTime;
 use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 
-const DEFAULT_USER_DISPLAY_NAME: &str = "사용자";
+pub(super) const DEFAULT_USER_DISPLAY_NAME: &str = "사용자";
 const DEFAULT_OPERATOR_DISPLAY_NAME: &str = "리트레이딩 운영";
 const BATCH_CHUNK_SIZE: usize = 250;
 
@@ -245,18 +245,10 @@ pub(crate) async fn load_author_levels_batch(
     Ok(out)
 }
 
-async fn resolve_profile_display_name(
-    store: &Store,
-    account_key: &str,
-    nickname: Option<String>,
-    is_operator: bool,
-) -> Result<String, sqlx::Error> {
-    if let Some(clean) = nickname.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()) {
-        return Ok(clean);
-    }
+async fn resolve_profile_display_name(store: &Store, account_key: &str, is_operator: bool) -> Result<String, sqlx::Error> {
     let keys = [account_key.to_owned()];
-    if let Some(clean) = resolve_fallback_display_names(store, &keys).await?.remove(account_key) {
-        return Ok(clean);
+    if let Some(name) = resolve_public_names(store, &keys).await?.remove(account_key) {
+        return Ok(name);
     }
     if is_operator {
         Ok(DEFAULT_OPERATOR_DISPLAY_NAME.to_owned())
@@ -287,19 +279,19 @@ pub(crate) async fn load_community_profile(
     now_ms: i64,
     operators: &HashSet<AccountId>,
 ) -> Result<Option<CommunityProfileResponse>, sqlx::Error> {
-    let account_row: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT a.nickname FROM accounts a WHERE a.id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = a.id)",
+    let account_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM accounts a WHERE a.id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = a.id))",
     )
     .bind(target.as_bytes().as_slice())
-    .fetch_optional(&store.readers)
+    .fetch_one(&store.readers)
     .await?;
-    let Some((nickname,)) = account_row else {
+    if !account_exists {
         return Ok(None);
-    };
+    }
 
     let target_key = target.to_base64url();
     let is_operator = operators.contains(&target);
-    let display_name = resolve_profile_display_name(store, &target_key, nickname, is_operator).await?;
+    let display_name = resolve_profile_display_name(store, &target_key, is_operator).await?;
 
     if is_operator {
         return Ok(Some(CommunityProfileResponse {

@@ -20,6 +20,8 @@ function msg(id: number, patch: Partial<ChatMessageItem> = {}): ChatMessageItem 
     voteCount: 0,
     voted: false,
     replyTo: null,
+    mentions: [],
+    callsMe: false,
     createdAtMs: 1_700_000_000_000 + id * 1000,
     ...patch,
   };
@@ -62,5 +64,31 @@ describe("chatCache", () => {
     const afterMute = removeMutedAuthorFromChat(initial, "acct-a")!;
     expect(afterMute.messages.map((m) => m.id)).toEqual([2]);
     expect(afterMute.messages[0]?.replyTo).toEqual({ status: "unavailable", id: null });
+  });
+
+  it("이름을 바꾼 사람의 새 말이 오면 그 사람의 앞선 말과 답장 머리도 새 이름으로 바꾼다", () => {
+    const before: ChatListResponse = {
+      onlineCount: 2,
+      messages: [
+        msg(1, { accountId: "acct-a", authorName: "옛이름" }),
+        msg(2, {
+          accountId: "acct-b",
+          authorName: "밥",
+          replyTo: { status: "available", id: 1, authorName: "옛이름", excerpt: "메시지 1" },
+        }),
+      ],
+    };
+    const after = upsertChatMessage(before, msg(3, { accountId: "acct-a", authorName: "schu" }))!;
+    expect(after.messages.map((item) => item.authorName)).toEqual(["schu", "밥", "schu"]);
+    expect(after.messages[1]?.replyTo).toMatchObject({ authorName: "schu" });
+
+    const late = upsertChatMessage(after, msg(1, { accountId: "acct-a", authorName: "옛이름" }))!;
+    expect(late.messages.map((item) => item.authorName)).toEqual(["schu", "밥", "schu"]);
+  });
+
+  it("탈퇴한 사람끼리는 이름을 옮기지 않는다", () => {
+    const before: ChatListResponse = { onlineCount: 1, messages: [msg(1, { accountId: null, authorName: "탈퇴한 사용자" })] };
+    const after = upsertChatMessage(before, msg(2, { accountId: null, authorName: "다른 이름" }))!;
+    expect(after.messages.map((item) => item.authorName)).toEqual(["탈퇴한 사용자", "다른 이름"]);
   });
 });

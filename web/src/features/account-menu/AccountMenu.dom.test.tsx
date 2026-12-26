@@ -48,7 +48,7 @@ beforeEach(() => {
   useCoachStore.getState().reset();
   useServerModeStore.setState({ kind: "public" });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
-  useSessionProfileStore.setState({ nickname: null, email: null });
+  useSessionProfileStore.setState({ nickname: null, chosenNickname: null, email: null });
   useAccountStore.setState({ status: SIGNED_IN });
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKeyPresenceStore.getState().setVault({ type: "keys", count: 0 });
@@ -99,12 +99,12 @@ test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌�
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
 });
 
-test("직접 정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
+test("정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
   openMenu();
   expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")).toBeNull();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("네이버 계정 계정 메뉴");
   act(() => {
-    useUiStore.getState().setDisplayName("수진");
+    useSessionProfileStore.setState({ chosenNickname: "수진" });
   });
   expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")?.textContent).toBe("수");
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("수진 계정 메뉴");
@@ -152,7 +152,7 @@ test("Tab으로 메뉴 밖으로 나가면 메뉴가 닫힌다", () => {
 });
 
 test("시트에서는 선택한 테마가 data-selected로 표시된다", () => {
-  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, displayName: null })!;
+  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, chosenNickname: null })!;
   render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
   const pressed = screen.getAllByRole("button").filter((button) => button.getAttribute("aria-pressed") === "true");
   expect(pressed).toHaveLength(1);
@@ -475,7 +475,7 @@ test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 �
   opView.unmount();
 
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: SIGNED_IN.accountId });
-  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, displayName: null })!;
+  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, chosenNickname: null })!;
   render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
   expect(screen.queryByTestId("account-menu-level")).toBeNull();
   expect(screen.queryByTestId("account-menu-operator")).toBeNull();

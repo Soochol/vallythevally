@@ -14,8 +14,8 @@ const signedIn: AccountStatus = {
 const link = (state: KiwoomLinkStatus["state"], problem: KiwoomLinkStatus["problem"] = null): KiwoomLinkStatus =>
   ({ state, problem, message: "" }) as KiwoomLinkStatus;
 
-const view = (status: AccountStatus | null, linkStatus: KiwoomLinkStatus | null, displayName: string | null = null) =>
-  accountMenuView({ status, link: linkStatus, publicMode: true, displayName });
+const view = (status: AccountStatus | null, linkStatus: KiwoomLinkStatus | null, chosenNickname: string | null = null) =>
+  accountMenuView({ status, link: linkStatus, publicMode: true, chosenNickname });
 
 describe("accountMenuView", () => {
   it("점은 amber와 red일 때만 보인다", () => {
@@ -46,9 +46,9 @@ describe("accountMenuView", () => {
   });
 
   it("설정 단축키 힌트는 단축키가 여는 첫 설정 항목에만 붙는다", () => {
-    const local = accountMenuView({ status: { state: "local_only" }, link: null, publicMode: false, displayName: null, settingsKey: "Alt+," })!;
+    const local = accountMenuView({ status: { state: "local_only" }, link: null, publicMode: false, chosenNickname: null, settingsKey: "Alt+," })!;
     expect(local.items.map((item) => [item.id, item.hint])).toEqual([["kiwoom", "Alt+,"], ["general", null]]);
-    const withKey = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, settingsKey: "Alt+," })!;
+    const withKey = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, settingsKey: "Alt+," })!;
     expect(withKey.items.map((item) => [item.id, item.hint])).toEqual([["account", null], ["kiwoom", null], ["general", "Alt+,"]]);
     expect(view(signedIn, null)!.items.every((item) => item.hint === null)).toBe(true);
   });
@@ -62,9 +62,9 @@ describe("accountMenuView", () => {
   it("연결 카드의 둘째 줄은 연결된 상태와 제목을 되풀이하는 상태에서 없고 설명이 따로 있을 때만 있다", () => {
     expect(view(signedIn, link("connected"))!.key.detail).toBeNull();
     expect(view(signedIn, link("noKey"))!.key.detail).toBeNull();
-    const direct = accountMenuView({ status: signedIn, link: null, publicLink: { state: "connected", tone: "mint", detail: "내 키로 시세를 직접 받습니다" }, publicMode: true, displayName: null })!;
+    const direct = accountMenuView({ status: signedIn, link: null, publicLink: { state: "connected", tone: "mint", detail: "내 키로 시세를 직접 받습니다" }, publicMode: true, chosenNickname: null })!;
     expect(direct.key.detail).toBeNull();
-    const off = accountMenuView({ status: signedIn, link: null, publicLink: { state: "disconnected", tone: "gray", detail: "이 화면은 내 키로 시세를 직접 받지 않습니다" }, publicMode: true, displayName: null })!;
+    const off = accountMenuView({ status: signedIn, link: null, publicLink: { state: "disconnected", tone: "gray", detail: "이 화면은 내 키로 시세를 직접 받지 않습니다" }, publicMode: true, chosenNickname: null })!;
     expect(off.key.detail).toBe("이 화면은 내 키로 시세를 직접 받지 않습니다");
   });
 
@@ -75,40 +75,40 @@ describe("accountMenuView", () => {
     expect(view(signedIn, null, "수진")!.head.title).toBe("수진");
   });
 
-  it("직접 정한 이름이 없으면 로그인 때 받은 닉네임을 쓰고 직접 정한 이름이 있으면 그쪽이 먼저다", () => {
-    const withNickname = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "별빛" })!;
+  it("정한 닉네임이 없으면 로그인 때 받은 이름을 본인 메뉴에만 쓰고 정한 닉네임이 있으면 그쪽이 먼저다", () => {
+    const withNickname = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "별빛" })!;
     expect(withNickname.head.title).toBe("별빛");
     expect(withNickname.trigger.label).toContain("별빛 계정 메뉴");
     expect(withNickname.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
-    expect(accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: "수진", nickname: "별빛" })!.head.title).toBe("수진");
-    expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, displayName: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");
+    expect(accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: "수진", nickname: "별빛" })!.head.title).toBe("수진");
+    expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, chosenNickname: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");
   });
 
   it("공백과 제어 문자가 섞인 제공자 닉네임도 내 정보와 같게 정규화한다", () => {
-    const padded = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "  별\u200B빛  " })!;
+    const padded = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "  별\u200B빛  " })!;
     expect(padded.head.title).toBe("별빛");
     expect(padded.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
-    const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: " \u200B\u0000 " })!;
+    const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: " \u200B\u0000 " })!;
     expect(controlOnly.head.title).toBe("Google 계정");
     expect(controlOnly.trigger.mark).toMatchObject({ kind: "seed" });
 
-    const zwjEmoji = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "👨‍👩‍👧 가족" })!;
+    const zwjEmoji = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "👨‍👩‍👧 가족" })!;
     expect(zwjEmoji.head.title).toBe("👨‍👩‍👧 가족");
     expect(zwjEmoji.trigger.mark).toMatchObject({ kind: "initials", text: "👨‍👩‍👧" });
 
-    const orphanZwj = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200D별빛" })!;
+    const orphanZwj = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "\u200D별빛" })!;
     expect(orphanZwj.head.title).toBe("별빛");
     expect(orphanZwj.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
 
-    const orphanTag = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u{E0067}\u{E007F}별빛" })!;
+    const orphanTag = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "\u{E0067}\u{E007F}별빛" })!;
     expect(orphanTag.head.title).toBe("별빛");
     expect(orphanTag.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
 
-    const orphanLatin = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200DAlice" })!;
+    const orphanLatin = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "\u200DAlice" })!;
     expect(orphanLatin.head.title).toBe("Alice");
     expect(orphanLatin.trigger.mark).toMatchObject({ kind: "initials", text: "AL" });
 
-    const invisibleVs = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200D\uFE0F" })!;
+    const invisibleVs = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "\u200D\uFE0F" })!;
     expect(invisibleVs.head.title).toBe("Google 계정");
     expect(invisibleVs.trigger.mark).toMatchObject({ kind: "seed" });
   });

@@ -1,0 +1,27 @@
+.call-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--s4);
+  height: var(--s4);
+  border-radius: var(--r-s);
+  background: var(--text);
+  box-shadow: 0 0 0 var(--s0) var(--page-bg);
+  color: var(--page-bg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.page-rail-item > .call-mark {
+  position: absolute;
+  top: var(--s0);
+  left: var(--s0);
+}
+
+.phone-tab-bar-item > .call-mark {
+  position: absolute;
+  top: var(--s0);
+  left: calc(50% + var(--s2));
+}

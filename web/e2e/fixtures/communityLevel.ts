@@ -1,6 +1,7 @@
 import type {
   BroadcastItem,
   ChatAuthorSanctionItem,
+  ChatMention,
   ChatMessageItem,
   ChatReplyItem,
   CommentItem,
@@ -20,7 +21,8 @@ import {
 } from "../../src/features/community/levelModel";
 import type { FixtureReply } from "./scenario";
 
-export type ChatMessageSeed = Omit<ChatMessageItem, "voteCount" | "voted" | "replyTo"> & {
+export type ChatMessageSeed = Omit<ChatMessageItem, "voteCount" | "voted" | "replyTo" | "mentions" | "callsMe"> & {
+  readonly mentions?: readonly ChatMention[];
   readonly voteCount?: number;
   readonly voted?: boolean;
   readonly replyTo?: ChatReplyItem | null;
@@ -31,6 +33,7 @@ export interface LiveEventRecord {
   readonly id: number;
   readonly event: string;
   readonly data: unknown;
+  readonly target?: string;
 }
 
 export function formatSseEvents(events: readonly LiveEventRecord[], retryMs = 50): string {
@@ -100,6 +103,33 @@ export function filterLiveEventsForViewer(params: {
   return out;
 }
 
+export function mentionIn(body: string, name: string, accountId: string | null): ChatMention {
+  const at = body.indexOf(`@${name}`);
+  if (at < 0) throw new Error(`본문에 @${name} 자리가 없습니다: ${body}`);
+  return { start: Array.from(body.slice(0, at)).length, length: Array.from(name).length + 1, accountId };
+}
+
+export function renderMentions(
+  body: string,
+  mentions: readonly ChatMention[],
+  nameOf: (accountId: string) => string | undefined,
+): { readonly body: string; readonly mentions: readonly ChatMention[] } {
+  const chars = Array.from(body);
+  const placed: ChatMention[] = [];
+  let out = "";
+  let cursor = 0;
+  for (const mention of [...mentions].sort((a, b) => a.start - b.start)) {
+    out += chars.slice(cursor, mention.start).join("");
+    cursor = mention.start + mention.length;
+    const sent = chars.slice(mention.start, cursor).join("");
+    const current = mention.accountId === null ? undefined : nameOf(mention.accountId);
+    const text = mention.accountId === null ? "탈퇴한 사용자" : current === undefined ? sent : `@${current}`;
+    placed.push({ start: Array.from(out).length, length: Array.from(text).length, accountId: mention.accountId });
+    out += text;
+  }
+  return { body: out + chars.slice(cursor).join(""), mentions: placed };
+}
+
 export function materializeChatSeed(
   seed: Omit<ChatMessageSeed, "id">,
   id: number,
@@ -126,6 +156,8 @@ export function materializeChatSeed(
     voteCount: seed.voteCount ?? 0,
     voted: seed.voted ?? false,
     replyTo: seed.replyTo ?? null,
+    mentions: seed.mentions ?? [],
+    callsMe: false,
     ...(seed.authorSanction !== undefined ? { authorSanction: seed.authorSanction } : {}),
   };
 }
@@ -439,6 +471,9 @@ export function defaultCommunityBaselineReply(
   }
   if (pathname === "/v1/community/chat" && method === "GET") {
     return { body: { messages: [], onlineCount: 0 } };
+  }
+  if (pathname === "/v1/community/chat/calls" && method === "GET") {
+    return { body: { unseenIds: [] } };
   }
   if (pathname === "/v1/community/mutes" && method === "GET") {
     return { body: { mutes: [] } };

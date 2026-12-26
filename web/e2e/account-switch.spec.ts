@@ -7,7 +7,7 @@ const ALICE: PublicSession = { provider: "google", createdAt, account: "AAAAAAAA
 const BOB: PublicSession = { provider: "naver", createdAt, account: "BBBBBBBBBBBBBBBBBBBBBB" };
 const documentsOfAccount = (scenario: Scenario, session: PublicSession) => scenario.publicMode.documentsOf(session.account!);
 const settingsOf = (scenario: Scenario, session: PublicSession) => documentsOfAccount(scenario, session).read("settings", "main");
-const nicknameOf = (scenario: Scenario, session: PublicSession) => (settingsOf(scenario, session)?.body as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName ?? null;
+const priceAlertOf = (scenario: Scenario, session: PublicSession) => (settingsOf(scenario, session)?.body as { sounds?: { priceAlert?: boolean } } | undefined)?.sounds?.priceAlert;
 const layoutOf = (scenario: Scenario, session: PublicSession) => documentsOfAccount(scenario, session).read("layouts", DEFAULT_LAYOUT_ID);
 const drawingIdsOf = (scenario: Scenario, session: PublicSession) => {
   const documents = documentsOfAccount(scenario, session);
@@ -41,13 +41,12 @@ const writeAnswer = (page: Page, path: string) =>
     return response.request().method() !== "GET";
   });
 
-async function setNickname(page: Page, nickname: string) {
+async function turnOffPriceAlert(page: Page) {
   await page.getByTestId("account-menu-button").click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
-  const myInfo = page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("region", { name: "내 정보" });
-  await myInfo.getByRole("button", { name: "닉네임 정하기" }).click();
-  await myInfo.getByRole("textbox", { name: "닉네임" }).fill(nickname);
-  await myInfo.getByRole("button", { name: "저장" }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: "소리" }).click();
+  await settings.getByRole("switch", { name: "가격 알림 소리" }).click();
 }
 
 function failWrites(scenario: Scenario, method: "PUT" | "PATCH", prefix: string) {
@@ -109,13 +108,13 @@ test("다른 탭에서 계정이 바뀐 뒤 설정을 바꾸면 새 계정의 �
   const before = settingsOf(scenario, BOB);
 
   const answered = writeAnswer(page, "/v1/documents/settings/main");
-  await setNickname(page, "수진");
+  await turnOffPriceAlert(page);
   await answered;
   expect(settingsOf(scenario, BOB)).toEqual(before);
 
   await expectReopenedWithNotice(page);
   await nothingLeftToSave(page);
-  expect(nicknameOf(scenario, BOB)).toBeNull();
+  expect(priceAlertOf(scenario, BOB)).not.toBe(false);
 });
 
 test("다른 탭에서 계정이 바뀐 뒤 레이아웃을 저장하면 새 계정의 레이아웃은 그대로이고 탭이 다시 열린다", async ({ page, context, scenario }) => {
@@ -158,7 +157,7 @@ test("저장에 실패해 남은 설정 편집은 다른 계정에 들어가지 
   await openAs(page, scenario, ALICE);
   const heal = failWrites(scenario, "PUT", "/v1/documents/settings/");
   const failed = page.waitForResponse((response) => response.status() === 500);
-  await setNickname(page, "수진");
+  await turnOffPriceAlert(page);
   await failed;
   await expect.poll(() => storedKeys(page, "vv.unsaved.ui")).toHaveLength(1);
 
@@ -167,12 +166,12 @@ test("저장에 실패해 남은 설정 편집은 다른 계정에 들어가지 
   await page.reload();
   await ready(page);
   await nothingLeftToSave(page);
-  expect(nicknameOf(scenario, BOB)).toBeNull();
+  expect(priceAlertOf(scenario, BOB)).not.toBe(false);
 
   scenario.publicMode.enable(ALICE);
   await page.reload();
   await ready(page);
-  await pollSaved(() => nicknameOf(scenario, ALICE)).toBe("수진");
+  await pollSaved(() => priceAlertOf(scenario, ALICE)).toBe(false);
 });
 
 test("저장에 실패해 남은 드로잉은 다른 계정에 들어가지 않고 돌아오면 이어서 저장된다", async ({ page, scenario }) => {

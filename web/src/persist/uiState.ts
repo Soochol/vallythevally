@@ -17,7 +17,6 @@ import { DEFAULT_SOUND_PREFS, parseSoundPrefs, type SoundPrefs } from "./soundPr
 import { DEFAULT_TRADE_HIGHLIGHT, isValidThresholdWon, parseTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { DEFAULT_WHALE_MIN_WON, isWhaleMinWon, type WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { isMinAmountKey, minAmountWon } from "../feed/tradeTape";
-import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
 import { NO_JOURNAL_RULES, parseStoredJournalRules, type StoredJournalRules } from "./journalRules";
 
 export type Theme = UiState["theme"];
@@ -57,7 +56,6 @@ export interface UiPrefs {
   whaleMinWon: WhaleMinWon;
   keepDateOnPeriodChange: boolean;
   crosshairSync: CrosshairSyncPref;
-  profile: ProfilePrefs;
   sounds: SoundPrefs;
   journalRules: StoredJournalRules;
 }
@@ -94,7 +92,6 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   whaleMinWon: DEFAULT_WHALE_MIN_WON,
   keepDateOnPeriodChange: false,
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
-  profile: NO_PROFILE,
   sounds: DEFAULT_SOUND_PREFS,
   journalRules: NO_JOURNAL_RULES,
 };
@@ -118,7 +115,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, sounds, journalRules, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, sounds, journalRules, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -167,7 +164,6 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     whaleMinWon: pick("whaleMinWon", whaleMinWon, isWhaleMinWon, DEFAULT_WHALE_MIN_WON, true),
     keepDateOnPeriodChange: pick("keepDateOnPeriodChange", keepDateOnPeriodChange, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.keepDateOnPeriodChange, true),
     crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
-    profile: parseProfilePrefs(profile),
     sounds: parseSoundPrefs(sounds),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
   };

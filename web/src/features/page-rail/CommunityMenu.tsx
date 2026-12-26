@@ -9,6 +9,8 @@ import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { moveMenuFocus } from "../account-menu/AccountMenu";
 import { formatBadgeCount } from "../community/badgeCount";
+import { CallMark } from "../community/CallMark";
+import { useUnseenCallIds } from "../community/chatCalls";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { isPageShown, pathOfPage } from "./pages";
 import { AlertsGlyph, BoardGlyph, ChatGlyph, RequestsGlyph } from "./railGlyphs";
@@ -17,11 +19,12 @@ const HOVER_CLOSE_MS = 160;
 
 type OpenedBy = "hover" | "press";
 
-function CommunityItemFace({ glyph, label, unread = 0 }: { readonly glyph: ReactNode; readonly label: string; readonly unread?: number }) {
+function CommunityItemFace({ glyph, label, unread = 0, called = false }: { readonly glyph: ReactNode; readonly label: string; readonly unread?: number; readonly called?: boolean }) {
   return (
     <>
       <span className="community-item-glyph" aria-hidden="true">{glyph}</span>
       <span className="community-item-text">{label}</span>
+      {called && <CallMark />}
       {unread > 0 && <span className="community-item-unread num">{formatBadgeCount(unread)}</span>}
     </>
   );
@@ -49,6 +52,8 @@ export function CommunityMenu() {
   const unreadChat = useCommPanelStore((s) => s.unreadChat);
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const openChat = useCommPanelStore((s) => s.openChat);
+  const chatOpen = useCommPanelStore((s) => s.chatOpen);
+  const called = useUnseenCallIds().length > 0 && !chatOpen;
   const showAlerts = useAlertCenterStore((s) => s.show);
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -95,6 +100,7 @@ export function CommunityMenu() {
       <button ref={trigger} type="button" className="site-nav-item" aria-haspopup="menu" aria-expanded={openedBy !== null} onClick={press}>
         커뮤니티
         {chatUnread > 0 && <span className="community-dot" data-testid="community-unread"><span className="sr-only">안 읽은 채팅 있음</span></span>}
+        {called && <CallMark />}
         <ChevronIcon size={12} />
       </button>
       {openedBy !== null && (
@@ -114,7 +120,7 @@ export function CommunityMenu() {
         >
           <PopoverFrame>
             <button type="button" role="menuitem" className="community-item" onClick={openHere(openChat)}>
-              <CommunityItemFace glyph={<ChatGlyph />} label="채팅" unread={chatUnread} />
+              <CommunityItemFace glyph={<ChatGlyph />} label="채팅" unread={chatUnread} called={called} />
             </button>
             <button type="button" role="menuitem" className="community-item" onClick={openHere(() => showAlerts())}>
               <CommunityItemFace glyph={<AlertsGlyph />} label="알림" />
