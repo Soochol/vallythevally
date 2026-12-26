@@ -70,7 +70,7 @@ describe("조각 넣기", () => {
     expect(accepts(twice)).toBe(true);
   });
 
-  it.each(BASES.flatMap((base, index) => caretsOf(base).map((caret) => ({ base, index, caret }))))("모든 항목은 어느 커서 자리에 넣어도 컴파일된다(코드 $index, $caret번째 글자)", ({ base, caret }) => {
+  it.each(BASES.flatMap((base, index) => caretsOf(base).map((caret) => ({ base, index, caret }))))("모든 항목은 어느 커서 자리에 넣어도 컴파일된다(코드 $index, 위치 $caret)", ({ base, caret }) => {
     const failed: unknown[] = [];
     for (const one of ENTRIES) {
       const plan = planInsert(base, { from: caret, to: caret }, one, accepts);
@@ -109,7 +109,7 @@ describe("끌어다 놓기", () => {
     expect([plan.kind, plan.label, plan.source]).toEqual(["line", "새 줄: RSI 그리기", `${source}\nplot(rsi(close, 14), "RSI")`]);
   });
 
-  it.each(BASES.flatMap((base, index) => dropOffsetsOf(base).map((offset) => ({ base, index, offset }))))("모든 항목은 어느 자리에 놓아도 컴파일되는 코드를 만든다(코드 $index, $offset번째 글자)", ({ base, offset }) => {
+  it.each(BASES.flatMap((base, index) => dropOffsetsOf(base).map((offset) => ({ base, index, offset }))))("모든 항목은 어느 자리에 놓아도 컴파일되는 코드를 만든다(코드 $index, 위치 $offset)", ({ base, offset }) => {
     const failed: unknown[] = [];
     for (const one of ENTRIES) {
       const plan = planDrop(base, { offset, onText: true }, one, accepts);

@@ -528,11 +528,13 @@ describe("받은 만큼 보이는 매매 복기", () => {
     await store.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, await opaqueAccountRef(HELD_ACCOUNT), day, TODAY, executions);
   }
 
-  async function saveEmptyWeekdaysExcept(asked: readonly string[]) {
+  function pastWeekdays() {
     const [from, to] = computeHistoryQueryRange(useJournalStore.getState().period, TODAY)!;
-    for (const day of enumerateDays(from, to)) {
-      if (day < TODAY && isWeekday(day) && !asked.includes(day)) await save(day, []);
-    }
+    return enumerateDays(from, to).filter((day) => day < TODAY && isWeekday(day));
+  }
+
+  async function saveEmptyWeekdaysExcept(asked: readonly string[]) {
+    for (const day of pastWeekdays()) if (!asked.includes(day)) await save(day, []);
   }
 
   function open(phone = false) {
@@ -628,7 +630,21 @@ describe("받은 만큼 보이는 매매 복기", () => {
     const listText = () => screen.getAllByTestId(/^journal-trade-row-/).map((row) => row.textContent).join("|");
     const pnlText = () => screen.getByTestId("journal-summary-band").textContent;
 
+    test("한 번에 받는 20일을 넘으면 페이지가 남은 날을 이어 받아 끝낸다", async () => {
+      const asked = pastWeekdays().slice(-20);
+      const oldest = asked[0]!;
+      await saveEmptyWeekdaysExcept(asked);
+      const { answerAll, view } = open();
+      await answerAll({ [TODAY]: SAMSUNG, [oldest]: NAVER_BUY });
+      await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+
+      const received = view.client.getQueriesData<ExecutionHistory>({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY }).flatMap(([, data]) => data?.history.days.map(({ day }) => day) ?? []);
+      expect(received).toContain(oldest);
+      expect(listText()).toContain("삼성전자");
+    });
+
     test("하루씩 받은 거래 목록과 손익 합계가 저장된 것을 한꺼번에 읽었을 때와 같다", async () => {
+      await saveEmptyWeekdaysExcept([YESTERDAY, OLDER]);
       const piecewise = open();
       await piecewise.answerAll(BY_DAY);
       await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
