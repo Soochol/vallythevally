@@ -96,11 +96,13 @@ export async function withReadRetry<T>(run: (signal?: AbortSignal) => Promise<T>
   }
 }
 
+export function isTerminalError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false;
+  return error.manualActionRequired || TERMINAL_RECOVERY_CODES.has(error.code) || (error.reason !== null && TERMINAL_RECOVERY_REASONS.has(error.reason));
+}
+
 function isRecoverableQuoteError(error: unknown): error is ApiRequestError {
-  if (!(error instanceof ApiRequestError) || error.manualActionRequired) return false;
-  if (TERMINAL_RECOVERY_CODES.has(error.code)) return false;
-  if (error.reason !== null && TERMINAL_RECOVERY_REASONS.has(error.reason)) return false;
-  return true;
+  return error instanceof ApiRequestError && !isTerminalError(error);
 }
 
 export function nextQuoteRetryPlan(
