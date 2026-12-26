@@ -114,8 +114,7 @@ function readable(charts: Awaited<ReturnType<typeof geometry>>) {
     expect(chart.period).toBe("일");
     expect(chart.rows.price.text).toMatch(/\d[\d,]+/);
     expect(chart.rows.price.text).toMatch(/2026/);
-    expect(chart.rows.ohlc.text).toMatch(/시.+고.+저.+종/);
-    expect(chart.rows.ohlc.text).not.toContain("량");
+    expect(chart.rows.ohlc.text).toMatch(/시.+고.+저.+종.+량/);
     expect(chart.volume.text).toContain("거래량");
     for (const row of [chart.rows.head, chart.rows.price]) for (const box of row.texts) expect.soft(contained(box, chart.headLine), `chart ${index + 1} text ${box.text} is inside its window head`).toBe(true);
     for (const box of chart.rows.ohlc.texts) expect.soft(contained(box, pane), `chart ${index + 1} text ${box.text} is inside its price pane`).toBe(true);

@@ -465,7 +465,7 @@ test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패�
   await expect(page.getByTestId("phone-stock-indicator-btn")).toContainText("4");
 });
 
-test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 시고저종이 항상 보이며 량은 표시되지 않는다", async ({ page, scenario }) => {
+test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 시고저종과 량이 항상 보인다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(2) }, "D"), chartWindow("cell-1", { indicators: movingAverages(2) }, "5m")], { rows: [["cell-0", "cell-1"]] });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -478,9 +478,8 @@ test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 �
     await expect(chartPriceRow(page, n)).toBeVisible();
     const ohlc = current.locator("[data-ohlc]");
     await expect(ohlc).toBeVisible();
-    await expect(ohlc.locator(":scope > span")).toHaveCount(4);
-    await expect(ohlc).toContainText(/시.+고.+저.+종/);
-    await expect(ohlc).not.toContainText("량");
+    await expect(ohlc.locator(":scope > span")).toHaveCount(5);
+    await expect(ohlc).toContainText(/시.+고.+저.+종.+량/);
     await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]')).toBeVisible();
   }
 });
@@ -681,7 +680,7 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   await expect(pill).not.toHaveAttribute("data-all-hidden", "");
 });
 
-test("좁은 폭에서 넘쳐 최소 단계가 된 3개 지표를 드롭다운에서 연속 숨김해도 목록이 닫히지 않고 모두 숨긴 뒤에도 지표 3 버튼이 남는다", async ({ page, scenario }) => {
+test("좁은 폭에서 최소 단계가 된 3개 지표를 드롭다운에서 연속 숨김해도 목록이 닫히지 않고 모두 숨긴 뒤에도 지표 3 버튼이 남는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", {
     indicators: [
@@ -690,7 +689,7 @@ test("좁은 폭에서 넘쳐 최소 단계가 된 3개 지표를 드롭다운�
       { id: "bb20", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: ["ind-3", "ind-3", "ind-3"], width: 1 } },
     ],
   }, "D")], { keepOthers: true });
-  saveChartShare(scenario, 0.25);
+  saveChartShare(scenario, 0.22);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
   await ready(page);

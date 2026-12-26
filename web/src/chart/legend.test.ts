@@ -10,20 +10,21 @@ const parts = (prev: Bar | null, period: Period = "D", isIndex = false) =>
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-test("시·고·저·종마다 직전 봉 종가 대비 등락률과 방향을 붙이고 거래량은 포함하지 않는다", () => {
+test("시·고·저·종마다 직전 봉 종가 대비 등락률을, 맨 끝 거래량에는 직전 봉 거래량 대비 비율을 방향과 함께 붙인다", () => {
   for (const period of ALL_PERIODS) {
-    expect(parts(bar({ c: 70_600 }), period).cells).toEqual([
+    expect(parts(bar({ c: 70_600, v: 1_000_000 }), period).cells).toEqual([
       ["시", "71,200", { text: "+0.85%", dir: "up" }],
       ["고", "72,000", { text: "+1.98%", dir: "up" }],
       ["저", "70,000", { text: "−0.85%", dir: "down" }],
       ["종", "70,600", { text: "0.00%", dir: "flat" }],
+      ["량", "123만", { text: "+123.46%", dir: "up" }],
     ]);
   }
 });
 
 test("지수도 모든 봉 주기에서 직전 봉 종가 대비 OHLC 등락률을 계산한다", () => {
   const indexBar = bar({ o: 2_610.5, h: 2_650.0, l: 2_580.0, c: 2_600.0 });
-  const prevBar = bar({ c: 2_600.0 });
+  const prevBar = bar({ c: 2_600.0, v: 2_469_134 });
   for (const period of ALL_PERIODS) {
     const result = legendParts({ bar: indexBar, prev: prevBar, isCurrent: false, isIndex: true, period });
     expect(result.cells).toEqual([
@@ -31,17 +32,18 @@ test("지수도 모든 봉 주기에서 직전 봉 종가 대비 OHLC 등락률�
       ["고", "2,650.00", { text: "+1.92%", dir: "up" }],
       ["저", "2,580.00", { text: "−0.77%", dir: "down" }],
       ["종", "2,600.00", { text: "0.00%", dir: "flat" }],
+      ["량", "123만", { text: "50.00%", dir: "down" }],
     ]);
   }
 });
 
-test("직전 봉이 없거나 직전 봉 종가가 0이면 등락률을 붙이지 않는다", () => {
-  for (const prev of [null, bar({ c: 0 })]) {
+test("직전 봉이 없거나 직전 봉 종가와 거래량이 0이면 등락률을 붙이지 않는다", () => {
+  for (const prev of [null, bar({ c: 0, v: 0 })]) {
     for (const period of ["1m", "D", "W", "M", "Q", "Y"] as const) {
       const result = parts(prev, period);
       expect(result.change).toBe("");
       expect(result.dir).toBe("flat");
-      expect(result.cells.map(([, , change]) => change)).toEqual([null, null, null, null]);
+      expect(result.cells.map(([, , change]) => change)).toEqual([null, null, null, null, null]);
     }
   }
 });
@@ -158,17 +160,18 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
   });
   legend.setDisplay({ showLegend: true, showOhlcChange: true });
 
-  const prev = bar({ c: 70_000 });
+  const prev = bar({ c: 70_000, v: 1_000_000 });
   legend.show({ bar: bar({ o: 71_000, h: 72_000, l: 69_000, c: 70_700, v: 500_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
   const ohlc = legend.body.children[0]!.children[0]!.children[0] as unknown as FakeEl;
   const firstCells = [...ohlc.children];
-  expect(firstCells).toHaveLength(4);
+  expect(firstCells).toHaveLength(5);
   expect(firstCells[0]!.textContent).toBe("시71,000 (+1.43%)");
 
   legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
   expect(ohlc.children).toEqual(firstCells);
   expect(firstCells[0]!.textContent).toBe("시68,600 (−2.00%)");
   expect(firstCells[3]!.textContent).toBe("종69,300 (−1.00%)");
+  expect(firstCells[4]!.textContent).toBe("량90만 (90.00%)");
 
   legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev: null, isCurrent: false, isIndex: false, period: "D" }, true);
   expect(ohlc.children).toEqual(firstCells);
@@ -183,12 +186,14 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
       "고72,100 (+3.00%)",
       "저69,300 (−1.00%)",
       "종70,000 (0.00%)",
+      "량50만 (50.00%)",
     ]);
     expect(firstCells.map((cell) => cell.children[1]?.className)).toEqual([
       "text-up",
       "text-up",
       "text-down",
       "text-text-2",
+      "text-down",
     ]);
   }
   legend.dispose();
