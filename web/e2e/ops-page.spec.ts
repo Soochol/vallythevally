@@ -1,8 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { OpsServiceSettings } from "../src/api/generated/contract/OpsServiceSettings";
 import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, test } from "./harness";
-import { assertNoForbiddenCopy, OPS_GENERATED_AT, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -503,4 +503,99 @@ test("설정 조회가 404면 작업 영역으로 조용히 이동한다", async
 
   await expect(page).toHaveURL(/\/$/);
   await expect(toasts(page)).toHaveCount(0);
+});
+
+const TRAFFIC_AXIS_WIDTH = 44;
+
+function trafficSection(page: Page) {
+  return page.getByRole("main", { name: "운영" }).getByRole("region", { name: "접속과 거절" });
+}
+
+async function pointAtSlot(panel: Locator, slot: number, count: number) {
+  const graph = panel.getByRole("img");
+  const box = (await graph.boundingBox())!;
+  await graph.hover({ position: { x: TRAFFIC_AXIS_WIDTH + ((slot + 0.5) / count) * (box.width - TRAFFIC_AXIS_WIDTH), y: 40 } });
+}
+
+test("접속과 거절: 기간을 바꾸면 그 range로 다시 받아 두 그래프가 바뀐다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.goto("/ops");
+
+  const section = trafficSection(page);
+  const connections = section.getByRole("group", { name: "접속 수", exact: true });
+  const refusals = section.getByRole("group", { name: "거절 수", exact: true });
+  await expect(refusals.getByRole("img")).toContainText("08:00");
+  const lineOf = (panel: Locator) => panel.locator("path").first().getAttribute("d");
+  const before = [await lineOf(connections), await lineOf(refusals)];
+
+  for (const [label, range, tick] of [["7일", "week", "11.12"], ["30일", "month", "10.20"]] as const) {
+    await section.getByRole("radio", { name: label }).click();
+    await expect(refusals.getByRole("img")).toContainText(tick);
+    await expect(section).toContainText("거절은 합계를 보입니다");
+    await expect.poll(async () => [await lineOf(connections), await lineOf(refusals)]).not.toEqual(before);
+    expect(scenario.requests.some((request) => new URL(request.url()).search === `?range=${range}`)).toBe(true);
+  }
+  await assertNoForbiddenCopy(page, section);
+});
+
+test("접속과 거절: 가리키면 그 시각의 네 값이 보이고 기록 없는 구간은 선이 끊긴다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.goto("/ops");
+
+  const section = trafficSection(page);
+  const connections = section.getByRole("group", { name: "접속 수", exact: true });
+  const refusals = section.getByRole("group", { name: "거절 수", exact: true });
+  const sample = sampleOpsTraffic("today");
+  const count = sample.connections.length;
+
+  await pointAtSlot(connections, 99, count);
+  for (const panel of [connections, refusals]) await expect(panel).toContainText("01:39");
+  const shown = async (panel: Locator) => panel.getByRole("definition").allInnerTexts();
+  expect(await shown(connections)).toEqual([String(sample.connections[99]), String(sample.visitorConnections[99])]);
+  expect(await shown(refusals)).toEqual([`${sample.refusedConnections[99]}건`, `${sample.refusedReads[99]}건`]);
+
+  await pointAtSlot(refusals, OPS_TRAFFIC_GAP.from + 30, count);
+  for (const panel of [connections, refusals]) {
+    await expect(panel).toContainText("05:30");
+    await expect(panel.getByRole("definition")).toHaveText(["기록 없음", "기록 없음"]);
+  }
+  await pointAtSlot(refusals, OPS_TRAFFIC_HUB_SILENT.from + 30, count);
+  await expect(refusals.getByRole("definition")).toHaveText(["기록 없음", `${sample.refusedReads[OPS_TRAFFIC_HUB_SILENT.from + 30]}건`]);
+
+  await expect(connections.locator('[data-line="connections"] path')).toHaveCount(3);
+  await expect(refusals.locator('[data-line="refused-connections"] path')).toHaveCount(3);
+  await expect(refusals.locator('[data-line="refused-reads"] path')).toHaveCount(2);
+});
+
+test("접속과 거절: 방향키로 칸을 옮긴다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.goto("/ops");
+
+  const section = trafficSection(page);
+  const connections = section.getByRole("group", { name: "접속 수", exact: true });
+  await expect(connections).toContainText("09:29");
+  const sample = sampleOpsTraffic("today");
+
+  await section.getByRole("group", { name: /^접속과 거절 그래프/ }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(connections).toContainText("09:27");
+  await expect(connections.getByRole("definition")).toHaveText([String(sample.connections[567]), String(sample.visitorConnections[567])]);
+  await page.keyboard.press("ArrowRight");
+  await expect(connections).toContainText("09:28");
+  await expect(section.getByRole("status")).toContainText("09:28, 실시간 연결");
+});
+
+test("접속과 거절: 받지 못하면 다시 받고, 기록이 없으면 없다고 말한다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const empty = { ...sampleOpsTraffic("today"), connections: [], visitorConnections: [], refusedConnections: [], refusedReads: [] };
+  let failing = true;
+  scenario.on("/v1/ops/traffic", () => (failing ? { status: 500, body: { code: "internal", message: "서버 오류입니다" } } : { body: empty }));
+  await page.goto("/ops");
+
+  const section = trafficSection(page);
+  await expect(section).toContainText("접속과 거절 기록을 불러오지 못했습니다");
+  failing = false;
+  await section.getByRole("button", { name: /다시/ }).click();
+  await expect(section).toContainText("아직 기록이 없습니다");
 });

@@ -4,6 +4,7 @@ import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import type { Tone } from "../collector-board/labels";
 import { Cell, Empty, Section, Status, Table, toneText } from "../collector-board/parts";
 import { ServiceControls } from "./ServiceControls";
+import { TrafficSection } from "./TrafficChart";
 import {
   AGE_WARN_SECS,
   ageDisplay,
@@ -223,6 +224,7 @@ export function ServiceStatus({ status }: { readonly status: OpsStatus }) {
     <div className="ops-status">
       <Attention status={status} />
       <Figures status={status} />
+      <TrafficSection />
       <ServiceControls use={status} />
       <div className="ops-columns">
         <div className="ops-column"><SharedData status={status} /></div>

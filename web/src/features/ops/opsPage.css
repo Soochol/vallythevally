@@ -87,3 +87,27 @@
   [data-cardless] .ops-panel [aria-labelledby="collector-disk"] { grid-area: 6 / 3 / 7 / 5; }
   [data-cardless] .ops-panel [aria-labelledby="collector-universe"] { grid-area: 6 / 5 / 7 / 7; }
 }
+
+.ops-traffic-note { margin: 0; color: var(--text-3); font-size: var(--fs-s); }
+.ops-traffic-charts { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.ops-traffic-panel { min-width: 0; }
+.ops-traffic-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); margin-bottom: var(--s2); font-size: var(--fs-s); }
+.ops-traffic-legend h4 { margin: 0; font-size: var(--fs-b); font-weight: 600; }
+.ops-traffic-legend dl { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
+.ops-traffic-legend dl > div { display: flex; align-items: center; gap: var(--s2); }
+.ops-traffic-legend dt { display: flex; align-items: center; gap: var(--s1); color: var(--text-2); }
+.ops-traffic-legend dt i { width: var(--s4); height: var(--s0); border-radius: var(--r-round); background: var(--traffic-line); }
+.ops-traffic-legend dd { margin: 0; font-weight: 600; }
+.ops-traffic-time { margin-left: auto; color: var(--text-3); }
+.ops-traffic-plot { min-width: 0; }
+.ops-traffic-plot svg { display: block; max-width: 100%; touch-action: pan-y; }
+.ops-traffic-grid { stroke: var(--line-subtle); stroke-width: 1; }
+.ops-traffic-axis { fill: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ops-traffic-cursor { stroke: var(--crosshair); stroke-width: 1; }
+.ops-traffic-line { fill: none; stroke: var(--traffic-line); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ops-traffic-lone { fill: var(--traffic-line); }
+.ops-traffic-mark { fill: var(--traffic-line); stroke: var(--surface); stroke-width: 2; }
+.ops-traffic-panel [data-line="connections"] { --traffic-line: var(--pal-purple-base); }
+.ops-traffic-panel [data-line="visitors"] { --traffic-line: var(--pal-green-base); }
+.ops-traffic-panel [data-line="refused-connections"] { --traffic-line: var(--pal-pink-base); }
+.ops-traffic-panel [data-line="refused-reads"] { --traffic-line: var(--pal-yellow-base); }
