@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
-import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
+import { PhoneImportantNoticeBanner } from "../community/PhoneImportantNoticeBanner";
 import { PopularCommunityCard } from "../community/PopularCommunityCard";
 import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
 import { PhoneMarketBar } from "../phone-shell/PhoneMarketBar";
@@ -97,7 +97,7 @@ export default function PhoneHomeScreen({
       />
 
       <div ref={scrollRef} className="phone-shell-scroll ph-home-scroll">
-        <ImportantNoticeBanner />
+        <PhoneImportantNoticeBanner />
 
         <div className="ph-market-row">
           <div className="ph-market-tabs" role="group" aria-label="지수 선택">

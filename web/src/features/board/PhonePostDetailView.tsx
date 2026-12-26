@@ -27,7 +27,7 @@ import {
   useAuthorProfilePopover,
 } from "../community/AuthorProfilePopover";
 import { CommunityAuthorMeta } from "../community/CommunityAuthorMeta";
-import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
+import { PhoneImportantNoticeBanner } from "../community/PhoneImportantNoticeBanner";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
 import { RichSymbolText } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -251,7 +251,7 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
 
       <div className="phone-shell-scroll">
         <div className="phone-board-detail-body">
-          <ImportantNoticeBanner />
+          <PhoneImportantNoticeBanner />
 
           {detailQuery.isPending ? (
             <Skeleton label="글을 불러오는 중" shape="card" rows={3} />

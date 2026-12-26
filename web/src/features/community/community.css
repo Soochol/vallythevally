@@ -225,6 +225,26 @@
   color: var(--text-2);
 }
 
+.comm-notice-banner[data-expanded] .comm-notice-banner-text {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.comm-notice-banner[data-expanded] .comm-notice-banner-actions {
+  margin-left: auto;
+}
+
+.comm-notice-banner[data-expanded] .comm-notice-banner-body {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.comm-notice-banner-link {
+  margin-left: calc(-1 * var(--s3));
+}
+
 .comm-notice-banner-actions {
   display: inline-flex;
   flex: none;
@@ -369,6 +389,7 @@
   .comm-inline-action,
   .comm-symbol-chip,
   .comm-board-link,
+  .comm-notice-banner-link,
   .comm-notice-banner-actions button {
     display: inline-flex;
     align-items: center;
