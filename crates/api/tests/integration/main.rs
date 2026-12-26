@@ -18,6 +18,7 @@ mod heatmap_catalog;
 mod heatmap_workspace;
 mod key_owner;
 mod ops;
+mod ops_traffic;
 mod order_ledger_cases;
 mod orders_batch;
 mod orders_ledger;

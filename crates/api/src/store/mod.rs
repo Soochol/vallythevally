@@ -20,6 +20,7 @@ mod sqlite_new_file;
 mod sqlite_restore;
 mod sqlite_stats;
 mod sqlite_writer;
+mod traffic_sqlite;
 
 use std::collections::{HashMap, HashSet};
 
@@ -43,6 +44,7 @@ pub use service_settings_sqlite::{AssistOverride, SettingsEditor, SignupSettings
 pub use session_cache::{SESSION_CACHE_SECONDS, SessionCacheStats};
 pub use sqlite::SqliteStore as Store;
 pub(crate) use sqlite::encode_error;
+pub(crate) use traffic_sqlite::TrafficMinute;
 pub use sqlite_check::{CheckError, Verified, verify_database};
 pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
 pub use sqlite_stats::{Histogram, StorageStats};

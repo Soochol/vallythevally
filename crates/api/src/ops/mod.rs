@@ -3,6 +3,7 @@ mod hub_limits;
 mod service_settings;
 mod single_flight;
 mod status;
+mod traffic;
 mod trading_secs;
 
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ use crate::roles::RequireRole;
 pub use collector::{OPS_COLLECTOR_FILES_CACHE_MS, OPS_COLLECTOR_STATUS_CACHE_MS};
 pub(crate) use hub_limits::{HubLink, spawn_hub_limits};
 pub use status::OPS_STATUS_CACHE_MS;
+pub(crate) use traffic::spawn_traffic;
 
 pub const OPS_CONCURRENCY: usize = 2;
 pub const OPS_VIEW_AUDIT_WINDOW_MS: i64 = 3_600_000;
@@ -145,7 +147,7 @@ pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
         let board = board.clone();
         async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }
     };
-    let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
+    let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status).get(OpsSurface::Status, "/v1/ops/traffic", traffic::traffic);
     collector::routes(routes, views).router.merge(settings)
 }
 
