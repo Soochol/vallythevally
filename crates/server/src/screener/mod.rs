@@ -1,3 +1,4 @@
+mod custom;
 mod engine;
 mod exact;
 pub mod feed;
@@ -23,6 +24,7 @@ pub mod to_code;
 pub mod update;
 pub mod writer;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -40,6 +42,7 @@ use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, Ref
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
 use crate::compute_gate::{MAX_IDLE_LANES, OPERATOR_LANE, OwnerLanes, Stop};
+use crate::custom_indicators::get_custom_indicator;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
@@ -55,6 +58,7 @@ use minute::{
     ClosedMinuteProvider, MinuteBasisInput, MinuteCacheKey, MinuteContext, MinuteEditionCache, QuoteColumnNeeds, build_minute_context, check_minute_freshness, check_quote_cell_freshness,
     minute_session,
 };
+pub use custom::{CUSTOM_TIME_LIMIT, CustomPace, CustomTuning, IndicatorSources};
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
 pub use shared::{ReuseCounts, detect_snapshot_adjustments, detect_snapshot_resolved_mismatches, snapshot_row_to_day_quote};
 pub use writer::{WriterError, acquire_writer_lock, writer_held_elsewhere, writer_lock_path};
@@ -251,6 +255,7 @@ pub struct Screener {
     history_waiters: AtomicUsize,
     history_lanes: OwnerLanes,
     shutting_down: AtomicBool,
+    custom_tuning: OnceLock<CustomTuning>,
 }
 
 fn default_judge_permits() -> usize {
@@ -286,7 +291,19 @@ impl Screener {
             history_waiters: AtomicUsize::new(0),
             history_lanes: OwnerLanes::new(MAX_IDLE_LANES),
             shutting_down: AtomicBool::new(false),
+            custom_tuning: OnceLock::new(),
         }
+    }
+
+    pub fn tune_custom(&self, tuning: CustomTuning) {
+        let _ = self.custom_tuning.set(tuning);
+    }
+
+    fn tuned(&self, mut screen: RunnableScreen) -> RunnableScreen {
+        if let Some(tuning) = self.custom_tuning.get() {
+            screen.tuning = tuning.clone();
+        }
+        screen
     }
 
     pub fn begin_shutdown(&self) {
@@ -867,6 +884,8 @@ impl Screener {
         if !self.is_configured() {
             return Err(self.not_configured());
         }
+        let keys = keys.with_code(screen.custom_code());
+        let screen = self.tuned(screen);
         let now = self.clock.now();
         let calendar = if from_shared_data_only {
             self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
@@ -1096,6 +1115,8 @@ impl Screener {
         if !self.is_configured() {
             return Err(self.not_configured().into());
         }
+        let keys = keys.with_code(screen.custom_code());
+        let screen = self.tuned(screen);
         let now = self.clock.now();
         let calendar = if from_shared_data_only {
             self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
@@ -1158,7 +1179,7 @@ impl Screener {
             effective_daily_micro_stamp,
         );
         if let Some(parsed) = parsed_known
-            && parsed.data == hint_version.fingerprint()
+            && parsed.data == live::data_token(hint_version.fingerprint(), screen.custom_code())
         {
             return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
         }
@@ -1176,7 +1197,7 @@ impl Screener {
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
         let basis = CollectionBasis { generation, update_epoch };
         let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, effective_daily_micro_stamp);
-        let data_fp = version.fingerprint();
+        let data_fp = live::data_token(version.fingerprint(), screen.custom_code());
         let result_key = ResultKey::new(keys.full, version.clone());
         let slot = shared.slot(result_key.clone());
         let mut judged_here = false;
@@ -1231,7 +1252,7 @@ impl Screener {
             let hint_version = DataVersion::for_local(batch.basis, now.kst_date(), observation, Some(batch.id), micro_live_version);
             let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
             if let Some(parsed) = parsed_known
-                && parsed.data == hint_version.fingerprint()
+                && parsed.data == live::data_token(hint_version.fingerprint(), screen.custom_code())
             {
                 return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
             }
@@ -1258,9 +1279,10 @@ impl Screener {
         };
         let version = DataVersion::for_local(basis, now.kst_date(), observation, Some(batch.id), micro_live_version);
         let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
+        let data_fp = live::data_token(version.fingerprint(), screen.custom_code());
         let judged = self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await?;
         let rows_hash = live::rows_fingerprint(&judged);
-        let token = live::format_token(version.fingerprint(), rows_hash);
+        let token = live::format_token(data_fp, rows_hash);
         let result = parsed_known.is_none_or(|parsed| parsed.rows != rows_hash).then_some(judged);
         Ok(ScreenerLive { token, cadence, next_check_at, result })
     }
@@ -1642,8 +1664,27 @@ async fn status(State(st): State<Arc<AppState>>) -> Result<Json<ScreenerStatus>,
 
 async fn run_screen(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerResult>, ApiFailure> {
     let screen: Screen = read_json(body, JSON_LIMIT, "조건식 본문").await?;
-    let runnable = parse_stored_screen(&screen)?;
+    let runnable = bound_for_operator(&st, parse_stored_screen(&screen)?).await?;
     Ok(Json(st.screener.run_screen(runnable, screen_keys(&screen), false).await?))
+}
+
+async fn bound_for_operator(st: &AppState, runnable: RunnableScreen) -> Result<RunnableScreen, ApiFailure> {
+    let mut owned = BTreeMap::new();
+    for id in runnable.custom_indicator_ids() {
+        if let Some(found) = get_custom_indicator(&st.db, &id).await? {
+            owned.insert(id, found.source);
+        }
+    }
+    bound(runnable, IndicatorSources::Account(owned)).await
+}
+
+async fn bound(runnable: RunnableScreen, sources: IndicatorSources) -> Result<RunnableScreen, ApiFailure> {
+    if runnable.custom_indicator_ids().is_empty() {
+        return Ok(runnable);
+    }
+    tokio::task::spawn_blocking(move || runnable.bind(&sources))
+        .await
+        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("내 지표 코드를 검사하지 못했습니다: {e}")))?
 }
 
 async fn live_screen(
@@ -1654,9 +1695,13 @@ async fn live_screen(
         Ok(request) => request,
         Err(failure) => return failure.into_response(),
     };
-    let runnable = match parse_stored_screen(&request.screen) {
+    let parsed = match parse_stored_screen(&request.screen) {
         Ok(runnable) => runnable,
         Err(failure) => return ApiFailure::from(failure).into_response(),
+    };
+    let runnable = match bound_for_operator(&st, parsed).await {
+        Ok(runnable) => runnable,
+        Err(failure) => return failure.into_response(),
     };
     match st.screener.live_screen(runnable, screen_keys(&request.screen), request.known, false).await {
         Ok(reply) => Json(reply).into_response(),
@@ -1803,12 +1848,20 @@ impl Screener {
     }
 
     pub async fn run_shared(self: &Arc<Self>, screen: &Screen) -> Result<ScreenerResult, ApiFailure> {
-        let runnable = parse_stored_screen(screen)?;
+        self.run_shared_with(screen, IndicatorSources::SignedOut).await
+    }
+
+    pub async fn run_shared_with(self: &Arc<Self>, screen: &Screen, sources: IndicatorSources) -> Result<ScreenerResult, ApiFailure> {
+        let runnable = bound(parse_stored_screen(screen)?, sources).await?;
         self.run_screen(runnable, screen_keys(screen), true).await
     }
 
     pub async fn live_shared(self: &Arc<Self>, request: &ScreenerLiveRequest) -> Result<ScreenerLive, ApiFailure> {
-        let runnable = parse_stored_screen(&request.screen)?;
+        self.live_shared_with(request, IndicatorSources::SignedOut).await
+    }
+
+    pub async fn live_shared_with(self: &Arc<Self>, request: &ScreenerLiveRequest, sources: IndicatorSources) -> Result<ScreenerLive, ApiFailure> {
+        let runnable = bound(parse_stored_screen(&request.screen)?, sources).await?;
         match self.live_screen(runnable, screen_keys(&request.screen), request.known.clone(), true).await {
             Ok(reply) => Ok(reply),
             Err(LiveFailure::Api(failure)) => Err(failure),
@@ -1821,6 +1874,10 @@ impl Screener {
         }
         Ok(self.status_for(true).await?)
     }
+}
+
+pub fn custom_indicator_ids(screen: &Screen) -> Result<BTreeSet<String>, ApiFailure> {
+    Ok(parse_stored_screen(screen)?.custom_indicator_ids())
 }
 
 impl From<Invalid> for ApiFailure {

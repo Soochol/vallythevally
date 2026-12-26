@@ -1,6 +1,7 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
+use super::custom::{CustomDraft, CustomSpec, CustomTuning, Customs};
 use super::exact::Decimal;
 use super::indicator::Indicator;
 use super::line::{Kind, Line, PivotBreakoutOptions};
@@ -22,6 +23,8 @@ pub(crate) struct RunnableScreen {
     pub(super) markets: Vec<Market>,
     pub(super) exclude: Vec<ExcludeKind>,
     pub(super) minute_bars: MinuteBarMode,
+    pub(super) customs: Customs,
+    pub(super) tuning: CustomTuning,
 }
 
 impl RunnableScreen {
@@ -29,18 +32,22 @@ impl RunnableScreen {
         self.markets.is_empty() || self.markets.contains(&market)
     }
 
+    fn bar_periods(&self) -> impl Iterator<Item = ScreenPeriod> + '_ {
+        self.lines.iter().map(|line| line.period).chain(self.customs.periods())
+    }
+
     pub(super) fn has_minute_lines(&self) -> bool {
-        self.lines.iter().any(|line| is_minute(line.period))
+        self.bar_periods().any(is_minute)
     }
 
     pub(super) fn has_calendar_lines(&self) -> bool {
-        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty() || !self.ranks.is_empty()
+        self.bar_periods().any(|period| !is_minute(period)) || !self.market_caps.is_empty() || !self.ranks.is_empty()
     }
 
     pub(super) fn minute_periods(&self) -> Vec<MinutePeriod> {
         let mut out = Vec::new();
-        for line in &self.lines {
-            if let Some(period) = MinutePeriod::of(line.period)
+        for period in self.bar_periods() {
+            if let Some(period) = MinutePeriod::of(period)
                 && !out.contains(&period)
             {
                 out.push(period);
@@ -99,15 +106,18 @@ impl fmt::Display for Invalid {
 
 pub(crate) fn parse_screen(screen: &Screen) -> Result<RunnableScreen, Invalid> {
     let (mut lines, mut market_caps, mut ranks, mut micros) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut customs = Vec::new();
     for (k, condition) in screen.conditions.iter().enumerate() {
-        match rule_of(condition).map_err(|why| Invalid(format!("조건식 {}의 {}번째 조건: {why}", screen.name, k + 1)))? {
+        let label = || format!("조건식 {}의 {}번째 조건", screen.name, k + 1);
+        match rule_of(condition).map_err(|why| Invalid(format!("{}: {why}", label())))? {
             Rule::Bars(line) => lines.push(line),
+            Rule::Custom(spec) => customs.push(CustomDraft { label: label(), lines_before: lines.len(), spec }),
             Rule::MarketCap(range) => market_caps.push(range),
             Rule::Rank(rule) => ranks.push(rule),
             Rule::Micro(rule) => micros.push(rule),
         }
     }
-    Ok(RunnableScreen { lines, market_caps, ranks, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
+    Ok(RunnableScreen { lines, market_caps, ranks, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars, customs: Customs::of(customs), tuning: CustomTuning::default() })
 }
 
 enum Rule {
@@ -115,6 +125,7 @@ enum Rule {
     MarketCap(MarketCapRange),
     Rank(RankRule),
     Micro(MicroRule),
+    Custom(CustomSpec),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -203,7 +214,9 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
     };
     let indicator = |period, recent_bars, built: Result<Indicator, &'static str>| line(period, recent_bars, Kind::Indicator(built?));
     match *condition {
-        Condition::CustomIndicator { .. } => Err("내 지표 조건은 아직 실행할 수 없습니다".to_string()),
+        Condition::CustomIndicator { period, recent_bars, ref indicator_id, ref output, ref test, ref params } => {
+            super::custom::spec(period, u64::from(recent_bars), indicator_id, output, test, params).map(Rule::Custom)
+        }
         Condition::NewHigh { period, recent_bars, field, n } => {
             at_least_one("n", n)?;
             line(period, recent_bars, Kind::NewExtreme { extreme: Extreme::High, field, n })

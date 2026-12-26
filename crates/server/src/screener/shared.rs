@@ -91,7 +91,14 @@ impl SharedResult {
 pub(super) fn estimate_result_bytes(result: &ScreenerResult) -> usize {
     let fixed = std::mem::size_of::<ScreenerResult>()
         + result.rows.len().saturating_mul(std::mem::size_of::<ScreenerRow>());
-    let strings: usize = result.rows.iter().map(|row| row.symbol.0.len() + row.name.len() + row.ranks.len() * std::mem::size_of::<(ScreenRankBy, u32)>()).sum();
+    let strings: usize = result
+        .rows
+        .iter()
+        .map(|row| {
+            let signals: usize = row.signals.iter().map(|signal| std::mem::size_of_val(signal) + signal.name.len()).sum();
+            row.symbol.0.len() + row.name.len() + row.ranks.len() * std::mem::size_of::<(ScreenRankBy, u32)>() + signals
+        })
+        .sum();
     fixed.saturating_add(strings)
 }
 
@@ -187,6 +194,15 @@ pub(super) struct SharedQuotes {
 pub(super) struct ScreenKeys {
     pub(super) full: String,
     pub(super) bar: String,
+}
+
+impl ScreenKeys {
+    pub(super) fn with_code(self, code: Option<&str>) -> ScreenKeys {
+        match code {
+            Some(code) => ScreenKeys { full: format!("{}|{code}", self.full), bar: format!("{}|{code}", self.bar) },
+            None => self,
+        }
+    }
 }
 
 fn format_screen_key(conditions: &[&Condition], screen: &Screen) -> String {

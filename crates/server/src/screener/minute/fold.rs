@@ -251,7 +251,7 @@ impl<'a> StockMinuteSlices<'a> {
         self.view(self.today_confirmed, false)
     }
 
-    fn full_view(&self) -> MinuteBarsView<'a> {
+    pub(in crate::screener) fn full_view(&self) -> MinuteBarsView<'a> {
         self.view(self.today_all, true)
     }
 }
