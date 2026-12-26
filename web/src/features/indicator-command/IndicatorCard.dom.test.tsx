@@ -165,6 +165,7 @@ const MINE: LibraryEntry = {
     plots: [{ label: "힘", shift: 0, ownScale: false, colored: false, scale: "other", tone: "none", view: "line", at: SPAN }],
     marks: [],
     fills: [],
+    alerts: [],
     frames: [],
     series: ["close"],
     place: "own",

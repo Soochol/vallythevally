@@ -33,6 +33,7 @@ import type { VolumeFormingGhost } from "../tickReplayOverlay";
 import { toChartTime } from "../../lib/time";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
+import { AlertJudge, type IndicatorAlertHit, type JudgedSeries } from "./alertJudge";
 import type { IndicatorPort, OpenPort } from "./client";
 import type { PaneBounds } from "./legendRows";
 import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQueue";
@@ -169,6 +170,7 @@ export interface LayerHost {
   isPercentScale?(): boolean;
   period(): Period;
   regularHoursOnly?(): boolean;
+  alertHits?(hits: IndicatorAlertHit[]): void;
   candlesOnTop?(): boolean;
   scalePriceOnly?(): boolean;
   priceAxisGeometry?(): AxisGeometry;
@@ -272,6 +274,7 @@ export class IndicatorLayer {
   private broken = false;
   private viTimes: readonly UnixSeconds[] = [];
   private readonly financialStore = new FinancialIndicatorStore();
+  private readonly alerts = new AlertJudge();
   private readonly quotes: QuoteIndicatorController;
   private readonly micro: MicroIndicatorController;
   private readonly investors: InvestorFlowController;
@@ -774,6 +777,7 @@ export class IndicatorLayer {
     }
     this.configs = configs;
     this.panels = panels;
+    this.alerts.keep(configs);
     this.recomputePanelScales();
     const keep = new Set(configs.map((c) => c.id));
     const dropped = [...this.shown.keys()].filter((id) => !keep.has(id));
@@ -1065,6 +1069,7 @@ export class IndicatorLayer {
   }
 
   private clearNow(): void {
+    this.alerts.reset();
     this.ghost.forget();
     this.history = null;
     this.display = [];
@@ -1080,6 +1085,15 @@ export class IndicatorLayer {
     }
     this.quotes.clearDepthLegends();
     this.volumeProfile.redraw();
+  }
+
+  noteBarEnded(t: UnixSeconds): void {
+    this.alerts.noteEnded(t, this.host.period(), this.configs);
+  }
+
+  judgeClosedBar(series: JudgedSeries, t: UnixSeconds): void {
+    const asked = this.alerts.ask(series, t);
+    if (asked && !this.broken) this.port.post({ type: "judge", chart: this.port.chart, ...asked });
   }
 
   advance(h: History, bar: Bar, kind: "live" | "confirmed"): void {
@@ -1649,6 +1663,11 @@ export class IndicatorLayer {
 
   private onMessage(m: Exclude<FromWorker, { type: "fatal" }>): void {
     this.broken = false;
+    if (m.type === "judged") {
+      const hits = this.alerts.answer(m.ask, m.hits);
+      if (hits.length > 0) this.host.alertHits?.(hits);
+      return;
+    }
     const run = () => {
       if (m.type === "created") for (const r of m.results) this.accept(r, r.ok ? r.lines : null);
       else for (const r of m.results) this.accept(r, null);

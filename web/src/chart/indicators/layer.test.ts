@@ -2610,6 +2610,7 @@ function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" 
         plots: plots.map(({ label, tone = "none", view = "line", ownScale = false }) => ({ label, shift: 0, ownScale, scale: "other" as const, tone, view, colored: false, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
         marks: [],
         fills: [],
+        alerts: [],
         series: extra.series ?? ["close"],
         frames: extra.frames ?? [],
         place: "own",

@@ -1,7 +1,7 @@
 import { customNameOf, customParamKey, type CustomDefinition } from "../../lib/customDefinition";
 import type { ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
 import type { IndicatorColor, IndicatorSpec } from "./kinds";
-import type { OutputLine } from "./protocol";
+import type { AlertColumn, OutputLine } from "./protocol";
 
 export type { CustomDefinition };
 export { customParamKey };
@@ -76,6 +76,11 @@ export function customOutputs({ plots, marks, fills }: Pick<CustomDefinition, "p
     unshifted(`fill:${label}:b`);
   }
   return lines;
+}
+
+export function alertOutputs(definition: Pick<CustomDefinition, "plots" | "marks" | "fills" | "alerts">): AlertColumn[] {
+  const drawn = customOutputs(definition).reduce((columns, line) => columns + (line.color === null ? 1 : 2), 0);
+  return definition.alerts.map(({ label }, i) => ({ label, column: drawn + i }));
 }
 
 export function customPlot(spec: CustomSpec, lineId: string): ScriptPlotSpec | undefined {

@@ -14,6 +14,7 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   plots: labels.map((label) => ({ label, shift: 0, ownScale: false, scale: "other", tone: "none", view: "line", colored: false, at: SPAN })),
   marks: [],
   fills: [],
+  alerts: [],
   series: ["close"],
   frames: [],
   place: "own",

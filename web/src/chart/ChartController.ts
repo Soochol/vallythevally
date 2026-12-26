@@ -442,6 +442,10 @@ export class ChartController {
         isPercentScale: () => this.view !== null && shownScale(this.view.settings) === "percent",
         period: () => this.period(),
         regularHoursOnly: () => this.regularIntradayFilterActive(),
+        alertHits: (hits) => {
+          const shown = hits.filter((hit) => this.judgesBar(hit.t));
+          if (shown.length > 0) deps.onIndicatorAlerts?.(shown);
+        },
         candlesOnTop: () => this.view?.settings.candlesOnTop ?? false,
         scalePriceOnly: () => this.view?.settings.scalePriceOnly ?? false,
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
@@ -585,6 +589,10 @@ export class ChartController {
         reloadCoverFrom: () => this.timeTravel.reloadCoverFrom(),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
+        closing: (bar) => {
+          if (this.judgesBar(bar.t)) this.indicators.noteBarEnded(bar.t);
+        },
+        closed: (_history, bar) => this.onBarClosed(bar),
         subError: (code) => {
           this.lastSubError = code;
           this.syncNotice();
@@ -1498,14 +1506,7 @@ export class ChartController {
       this.realtimeSeen = true;
       return;
     }
-    if (
-      this.regularIntradayFilterActive() &&
-      !isRegularHoursBar(
-        bar.t,
-        minutePeriodMinutes(this.view!.period) ?? 1,
-        tradingHoursForTime(bar.t, useServerCalendarStore.getState().tradingHours),
-      )
-    ) {
+    if (this.outsideRegularView(bar.t)) {
       this.realtimeSeen = true;
       return;
     }
@@ -1543,6 +1544,23 @@ export class ChartController {
     }
     if (!awaitingKeep) this.refreshReady();
     if (!tail && prevLen === 0 && this.bars.length > 0 && !awaitingKeep) this.notifyViewport();
+  }
+
+  private outsideRegularView(t: UnixSeconds): boolean {
+    return this.regularIntradayFilterActive() && !isRegularHoursBar(
+      t,
+      minutePeriodMinutes(this.view!.period) ?? 1,
+      tradingHoursForTime(t, useServerCalendarStore.getState().tradingHours),
+    );
+  }
+
+  private judgesBar(t: UnixSeconds): boolean {
+    return !this.savedMode.active && !this.tickReplay.isActive() && !this.timeTravel.isCutoffBlockingRealtime() && !this.outsideRegularView(t);
+  }
+
+  private onBarClosed(bar: Bar): void {
+    const view = this.view;
+    if (view && this.judgesBar(bar.t)) this.indicators.judgeClosedBar({ symbol: view.symbol, venue: view.venue, period: view.period }, bar.t);
   }
 
   private onConnection(): void {
