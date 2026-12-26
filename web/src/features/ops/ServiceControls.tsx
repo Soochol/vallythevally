@@ -16,7 +16,17 @@ import { Section } from "../collector-board/parts";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Field } from "../ui/Field";
 import { Segmented } from "../ui/Segmented";
-import { formatConnectionUse, formatCount, parseRealtimeLimits, realtimeLimitsNote, realtimeLimitsRangeText } from "./statusModel";
+import {
+  assistSpendText,
+  budgetInputText,
+  budgetRangeText,
+  formatConnectionUse,
+  formatCount,
+  parseBudgetMicros,
+  parseRealtimeLimits,
+  realtimeLimitsNote,
+  realtimeLimitsRangeText,
+} from "./statusModel";
 
 const ACCESS_OPTIONS = [
   { value: "closed", label: "닫힘" },
@@ -29,6 +39,11 @@ const GATE_OPTIONS = [
   { value: "paused", label: "멈춤" },
 ] as const;
 
+const ASSIST_OPTIONS = [
+  { value: "on", label: "켜짐" },
+  { value: "off", label: "꺼짐" },
+] as const;
+
 const MAX_ACCOUNTS_CEILING = 4_294_967_295;
 
 function parseMaxAccounts(text: string): number | null {
@@ -38,6 +53,7 @@ function parseMaxAccounts(text: string): number | null {
 }
 
 type ConnectionUse = Pick<OpsStatus, "connections" | "visitors">;
+type ControlStatus = ConnectionUse & Pick<OpsStatus, "assist">;
 
 interface LimitsDraft {
   readonly connections?: string;
@@ -53,13 +69,15 @@ function UseNote({ label, cell }: { readonly label: string; readonly cell: Conne
   );
 }
 
-function Controls({ settings, use }: { readonly settings: OpsServiceSettings; readonly use: ConnectionUse }) {
+function Controls({ settings, use }: { readonly settings: OpsServiceSettings; readonly use: ControlStatus }) {
   const queryClient = useQueryClient();
   const settingsKey = opsServiceSettingsQuery(false).queryKey;
   const [draft, setDraft] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<string | undefined>(undefined);
   const [limitsDraft, setLimitsDraft] = useState<LimitsDraft>({});
   const [limitsError, setLimitsError] = useState<string | undefined>(undefined);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const [budgetError, setBudgetError] = useState<string | undefined>(undefined);
   const save = useMutation({
     scope: { id: "ops-service-settings" },
     mutationFn: saveOpsServiceChange,
@@ -69,12 +87,13 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
       const next: OpsServiceSettingsResult = { kind: "ok", settings: saved };
       queryClient.setQueryData(settingsKey, next);
       const refreshed = queryClient.invalidateQueries({ queryKey: opsStatusQuery(false).queryKey });
-      if (change.kind === "realtime_limits") await refreshed;
+      if (change.kind === "realtime_limits" || change.kind === "assist_enabled" || change.kind === "assist_budget") await refreshed;
     },
     onError: () => void queryClient.invalidateQueries({ queryKey: settingsKey }),
     onSettled: (_saved, _error, change) => {
       if (change.kind === "max_accounts") setDraft(null);
       if (change.kind === "realtime_limits") setLimitsDraft({});
+      if (change.kind === "assist_budget") setBudgetDraft(null);
     },
   });
   const pending: OpsServiceChange | null = save.isPending ? save.variables : null;
@@ -85,6 +104,21 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
   const maxConnections = limitsDraft.connections ?? String(settings.realtimeLimits?.maxConnections ?? (use.connections.state === "known" ? use.connections.value.limit : ""));
   const maxVisitors = limitsDraft.visitors ?? String(settings.realtimeLimits?.maxVisitorConnections ?? (use.visitors.state === "known" ? use.visitors.value.limit : ""));
   const limitsNote = pending?.kind === "realtime_limits" ? null : realtimeLimitsNote(settings.realtimeLimits, use);
+
+  const assistEnabled = pending?.kind === "assist_enabled" ? pending.enabled : settings.assist.enabled;
+  const budgetCeiling = settings.assist.dailyBudgetCeilingMicros;
+  const budget = budgetDraft ?? budgetInputText(settings.assist.dailyBudgetMicros);
+
+  const saveBudget = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const micros = parseBudgetMicros(budget, budgetCeiling);
+    if (micros === null) {
+      setBudgetError(budgetRangeText(budgetCeiling));
+      return;
+    }
+    setBudgetError(undefined);
+    save.mutate({ kind: "assist_budget", dailyBudgetMicros: micros });
+  };
 
   const editLimits = (patch: LimitsDraft) => {
     setLimitsDraft((current) => ({ ...current, ...patch }));
@@ -199,6 +233,37 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
         </div>
         {limitsError !== undefined && <p role="alert" className="ops-control-error">{limitsError}</p>}
       </form>
+      <div className="ops-control">
+        <span className="ops-control-label">AI 보조</span>
+        <Segmented
+          label="AI 보조"
+          options={ASSIST_OPTIONS}
+          value={assistEnabled ? "on" : "off"}
+          disabled={save.isPending || !settings.assist.keyConfigured}
+          onChange={(next) => {
+            if ((next === "on") !== assistEnabled) save.mutate({ kind: "assist_enabled", enabled: next === "on" });
+          }}
+        />
+        {!settings.assist.keyConfigured && <p className="ops-control-note">공급자 키가 없어 켤 수 없습니다</p>}
+      </div>
+      <form className="ops-control ops-control-cap" aria-label="AI 하루 예산" noValidate onSubmit={saveBudget}>
+        <Field
+          label="AI 하루 예산(달러)"
+          layout="inline"
+          type="text"
+          inputMode="decimal"
+          className="num"
+          error={budgetError}
+          value={budget}
+          disabled={save.isPending}
+          onChange={(event) => {
+            setBudgetDraft(event.target.value);
+            setBudgetError(undefined);
+          }}
+        />
+        <button type="submit" className="btn" disabled={save.isPending}>저장</button>
+        <p className="ops-control-note num">{assistSpendText(use.assist)}</p>
+      </form>
       {save.isError && (
         <p role="alert" className="ops-control-error">
           저장하지 못했습니다. {save.error instanceof ApiRequestError ? save.error.message : "잠시 뒤 다시 시도해 주세요"}
@@ -208,7 +273,7 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
   );
 }
 
-export function ServiceControls({ use }: { readonly use: ConnectionUse }) {
+export function ServiceControls({ use }: { readonly use: ControlStatus }) {
   const query = useOpsServiceSettings();
   if (query.data?.kind === "denied") return <Navigate to="/" replace />;
   return (

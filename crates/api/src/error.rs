@@ -62,6 +62,15 @@ impl ApiError {
         Self { status: StatusCode::BAD_REQUEST, code: "limits_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
     }
 
+    pub fn assist_budget_out_of_range(ceiling_micros: i64) -> Self {
+        let message = format!("하루 예산은 0달러보다 크고 {}달러 이하여야 합니다", ceiling_micros / 1_000_000);
+        Self { status: StatusCode::BAD_REQUEST, code: "assist_budget_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub const fn assist_key_missing() -> Self {
+        Self::new(StatusCode::CONFLICT, "assist_key_missing", "이 서버에는 AI 공급자 키가 없어 켤 수 없습니다")
+    }
+
     pub const fn hub_limits_unreadable() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "hub_limits_unreadable", "실시간 허브의 지금 상한을 읽지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도해 주세요")
     }

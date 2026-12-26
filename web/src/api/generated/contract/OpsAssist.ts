@@ -2,4 +2,4 @@
 import type { OpsAssistUsage } from "./OpsAssistUsage";
 import type { OpsCell } from "./OpsCell";
 
-export type OpsAssist = { enabled: boolean, today: OpsCell<OpsAssistUsage>, month: OpsCell<OpsAssistUsage>, };
+export type OpsAssist = { enabled: boolean, dailyBudgetMicros: OpsCell<number>, today: OpsCell<OpsAssistUsage>, month: OpsCell<OpsAssistUsage>, };

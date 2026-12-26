@@ -4,7 +4,7 @@ use super::sqlite_writer::Verdict;
 use super::{SignupGate, SignupSettings};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
-use contract::ops::{OpsRealtimeLimits, OpsSignup, VisitorAccess};
+use contract::ops::{OpsAssistChange, OpsAssistSettings, OpsRealtimeLimits, OpsSignup, VisitorAccess};
 use contract::ticket::AccountId;
 use sqlx::SqliteConnection;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -18,6 +18,25 @@ pub struct SignupSettingsChange {
 impl SignupSettingsChange {
     fn applied_to(self, current: SignupSettings) -> SignupSettings {
         SignupSettings { gate: self.gate.unwrap_or(current.gate), max_accounts: self.max_accounts.unwrap_or(current.max_accounts) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AssistOverride {
+    pub enabled: Option<bool>,
+    pub daily_budget_micros: Option<i64>,
+}
+
+impl AssistOverride {
+    pub(crate) fn over(self, configured: OpsAssistSettings) -> OpsAssistSettings {
+        OpsAssistSettings {
+            enabled: configured.enabled && self.enabled.unwrap_or(true),
+            daily_budget_micros: self.daily_budget_micros.unwrap_or(configured.daily_budget_micros),
+        }
+    }
+
+    fn changed_by(self, change: OpsAssistChange) -> AssistOverride {
+        AssistOverride { enabled: change.enabled.or(self.enabled), daily_budget_micros: change.daily_budget_micros.or(self.daily_budget_micros) }
     }
 }
 
@@ -61,6 +80,11 @@ async fn realtime_limits_in(connection: &mut SqliteConnection) -> Result<Option<
         max_connections: u32::try_from(max_connections).map_err(decode_error)?,
         max_visitor_connections: u32::try_from(max_visitor_connections).map_err(decode_error)?,
     }))
+}
+
+async fn assist_override_in(connection: &mut SqliteConnection) -> Result<AssistOverride, sqlx::Error> {
+    let row: Option<(Option<bool>, Option<i64>)> = sqlx::query_as("SELECT assist_enabled, assist_daily_budget_micros FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    Ok(row.map_or_else(AssistOverride::default, |(enabled, daily_budget_micros)| AssistOverride { enabled, daily_budget_micros }))
 }
 
 async fn write_signup_in(connection: &mut SqliteConnection, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
@@ -123,6 +147,33 @@ impl SqliteStore {
                     .execute(&mut *connection)
                     .await?;
                 record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::RealtimeLimitsChanged { from: stored.unwrap_or(configured), to: limits }).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+
+    pub async fn assist_override(&self) -> Result<AssistOverride, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        assist_override_in(&mut connection).await
+    }
+
+    pub async fn change_assist_settings(&self, change: OpsAssistChange, configured: OpsAssistSettings, editor: SettingsEditor, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = assist_override_in(connection).await?;
+                let next = stored.changed_by(change);
+                if stored == next {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, assist_enabled, assist_daily_budget_micros) VALUES (1, $1, $2, $3, $4) ON CONFLICT (singleton) DO UPDATE SET assist_enabled = EXCLUDED.assist_enabled, assist_daily_budget_micros = EXCLUDED.assist_daily_budget_micros, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(next.enabled)
+                    .bind(next.daily_budget_micros)
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::AssistSettingsChanged { from: stored.over(configured), to: next.over(configured) }).await?;
                 Ok(Verdict::Commit(()))
             })
         })

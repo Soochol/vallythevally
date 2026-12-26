@@ -139,7 +139,7 @@ test("AI 서버가 붐비면(503) 남은 초를 세고 0이 되면 상태를 다
 
 test("키가 없으면 흐린 칩 AI 보조 꺼짐과 한 줄 안내만 보이고 404 문구는 없다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  serveAssist(scenario, () => ({ body: statusOf({ availability: "disabled", usage: null }) }), () => ({}));
+  serveAssist(scenario, () => ({ body: statusOf({ availability: "disabled", usage: null }) }), () => refusalReply(503, { code: "ai_disabled", message: "AI 보조가 꺼져 있습니다" }));
   await page.goto("/backtest");
   await expect(chip(page)).toHaveText("AI 보조 꺼짐");
   await expect(chip(page)).toHaveAttribute("data-tone", "off");
@@ -147,7 +147,43 @@ test("키가 없으면 흐린 칩 AI 보조 꺼짐과 한 줄 안내만 보이�
   await expect(page.getByText("없는 길입니다")).toHaveCount(0);
   await ask(page);
   await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분이 있어 코드를 바꾸지 않았습니다" })).toBeVisible();
+  await expect(chip(page)).toHaveText("AI 보조 꺼짐");
 });
+
+for (const [name, before, shownBefore] of [
+  ["꺼졌던 AI 보조를 다시 켜면", statusOf({ availability: "disabled", usage: null }), "AI 보조 꺼짐"],
+  ["다 찬 예산을 올리면", statusOf({ availability: "budgetExhausted", retryAt: "2026-12-02T00:00:00+09:00" }), "AI 보조 · 오늘 마감"],
+] as const) {
+  test(`${name} 열어 둔 화면에서 다음 질문부터 답하고 칩이 돌아온다`, async ({ page, scenario }) => {
+    let current = before;
+    serveBacktest(scenario);
+    const asked = serveAssist(scenario, () => ({ body: current }), fixed);
+    await page.goto("/backtest");
+    await expect(chip(page)).toHaveText(shownBefore);
+    current = statusOf();
+    await ask(page);
+    await expect(page.getByRole("region", { name: "AI 답 미리보기" })).toBeVisible();
+    await expect(chip(page)).toHaveText("AI 보조 · 오늘 30/30회 남음");
+    expect(asked).toHaveLength(1);
+  });
+}
+
+for (const [status, code, message] of [
+  [429, "ai_too_soon", "AI 요청은 5초에 한 번입니다"],
+  [409, "ai_in_flight", "이미 AI가 답을 쓰는 중입니다. 끝난 뒤 다시 물어 주세요"],
+] as const) {
+  test(`다시 켠 뒤 첫 질문이 ${code}로 거절되면 이유를 보이고 칩이 돌아온다`, async ({ page, scenario }) => {
+    let current = statusOf({ availability: "disabled", usage: null });
+    serveBacktest(scenario);
+    serveAssist(scenario, () => ({ body: current }), () => refusalReply(status, { code, message }));
+    await page.goto("/backtest");
+    await expect(chip(page)).toHaveText("AI 보조 꺼짐");
+    current = statusOf();
+    await ask(page);
+    await expect(page.getByRole("status", { name: "AI", exact: true })).toHaveText(`AI에게 묻지 않았습니다: ${message}`);
+    await expect(chip(page)).toHaveText("AI 보조 · 오늘 30/30회 남음");
+  });
+}
 
 test("로그아웃 상태면 로그인 안내를 보이고 상태 조회 실패는 서버 문구를 드러내지 않는다", async ({ page, scenario }) => {
   serveBacktest(scenario);

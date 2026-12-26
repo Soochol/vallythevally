@@ -6,7 +6,7 @@ use api::store::{SettingsEditor, SignupGate, SignupSettings, SignupSettingsChang
 use browser_contract::VisitorAccess;
 use common::{Browser, Harness, Options, START_SECS, TICKET_SEED};
 use contract::audit::{AuditEvent, AuditPage};
-use contract::ops::{OpsServiceSettings, OpsSignup};
+use contract::ops::{OpsAssistControl, OpsServiceSettings, OpsSignup};
 use contract::ticket::{AccountId, TicketSigner};
 use reqwest::Method;
 use sqlx::Connection;
@@ -102,7 +102,7 @@ async fn a_each_chosen_level_shows_on_the_very_next_server_mode_without_a_restar
     assert_eq!(shown_access(&site.base).await, None);
     for access in [VisitorAccess::Charts, VisitorAccess::Realtime, VisitorAccess::Closed, VisitorAccess::Realtime] {
         let answered = choose(&mut site.operator, access).await;
-        assert_eq!(answered, OpsServiceSettings { visitor_access: access, signup: OpsSignup { gate: SignupGate::Open, max_accounts: 10 }, realtime_limits: None, realtime_connections_ceiling: 1_000 });
+        assert_eq!(answered, OpsServiceSettings { visitor_access: access, signup: OpsSignup { gate: SignupGate::Open, max_accounts: 10 }, realtime_limits: None, realtime_connections_ceiling: 1_000, assist: OpsAssistControl { enabled: false, daily_budget_micros: 10_000_000, key_configured: false, daily_budget_ceiling_micros: 100_000_000 } });
         assert_eq!(shown_access(&site.base).await, shown(access));
         assert_eq!(current(&mut site.operator).await, answered);
     }

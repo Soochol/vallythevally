@@ -7,10 +7,12 @@ use crate::app::{AppState, Shared, parse_body};
 use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::store::ai::{AiLimits, AiQuotaKey, AiTier};
+use crate::store::Store;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use contract::ops::OpsAssistSettings;
 use contract::ticket::AccountId;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -56,11 +58,19 @@ impl Assist {
         Assist { config, service, breaker, permits }
     }
 
-    pub fn enabled(&self) -> bool {
+    pub(crate) fn key_configured(&self) -> bool {
         self.service.enabled()
     }
 
-    fn ledger(&self, state: &AppState) -> StoreLedger {
+    pub(crate) fn configured(&self) -> OpsAssistSettings {
+        OpsAssistSettings { enabled: self.key_configured(), daily_budget_micros: self.config.daily_budget_micros }
+    }
+
+    pub(crate) async fn settings(&self, store: &Store) -> Result<OpsAssistSettings, sqlx::Error> {
+        Ok(store.assist_override().await?.over(self.configured()))
+    }
+
+    fn ledger(&self, state: &AppState, daily_budget_micros: i64) -> StoreLedger {
         let settings = &self.config.settings;
         let limits = settings.limits;
         let defaults = AiLimits {
@@ -70,7 +80,7 @@ impl Assist {
             month_tokens: i64::from(limits.month_tokens),
             min_interval_ms: settings.min_interval_secs * 1000,
         };
-        StoreLedger::new(state.store.clone(), state.clock.clone(), defaults, Budget { daily_micros: self.config.daily_budget_micros, warn_percent: self.config.warn_percent })
+        StoreLedger::new(state.store.clone(), state.clock.clone(), defaults, Budget { daily_micros: daily_budget_micros, warn_percent: self.config.warn_percent })
     }
 
     fn paused_until(&self) -> Option<KstTime> {
@@ -143,7 +153,8 @@ async fn status(State(state): Shared, headers: HeaderMap) -> Result<Json<ScriptA
     let (account, raw_key, _) = quota_key_of(&state, &headers).await?;
     let assist = &state.assist;
     let now = clock_of(&state)();
-    if !assist.service.enabled() {
+    let settings = assist.settings(&state.store).await?;
+    if !settings.enabled {
         return Ok(Json(ScriptAssistStatus {
             availability: Availability::Disabled,
             usage: None,
@@ -152,7 +163,7 @@ async fn status(State(state): Shared, headers: HeaderMap) -> Result<Json<ScriptA
             retry_at: None,
         }));
     }
-    let ledger = assist.ledger(&state);
+    let ledger = assist.ledger(&state, settings.daily_budget_micros);
     let usage = state.store.ai_usage(raw_key, now.unix() * 1000).await?;
     let blocked = usage.limits.is_some_and(|row| row.tier == AiTier::Blocked);
     let opens_at = if blocked { None } else { assist.opens_at(&state, account).await? };
@@ -183,7 +194,8 @@ async fn assist(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let (account, raw_key, key) = quota_key_of(&state, &headers).await?;
     let request: ScriptAssistRequest = parse_body(&body)?;
     let assist = &state.assist;
-    if !assist.service.enabled() {
+    let settings = assist.settings(&state.store).await?;
+    if !settings.enabled {
         return Ok(refused(RefusalCode::AiDisabled, "AI 보조가 꺼져 있습니다", None));
     }
     let usage = state.store.ai_usage(raw_key, state.clock.now_ms()).await?;
@@ -199,7 +211,7 @@ async fn assist(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let Ok(permit) = assist.permits.clone().try_acquire_owned() else {
         return Ok(refused(RefusalCode::AiBusy, "지금 AI 요청이 몰려 있습니다. 잠시 뒤 다시 해 보세요. 내 사용량은 줄지 않았습니다", None));
     };
-    match assist.service.start(Arc::new(assist.ledger(&state)), key, request, clock_of(&state)).await {
+    match assist.service.start(Arc::new(assist.ledger(&state, settings.daily_budget_micros)), key, request, clock_of(&state)).await {
         Ok(started) => Ok(stream::event_stream_holding(started, permit)),
         Err(StartFailure::Invalid(message)) => Err(ApiError::invalid_request_message(message)),
         Err(StartFailure::Refused(refusal)) => Ok(stream::refusal_response(&refusal)),

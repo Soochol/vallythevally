@@ -285,7 +285,8 @@ async fn a_day_krx_has_not_published_yet_is_asked_again_and_old_guesses_are_forg
     rig.stop().await;
     rig.krx.set_rows("20261119", vec![krx_row("20261119", SEMI_ETF, "KODEX 반도체", 10_100_000, 40_000, 40_000)]);
     rig.start("20261120193000", Some(SECRET_KEY), "2").await;
-    rig.until("늦게 나온 날을 받음", || async { rig.day_file("20261119").exists() }).await;
+    rig.until("늦게 나온 날을 받음", || async { rig.get("/api/etf/flows?window=1&direction=all").await["status"]["latestDate"] == "2026-11-19" }).await;
+    assert!(rig.day_file("20261119").exists());
 
     let flows = rig.get("/api/etf/flows?window=1&direction=all").await;
     assert_eq!(flows["dailyDates"], json!(["2026-11-19"]));

@@ -163,6 +163,9 @@ async function openServiceControls(page: Page) {
     share: realtime.getByRole("spinbutton", { name: "방문자 몫" }),
     saveLimits: realtime.getByRole("button", { name: "저장" }),
     unapplied: realtime.getByRole("status"),
+    assist: (name: string) => section.getByRole("radiogroup", { name: "AI 보조" }).getByRole("radio", { name, exact: true }),
+    budget: section.getByRole("textbox", { name: "AI 하루 예산(달러)" }),
+    saveBudget: section.getByRole("form", { name: "AI 하루 예산" }).getByRole("button", { name: "저장" }),
   };
 }
 
@@ -305,6 +308,96 @@ for (const text of ["", "-1", "1.5", "4294967296"]) {
     expect(scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
   });
 }
+
+const assistStatus = (enabled: boolean, dailyBudgetMicros: number) => ({
+  ...SAMPLE_OPS_STATUS,
+  assist: { ...SAMPLE_OPS_STATUS.assist, enabled, dailyBudgetMicros: { state: "known" as const, value: dailyBudgetMicros } },
+});
+const assistSettings = (enabled: boolean, dailyBudgetMicros: number) => settingsWith({ assist: { ...SAMPLE_SERVICE_SETTINGS.assist, enabled, dailyBudgetMicros } });
+
+test("AI 보조를 끄면 꺼짐과 오늘 비용·하루 예산이 함께 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+  await expect(controls.assist("켜짐")).toBeChecked();
+  await expect(controls.budget).toHaveValue("10");
+  await expect(controls.section).toContainText("오늘 비용 $0.1250 / 하루 예산 $10.00");
+  const held = scenario.hold("/v1/ops/assist");
+
+  await controls.assist("꺼짐").click();
+
+  expect((await held.received).postDataJSON()).toEqual({ enabled: false });
+  await expect(controls.assist("꺼짐")).toBeChecked();
+  await expect(controls.assist("켜짐")).toBeDisabled();
+  scenario.reply("/v1/ops/status", { body: assistStatus(false, 10_000_000) });
+  scenario.reply("/v1/ops/service-settings", { body: assistSettings(false, 10_000_000) });
+  held.reply({ body: assistSettings(false, 10_000_000) });
+
+  await expect(controls.assist("켜짐")).toBeEnabled();
+  await expect(controls.assist("꺼짐")).toBeChecked();
+  await expect(page.getByRole("group", { name: "핵심 숫자" })).toContainText("$0.1250꺼짐 · 하루 예산 $10.00");
+  const assist = page.getByRole("region", { name: "AI 보조", exact: true });
+  await expect(assist).toContainText("꺼짐");
+  await expect(assist).toContainText("$0.1250");
+  await expect(assist).toContainText("$10.00");
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
+test("하루 예산을 달러로 저장하면 마이크로달러로 보내고 새 예산을 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const controls = await openServiceControls(page);
+  await expect(controls.budget).toHaveValue("10");
+  const held = scenario.hold("/v1/ops/assist");
+
+  await controls.budget.fill("2.5");
+  await controls.saveBudget.click();
+
+  expect((await held.received).postDataJSON()).toEqual({ dailyBudgetMicros: 2_500_000 });
+  scenario.reply("/v1/ops/status", { body: assistStatus(true, 2_500_000) });
+  scenario.reply("/v1/ops/service-settings", { body: assistSettings(true, 2_500_000) });
+  held.reply({ body: assistSettings(true, 2_500_000) });
+
+  await expect(controls.saveBudget).toBeEnabled();
+  await expect(controls.budget).toHaveValue("2.5");
+  await expect(controls.section).toContainText("오늘 비용 $0.1250 / 하루 예산 $2.50");
+});
+
+for (const text of ["", "0", "101", "1.0000001", "abc"]) {
+  test(`하루 예산 "${text}"는 보내지 않고 입력 범위를 알린다`, async ({ page, scenario }) => {
+    setupPublicOpsSession(scenario, { roles: ["operator"] });
+    const controls = await openServiceControls(page);
+
+    await controls.budget.fill(text);
+    await controls.saveBudget.click();
+
+    await expect(controls.section.getByRole("alert")).toHaveText("0보다 크고 100 이하인 금액을 소수점 여섯 자리까지 입력하세요");
+    expect(scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
+  });
+}
+
+test("서버가 AI 설정 저장을 거절하면 이유를 보이고 이전 값으로 돌아간다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const message = "하루 예산은 0달러보다 크고 100달러 이하여야 합니다";
+  scenario.reply("/v1/ops/assist", { status: 400, body: { code: "assist_budget_out_of_range", message } });
+  const controls = await openServiceControls(page);
+
+  await controls.budget.fill("50");
+  await controls.saveBudget.click();
+
+  await expect(controls.section.getByRole("alert")).toHaveText(`저장하지 못했습니다. ${message}`);
+  await expect(controls.budget).toHaveValue("10");
+});
+
+test("공급자 키가 없으면 AI 보조를 켤 수 없고 이유를 보이며 예산은 바꿀 수 있다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: assistStatus(false, 10_000_000) } });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ assist: { ...SAMPLE_SERVICE_SETTINGS.assist, enabled: false, keyConfigured: false } }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.assist("꺼짐")).toBeChecked();
+  await expect(controls.assist("켜짐")).toBeDisabled();
+  await expect(controls.section).toContainText("공급자 키가 없어 켤 수 없습니다");
+  await expect(controls.budget).toBeEnabled();
+  await assertNoForbiddenCopy(page, controls.section);
+});
 
 const statusWithLimits = (connections: number, visitors: number) => ({
   ...SAMPLE_OPS_STATUS,

@@ -78,7 +78,9 @@ export type OpsServiceChange =
   | { readonly kind: "visitor_access"; readonly visitorAccess: VisitorAccess }
   | { readonly kind: "signup_gate"; readonly gate: SignupGate }
   | { readonly kind: "max_accounts"; readonly maxAccounts: number }
-  | { readonly kind: "realtime_limits"; readonly limits: OpsRealtimeLimits };
+  | { readonly kind: "realtime_limits"; readonly limits: OpsRealtimeLimits }
+  | { readonly kind: "assist_enabled"; readonly enabled: boolean }
+  | { readonly kind: "assist_budget"; readonly dailyBudgetMicros: number };
 
 function serviceChangeRequest(change: OpsServiceChange): { readonly path: string; readonly body: object } {
   switch (change.kind) {
@@ -90,6 +92,10 @@ function serviceChangeRequest(change: OpsServiceChange): { readonly path: string
       return { path: "/v1/ops/signup", body: { maxAccounts: change.maxAccounts } };
     case "realtime_limits":
       return { path: "/v1/ops/realtime-limits", body: change.limits };
+    case "assist_enabled":
+      return { path: "/v1/ops/assist", body: { enabled: change.enabled } };
+    case "assist_budget":
+      return { path: "/v1/ops/assist", body: { dailyBudgetMicros: change.dailyBudgetMicros } };
     default: {
       const _exhaustive: never = change;
       return _exhaustive;

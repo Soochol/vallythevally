@@ -166,12 +166,14 @@ async fn account_limit(state: &AppState) -> u32 {
 }
 
 async fn assist(state: &AppState, now_ms: i64) -> OpsAssist {
-    let enabled = state.assist.enabled();
-    if !enabled {
-        return OpsAssist { enabled, today: OpsCell::Unknown, month: OpsCell::Unknown };
-    }
-    let (today, month) = tokio::join!(state.store.ai_budget(now_ms), state.store.ai_budget_month(now_ms));
+    let (settings, today, month) = tokio::join!(state.assist.settings(&state.store), state.store.ai_budget(now_ms), state.store.ai_budget_month(now_ms));
+    let settings = settings.inspect_err(|error| tracing::warn!(%error, "AI 보조 설정을 읽지 못했습니다")).ok();
     let unread = |error: &sqlx::Error| tracing::warn!(%error, "AI 보조 원장을 읽지 못했습니다");
     let today = today.inspect_err(unread).ok().map(|budget| OpsAssistUsage { calls: budget.calls, cost_micros: budget.cost_micros, held_micros: budget.held_micros });
-    OpsAssist { enabled, today: today.into(), month: month.inspect_err(unread).ok().into() }
+    OpsAssist {
+        enabled: settings.is_some_and(|settings| settings.enabled),
+        daily_budget_micros: settings.map(|settings| settings.daily_budget_micros).into(),
+        today: today.into(),
+        month: month.inspect_err(unread).ok().into(),
+    }
 }

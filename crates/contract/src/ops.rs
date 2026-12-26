@@ -165,6 +165,8 @@ pub struct OpsUpstream {
 #[ts(export, export_to = "contract/")]
 pub struct OpsAssist {
     pub enabled: bool,
+    #[ts(as = "OpsCell<u32>")]
+    pub daily_budget_micros: OpsCell<i64>,
     pub today: OpsCell<OpsAssistUsage>,
     pub month: OpsCell<OpsAssistUsage>,
 }
@@ -339,4 +341,43 @@ pub struct OpsServiceSettings {
     pub signup: OpsSignup,
     pub realtime_limits: Option<OpsRealtimeLimits>,
     pub realtime_connections_ceiling: u32,
+    pub assist: OpsAssistControl,
+}
+
+pub const MAX_ASSIST_DAILY_BUDGET_MICROS: i64 = 100_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsAssistSettings {
+    pub enabled: bool,
+    #[ts(type = "number")]
+    pub daily_budget_micros: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsAssistChange {
+    pub enabled: Option<bool>,
+    #[ts(type = "number | null")]
+    pub daily_budget_micros: Option<i64>,
+}
+
+impl OpsAssistChange {
+    pub fn is_allowed(self) -> bool {
+        self.daily_budget_micros.is_none_or(|budget| (1..=MAX_ASSIST_DAILY_BUDGET_MICROS).contains(&budget))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsAssistControl {
+    pub enabled: bool,
+    #[ts(type = "number")]
+    pub daily_budget_micros: i64,
+    pub key_configured: bool,
+    #[ts(type = "number")]
+    pub daily_budget_ceiling_micros: i64,
 }

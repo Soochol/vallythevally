@@ -10,6 +10,7 @@ import {
   attentionItems,
   boardAgeDisplay,
   boardKindLabel,
+  formatBudgetMicros,
   formatCell,
   formatCount,
   formatFramesPerBatch,
@@ -102,7 +103,7 @@ function Figures({ status }: { readonly status: OpsStatus }) {
       <Figure
         label="오늘 AI 비용"
         value={formatCell(assist.today, (value) => formatUsdMicros(value.costMicros))}
-        note={`호출 ${formatCell(assist.today, (value) => formatCount(value.calls))}`}
+        note={`${assist.enabled ? "켜짐" : "꺼짐"} · 하루 예산 ${formatCell(assist.dailyBudgetMicros, formatBudgetMicros)} · 호출 ${formatCell(assist.today, (value) => formatCount(value.calls))}`}
       />
     </dl>
   );
@@ -210,6 +211,9 @@ function Assist({ assist }: { readonly assist: OpsStatus["assist"] }) {
           </tr>
         ))}
       </Table>
+      <dl className="ops-facts">
+        <Fact label="하루 예산">{formatCell(assist.dailyBudgetMicros, formatBudgetMicros)}</Fact>
+      </dl>
     </Section>
   );
 }

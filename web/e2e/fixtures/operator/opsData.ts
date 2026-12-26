@@ -78,6 +78,7 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
   },
   assist: {
     enabled: true,
+    dailyBudgetMicros: { state: "known", value: 10_000_000 },
     today: { state: "known", value: { calls: 12, costMicros: 125_000, heldMicros: 10_000 } },
     month: { state: "unknown" },
   },
@@ -104,6 +105,7 @@ export const SAMPLE_SERVICE_SETTINGS: OpsServiceSettings = {
   signup: { gate: "open", maxAccounts: 50 },
   realtimeLimits: null,
   realtimeConnectionsCeiling: 1000,
+  assist: { enabled: true, dailyBudgetMicros: 10_000_000, keyConfigured: true, dailyBudgetCeilingMicros: 100_000_000 },
 };
 
 export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {
