@@ -50,6 +50,30 @@ fn statement(out: &mut String, stmt: &Stmt, level: usize) {
             expr(out, value);
             line_end(out, &stmt.comment);
         }
+        StmtKind::Update { target, op, value } => {
+            out.push_str(&target.name);
+            out.push(' ');
+            out.push_str(op.symbol());
+            out.push_str("= ");
+            expr(out, value);
+            line_end(out, &stmt.comment);
+        }
+        StmtKind::Unpack { targets, values } => {
+            for (i, target) in targets.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&target.name);
+            }
+            out.push_str(" = ");
+            for (i, value) in values.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                expr(out, value);
+            }
+            line_end(out, &stmt.comment);
+        }
         StmtKind::Expr(value) => {
             expr(out, value);
             line_end(out, &stmt.comment);
@@ -179,6 +203,12 @@ pub(crate) fn expr(out: &mut String, value: &Expr) {
             expr(out, value);
             out.push('.');
             out.push_str(&name.name);
+        }
+        ExprKind::Subscript { value, index } => {
+            expr(out, value);
+            out.push('[');
+            expr(out, index);
+            out.push(']');
         }
     }
 }

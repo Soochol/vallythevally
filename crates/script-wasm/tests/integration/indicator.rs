@@ -141,7 +141,7 @@ fn the_indicator_catalog_offers_materials_and_functions_and_says_why_the_rest_ar
 fn completion_and_description_stay_inside_what_an_indicator_may_use() {
     let source = "base = sma(close, 5)\ndef bend(x):\n    return x\n";
     let complete = |prefix: &str| names(&service::complete_indicator(source, prefix));
-    assert_eq!(complete("b"), ["base", "bend", "beta", "body", "bb_mid", "bb_lower", "bb_upper", "bid_total", "buy_ratio", "bars_since", "bid_total_won"]);
+    assert_eq!(complete("b"), ["base", "bend", "bb", "beta", "body", "bb_mid", "bb_lower", "bb_upper", "bid_total", "buy_ratio", "bars_since", "bid_total_won"]);
     assert_eq!(complete("market"), Vec::<String>::new());
     assert_eq!(complete("pl"), ["plot"]);
     assert!(service::describe_indicator(source, "buy").is_null());

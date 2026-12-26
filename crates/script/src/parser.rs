@@ -279,8 +279,9 @@ impl Parser<'_> {
 
     fn statement_end(&self, kind: &StmtKind) -> Span {
         match kind {
-            StmtKind::Assign { value, .. } => value.span,
+            StmtKind::Assign { value, .. } | StmtKind::Update { value, .. } => value.span,
             StmtKind::Expr(expr) | StmtKind::Return(expr) => expr.span,
+            StmtKind::Unpack { targets, values } => values.last().map_or(targets[0].span, |v| v.span),
             StmtKind::Def(def) => def.body.last().map_or(def.name.span, |s| s.span),
             StmtKind::For { body, var, .. } => body.last().map_or(var.span, |s| s.span),
             StmtKind::If { branches, otherwise } => otherwise.as_ref().and_then(|b| b.last()).or_else(|| branches.last().and_then(|b| b.body.last())).map_or(self.previous_span(), |s| s.span),
@@ -304,6 +305,11 @@ impl Parser<'_> {
                     return self.error(span, Category::Invalid, "`return`에 돌려줄 값이 없습니다.");
                 }
                 let value = self.guarded(|p| p.expression())?;
+                if self.is_op(",") {
+                    let span = self.span();
+                    self.sync();
+                    return self.error(span, Category::OutsideSubset, "`return`은 값 하나만 돌려줍니다. `return a`처럼 하나만 쓰고, 다른 값은 함수를 하나 더 만드세요.");
+                }
                 self.finish_simple(StmtKind::Return(value), leading)
             }
             Some("import" | "from") => {
@@ -357,15 +363,38 @@ impl Parser<'_> {
         }
     }
 
+    fn doubled_sign(&self) -> Option<(&str, char)> {
+        let TokenKind::Name(name) = self.peek() else { return None };
+        let sign = match (self.peek_at(1), self.peek_at(2)) {
+            (TokenKind::Op("+"), TokenKind::Op("+")) => '+',
+            (TokenKind::Op("-"), TokenKind::Op("-")) => '-',
+            _ => return None,
+        };
+        matches!(self.peek_at(3), TokenKind::Newline | TokenKind::End | TokenKind::Dedent).then_some((name, sign))
+    }
+
     fn simple_statement(&mut self, leading: &mut Vec<Trivia>) -> Parse<(StmtKind, Option<String>)> {
-        let expr = self.guarded(|p| p.expression())?;
-        if self.is_op(",") {
+        if let Some((name, sign)) = self.doubled_sign() {
+            let message = format!("`{sign}{sign}`는 전략 코드에서 쓰지 않습니다. `{name} {sign}= 1`처럼 쓰세요.");
+            self.advance();
             let span = self.span();
             self.sync();
-            return self.error(span, Category::OutsideSubset, "여러 값을 한 번에 다루는 문법(튜플)은 전략 코드에서 쓰지 않습니다. 한 줄에 하나씩 대입하세요.");
+            return self.error(span, Category::OutsideSubset, message);
+        }
+        let expr = self.guarded(|p| p.expression())?;
+        if self.is_op(",") {
+            return self.unpack_statement(expr, leading);
         }
         if let TokenKind::Op(op) = self.peek() {
             let op = *op;
+            if let Some(update) = update_op(op) {
+                return self.update_statement(expr, update, op, leading);
+            }
+            if op == ":=" {
+                let span = self.span();
+                self.sync();
+                return self.error(span, Category::OutsideSubset, "`:=`는 전략 코드에서 쓰지 않습니다. `x = 1`처럼 `=`로 대입하세요.");
+            }
             if op.len() >= 2 && op.ends_with('=') && !matches!(op, "==" | "!=" | "<=" | ">=") {
                 let span = self.span();
                 self.sync();
@@ -382,32 +411,98 @@ impl Parser<'_> {
             return self.finish_simple(StmtKind::Expr(expr), leading);
         }
         let eq = self.advance().span;
+        let target = self.target(expr)?;
+        let value = self.assigned_value(eq, "=")?;
+        self.refuse_chain()?;
+        self.finish_simple(StmtKind::Assign { target, value }, leading)
+    }
+
+    fn refuse_chain(&mut self) -> Parse<()> {
+        if !self.is_op("=") {
+            return Ok(());
+        }
+        let span = self.span();
+        self.sync();
+        self.error(span, Category::OutsideSubset, "`a = b = 값`처럼 이어 대입하는 문법은 전략 코드에서 쓰지 않습니다. `b = 값`, `a = b`처럼 한 줄에 하나씩 쓰세요.")
+    }
+
+    fn at_statement_end(&self) -> bool {
+        matches!(self.peek(), TokenKind::Newline | TokenKind::End | TokenKind::Dedent)
+    }
+
+    fn unpack_statement(&mut self, first: Expr, leading: &mut Vec<Trivia>) -> Parse<(StmtKind, Option<String>)> {
+        let mut names = vec![first];
+        while self.is_op(",") {
+            let comma = self.advance().span;
+            if self.is_op("=") || self.at_statement_end() {
+                self.sync();
+                return self.error(comma, Category::Syntax, "`,` 뒤에 이름이 없습니다. `a, b = 5, 20`처럼 쓰세요.");
+            }
+            names.push(self.guarded(|p| p.expression())?);
+        }
+        if let TokenKind::Op(op) = self.peek()
+            && update_op(op).is_some()
+        {
+            let message = format!("`{op}`는 이름 하나에만 씁니다. `a {op} 1`, `b {op} 1`처럼 한 줄에 하나씩 쓰세요.");
+            let span = self.span();
+            self.sync();
+            return self.error(span, Category::OutsideSubset, message);
+        }
+        if !self.is_op("=") {
+            let span = self.span();
+            self.sync();
+            return self.error(span, Category::Syntax, "이름을 `,`로 늘어놓으면 `=`가 뒤따라야 합니다. `a, b = 5, 20`처럼 쓰세요.");
+        }
+        let eq = self.advance().span;
+        let targets = names.into_iter().map(|name| self.target(name)).collect::<Parse<Vec<_>>>()?;
+        let mut values = vec![self.assigned_value(eq, "=")?];
+        while self.is_op(",") {
+            let comma = self.advance().span;
+            if self.at_statement_end() {
+                return self.error(comma, Category::Syntax, "값 뒤의 `,`를 지우세요. `a, b = 5, 20`처럼 씁니다.");
+            }
+            values.push(self.guarded(|p| p.expression())?);
+        }
+        self.refuse_chain()?;
+        self.finish_simple(StmtKind::Unpack { targets, values }, leading)
+    }
+
+    fn target(&mut self, expr: Expr) -> Parse<Ident> {
         let target = match expr.kind {
             ExprKind::Name(name) => Ident { name, span: expr.span },
             ExprKind::Attribute { name, .. } => {
                 self.sync();
                 return self.error(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 {} 쓸 수 없습니다. `.shift(n)`만 받습니다.", topic(&format!(".{}", name.name))));
             }
+            ExprKind::Subscript { .. } => {
+                self.sync();
+                return self.error(expr.span, Category::OutsideSubset, "지난 봉에는 대입할 수 없습니다. `x = …`처럼 이번 봉의 값을 정하세요.");
+            }
             _ => {
                 self.sync();
-                return self.error(expr.span, Category::Syntax, "대입할 수 없는 자리입니다. `=` 왼쪽에는 이름 하나만 씁니다.");
+                return self.error(expr.span, Category::Syntax, "대입할 수 없는 자리입니다. `=` 왼쪽에는 `x = …`, `a, b = …`처럼 이름만 씁니다.");
             }
         };
         if is_keyword(&target.name) {
             self.sync();
             return self.error(target.span, Category::Syntax, format!("`{}`에는 대입할 수 없습니다.", target.name));
         }
-        if matches!(self.peek(), TokenKind::Newline | TokenKind::End | TokenKind::Dedent) {
+        Ok(target)
+    }
+
+    fn assigned_value(&mut self, at: Span, symbol: &str) -> Parse<Expr> {
+        if self.at_statement_end() {
             self.sync();
-            return self.error(eq, Category::Syntax, "`=` 오른쪽에 값이 없습니다.");
+            return self.error(at, Category::Syntax, format!("`{symbol}` 오른쪽에 값이 없습니다. `x {symbol} 1`처럼 씁니다."));
         }
-        let value = self.guarded(|p| p.expression())?;
-        if self.is_op("=") {
-            let span = self.span();
-            self.sync();
-            return self.error(span, Category::OutsideSubset, "`a = b = 값`처럼 이어 대입하는 문법은 전략 코드에서 쓰지 않습니다.");
-        }
-        self.finish_simple(StmtKind::Assign { target, value }, leading)
+        self.guarded(|p| p.expression())
+    }
+
+    fn update_statement(&mut self, expr: Expr, op: BinaryOp, symbol: &str, leading: &mut Vec<Trivia>) -> Parse<(StmtKind, Option<String>)> {
+        let at = self.advance().span;
+        let target = self.target(expr)?;
+        let value = self.assigned_value(at, symbol)?;
+        self.finish_simple(StmtKind::Update { target, op, value }, leading)
     }
 
     fn ident(&mut self) -> Parse<Ident> {
@@ -518,7 +613,7 @@ impl Parser<'_> {
         let (var, iter) = self.guarded(|p| {
             let var = p.ident()?;
             if p.is_op(",") {
-                return p.error(p.span(), Category::OutsideSubset, "여러 값을 한 번에 다루는 문법(튜플)은 전략 코드에서 쓰지 않습니다.");
+                return p.error(p.span(), Category::OutsideSubset, "`for`의 변수는 하나입니다(튜플은 쓰지 않습니다). `for i in range(3):`처럼 쓰세요.");
             }
             if !p.eat_name("in") {
                 let found = p.describe_subject();
@@ -557,6 +652,11 @@ impl Parser<'_> {
                 let body = self.clause_suite()?;
                 branches.push(Branch { test, body });
             } else if self.eat_name("else") {
+                if self.is_name("if") {
+                    let span = self.span();
+                    self.sync_compound();
+                    return self.error(span, Category::OutsideSubset, "`else if`는 전략 코드에서 쓰지 않습니다. `elif 조건:`으로 쓰세요.");
+                }
                 self.guarded(|p| p.expect_op(":"))?;
                 otherwise = Some(self.clause_suite()?);
                 break;
@@ -780,11 +880,35 @@ impl Parser<'_> {
                 let span = expr.span.to(name.span);
                 expr = self.make(ExprKind::Attribute { value: Box::new(expr), name }, span)?;
             } else if self.is_op("[") {
-                return self.error(self.span(), Category::OutsideSubset, "첨자 `x[…]`는 전략 코드에서 쓰지 않습니다. 과거 값은 `shift(x, 1)`로 씁니다.");
+                expr = self.subscript(expr)?;
             } else {
                 return Ok(expr);
             }
         }
+    }
+
+    fn subscript(&mut self, value: Expr) -> Parse<Expr> {
+        self.advance();
+        if self.is_op("]") {
+            return self.error(self.span(), Category::Syntax, "빈 첨자 `x[]`는 쓸 수 없습니다. `x[1]`처럼 몇 봉 전인지 적으세요.");
+        }
+        if self.is_op(":") {
+            return self.slice();
+        }
+        let index = self.expression()?;
+        if self.is_op(":") {
+            return self.slice();
+        }
+        if self.is_op(",") {
+            return self.error(self.span(), Category::OutsideSubset, "첨자에는 봉 수 하나만 씁니다. `x[1]`, `x[2]`처럼 따로 쓰세요.");
+        }
+        let close = self.expect_op("]")?;
+        let span = value.span.to(close);
+        self.make(ExprKind::Subscript { value: Box::new(value), index: Box::new(index) }, span)
+    }
+
+    fn slice(&mut self) -> Parse<Expr> {
+        self.error(self.span(), Category::OutsideSubset, "슬라이스 `x[1:3]`는 전략 코드에서 쓰지 않습니다. 식은 봉마다 값 하나라 구간을 담지 못합니다. 지난 값은 `x[1]`, 구간의 값은 `sum(x, 3)`·`highest(x, 3)`처럼 씁니다.")
     }
 
     fn arguments(&mut self) -> Parse<Vec<Arg>> {
@@ -848,11 +972,11 @@ impl Parser<'_> {
             TokenKind::Op("(") => {
                 self.advance();
                 if self.is_op(")") {
-                    return self.error(span, Category::OutsideSubset, "빈 괄호 `()`(튜플)는 전략 코드에서 쓰지 않습니다.");
+                    return self.error(span, Category::OutsideSubset, "빈 괄호 `()`(튜플)는 전략 코드에서 쓰지 않습니다. 인수 없는 함수는 `atr()`처럼 이름 뒤에 붙여 씁니다.");
                 }
                 let inner = self.expression()?;
                 if self.is_op(",") {
-                    return self.error(self.span(), Category::OutsideSubset, "여러 값을 한 번에 다루는 문법(튜플)은 전략 코드에서 쓰지 않습니다.");
+                    return self.error(self.span(), Category::OutsideSubset, "괄호로 묶은 여러 값(튜플)은 전략 코드에서 쓰지 않습니다. `a, b = 5, 20`처럼 괄호 없이 씁니다.");
                 }
                 if self.is_name("for") {
                     return self.error(self.span(), Category::OutsideSubset, "내포(`… for … in …`)는 전략 코드에서 쓰지 않습니다.");
@@ -863,7 +987,7 @@ impl Parser<'_> {
                 let close = self.expect_op(")")?;
                 self.make(ExprKind::Paren(Box::new(inner)), span.to(close))
             }
-            TokenKind::Op("[") => self.error(span, Category::OutsideSubset, "리스트 `[…]`는 전략 코드에서 쓰지 않습니다."),
+            TokenKind::Op("[") => self.error(span, Category::OutsideSubset, "리스트 `[…]`는 전략 코드에서 쓰지 않습니다. 여러 값은 `a, b = 5, 20`처럼 이름에 담고, 지난 값은 `x[1]`로 씁니다."),
             TokenKind::Op("{") => self.error(span, Category::OutsideSubset, "딕셔너리·집합 `{…}`는 전략 코드에서 쓰지 않습니다."),
             TokenKind::Op("...") => self.error(span, Category::OutsideSubset, "`...`는 전략 코드에서 쓰지 않습니다."),
             _ => {
@@ -871,6 +995,16 @@ impl Parser<'_> {
                 self.error(span, Category::Syntax, format!("값이 와야 하는데 {found} 왔습니다."))
             }
         }
+    }
+}
+
+fn update_op(op: &str) -> Option<BinaryOp> {
+    match op {
+        "+=" => Some(BinaryOp::Add),
+        "-=" => Some(BinaryOp::Sub),
+        "*=" => Some(BinaryOp::Mul),
+        "/=" => Some(BinaryOp::Div),
+        _ => None,
     }
 }
 

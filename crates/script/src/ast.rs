@@ -23,11 +23,23 @@ pub struct Stmt {
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
     Assign { target: Ident, value: Expr },
+    Update { target: Ident, op: BinaryOp, value: Expr },
+    Unpack { targets: Vec<Ident>, values: Vec<Expr> },
     Expr(Expr),
     Def(Def),
     Return(Expr),
     For { var: Ident, iter: Expr, body: Vec<Stmt> },
     If { branches: Vec<Branch>, otherwise: Option<Vec<Stmt>> },
+}
+
+impl Stmt {
+    pub fn targets(&self) -> &[Ident] {
+        match &self.kind {
+            StmtKind::Assign { target, .. } | StmtKind::Update { target, .. } | StmtKind::For { var: target, .. } => std::slice::from_ref(target),
+            StmtKind::Unpack { targets, .. } => targets,
+            StmtKind::Expr(_) | StmtKind::Def(_) | StmtKind::Return(_) | StmtKind::If { .. } => &[],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +122,7 @@ pub enum ExprKind {
     Conditional { then: Box<Expr>, test: Box<Expr>, otherwise: Box<Expr> },
     Call { callee: Box<Expr>, args: Vec<Arg> },
     Attribute { value: Box<Expr>, name: Ident },
+    Subscript { value: Box<Expr>, index: Box<Expr> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +140,7 @@ impl Expr {
             ExprKind::Compare { left, rest } => rest.iter().map(|(_, e)| e.depth).fold(left.depth, u16::max),
             ExprKind::Conditional { then, test, otherwise } => then.depth.max(test.depth).max(otherwise.depth),
             ExprKind::Call { callee, args } => args.iter().map(|a| a.value.depth).fold(callee.depth, u16::max),
+            ExprKind::Subscript { value, index } => value.depth.max(index.depth),
         };
         Expr { kind, span, depth: children.saturating_add(1) }
     }

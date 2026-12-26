@@ -482,6 +482,37 @@ impl Builtin {
     }
 }
 
+pub(crate) struct Bundle {
+    pub name: &'static str,
+    pub outputs: &'static [Builtin],
+    pub example: &'static str,
+}
+
+const BUNDLES: [Bundle; 3] = [
+    Bundle { name: "macd", outputs: &[Builtin::Macd, Builtin::MacdSignal, Builtin::MacdHist], example: "선, 신호, 막대 = macd(close)" },
+    Bundle { name: "bb", outputs: &[Builtin::BbUpper, Builtin::BbMid, Builtin::BbLower], example: "위, 가운데, 아래 = bb(close, 20, 2)" },
+    Bundle { name: "stoch", outputs: &[Builtin::StochK, Builtin::StochD], example: "k, d = stoch()" },
+];
+
+pub(crate) fn bundle(name: &str) -> Option<&'static Bundle> {
+    BUNDLES.iter().find(|bundle| bundle.name == name)
+}
+
+pub struct PriceAverage {
+    pub name: &'static str,
+    pub fields: &'static [SeriesField],
+}
+
+pub const PRICE_AVERAGES: [PriceAverage; 3] = [
+    PriceAverage { name: "hl2", fields: &[SeriesField::High, SeriesField::Low] },
+    PriceAverage { name: "hlc3", fields: &[SeriesField::High, SeriesField::Low, SeriesField::Close] },
+    PriceAverage { name: "ohlc4", fields: &[SeriesField::Open, SeriesField::High, SeriesField::Low, SeriesField::Close] },
+];
+
+pub(crate) fn price_average(name: &str) -> Option<&'static PriceAverage> {
+    PRICE_AVERAGES.iter().find(|average| average.name == name)
+}
+
 pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
     SIGNATURES.iter().find(|s| s.builtin.name() == name)
 }
@@ -490,8 +521,8 @@ pub(crate) fn shift_signature() -> &'static Signature {
     signature(Builtin::Shift.name()).expect("`shift`는 서명표에 있다")
 }
 
-pub(crate) fn can_be_renamed(name: &str) -> bool {
-    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only)
+pub fn can_be_renamed(name: &str) -> bool {
+    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle(name).is_some() || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]

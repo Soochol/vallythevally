@@ -291,7 +291,7 @@ fn strategy_functions_check_their_arguments() {
     has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`는 0 초과 100 이하");
     has("buy(when=close > open)\ntake_profit(20, portion=1.5)", Category::Invalid, "`take_profit`의 `portion`은 0 초과 1 이하여야 합니다");
     has("buy(when=close > open)\ntime_stop(close)", Category::Invalid, "`time_stop`의 `bars`는 숫자여야");
-    has("buy(when=close > open)\nplot(close)", Category::Invalid, "`label` 인수가 없습니다");
+    has("buy(when=close > open)\nplot(close + 1)", Category::Invalid, "`label` 인수가 없습니다");
     has("x = buy(when=close > open)", Category::Invalid, "값을 돌려주지 않으므로");
     has("x = 1", Category::Invalid, "`buy(when=…)`가 없습니다");
     has(&with_buy("close > open"), Category::Invalid, "결과를 쓰지 않는 식");

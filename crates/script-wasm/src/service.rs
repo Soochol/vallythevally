@@ -1,4 +1,5 @@
-use script::ast::{Module, StmtKind};
+use script::ast::{Module, Stmt, StmtKind};
+use script::builtins::can_be_renamed;
 use script::catalog::{self, Entry, Mode};
 use script::diagnostic::Diagnostic;
 use script::program::Param;
@@ -113,20 +114,47 @@ struct UserName {
 }
 
 fn user_names(module: &Module) -> Vec<UserName> {
-    let mut names: Vec<UserName> = Vec::new();
-    for stmt in &module.body {
-        let found = match &stmt.kind {
-            StmtKind::Assign { target, .. } => UserName { name: target.name.clone(), signature: target.name.clone(), is_function: false },
-            StmtKind::Def(def) => {
-                let params = def.params.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>().join(", ");
-                UserName { name: def.name.name.clone(), signature: format!("{}({params})", def.name.name), is_function: true }
-            }
-            _ => continue,
-        };
+    let mut names = Vec::new();
+    collect_user_names(&module.body, &mut names);
+    names
+}
+
+fn collect_user_names(stmts: &[Stmt], names: &mut Vec<UserName>) {
+    let mut add = |found: UserName| {
         names.retain(|n| n.name != found.name);
         names.push(found);
+    };
+    for stmt in stmts {
+        for target in stmt.targets() {
+            add(UserName { name: target.name.clone(), signature: target.name.clone(), is_function: false });
+        }
+        if let StmtKind::Def(def) = &stmt.kind {
+            let params = def.params.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>().join(", ");
+            add(UserName { name: def.name.name.clone(), signature: format!("{}({params})", def.name.name), is_function: true });
+        }
     }
-    names
+    for body in stmts.iter().flat_map(blocks) {
+        collect_user_names(body, names);
+    }
+}
+
+fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
+    match &stmt.kind {
+        StmtKind::For { body, .. } => vec![body.as_slice()],
+        StmtKind::If { branches, otherwise } => branches.iter().map(|branch| branch.body.as_slice()).chain(otherwise.as_deref()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn binds(stmts: &[Stmt], name: &str) -> bool {
+    stmts.iter().any(|stmt| {
+        let here = stmt.targets().iter().any(|target| target.name == name);
+        let inside = match &stmt.kind {
+            StmtKind::Def(def) => def.name.name == name || def.params.iter().any(|p| p.name.name == name) || binds(&def.body, name),
+            _ => blocks(stmt).into_iter().any(|body| binds(body, name)),
+        };
+        here || inside
+    })
 }
 
 fn entry_json(entry: &Entry) -> Value {
@@ -143,17 +171,22 @@ pub fn complete_indicator(source: &str, prefix: &str) -> Value {
 
 fn complete_in(mode: Mode, source: &str, prefix: &str) -> Value {
     let mut out: Vec<Value> = Vec::new();
-    if let Ok(module) = script::parse(source) {
-        for user in user_names(&module).into_iter().filter(|u| u.name.starts_with(prefix) && u.name != prefix) {
+    let module = script::parse(source).ok();
+    if let Some(module) = &module {
+        for user in user_names(module).into_iter().filter(|u| u.name.starts_with(prefix) && u.name != prefix) {
             let (kind, doc) = if user.is_function { ("user_function", "이 코드에서 만든 함수") } else { ("user_variable", "이 코드에서 만든 변수") };
             out.push(json!({"name": user.name, "kind": kind, "signature": user.signature, "doc": doc}));
         }
     }
-    let mut entries: Vec<&Entry> = callable(mode).filter(|e| e.name.starts_with(prefix) && e.name != prefix).collect();
+    let mut entries: Vec<&Entry> = callable(mode).filter(|e| e.name.starts_with(prefix) && e.name != prefix && !module.as_ref().is_some_and(|module| taken_over(module, e.name))).collect();
     entries.sort_by_key(|e| (e.name.len(), e.name));
     out.extend(entries.into_iter().map(entry_json));
     out.truncate(MAX_COMPLETIONS);
     Value::Array(out)
+}
+
+fn taken_over(module: &Module, name: &str) -> bool {
+    can_be_renamed(name) && binds(&module.body, name)
 }
 
 fn callable(mode: Mode) -> impl Iterator<Item = &'static Entry> {
@@ -175,10 +208,13 @@ pub fn describe_indicator(source: &str, name: &str) -> Value {
 }
 
 fn describe_in(mode: Mode, source: &str, name: &str) -> Value {
-    if let Ok(module) = script::parse(source)
-        && let Some(user) = user_names(&module).into_iter().find(|u| u.name == name && u.is_function)
-    {
-        return json!({"name": user.name, "kind": "user_function", "signature": user.signature, "doc": "이 코드에서 만든 함수. 호출 자리에 펼쳐진다."});
+    if let Ok(module) = script::parse(source) {
+        if let Some(user) = user_names(&module).into_iter().find(|u| u.name == name && u.is_function) {
+            return json!({"name": user.name, "kind": "user_function", "signature": user.signature, "doc": "이 코드에서 만든 함수. 호출 자리에 펼쳐진다."});
+        }
+        if taken_over(&module, name) {
+            return Value::Null;
+        }
     }
     mode.entry(name).map_or(Value::Null, entry_json)
 }
