@@ -419,6 +419,20 @@ async fn a_blank_row_after_received_bars_ends_the_regular_history() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_blank_latest_page_after_midnight_stays_an_unknown_symbol_and_keeps_the_held_bars() {
+    let chart = Chart::default().reply(MINUTE_API, "20261106", None, minute_body(&[("20261106110000", 1_000, 1_000, 1_000, 1_000, 5), ("20261106100000", 1_000, 1_000, 1_000, 1_000, 5)]), None);
+    let h = harness_at(&chart, kst(day(2026, 11, 6), 23, 58, 0));
+    assert_eq!(h.bars.page(minute_key(), None, 10).await.unwrap().bars.len(), 2);
+    let _ = chart.clone().reply(MINUTE_API, "20261106", None, fixture("ka10080_005935_NX_1"), None);
+    h.clock.jump(4 * 60);
+
+    assert_eq!(h.bars.page(minute_key(), None, 10).await, Err(BarError::UnknownSymbol));
+    assert_eq!(h.bars.seed(minute_key(), server::market_source::Priority::Recovery).await.map(|seed| seed.tail.len()), Err(BarError::UnknownSymbol));
+    let held = h.bars.page(minute_key(), Some(kst(day(2026, 11, 6), 12, 0, 0)), 10).await.unwrap();
+    assert_eq!(held.bars.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn clearing_and_idle_eviction_drop_the_jump_columns_so_the_next_query_asks_kiwoom_again() {
     let chart = two_day_chart(daily_body(&[("20260714", 1_000), ("20260713", 2_000)]), daily_body(&[("20261106", 1_000), ("20260714", 1_000), ("20260713", 1_000)]));
     let h = harness(&chart);
