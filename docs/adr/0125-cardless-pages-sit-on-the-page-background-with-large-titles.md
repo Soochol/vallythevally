@@ -16,7 +16,6 @@
 ## 받아들인 제약
 
 - 구획 여백과 제목이 커져 홈의 전체 길이가 늘어난다. 길이 상한은 [ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)이 정한다.
-- 지표 코드 판을 페이지 옆에 붙이면 판 면과 페이지 바탕의 차이가 옅어 경계가 흐리다. 그래서 카드 없는 페이지 옆에 붙은 판에는 두 테마 모두 1px `--line` 고리를 둔다.
 - 휴대폰 운영 페이지의 요청사항 탭은 요청사항 페이지와 부품을 함께 쓴다. 구획·작은 제목은 `.page-stage` 안에서만 커진다. 휴대폰 운영 페이지의 카드 면은 `requests.css`의 `.ops-rq-split`이 정한다.
 - 운영 페이지의 수집 현황판은 `/collector`와 시스템 설정도 함께 쓴다. 두 곳은 카드 면을 지키므로, 상자를 걷는 규칙은 `opsPage.css`의 `[data-cardless] .ops-panel` 아래에만 둔다.
 - 휴대폰 ETF의 겹침 탭은 데스크톱 부품을 함께 쓰므로 `phoneEtf.css`가 카드 면과 제목 크기를 정한다.

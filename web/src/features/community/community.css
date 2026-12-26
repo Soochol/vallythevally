@@ -21,32 +21,6 @@
   box-shadow: var(--shadow);
 }
 
-.comm-panel-resize {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: var(--s1);
-  cursor: col-resize;
-  z-index: var(--z-sticky);
-  background: transparent;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.comm-panel-resize:hover,
-.comm-panel-resize:focus-visible {
-  background: var(--line-strong);
-  outline: none;
-}
-
-.comm-panel-inner {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
 .comm-board-link {
   color: var(--text-2);
   font-size: var(--fs-xs);

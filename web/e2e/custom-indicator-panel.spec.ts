@@ -420,14 +420,17 @@ test("프로그램 수급과 기준점 VWAP도 코드로 열리고, 고치면 �
   await expect.poll(names(held)).toEqual(["내 프로그램 수급", "내 기준점 VWAP"]);
 });
 
-test("코드 판이 열려 있으면 채팅 창의 처음 자리는 판을 피한다", async ({ page, scenario }) => {
+test("옮긴 적 없는 채팅 창은 코드 판이 열리면 판 왼쪽으로 비킨다", async ({ page, scenario }) => {
   library(scenario);
   await open(page);
-  await startNew(page);
-  await expect(panel(page)).toBeVisible();
-
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
   const chatWindow = page.getByTestId("chat-window");
   await expect(chatWindow).toBeVisible();
-  await expect.poll(async () => (await boxOf(chatWindow)).x + (await boxOf(chatWindow)).width <= (await boxOf(panel(page))).x + 1).toBe(true);
+
+  await startNew(page);
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(async () => {
+    const chat = await boxOf(chatWindow);
+    return chat.x + chat.width <= (await boxOf(panel(page))).x + 1;
+  }).toBe(true);
 });
