@@ -936,6 +936,8 @@ function parseCondition(line: ConditionDraft, custom?: CustomContext): { reader:
 
 const tooLong = (period: ScreenPeriod, limit: number) => `${PERIOD_NAME[period]}에서는 ${count(limit)}보다 크게 할 수 없습니다`;
 
+const neverFits = (period: ScreenPeriod, retained: number) => `${PERIOD_NAME[period]}은 봉을 ${count(retained)}개까지만 보관해 이 지표로는 찾을 수 없습니다. 더 큰 분봉 주기를 고르세요`;
+
 function customOverlong(condition: CustomCondition, custom: CustomContext, retained: number): { key: FieldKey; limit: number; jump?: ScriptSpan } | null {
   const entry = custom.shelf.entries.find((held) => held.id === condition.indicatorId);
   if (!entry || conditionHold(condition, custom.shelf)) return null;
@@ -953,7 +955,7 @@ export function checkCondition(line: ConditionDraft, custom?: CustomContext): Co
     const retained = MINUTE_RETENTION[condition.period].bars;
     const engine = condition.kind === "custom_indicator" && custom ? customOverlong(condition, custom, retained) : null;
     const overlong = engine ?? overlongField(condition, retained);
-    if (overlong) reader.fail(overlong.key, tooLong(condition.period, overlong.limit));
+    if (overlong) reader.fail(overlong.key, overlong.limit === 0 ? neverFits(condition.period, retained) : tooLong(condition.period, overlong.limit));
     jump = engine?.jump;
   }
   const checked = reader.result(condition);

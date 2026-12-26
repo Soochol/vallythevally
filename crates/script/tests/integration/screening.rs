@@ -307,6 +307,28 @@ fn the_named_maximum_is_the_largest_that_fits() {
     assert_eq!(too_long("v = max(sma(close, 900), sma(volume, 850))\n", &[], 1), ("1:20 900".to_string(), 780));
 }
 
+fn long_source(last: &str) -> String {
+    (1..=1_900).map(|k| format!("a{k}=4000+{k}\n")).chain([format!("{last}\n")]).collect()
+}
+
+fn overlong_signal(source: &str, recent: u64) -> (String, u32) {
+    pointed(source, &judge(source, &holds("signal"), &[]).overlong(recent, RETAINED).expect("한도를 넘는다"))
+}
+
+#[test]
+fn a_long_source_still_points_at_the_length_on_the_longest_path() {
+    let source = long_source("signal = close > sma(close, 900)");
+    assert!(source.len() > 27_000);
+    assert_eq!(overlong_signal(&source, 1), ("1901:29 900".to_string(), 780));
+}
+
+#[test]
+fn a_long_source_whose_length_is_not_written_gives_up_after_bounded_work() {
+    assert_eq!(overlong_signal(&long_source("signal = close > sma(close, 450 * 2)"), 1), ("recent".to_string(), 0));
+    assert_eq!(overlong_signal(&long_source("signal = close > sma(close, 350 * 2)"), 200), ("recent".to_string(), 81));
+    assert_eq!(too_long("v = sma(close, 450 * 2)\n", &[], 1), ("1:16 450".to_string(), 390));
+}
+
 #[test]
 fn a_judge_can_be_shared_between_threads() {
     fn shared<T: Send + Sync>() {}

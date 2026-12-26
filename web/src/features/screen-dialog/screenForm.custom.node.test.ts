@@ -68,6 +68,10 @@ describe("내 지표 조건", () => {
       expect(over).toHaveProperty("recentBars", expect.stringContaining("보다 크게 할 수 없습니다"));
     });
 
+    it("줄여도 안 되면 0보다 크게라고 하지 않고 더 큰 주기를 고르라고 알린다", () => {
+      expect(errorsOf(custom({ period: "1m" }), "signal = close > sma(close, 900.5 - 0.5)")).toEqual({ recentBars: "1분봉은 봉을 762개까지만 보관해 이 지표로는 찾을 수 없습니다. 더 큰 분봉 주기를 고르세요" });
+    });
+
     it("숫자 설정이 한도를 넘으면 그 설정 칸에 알린다", () => {
       const over = errorsOf(custom({ period: "1m", params: { n: 5000 } }));
       const message = (over as Record<string, string>)["param.n"]!;

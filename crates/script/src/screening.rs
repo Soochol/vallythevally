@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -242,11 +244,21 @@ fn lengths_of(builtin: Builtin) -> (&'static [&'static [usize]], i64) {
     }
 }
 
-fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId) -> u64 {
+struct Reach {
+    needed: u64,
+    critical: BTreeSet<u64>,
+}
+
+fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId) -> Reach {
     let number = |id: ExprId| match scalars.column(id) {
         Some(Column::Number(value)) => *value as u64,
         _ => 0,
     };
+    let taken = |node: &Node| match node {
+        Node::Select { test, then, otherwise } if !graph.ty(*test).is_series() => Some(if scalars.column(*test) == Some(&Column::Bool(true)) { *then } else { *otherwise }),
+        _ => None,
+    };
+    let windows = |builtin: Builtin, args: &[ExprId]| lengths_of(builtin).0.iter().map(|term| term.iter().map(|&i| number(args[i])).max().unwrap_or(0)).collect::<Vec<_>>();
     let mut need = vec![1u64; graph.len()];
     for &id in order {
         if !graph.ty(id).is_series() {
@@ -254,20 +266,34 @@ fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId)
         }
         let node = graph.node(id);
         let inputs = |need: &[u64]| graph.children(node).iter().map(|child| need[child.index()]).max().unwrap_or(1);
-        need[id.index()] = match node {
-            Node::Select { test, then, otherwise } if !graph.ty(*test).is_series() => {
-                let chosen = if scalars.column(*test) == Some(&Column::Bool(true)) { then } else { otherwise };
-                need[chosen.index()]
-            }
-            Node::Call(builtin, args) => {
-                let (terms, extra) = lengths_of(*builtin);
-                let window = terms.iter().map(|term| term.iter().map(|&i| number(args[i])).max().unwrap_or(0)).fold(0u64, u64::saturating_add);
-                inputs(&need).saturating_add(window).saturating_add_signed(extra).max(1)
+        need[id.index()] = match (taken(node), node) {
+            (Some(chosen), _) => need[chosen.index()],
+            (None, Node::Call(builtin, args)) => {
+                let window = windows(*builtin, args).into_iter().fold(0u64, u64::saturating_add);
+                inputs(&need).saturating_add(window).saturating_add_signed(lengths_of(*builtin).1).max(1)
             }
             _ => inputs(&need),
         };
     }
-    need[root.index()]
+    let mut critical = BTreeSet::new();
+    let mut seen = vec![false; graph.len()];
+    let mut path = vec![root];
+    while let Some(id) = path.pop() {
+        if !graph.ty(id).is_series() || std::mem::replace(&mut seen[id.index()], true) {
+            continue;
+        }
+        let node = graph.node(id);
+        if let Some(chosen) = taken(node) {
+            path.push(chosen);
+            continue;
+        }
+        if let Node::Call(builtin, args) = node {
+            critical.extend(windows(*builtin, args));
+        }
+        let longest = graph.children(node).iter().map(|child| need[child.index()]).max();
+        path.extend(graph.children(node).iter().copied().filter(|child| Some(need[child.index()]) == longest));
+    }
+    Reach { needed: need[root.index()], critical }
 }
 
 #[derive(Debug, Clone)]
@@ -281,6 +307,7 @@ pub struct Judge {
     plan: Plan,
     root: ExprId,
     needed: u64,
+    critical: BTreeSet<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -314,6 +341,10 @@ fn largest(low: u64, high: u64, fits: impl Fn(u64) -> bool) -> Option<u64> {
         }
     }
     best
+}
+
+fn saturated(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 fn written(source: &str) -> &str {
@@ -373,7 +404,7 @@ impl Judge {
         };
         let plan = Plan::rooted(&graph, [root]);
         let params_declared = indicator.params.clone();
-        let needed = {
+        let Reach { needed, critical } = {
             let empty = Bars::new(&[], &[], &[], &[], &[], &[]).map_err(JudgeError::Exec)?;
             let mut evaluation = Evaluation::new(&graph, &params_declared, &plan, empty);
             for &(id, value) in &chosen {
@@ -382,7 +413,7 @@ impl Judge {
             evaluation.run().map_err(JudgeError::Exec)?;
             lookback(&graph, plan.order(), &evaluation, root)
         };
-        Ok(Judge { source: indicator.source.clone(), rule: rule.clone(), values: params.clone(), graph, params: params_declared, chosen, plan, root, needed })
+        Ok(Judge { source: indicator.source.clone(), rule: rule.clone(), values: params.clone(), graph, params: params_declared, chosen, plan, root, needed, critical })
     }
 
     pub fn column(&self, bars: Bars<'_>) -> Vec<bool> {
@@ -427,11 +458,14 @@ impl Judge {
                 lengths.push(Length { value: value as u64, floor: 1, knob: Knob::Code { span: token.span } });
             }
         }
-        lengths.sort_by_key(|length| std::cmp::Reverse(length.value));
+        let wide = lengths.len().saturating_mul(self.source.len()) > limits::OVERLONG_SEARCH_BYTES / 2;
+        lengths.sort_by_key(|length| Reverse((wide && self.critical.contains(&length.value), length.value)));
         lengths
     }
 
-    fn needed_with(&self, changes: &[(&Length, u64)]) -> Option<u64> {
+    fn needed_with(&self, left: &Cell<Option<usize>>, changes: &[(&Length, u64)]) -> Option<u64> {
+        left.set(left.get().and_then(|left| left.checked_sub(self.source.len())));
+        left.get()?;
         let text = written(&self.source);
         let mut values = self.values.clone();
         let mut edits = Vec::new();
@@ -458,37 +492,35 @@ impl Judge {
         if required(self.needed, recent) <= retained {
             return None;
         }
-        let as_max = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
         let recent_max = (self.needed <= retained).then(|| retained - self.needed + 1);
+        let left = Cell::new(Some(limits::OVERLONG_SEARCH_BYTES));
+        let shorter = self.shorter_length(recent, retained, &left).filter(|_| left.get().is_some());
+        Some(shorter.unwrap_or_else(|| Overlong { at: OverlongAt::Recent, max: saturated(recent_max.unwrap_or(0)) }))
+    }
+
+    fn shorter_length(&self, recent: u64, retained: u64, left: &Cell<Option<usize>>) -> Option<Overlong> {
         let lengths = self.lengths();
-        let mut decisive = lengths.iter().filter(|length| self.needed_with(&[(length, length.floor.max(1))]).is_some_and(|needed| needed < self.needed)).peekable();
-        if let Some(max) = recent_max
-            && decisive.peek().is_none_or(|length| recent >= length.value)
-        {
-            return Some(Overlong { at: OverlongAt::Recent, max: as_max(max) });
+        let mut decisive = lengths.iter().filter(|length| self.needed_with(left, &[(length, length.floor.max(1))]).is_some_and(|needed| needed < self.needed)).peekable();
+        let top = decisive.peek().copied()?;
+        if self.needed <= retained && recent >= top.value {
+            return None;
         }
         let at = |length: &Length| match &length.knob {
             Knob::Param { key } => OverlongAt::Param { key: key.clone() },
             Knob::Code { span } => OverlongAt::Code { span: *span },
         };
-        let top = decisive.peek().copied();
         for length in decisive {
-            for recent in [recent, 1] {
-                let fits = |value: u64| self.needed_with(&[(length, value)]).is_some_and(|needed| required(needed, recent) <= retained);
+            for recent in [Some(recent), (recent > 1).then_some(1)].into_iter().flatten() {
+                let fits = |value: u64| self.needed_with(left, &[(length, value)]).is_some_and(|needed| required(needed, recent) <= retained);
                 if let Some(max) = largest(length.floor, length.value - 1, fits) {
-                    return Some(Overlong { at: at(length), max: as_max(max) });
+                    return Some(Overlong { at: at(length), max: saturated(max) });
                 }
             }
         }
-        if let Some(top) = top {
-            let fits = |cap: u64| {
-                let changes: Vec<(&Length, u64)> = lengths.iter().filter(|length| length.value > cap).map(|length| (length, cap.max(length.floor))).collect();
-                self.needed_with(&changes).is_some_and(|needed| needed <= retained)
-            };
-            if let Some(max) = largest(1, top.value - 1, fits) {
-                return Some(Overlong { at: at(top), max: as_max(max) });
-            }
-        }
-        Some(Overlong { at: OverlongAt::Recent, max: as_max(recent_max.unwrap_or(0)) })
+        let fits = |cap: u64| {
+            let changes: Vec<(&Length, u64)> = lengths.iter().filter(|length| length.value > cap).map(|length| (length, cap.max(length.floor))).collect();
+            self.needed_with(left, &changes).is_some_and(|needed| needed <= retained)
+        };
+        largest(1, top.value - 1, fits).map(|max| Overlong { at: at(top), max: saturated(max) })
     }
 }
