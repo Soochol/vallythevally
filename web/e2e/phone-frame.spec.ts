@@ -109,8 +109,8 @@ test("종목 화면과 로그인 전 첫 화면에는 하단 다섯 칸과 이�
     await page.goto(address);
     await expect(page.locator("[data-phone-pane='stock']")).toBeVisible();
     await expect(page.getByRole("tablist", { name: "종목 하단 메뉴" })).toBeVisible();
-    await expect(page.getByTestId("phone-tab-bar")).toHaveCount(0);
-    await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
+    await expect(page.getByTestId("phone-tab-bar")).toBeHidden();
+    await expect(page.getByTestId("phone-view-row")).toBeHidden();
   }
   scenario.publicMode.enable(null);
   await page.goto("/");

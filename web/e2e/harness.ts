@@ -344,7 +344,7 @@ export async function fixedWait(page: Page, ms: number, reason: string): Promise
   await page.waitForTimeout(ms);
 }
 
-export const shellAlert = (page: Page) => page.getByTestId("shell-alert");
+export const shellAlert = (page: Page) => page.getByTestId("shell-alert").filter({ visible: true });
 
 export async function openShellAlert(page: Page) {
   await shellAlert(page).click();

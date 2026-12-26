@@ -515,6 +515,12 @@ test("저장된 주기의 칸은 360 폭에서 열자마자 보인다", async ({
   const pressed = sheet(page).locator(".phone-chart-period-nav [aria-pressed='true']");
   await expect(pressed).toHaveText("월");
   await expect(pressed).toBeInViewport({ ratio: 1 });
+  const more = sheet(page).getByRole("button", { name: "다른 주기", exact: true });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const chip = (await pressed.boundingBox())!;
+    return (await more.boundingBox())!.x - (chip.x + chip.width);
+  }).toBeGreaterThanOrEqual(-0.5);
 });
 
 test("이동평균이 폭보다 많으면 범례를 가로로 밀어 보고 스크롤 막대는 보이지 않는다", async ({ page }) => {
@@ -585,4 +591,21 @@ test("바탕이 실시간을 다시 붙일 때까지 히트맵 구독도 내려�
   await handle(page).click();
   await expectClosed(page);
   await expect.poll(() => watchedNow(scenario).length).toBeGreaterThan(3);
+});
+
+test("닫히는 동안에도 보던 화면의 줄을 바로 누를 수 있다", async ({ page, scenario }) => {
+  seedWatchlist(scenario);
+  await page.goto("/?screen=watch");
+  const rows = page.locator("[data-phone-pane='watch'] .phone-stock-row");
+  await rows.filter({ hasText: "삼성전자" }).click();
+  await expectOpen(page);
+  await holdMotion(page);
+  await handle(page).click();
+  await expect(sheet(page)).toHaveAttribute("data-phase", "closing");
+  await seekMotion(page, 0.5);
+  const top = (await rows.first().boundingBox())!;
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".phone-stock-row") !== null, { x: top.x + top.width / 2, y: top.y + top.height / 2 });
+  expect(hit).toBe(true);
+  await releaseMotion(page);
+  await expectClosed(page);
 });

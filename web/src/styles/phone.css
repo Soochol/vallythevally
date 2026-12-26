@@ -456,6 +456,7 @@ button.phone-matrix-cell {
   z-index: var(--z-float);
   background: var(--sheet-under);
   opacity: 0.55;
+  pointer-events: none;
 }
 
 .phone-stock-sheet {

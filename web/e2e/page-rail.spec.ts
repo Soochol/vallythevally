@@ -636,7 +636,7 @@ test.describe("휴대폰 폭", () => {
 
   test("색상 모드 버튼이 보이지 않는다", async ({ page }) => {
     await page.goto("/chart");
-    await expect(page.getByTestId("phone-site-header")).toBeVisible();
+    await expect(page.getByTestId("phone-site-header").filter({ visible: true })).toHaveCount(1);
     await expect(page.locator(".page-rail-theme")).toHaveCount(0);
   });
 });

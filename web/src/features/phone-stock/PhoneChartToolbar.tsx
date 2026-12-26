@@ -60,9 +60,10 @@ function revealPressedChip(nav: HTMLElement) {
   const chip = nav.querySelector("[aria-pressed='true']");
   if (chip === null || nav.clientWidth === 0) return;
   const frame = nav.getBoundingClientRect();
+  const end = nav.querySelector(".phone-chart-more-wrap")?.getBoundingClientRect().left ?? frame.right;
   const box = chip.getBoundingClientRect();
   if (box.left < frame.left) nav.scrollLeft -= frame.left - box.left;
-  else if (box.right > frame.right) nav.scrollLeft += box.right - frame.right;
+  else if (box.right > end) nav.scrollLeft += box.right - end;
 }
 
 export function PhoneChartToolbar({

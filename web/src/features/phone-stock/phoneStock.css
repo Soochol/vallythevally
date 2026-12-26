@@ -443,8 +443,10 @@
 }
 
 .phone-chart-more-wrap {
-  position: relative;
+  position: sticky;
+  right: 0;
   flex: none;
+  background: var(--bg);
 }
 
 .phone-chart-toolbar-actions {
