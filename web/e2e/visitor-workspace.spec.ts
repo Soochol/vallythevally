@@ -4,7 +4,7 @@ import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
-import type { VisitorAccess } from "../src/api/generated/VisitorAccess";
+import type { VisitorAccess } from "../src/api/generated/contract/VisitorAccess";
 import type { FeedFrame } from "../src/api/generated/contract/FeedFrame";
 import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";

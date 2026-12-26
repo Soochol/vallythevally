@@ -17,7 +17,7 @@ import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
-import type { VisitorAccess } from "../api/generated/VisitorAccess";
+import type { VisitorAccess } from "../api/generated/contract/VisitorAccess";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { HubEvent, HubLinkState, StreamRef } from "../feed/protocol";

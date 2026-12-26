@@ -29,6 +29,7 @@ use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges};
+pub use contract::ops::SignupGate;
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::VaultBlobView;
@@ -161,30 +162,6 @@ pub struct ProfileUpdate {
 impl ProfileUpdate {
     pub fn from_profile(profile: AccountProfile) -> Self {
         Self { nickname: FieldUpdate::from_option(profile.nickname), email: FieldUpdate::from_option(profile.email) }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SignupGate {
-    #[default]
-    Open,
-    Paused,
-}
-
-impl SignupGate {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            SignupGate::Open => "open",
-            SignupGate::Paused => "paused",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "open" => Some(SignupGate::Open),
-            "paused" => Some(SignupGate::Paused),
-            _ => None,
-        }
     }
 }
 
