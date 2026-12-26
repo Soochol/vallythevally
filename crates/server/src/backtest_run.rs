@@ -1,5 +1,8 @@
 #[path = "backtest_candidates.rs"]
 pub mod candidates;
+#[cfg(test)]
+#[path = "backtest_examples.rs"]
+mod examples;
 #[path = "backtest_verdict.rs"]
 pub mod verdict;
 
