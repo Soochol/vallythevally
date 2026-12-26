@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use contract::ingest::HubId;
 use contract::ticket::TicketPublicKey;
 
-use crate::quota::DEFAULT_ACCOUNT_SYMBOLS;
+use crate::quota::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_VISITOR_SYMBOLS};
 use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, DEFAULT_MAX_VISITOR_CONNECTIONS_PER_ADDRESS};
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
@@ -34,6 +34,7 @@ pub struct NodeSettings {
     pub max_visitor_connections: Option<NonZeroUsize>,
     pub shared_dir: Option<PathBuf>,
     pub account_symbols: usize,
+    pub visitor_symbols: usize,
     pub collector_plan_dir: PathBuf,
 }
 
@@ -78,6 +79,7 @@ impl NodeSettings {
         let collector_plan_dir = required_dir("TIKK_FEED_COLLECTOR_PLAN_DIR")?;
         let tap_dir = required_dir("TIKK_FEED_TAP_DIR")?;
         let account_symbols = positive(get("TIKK_FEED_ACCOUNT_SYMBOLS"), "TIKK_FEED_ACCOUNT_SYMBOLS", NonZeroUsize::new(DEFAULT_ACCOUNT_SYMBOLS).expect("기본 종목 수는 0이 아니다"))?.get();
+        let visitor_symbols = positive(get("TIKK_FEED_VISITOR_SYMBOLS"), "TIKK_FEED_VISITOR_SYMBOLS", NonZeroUsize::new(DEFAULT_VISITOR_SYMBOLS).expect("기본 종목 수는 0이 아니다"))?.get();
         Ok(NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
@@ -89,6 +91,7 @@ impl NodeSettings {
             max_visitor_connections,
             shared_dir,
             account_symbols,
+            visitor_symbols,
             collector_plan_dir,
         })
     }

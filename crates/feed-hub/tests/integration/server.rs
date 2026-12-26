@@ -354,9 +354,7 @@ async fn a_malformed_client_message_ends_the_connection() {
 async fn subscribe_trades(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> FeedServerMessage {
     let subscribe = FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: SymbolCode::parse("005930").unwrap(), resume_after: None, resume_epoch: None };
     socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
-    let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
-    let Message::Text(text) = reply else { panic!("{reply:?}") };
-    serde_json::from_str(&text).unwrap()
+    next_control(socket).await
 }
 
 #[tokio::test]
@@ -433,7 +431,16 @@ async fn subscribe_to(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tung
     next_control(socket).await
 }
 
-async fn next_control(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> FeedServerMessage {
+async fn next_control(socket: &mut Socket) -> FeedServerMessage {
+    loop {
+        let message = raw_control(socket).await;
+        if !matches!(message, FeedServerMessage::SymbolLimit { .. }) {
+            return message;
+        }
+    }
+}
+
+async fn raw_control(socket: &mut Socket) -> FeedServerMessage {
     let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
     let Message::Text(text) = reply else { panic!("{reply:?}") };
     serde_json::from_str(&text).unwrap()
@@ -1090,20 +1097,139 @@ async fn visitors_take_at_most_half_of_a_small_node_by_default_and_a_full_node_c
 }
 
 #[tokio::test]
-async fn each_visitor_connection_has_its_own_hundred_symbols() {
+async fn a_visitor_connection_holds_two_symbols_across_four_channels_while_an_account_keeps_a_hundred() {
     let running = start().await;
     let mut first = connect(&running, &visitor_ticket(1)).await.unwrap();
     let mut second = connect(&running, &visitor_ticket(1)).await.unwrap();
     for socket in [&mut first, &mut second] {
-        for n in 0..100 {
-            let reply = send_subscribe(socket, FeedChannel::Trades, &format!("{n:06}")).await;
-            assert!(matches!(reply, FeedServerMessage::Subscribed { .. }), "{n}번째 종목: {reply:?}");
+        assert_eq!(raw_control(socket).await, FeedServerMessage::SymbolLimit { symbols: 2 });
+        for symbol in ["000001", "000002"] {
+            for channel in [FeedChannel::Bars, FeedChannel::Book, FeedChannel::Trades, FeedChannel::Program] {
+                let reply = send_subscribe(socket, channel, symbol).await;
+                assert!(matches!(reply, FeedServerMessage::Subscribed { .. }), "{channel:?} {symbol}: {reply:?}");
+            }
         }
-        let other_channel = send_subscribe(socket, FeedChannel::Quote, "000000").await;
-        assert!(matches!(other_channel, FeedServerMessage::Subscribed { .. }), "{other_channel:?}");
-        let over = send_subscribe(socket, FeedChannel::Trades, "000100").await;
-        assert!(is_rejected(&over, FeedRejectReason::SubscriptionLimit), "{over:?}");
+        for channel in [FeedChannel::Bars, FeedChannel::Book, FeedChannel::Trades, FeedChannel::Program] {
+            let over = send_subscribe(socket, channel, "000003").await;
+            assert!(is_rejected(&over, FeedRejectReason::SubscriptionLimit), "{channel:?} {over:?}");
+        }
     }
+
+    let mut account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+    for n in 0..100 {
+        send_expecting_subscribed(&mut account, FeedChannel::Trades, &format!("{n:06}")).await;
+    }
+    let over = send_subscribe(&mut account, FeedChannel::Trades, "000100").await;
+    assert!(is_rejected(&over, FeedRejectReason::SubscriptionLimit), "{over:?}");
+}
+
+async fn send_expecting_subscribed(socket: &mut Socket, channel: FeedChannel, symbol: &str) {
+    let subscribe = FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: SymbolCode::parse(symbol).unwrap(), resume_after: None, resume_epoch: None };
+    socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
+    let reply = raw_control(socket).await;
+    assert!(matches!(reply, FeedServerMessage::Subscribed { .. }), "{channel:?} {symbol}: {reply:?}");
+}
+
+fn feed_limits(visitor_symbols: u32, visitor_connections_per_address: u32, connections_per_account: u32) -> String {
+    format!(r#"{{"visitorSymbols":{visitor_symbols},"visitorConnectionsPerAddress":{visitor_connections_per_address},"connectionsPerAccount":{connections_per_account}}}"#)
+}
+
+async fn put_feed_limits(base: &str, body: &str) {
+    let (status, applied) = ask(base, "PUT", "/internal/v1/feed-limits", body).await;
+    assert_eq!((status, serde_json::from_str::<serde_json::Value>(&applied).unwrap()), (200, serde_json::from_str(body).unwrap()), "{applied}");
+}
+
+fn shown_feed_limits(health: &serde_json::Value) -> (u64, u64, u64) {
+    let number = |name: &str| health[name].as_u64().unwrap();
+    (number("maxVisitorSymbols"), number("maxVisitorConnectionsPerAddress"), number("maxConnectionsPerAccount"))
+}
+
+#[tokio::test]
+async fn new_feed_limits_apply_to_the_next_connection_and_symbol_and_keep_what_is_already_held() {
+    let limits = ConnectionLimits { max_connections_per_account: nz(1), max_visitor_connections_per_address: nz(1), ..ConnectionLimits::default() };
+    let running = start_with(HubConfig::default(), limits).await;
+    assert_eq!(shown_feed_limits(&fetch_health(&running.base).await), (2, 1, 1));
+    let mut visitor = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert_eq!(raw_control(&mut visitor).await, FeedServerMessage::SymbolLimit { symbols: 2 });
+    send_expecting_subscribed(&mut visitor, FeedChannel::Trades, "005930").await;
+    send_expecting_subscribed(&mut visitor, FeedChannel::Trades, "000002").await;
+    assert!(is_rejected(&send_subscribe(&mut visitor, FeedChannel::Trades, "000003").await, FeedRejectReason::SubscriptionLimit));
+    let mut account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+    send_expecting_subscribed(&mut account, FeedChannel::Trades, "005930").await;
+    assert_refused(&running, &ticket(Audience::Rt, NOW)).await;
+    assert_refused(&running, &visitor_ticket(1)).await;
+
+    put_feed_limits(&running.base, &feed_limits(3, 2, 2)).await;
+
+    assert_eq!(shown_feed_limits(&fetch_health(&running.base).await), (3, 2, 2));
+    assert_eq!(raw_control(&mut visitor).await, FeedServerMessage::SymbolLimit { symbols: 3 });
+    send_expecting_subscribed(&mut visitor, FeedChannel::Trades, "000003").await;
+    let mut second_visitor = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert_eq!(raw_control(&mut second_visitor).await, FeedServerMessage::SymbolLimit { symbols: 3 });
+    let mut second_account = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+    send_expecting_subscribed(&mut second_account, FeedChannel::Book, "000002").await;
+
+    put_feed_limits(&running.base, &feed_limits(1, 1, 1)).await;
+
+    assert_eq!(raw_control(&mut visitor).await, FeedServerMessage::SymbolLimit { symbols: 1 });
+    assert_eq!(raw_control(&mut second_visitor).await, FeedServerMessage::SymbolLimit { symbols: 1 });
+    send_expecting_subscribed(&mut visitor, FeedChannel::Book, "000003").await;
+    assert!(is_rejected(&send_subscribe(&mut visitor, FeedChannel::Trades, "000004").await, FeedRejectReason::SubscriptionLimit));
+    assert_refused(&running, &ticket(Audience::Rt, NOW)).await;
+    assert_refused(&running, &visitor_ticket(1)).await;
+    let print = send_print(&running, 70_100).await;
+    for socket in [&mut visitor, &mut account] {
+        wait_for_print(socket, print).await;
+    }
+    send_expecting_subscribed(&mut account, FeedChannel::Book, "005930").await;
+    assert_eq!(fetch_health(&running.base).await["connections"], serde_json::json!(4));
+}
+
+#[tokio::test]
+async fn an_unchanged_visitor_symbol_limit_is_not_announced_again() {
+    let running = start().await;
+    let mut visitor = connect(&running, &visitor_ticket(1)).await.unwrap();
+    assert_eq!(raw_control(&mut visitor).await, FeedServerMessage::SymbolLimit { symbols: 2 });
+
+    put_feed_limits(&running.base, &feed_limits(2, 3, 4)).await;
+
+    send_expecting_subscribed(&mut visitor, FeedChannel::Trades, "005930").await;
+}
+
+#[tokio::test]
+async fn feed_limits_outside_the_range_or_a_broken_body_are_refused_and_change_nothing() {
+    let running = start().await;
+    let before = shown_feed_limits(&fetch_health(&running.base).await);
+    assert_eq!(before, (2, 10, 5));
+    let broken = [feed_limits(0, 10, 5), feed_limits(101, 10, 5), feed_limits(2, 0, 5), feed_limits(2, 101, 5), feed_limits(2, 10, 0), feed_limits(2, 10, 51), r#"{"visitorSymbols":3}"#.to_owned(), feed_limits(3, 3, 3).replace('}', r#","extra":1}"#), "[".to_owned(), String::new()];
+    for body in &broken {
+        assert_eq!(ask(&running.base, "PUT", "/internal/v1/feed-limits", body).await.0, 400, "{body}");
+        assert_eq!(shown_feed_limits(&fetch_health(&running.base).await), before, "{body}");
+    }
+    let oversized = feed_limits(3, 3, 3).replace('}', &format!("{}}}", " ".repeat(2_000)));
+    assert_eq!(ask(&running.base, "PUT", "/internal/v1/feed-limits", &oversized).await.0, 413);
+    for method in ["GET", "POST", "DELETE"] {
+        assert_eq!(ask(&running.base, method, "/internal/v1/feed-limits", &feed_limits(3, 3, 3)).await.0, 405, "{method}");
+    }
+    assert_eq!(shown_feed_limits(&fetch_health(&running.base).await), before);
+    put_feed_limits(&running.base, &feed_limits(100, 100, 50)).await;
+}
+
+#[tokio::test]
+async fn feed_limits_are_not_accepted_once_the_hub_has_stopped() {
+    let (_ingest, ingest_rx) = mpsc::channel(8);
+    let (demand_tx, _demand) = mpsc::channel(8);
+    let (handle, task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
+    let app = router(handle, signer().public_key(), Fixed, ConnectionLimits::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
+    assert_eq!(ask(&base, "PUT", "/internal/v1/feed-limits", &feed_limits(3, 3, 3)).await.0, 503);
+
+    assert_eq!(shown_feed_limits(&fetch_health(&base).await), (2, 10, 5));
 }
 
 #[tokio::test]
