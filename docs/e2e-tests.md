@@ -55,6 +55,8 @@ grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 1. 먼저 `clockStart`와 `page.clock`(`install`, `fastForward`)으로 가상 시간을 넘긴다. 예는 [`financial-consistency.spec.ts`](../web/e2e/financial-consistency.spec.ts)의 `page.clock.install`과 `fastForward`다.
 2. 실제 시간이 필요할 때만 `harness.ts`의 `fixedWait(page, ms, reason)`을 쓴다. 이유는 주석이 아니라 인수로 적는다. 이유가 비면 시험이 실패하고, 이유와 시간이 시험 annotation `fixed-wait`으로 HTML 보고서에 남는다.
 
+수십 초를 넘길 때는 `runFor`가 아니라 `fastForward`를 쓴다. `runFor`는 그 사이의 모든 프레임과 타이머를 돌려 부하에서 시험 제한을 다 쓴다. `fastForward`는 밀린 타이머를 한 번씩만 돌린다.
+
 `page.waitForTimeout`을 시험에서 직접 부르지 않는다. 기계 검사가 막는다.
 
 `clockStart`와 `clock.setSystemTime` 주의사항:

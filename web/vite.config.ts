@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { chunkReport, type FirstLoadBudget } from "./dev/chunkReport.ts";
 import { fakeApi } from "./dev/fakeApi.ts";
+import { slowModules } from "./dev/slowModules.ts";
 
 const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 854 }, { entry: "vault", maxGzipKb: 17 }];
 
@@ -88,7 +89,7 @@ export default defineConfig(({ mode }) => {
     resolve: process.env.VITEST
       ? { alias: [{ find: /^zustand$/, replacement: resolve(CONFIG_DIR, "src/test/zustandTracker.ts") }] }
       : undefined,
-    plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null],
+    plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null, process.env.VITEST ? slowModules(process.env.VALLY_UNIT_MODULE_DELAY_MS) : null],
     build: {
       sourcemap: process.env.VALLY_E2E_SOURCEMAP === "1",
       rolldownOptions: {

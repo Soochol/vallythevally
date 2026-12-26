@@ -11,6 +11,12 @@ python3 scripts/web.py check src/chart/settings.test.ts
 
 도구는 `pnpm install --frozen-lockfile`, WASM 준비, `tsc -b`, `vitest run`을 순서대로 실행한다. `check` 뒤의 인수는 Vitest로 전달한다. WASM은 입력과 산출물이 일치하면 재사용하고, 준비가 필요할 때 기존 공통 컴파일 잠금과 작업 수 4를 사용한다. 타입 검사와 단위 시험은 잠금 밖에서 실행한다.
 
+단위 시험은 모듈을 처음 읽는 시간을 시험 본문에 넣지 않는다. 부하에서는 이 시간이 시험 제한 5초나 `findBy`의 1초를 넘긴다. `vi.resetModules` 뒤 `await import`로 다시 읽는 모듈은 파일 머리에서도 가져오고, 열 때 받는 화면은 `beforeAll`에서 `preloadPage`나 `phoneScreenRegistry.preload`로 받아 둔다. 확인할 때는 `src/` 모듈마다 변환을 그 밀리초만큼 늦추는 `VALLY_UNIT_MODULE_DELAY_MS`를 건다(`web/dev/slowModules.ts`).
+
+```sh
+VALLY_UNIT_MODULE_DELAY_MS=60 pnpm --dir web exec vitest run src/persist/visitorBoot.test.ts
+```
+
 ## 청크 보고
 
 ```sh
