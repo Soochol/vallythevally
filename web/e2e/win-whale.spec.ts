@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type SampleWhaleTrade, whaleEventOf, whaleSampleOf, whaleSummaryOf } from "../src/test/whaleSummary";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, pollSaved, type Scenario, test } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TEN_AM = 1_764_205_200;
@@ -42,7 +42,7 @@ async function openWhales(page: Page, scenario: Scenario, whaleIds: readonly str
     revision: layout.revision + 1,
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/chart");
+  await openChart(page, "/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(whaleWindows(page)).toHaveCount(whaleIds.length);
 }
@@ -331,7 +331,7 @@ test("방향키를 누르고 있는 동안 선택 줄만 움직이고 떼면 그
   const win = whaleWindows(page);
   await rows(win).first().click();
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
 
   await page.keyboard.down("ArrowDown");
   await expect(cell(page)).toHaveAccessibleName(/삼성전자/);

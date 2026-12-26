@@ -3,7 +3,7 @@ import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pauseClock, pickDesktopVenue, pollSaved } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, ordersOn, test, tradingApi } from "./order-window";
 import { RenderProbe } from "./render-probe";
 import { addWindow } from "./workspace-overview";
@@ -93,8 +93,8 @@ test("한 가격의 잔량만 바뀐 호가 프레임은 사다리 줄 하나만
 test("같은 프레임 안에 호가 프레임 다섯 개가 오면 첫 것은 바로, 나머지는 다음 프레임에 한 번에 그리고 마지막 값을 보인다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
   const { probe, book, sub } = await openLiveOrderWindow(page, scenario);
-  const pauseAt = await page.evaluate(() => Math.ceil((Date.now() + 1000) / 1000) * 1000 + 200);
-  await page.clock.pauseAt(pauseAt);
+  await pauseClock(page);
+  await page.clock.fastForward(await page.evaluate(() => 1200 - (Date.now() % 1000)));
   await probe.holdFrames();
   await probe.reset();
   const before = await probe.messages();

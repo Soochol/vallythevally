@@ -60,6 +60,7 @@ grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 `clockStart`와 `clock.setSystemTime` 주의사항:
 
 - `clockStart`는 브라우저 시계를 고정한다. 서버 기준 재시도 시험은 합성 응답의 `Date` 헤더와 함께 명시하고 필요하면 `clockStart: null`로 실행한다.
+- 시계를 멈출 때는 `clock.pauseAt`을 직접 부르지 않는다. 흐르는 시계가 넘긴 시각을 먼저 지나치면 `Cannot fast-forward to the past`로 실패한다. 화면을 열기 전부터 정한 시각에 멈추려면 `harness.ts`의 `installPausedClock(page, 시각)`, 흐르던 시계를 지금 시각에 멈추려면 `pauseClock(page)`를 쓴다. 기계 검사가 막는다.
 - Playwright `clock.setSystemTime`은 벽시계만 바꾸고 `performance.now`는 그대로다.
 - `clock.install`은 `AbortSignal.timeout`과 `setTimeout`으로 건 요청 제한도 가짜 시계에 묶는다. 요청을 내보내는 주기와 그 제한을 `runFor` 한 번에 함께 넘기면 실제 응답이 오기 전에 요청이 끊긴다. 주기까지만 `fastForward`로 넘기고 응답을 기다린 뒤 다음 시간을 넘긴다. 예는 [`visitor-workspace.spec.ts`](../web/e2e/visitor-workspace.spec.ts)의 `passAccessWatch`다.
 
@@ -113,6 +114,7 @@ env VALLY_E2E_CPU_THROTTLE=4 python3 scripts/web.py e2e --repeat-each=20 --worke
 | `beforeAll`, `afterAll` | 같음 | `beforeAll-afterAll` | 같음 |
 | spec 파일의 모듈 수준 `let`, `var` | 같음 | `module-variable` | 같음 |
 | `test.setTimeout`, `test.slow`, `describe.configure`의 `timeout` | 같음 | `test-timeout` | 30초 예산을 넘는 시험은 그룹별 시험으로 나눈다 |
+| `harness.ts` 밖의 `pauseAt` | 같음 | `pauseAt` | `installPausedClock` 또는 `pauseClock` |
 | 30초를 넘은 시험 | [`web/e2e/budget-reporter.ts`](../web/e2e/budget-reporter.ts). e2e 실행이 끝날 때 보고하고 `results/budget.json`에 남긴다. 경고만 하며 종료 코드를 바꾸지 않는다 | 없음 | 그룹별 시험으로 나눈다 |
 
 허용 목록은 지금 있는 시험이 걸리는 곳만 담은 파일별 개수다. 양쪽으로 맞춘다. 개수가 늘면 실패하고 고칠 방법을 출력한다. 개수가 줄어도 실패하고 허용 목록을 낮추라고 출력한다. 줄어든 자리가 다시 차는 것을 막기 위해서다. 줄 번호가 아니라 개수라서 다른 줄을 고쳐도 걸리지 않는다. 허용 목록을 늘려서 새 위반을 통과시키지 않는다.

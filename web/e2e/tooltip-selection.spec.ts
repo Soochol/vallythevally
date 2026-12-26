@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ApiError } from "../src/api/generated/ApiError";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, openShellAlert } from "./harness";
+import { type Scenario, cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, test, openShellAlert } from "./harness";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { openSystemSettings } from "./system-menu";
@@ -30,12 +30,8 @@ function seedRanking(scenario: Scenario) {
 
 async function open(page: Page) {
   await page.clock.install();
-  await page.goto("/chart?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-}
-
-async function freeze(page: Page) {
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
 }
 
 async function hoverPastDelay(page: Page, target: Locator) {
@@ -70,7 +66,7 @@ test("보이는 글자와 같은 안내는 호버에서 뜨지 않고 초점에�
       document.body.append(probe);
     }
   });
-  await freeze(page);
+  await pauseClock(page);
   const whole = page.getByTestId("whole");
   const cut = page.getByTestId("cut");
   await hoverPastDelay(page, whole);
@@ -97,7 +93,7 @@ test("잘린 관심종목 이름에 마우스를 올려도 커스텀·기본 툴
   await open(page);
   await expect(watchName(page, "0000D0")).toHaveText(LONG_NAME);
   expect(await watchName(page, "0000D0").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  await freeze(page);
+  await pauseClock(page);
   await hoverPastDelay(page, watchName(page, "005930"));
   await expect(tip(page)).toHaveCount(0);
   await hoverPastDelay(page, watchName(page, "0000D0"));
@@ -111,7 +107,7 @@ test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단�
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
-  await freeze(page);
+  await pauseClock(page);
   await hoverPastDelay(page, watchlist(page).locator("[data-list-head]"));
   await expect(tip(page)).toHaveCount(0);
   await hoverPastDelay(page, page.getByRole("button", { name: "관심종목 닫기", exact: true }));

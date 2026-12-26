@@ -7,7 +7,7 @@ import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { RANKING_CATEGORIES } from "../src/features/ranking/rankingChoices";
 import { RANKING_NAME } from "../src/layout/windows/rankingKinds";
-import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, saveLayout } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, installPausedClock, openChart, pauseClock, pollSaved, test, saveLayout } from "./harness";
 import { serveEmptyTrades } from "./fixtures/empty-trades";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";
@@ -26,6 +26,8 @@ function openLayout(scenario: Scenario, link: "a" | "b" | null = "a", ranking: R
   const windows: LayoutWindow[] = [chart, { id: "ranking", link, kind: "ranking", ranking }, ...layout.windows.filter((w) => w.kind !== "chart" && w.kind !== "ranking")];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 }
+
+const LAZY_WINDOW_REVEAL_STEP_MS = 100;
 
 const savedRanking = (scenario: Scenario) => {
   const window = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "ranking");
@@ -52,20 +54,22 @@ const amountOf = (page: Page, code: string) => rowOf(page, code).locator('[data-
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/chart");
+  await openChart(page);
   await expect(page.getByTestId("ranking-window")).toBeVisible();
+}
+
+async function openStopped(page: Page, scenario: Scenario) {
+  await installPausedClock(page, scenario.now);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openChart(page);
+  await expect.poll(async () => {
+    await page.clock.runFor(LAZY_WINDOW_REVEAL_STEP_MS);
+    return page.getByTestId("ranking-window").isVisible();
+  }).toBe(true);
 }
 
 async function toBottom(box: Locator) {
   await box.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-}
-
-async function pauseClock(page: Page) {
-  await page.clock.install();
-  return async () => {
-    const now = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(now + 1000);
-  };
 }
 
 test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순위·조건이 저장돼 새로고침 뒤에도 같다", async ({ page, scenario }) => {
@@ -279,8 +283,7 @@ test("limited 응답은 한 창에서 받는 한도를 알리고 더 보기를 �
 test("10초가 지나면 같은 pages로 갱신 요청이 나가고 응답이 표를 바꾸며 스크롤 위치와 고른 줄이 지켜진다", async ({ page, scenario }) => {
   const server = serveRankings(scenario, { rows: (version) => rankingRows(250, version) });
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(200);
   await scroller(page).focus();
@@ -289,13 +292,12 @@ test("10초가 지나면 같은 pages로 갱신 요청이 나가고 응답이 �
   await scroller(page).evaluate((el) => { el.scrollTop = 1000; });
   const activeCode = (await page.locator("[data-testid=ranking-row][aria-current=true]").getAttribute("data-code"))!;
   const firstAmount = await amountOf(page, "005930").innerText();
-  await pause();
   const before = await scroller(page).evaluate((el) => el.scrollTop);
   const status = await page.getByTestId("ranking-status").innerText();
 
   await page.clock.runFor(4_000);
   expect(server.calls()).toHaveLength(2);
-  await page.clock.runFor(5_000);
+  await page.clock.runFor(6_000);
   await expect.poll(() => server.calls().length).toBe(3);
   expect(server.calls()[2]).toEqual({ ranking: TRADE_AMOUNT, pages: 2, trigger: "refresh" });
   await expect(page.getByTestId("ranking-status")).not.toHaveText(status);
@@ -308,10 +310,8 @@ test("10초가 지나면 같은 pages로 갱신 요청이 나가고 응답이 �
 test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 누르면 갱신된다", async ({ page, scenario }) => {
   const server = serveRankings(scenario);
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await expect(rows(page)).toHaveCount(100);
-  await pause();
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "live");
   await stop(page).click();
   await expect(stop(page)).toHaveAccessibleName("이어 받기");
@@ -333,10 +333,8 @@ test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 �
 test("문서가 가려진 동안 순위 창은 갱신 요청을 보내지 않고 돌아오면 다시 보낸다", async ({ page, scenario }) => {
   const server = serveRankings(scenario);
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await expect(rows(page)).toHaveCount(100);
-  await pause();
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
@@ -358,10 +356,8 @@ test("문서가 가려진 동안 순위 창은 갱신 요청을 보내지 않고
 test("갱신 응답을 붙잡은 사이 더 보기를 누르면 늦게 온 갱신 응답이 더 보기 결과를 덮지 않는다", async ({ page, scenario }) => {
   const server = serveRankings(scenario, { rows: () => rankingRows(250) });
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await expect(rows(page)).toHaveCount(100);
-  await pause();
   const held = scenario.hold((url, request) => isRankingRequest(url, request) && request.postDataJSON().trigger === "refresh");
   await page.clock.runFor(10_000);
   await held.received;
@@ -427,10 +423,8 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
 test("갱신이 실패해도 보이던 표는 지우지 않고 상태 줄에 실패를 알린다", async ({ page, scenario }) => {
   const server = serveRankings(scenario);
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await expect(rows(page)).toHaveCount(100);
-  await pause();
   server.failNext();
   await page.clock.runFor(10_000);
   await expect(page.getByTestId("ranking-failure")).toHaveText("받지 못함 · 잠시 뒤 다시 시도하세요");
@@ -648,11 +642,9 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
     rows: (version) => rankingRows(30).map((row) => row.figures.kind === "tradeAmount" ? { ...row, figures: { ...row.figures, tradeAmount: version === 0 ? 123_400_000_000 : 9_800_000_000, volume: version === 0 ? 12_000_000 : 1_234 } } : row),
   });
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await shapeWindow(page, { width: 520 });
   await expect(rows(page)).toHaveCount(30);
-  await pause();
   const columns = () => rowOf(page, "005930").locator("td").evaluateAll((cells) => cells.map((c) => { const box = c.getBoundingClientRect(); return [box.left, box.right]; }));
   await expect.poll(async () => (await columns()).length).toBe(4);
   const before = await columns();
@@ -771,7 +763,7 @@ test("방향키를 누르고 있는 동안 줄 표시만 따라가고 떼거나 
   await expect(rows(page)).toHaveCount(5);
 
   await page.getByRole("tab", { name: "거래대금", exact: true }).click();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
 
   await page.keyboard.down("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
@@ -786,7 +778,7 @@ test("방향키를 누르고 있는 동안 줄 표시만 따라가고 떼거나 
   await expect.poll(() => barSymbols).toContain("051910");
   expect(barSymbols).not.toContain("035420");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await page.keyboard.down("ArrowUp");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
   await page.keyboard.down("ArrowUp");
@@ -815,7 +807,7 @@ test("미연결 순위 창에서는 방향키가 차트를 바꾸지 않고 선�
   await expect(rowOf(page, "000660")).toBeFocused();
   await expect(rowOf(page, "005930")).not.toHaveAttribute("aria-current", "true");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await page.keyboard.down("ArrowDown");
   await expect(rowOf(page, "035420")).toHaveAttribute("aria-current", "true");
   await page.keyboard.down("ArrowDown");
@@ -977,10 +969,8 @@ test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·
 test("다른 페이지로 이동해 작업 영역이 가려진 동안 순위 창은 갱신 요청을 보내지 않고 돌아오면 다시 보낸다", async ({ page, scenario }) => {
   const server = serveRankings(scenario);
   openLayout(scenario);
-  const pause = await pauseClock(page);
-  await open(page);
+  await openStopped(page, scenario);
   await expect(rows(page)).toHaveCount(100);
-  await pause();
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "ETF", exact: true }).click();
   await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();

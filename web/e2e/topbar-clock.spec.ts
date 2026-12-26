@@ -1,11 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./harness";
+import { expect, installPausedClock, test } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 async function openAtPausedClock(page: Page, path: string, now: number): Promise<void> {
-  await page.clock.install({ time: now - 60_000 });
-  await page.clock.pauseAt(now);
+  await installPausedClock(page, now);
   await page.goto(path);
 }
 

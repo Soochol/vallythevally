@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
 import { expectFreshnessTone, revealCard, section } from "./fixtures/market-page";
-import { expect, test } from "./harness";
+import { expect, installPausedClock, test } from "./harness";
 
 const rgba = (page: Page, colors: string[]) =>
   page.evaluate((list) => {
@@ -239,8 +239,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
           { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: fridayReceivedAt } } },
         );
       }
-      await page.clock.install({ time: scenario.now });
-      await page.clock.pauseAt(scenario.now);
+      await installPausedClock(page, scenario.now);
       await page.goto("/");
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expectFreshnessTone(page, freshness, "closed");
@@ -339,8 +338,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
           },
         );
       }
-      await page.clock.install({ time: scenario.now });
-      await page.clock.pauseAt(scenario.now);
+      await installPausedClock(page, scenario.now);
       await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
@@ -348,7 +346,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toContainText("장 마감 · 11월 6일 마감");
 
       failRefetch = true;
-      await page.clock.runFor(10_000);
+      await page.clock.fastForward(10_000);
       const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("프리마켓");
       await expect(freshness).toHaveAttribute("data-tone", "stale");
@@ -356,7 +354,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).not.toContainText("장 마감");
       await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
 
-      await page.clock.runFor(60_000);
+      await page.clock.fastForward(60_000);
       await expect.poll(() => failedRefetchCalls).toBeGreaterThanOrEqual(2);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
@@ -378,8 +376,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
           { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: null } } },
         );
       }
-      await page.clock.install({ time: scenario.now });
-      await page.clock.pauseAt(scenario.now);
+      await installPausedClock(page, scenario.now);
       await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
@@ -396,8 +393,7 @@ test.describe("홈 쉬는 날·장 마감 상단 표시", () => {
       scenario.publicMode.enable({ provider: "google", createdAt: 1_700_000_000 });
       scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
       scenario.hold((url) => url.pathname === "/api/market-overview/index");
-      await page.clock.install({ time: scenario.now });
-      await page.clock.pauseAt(scenario.now);
+      await installPausedClock(page, scenario.now);
       await page.goto("/");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
