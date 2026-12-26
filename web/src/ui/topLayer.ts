@@ -19,6 +19,9 @@ function lineageOf(opener: Node | null): ReadonlySet<Node> {
 export const isInLayerOpenedFrom = (source: Node, target: Node): boolean =>
   [...floating].some((layer) => layer.openedFrom.has(source) && layer.panel.contains(target));
 export const hasOpenLayerFrom = (source: Node): boolean => layers.some((layer) => layer.openedFrom.has(source));
+export function dismissLayersFrom(root: Node): void {
+  for (const layer of [...floating].toReversed()) if (root.contains(layer.panel) || layer.openedFrom.has(root)) layer.options.onClose("outside");
+}
 const PASSTHROUGH = "[data-layer-passthrough]";
 let pressedLayer: Layer | null = null;
 const clearPressedLayer = () => { pressedLayer = null; };

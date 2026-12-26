@@ -5,7 +5,7 @@ import {
   makeSamplePost,
 } from "./fixtures/community";
 import { cell, expect, pollSaved, test } from "./harness";
-import { expectInputsReadable, openPhoneMenuItem, PHONE } from "./phone";
+import { expectInputsReadable, PHONE, openPhonePlace } from "./phone";
 
 const BASE_DAY = "2026-11-09";
 const ts = (iso: string) => Date.parse(iso);
@@ -856,7 +856,7 @@ test.describe("휴대폰 채팅", () => {
     { id: "390-light", width: 390, height: 844, theme: "light" },
   ] as const;
 
-  test("☰ 메뉴에서 채팅 진입, 탭 도구 줄·차단 목록, 360/390 × 다크/라이트 4조합 넘침 0과 44px 터치 타깃", async ({
+  test("내 것에서 채팅 진입, 탭 도구 줄·차단 목록, 360/390 × 다크/라이트 4조합 넘침 0과 44px 터치 타깃", async ({
     page,
     scenario,
   }) => {
@@ -916,7 +916,7 @@ test.describe("휴대폰 채팅", () => {
     });
 
     await page.goto("/?screen=home");
-    await openPhoneMenuItem(page, "채팅");
+    await openPhonePlace(page, "채팅");
     const chatScreen = page.getByTestId("phone-chat-screen");
     await expect(chatScreen).toBeVisible();
     await expect(page).toHaveURL(/screen=chat/);

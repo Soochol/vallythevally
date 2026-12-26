@@ -16,7 +16,7 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
-const view = (tone: ConnectionTone, text = "문장"): ConnectionView => ({ tone, text, action: null, pulse: null, recovered: false });
+const view = (tone: ConnectionTone, text = "문장"): ConnectionView => ({ tone, text, brief: text, action: null, pulse: null, recovered: false });
 const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
 test("처음 그려질 때는 맥동하지 않고 정상에서 경고로 나빠질 때 3회 맥동한 뒤 멈춘다", () => {

@@ -105,8 +105,14 @@ export type CellStatus =
 
 export type ReadyStatus = Extract<CellStatus, { kind: "ready" }>;
 
+export interface HoverBar {
+  readonly bar: Bar;
+  readonly previousClose: number | null;
+}
+
 export interface ControllerDeps {
   readonly lastPriceGlow?: boolean;
+  readonly crosshairExitsOnTouchEnd?: boolean;
   cellId?: string;
   tokens: ThemeTokens;
   onStatus: (s: CellStatus) => void;

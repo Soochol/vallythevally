@@ -29,7 +29,7 @@ import { buildPhoneUrl } from "../phone-shell/routes";
 import { screenEditingFor } from "../screener/useScreenEditing";
 import { WINDOW_FAMILIES, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { addWindow, blockedReason, workspaceRoom } from "../workspace/manage";
-import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
+import { WINDOW_KIND_ICONS } from "../workspace/windowKindIcons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
@@ -83,7 +83,13 @@ export function SearchDialog() {
   return dialog?.kind === "search" ? <SearchDialogBody variant={dialog} /> : null;
 }
 
-function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
+const INLINE_VARIANT: SearchDialogState = { kind: "search", purpose: "page" };
+
+export function InlineSearch({ idle }: { readonly idle: ReactNode }) {
+  return <SearchDialogBody variant={INLINE_VARIANT} inline={{ idle }} />;
+}
+
+function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inline?: { readonly idle: ReactNode } }) {
   const tapeTarget = variant.purpose === "tape-cell" ? variant.target : null;
   const close = useSelectionStore((s) => s.closeDialog);
   const cellId = useSelectionStore((s) => s.activeCell);
@@ -96,7 +102,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const { data: recent, isPending: recentPending } = useSymbolInfosQuery(useUiStore((s) => s.prefs.recentSymbols));
   const surface = useWorkspaceSurface();
   const desktopViewport = useMediaQuery(DESKTOP_QUERY);
-  const desktop = desktopViewport && surface.supportsWindowLayout;
+  const desktop = inline === undefined && desktopViewport && surface.supportsWindowLayout;
   const registered = useSyncExternalStore(subscribeSearchCommands, searchCommandsSnapshot);
   const commands = [...defaultSearchCommands(useActionKeys(), { desktop }).filter((c) => !registered.some((r) => r.id === c.id)), ...registered];
   const queryClient = useQueryClient();
@@ -117,8 +123,9 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     if (tapeTarget !== null) focusTapeCell(tapeTarget);
   };
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusesOnOpen = inline === undefined;
   useEffect(() => {
-    inputRef.current?.focus();
+    if (focusesOnOpen) inputRef.current?.focus();
   }, []);
   const pillRef = useRef<HTMLButtonElement>(null);
   const targetList = resolveList(lists, variant.purpose === "watch" ? putTarget?.listId : undefined);
@@ -132,7 +139,8 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const offersWindows = desktop && variant.purpose === "open";
   const offline = beforeConnect !== null && mode.kind === "symbols" && !browsingWindows;
   const showMarketFilters = mode.kind === "symbols" && (desktop || query !== "");
-  const showPhoneShortcuts = !desktop && mode.kind === "symbols" && query === "" && tapeTarget === null && variant.purpose !== "watch";
+  const showPhoneShortcuts = inline === undefined && !desktop && mode.kind === "symbols" && query === "" && tapeTarget === null && variant.purpose !== "watch";
+  const idle = inline !== undefined && mode.kind === "symbols" && query === "";
   const screensResult = useQuery({
     ...screensQuery,
     enabled: showPhoneShortcuts && beforeConnect === null,
@@ -156,7 +164,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const fitsTarget = (info: SymbolInfo) => tapeTarget === null || isStockCode(info.code);
   const firstSymbols = firstSymbolRows({ watch: recentPending ? [] : watch.filter(fitsTarget), recent: recent.filter(fitsTarget) }, currentCode);
   const symbolRows = showsFirstSymbols ? firstSymbols : symbolList.rows.filter(({ info }) => fitsTarget(info));
-  const rows: ResultRow[] = browsingEtfs ? [
+  const rows: ResultRow[] = idle ? [] : browsingEtfs ? [
     ...ownEtfs.map((row): ResultRow => ({ kind: "symbol", ...row })),
     ...suggestedEtfs.map((info): ResultRow => ({ kind: "symbol", info, group: "etf" })),
   ] : browsingWindows ? [...familyWindowRows()] : [
@@ -348,7 +356,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
       <div className="px-3 pb-1 pt-3 text-xs font-medium text-text-3">창 더하기</div>
       <div role="group" aria-label="창 더하기" className="flex flex-wrap items-center gap-1 px-2 pb-1">
         {QUICK_WINDOW_KINDS.map((kind) => {
-          const { Icon: KindIcon } = WINDOW_KIND_VIEWS[kind];
+          const KindIcon = WINDOW_KIND_ICONS[kind];
           const blocked = windowBlocked(kind);
           return <button key={kind} type="button" disabled={blocked !== null} title={blocked ?? undefined} onClick={(e) => chooseWindow(kind, e.shiftKey)}
             className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-[var(--r-round)] bg-hover px-2 text-s text-text-2 transition-colors duration-[var(--dur)] enabled:hover:bg-[var(--accent)] enabled:hover:text-[var(--accent-ink)] disabled:text-[var(--text-off)] motion-reduce:transition-none"><KindIcon size={16} />{WINDOW_KINDS[kind].name}</button>;
@@ -369,6 +377,93 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     : variant.purpose === "watch"
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
       : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={[">"]}>명령</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
+
+  const inputNode = <input ref={inputRef} onKeyDown={onKeyDown} autoFocus={focusesOnOpen} value={input} onChange={(e) => { setInput(e.target.value); setBrowsingWindows(false); }}
+    placeholder={offersWindows ? "종목 이름, 코드, 초성 · 창 이름" : desktop ? "종목 이름, 코드, 초성 · >로 명령" : "종목 이름, 코드, 초성"} aria-label="종목 검색" role="combobox"
+    aria-expanded={!offline && rows.length > 0} aria-controls={offline || idle ? undefined : `${ids}-list`} aria-autocomplete="list"
+    aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+    autoComplete="off" spellCheck={false} className={`min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 ${desktop ? "" : "h-11 min-h-[var(--touch-min)] text-l"}`} />;
+  const marketFilterNode = showMarketFilters && <div role="group" aria-label="시장 필터" data-search-secondary="" className={`ui-seg ${desktop ? "max-md:w-full" : "w-full"}`} data-size="sm">
+    {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={!browsingWindows && market === value} onClick={() => { if (browsingWindows) browseWindows(false); setMarket(value); }} className={`ui-seg-item text-xs ${desktop ? "max-md:flex-1" : "min-h-[var(--touch-min)] flex-1"}`}>{label}</button>)}
+    {offersWindows && <button type="button" aria-pressed={browsingWindows} onClick={() => browseWindows(true)} className="ui-seg-item text-xs max-md:flex-1">창</button>}
+  </div>;
+  const offlineNode = <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+    <p className="text-b text-text">시세에 연결하면 검색할 수 있습니다</p>
+    {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
+  </div>;
+  const resultsNode = <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={browsingWindows ? "더할 창" : variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? (desktop ? GROUP_LABEL[symbolRows[0]?.group ?? "recent"] : "최근 본 종목과 관심종목") : "검색 결과"}
+    aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
+    {matchedWindows.length > 0 && <li role="presentation" className="px-3 pb-3 pt-3"><WindowOptionGroup label={listsOtherWindows ? "찾은 창" : WINDOW_ROW_LABEL["add-window"]}>{matchedWindows.map((row, i) => windowOption(row, i))}</WindowOptionGroup></li>}
+    {rows.map((row, i) => row.kind === "window" ? null : <Fragment key={rowKeyOf(row)}>
+      {firstWatchIndex === i && phoneShortcutsNode}
+      {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs font-medium text-text-3 phone-land:pt-1">{rowGroupLabel(row)}</li>}
+      <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
+        data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
+        onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
+        className={`group/row ${desktop ? ROW_GRID : PHONE_ROW_GRID} ${row.kind === "symbol" ? (desktop ? SYMBOL_COLUMNS : PHONE_SYMBOL_COLUMNS) : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)]`}>
+        {row.kind === "symbol" ? (desktop ? <>
+          <WatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
+          <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
+            <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
+            {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
+            {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
+          </span>
+          <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
+          <QuoteCells quote={bySymbol.get(row.info.code)} />
+        </> : <>
+          <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
+          <span className="flex min-w-0 flex-col">
+            <span className="min-w-0 truncate" data-symbol-name=""><Marked text={row.info.name} query={query} strong /></span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
+              {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
+              {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="min-w-0 truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
+            </span>
+          </span>
+          <PhoneQuoteCell quote={bySymbol.get(row.info.code)} showPrice={query === ""} />
+          <PhoneWatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} name={row.info.name} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
+        </>) : <>
+          <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
+          <span className="min-w-0 truncate"><Marked text={row.command.label} query={query} /></span>
+          {desktop && row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index} variant="box">{part}</Kbd>)}</span>}
+        </>}
+      </li>
+    </Fragment>)}
+    {familyRows.length > 0 && <li role="presentation" className={`mx-3 py-3 ${browsingWindows ? "" : "border-t border-line"}`}>
+      <ul role="presentation" className="space-y-4">
+        {WINDOW_FAMILIES.map(({ id, label }) => {
+          const members = familyRows.filter(({ row }) => row.group === `family-${id}`);
+          return members.length > 0 && <li key={id} role="presentation"><WindowOptionGroup label={label}>{members.map(({ row, index }) => windowOption(row, index))}</WindowOptionGroup></li>;
+        })}
+      </ul>
+    </li>}
+    {bodyStatus === "empty" && showsFirstSymbols && !browsingEtfs && <li role="presentation"><EmptyState title="종목 이름이나 코드를 입력하세요" /></li>}
+    {quickWindowsNode}
+    {firstWatchIndex === -1 && phoneShortcutsNode}
+    {bodyStatus === "error" && search.isError ? <li role="presentation"><ErrorState message={search.error.message} retry={() => void search.refetch()} /></li>
+      : bodyStatus === "loading" ? <li role="presentation"><Skeleton label="종목 찾는 중" shape="row" /></li>
+      : bodyStatus === "empty" && browsingEtfs ? <li role="presentation"><EmptyState title="ETF 이름이나 코드를 입력하세요" /></li>
+      : filteredEmpty ? <li role="presentation"><EmptyState title="조건에 맞는 종목이 없습니다" action="전체에서 찾기" onAction={() => setMarket("all")}><span className="flex flex-col items-center gap-2">{MARKET_FILTERS.find((filter) => filter.value === market)?.label} 안에서는 찾지 못했습니다.<button type="button" className="btn" onClick={resetInput}>입력 지우기</button></span></EmptyState></li>
+      : bodyStatus === "empty" && !showsFirstSymbols ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>{tapeTarget !== null ? "종목 이름·코드·초성을 입력하세요." : offersWindows ? "종목 이름·코드·초성, 창 이름이나 > 명령을 입력하세요." : "종목 이름·코드·초성이나 > 명령을 입력하세요."}</EmptyState></li>
+      : null}
+    {quotes.isError && <li role="presentation"><ErrorState message="시세를 받지 못했습니다. 종목은 계속 열 수 있습니다." retry={() => void quotes.refetch()} /></li>}
+  </ul>;
+
+  if (inline !== undefined) return <>
+    {marketFilterNode && <div className="phone-view-choice">{marketFilterNode}</div>}
+    {idle ? inline.idle : offline ? offlineNode : resultsNode}
+    <div className="phone-find-dock">
+      <div className="phone-find-field">
+        <label>
+          <SearchIcon size={20} />
+          {inputNode}
+        </label>
+        {input !== "" && <button type="button" aria-label="검색어 지우기" className="phone-find-clear" onMouseDown={(e) => e.preventDefault()} onClick={resetInput}><CloseIcon /></button>}
+      </div>
+    </div>
+  </>;
 
   return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
@@ -396,11 +491,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
       <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-line-strong phone:px-3 phone-land:py-1">
         <label className="flex min-w-0 flex-1 items-center gap-2 text-l text-text-3">
           <SearchIcon size={20} />
-          <input ref={inputRef} onKeyDown={onKeyDown} autoFocus value={input} onChange={(e) => { setInput(e.target.value); setBrowsingWindows(false); }}
-            placeholder={offersWindows ? "종목 이름, 코드, 초성 · 창 이름" : desktop ? "종목 이름, 코드, 초성 · >로 명령" : "종목 이름, 코드, 초성"} aria-label="종목 검색" role="combobox"
-            aria-expanded={!offline && rows.length > 0} aria-controls={offline ? undefined : `${ids}-list`} aria-autocomplete="list"
-            aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
-            autoComplete="off" spellCheck={false} className={`min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 ${desktop ? "" : "h-11 min-h-[var(--touch-min)] text-l"}`} />
+          {inputNode}
         </label>
         {desktop && input !== "" && <button type="button" aria-label="검색어 지우기" title="지우기" className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={resetInput}><CloseIcon size={12} /></button>}
         {desktop ? (
@@ -415,74 +506,10 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
             <CloseIcon />
           </button>
         )}
-        {showMarketFilters && <div role="group" aria-label="시장 필터" data-search-secondary="" className={`ui-seg ${desktop ? "max-md:w-full" : "w-full"}`} data-size="sm">
-          {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={!browsingWindows && market === value} onClick={() => { if (browsingWindows) browseWindows(false); setMarket(value); }} className={`ui-seg-item text-xs ${desktop ? "max-md:flex-1" : "min-h-[var(--touch-min)] flex-1"}`}>{label}</button>)}
-          {offersWindows && <button type="button" aria-pressed={browsingWindows} onClick={() => browseWindows(true)} className="ui-seg-item text-xs max-md:flex-1">창</button>}
-        </div>}
+        {marketFilterNode}
       </div>
-      {offline ? <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-b text-text">시세에 연결하면 검색할 수 있습니다</p>
-        {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
-      </div> : <div className="flex min-h-0 flex-1">
-        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={browsingWindows ? "더할 창" : variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? (desktop ? GROUP_LABEL[symbolRows[0]?.group ?? "recent"] : "최근 본 종목과 관심종목") : "검색 결과"}
-          aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
-          {matchedWindows.length > 0 && <li role="presentation" className="px-3 pb-3 pt-3"><WindowOptionGroup label={listsOtherWindows ? "찾은 창" : WINDOW_ROW_LABEL["add-window"]}>{matchedWindows.map((row, i) => windowOption(row, i))}</WindowOptionGroup></li>}
-          {rows.map((row, i) => row.kind === "window" ? null : <Fragment key={rowKeyOf(row)}>
-            {firstWatchIndex === i && phoneShortcutsNode}
-            {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs font-medium text-text-3 phone-land:pt-1">{rowGroupLabel(row)}</li>}
-            <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
-              data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
-              onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
-              className={`group/row ${desktop ? ROW_GRID : PHONE_ROW_GRID} ${row.kind === "symbol" ? (desktop ? SYMBOL_COLUMNS : PHONE_SYMBOL_COLUMNS) : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)]`}>
-              {row.kind === "symbol" ? (desktop ? <>
-                <WatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
-                <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
-                  <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
-                  {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
-                  {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
-                </span>
-                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
-                <QuoteCells quote={bySymbol.get(row.info.code)} />
-              </> : <>
-                <span><CompanyMark code={row.info.code} name={row.info.name} size="result" /></span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
-                    {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
-                    {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="min-w-0 truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
-                  </span>
-                </span>
-                <PhoneQuoteCell quote={bySymbol.get(row.info.code)} showPrice={query === ""} />
-                <PhoneWatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} name={row.info.name} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
-              </>) : <>
-                <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
-                <span className="min-w-0 truncate"><Marked text={row.command.label} query={query} /></span>
-                {desktop && row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index} variant="box">{part}</Kbd>)}</span>}
-              </>}
-            </li>
-          </Fragment>)}
-          {familyRows.length > 0 && <li role="presentation" className={`mx-3 py-3 ${browsingWindows ? "" : "border-t border-line"}`}>
-            <ul role="presentation" className="space-y-4">
-              {WINDOW_FAMILIES.map(({ id, label }) => {
-                const members = familyRows.filter(({ row }) => row.group === `family-${id}`);
-                return members.length > 0 && <li key={id} role="presentation"><WindowOptionGroup label={label}>{members.map(({ row, index }) => windowOption(row, index))}</WindowOptionGroup></li>;
-              })}
-            </ul>
-          </li>}
-          {bodyStatus === "empty" && showsFirstSymbols && !browsingEtfs && <li role="presentation"><EmptyState title="종목 이름이나 코드를 입력하세요" /></li>}
-          {quickWindowsNode}
-          {firstWatchIndex === -1 && phoneShortcutsNode}
-          {bodyStatus === "error" && search.isError ? <li role="presentation"><ErrorState message={search.error.message} retry={() => void search.refetch()} /></li>
-            : bodyStatus === "loading" ? <li role="presentation"><Skeleton label="종목 찾는 중" shape="row" /></li>
-            : bodyStatus === "empty" && browsingEtfs ? <li role="presentation"><EmptyState title="ETF 이름이나 코드를 입력하세요" /></li>
-            : filteredEmpty ? <li role="presentation"><EmptyState title="조건에 맞는 종목이 없습니다" action="전체에서 찾기" onAction={() => setMarket("all")}><span className="flex flex-col items-center gap-2">{MARKET_FILTERS.find((filter) => filter.value === market)?.label} 안에서는 찾지 못했습니다.<button type="button" className="btn" onClick={resetInput}>입력 지우기</button></span></EmptyState></li>
-            : bodyStatus === "empty" && !showsFirstSymbols ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>{tapeTarget !== null ? "종목 이름·코드·초성을 입력하세요." : offersWindows ? "종목 이름·코드·초성, 창 이름이나 > 명령을 입력하세요." : "종목 이름·코드·초성이나 > 명령을 입력하세요."}</EmptyState></li>
-            : null}
-          {quotes.isError && <li role="presentation"><ErrorState message="시세를 받지 못했습니다. 종목은 계속 열 수 있습니다." retry={() => void quotes.refetch()} /></li>}
-        </ul>
+      {offline ? offlineNode : <div className="flex min-h-0 flex-1">
+        {resultsNode}
         {desktop && (selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} />
           : selected?.kind === "window" ? <WindowPreview kind={selected.windowKind} openCount={openCountOf(selected.windowKind)} blocked={windowBlocked(selected.windowKind)} />
           : commandMode ? null

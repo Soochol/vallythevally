@@ -6,6 +6,7 @@ import { formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from 
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, type Scenario, test, withFirstChart } from "./harness";
+import { pressChart } from "./phone-chart-touch";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -266,8 +267,10 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 옆 등락률
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const phoneLegend = page.getByTestId("phone-chart-legend-bar");
   await expect(phoneLegend).toBeVisible();
+  const finger = await pressChart(page);
   await expect(phoneLegend).toContainText("시");
   await expect(phoneLegend).toContainText("종");
   const phoneLegendBox = (await phoneLegend.boundingBox())!;
   expect(phoneLegendBox.x + phoneLegendBox.width).toBeLessThanOrEqual(390 + 0.5);
+  await finger.lift();
 });

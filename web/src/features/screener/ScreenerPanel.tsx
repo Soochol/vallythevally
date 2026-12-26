@@ -286,11 +286,13 @@ export function ScreenerPanel({
     void openResult(queryClient, row.symbol, id, { pastDay: row.day });
   }, [windowKey, setPastSelected, queryClient, id]);
   const { refresh: refreshStatus } = useUpdateCommands();
+  const windowVisible = useWindowVisible();
   const live = useScreenerLive({
     screen: isPast ? null : screen,
     dirty: isDirty,
     status,
     onStatusRefresh: () => refreshStatus(),
+    windowVisible: surface === undefined || windowVisible,
   });
   const startLive = useCallback((): boolean => {
     if (!chosen || chosen.saving) return false;
@@ -421,7 +423,6 @@ export function ScreenerPanel({
     else openDialog(id);
   };
   const createScreen = desktop ? createInPanel : () => createInDialog(screenEditing, id);
-  const windowVisible = useWindowVisible();
   useEffect(() => {
     if (id === null || !windowVisible || surface !== undefined) return;
     return registerListWindow(id, { fallback: true });

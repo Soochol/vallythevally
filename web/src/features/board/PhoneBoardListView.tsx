@@ -6,20 +6,16 @@ import {
   type PostItem,
 } from "../../api/community";
 import { formatPercent } from "../../lib/format";
-import { useSelectionStore } from "../../stores/selection";
 import {
-  ClockIcon,
   CloseIcon,
   PenIcon,
-  RankingIcon,
   SearchIcon,
 } from "../../ui/icons";
 import { PhoneImportantNoticeBanner } from "../community/PhoneImportantNoticeBanner";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
-import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { usePhoneViews } from "../phone-shell/phoneViews";
 import { Badge } from "../ui/Badge";
 import type { BoardFilterState } from "./BoardPage";
 import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";
@@ -27,9 +23,9 @@ import "./phoneBoard.css";
 
 export type PhoneBoardFeed = BoardFeed;
 
-export const PHONE_BOARD_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneBoardFeed> = [
-  { id: "popular", label: "인기", icon: <RankingIcon size={18} /> },
-  { id: "latest", label: "최신", icon: <ClockIcon size={18} /> },
+const PHONE_BOARD_VIEWS: readonly { readonly id: PhoneBoardFeed; readonly label: string }[] = [
+  { id: "popular", label: "인기" },
+  { id: "latest", label: "최신" },
 ];
 
 export interface PhoneBoardListViewProps {
@@ -73,8 +69,13 @@ export function PhoneBoardListView({
   onLoadMore,
   onOpenComposer,
 }: PhoneBoardListViewProps) {
-  const chrome = usePhoneShellChrome();
   const [searchOpen, setSearchOpen] = useState(filter.q !== null);
+  usePhoneViews({
+    label: "게시판 정렬",
+    items: PHONE_BOARD_VIEWS,
+    activeId: activeFeed,
+    onSelect: (id) => onUpdateFilter({ feed: id === "latest" ? "latest" : "popular", cat: null }),
+  });
 
   useEffect(() => {
     if (filter.q !== null) setSearchOpen(true);
@@ -97,13 +98,8 @@ export function PhoneBoardListView({
 
   return (
     <div className="phone-shell-screen" data-testid="phone-board-screen">
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
-        title="커뮤니티"
-        onOpenMenu={chrome?.onOpenMenu ?? (() => {})}
-        onOpenHome={chrome?.onOpenHome}
-        onOpenSearch={chrome?.onOpenSearch ?? (() => useSelectionStore.getState().openSearch("page"))}
+      <PhoneHeaderPortal
+        owner="board"
         actions={
           <button
             type="button"
@@ -299,12 +295,6 @@ export function PhoneBoardListView({
         </div>
       </div>
 
-      <PhoneBottomBar
-        label="커뮤니티 정렬"
-        items={PHONE_BOARD_BOTTOM_ITEMS}
-        activeId={activeFeed}
-        onSelect={(next) => onUpdateFilter({ feed: next, cat: null })}
-      />
     </div>
   );
 }

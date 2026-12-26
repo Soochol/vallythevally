@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
 import { expect, type Scenario, test } from "./harness";
-import { openPhoneMoreItem, openPhoneSearch, PHONE } from "./phone";
+import { openPhoneSearch, PHONE, openPhoneSettings, phoneView } from "./phone";
 
 const SHOTS_DIR = process.env.VALLY_2449_SHOTS_DIR ?? "";
 
@@ -205,27 +205,27 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
 
 test.use(PHONE);
 
-test("AC1: 매매 복기·백테스트·커뮤니티·글 상세·계정 설정의 휴대폰 하단 바 구성이 규격과 일치한다", async ({ page, scenario }) => {
+test("AC1: 매매 복기·백테스트·게시판의 보기는 위 이름 줄에 있고 글 상세·내 것·설정에는 이름 줄이 없다", async ({ page, scenario }) => {
   serveBacktest(scenario);
 
   await page.goto("/journal");
-  const journalBar = page.getByTestId("phone-bottom-bar");
+  const journalBar = page.getByTestId("phone-view-row");
   await expect(journalBar.getByRole("tab")).toHaveText(["거래", "분석"]);
   await expect(journalBar.getByRole("tab", { name: "거래", exact: true })).toHaveAttribute("aria-selected", "true");
 
   await page.goto("/backtest");
-  const backtestBar = page.getByTestId("phone-bottom-bar");
+  const backtestBar = page.getByTestId("phone-view-row");
   await expect(backtestBar.getByRole("tab")).toHaveText(["결과", "거래", "조건"]);
   await expect(backtestBar.getByRole("tab", { name: "결과", exact: true })).toHaveAttribute("aria-selected", "true");
 
   await page.goto("/?screen=me");
   await expect(page.getByTestId("phone-me-screen")).toBeVisible();
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
   await expect(page.getByTestId("phone-me-screen").getByRole("tablist")).toHaveCount(0);
 
   seedBoardWithQuotes(scenario);
   await page.goto("/board");
-  const boardBar = page.getByTestId("phone-bottom-bar");
+  const boardBar = page.getByTestId("phone-view-row");
   await expect(boardBar.getByRole("tab")).toHaveText(["인기", "최신"]);
   await expect(boardBar.getByRole("tab", { name: "인기", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("phone-board-category-btn")).toHaveCount(0);
@@ -244,11 +244,11 @@ test("AC1: 매매 복기·백테스트·커뮤니티·글 상세·계정 설정�
   await page.goto("/board");
   await page.getByTestId("phone-board-post").first().click();
   await expect(page.getByTestId("phone-board-detail-screen")).toBeVisible();
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
   await expect(page.getByTestId("phone-board-comment-bar")).toBeVisible();
 });
 
-test("AC2·AC3: 매매 복기 첫 거래가 260px 이하에 시작하고 일별 막대·기간·종목·태그·당일/스윙·정렬 필터가 동작한다", async ({ page }) => {
+test("AC2·AC3: 매매 복기 첫 거래가 이름 줄 아래 212px 안에서 시작하고 일별 막대·기간·종목·태그·당일/스윙·정렬 필터가 동작한다", async ({ page }) => {
   await openJournalDemo(page);
   await maybeShot(page, "journal.png");
 
@@ -256,7 +256,9 @@ test("AC2·AC3: 매매 복기 첫 거래가 260px 이하에 시작하고 일별 
   expect(firstTradeBox).not.toBeNull();
   const measuredY = Math.round(firstTradeBox!.y * 10) / 10;
   console.log(`MEASURE_JOURNAL_FIRST_TRADE_Y=${measuredY}`);
-  expect(measuredY).toBeLessThanOrEqual(260);
+  const views = (await page.getByTestId("phone-view-row").boundingBox())!;
+  expect(views.y + views.height).toBeLessThanOrEqual(104);
+  expect(measuredY - (views.y + views.height)).toBeLessThanOrEqual(212);
 
   const totalBefore = await page.getByTestId("phone-journal-trade-row").count();
   expect(totalBefore).toBeGreaterThan(1);
@@ -334,7 +336,7 @@ test("AC2·AC3: 매매 복기 첫 거래가 260px 이하에 시작하고 일별 
   const firstIdAfterSort = await page.getByTestId("phone-journal-trade-row").first().getAttribute("data-trade-id");
   expect(firstIdAfterSort).not.toBe(firstIdBeforeSort);
 
-  await page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "분석", exact: true }).click();
+  await phoneView(page, "분석").click();
   await expect(page.getByTestId("phone-journal-analytics")).toBeVisible();
   await expect(page.getByTestId("phone-journal-kpis")).toContainText(/평균 손실\s*−/);
   await maybeShot(page, "journal-analytics.png");
@@ -364,7 +366,7 @@ test("AC4: 백테스트 첫 화면에 판정·핵심 KPI 4개·수익곡선이 �
   }
 
   const runsBefore = seen.length;
-  await page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "조건", exact: true }).click();
+  await phoneView(page, "조건").click();
   const readonlyCode = page.getByTestId("phone-bt-readonly-code");
   await expect(readonlyCode).toBeVisible();
   expect(await readonlyCode.evaluate((el) => el.tagName)).toBe("PRE");
@@ -384,7 +386,7 @@ test("AC4: 백테스트 첫 화면에 판정·핵심 KPI 4개·수익곡선이 �
   await expect.poll(() => seen.length).toBeGreaterThan(runsBefore);
   expect(seen.at(-1)).toContain(`param(${nextVal}`);
   await expect(page.getByTestId("phone-bt-verdict")).toBeVisible();
-  await expect(page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "결과", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(phoneView(page, "결과")).toHaveAttribute("aria-selected", "true");
 });
 
 test("AC5: 커뮤니티 목록과 글 상세의 종목 태그가 종목 이름과 등락률을 함께 보인다", async ({ page, scenario }) => {
@@ -409,12 +411,12 @@ test("AC5: 커뮤니티 목록과 글 상세의 종목 태그가 종목 이름�
 });
 
 test("AC6: 계정·설정은 탭 없는 단일 목록이고 증권사 계좌를 누르면 계좌 하위 보기로 들어간다", async ({ page }) => {
-  await page.goto("/?screen=me");
+  await page.goto("/?screen=me&section=settings");
   const meScreen = page.getByTestId("phone-me-screen");
   await expect(meScreen).toBeVisible();
   await expect(meScreen).toHaveAttribute("data-me-view", "list");
   await expect(meScreen.getByRole("tablist")).toHaveCount(0);
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
   await expect(meScreen.getByTestId("phone-me-quote-row")).toBeVisible();
   await expect(meScreen.getByTestId("phone-me-broker-row")).toBeVisible();
   await expect(meScreen.getByRole("group", { name: "색상" })).toBeVisible();
@@ -474,7 +476,8 @@ test("AC7: 휴대폰 검색은 최근 본 종목을 먼저 보이고 시장 필�
   await expect(searchDialog).not.toContainText("단축키 판");
   await page.keyboard.press("Escape");
 
-  await openPhoneMoreItem(page, "화면 설정");
+  await page.goto("/?screen=home");
+  await openPhoneSettings(page, "화면 설정");
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settingsDialog).toBeVisible();
   const settingsPanel = settingsDialog.getByRole("tabpanel");

@@ -120,7 +120,7 @@ function renderFlowAt(initialEntry: string) {
   );
 }
 
-describe("휴대폰 시장 수급 화면 하단 메뉴·시장 전용·가린 탭 검증", () => {
+describe("휴대폰 시장 수급 보기의 고르기·시장 전용·가린 탭 검증", () => {
   test("프로그램 탭은 종목별 프로그램 구독 없이 시장 집계만 보여주고 50초 가린 뒤에도 유지된다", async () => {
     renderFlowAt("/?screen=flow&section=program");
 
@@ -140,9 +140,9 @@ describe("휴대폰 시장 수급 화면 하단 메뉴·시장 전용·가린 �
     expect(kpis.textContent).toContain("+2,140억");
     expect(kpis.textContent).toContain("−210억");
 
-    const bottomBar = screen.getByTestId("phone-bottom-bar");
-    const tabs = bottomBar.querySelectorAll('[role="tab"]');
-    expect(Array.from(tabs).map((tab) => tab.textContent)).toEqual(["고래", "프로그램", "투자자"]);
+    const chooser = screen.getByRole("radiogroup", { name: "수급 보기" });
+    const choices = chooser.querySelectorAll('[role="radio"]');
+    expect(Array.from(choices).map((choice) => choice.textContent)).toEqual(["흐름", "고래", "프로그램", "투자자"]);
     expect(screen.getAllByRole("tablist")).toHaveLength(1);
     expect(screen.getByTestId("phone-flow-header-status").textContent).toContain("실시간");
 
@@ -171,7 +171,7 @@ describe("휴대폰 시장 수급 화면 하단 메뉴·시장 전용·가린 �
     expect(screen.getByTestId("phone-flow-screen").getAttribute("data-flow-section")).toBe("whale");
     expect(screen.getByTestId("flow-whale-groups")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: "투자자" }));
+    fireEvent.click(screen.getByRole("radio", { name: "투자자" }));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(50);

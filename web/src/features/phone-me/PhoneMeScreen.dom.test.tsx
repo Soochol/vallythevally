@@ -35,14 +35,12 @@ function renderPhoneMe() {
             liveActive
             scrollRef={scrollRef}
             symbol="005930"
-            section={null}
+            section="settings"
             stockContext={null}
-            menuOpen={false}
             onOpenStock={onOpenStock}
             onSelectStockSymbol={vi.fn()}
             onOpenScreen={vi.fn()}
             onOpenFlow={vi.fn()}
-            onOpenMenu={vi.fn()}
             onSetSection={vi.fn()}
             onBack={vi.fn()}
             onOpenSearch={vi.fn()}
@@ -91,7 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("계정·설정 화면은 탭과 하단 바 없이 평면 목록, 인라인 색상·밀도, 약관 시트, 로그아웃을 제공한다", async () => {
+test("설정 화면은 탭과 하단 바 없이 평면 목록, 인라인 색상·밀도, 약관 시트, 로그아웃을 제공한다", async () => {
   renderPhoneMe();
 
   expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();

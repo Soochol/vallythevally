@@ -7,7 +7,7 @@ import type { PublicSession } from "./fixtures/public-mode-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test, type Scenario } from "./harness";
-import { openPhoneMoreItem, PHONE } from "./phone";
+import { PHONE, openPhoneSettings } from "./phone";
 import { accountMenuButton, newAccountButton, openKeyStartFromMenu, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109100000" });
@@ -134,7 +134,7 @@ test.describe("휴대폰", () => {
     await installVault(context, scenario);
     await page.goto("/chart");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await openPhoneSettings(page, "증권사 · 계좌");
     await expect(newAccountButton(settingsDialog(page))).toBeVisible();
     await shot(page, "s05-phone-settings");
     await newAccountButton(settingsDialog(page)).click();

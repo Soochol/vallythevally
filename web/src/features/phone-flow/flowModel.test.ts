@@ -10,25 +10,12 @@ import {
   capFlowSymbols,
   classifyScatterQuadrant,
   filterWhaleEvents,
-  FLOW_SECTION_ITEMS,
   formatSignedPairEok,
   isStreamFrozen,
-  resolveFlowSection,
   WHALE_BIG_TRADE_WON,
 } from "./flowModel";
 
 describe("phone-flow domain model", () => {
-  it("resolves 3-tab section ids with legacy brokers and unknown falling back to whale", () => {
-    expect(FLOW_SECTION_ITEMS.map((item) => item.id)).toEqual(["whale", "program", "investors"]);
-    expect(resolveFlowSection("whale")).toBe("whale");
-    expect(resolveFlowSection("program")).toBe("program");
-    expect(resolveFlowSection("investors")).toBe("investors");
-    expect(resolveFlowSection("brokers")).toBe("whale");
-    expect(resolveFlowSection("unknown")).toBe("whale");
-    expect(resolveFlowSection(null)).toBe("whale");
-    expect(resolveFlowSection(undefined)).toBe("whale");
-  });
-
   it("caps flow symbols at 24 while stripping index codes and duplicates", () => {
     const raw = [
       "IDX:001",

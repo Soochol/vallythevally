@@ -1,66 +1,28 @@
-import { useCallback, useEffect, useId, useRef } from "react";
-import { InvestorsIcon, ProgramIcon, WhaleIcon } from "../../ui/icons";
-import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
-  PhoneHeaderPortal,
-  type PhoneScreenProps,
-  usePhoneShellStore,
-} from "../phone-shell";
-import { panelDomId, tabDomId } from "../phone-ui";
-import { type FlowSectionId, resolveFlowSection } from "./flowModel";
+import type { PhoneScreenProps } from "../phone-shell";
+import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
+import { PHONE_FLOW_VIEWS, type PhoneFlowViewId } from "../phone-shell/places";
+import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
+import { PageStage } from "../page-rail/PageStage";
+import { Skeleton } from "../overlay/State";
 import { InvestorsSection } from "./InvestorsSection";
 import { ProgramSection } from "./ProgramSection";
 import { WhaleSection } from "./WhaleSection";
 import "./phoneFlow.css";
 
-const FLOW_BOTTOM_TABS: PhoneBottomBarItems<FlowSectionId> = [
-  { id: "whale", label: "고래", icon: <WhaleIcon size={20} /> },
-  { id: "program", label: "프로그램", icon: <ProgramIcon size={20} /> },
-  { id: "investors", label: "투자자", icon: <InvestorsIcon size={20} /> },
-];
+const FLOW_CHOICES = PHONE_FLOW_VIEWS.map((view) => ({ value: view.id, label: view.label }));
 
 export default function PhoneFlowScreen({
-  active,
   liveActive,
   section,
   onOpenStock,
   onSetSection,
 }: PhoneScreenProps) {
-  const tabPrefix = useId();
-  const storedFlowTab = usePhoneShellStore((state) => state.flowTab);
-  const setFlowTab = usePhoneShellStore((state) => state.setFlowTab);
-  const appliedSectionRef = useRef<string | null>(null);
+  const view: PhoneFlowViewId = PHONE_FLOW_VIEWS.find((item) => item.id === section)?.id ?? "index";
 
-  const activeSection: FlowSectionId =
-    section !== null && section !== appliedSectionRef.current
-      ? resolveFlowSection(section)
-      : storedFlowTab;
-
-  useEffect(() => {
-    if (!active) {
-      if (section !== appliedSectionRef.current) {
-        appliedSectionRef.current = section;
-      }
-      return;
-    }
-    if (section === appliedSectionRef.current) return;
-    appliedSectionRef.current = section;
-    if (section !== null) {
-      setFlowTab(resolveFlowSection(section));
-    }
-  }, [active, section, setFlowTab]);
-
-  const handleSectionSelect = useCallback(
-    (next: FlowSectionId) => {
-      setFlowTab(next);
-      onSetSection(next);
-    },
-    [setFlowTab, onSetSection],
-  );
-
-  const renderSection = (current: FlowSectionId) => {
-    switch (current) {
+  const renderView = () => {
+    switch (view) {
+      case "index":
+        return <PageStage page="market" fallback={<Skeleton shape="card" rows={4} />} />;
       case "whale":
         return <WhaleSection live={liveActive} onOpenStock={onOpenStock} />;
       case "program":
@@ -68,45 +30,29 @@ export default function PhoneFlowScreen({
       case "investors":
         return <InvestorsSection live={liveActive} />;
       default: {
-        const exhaustive: never = current;
+        const exhaustive: never = view;
         return exhaustive;
       }
     }
   };
 
   return (
-    <div
-      className="phone-shell-screen phone-flow"
-      data-testid="phone-flow-screen"
-      data-flow-section={activeSection}
-    >
-      <PhoneHeaderPortal
-        owner="flow"
-        active={active}
-        statusSlot={
-          <span className="phone-header-status" data-testid="phone-flow-header-status">
-            <span className="phone-header-status-dot" aria-hidden="true" />
-            <span>실시간</span>
-          </span>
-        }
-      />
-
-      <div
-        id={panelDomId(tabPrefix, activeSection)}
-        role="tabpanel"
-        aria-labelledby={tabDomId(tabPrefix, activeSection)}
-        className="phone-flow-panel"
-      >
-        {renderSection(activeSection)}
+    <div className="phone-shell-screen phone-flow" data-testid="phone-flow-screen" data-flow-section={view}>
+      {view !== "index" && (
+        <PhoneHeaderPortal
+          owner="flow"
+          statusSlot={
+            <span className="phone-header-status" data-testid="phone-flow-header-status">
+              <span className="phone-header-status-dot" aria-hidden="true" />
+              <span>실시간</span>
+            </span>
+          }
+        />
+      )}
+      <PhoneViewChoice label="수급 보기" options={FLOW_CHOICES} value={view} onChange={onSetSection} />
+      <div className="phone-flow-panel" data-flow-view={view}>
+        {renderView()}
       </div>
-
-      <PhoneBottomBar
-        label="시장 수급 하단 메뉴"
-        idPrefix={tabPrefix}
-        items={FLOW_BOTTOM_TABS}
-        activeId={activeSection}
-        onSelect={handleSectionSelect}
-      />
     </div>
   );
 }

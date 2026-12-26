@@ -85,12 +85,10 @@ function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps 
     symbol: "005930",
     section: "chart",
     stockContext: { previewName: "삼성전자", previewPrice: 72_000, previewChangeRate: 1.41 },
-    menuOpen: false,
     onOpenStock: vi.fn(),
     onSelectStockSymbol: vi.fn(),
     onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
-    onOpenMenu: vi.fn(),
     onSetSection: vi.fn(),
     onBack: vi.fn(),
     onOpenSearch: vi.fn(),
@@ -146,9 +144,10 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
     const header = screen.getByTestId("phone-stock-header");
     expect(within(header).getByTestId("phone-site-header")).toBeTruthy();
     expect(within(header).queryByRole("button", { name: "뒤로" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "메뉴" })).toBeNull();
     expect(screen.getByTestId("phone-stock-name").textContent).toBe("삼성전자");
     expect(screen.getByTestId("phone-stock-star")).toBeTruthy();
-    expect(screen.getByTestId("phone-stock-alert-btn")).toBeTruthy();
+    expect(screen.getByTestId("phone-chart-more-tools")).toBeTruthy();
     expect(screen.getByTestId("phone-stock-indicator-btn")).toBeTruthy();
     expect(screen.getByTestId("phone-chart-legend-bar")).toBeTruthy();
     expect(screen.getByTestId("phone-chart-toolbar")).toBeTruthy();
@@ -159,9 +158,6 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
     const tabs = within(bottomBar).getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual(["차트", "호가", "수급", "정보"]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-
-    fireEvent.click(within(header).getByTestId("phone-menu-button"));
-    expect(props.onOpenMenu).toHaveBeenCalledTimes(1);
 
     const toolbar = screen.getByTestId("phone-chart-toolbar");
     fireEvent.click(within(toolbar).getByRole("button", { name: "5분" }));
@@ -213,7 +209,7 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
 
     expect(screen.getByTestId("mock-book-section").getAttribute("data-show-all-trades")).toBe("true");
     expect(screen.queryByTestId("mock-stock-chart")).toBeNull();
-    expect(screen.queryByTestId("phone-stock-alert-btn")).toBeNull();
+    expect(screen.queryByTestId("phone-chart-more-tools")).toBeNull();
 
     fireEvent.click(screen.getByTestId("mock-back-from-trades"));
     expect(props.onSetSection).toHaveBeenCalledWith("book");

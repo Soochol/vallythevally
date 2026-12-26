@@ -45,7 +45,7 @@ function resetStores() {
   keylessRelay.value = false;
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   useKiwoomStore.setState({ stopped: null, notice: null });
-  useConnectionViewStore.setState({ view: { tone: "mint", pulse: null, recovered: false, text: "연결됨", action: null } });
+  useConnectionViewStore.setState({ view: { tone: "mint", pulse: null, recovered: false, text: "연결됨", brief: "연결됨", action: null } });
   usePersistStore.setState({
     phase: { kind: "ready" },
     saves: { layout: { kind: "idle" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } },
@@ -80,13 +80,13 @@ test("모든 문제 상태는 위 경고로 가고 아래 상태 줄에는 표�
 
   act(() => {
     useKiwoomStore.setState({ stopped: null });
-    useConnectionViewStore.setState({ view: { tone: "red", pulse: null, recovered: false, text: "키움 연결 끊김: 다시 연결하세요", action: null } });
+    useConnectionViewStore.setState({ view: { tone: "red", pulse: null, recovered: false, text: "키움 연결 끊김: 다시 연결하세요", brief: "키움 연결 끊김: 다시 연결하세요", action: null } });
   });
   expect(alertIds()).toContain("connection");
   expect(footer().textContent).not.toContain("키움 연결 끊김");
 
   act(() => {
-    useConnectionViewStore.setState({ view: { tone: "mint", pulse: null, recovered: false, text: "연결됨", action: null } });
+    useConnectionViewStore.setState({ view: { tone: "mint", pulse: null, recovered: false, text: "연결됨", brief: "연결됨", action: null } });
     useKiwoomStore.setState({ notice: "응답이 늦습니다" });
   });
   expect(alertIds()).toContain("slow");
@@ -218,7 +218,7 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   const footer = () => screen.getByRole("contentinfo");
 
   for (const [tone, text] of [["mint", "연결됨"], ["amber", "다시 연결 중"], ["gray", "연결 전"]] as const) {
-    act(() => useConnectionViewStore.setState({ view: { tone, pulse: null, recovered: false, text, action: null } }));
+    act(() => useConnectionViewStore.setState({ view: { tone, pulse: null, recovered: false, text, brief: text, action: null } }));
     expect(footer().textContent).toContain(text);
   }
 

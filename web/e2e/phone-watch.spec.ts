@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { expect, pollSaved, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, openPhoneMenuItem, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE, openPhonePlace, openPhoneWatchView, phoneView } from "./phone";
 
 test.use(PHONE);
 
@@ -85,7 +85,7 @@ async function openWatchTab(page: Page): Promise<Locator> {
   return section;
 }
 
-test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보기 설정(밀도·열)과 등락 그림·첫 줄의 자리를 지킨다", async ({
+test("관심종목 네 보기(목록·표·지도·편집), 수평 캔들, 보기 설정(밀도·열)과 등락 그림·첫 줄의 자리를 지킨다", async ({
   page,
   scenario,
 }) => {
@@ -114,11 +114,13 @@ test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보�
   expect(firstRowBox.y).toBeLessThanOrEqual(PHONE.viewport.height / 2);
   expect(Math.round((await firstRow.boundingBox())!.height)).toBe(52);
 
-  const bottomBar = watch.getByRole("tablist", { name: "관심종목 하단 메뉴" });
-  const tabLabels = await bottomBar.getByRole("tab").evaluateAll((nodes) =>
-    nodes.map((node) => (node.textContent ?? "").trim()),
-  );
-  expect(tabLabels).toEqual(["목록", "표", "지도", "편집"]);
+  const viewButton = page.getByTestId("phone-watch-view-btn");
+  await viewButton.click();
+  const viewMenu = page.getByRole("menu", { name: "보기와 편집" });
+  await expect(viewMenu.getByRole("menuitemradio")).toHaveText(["목록", "표", "지도"]);
+  await expect(viewMenu.getByRole("menuitem")).toHaveText(["목록 편집"]);
+  await viewButton.click();
+  await expect(viewMenu).toHaveCount(0);
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
@@ -143,7 +145,7 @@ test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보�
   await settingsSheet.getByRole("button", { name: "보기 설정 닫기", exact: true }).click();
   await expect(settingsSheet).toHaveCount(0);
 
-  await bottomBar.getByRole("tab", { name: "표", exact: true }).click();
+  await openPhoneWatchView(page, "표");
   const table = watch.getByRole("table", { name: "관심종목 시세 표" });
   await expect(table).toBeVisible();
   const stickyPos = await table.locator("thead th").first().evaluate((el) => getComputedStyle(el).position);
@@ -154,7 +156,7 @@ test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보�
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await bottomBar.getByRole("tab", { name: "지도", exact: true }).click();
+  await openPhoneWatchView(page, "지도");
   const mapCanvas = watch.getByRole("img", { name: "관심종목 지도" });
   await expect(mapCanvas).toBeVisible();
   await expect(mapCanvas).toHaveAttribute("data-tile-count", "3");
@@ -171,28 +173,31 @@ test("다른 화면에 다녀오면 표·지도 탭을 복원하고 편집 탭�
 }) => {
   seedWatchlist(scenario, ["005930", "000660", "035420"]);
   const watch = await openWatchTab(page);
-  const bottomBar = watch.getByRole("tablist", { name: "관심종목 하단 메뉴" });
+  const viewButton = page.getByTestId("phone-watch-view-btn");
 
-  await bottomBar.getByRole("tab", { name: "표", exact: true }).click();
-  await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "시장");
+  await openPhoneWatchView(page, "표");
+  await expect(viewButton).toHaveAccessibleName("보기: 표");
+  await openPhonePlace(page, "오늘");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-  await openPhoneMenuItem(page, "관심종목");
-  await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhonePlace(page, "관심종목");
+  await expect(viewButton).toHaveAccessibleName("보기: 표");
+  await expect(watch.getByRole("table", { name: "관심종목 시세 표" })).toBeVisible();
 
-  await bottomBar.getByRole("tab", { name: "지도", exact: true }).click();
-  await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "시장");
+  await openPhoneWatchView(page, "지도");
+  await expect(viewButton).toHaveAccessibleName("보기: 지도");
+  await openPhonePlace(page, "오늘");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-  await openPhoneMenuItem(page, "관심종목");
-  await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhonePlace(page, "관심종목");
+  await expect(viewButton).toHaveAccessibleName("보기: 지도");
+  await expect(watch.getByRole("img", { name: "관심종목 지도" })).toBeVisible();
 
-  await bottomBar.getByRole("tab", { name: "편집", exact: true }).click();
-  await expect(bottomBar.getByRole("tab", { name: "편집", exact: true })).toHaveAttribute("aria-selected", "true");
-  await openPhoneMenuItem(page, "시장");
+  await openPhoneWatchView(page, "목록 편집");
+  await expect(page.getByRole("button", { name: "편집 끝내기", exact: true })).toBeVisible();
+  await openPhonePlace(page, "오늘");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-  await openPhoneMenuItem(page, "관심종목");
-  await expect(bottomBar.getByRole("tab", { name: "목록", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhonePlace(page, "관심종목");
+  await expect(viewButton).toHaveAccessibleName("보기: 목록");
+  await expect(page.getByRole("button", { name: "편집 끝내기", exact: true })).toHaveCount(0);
 });
 
 test("메모 줄 평균 등락률(접기·선 없음), 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
@@ -305,10 +310,10 @@ test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24
     }),
   });
 
-  await openPhoneMenuItem(page, "시장");
+  await openPhonePlace(page, "오늘");
   await pollSaved(() => latestWatch()).toEqual([]);
 
-  await openPhoneMenuItem(page, "관심종목");
+  await openPhonePlace(page, "관심종목");
   await pollSaved(() => latestWatch()?.length ?? 0).toBeGreaterThan(0);
   expect(latestWatch()!.length).toBeLessThanOrEqual(24);
 });
@@ -338,7 +343,7 @@ test("화면이 숨겨진 뒤 5초가 지나면 관심종목 시세 구독이 0�
   await pollSaved(() => latestWatch()?.length ?? 0).toBe(3);
 });
 
-test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종목만 보인다", async ({ page, scenario }) => {
+test("휴대폰 관심종목 이름 줄의 목록 이름을 누르면 해당 목록 종목만 보인다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
     version: 3,
@@ -349,19 +354,41 @@ test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종�
   });
 
   const watch = await openWatchTab(page);
-  const picker = page.locator("[data-phone-watch-list-picker]");
-  await expect(picker).toContainText("반도체");
+  await expect(phoneView(page, "반도체")).toHaveAttribute("aria-selected", "true");
   await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
   await expect(watch.locator('li[data-code="000660"]')).toBeVisible();
   await expect(watch.locator('li[data-code="086520"]')).toHaveCount(0);
 
-  await picker.click();
-  await page.getByRole("menu", { name: "목록 고르기" }).getByRole("menuitemradio", { name: /^2차전지/ }).click();
-  await expect(picker).toContainText("2차전지");
+  await phoneView(page, "2차전지").click();
+  await expect(phoneView(page, "2차전지")).toHaveAttribute("aria-selected", "true");
   await expect(watch.locator('li[data-code="086520"]')).toBeVisible();
   await expect(watch.locator('li[data-code="035420"]')).toBeVisible();
   await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
   await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+});
+
+test("목록이 많으면 이름 줄이 가로로 밀리고 고른 이름이 보이게 온다", async ({ page, scenario }) => {
+  const names = ["반도체", "2차전지", "바이오와 헬스케어", "조선과 방위산업", "인터넷과 게임", "자동차 부품"];
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    version: 3,
+    lists: names.map((name, index) => ({
+      id: `list-${index}`,
+      name,
+      symbols: ["005930"],
+      groups: [{ id: `group-${index}`, name: "", symbols: ["005930"] }],
+    })),
+  });
+
+  await openWatchTab(page);
+  const row = page.getByTestId("phone-view-row");
+  await expect(row.getByRole("tab")).toHaveText(names);
+  expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+
+  await phoneView(page, "자동차 부품").click();
+  await expect(phoneView(page, "자동차 부품")).toHaveAttribute("aria-selected", "true");
+  await expect(phoneView(page, "자동차 부품")).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalScroll(page);
 });
 
@@ -377,7 +404,7 @@ test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복
 
   const watch = await openWatchTab(page);
   await expect(watch.locator('li[data-code="005930"]')).toContainText("삼성전자");
-  await watch.getByRole("tab", { name: "편집", exact: true }).click();
+  await openPhoneWatchView(page, "목록 편집");
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });
   await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ })).toBeVisible();

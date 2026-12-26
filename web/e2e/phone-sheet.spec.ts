@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectInputsReadable, openPhoneMoreItem, openPhoneSearch, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { expectInputsReadable, openPhoneSearch, PHONE, PHONE_LANDSCAPE, openPhonePlace, openPhoneSettings, phoneChoice } from "./phone";
 
 async function seedWatchlist(scenario: Scenario) {
   const current = scenario.documents.watchlists();
@@ -68,7 +68,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
   test("시트 손잡이를 30px 끌면 남고 120px 끌면 닫힌다", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await openPhoneSettings(page, "증권사 · 계좌");
 
     const dialog = page.getByRole("dialog", { name: "시스템 설정" });
     await expect(dialog).toBeVisible();
@@ -126,8 +126,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     });
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "스크리너");
-    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "스크리너");
+    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-name-btn").click();
 
     const metaSheet = page.getByTestId("phone-screener-meta-sheet");
@@ -170,8 +170,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await page.keyboard.press("Escape");
 
     await page.goto("/?screen=rank");
-    await openPhoneMoreItem(page, "스크리너");
-    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "스크리너");
+    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-cond-item").first().click();
     const condSheet = page.getByTestId("phone-screener-cond-sheet");
     await expect(condSheet).toBeVisible();

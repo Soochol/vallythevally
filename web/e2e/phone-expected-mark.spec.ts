@@ -4,7 +4,7 @@ import { CommunityFixture, makeSamplePost } from "./fixtures/community";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { hubExpected, hubTrade } from "./fixtures/krx-only-opening";
 import { expect, pollSaved, type Scenario, test as base } from "./harness";
-import { openPhoneMenuItem, PHONE } from "./phone";
+import { PHONE, openPhonePlace } from "./phone";
 
 const test = base.extend<{ hub: FakeFeedHub }>({
   hub: async ({ context }, use) => {
@@ -88,7 +88,7 @@ test.describe("휴대폰", () => {
     await shot(page, "phone-board-traded");
 
     await expect.poll(() => expectedStreamOpen(hub)).toBe(true);
-    await openPhoneMenuItem(page, "관심종목");
+    await openPhonePlace(page, "관심종목");
     await expect.poll(() => expectedStreamOpen(hub)).toBe(false);
   });
 
@@ -105,7 +105,7 @@ test.describe("휴대폰", () => {
     await shot(page, "phone-chat-traded");
 
     await expect.poll(() => expectedStreamOpen(hub)).toBe(true);
-    await openPhoneMenuItem(page, "관심종목");
+    await openPhonePlace(page, "관심종목");
     await expect.poll(() => expectedStreamOpen(hub)).toBe(false);
   });
 

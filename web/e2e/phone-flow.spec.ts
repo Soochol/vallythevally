@@ -5,15 +5,7 @@ import type { ServerMessage } from "../src/api/generated/ServerMessage";
 import type { WhaleEvent } from "../src/api/generated/WhaleEvent";
 import type { WhaleStockSummary } from "../src/api/generated/WhaleStockSummary";
 import { expect, pollSaved, type Scenario, test } from "./harness";
-import {
-  emulateSafeArea,
-  expectNoHorizontalScroll,
-  expectSafeAreaRespected,
-  expectTextSizes,
-  expectTouchTargets,
-  PHONE,
-  PHONE_LANDSCAPE,
-} from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, expectTextSizes, expectTouchTargets, PHONE, PHONE_LANDSCAPE, phoneChoice } from "./phone";
 
 const kstSeconds = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
 
@@ -370,14 +362,14 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("거래원 탭이 제거되어 하단 메뉴에 없고 기존 brokers 주소는 고래로 열린다", async ({ page, scenario }) => {
+  test("거래원 탭이 제거되어 수급 보기 고르기에 없고 기존 brokers 주소는 고래로 열린다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/symbols/000660/brokers", {
       body: makeBrokerDayResponse("000660"),
     });
 
     await page.goto("/?screen=flow&section=brokers");
-    const bottomBar = page.getByRole("tablist", { name: "시장 수급 하단 메뉴" });
-    await expect(bottomBar.getByRole("tab")).toHaveText(["고래", "프로그램", "투자자"]);
+    const bottomBar = phoneChoice(page, "수급 보기");
+    await expect(bottomBar.getByRole("radio")).toHaveText(["흐름", "고래", "프로그램", "투자자"]);
     await expect(page.getByTestId("flow-whale-section")).toBeVisible();
     await expect(page.getByTestId("flow-brokers-section")).toHaveCount(0);
     expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
@@ -410,8 +402,8 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expectTextSizes(page);
     await expectSafeAreaRespected(page, page.getByTestId("phone-flow-screen"));
 
-    const tabs = page.getByRole("tablist", { name: "시장 수급 하단 메뉴" });
-    await tabs.getByRole("tab", { name: "프로그램", exact: true }).click();
+    const tabs = phoneChoice(page, "수급 보기");
+    await tabs.getByRole("radio", { name: "프로그램", exact: true }).click();
     await expect(page.getByTestId("flow-program-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
@@ -423,7 +415,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
 
-    await tabs.getByRole("tab", { name: "투자자", exact: true }).click();
+    await tabs.getByRole("radio", { name: "투자자", exact: true }).click();
     await expect(page.getByTestId("flow-investors-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
@@ -435,7 +427,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     const investorsText = await page.getByTestId("phone-flow-screen").innerText();
     expect(investorsText).not.toMatch(/키움|한투|한국투자|점검|장애/);
 
-    await tabs.getByRole("tab", { name: "고래", exact: true }).click();
+    await tabs.getByRole("radio", { name: "고래", exact: true }).click();
     await expect(page.getByTestId("flow-whale-section")).toBeVisible();
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
   });

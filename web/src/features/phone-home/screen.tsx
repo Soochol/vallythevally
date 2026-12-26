@@ -6,7 +6,6 @@ import { quoteBook } from "../../stores/realtime";
 import { PhoneImportantNoticeBanner } from "../community/PhoneImportantNoticeBanner";
 import { PopularCommunityCard } from "../community/PopularCommunityCard";
 import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
-import { PhoneMarketBar } from "../phone-shell/PhoneMarketBar";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { EmptyState, PhoneStockRow } from "../phone-ui";
 import { useOverviewOn } from "../status/marketFeed";
@@ -28,7 +27,6 @@ export default function PhoneHomeScreen({
   onOpenStock,
   onOpenScreen,
   onOpenFlow,
-  onOpenMarketTab,
 }: PhoneScreenProps) {
   const publicMode = usePublicMode();
   const [selectedIndex, setSelectedIndex] = useState<HomePrimaryIndexId>("kospi");
@@ -178,12 +176,6 @@ export default function PhoneHomeScreen({
 
         <PopularCommunityCard enabled={publicMode && liveActive} className="ph-community" />
       </div>
-
-      <PhoneMarketBar
-        activeId="today"
-        onOpenToday={() => scrollRef.current?.scrollTo({ top: 0 })}
-        onOpenTab={(tab) => onOpenMarketTab?.(tab)}
-      />
     </div>
   );
 }

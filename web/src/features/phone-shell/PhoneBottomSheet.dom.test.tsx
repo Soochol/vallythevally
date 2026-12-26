@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,38 +16,13 @@ import {
   PhoneBottomSheet,
   PhoneShell,
   PhoneShellHeader,
-  usePhoneShellChrome,
   usePhoneShellStore,
 } from "./index";
 
 vi.mock("../page-rail/PageStage", () => ({
-  PageStage: ({ page }: { readonly page: string }) => {
-    const chrome = usePhoneShellChrome();
-    return (
-      <main className="page-stage" data-testid="mock-page-stage" data-stage-page={page}>
-        <span data-testid="chrome-present">{chrome ? "yes" : "no"}</span>
-        <span data-testid="chrome-menu-open">{chrome?.menuOpen ? "true" : "false"}</span>
-        {chrome && (
-          <>
-            <button
-              ref={chrome.menuButtonRef}
-              type="button"
-              data-testid="chrome-open-menu"
-              onClick={chrome.onOpenMenu}
-            >
-              메뉴 열기
-            </button>
-            <button type="button" data-testid="chrome-open-search" onClick={chrome.onOpenSearch}>
-              검색 열기
-            </button>
-            <button type="button" data-testid="chrome-open-home" onClick={chrome.onOpenHome}>
-              홈 열기
-            </button>
-          </>
-        )}
-      </main>
-    );
-  },
+  PageStage: ({ page }: { readonly page: string }) => (
+    <main className="page-stage" data-testid="mock-page-stage" data-stage-page={page} />
+  ),
 }));
 
 function renderWithQuery(initialEntries: string[], ui: ReactNode) {
@@ -73,7 +48,6 @@ beforeEach(() => {
     stockSection: "chart",
     lastStockQuote: null,
     lastScreen: "home",
-    screenerOpen: false,
   });
 });
 
@@ -247,108 +221,86 @@ describe("PhoneBottomSheet", () => {
 });
 
 describe("PhoneShellHeader hideSearch", () => {
-  it("hideSearch가 true이면 검색 버튼만 숨기고 메뉴·제목·actions는 유지한다", () => {
-    const onOpenMenu = vi.fn();
+  it("hideSearch가 true이면 검색 버튼만 숨기고 제목·actions는 유지한다", () => {
     const onOpenSearch = vi.fn();
-
-    const { rerender } = renderWithQuery(
-      ["/"],
-      <PhoneShellHeader
-        menuOpen={false}
-        title="매매 복기"
-        actions={<button type="button">필터</button>}
-        onOpenMenu={onOpenMenu}
-        onOpenSearch={onOpenSearch}
-      />,
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const header = (hideSearch: boolean) => (
+      <QueryClientProvider client={client}>
+        <PhoneShellHeader
+          title="매매 복기"
+          actions={<button type="button">필터</button>}
+          hideSearch={hideSearch}
+          onOpenSearch={onOpenSearch}
+        />
+      </QueryClientProvider>
     );
 
-    expect(screen.getByTestId("phone-menu-button")).toBeTruthy();
+    const { rerender } = render(header(false));
+
     expect(screen.getByTestId("phone-header-title").textContent).toBe("매매 복기");
     expect(screen.getByRole("button", { name: "필터" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "종목 검색" })).toBeTruthy();
 
-    rerender(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={["/"]}>
-          <PhoneShellHeader
-            menuOpen={false}
-            title="매매 복기"
-            actions={<button type="button">필터</button>}
-            hideSearch
-            onOpenMenu={onOpenMenu}
-            onOpenSearch={onOpenSearch}
-          />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    rerender(header(true));
 
-    expect(screen.getByTestId("phone-menu-button")).toBeTruthy();
     expect(screen.getByTestId("phone-header-title").textContent).toBe("매매 복기");
     expect(screen.getByRole("button", { name: "필터" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "종목 검색" })).toBeNull();
   });
 });
 
-describe("PhoneShell self-chrome 페이지와 PhoneShellChromeContext", () => {
-  it("Provider 밖에서는 usePhoneShellChrome이 null을 반환한다", () => {
-    const Probe = () => {
-      const chrome = usePhoneShellChrome();
-      return <span data-testid="outside-chrome">{chrome === null ? "null" : "set"}</span>;
-    };
+describe("PhoneShell 자체 배치 페이지", () => {
+  const LocationProbe = () => {
+    const loc = useLocation();
+    return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
+  };
 
-    render(<Probe />);
-    expect(screen.getByTestId("outside-chrome").textContent).toBe("null");
-  });
-
-  it.each(["journal", "backtest", "board", "market", "heatmap", "etf"] as const)(
-    "%s 페이지에서는 상단 사이트 헤더를 숨기고 data-phone-chrome=self와 chrome 컨텍스트를 제공한다",
-    async (pageId) => {
-      const registry = createScreenRegistry({});
-      const LocationProbe = () => {
-        const loc = useLocation();
-        return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
-      };
-
+  it.each([
+    ["/journal", "journal", "매매 복기", "내 것"],
+    ["/backtest", "backtest", "백테스트", "내 것"],
+    ["/board", "board", "게시판", "내 것"],
+    ["/market?view=rotation", "market", null, "시장"],
+    ["/heatmap", "heatmap", null, "시장"],
+    ["/etf", "etf", null, "시장"],
+  ] as const)(
+    "%s는 틀의 머리 하나와 하단 칸을 두르고 본문 판에 data-phone-chrome=self를 붙인다",
+    (address, pageId, title, tab) => {
       const { container } = renderWithQuery(
-        [`/${pageId}`],
+        [address],
         <>
-          <PhoneShell page={pageId} registry={registry} />
+          <PhoneShell page={pageId} registry={createScreenRegistry({})} />
           <LocationProbe />
         </>,
       );
 
-      expect(screen.queryByTestId("phone-site-header")).toBeNull();
+      const headers = screen.getAllByTestId("phone-site-header");
+      expect(headers).toHaveLength(1);
+      expect(within(headers[0]!).queryByTestId("phone-header-title")?.textContent ?? null).toBe(title);
+      expect(within(headers[0]!).queryByTestId("phone-brand-home") !== null).toBe(title === null);
+      expect(screen.queryByRole("button", { name: "메뉴" })).toBeNull();
+      expect(
+        within(screen.getByTestId("phone-tab-bar")).getByRole("button", { name: tab }).getAttribute("aria-current"),
+      ).toBe("page");
+
       const pane = container.querySelector<HTMLElement>(`[data-phone-pane="page-${pageId}"]`);
       expect(pane?.getAttribute("data-phone-chrome")).toBe("self");
-      expect(screen.getByTestId("chrome-present").textContent).toBe("yes");
-      expect(screen.getByTestId("chrome-menu-open").textContent).toBe("false");
+      expect(within(pane!).getByTestId("mock-page-stage").getAttribute("data-stage-page")).toBe(pageId);
 
-      fireEvent.click(screen.getByTestId("chrome-open-menu"));
-      expect(screen.getByTestId("chrome-menu-open").textContent).toBe("true");
-      expect(screen.getByTestId("phone-menu-sheet")).toBeTruthy();
-
-      fireEvent.keyDown(window, { key: "Escape" });
-      await waitFor(() => expect(screen.queryByTestId("phone-menu-sheet")).toBeNull());
-      expect(screen.getByTestId("chrome-menu-open").textContent).toBe("false");
-
-      fireEvent.click(screen.getByTestId("chrome-open-search"));
+      fireEvent.click(within(headers[0]!).getByRole("button", { name: "종목 검색" }));
       expect(useSelectionStore.getState().dialog).toEqual({ kind: "search", purpose: "page" });
 
-      fireEvent.click(screen.getByTestId("chrome-open-home"));
-      expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=home");
+      if (title === null) {
+        fireEvent.click(screen.getByTestId("phone-brand-home"));
+        expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=home");
+      }
     },
   );
 
-  it("ops 페이지에서는 상단 사이트 헤더를 유지하고 data-phone-chrome을 붙이지 않는다", () => {
-    const registry = createScreenRegistry({});
-    const { container } = renderWithQuery(
-      ["/ops"],
-      <PhoneShell page="ops" registry={registry} />,
-    );
+  it("ops 페이지에서는 data-phone-chrome을 붙이지 않는다", () => {
+    const { container } = renderWithQuery(["/ops"], <PhoneShell page="ops" registry={createScreenRegistry({})} />);
 
     expect(screen.getByTestId("phone-site-header")).toBeTruthy();
     const pane = container.querySelector<HTMLElement>('[data-phone-pane="page-ops"]');
     expect(pane?.getAttribute("data-phone-chrome")).toBeNull();
-    expect(screen.getByTestId("chrome-present").textContent).toBe("yes");
   });
 });

@@ -3,12 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useCallback } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { applyTheme } from "../../persist/theme";
+import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useSessionCapabilitiesStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { getPhoneSurface } from "../surface/surfacePort";
@@ -31,6 +33,28 @@ function setDocumentVisibility(state: DocumentVisibilityState): void {
     value: state,
   });
   document.dispatchEvent(new Event("visibilitychange"));
+}
+
+const findScreen = async () => import("../phone-find/screen");
+const meScreen = async () => import("../phone-me/screen");
+
+const tapTab = (label: string) =>
+  fireEvent.click(within(screen.getByTestId("phone-tab-bar")).getByRole("button", { name: label }));
+const tapView = (label: string) =>
+  fireEvent.click(within(screen.getByTestId("phone-view-row")).getByRole("tab", { name: label }));
+const currentTab = () =>
+  within(screen.getByTestId("phone-tab-bar"))
+    .getAllByRole("button")
+    .filter((button) => button.getAttribute("aria-current") === "page")
+    .map((button) => button.textContent);
+const meRows = () =>
+  within(screen.getByRole("navigation", { name: "내 것" }))
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+
+function LocationProbe() {
+  const loc = useLocation();
+  return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
 }
 
 function renderWithQuery(initialEntries: string[], ui: ReactNode) {
@@ -84,8 +108,10 @@ beforeEach(() => {
     rankTab: "tradeAmount",
     lastStockQuote: null,
     lastScreen: "home",
-    screenerOpen: false,
+    marketTab: "flow",
+    watchListId: null,
   });
+  useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
 });
 
 resetDomAfterEach();
@@ -100,8 +126,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상한", () => {
-  it("단일 행 헤더와 묶음 메뉴 판으로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {
+describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한", () => {
+  beforeAll(async () => {
+    await findScreen();
+  }, 30_000);
+
+  it("목록 화면이 뜨면 종목 화면 코드를 미리 받아 첫 종목을 대기 화면 없이 그린다", async () => {
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => {
+      run();
+      return 0;
+    });
+    const registry = createScreenRegistry({
+      "../phone-stock/screen.tsx": async () => ({ default: () => <p>종목 본문</p> }),
+    });
+    renderWithQuery(["/?screen=home"], <PhoneShell page="workspace" registry={registry} />);
+    await act(async () => {});
+
+    act(() => getPhoneSurface()?.openStock({ code: "005930", name: "삼성전자" }));
+    expect(screen.getByText("종목 본문")).toBeTruthy();
+  });
+
+  it("단일 행 헤더와 아래 다섯 칸으로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {
     const activeSubs = { home: 0, watch: 0 };
     const subEvents: string[] = [];
 
@@ -142,72 +187,85 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     const registry = createScreenRegistry({
       "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
       "../phone-watch/screen.tsx": async () => ({ default: WatchScreen }),
+      "../phone-me/screen.tsx": meScreen,
     });
 
     const { container } = renderWithQuery(["/"], <PhoneShell page="workspace" registry={registry} />);
 
     await waitFor(() => expect(screen.getByText("홈 본문")).toBeTruthy());
-    expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
+    expect(within(screen.getByTestId("phone-tab-bar")).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "시장",
+      "관심",
+      "찾기",
+      "순위",
+      "내 것",
+    ]);
+    expect(currentTab()).toEqual(["시장"]);
+    expect(screen.queryByRole("button", { name: "메뉴" })).toBeNull();
     expect(screen.getByTestId("phone-site-header")).toBeTruthy();
     expect(screen.getByTestId("phone-brand-home")).toBeTruthy();
     expect(screen.queryByTestId("phone-header-avatar")).toBeNull();
     expect(activeSubs).toEqual({ home: 1, watch: 0 });
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    const sheet = screen.getByTestId("phone-menu-sheet");
-    expect(sheet.getAttribute("role")).toBe("dialog");
-    expect(within(sheet).getByText("내 화면")).toBeTruthy();
-    expect(within(sheet).getByText("시장 자료")).toBeTruthy();
-    expect(within(sheet).getByText("그 밖")).toBeTruthy();
-    expect(within(sheet).getByTestId("phone-menu-last-stock")).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "시장" }).getAttribute("data-current")).toBe("true");
-    expect(within(sheet).getByRole("button", { name: "관심종목" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "매매 복기" })).toBeTruthy();
-    expect(within(sheet).queryByRole("button", { name: "시장 종합" })).toBeNull();
-    expect(within(sheet).getByRole("button", { name: "히트맵" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "순위" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "시장 수급" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "ETF" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "스크리너" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "커뮤니티" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "백테스트" })).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "계정 · 설정" })).toBeTruthy();
-    expect(within(sheet).queryByRole("button", { name: "운영" })).toBeNull();
-
-    await waitFor(() => {
-      expect(within(sheet).getByTestId("phone-menu-last-stock").textContent).toContain("삼성전자");
-      expect(within(sheet).getByTestId("phone-menu-last-stock").textContent).toContain("193,500 ▼ 2.03%");
-    });
-
-    fireEvent.click(within(sheet).getByRole("button", { name: "관심종목" }));
+    tapTab("관심");
     await waitFor(() => expect(screen.getByText("관심 본문")).toBeTruthy());
     expect(screen.getByTestId("phone-header-title").textContent).toBe("관심종목");
     expect(screen.queryByTestId("phone-brand-home")).toBeNull();
+    expect(currentTab()).toEqual(["관심"]);
     expect(activeSubs).toEqual({ home: 0, watch: 1 });
-    expect(container.querySelector("[data-phone-pane='home']")?.hasAttribute("hidden")).toBe(true);
+    expect(container.querySelector<HTMLElement>("[data-phone-tab-pane='market']")?.style.display).toBe("none");
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    const reopened = screen.getByTestId("phone-menu-sheet");
-    const activeWatchTile = within(reopened).getByRole("button", { name: "관심종목" });
-    expect(activeWatchTile.getAttribute("aria-current")).toBe("page");
-    expect(activeWatchTile.getAttribute("data-current")).toBe("true");
-
-    fireEvent.click(within(reopened).getByRole("button", { name: "계정 · 설정" }));
-    await waitFor(() => expect(screen.getByText("준비 중입니다")).toBeTruthy());
-    expect(screen.getByTestId("phone-header-title").textContent).toBe("계정 · 설정");
+    tapTab("내 것");
+    await waitFor(() => expect(screen.getByTestId("phone-me-screen")).toBeTruthy());
+    expect(screen.getByTestId("phone-header-title").textContent).toBe("내 것");
+    expect(meRows()).toEqual(["매매 복기", "백테스트", "채팅", "게시판", "설정"]);
     expect(activeSubs).toEqual({ home: 0, watch: 0 });
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "시장" }));
+    tapTab("시장");
     await waitFor(() => expect(activeSubs).toEqual({ home: 1, watch: 0 }));
 
     expect(subEvents).toEqual(["sub:home", "unsub:home", "sub:watch", "unsub:watch", "sub:home"]);
   });
 
-  it("공개 모드에서 운영자에게만 운영 메뉴를 보이고 다크 테마 스위치가 테마를 전환한다", async () => {
+  it("이름 줄로 옮기면 보이는 보기만 구독하고 방문한 다른 보기와 다른 칸은 0으로 끊는다", async () => {
+    const activeSubs = new Set<string>();
+    const RankScreen = ({ section, liveActive, scrollRef }: PhoneScreenProps) => {
+      const subscribe = useCallback(() => {
+        activeSubs.add(section!);
+        return () => {
+          activeSubs.delete(section!);
+        };
+      }, [section]);
+      usePhoneSubscription(liveActive, subscribe);
+      return <div ref={scrollRef}>{`순위 본문 ${section}`}</div>;
+    };
     const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈</div>;
     const registry = createScreenRegistry({
       "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-rank/screen.tsx": async () => ({ default: RankScreen }),
+    });
+
+    renderWithQuery(["/?screen=rank"], <PhoneShell page="workspace" registry={registry} />);
+
+    await waitFor(() => expect([...activeSubs]).toEqual(["tradeAmount"]));
+    tapView("상승");
+    await waitFor(() => expect([...activeSubs]).toEqual(["gainers"]));
+    tapView("고래");
+    await waitFor(() => expect([...activeSubs]).toEqual(["whale"]));
+    tapView("상승");
+    await waitFor(() => expect([...activeSubs]).toEqual(["gainers"]));
+    tapTab("시장");
+    await waitFor(() => expect(screen.getByText("홈")).toBeTruthy());
+    expect([...activeSubs]).toEqual([]);
+    tapTab("순위");
+    await waitFor(() => expect([...activeSubs]).toEqual(["gainers"]));
+  });
+
+  it("공개 모드에서 운영자에게만 운영 줄을 보이고 설정의 색상이 테마를 전환한다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈</div>;
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-me/screen.tsx": meScreen,
     });
 
     useServerModeStore.setState({ kind: "public", marketClosedToday: null });
@@ -224,31 +282,25 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     });
     useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: "acc-1" });
 
-    renderWithQuery(["/?screen=home"], <PhoneShell page="workspace" registry={registry} />);
+    renderWithQuery(["/?screen=me"], <PhoneShell page="workspace" registry={registry} />);
 
-    await waitFor(() => expect(screen.getByText("홈")).toBeTruthy());
-
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    let sheet = screen.getByTestId("phone-menu-sheet");
-    expect(within(sheet).getByRole("button", { name: "요청사항" })).toBeTruthy();
-    expect(within(sheet).queryByRole("button", { name: "운영" })).toBeNull();
-
-    const themeSwitch = within(sheet).getByRole("switch", { name: "다크 테마" });
-    expect(themeSwitch.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(themeSwitch);
-    expect(themeSwitch.getAttribute("aria-checked")).toBe("false");
-    expect(document.documentElement.dataset.theme).toBe("light");
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByTestId("phone-menu-sheet")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("phone-me-screen")).toBeTruthy());
+    expect(meRows()).toContain("요청사항");
+    expect(meRows()).not.toContain("운영");
 
     act(() => {
       useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: "acc-1" });
     });
+    expect(meRows()).toContain("운영");
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    sheet = screen.getByTestId("phone-menu-sheet");
-    expect(within(sheet).getByRole("button", { name: "운영" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "설정" }));
+    const colors = await screen.findByRole("group", { name: "색상" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    fireEvent.click(within(colors).getByRole("button", { name: "화이트" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    tapTab("내 것");
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "내 것" })).toBeTruthy());
   });
 
   it("사이트 헤더 검색 버튼이 검색 대화상자를 열고 아바타 버튼은 두지 않는다", async () => {
@@ -266,12 +318,12 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     expect(useSelectionStore.getState().dialog).toEqual({ kind: "search", purpose: "open" });
   });
 
-  it("마지막에 보던 종목 탭을 기억하고 메뉴의 종목 띠로 돌아올 때 복원하며 옛 ?screen=chart 주소는 차트 탭을 연다", async () => {
+  it("마지막에 보던 종목 탭을 기억하고 찾기의 최근 본 종목으로 돌아올 때 복원하며 옛 ?screen=chart 주소는 차트 탭을 연다", async () => {
     const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈 화면</div>;
-    const StockScreen = ({ symbol, section, onSetSection, onSelectStockSymbol, onOpenMenu }: PhoneScreenProps) => (
+    const StockScreen = ({ symbol, section, onSetSection, onSelectStockSymbol, onOpenScreen }: PhoneScreenProps) => (
       <div>
-        <button type="button" data-testid="phone-menu-button" onClick={onOpenMenu}>
-          메뉴
+        <button type="button" onClick={() => onOpenScreen("home")}>
+          시장으로
         </button>
         <span data-testid="stock-code">{symbol}</span>
         <span data-testid="stock-section">{section ?? "none"}</span>
@@ -287,12 +339,8 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     const registry = createScreenRegistry({
       "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
       "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+      "../phone-find/screen.tsx": findScreen,
     });
-
-    const LocationProbe = () => {
-      const loc = useLocation();
-      return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
-    };
 
     renderWithQuery(
       ["/?screen=chart&code=005930"],
@@ -319,19 +367,39 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
       expect(screen.getByTestId("stock-section").textContent).toBe("flow");
     });
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    const menuOnStock = screen.getByTestId("phone-menu-sheet");
-    expect(within(menuOnStock).getByTestId("phone-menu-last-stock").getAttribute("data-current")).toBe("true");
-    fireEvent.click(within(menuOnStock).getByRole("button", { name: "시장" }));
+    expect(screen.getByTestId("phone-tab-bar").closest("[inert]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "시장으로" }));
     await waitFor(() => expect(screen.getByText("홈 화면")).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByTestId("phone-menu-last-stock"));
+    tapTab("찾기");
+    const lastSeen = () => document.querySelector<HTMLElement>("[data-recent-symbol]")!;
     await waitFor(() => {
-      expect(screen.getByTestId("stock-code").textContent).toBe("000660");
+      expect(lastSeen().getAttribute("data-recent-symbol")).toBe("000660");
+      expect(lastSeen().textContent).toContain("SK하이닉스");
+    });
+    fireEvent.click(document.querySelector<HTMLElement>("[data-recent-symbol='005930']")!);
+    await waitFor(() => {
+      expect(screen.getByTestId("stock-code").textContent).toBe("005930");
       expect(screen.getByTestId("stock-section").textContent).toBe("flow");
     });
-    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=stock&code=000660&section=flow");
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=stock&code=005930&section=flow");
+  });
+
+  it("찾기의 최근 본 종목 줄은 종목 이름·현재가·등락률을 보인다", async () => {
+    const registry = createScreenRegistry({ "../phone-find/screen.tsx": findScreen });
+    useUiStore.getState().pushRecent("005930");
+
+    renderWithQuery(["/?screen=find"], <PhoneShell page="workspace" registry={registry} />);
+
+    await waitFor(() => {
+      const row = document.querySelector("[data-recent-symbol='005930']")!;
+      expect(row.textContent).toContain("삼성전자");
+      expect(row.textContent).toContain("193,500");
+      expect(row.textContent).toContain("2.03%");
+    });
+    expect(screen.getByRole("combobox", { name: "종목 검색" })).not.toBe(document.activeElement);
+    expect(screen.queryByRole("button", { name: "종목 검색" })).toBeNull();
+    expect(useSelectionStore.getState().dialog).toBeNull();
   });
 
   it("화면이 숨겨진 뒤 5초가 지나면 구독이 0이 되고 복귀 시 다시 잇는다", async () => {
@@ -382,7 +450,21 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     const registry = createScreenRegistry({});
     renderWithQuery(["/home"], <PhoneShell page="home" registry={registry} />);
     expect(screen.queryByTestId("phone-site-header")).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
+    expect(screen.queryByTestId("phone-tab-bar")).toBeNull();
+    expect(screen.queryByTestId("phone-view-row")).toBeNull();
+  });
+
+  it.each<[string, "board" | "journal", string, boolean]>([
+    ["/board", "board", "게시판", true],
+    ["/board/post-1", "board", "게시판", false],
+    ["/journal", "journal", "매매 복기", true],
+    ["/journal/analytics", "journal", "수익 분석", true],
+  ])("%s는 틀이 머리를 그리고 검색 단추는 글 읽기에서만 뺀다", (address, page, title, searchShown) => {
+    renderWithQuery([address], <PhoneShell page={page} registry={createScreenRegistry({})} />);
+    const header = screen.getByTestId("phone-site-header");
+    expect(within(header).getByTestId("phone-header-title").textContent).toBe(title);
+    expect(within(header).queryByRole("button", { name: "종목 검색" }) !== null).toBe(searchShown);
+    expect(currentTab()).toEqual(["내 것"]);
   });
 
   it("F23: URL ?list= 종목 허브에서 구획 전환 시 list=를 보존하고 다른 종목 URL 복귀 시 이전 stockContext를 비운다", async () => {
@@ -430,8 +512,8 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
       return (
         <>
           <span data-testid="probe-search">{loc.search}</span>
-          <button type="button" onClick={() => nav(-1)}>
-            히스토리 뒤로
+          <button type="button" onClick={() => nav("/?screen=stock&code=005930")}>
+            다른 종목 주소
           </button>
         </>
       );
@@ -462,7 +544,7 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
       expect(screen.getByTestId("stock-preview").textContent).toBe("SK하이닉스");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "히스토리 뒤로" }));
+    fireEvent.click(screen.getByRole("button", { name: "다른 종목 주소" }));
     await waitFor(() => {
       expect(screen.getByTestId("stock-symbol").textContent).toBe("005930");
       expect(screen.getByTestId("stock-preview").textContent).toBe("none");
@@ -508,36 +590,6 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=stock&code=000660&section=info");
   });
 
-  it("메뉴 판이 열리면 배경 헤더와 본문이 inert가 되고 스크림 클릭·Escape 시 원래 버튼으로 초점을 되돌린다", async () => {
-    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈</div>;
-    const registry = createScreenRegistry({
-      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
-    });
-
-    const view = renderWithQuery(["/?screen=home"], <PhoneShell page="workspace" registry={registry} />);
-
-    await waitFor(() => expect(screen.getByText("홈")).toBeTruthy());
-    const headerMenuBtn = screen.getByTestId("phone-menu-button");
-    const headerEl = screen.getByTestId("phone-site-header");
-    const bodyEl = view.container.querySelector<HTMLElement>(".phone-shell-body")!;
-
-    headerMenuBtn.focus();
-    fireEvent.click(headerMenuBtn);
-    expect(headerEl.hasAttribute("inert")).toBe(true);
-    expect(bodyEl.hasAttribute("inert")).toBe(true);
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(headerEl.hasAttribute("inert")).toBe(false);
-    expect(bodyEl.hasAttribute("inert")).toBe(false);
-    await waitFor(() => expect(document.activeElement).toBe(headerMenuBtn));
-
-    fireEvent.click(headerMenuBtn);
-    const scrim = view.container.querySelector<HTMLElement>(".phone-menu-scrim")!;
-    fireEvent.click(scrim);
-    expect(screen.queryByTestId("phone-menu-sheet")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(headerMenuBtn));
-  });
-
   it("PhoneHeaderPortal이 활성 화면의 제목·상태·동작을 단일 헤더에 포털하고 비활성 시 기본 제목으로 복원한다", async () => {
     const WatchScreen = ({ active }: PhoneScreenProps) => (
       <div>
@@ -578,19 +630,17 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     expect(within(header).getByTestId("watch-add-btn")).toBeTruthy();
     expect(within(header).queryByTestId("phone-header-title")).toBeNull();
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "순위" }));
+    tapTab("순위");
     await waitFor(() => expect(screen.getByText("순위 화면")).toBeTruthy());
     expect(within(header).queryByTestId("watch-list-picker")).toBeNull();
     expect(within(header).queryByTestId("watch-add-btn")).toBeNull();
     expect(within(header).getByTestId("rank-tab-picker")).toBeTruthy();
     expect(within(header).queryByTestId("phone-header-title")).toBeNull();
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "계정 · 설정" }));
+    tapTab("내 것");
     await waitFor(() => expect(screen.getByText("계정 화면")).toBeTruthy());
     expect(within(header).queryByTestId("rank-tab-picker")).toBeNull();
-    expect(within(header).getByTestId("phone-header-title").textContent).toBe("계정 · 설정");
+    expect(within(header).getByTestId("phone-header-title").textContent).toBe("내 것");
   });
 
   it("관심종목 편집 탭은 다른 화면으로 떠나거나 스크리너를 열면 목록 탭으로 돌아간다", async () => {
@@ -601,11 +651,6 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
       "../phone-watch/screen.tsx": async () => ({ default: WatchScreen }),
       "../phone-rank/screen.tsx": async () => ({ default: RankScreen }),
     });
-
-    const LocationProbe = () => {
-      const loc = useLocation();
-      return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
-    };
 
     renderWithQuery(
       ["/?screen=watch"],
@@ -621,19 +666,44 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     });
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "스크리너" }));
-    await waitFor(() => {
-      expect(usePhoneShellStore.getState().screenerOpen).toBe(true);
-      expect(usePhoneShellStore.getState().watchTab).toBe("list");
+    act(() => {
+      getPhoneSurface()?.openScreener();
     });
-    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=watch");
-    expect(screen.getByTestId("phone-header-title").textContent).toBe("스크리너");
+    await waitFor(() => expect(usePhoneShellStore.getState().watchTab).toBe("list"));
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=find&section=screener");
+    expect(screen.getByTestId("phone-header-title").textContent).toBe("찾기");
+    expect(currentTab()).toEqual(["찾기"]);
 
-    fireEvent.click(screen.getByTestId("phone-menu-button"));
-    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "순위" }));
+    tapTab("순위");
     await waitFor(() => expect(screen.getByText("순위 본문")).toBeTruthy());
-    expect(usePhoneShellStore.getState().screenerOpen).toBe(false);
-    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=rank");
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=rank&section=tradeAmount");
   });
+  it("로그인 상태가 늦게 정해지면 그동안 바탕은 시장 오늘이고 정해진 뒤에는 마지막 화면이다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈 화면</div>;
+    const StockScreen = () => <div>종목</div>;
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+    });
+    useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+    usePhoneShellStore.setState({ lastPlaceHref: "/requests" });
+
+    const { container } = renderWithQuery(["/?screen=stock&code=005930"], <PhoneShell page="workspace" registry={registry} />);
+    await waitFor(() => expect(container.querySelector("[data-phone-pane='home']")).not.toBeNull());
+    expect(container.querySelector("[data-phone-pane='page-requests']")).toBeNull();
+
+    act(() => {
+      useAccountStore.setState({
+        status: {
+          state: "signed_in",
+          accountId: "acc-1",
+          provider: "naver",
+          signedInAt: 1_794_186_000,
+          sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+        },
+      });
+    });
+    expect(container.querySelector("[data-phone-pane='page-requests']")).not.toBeNull();
+  });
+
 });

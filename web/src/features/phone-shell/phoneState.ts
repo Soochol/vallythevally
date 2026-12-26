@@ -1,5 +1,7 @@
 import { create } from "zustand";
+import type { NetDirection } from "../../api/generated/NetDirection";
 import type { Period } from "../../api/generated/Period";
+import type { RankingMarket } from "../../api/generated/RankingMarket";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { PhoneDensity } from "../phone-ui/types";
 import type { PhoneStockContext } from "./registry";
@@ -63,6 +65,7 @@ interface PersistedPhoneState {
   readonly etfFundTab: PhoneEtfFundTabId;
   readonly screenerTab: PhoneScreenerTabId;
   readonly stockSection: PhoneStockSectionId;
+  readonly lastPlaceHref: string | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -140,6 +143,7 @@ function readPersistedState(): PersistedPhoneState {
     typeof record.stockSection === "string"
       ? normalizeStockSection(record.stockSection)
       : DEFAULT_STOCK_SECTION;
+  const lastPlaceHref = typeof record.lastPlaceHref === "string" && record.lastPlaceHref.startsWith("/") ? record.lastPlaceHref : null;
   return {
     symbol,
     period,
@@ -155,6 +159,7 @@ function readPersistedState(): PersistedPhoneState {
     etfFundTab,
     screenerTab,
     stockSection,
+    lastPlaceHref,
   };
 }
 
@@ -162,7 +167,8 @@ export interface PhoneShellState extends PersistedPhoneState {
   readonly stockContext: PhoneStockContext | null;
   readonly lastStockQuote: PhoneLastStockQuote | null;
   readonly lastScreen: PhonePrimaryScreen;
-  readonly screenerOpen: boolean;
+  readonly rankMarket: RankingMarket;
+  readonly rankDirection: NetDirection;
   setSymbol(symbol: string): void;
   setPeriod(period: Period): void;
   setLastMinute(period: MinutePeriod): void;
@@ -178,9 +184,11 @@ export interface PhoneShellState extends PersistedPhoneState {
   setScreenerTab(tab: PhoneScreenerTabId): void;
   setStockSection(section: PhoneStockSectionId): void;
   setStockContext(context: PhoneStockContext | null): void;
+  setLastPlaceHref(href: string): void;
   setLastStockQuote(quote: PhoneLastStockQuote | null): void;
   setLastScreen(screen: PhonePrimaryScreen): void;
-  setScreenerOpen(open: boolean): void;
+  setRankMarket(market: RankingMarket): void;
+  setRankDirection(direction: NetDirection): void;
   hydrateFromStorage(): void;
 }
 
@@ -191,7 +199,8 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   stockContext: null,
   lastStockQuote: null,
   lastScreen: "home",
-  screenerOpen: false,
+  rankMarket: "all",
+  rankDirection: "netBuy",
   setSymbol: (symbol) => {
     if (!symbol.trim() || get().symbol === symbol) return;
     set({ symbol });
@@ -277,9 +286,15 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     patchPhoneStateRecord({ stockSection: normalized });
   },
   setStockContext: (stockContext) => set({ stockContext }),
+  setLastPlaceHref: (lastPlaceHref) => {
+    if (get().lastPlaceHref === lastPlaceHref) return;
+    set({ lastPlaceHref });
+    patchPhoneStateRecord({ lastPlaceHref });
+  },
   setLastStockQuote: (lastStockQuote) => set({ lastStockQuote }),
   setLastScreen: (lastScreen) => set({ lastScreen }),
-  setScreenerOpen: (screenerOpen) => set({ screenerOpen }),
+  setRankMarket: (rankMarket) => set({ rankMarket }),
+  setRankDirection: (rankDirection) => set({ rankDirection }),
   hydrateFromStorage: () => {
     set(readPersistedState());
   },

@@ -1,8 +1,7 @@
-import { lazy, type ComponentType, type ReactNode } from "react";
+import { lazy, type ComponentType } from "react";
 import type { WindowId, WindowKind } from "../../layout/kinds";
 import { useCodeStage } from "../../stores/customIndicatorStage";
 import { loadScreenPart } from "../shell/screenPart";
-import { BookIcon, BrokersIcon, ChartIcon, FunnelIcon, IndexIntradayIcon, InvestorsIcon, ListIcon, NewspaperIcon, NormalOrderIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TapeMatrixIcon, ThemesIcon, TradesIcon, WhaleIcon } from "../../ui/icons";
 import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerPanel, ScreenerUpdatingMark } from "../screener/ScreenerPanel";
@@ -10,6 +9,7 @@ import { WatchPanel } from "../watch/Watchlist";
 import { ChartHeadLeadTools, ChartHeadTools } from "./ChartHeadTools";
 import { ChartWindow } from "./ChartWindow";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
+import { type KindIcon, WINDOW_KIND_ICONS } from "./windowKindIcons";
 
 type WindowBody = ComponentType<{ id: WindowId }>;
 export type WindowContent = { readonly Content: WindowBody; readonly overflow: "auto" | "hidden"; readonly preload: () => void };
@@ -24,8 +24,6 @@ export interface KindHead {
   readonly leadTools?: HeadPart;
   readonly tools?: HeadPart;
 }
-
-export type KindIcon = ({ size }: { size?: number }) => ReactNode;
 
 export interface WindowKindView {
   readonly Icon: KindIcon;
@@ -63,22 +61,22 @@ function ChartTools({ windowId, host }: HeadPartProps) {
 const IndexTools: HeadPart = ({ windowId, host }) => <IndexIntradayHeadTools windowId={windowId} variant={host} />;
 
 export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } = {
-  chart: { Icon: ChartIcon, content: eagerWindow(ChartWindow), head: { leadTools: ChartLeadTools, tools: ChartTools } },
-  watchlist: { Icon: ListIcon, content: eagerWindow(WatchPanel) },
-  screener: { Icon: FunnelIcon, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark, tools: BodyTools } },
-  trades: { Icon: TradesIcon, content: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"), head: { bodyBadges: BodyBadges, tools: BodyTools } },
-  book: { Icon: BookIcon, content: lazyWindow(() => import("../book/BookWindow"), "BookWindow"), head: { nameBadges: FollowingVenue, bodyBadges: BodyBadges, tools: BodyTools } },
-  program: { Icon: ProgramIcon, content: lazyWindow(() => import("../program/ProgramWindow"), "ProgramWindow") },
-  brokers: { Icon: BrokersIcon, content: lazyWindow(() => import("../brokers/BrokersWindow"), "BrokersWindow") },
-  order: { Icon: OrderIcon, content: lazyWindow(() => import("../order/OrderWindow"), "OrderWindow"), head: { nameBadges: FollowingVenue, tools: BodyTools } },
-  normal_order: { Icon: NormalOrderIcon, content: lazyWindow(() => import("../order/NormalOrderWindow"), "NormalOrderWindow") },
-  ranking: { Icon: RankingIcon, content: lazyWindow(() => import("../ranking/RankingWindow"), "RankingWindow") },
-  premarket: { Icon: PreMarketIcon, content: lazyWindow(() => import("../premarket/PreMarketWindow"), "PreMarketWindow") },
-  themes: { Icon: ThemesIcon, content: lazyWindow(() => import("../themes/ThemesWindow"), "ThemesWindow") },
-  tape_matrix: { Icon: TapeMatrixIcon, content: lazyWindow(() => import("../tape-matrix/TapeMatrixWindow"), "TapeMatrixWindow") },
-  whale: { Icon: WhaleIcon, content: lazyWindow(() => import("../whale/WhaleWindow"), "WhaleWindow") },
-  similar: { Icon: SimilarIcon, content: lazyWindow(() => import("../similar/SimilarWindow"), "SimilarWindow") },
-  index_intraday: { Icon: IndexIntradayIcon, content: lazyWindow(() => import("../index-intraday/IndexIntradayWindow"), "IndexIntradayWindow"), head: { tools: IndexTools } },
-  investors: { Icon: InvestorsIcon, content: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow") },
-  news: { Icon: NewspaperIcon, content: lazyWindow(() => import("../news/NewsWindow"), "NewsWindow") },
+  chart: { Icon: WINDOW_KIND_ICONS.chart, content: eagerWindow(ChartWindow), head: { leadTools: ChartLeadTools, tools: ChartTools } },
+  watchlist: { Icon: WINDOW_KIND_ICONS.watchlist, content: eagerWindow(WatchPanel) },
+  screener: { Icon: WINDOW_KIND_ICONS.screener, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark, tools: BodyTools } },
+  trades: { Icon: WINDOW_KIND_ICONS.trades, content: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"), head: { bodyBadges: BodyBadges, tools: BodyTools } },
+  book: { Icon: WINDOW_KIND_ICONS.book, content: lazyWindow(() => import("../book/BookWindow"), "BookWindow"), head: { nameBadges: FollowingVenue, bodyBadges: BodyBadges, tools: BodyTools } },
+  program: { Icon: WINDOW_KIND_ICONS.program, content: lazyWindow(() => import("../program/ProgramWindow"), "ProgramWindow") },
+  brokers: { Icon: WINDOW_KIND_ICONS.brokers, content: lazyWindow(() => import("../brokers/BrokersWindow"), "BrokersWindow") },
+  order: { Icon: WINDOW_KIND_ICONS.order, content: lazyWindow(() => import("../order/OrderWindow"), "OrderWindow"), head: { nameBadges: FollowingVenue, tools: BodyTools } },
+  normal_order: { Icon: WINDOW_KIND_ICONS.normal_order, content: lazyWindow(() => import("../order/NormalOrderWindow"), "NormalOrderWindow") },
+  ranking: { Icon: WINDOW_KIND_ICONS.ranking, content: lazyWindow(() => import("../ranking/RankingWindow"), "RankingWindow") },
+  premarket: { Icon: WINDOW_KIND_ICONS.premarket, content: lazyWindow(() => import("../premarket/PreMarketWindow"), "PreMarketWindow") },
+  themes: { Icon: WINDOW_KIND_ICONS.themes, content: lazyWindow(() => import("../themes/ThemesWindow"), "ThemesWindow") },
+  tape_matrix: { Icon: WINDOW_KIND_ICONS.tape_matrix, content: lazyWindow(() => import("../tape-matrix/TapeMatrixWindow"), "TapeMatrixWindow") },
+  whale: { Icon: WINDOW_KIND_ICONS.whale, content: lazyWindow(() => import("../whale/WhaleWindow"), "WhaleWindow") },
+  similar: { Icon: WINDOW_KIND_ICONS.similar, content: lazyWindow(() => import("../similar/SimilarWindow"), "SimilarWindow") },
+  index_intraday: { Icon: WINDOW_KIND_ICONS.index_intraday, content: lazyWindow(() => import("../index-intraday/IndexIntradayWindow"), "IndexIntradayWindow"), head: { tools: IndexTools } },
+  investors: { Icon: WINDOW_KIND_ICONS.investors, content: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow") },
+  news: { Icon: WINDOW_KIND_ICONS.news, content: lazyWindow(() => import("../news/NewsWindow"), "NewsWindow") },
 };

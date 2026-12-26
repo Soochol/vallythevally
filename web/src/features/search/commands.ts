@@ -13,7 +13,7 @@ import { isOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { railPagesFor } from "../page-rail/pages";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
-import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
+import { WINDOW_KIND_ICONS } from "../workspace/windowKindIcons";
 import { applyArrangementHistory, leaveChartCellAfterDialogCloses } from "../workspace/useArrangementKeys";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
@@ -53,7 +53,7 @@ const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS
   label: `${WINDOW_KINDS[kind].name} 창 더하기`,
   keywords: ["창 추가 add", kind, kindSpec(kind).keywords].filter(Boolean).join(" "),
   group: "window",
-  icon: WINDOW_KIND_VIEWS[kind].Icon,
+  icon: WINDOW_KIND_ICONS[kind],
   run: () => {
     if (!getWorkspaceSurface().supportsWindowLayout || !passVisitorGate({ window: kind })) return;
     if (addWindow(kind, workspaceRoom()) === null) useSelectionStore.getState().showToast(kind === "chart" ? CHART_LIMIT_REASON : WINDOW_LIMIT_REASON);

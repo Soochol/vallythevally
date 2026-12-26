@@ -12,31 +12,31 @@ const open = (status: Partial<ConnectionStatus>): Connection => ({
 });
 
 test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "action" | "pulse" | "recovered">]>([
-  ["연결 중", { socket: "connecting" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중" }],
-  ["끊김", { socket: "closed" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중" }],
-  ["live, 장중", open({}), MON_1000, { tone: "mint", text: "실시간 연결됨" }],
-  ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", text: "실시간 연결됨" }],
-  ["live, 20:00은 장 마감", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
-  ["live, 07:59는 장 마감", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
-  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", text: "휴장: 체결 없음" }],
-  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", text: "휴장: 체결 없음" }],
-  ["live, 평일 공휴일(WS)", open({ marketClosedToday: true }), MON_1000, { tone: "mint", text: "휴장: 체결 없음" }],
-  ["live, 주말 open override(WS)", open({ marketClosedToday: false }), kst("2026-11-07T10:00:00"), { tone: "mint", text: "실시간 연결됨" }],
-  ["live, 주말 open override 장 마감 뒤", open({ marketClosedToday: false }), kst("2026-11-07T20:05:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
+  ["연결 중", { socket: "connecting" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중", brief: "서버 재연결" }],
+  ["끊김", { socket: "closed" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중", brief: "서버 재연결" }],
+  ["live, 장중", open({}), MON_1000, { tone: "mint", text: "실시간 연결됨", brief: "실시간" }],
+  ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", text: "실시간 연결됨", brief: "실시간" }],
+  ["live, 20:00은 장 마감", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", text: "장 마감: 체결 없음", brief: "체결 없음" }],
+  ["live, 07:59는 장 마감", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", text: "장 마감: 체결 없음", brief: "체결 없음" }],
+  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", text: "휴장: 체결 없음", brief: "체결 없음" }],
+  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", text: "휴장: 체결 없음", brief: "체결 없음" }],
+  ["live, 평일 공휴일(WS)", open({ marketClosedToday: true }), MON_1000, { tone: "mint", text: "휴장: 체결 없음", brief: "체결 없음" }],
+  ["live, 주말 open override(WS)", open({ marketClosedToday: false }), kst("2026-11-07T10:00:00"), { tone: "mint", text: "실시간 연결됨", brief: "실시간" }],
+  ["live, 주말 open override 장 마감 뒤", open({ marketClosedToday: false }), kst("2026-11-07T20:05:00"), { tone: "mint", text: "장 마감: 체결 없음", brief: "체결 없음" }],
   [
     "reconnecting은 since를 보인다",
     open({ realtime: "reconnecting" }),
     MON_1000,
-    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)", brief: "재연결 중" },
   ],
-  ["backfilling", open({ backfilling: true }), MON_1000, { tone: "amber", text: "끊긴 구간 메우는 중" }],
+  ["backfilling", open({ backfilling: true }), MON_1000, { tone: "amber", text: "끊긴 구간 메우는 중", brief: "끊김 메움 중" }],
   [
     "reconnecting이 backfilling보다 먼저",
     open({ realtime: "reconnecting", backfilling: true }),
     MON_1000,
-    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)", brief: "재연결 중" },
   ],
-  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", text: "시세에 연결하지 않았습니다" }],
+  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", text: "시세에 연결하지 않았습니다", brief: "연결 전" }],
 ])("%s", (_name, c, now, expected) => {
   expect(connectionView(c, now)).toEqual({ ...expected, action: null, pulse: null, recovered: false });
 });
@@ -48,6 +48,7 @@ test("실시간이 멈추면 서버를 다시 켜지 않고 다시 연결하는 
     tone: "red",
     
     text: "실시간 멈춤: 실시간 다시 연결을 누르세요",
+    brief: "실시간 멈춤",
     action: { kind: "restart", label: "실시간 다시 연결", enabled: true },
   });
 });
@@ -58,21 +59,21 @@ const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({
 });
 
 test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionView>, "action" | "pulse" | "recovered">]>([
-  ["키 없음", { state: "noKey" }, { tone: "gray", text: "시세 키가 없습니다: 시스템 설정에서 넣으세요" }],
-  ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", text: "키는 저장됨 · 연결하지 않았습니다" }],
-  ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", text: "연결을 끊어 두었습니다" }],
-  ["연결 중", { state: "connecting" }, { tone: "amber", text: "시세에 연결하는 중" }],
-  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", text: "시세에 연결하는 중 · 토큰" }],
-  ["연결 중, 대기 단계", { state: "connecting", step: "issueInterval", retryAt: MON_1000 + 432 }, { tone: "amber", text: "발급 간격 대기 · 7:12 뒤 저절로 연결" }],
-  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", text: "토큰 발급 간격을 기다리는 중" }],
-  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", text: "인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요" }],
-  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", text: "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요" }],
-  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", text: "시세 인증 차단: 시스템 설정에서 확인하세요" }],
-  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", text: "키 확인 필요: 시스템 설정에서 확인하세요" }],
-  ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요" }],
-  ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
-  ["사유 없는 실패는 서버 문장 없이 중립 문구", { state: "failed", problem: null }, { tone: "red", text: "시세에 연결하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요" }],
-  ["연결됨은 실시간 문장 그대로", { state: "connected" }, { tone: "mint", text: "실시간 연결됨" }],
+  ["키 없음", { state: "noKey" }, { tone: "gray", text: "시세 키가 없습니다: 시스템 설정에서 넣으세요", brief: "키 없음" }],
+  ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", text: "키는 저장됨 · 연결하지 않았습니다", brief: "연결 전" }],
+  ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", text: "연결을 끊어 두었습니다", brief: "연결 전" }],
+  ["연결 중", { state: "connecting" }, { tone: "amber", text: "시세에 연결하는 중", brief: "연결 중" }],
+  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", text: "시세에 연결하는 중 · 토큰", brief: "연결 중" }],
+  ["연결 중, 대기 단계", { state: "connecting", step: "issueInterval", retryAt: MON_1000 + 432 }, { tone: "amber", text: "발급 간격 대기 · 7:12 뒤 저절로 연결", brief: "발급 대기" }],
+  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", text: "토큰 발급 간격을 기다리는 중", brief: "발급 대기" }],
+  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", text: "인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요", brief: "인증 확인 필요" }],
+  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", text: "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요", brief: "끊김" }],
+  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", text: "시세 인증 차단: 시스템 설정에서 확인하세요", brief: "인증 차단" }],
+  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", text: "키 확인 필요: 시스템 설정에서 확인하세요", brief: "키 확인 필요" }],
+  ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요", brief: "토큰 파일 오류" }],
+  ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", text: "실시간 멈춤: 서버를 다시 켜야 합니다", brief: "실시간 멈춤" }],
+  ["사유 없는 실패는 서버 문장 없이 중립 문구", { state: "failed", problem: null }, { tone: "red", text: "시세에 연결하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요", brief: "연결 실패" }],
+  ["연결됨은 실시간 문장 그대로", { state: "connected" }, { tone: "mint", text: "실시간 연결됨", brief: "실시간" }],
 ])("연결 상태 저장소: %s", (_name, patch, expected) => {
   expect(connectionView(open({}), MON_1000, link(patch))).toMatchObject(expected);
 });

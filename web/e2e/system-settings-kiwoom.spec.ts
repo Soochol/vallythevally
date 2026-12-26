@@ -7,7 +7,7 @@ import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
-import { openPhoneMoreItem } from "./phone";
+import { openPhoneSettings } from "./phone";
 import { openSystemSettings as openFromAvatar } from "./system-menu";
 
 const SCREENS = path.resolve("../target/ux-screens");
@@ -35,7 +35,7 @@ const singleKey = (link: KiwoomLinkStatus) => keyListOf(keyEntry("k1", "키 1", 
 const twoKeys = () => keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true }), keyEntry("k2", "보조", { ...CONNECTED_KIWOOM, appKeyTail: "5678" }));
 
 async function openSystemSettings(page: Page) {
-  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "증권사 · 계좌");
+  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneSettings(page, "증권사 · 계좌");
   else await openFromAvatar(page);
 }
 

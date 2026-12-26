@@ -11,7 +11,8 @@ export const PHONE_TOUCH_TARGET_SCREENS = [
   "rank",
   "flow",
   "me",
-  "menu",
+  "me-menu",
+  "find",
   "indicator-add",
   "watchlist",
   "watchlist-edit",
@@ -47,80 +48,91 @@ const INTERACTIVE_SELECTOR = [
 
 const TOLERANCE = 0.5;
 
-const MENU_ITEMS = new Set([
-  "시장",
-  "종목",
-  "관심종목",
-  "히트맵",
-  "순위",
-  "ETF",
-  "커뮤니티",
-  "채팅",
-  "스크리너",
-  "시장 수급",
-  "매매 복기",
-  "백테스트",
-  "운영",
-  "계정 · 설정",
-]);
-const ME_ITEMS = new Set(["시세", "증권사 계좌", "증권사 · 계좌", "계정 설정", "화면 설정"]);
+export const PHONE_TAB_LABELS = ["시장", "관심", "찾기", "순위", "내 것"] as const;
 
-export async function openPhoneMenuItem(page: Page, name: string): Promise<void> {
-  if (!MENU_ITEMS.has(name)) {
-    throw new Error(`알 수 없는 휴대폰 메뉴 항목: ${name}`);
-  }
-  const menuButton = page.getByTestId("phone-menu-button").first();
-  await expect(menuButton).toBeVisible();
-  await menuButton.click();
-  const sheet = page.getByTestId("phone-menu-sheet");
-  await expect(sheet).toBeVisible();
-  if (name === "종목") {
-    await sheet.getByTestId("phone-menu-last-stock").click();
-    return;
-  }
-  await sheet.getByRole("button", { name, exact: true }).click();
+export type PhoneTabLabel = (typeof PHONE_TAB_LABELS)[number];
+
+const PHONE_PLACE_PATHS = {
+  시장: ["시장"],
+  오늘: ["시장", "오늘"],
+  히트맵: ["시장", "히트맵"],
+  수급: ["시장", "수급"],
+  업종: ["시장", "업종"],
+  등락: ["시장", "등락"],
+  ETF: ["시장", "ETF"],
+  관심종목: ["관심"],
+  "종목 찾기": ["찾기", "종목 찾기"],
+  스크리너: ["찾기", "스크리너"],
+  순위: ["순위"],
+  거래대금: ["순위", "거래대금"],
+  상승: ["순위", "상승"],
+  하락: ["순위", "하락"],
+  고래: ["순위", "고래"],
+  프로그램: ["순위", "프로그램"],
+  "내 것": ["내 것"],
+  "매매 복기": ["내 것", "매매 복기"],
+  백테스트: ["내 것", "백테스트"],
+  채팅: ["내 것", "채팅"],
+  게시판: ["내 것", "게시판"],
+  요청사항: ["내 것", "요청사항"],
+  운영: ["내 것", "운영"],
+  설정: ["내 것", "설정"],
+} as const satisfies Record<string, readonly [PhoneTabLabel, string?]>;
+
+export type PhonePlaceName = keyof typeof PHONE_PLACE_PATHS;
+
+export function phoneTab(page: Page, label: PhoneTabLabel): Locator {
+  return page.getByTestId("phone-tab-bar").getByRole("button", { name: label, exact: true });
 }
 
-export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
-  if (name === "차트 이미지 내려받기") {
-    const downloadBtn = page.getByRole("button", { name: "차트 이미지 내려받기", exact: true });
-    if ((await downloadBtn.count()) === 0 || !(await downloadBtn.isVisible())) {
-      await page.goto("/?screen=stock&section=chart");
-      await expect(downloadBtn).toBeVisible();
-    }
-    await downloadBtn.click();
+export function phoneView(page: Page, label: string): Locator {
+  return page.getByTestId("phone-view-row").getByRole("tab", { name: label, exact: true });
+}
+
+export function phoneChoice(page: Page, group: "히트맵 보기" | "수급 보기" | "ETF 보기" | "ETF 상품 보기" | "스크리너 보기"): Locator {
+  return page.getByRole("radiogroup", { name: group, exact: true });
+}
+
+export async function openPhonePlace(page: Page, name: PhonePlaceName): Promise<void> {
+  const [tab, view]: readonly [PhoneTabLabel, string?] = PHONE_PLACE_PATHS[name];
+  await phoneTab(page, tab).click();
+  await expect(phoneTab(page, tab)).toHaveAttribute("aria-current", "page");
+  if (view === undefined) return;
+  if (tab === "내 것") {
+    await page.getByRole("navigation", { name: "내 것" }).getByRole("button", { name: view, exact: true }).click();
     return;
   }
-  if (MENU_ITEMS.has(name)) {
-    await openPhoneMenuItem(page, name);
-    return;
-  }
-  if (ME_ITEMS.has(name)) {
-    const pane = page.locator("[data-phone-pane='me']");
-    if (!(await pane.isVisible())) {
-      await openPhoneMenuItem(page, "계정 · 설정");
-    }
-    await expect(pane).toBeVisible();
-    if (name === "증권사 · 계좌" || name === "시세") {
-      await pane.getByTestId("phone-me-quote-row").click();
-      return;
-    }
-    if (name === "화면 설정" || name === "계정 설정") {
-      await pane.getByTestId("phone-me-account-settings-row").click();
-      return;
-    }
-    if (name === "증권사 계좌") {
-      await pane.getByTestId("phone-me-broker-row").click();
-      return;
-    }
-  }
-  throw new Error(`알 수 없는 휴대폰 메뉴 항목: ${name}`);
+  await phoneView(page, view).click();
+  await expect(phoneView(page, view)).toHaveAttribute("aria-selected", "true");
+}
+
+export async function openPhoneSettings(page: Page, row?: "증권사 · 계좌" | "화면 설정"): Promise<void> {
+  await openPhonePlace(page, "설정");
+  const pane = page.locator("[data-phone-pane='me']");
+  await expect(pane).toBeVisible();
+  if (row === "증권사 · 계좌") await pane.getByTestId("phone-me-quote-row").click();
+  if (row === "화면 설정") await pane.getByTestId("phone-me-account-settings-row").click();
+}
+
+export async function openPhoneWatchView(page: Page, name: "목록" | "표" | "지도" | "목록 편집"): Promise<void> {
+  await page.getByTestId("phone-watch-view-btn").click();
+  const menu = page.getByRole("menu", { name: "보기와 편집" });
+  await menu.getByRole(name === "목록 편집" ? "menuitem" : "menuitemradio", { name, exact: true }).click();
+  await expect(menu).toHaveCount(0);
+}
+
+export async function openPhoneChartMore(page: Page): Promise<Locator> {
+  await page.getByTestId("phone-chart-more-tools").click();
+  const menu = page.getByRole("menu", { name: "더 보기" });
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 export async function openPhoneSearch(page: Page): Promise<void> {
   const trigger = page
     .getByTestId("phone-site-header")
     .getByRole("button", { name: "종목 검색", exact: true })
+    .filter({ visible: true })
     .first();
   await expect(trigger).toBeVisible();
   await trigger.click();

@@ -16,8 +16,6 @@ import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
-import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { FillRequest } from "./AllFillsRequest";
 import { fillRuns } from "./fillRuns";
 import { REALIZED_SALES_QUERY_KEY, useRealizedSales } from "./useRealizedSales";
@@ -76,19 +74,9 @@ interface ContentProps {
   readonly desktop: boolean;
 }
 
-function PhoneJournalNoKey({ pageTitle }: { readonly pageTitle: string }) {
-  const chrome = usePhoneShellChrome();
-  const noop = () => {};
+function PhoneJournalNoKey() {
   return (
     <div className="phone-shell-screen phone-jrn-root" data-testid="journal-page">
-      <PhoneShellHeader
-        menuOpen={chrome?.menuOpen ?? false}
-        menuButtonRef={chrome?.menuButtonRef}
-        title={pageTitle}
-        onOpenMenu={chrome?.onOpenMenu ?? noop}
-        onOpenHome={chrome?.onOpenHome ?? noop}
-        onOpenSearch={chrome?.onOpenSearch ?? noop}
-      />
       <div className="phone-shell-scroll">
         <PublicNoKeyNotice />
       </div>
@@ -107,7 +95,7 @@ export function JournalPage() {
 
   if (publicMode && !keyConnected && !demoMode) {
     if (!desktop) {
-      return <PhoneJournalNoKey pageTitle={pageTitle} />;
+      return <PhoneJournalNoKey />;
     }
     return (
       <PageFrame title={pageTitle} fullWidth>

@@ -1,0 +1,49 @@
+import { usePublicMode } from "../../api/serverMode";
+import { useIsOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
+import { type PhonePlace, type PhonePlaceId, placesOfTab } from "../phone-shell/places";
+import type { PhoneScreenProps } from "../phone-shell/registry";
+import "./phone-me.css";
+
+const COMMUNITY_LABEL = "커뮤니티";
+
+const MENU_GROUPS: readonly { readonly title?: string; readonly ids: readonly PhonePlaceId[] }[] = [
+  { ids: ["journal", "backtest"] },
+  { title: COMMUNITY_LABEL, ids: ["chat", "board", "requests"] },
+  { ids: ["ops", "settings"] },
+];
+
+export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "scrollRef" | "onOpenPlace">) {
+  const publicMode = usePublicMode();
+  const operator = useIsOperator();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const places = placesOfTab("me", publicMode, { operator, signedIn });
+  const shownIn = (ids: readonly PhonePlaceId[]): readonly PhonePlace[] => places.filter((place) => ids.includes(place.id));
+
+  return (
+    <div className="phone-shell-screen" data-testid="phone-me-screen" data-me-view="menu">
+      <div ref={scrollRef} className="phone-shell-scroll">
+        <nav aria-label="내 것" className="phone-me-menu">
+          {MENU_GROUPS.map(({ title, ids }) => ({ title, shown: shownIn(ids) }))
+            .filter(({ shown }) => shown.length > 0)
+            .map(({ title, shown }) => (
+              <div key={shown[0]!.id} className="phone-me-menu-group" role="group" aria-label={title}>
+                {title && <h2 className="phone-me-menu-title">{title}</h2>}
+                {shown.map((place) => (
+                  <button
+                    key={place.id}
+                    type="button"
+                    className="phone-me-menu-row"
+                    data-me-place={place.id}
+                    onClick={() => onOpenPlace?.(place.id)}
+                  >
+                    {place.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+        </nav>
+      </div>
+    </div>
+  );
+}

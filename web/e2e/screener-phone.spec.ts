@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { Screens } from "../src/api/generated/Screens";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhonePlace, phoneChoice } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { openScreener, panel, results, rows, savedTo, resultSummary } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
@@ -17,7 +17,7 @@ test.use({ viewport: PHONE });
 const screenOf = (id: string, name: string): Screen => ({ id, name, markets: [], exclude: [], conditions: [] });
 const stored = async (scenario: Scenario): Promise<Screens> => scenario.documents.screens();
 const headerTitle = (page: Page) => page.getByTestId("phone-header-title");
-const bottomTabs = (page: Page) => page.getByRole("tablist", { name: "스크리너 하단 메뉴" });
+const bottomTabs = (page: Page) => phoneChoice(page, "스크리너 보기");
 const phoneRows = (page: Page) => results(page).locator("button.phone-stock-row[data-row]");
 const unavailable = JSON.stringify({ error: { code: "unavailable", message: "시험용 저장 실패" } });
 
@@ -27,7 +27,7 @@ async function store(scenario: Scenario, screens: Screen[]) {
 }
 
 async function openPhone(page: Page) {
-  await openPhoneMoreItem(page, "스크리너");
+  await openPhonePlace(page, "스크리너");
   await expect(panel(page)).toBeVisible();
   await expect(bottomTabs(page)).toBeVisible();
 }
@@ -39,7 +39,7 @@ async function startPhone(scenario: Scenario, page: Page, screens: Screen[]) {
 }
 
 async function switchTab(page: Page, name: "결과" | "조건" | "내 조건식") {
-  await bottomTabs(page).getByRole("tab", { name, exact: true }).click();
+  await bottomTabs(page).getByRole("radio", { name, exact: true }).click();
 }
 
 async function openMetaSheet(page: Page): Promise<Locator> {
@@ -74,7 +74,7 @@ function countPuts(page: Page) {
   return puts;
 }
 
-test("휴대폰 스크리너 결과 위에 조건 한 줄이 보이고 내 조건식·조건 하단 메뉴로 전환한다", async ({ scenario, page }) => {
+test("휴대폰 스크리너 결과 위에 조건 한 줄이 보이고 내 조건식·조건 보기로 전환한다", async ({ scenario, page }) => {
   const mixed: Screen = {
     id: "m",
     name: "요약 식",
@@ -83,7 +83,7 @@ test("휴대폰 스크리너 결과 위에 조건 한 줄이 보이고 내 조�
     conditions: [{ kind: "new_high", period: "W", recentBars: 5, field: "close", n: 52 }],
   };
   await startPhone(scenario, page, [mixed, screenOf("plain", "전 종목 식")]);
-  await expect(bottomTabs(page).getByRole("tab")).toHaveText(["결과", "조건", "내 조건식"]);
+  await expect(bottomTabs(page).getByRole("radio")).toHaveText(["결과", "조건", "내 조건식"]);
   await expect(headerTitle(page)).toHaveText("요약 식");
   await expect(page.getByTestId("phone-screener-condition-summary")).toContainText("52주");
 
@@ -205,12 +205,14 @@ test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남�
   await expect(panel(page).getByText(CHANGED, { exact: true })).toBeVisible();
 
   await page.setViewportSize(DESKTOP);
+  await page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await openScreener(page);
   const editor = sentenceEditor(page);
   await expect(screenName(editor)).toHaveText("휴대폰 초안");
   await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeEnabled();
   await renameScreen(editor, "데스크톱 초안");
 
+  await page.goBack();
   await page.setViewportSize(PHONE);
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(headerTitle(page)).toHaveText("데스크톱 초안");
@@ -279,6 +281,7 @@ test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   expect(renderedRows).toBeLessThanOrEqual(30);
 
   await page.setViewportSize(DESKTOP);
+  await page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await openScreener(page);
   await expect(rows(page).first()).toBeVisible();
   await expect(results(page).locator("[data-phone-screener-table='true']")).toHaveCount(0);
@@ -366,4 +369,34 @@ test("휴대폰에서 조건 하나만 골라 고치는 동안 맞는 종목 수
   expect((await stored(scenario)).screens[0]!.conditions).toEqual([{ kind: "rank", by: "gain", within: 100 }]);
   await expect(phoneRows(page).first()).toBeVisible();
   await expect(phoneRows(page).first()).toContainText("2위");
+});
+
+test("종목 한 장이 덮는 동안 스크리너 주기 조회가 없고 닫으면 다시 잇는다", async ({ scenario, screener, page }) => {
+  const start = Date.parse("2026-11-09T10:00:00+09:00");
+  await page.clock.install({ time: start });
+  screener.showStatus(readyStatus());
+  await store(scenario, [{ ...screenOf("live", "실시간 식"), conditions: [{ kind: "new_high", period: "D", recentBars: 5, field: "high", n: 20 }] }]);
+  let polls = 0;
+  scenario.on("/api/screener/live", () => {
+    polls += 1;
+    return { body: { token: "0000000000000001.000000000000000a", cadence: "snapshot", nextCheckAt: start / 1000 + 31 * polls, result: allResult() } };
+  });
+  await page.goto("/?screen=find&section=screener");
+  await expect(phoneRows(page).first()).toBeVisible();
+  const elapse = async () => {
+    for (let i = 0; i < 4; i += 1) {
+      await page.clock.runFor(32_000);
+      await page.waitForLoadState("networkidle");
+    }
+  };
+  await elapse();
+  await phoneRows(page).first().click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveAttribute("data-phase", "open");
+  const covered = polls;
+  expect(covered).toBeGreaterThan(1);
+  await elapse();
+  expect(polls).toBe(covered);
+  await page.getByRole("button", { name: "종목 닫기", exact: true }).click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveCount(0);
+  await expect.poll(() => polls).toBeGreaterThan(covered);
 });

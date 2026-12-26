@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
+import { SYSTEM_MENUS, type SystemMenuId } from "../../lib/settingsMenus";
 import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -18,6 +19,7 @@ import type { PhoneDensity } from "../phone-ui/types";
 import { Attribution } from "../status/attribution";
 import { openSystemSettings } from "../system-settings/open";
 import { MeAccountSection } from "./MeAccountSection";
+import { PhoneMeMenu } from "./PhoneMeMenu";
 import { isPersonalEngineReachable } from "./meAccountModel";
 import {
   formatPhoneBrokerStatus,
@@ -33,16 +35,27 @@ const PHONE_DENSITY_OPTIONS = [
   { value: "spacious", label: "여유" },
 ] as const satisfies readonly { readonly value: PhoneDensity; readonly label: string }[];
 
-export default function PhoneMeScreen({
+const SETTINGS_MENU_IDS: readonly SystemMenuId[] = [...SYSTEM_MENUS.map((menu) => menu.id), "account"];
+
+function PhoneMeSettings({
   active,
   liveActive,
   scrollRef,
+  section,
   onOpenStock,
+  onSetSection,
 }: PhoneScreenProps) {
   const [view, setView] = useState<PhoneMeView>("list");
   const [sheet, setSheet] = useState<PhoneMeSheet>(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutBusy = useRef(false);
+
+  useEffect(() => {
+    if (!active || section === null || section === "settings") return;
+    const menu = SETTINGS_MENU_IDS.find((id) => id === section);
+    if (menu) openSystemSettings(menu);
+    onSetSection("settings");
+  }, [active, section, onSetSection]);
 
   const accountMenuView = useAccountMenuView();
   const publicMode = usePublicMode();
@@ -74,7 +87,7 @@ export default function PhoneMeScreen({
             onClick={() => setView("list")}
           >
             <ChevronLeftIcon size={16} />
-            <span>계정 · 설정</span>
+            <span>설정</span>
           </button>
           <h2 className="phone-me-subhead-title">증권사 계좌</h2>
           {canOpenBrokerSettings ? (
@@ -299,4 +312,9 @@ export default function PhoneMeScreen({
       )}
     </div>
   );
+}
+
+export default function PhoneMeScreen(props: PhoneScreenProps) {
+  if (props.section === null) return <PhoneMeMenu scrollRef={props.scrollRef} onOpenPlace={props.onOpenPlace} />;
+  return <PhoneMeSettings {...props} />;
 }

@@ -19,6 +19,7 @@ import { useKeepDateOnPeriodChange, useVenue } from "../../stores/ui";
 import { ChartCellOverlays, type ChartOverlayClassNames } from "../grid/ChartCellOverlays";
 import { attachController } from "../grid/controllers";
 import type { ChartSource } from "../../api/savedSource";
+import type { HoverBar } from "../../chart/chartTypes";
 import { useChartCellRuntime } from "../grid/useChartCellRuntime";
 import { marketFeatureOn } from "../status/marketFeed";
 import { usePhoneStockStore } from "./store";
@@ -124,6 +125,7 @@ export interface PhoneStockChartProps {
   readonly onOpenSearch: () => void;
   readonly onOpenIndicators: () => void;
   readonly onSwitchToDaily: () => void;
+  readonly onHoverBar?: (next: HoverBar | null) => void;
 }
 
 export function PhoneStockChart({
@@ -143,6 +145,7 @@ export function PhoneStockChart({
   onOpenSearch,
   onOpenIndicators,
   onSwitchToDaily,
+  onHoverBar,
 }: PhoneStockChartProps) {
   const appVenue = useVenue();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
@@ -166,6 +169,8 @@ export function PhoneStockChart({
   onSourceRef.current = onSource;
   const onOpenIndicatorsRef = useRef(onOpenIndicators);
   onOpenIndicatorsRef.current = onOpenIndicators;
+  const onHoverBarRef = useRef(onHoverBar);
+  onHoverBarRef.current = onHoverBar;
 
   useEffect(() => {
     const gated = createGatedChartSocket(marketSocket, gateRef.current);
@@ -174,6 +179,7 @@ export function PhoneStockChart({
       cellId: PHONE_STOCK_CELL_ID,
       tokens: readThemeTokens(chartEl.current!),
       lastPriceGlow: true,
+      crosshairExitsOnTouchEnd: true,
       onStatus: (next) => onStatusRef.current(next),
       socket: gated.socket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(PHONE_STOCK_CELL_ID, next),
@@ -191,7 +197,9 @@ export function PhoneStockChart({
     setVenueAnchor(controller.venueAnchor);
     setSourceAnchor(controller.sourceAnchor);
     const detach = attachController(PHONE_STOCK_CELL_ID, controller);
+    const unsubscribeHoverBar = controller.subscribeHoverBar((next) => onHoverBarRef.current?.(next));
     return () => {
+      unsubscribeHoverBar();
       detach();
       useJumpBadgeStore.getState().clearJumpBadge(PHONE_STOCK_CELL_ID);
       controller.dispose();

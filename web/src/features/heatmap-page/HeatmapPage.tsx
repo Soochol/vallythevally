@@ -23,6 +23,7 @@ import { ErrorState } from "../overlay/State";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { STALE_AFTER_SECONDS } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneHeatmapTabId } from "../phone-shell/routes";
 import { Notice } from "../ui/Notice";
@@ -230,7 +231,9 @@ export function HeatmapPage() {
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
   const settled = displayBoard !== undefined;
+  const windowVisible = useWindowVisible();
   const autoUpdate = useHeatmapAutoUpdate({
+    windowVisible,
     publicMode,
     desktop,
     settled,
@@ -258,7 +261,7 @@ export function HeatmapPage() {
     }
     return [...unresolved];
   }, [sections, extraNames, autoUpdate.unresolvedCodes]);
-  useEffect(() => (leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes]);
+  useEffect(() => (windowVisible && leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes, windowVisible]);
   const infos = useSymbolInfos(missingCodes);
   const nameOf = useMemo(() => {
     const names = new Map(infos.map((info) => [info.code, info.name] as const));

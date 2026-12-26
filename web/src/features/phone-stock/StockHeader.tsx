@@ -1,4 +1,4 @@
-import { type PointerEvent, type RefObject, useEffect, useRef } from "react";
+import { type PointerEvent, useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo } from "../../api/queries";
@@ -10,7 +10,7 @@ import { shownVenue, venueLabel } from "../../lib/venue";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
-import { ChevronIcon, IndicatorIcon, StarIcon, TargetIcon } from "../../ui/icons";
+import { ChevronIcon, StarIcon } from "../../ui/icons";
 import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
 import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
@@ -46,20 +46,14 @@ export interface StockHeaderProps {
   readonly headChange: number | null;
   readonly headRate: number | null;
   readonly headExpected: boolean;
+  readonly barTime: string | null;
   readonly dayRange: DayRange | null;
   readonly previewName?: string;
-  readonly menuOpen: boolean;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
-  readonly alertLineCount: number;
-  readonly indicatorCount: number;
   readonly swipeEnabled?: boolean;
   readonly listPositionLabel?: string | null;
   readonly onSwipeStep?: (delta: -1 | 1) => void;
-  readonly onOpenMenu: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenSymbolSwitch: () => void;
-  readonly onOpenPriceAlert: () => void;
-  readonly onOpenIndicators: () => void;
 }
 
 function IntradayRangeBar({ range, isIndex }: { readonly range: DayRange; readonly isIndex: boolean }) {
@@ -105,20 +99,14 @@ export function StockHeader({
   headChange,
   headRate,
   headExpected,
+  barTime,
   dayRange,
   previewName,
-  menuOpen,
-  menuButtonRef,
-  alertLineCount,
-  indicatorCount,
   swipeEnabled = false,
   listPositionLabel = null,
   onSwipeStep,
-  onOpenMenu,
   onOpenSearch,
   onOpenSymbolSwitch,
-  onOpenPriceAlert,
-  onOpenIndicators,
 }: StockHeaderProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{
@@ -199,7 +187,7 @@ export function StockHeader({
   const priceDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
   const dirClass = DIR_CLASS[priceDir];
   const glyph = DIR_GLYPH[priceDir];
-  const showConnectionRow = !publicMode && (connection.tone !== "mint" || connection.action !== null);
+  const showConnection = !publicMode && (connection.tone !== "mint" || connection.action !== null);
 
   useEffect(() => {
     const clearPendingSwipe = () => {
@@ -276,6 +264,7 @@ export function StockHeader({
     <header
       className="phone-stock-header"
       data-testid="phone-stock-header"
+      data-sheet-grip=""
       data-swipe-enabled={swipeEnabled ? "true" : "false"}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -286,9 +275,6 @@ export function StockHeader({
       }}
     >
       <PhoneShellHeader
-        menuOpen={menuOpen}
-        menuButtonRef={menuButtonRef}
-        onOpenMenu={onOpenMenu}
         onOpenSearch={onOpenSearch}
         titleSlot={
           <button
@@ -356,7 +342,7 @@ export function StockHeader({
                   {headExpected && <span aria-hidden="true" title="예상체결가">*</span>}
                 </strong>
                 {headExpected && <span className="sr-only">예상체결</span>}
-                {(headChange !== null || headRate !== null) && (
+                {(headChange !== null || headRate !== null || barTime !== null) && (
                   <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
                     {headRate !== null && (
                       <span>
@@ -364,7 +350,11 @@ export function StockHeader({
                         {formatPercent(headRate)}
                       </span>
                     )}
-                    {headChange !== null && <span>{formatChange(headChange, isIndex)}</span>}
+                    {barTime !== null ? (
+                      <span data-testid="phone-stock-bar-time" className="phone-stock-bar-time">{barTime}</span>
+                    ) : (
+                      headChange !== null && <span>{formatChange(headChange, isIndex)}</span>
+                    )}
                   </span>
                 )}
               </>
@@ -376,34 +366,10 @@ export function StockHeader({
           </div>
 
           <div className="phone-stock-price-tools">
-            {activeSection === "chart" ? (
-              <>
-                <button
-                  type="button"
-                  className="phone-stock-icon-btn phone-stock-tool-btn"
-                  data-testid="phone-stock-alert-btn"
-                  aria-label={alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선"}
-                  aria-pressed={alertLineCount > 0}
-                  onClick={onOpenPriceAlert}
-                >
-                  <TargetIcon size={18} />
-                </button>
-                <button
-                  type="button"
-                  className="phone-stock-icon-btn phone-stock-tool-btn"
-                  data-testid="phone-stock-indicator-btn"
-                  aria-label="지표"
-                  aria-haspopup="dialog"
-                  onClick={onOpenIndicators}
-                >
-                  <IndicatorIcon size={18} />
-                  {indicatorCount > 0 && (
-                    <span className="num phone-stock-ind-badge">{indicatorCount}</span>
-                  )}
-                </button>
-              </>
+            {showConnection ? (
+              <ConnectionIndicator view={connection} brief className="phone-stock-conn-bar" />
             ) : (
-              dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
+              activeSection !== "chart" && dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
             )}
           </div>
         </div>
@@ -438,12 +404,6 @@ export function StockHeader({
           )}
         </div>
       </div>
-
-      {showConnectionRow && (
-        <div className="phone-stock-conn-row">
-          <ConnectionIndicator view={connection} short className="phone-stock-conn-bar" />
-        </div>
-      )}
 
       <div className="empty:hidden">
         <ChartJumpChip cellId={cellId} variant="phone" />

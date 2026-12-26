@@ -1,7 +1,7 @@
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { expectNoHorizontalScroll, PHONE, openPhoneChartMore } from "./phone";
 
 function seedSymbol(scenario: Scenario, code: string, basePrice: number) {
   const book: OrderBook = {
@@ -95,5 +95,5 @@ test("호가 가격을 누르면 그 가격으로 가격 알림선 시트가 열
   await expect(dialog).toHaveCount(0);
 
   await page.getByRole("tablist", { name: "종목 하단 메뉴" }).getByRole("tab", { name: "차트", exact: true }).click();
-  await expect(page.getByTestId("phone-stock-alert-btn")).toHaveAttribute("aria-label", "가격 알림선 (1)");
+  await expect((await openPhoneChartMore(page)).getByRole("menuitem", { name: "가격 알림선 (1)", exact: true })).toBeVisible();
 });

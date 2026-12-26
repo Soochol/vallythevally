@@ -173,6 +173,7 @@ function statusLabelOf(checkFailed: boolean, record: AutoUpdateRecord | null): s
 }
 
 interface UseHeatmapAutoUpdateParams {
+  readonly windowVisible: boolean;
   readonly publicMode: boolean;
   readonly desktop: boolean;
   readonly settled: boolean;
@@ -184,6 +185,7 @@ interface UseHeatmapAutoUpdateParams {
 }
 
 export function useHeatmapAutoUpdate({
+  windowVisible,
   publicMode,
   desktop,
   settled,
@@ -484,12 +486,13 @@ export function useHeatmapAutoUpdate({
       deferredCheckRef.current = false;
       return;
     }
+    if (!windowVisible) return;
     void checkForUpdates();
     const timer = window.setInterval(() => {
       void checkForUpdates();
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [accountId, cancelInFlightCheck, checkForUpdates, pref.enabled, publicMode, settled]);
+  }, [accountId, cancelInFlightCheck, checkForUpdates, pref.enabled, publicMode, settled, windowVisible]);
 
   useEffect(() => {
     if (!publicMode || !settled || !pref.enabled) return;

@@ -4,7 +4,7 @@ import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { type Scenario, expect, test, pollSaved, windowHeaderById } from "./harness";
-import { openPhoneMenuItem } from "./phone";
+import { openPhonePlace, openPhoneWatchView } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
@@ -152,8 +152,8 @@ test("메모 팝오버에 글자·배경색(40색+없음)·효과·아이콘 순
   await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
 
@@ -289,13 +289,13 @@ test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메�
     { id: "B", name: "기타", symbols: ["005930", "086520", "000660"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "메모 기타", exact: true })).toBeVisible();
   for (const code of ["005935", "000660"]) await expect(sheet.locator(`li[data-code="${code}"]`).getByText(code)).toHaveCount(0);
-  await sheet.getByRole("tab", { name: "편집", exact: true }).click();
+  await openPhoneWatchView(page, "목록 편집");
   await sheet.locator('li[data-code="005930"]').getByRole("button", { name: /행 동작$/ }).click();
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "위로 옮기기", exact: true }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930"]], ["기타", ["086520", "000660"]]]);
@@ -355,10 +355,10 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
     { id: "B", name: "둘째", symbols: ["086520"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
-  await sheet.getByRole("tab", { name: "편집", exact: true }).click();
+  await openPhoneWatchView(page, "목록 편집");
   await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
   await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^여기서만 빼기/ }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["086520", "005935"]], ["둘째", []]]);
@@ -481,8 +481,8 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   await open(page);
   expect(await head(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/chart");
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   const header = page.getByTestId("phone-site-header");
   await expect(header.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
   expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

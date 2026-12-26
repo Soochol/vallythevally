@@ -24,7 +24,6 @@ export function Icon({ children, path, size = 18, ...rest }: SVGProps<SVGSVGElem
 type P = { size?: number };
 
 export const GripIcon = ({ size = 14 }: P) => <Icon size={size} path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />;
-export const MenuIcon = ({ size = 20 }: P) => <Icon size={size} path="M4 7h16M4 12h16M4 17h16" />;
 export const SearchIcon = ({ size }: P) => (
   <Icon size={size}>
     <circle cx="10.5" cy="10.5" r="6" />
@@ -101,8 +100,6 @@ export const ProgramIcon = ({ size }: P) => <Icon size={size} path="M5 20v-8M11 
 export const OrderIcon = ({ size }: P) => <Icon size={size} path="M4 6h5v12H4zM15 6h5v12h-5zM9 12h6M12 9v6" />;
 export const NormalOrderIcon = ({ size }: P) => <Icon size={size} path="M6 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 9h6M9 13h6M9 17h4" />;
 export const RankingIcon = ({ size }: P) => <Icon size={size} path="M3 20h18M5 20v-6h4v6M10 20V5h4v15M15 20v-9h4v9" />;
-export const TrendUpIcon = ({ size }: P) => <Icon size={size} path="M4 17l6-6 4 4 6-8M15 7h5v5" />;
-export const TrendDownIcon = ({ size }: P) => <Icon size={size} path="M4 7l6 6 4-4 6 8M15 17h5v-5" />;
 export const BrokersIcon = ({ size }: P) => <Icon size={size} path="M4 20h16M6 20V10l6-5 6 5v10M10 20v-6h4v6" />;
 export const PreMarketIcon = ({ size }: P) => (
   <Icon size={size}>
@@ -431,12 +428,6 @@ export const ClockIcon = ({ size = 12 }: P) => (
 export const UndoIcon = ({ size = 16 }: P) => <Icon size={size} path="M9 8H15a4.5 4.5 0 0 1 0 9H8M9 4 5 8l4 4" />;
 export const RedoIcon = ({ size = 16 }: P) => <Icon size={size} path="M15 8H9a4.5 4.5 0 0 0 0 9h7M15 4l4 4-4 4" />;
 export const LogScaleIcon = ({ size = 16 }: P) => <Icon size={size} path="M4 20h16M4 4v16M7 17c4 0 5-3 7-6s3-4 5-5" />;
-export const JournalIcon = ({ size = 16 }: P) => (
-  <Icon size={size}>
-    <path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" />
-    <path d="M12 6.5v13" />
-  </Icon>
-);
 export const BacktestIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5" />
@@ -475,12 +466,6 @@ export const SimilarIcon = ({ size }: P) => (
 export const ChatIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" />
-  </Icon>
-);
-export const SymbolNoteIcon = ({ size = 16 }: P) => (
-  <Icon size={size}>
-    <rect x="4" y="4" width="16" height="16" rx="2" />
-    <path d="M8 9h8M8 13h8M8 17h5" />
   </Icon>
 );
 export const MailIcon = ({ size = 18 }: P) => (

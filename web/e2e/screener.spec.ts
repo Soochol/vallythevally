@@ -6,7 +6,7 @@ import { expectKind, expectSentence, expectSentences, fillNumber, renameScreen, 
 import { expectOverlayScrollbar } from "./overlay-scrollbar";
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
-import { openPhoneMenuItem, openPhoneMoreItem } from "./phone";
+import { openPhonePlace, phoneChoice } from "./phone";
 import { maximizeWindow } from "./window-grab";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
 import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, screenerHead, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary, sortResults } from "./screener-page";
@@ -15,7 +15,7 @@ const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
 
 const SEEDED_SCREEN: Screen = { id: "seeded", name: SCREEN_NAME, markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
-const openPhoneScreener = (page: Page) => openPhoneMoreItem(page, "스크리너");
+const openPhoneScreener = (page: Page) => openPhonePlace(page, "스크리너");
 
 async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page: Page) => Promise<void>) {
   const layout = scenario.documents.layout();
@@ -481,7 +481,7 @@ test.describe("휴대폰 390px", () => {
       windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
     });
     scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
-    await page.goto("/chart");
+    await page.goto("/?screen=home");
     await openPhoneScreener(page);
     await expect(page.getByTestId("phone-header-title")).toHaveText(SCREEN_NAME);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -492,7 +492,8 @@ test.describe("휴대폰 390px", () => {
     const held = await holdSymbolInfo(scenario, page, "110030");
     await phoneRows.nth(0).click();
     await held.requested;
-    await openPhoneMenuItem(page, "관심종목");
+    await page.goBack();
+    await openPhonePlace(page, "관심종목");
     await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
 
     await held.release();
@@ -513,9 +514,9 @@ for (const width of [320, 360]) {
     test.use({ viewport: { width, height: 844 } });
 
     test("편집 대화상자는 모든 종류와 판정에서 모든 칸이 가로 스크롤 없이 화면 안에 보인다", async ({ page }) => {
-      await page.goto("/chart");
+      await page.goto("/?screen=home");
       await openPhoneScreener(page);
-      await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "내 조건식", exact: true }).click();
+      await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "내 조건식", exact: true }).click();
       await page.getByRole("button", { name: "새 조건식", exact: true }).click();
       const variants: readonly (readonly [kind: string, choices?: readonly (readonly [name: string, value: string])[], more?: number])[] = [
         ["new_high"],

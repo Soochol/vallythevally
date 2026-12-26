@@ -4,7 +4,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { contrastOf, contrastRatio, inkAndFill, over, resolveColors } from "./contrast";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, openPhoneMenuItem, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE, openPhonePlace, phoneTab, openPhoneWatchView } from "./phone";
 
 test.use(PHONE);
 
@@ -45,7 +45,7 @@ function sampleBook(code: string, base: number): OrderBook {
 }
 
 async function openWatchlist(page: Page) {
-  await openPhoneMenuItem(page, "관심종목");
+  await openPhonePlace(page, "관심종목");
   const section = page.locator("section[aria-label='관심종목']");
   await expect(section).toContainText("삼성전자");
   return section;
@@ -91,7 +91,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
   seedWatchlist(scenario);
   await page.goto("/");
   const watch = await openWatchlist(page);
-  await watch.getByRole("tab", { name: "편집", exact: true }).click();
+  await openPhoneWatchView(page, "목록 편집");
 
   await expect(watch.getByRole("button", { name: "삼성전자 위로" })).toHaveCount(0);
   await expect(watch.getByRole("button", { name: "삼성전자 아래로" })).toHaveCount(0);
@@ -131,10 +131,10 @@ test("휴대폰 차트 보조 지표 줄은 높이 44px 한 덩어리 단추로 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await page.getByTestId("phone-stock-indicator-btn").click();
+  await page.getByTestId("phone-stock-indicator-btn").tap();
   const addDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(addDialog).toBeVisible();
-  await addDialog.getByRole("button", { name: "MA 10", exact: true }).click();
+  await addDialog.getByRole("button", { name: "MA 10", exact: true }).tap();
   await page.keyboard.press("Escape");
   await expect(addDialog).toHaveCount(0);
 
@@ -168,15 +168,10 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 
-    await page.getByTestId("phone-menu-button").click();
-    const menuSheet = page.getByTestId("phone-menu-sheet");
-    await expect(menuSheet).toBeVisible();
-    const activeMenu = menuSheet.locator('[aria-current="page"]');
-    const menuPairs = await inkAndFill(activeMenu);
-    const menuContrast = await contrastOf(page, menuPairs, bgColor);
-    expect(menuContrast[0], `${theme} active menu`).toBeGreaterThanOrEqual(4.5);
-    await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
-    await expect(menuSheet).toHaveCount(0);
+    const activeTab = phoneTab(page, "관심");
+    await expect(activeTab).toHaveAttribute("aria-current", "page");
+    const tabContrast = await contrastOf(page, await inkAndFill(activeTab), bgColor);
+    expect(tabContrast[0], `${theme} active tab`).toBeGreaterThanOrEqual(4.5);
 
     const firstRow = watchSection.locator('li[data-code="005930"]');
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);

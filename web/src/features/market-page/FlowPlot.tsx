@@ -289,7 +289,7 @@ function PlotPointer({
     onSelectStop(nearestStop(chart, at));
   };
   return (
-    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => onSelectStop(null)} data-testid={testId}>
+    <div className="mk-lines-pointer" data-phone-swipe="off" onPointerMove={onMove} onPointerLeave={() => onSelectStop(null)} data-testid={testId}>
       {hoveredAt !== null && <span className="mk-lines-cursor" style={{ left: `${cursorLeftPercent(projection, hoveredAt)}%` }} />}
     </div>
   );

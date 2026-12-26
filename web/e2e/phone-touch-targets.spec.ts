@@ -3,15 +3,7 @@ import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import {
-  expectNoHorizontalScroll,
-  expectTouchTargets,
-  openPhoneMoreItem,
-  openPhoneSearch,
-  PHONE,
-  PHONE_TOUCH_TARGET_SCREENS,
-  type PhoneTouchTargetScreenId,
-} from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneSearch, PHONE, PHONE_TOUCH_TARGET_SCREENS, type PhoneTouchTargetScreenId, openPhonePlace, openPhoneSettings, openPhoneWatchView } from "./phone";
 
 const ALL_SCREENS = PHONE_TOUCH_TARGET_SCREENS;
 
@@ -21,7 +13,7 @@ const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
   { name: "종목차트·종목호가·홈·순위", screens: ["stock", "stock-book", "home", "rank"] },
-  { name: "수급·내것·메뉴", screens: ["flow", "me", "menu"] },
+  { name: "수급·설정·내 것·찾기", screens: ["flow", "me", "me-menu", "find"] },
   { name: "지표·관심종목·관심편집", screens: ["indicator-add", "watchlist", "watchlist-edit"] },
   { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
 ];
@@ -60,14 +52,16 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
       return;
     case "me":
-      await page.goto("/?screen=me");
-      await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
+      await page.goto("/?screen=me&section=settings");
+      await expect(page.getByRole("group", { name: "색상" })).toBeVisible();
       return;
-    case "menu":
-      await page.goto("/?screen=home");
-      await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-      await page.getByTestId("phone-menu-button").click();
-      await expect(page.getByTestId("phone-menu-sheet")).toBeVisible();
+    case "me-menu":
+      await page.goto("/?screen=me");
+      await expect(page.getByRole("navigation", { name: "내 것" })).toBeVisible();
+      return;
+    case "find":
+      await page.goto("/?screen=find");
+      await expect(page.getByRole("combobox", { name: "종목 검색" })).toBeVisible();
       return;
     case "indicator-add":
       await page.goto("/?screen=stock");
@@ -82,13 +76,13 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "watchlist-edit":
       await page.goto("/?screen=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
-      await page.locator("section[aria-label='관심종목']").getByRole("tab", { name: "편집", exact: true }).click();
+      await openPhoneWatchView(page, "목록 편집");
       await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
       return;
     case "screener":
       await page.goto("/?screen=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-      await openPhoneMoreItem(page, "스크리너");
+      await openPhonePlace(page, "스크리너");
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
@@ -100,7 +94,7 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "system-settings":
       await page.goto("/?screen=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
-      await openPhoneMoreItem(page, "증권사 · 계좌");
+      await openPhoneSettings(page, "증권사 · 계좌");
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
       return;
   }
@@ -108,7 +102,7 @@ async function openScreen(page: Page, screen: ScreenId) {
 
 test.use(PHONE);
 
-test("터치 대상 그룹 목록이 13개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
+test("터치 대상 그룹 목록이 14개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
   for (const slice of SLICES) {
     expect(slice.screens.length).toBeLessThanOrEqual(SLICE_SIZE);
   }
@@ -178,7 +172,7 @@ test("스크리너를 열면 저절로 찾은 결과가 보이고 키보드 안�
     ],
   });
   await page.goto("/");
-  await openPhoneMoreItem(page, "스크리너");
+  await openPhonePlace(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expect(screener.locator("[data-result-summary]")).toHaveText("4종목");
   await expect(screener).not.toContainText("↑↓");

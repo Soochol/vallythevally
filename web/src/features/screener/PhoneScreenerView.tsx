@@ -22,16 +22,8 @@ import {
   shownResult,
   useScreenerStore,
 } from "../../stores/screener";
+import { ChevronRightIcon, PlusIcon, SlidersIcon } from "../../ui/icons";
 import {
-  ChevronRightIcon,
-  ListIcon,
-  PlusIcon,
-  SlidersIcon,
-  StarIcon,
-} from "../../ui/icons";
-import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
   PhoneHeaderPortal,
   type PhoneScreenerTabId,
   usePhoneShellStore,
@@ -46,6 +38,7 @@ import {
   MAX_CONDITIONS,
   setMinuteBars,
 } from "../screen-dialog/screenForm";
+import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
 import { Segmented } from "../ui/Segmented";
 import { ChangedBadge } from "./ChangedBadge";
 import {
@@ -73,11 +66,11 @@ import { usePhoneScreenerPreviewCount } from "./usePhoneScreenerPreviewCount";
 import type { LivePhase } from "./useScreenerLive";
 import "./phoneScreener.css";
 
-const SCREENER_BOTTOM_TABS = [
-  { id: "results", label: "결과", icon: <ListIcon size={20} /> },
-  { id: "conditions", label: "조건", icon: <SlidersIcon size={20} /> },
-  { id: "saved", label: "내 조건식", icon: <StarIcon size={20} /> },
-] as const satisfies PhoneBottomBarItems<PhoneScreenerTabId>;
+const SCREENER_VIEWS: readonly { readonly value: PhoneScreenerTabId; readonly label: string }[] = [
+  { value: "results", label: "결과" },
+  { value: "conditions", label: "조건" },
+  { value: "saved", label: "내 조건식" },
+];
 
 const BLOCK_HINT: Record<RunBlock, string> = {
   updating: "최근 관측일을 채우는 동안에는 실행할 수 없습니다",
@@ -293,7 +286,6 @@ export function PhoneScreenerView({
     >
       <PhoneHeaderPortal
         owner="screener"
-        active={true}
         titleSlot={
           <h1 className="phone-shell-title" data-testid="phone-header-title">
             {headerTitle}
@@ -313,6 +305,8 @@ export function PhoneScreenerView({
           ) : null
         }
       />
+
+      <PhoneViewChoice label="스크리너 보기" options={SCREENER_VIEWS} value={activeTab} onChange={handleTabSelect} />
 
       {offline && status?.lastDay && (
         <p className="phone-scr-offline">
@@ -602,13 +596,6 @@ export function PhoneScreenerView({
           </div>
         )}
       </div>
-
-      <PhoneBottomBar
-        label="스크리너 하단 메뉴"
-        items={SCREENER_BOTTOM_TABS}
-        activeId={activeTab}
-        onSelect={handleTabSelect}
-      />
 
       <PhoneScreenerSheets
         sheet={sheet}

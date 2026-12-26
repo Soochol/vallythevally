@@ -27,7 +27,6 @@ const renderPhoneScreenerTable = (props: ScreenerTableSlotProps) => (
 );
 
 export interface PhoneScreenerProps {
-  readonly open: boolean;
   readonly onOpenStock: (
     symbol: SymbolCode,
     options?: {
@@ -41,7 +40,7 @@ export interface PhoneScreenerProps {
   ) => void;
 }
 
-export function PhoneScreener({ open, onOpenStock }: PhoneScreenerProps) {
+export function PhoneScreener({ onOpenStock }: PhoneScreenerProps) {
   const phoneSymbol = usePhoneShellStore((s) => s.symbol);
   const screenerTab = usePhoneShellStore((s) => s.screenerTab);
   const openStock = useCallback(
@@ -68,9 +67,8 @@ export function PhoneScreener({ open, onOpenStock }: PhoneScreenerProps) {
     }),
     [phoneSymbol, screenerTab, openStock],
   );
-  if (!open) return null;
   return (
-    <div className="fixed inset-x-0 bottom-[var(--safe-bottom)] top-[calc(var(--phone-bar-h)+var(--safe-top))] z-[var(--z-banner)] flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone-land:bottom-0 phone-land:left-[var(--safe-left)] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
+    <div className="phone-shell-screen">
       <ScreenerPanel id={null} surface={surface} />
     </div>
   );

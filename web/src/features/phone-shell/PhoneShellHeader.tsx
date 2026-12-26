@@ -1,33 +1,27 @@
-import type { ReactNode, RefObject } from "react";
-import { MenuIcon, SearchIcon } from "../../ui/icons";
+import type { ReactNode } from "react";
+import { SearchIcon } from "../../ui/icons";
 import { BRAND_WORDMARK, BrandLogo } from "../brand";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { usePhoneHeaderSlots } from "./headerPortal";
 
 export interface PhoneShellHeaderProps {
-  readonly menuOpen: boolean;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly title?: string;
   readonly showBrand?: boolean;
   readonly titleSlot?: ReactNode;
   readonly statusSlot?: ReactNode;
   readonly actions?: ReactNode;
   readonly hideSearch?: boolean;
-  readonly onOpenMenu: () => void;
   readonly onOpenHome?: () => void;
   readonly onOpenSearch: () => void;
 }
 
 export function PhoneShellHeader({
-  menuOpen,
-  menuButtonRef,
   title,
   showBrand = false,
   titleSlot,
   statusSlot,
   actions,
   hideSearch = false,
-  onOpenMenu,
   onOpenHome,
   onOpenSearch,
 }: PhoneShellHeaderProps) {
@@ -35,19 +29,7 @@ export function PhoneShellHeader({
   const hasPortaledTitle = headerSlots?.hasCustomTitle ?? false;
 
   return (
-    <header className="phone-shell-header" data-testid="phone-site-header" inert={menuOpen}>
-      <button
-        ref={menuButtonRef}
-        type="button"
-        className="phone-shell-icon-btn"
-        aria-label="메뉴"
-        aria-haspopup="dialog"
-        aria-expanded={menuOpen}
-        data-testid="phone-menu-button"
-        onClick={onOpenMenu}
-      >
-        <MenuIcon size={20} />
-      </button>
+    <header className="phone-shell-header" data-testid="phone-site-header">
       {titleSlot !== undefined && titleSlot !== null ? (
         titleSlot
       ) : !hasPortaledTitle ? (

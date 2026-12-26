@@ -1,5 +1,6 @@
 import { type ComponentType, lazy, type LazyExoticComponent, type RefObject } from "react";
-import { isPhoneScreenName, type PhoneMarketTabId, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
+import type { PhonePlaceId } from "./places";
+import { isPhoneScreenName, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
 
 export interface PhoneStockContext {
   readonly listSymbols?: readonly string[];
@@ -15,8 +16,6 @@ export interface PhoneScreenProps {
   readonly symbol: string;
   readonly section: string | null;
   readonly stockContext: PhoneStockContext | null;
-  readonly menuOpen?: boolean;
-  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly forcePortrait?: boolean;
   readonly onSetForcePortrait?: (value: boolean) => void;
   readonly onOpenStock: (
@@ -25,9 +24,8 @@ export interface PhoneScreenProps {
   ) => void;
   readonly onSelectStockSymbol?: (symbol: string) => void;
   readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;
+  readonly onOpenPlace?: (place: PhonePlaceId) => void;
   readonly onOpenFlow: (section?: string) => void;
-  readonly onOpenMarketTab?: (tab: PhoneMarketTabId) => void;
-  readonly onOpenMenu: () => void;
   readonly onSetSection: (section: string) => void;
   readonly onBack: () => void;
   readonly onOpenSearch: () => void;
@@ -37,11 +35,14 @@ export interface PhoneScreenModule {
   readonly default: ComponentType<PhoneScreenProps>;
 }
 
+type PhoneScreenComponent = ComponentType<PhoneScreenProps> | LazyExoticComponent<ComponentType<PhoneScreenProps>>;
+
 export type PhoneScreenLoader = () => Promise<PhoneScreenModule>;
 
 export interface PhoneScreenRegistry {
   has(name: PhoneScreenName): boolean;
-  get(name: PhoneScreenName): LazyExoticComponent<ComponentType<PhoneScreenProps>> | null;
+  get(name: PhoneScreenName): PhoneScreenComponent | null;
+  preload(name: PhoneScreenName): Promise<void>;
   names(): readonly PhoneScreenName[];
 }
 
@@ -58,7 +59,7 @@ export function createScreenRegistry(
   loaders: Readonly<Record<string, PhoneScreenLoader>>,
 ): PhoneScreenRegistry {
   const byName = new Map<PhoneScreenName, PhoneScreenLoader>();
-  const cache = new Map<PhoneScreenName, LazyExoticComponent<ComponentType<PhoneScreenProps>>>();
+  const cache = new Map<PhoneScreenName, PhoneScreenComponent>();
 
   for (const [path, loader] of Object.entries(loaders)) {
     const name = screenNameFromGlobPath(path);
@@ -75,6 +76,12 @@ export function createScreenRegistry(
       const component = lazy(loader);
       cache.set(name, component);
       return component;
+    },
+    preload: async (name) => {
+      const loader = byName.get(name);
+      if (!loader || cache.has(name)) return;
+      const loaded = await loader().catch(() => null);
+      if (loaded !== null && !cache.has(name)) cache.set(name, loaded.default);
     },
     names: () => [...byName.keys()],
   };

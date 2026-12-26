@@ -1,14 +1,15 @@
-export type PhonePrimaryScreen = "home" | "watch" | "rank" | "me" | "chat";
+export type PhonePrimaryScreen = "home" | "watch" | "find" | "rank" | "me" | "chat";
 
 export const PHONE_PRIMARY_SCREENS = [
   "home",
   "watch",
+  "find",
   "rank",
   "me",
   "chat",
 ] as const satisfies readonly PhonePrimaryScreen[];
 
-export const PHONE_SCREEN_NAMES = ["home", "watch", "rank", "me", "chat", "stock", "flow"] as const;
+export const PHONE_SCREEN_NAMES = ["home", "watch", "find", "rank", "me", "chat", "stock", "flow"] as const;
 
 export type PhoneScreenName = (typeof PHONE_SCREEN_NAMES)[number];
 
