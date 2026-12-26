@@ -2,15 +2,34 @@ use std::process::ExitCode;
 
 use axum::serve::ListenerExt;
 use contract::ingest::HubDemand;
+use contract::ops::MAX_REALTIME_CONNECTIONS;
 use feed_hub::collected::{COLLECTED_POLL, spawn_collected_watcher};
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
 use feed_hub::{ConnectionLimits, HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::{IngestCommand, TapConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_tap, spawn_whale_producer};
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::sync::mpsc;
 
 const CHANNEL: usize = 4096;
+const OPEN_FILES_BESIDES_CONNECTIONS: u64 = 256;
+
+fn raise_open_file_limit() {
+    let mut limit = getrlimit(Resource::Nofile);
+    if limit.current != limit.maximum {
+        match setrlimit(Resource::Nofile, Rlimit { current: limit.maximum, maximum: limit.maximum }) {
+            Ok(()) => limit.current = limit.maximum,
+            Err(error) => tracing::warn!(%error, "열 수 있는 파일 수를 하드 한도까지 올리지 못했다"),
+        }
+    }
+    if let Some(open_files) = limit.current
+        && open_files < u64::from(MAX_REALTIME_CONNECTIONS) + OPEN_FILES_BESIDES_CONNECTIONS
+    {
+        tracing::warn!(open_files, max_realtime_connections = MAX_REALTIME_CONNECTIONS, "열 수 있는 파일 수가 실시간 연결 상한의 최댓값에 모자란다");
+    }
+}
 
 async fn run() -> Result<(), String> {
+    raise_open_file_limit();
     let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
     let clock = market_time::Clock::system();
     let today = clock.clone();

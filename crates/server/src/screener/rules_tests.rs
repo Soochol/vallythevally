@@ -296,16 +296,16 @@ fn minute_conditions_refuse_lookback_beyond_retained_bars() {
     assert_eq!(judged(exact_5m), Ok(()));
 
     let over_5m = json!({"kind": "new_high", "period": "5m", "recentBars": 2, "field": "high", "n": 770});
-    assert_eq!(judged(over_5m), refused("5분봉 조건은 필요 봉 수(771봉)가 보관한 5분봉(약 770봉, 10거래일)보다 깁니다"));
+    assert_eq!(judged(over_5m), refused("5분봉 조건은 770봉보다 크게 할 수 없습니다"));
 
     let over_1m = json!({"kind": "ma_position", "period": "1m", "recentBars": 1, "field": "close", "method": "sma", "length": 800, "side": "above"});
-    assert_eq!(judged(over_1m), refused("1분봉 조건은 필요 봉 수(800봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다"));
+    assert_eq!(judged(over_1m), refused("1분봉 조건은 762봉보다 크게 할 수 없습니다"));
 
     let ok_ichimoku_5m = json!({"kind": "ichimoku", "period": "5m", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 52, "displacement": 26, "test": {"kind": "cloud", "side": "above"}});
     assert_eq!(judged(ok_ichimoku_5m), Ok(()));
 
     let over_ichimoku_60m = json!({"kind": "ichimoku", "period": "60m", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 760, "displacement": 26, "test": {"kind": "cloud", "side": "above"}});
-    assert!(judged(over_ichimoku_60m).unwrap_err().contains("60분봉 조건은 필요 봉 수"));
+    assert!(judged(over_ichimoku_60m).unwrap_err().contains("60분봉 조건은 777봉보다 크게 할 수 없습니다"));
 
     let runnable = parse_screen(&serde_json::from_value::<Screen>(json!({
         "id": "S2",
@@ -383,7 +383,7 @@ fn quote_wall_and_quote_totals_validate_minute_only_filters_and_column_needs() {
     let mut over_retention = wall_ok.clone();
     over_retention["period"] = json!("1m");
     over_retention["recentBars"] = json!(800);
-    assert!(judged(over_retention).unwrap_err().contains("보관한 1분봉"));
+    assert!(judged(over_retention).unwrap_err().contains("1분봉 조건은 762봉보다 크게 할 수 없습니다"));
 
     let nan_totals = Condition::QuoteTotals {
         period: ScreenPeriod::M5,
@@ -525,7 +525,7 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         "recentBars": 763,
         "test": {"kind": "range", "min": 1.0, "max": null}
     });
-    assert!(judged(over_range).unwrap_err().contains("보관한 1분봉"));
+    assert!(judged(over_range).unwrap_err().contains("1분봉 조건은 762봉보다 크게 할 수 없습니다"));
 
     let over_breakout = json!({
         "kind": "quote_ratio",
@@ -533,7 +533,7 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         "recentBars": 762,
         "test": {"kind": "breakout", "value": 1.0, "direction": "up"}
     });
-    assert!(judged(over_breakout).unwrap_err().contains("보관한 1분봉"));
+    assert!(judged(over_breakout).unwrap_err().contains("1분봉 조건은 762봉보다 크게 할 수 없습니다"));
 
     let recent_one = RecentBars::try_from(1).unwrap();
     let screen_with = |condition| Screen {
@@ -615,7 +615,7 @@ fn quote_ratio_streak_validates_per_period_caps_and_lookback_retention() {
             "test": {"kind": "breakout", "value": 2.0, "direction": "up"},
             "streak": 381
         })),
-        refused("1분봉 조건은 필요 봉 수(763봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다")
+        refused("1분봉 조건은 762봉보다 크게 할 수 없습니다")
     );
 
     assert_eq!(
@@ -636,6 +636,6 @@ fn quote_ratio_streak_validates_per_period_caps_and_lookback_retention() {
             "test": {"kind": "range", "min": 1.5, "max": null},
             "streak": 381
         })),
-        refused("1분봉 조건은 필요 봉 수(763봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다")
+        refused("1분봉 조건은 762봉보다 크게 할 수 없습니다")
     );
 }

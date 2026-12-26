@@ -94,13 +94,16 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
       queuedToWritten: { within10Ms: 0, within50Ms: 0, within200Ms: 0, within1000Ms: 0, slower: 0 },
     },
   },
-  visitors: { state: "known", value: { connections: 12, limit: 200 } },
+  connections: { state: "known", value: { connections: 41, limit: 300, rejected: 5 } },
+  visitors: { state: "known", value: { connections: 12, limit: 200, rejected: 2 } },
   generatedAt: OPS_GENERATED_AT,
 };
 
 export const SAMPLE_SERVICE_SETTINGS: OpsServiceSettings = {
   visitorAccess: "realtime",
   signup: { gate: "open", maxAccounts: 50 },
+  realtimeLimits: null,
+  realtimeConnectionsCeiling: 1000,
 };
 
 export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {

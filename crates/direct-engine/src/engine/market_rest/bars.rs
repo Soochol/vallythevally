@@ -173,6 +173,7 @@ pub(super) struct BarsJob {
     before: Option<KstTime>,
     limit: usize,
     calls_sent: usize,
+    continuing: bool,
     extend_guard: ExtendGuard,
     phase: BarsPhase,
     fetch: FetchState,
@@ -226,6 +227,7 @@ impl BarsJob {
             before: request.before,
             limit: request.limit,
             calls_sent: 0,
+            continuing: false,
             extend_guard: ExtendGuard::new(),
             phase: BarsPhase::RefreshLatest,
             fetch: FetchState::Direct { base: today },
@@ -246,12 +248,13 @@ impl BarsJob {
                 Err(error) => JobStep::Done(Err(error)),
             };
         }
-        let raw_rows = match parse_chart_response(self.key, &answer.body) {
-            Ok(ChartRows::Rows(rows)) => rows,
+        let (raw_rows, next_key) = match parse_chart_response(self.key, &answer.body) {
+            Ok(ChartRows::Rows(rows)) => (rows, answer.next_key),
+            Ok(ChartRows::UnknownSymbol) if self.continuing => (Vec::new(), None),
             Ok(ChartRows::UnknownSymbol) => return JobStep::Done(Err(MarketQueryError::UnknownSymbol)),
             Err(error) => return JobStep::Done(Err(error)),
         };
-        let page = match self.finish_or_continue_fetch(now, raw_rows, answer.key, answer.next_key) {
+        let page = match self.finish_or_continue_fetch(now, raw_rows, answer.key, next_key) {
             Ok(FetchAdvance::More(spec)) => return JobStep::Call(spec),
             Ok(FetchAdvance::Ready(page)) => page,
             Err(error) => return JobStep::Done(Err(error)),
@@ -311,7 +314,7 @@ impl BarsJob {
         } else {
             FetchState::Direct { base }
         };
-        let spec = build_chart_spec(self.key, base, continue_key, priority, pin_key)?;
+        let spec = self.chart_request(base, continue_key, priority, pin_key)?;
         Ok(JobStep::Call(spec))
     }
 
@@ -346,8 +349,13 @@ impl BarsJob {
         };
         let (base, cursor) = next_rollup;
         let priority = self.next_priority();
-        let spec = build_chart_spec(self.key, base, Some(cursor), priority, Some(key_id))?;
+        let spec = self.chart_request(base, Some(cursor), priority, Some(key_id))?;
         Ok(FetchAdvance::More(spec))
+    }
+
+    fn chart_request(&mut self, base: KstDate, continue_key: Option<String>, priority: Priority, pin_key: Option<KeyId>) -> Result<MarketHttpSpec, MarketQueryError> {
+        self.continuing = continue_key.is_some();
+        build_chart_spec(self.key, base, continue_key, priority, pin_key)
     }
 
     fn apply_page(&mut self, now: KstTime, now_ms: i64, page: FetchedPage, usable_keys: &[KeyId], cache: &mut BarsCache) -> Result<JobStep, MarketQueryError> {

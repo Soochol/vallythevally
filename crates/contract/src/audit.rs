@@ -11,7 +11,7 @@ use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
-use crate::ops::{OpsSignup, OpsSurface, VisitorAccess};
+use crate::ops::{OpsRealtimeLimits, OpsSignup, OpsSurface, VisitorAccess};
 use crate::session::LoginProvider;
 use crate::ticket::{AccountId, Audience};
 use crate::wire::base64url_bytes;
@@ -290,6 +290,7 @@ pub enum AuditEvent {
     BroadcastRetracted { broadcast_id: String },
     VisitorAccessChanged { from: VisitorAccess, to: VisitorAccess },
     SignupChanged { from: OpsSignup, to: OpsSignup },
+    RealtimeLimitsChanged { from: OpsRealtimeLimits, to: OpsRealtimeLimits },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

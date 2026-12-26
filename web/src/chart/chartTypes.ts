@@ -86,7 +86,7 @@ export interface CellView {
   regularCalendarSupported?: boolean;
 }
 
-export type HistoryEnd = "intraday" | "longer";
+export type HistoryEnd = "intradayYear" | "intraday" | "longer";
 
 /** React가 그리는 칸 상태: 불러오는 중, 오류, 또는 마지막 봉(휴대폰 머리용). */
 export type CellStatus =

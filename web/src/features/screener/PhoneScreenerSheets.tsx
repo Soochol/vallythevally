@@ -5,10 +5,8 @@ import {
   EXCLUDE_LABEL,
   isBarKind,
   isMinuteOnlyKind,
-  isMinutePeriod,
   isRankColumn,
   MARKET_LABEL,
-  MINUTE_RETENTION,
   nextSort,
   type ResultSortKey,
   SCREENER_COLUMN_LABEL,
@@ -31,7 +29,6 @@ import {
 import {
   checkCondition,
   type ConditionDraft,
-  draftNeededBars,
   editCondition,
   editNumber,
   type ExcludeGroup,
@@ -175,10 +172,6 @@ export function PhoneScreenerSheets({
       },
     };
     const isBar = isBarKind(line.kind);
-    const minutePeriod = isBar && isMinutePeriod(line.period) ? line.period : null;
-    const retention = minutePeriod ? MINUTE_RETENTION[minutePeriod] : null;
-    const needed = minutePeriod ? draftNeededBars(line) : null;
-    const overRetention = retention !== null && needed !== null && needed > retention.bars;
     const updateLine = (next: ConditionDraft) =>
       screenEditing.edit((d) => editCondition(d, next));
 
@@ -235,12 +228,6 @@ export function PhoneScreenerSheets({
               </button>
             ))}
           </div>
-        )}
-
-        {overRetention && (
-          <p role="alert" className="text-xs text-danger">
-            필요 {needed.toLocaleString("ko-KR")} / 보관 {retention.bars.toLocaleString("ko-KR")}봉
-          </p>
         )}
 
         {(Object.entries(ui.errors) as [FieldKey, string][]).map(([field, message]) => (

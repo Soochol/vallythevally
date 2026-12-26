@@ -9,7 +9,7 @@ use axum::routing::get;
 use common::{Browser, Device, Harness, START_SECS};
 use contract::audit::{AuditEvent, AuditPage};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalogPublish};
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsFeedLatency, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, OpsVisitorConnections, Role};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsFeedLatency, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, OpsConnectionUse, Role};
 use contract::session::SessionView;
 use contract::ticket::{AccountId, TicketSigner};
 use contract::SymbolCode;
@@ -275,7 +275,8 @@ const HUB: OpsHubStatus = OpsHubStatus {
     queued_to_written: OpsFeedLatency { within_10_ms: 42, within_50_ms: 0, within_200_ms: 0, within_1000_ms: 0, slower: 0 },
 };
 
-const VISITORS: OpsVisitorConnections = OpsVisitorConnections { connections: 4, limit: 150 };
+const CONNECTIONS: OpsConnectionUse = OpsConnectionUse { connections: 9, limit: 300, rejected: 7 };
+const VISITORS: OpsConnectionUse = OpsConnectionUse { connections: 4, limit: 150, rejected: 2 };
 
 struct FakeHub {
     url: String,
@@ -294,7 +295,16 @@ async fn fake_hub(delay: Duration, gate: Option<Arc<Semaphore>>) -> FakeHub {
             if let Some(gate) = gate {
                 gate.acquire().await.unwrap().forget();
             }
-            axum::Json(OpsHubHealth { hub: 1, visitor_connections: Some(VISITORS.connections), max_visitor_connections: Some(VISITORS.limit), stats: HUB })
+            axum::Json(OpsHubHealth {
+                hub: 1,
+                connections: Some(CONNECTIONS.connections),
+                max_connections: Some(CONNECTIONS.limit),
+                rejected_connections: Some(CONNECTIONS.rejected - VISITORS.rejected),
+                visitor_connections: Some(VISITORS.connections),
+                max_visitor_connections: Some(VISITORS.limit),
+                rejected_visitor_connections: Some(VISITORS.rejected),
+                stats: HUB,
+            })
         }
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -320,8 +330,8 @@ struct Front {
 }
 
 async fn front(hub: &FakeHub, reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider>>) -> Front {
-    let url = api::config::parse_feed_health_url(&hub.url).unwrap();
-    front_with(reads, provider, move |operator| operator.feed_health_url = Some(url)).await
+    let url = api::config::parse_feed_internal_url(&hub.url).unwrap();
+    front_with(reads, provider, move |operator| operator.feed_internal_url = Some(url)).await
 }
 
 async fn front_with(reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider>>, configure: impl FnOnce(&mut api::config::OperatorConfig)) -> Front {
@@ -358,6 +368,10 @@ fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
         shared_data: OpsCell::Unknown,
         screener_copy: OpsCell::Known(OpsScreenerCopy { enabled: false, generation: None, modified_at: None }),
         upstream: OpsCell::Unknown,
+        connections: match hub {
+            OpsCell::Known(_) => OpsCell::Known(CONNECTIONS),
+            OpsCell::Unknown => OpsCell::Unknown,
+        },
         visitors: match hub {
             OpsCell::Known(_) => OpsCell::Known(VISITORS),
             OpsCell::Unknown => OpsCell::Unknown,
@@ -380,13 +394,17 @@ async fn status_gathers_what_the_api_holds_and_shows_switched_off_parts_as_off()
 }
 
 #[tokio::test]
-async fn status_shows_visitor_connections_only_when_the_hub_reports_both_numbers() {
+async fn status_shows_a_connection_cell_only_when_the_hub_reports_all_its_numbers() {
     let stats = serde_json::to_value(HUB).unwrap();
-    for (extra, expected) in [
-        (json!({ "visitorConnections": 7, "maxVisitorConnections": 150 }), OpsCell::Known(OpsVisitorConnections { connections: 7, limit: 150 })),
-        (json!({}), OpsCell::Unknown),
-        (json!({ "visitorConnections": 7 }), OpsCell::Unknown),
-        (json!({ "maxVisitorConnections": 150 }), OpsCell::Unknown),
+    let total = |rejected| OpsCell::Known(OpsConnectionUse { connections: 9, limit: 300, rejected });
+    let visitors = OpsCell::Known(OpsConnectionUse { connections: 7, limit: 150, rejected: 2 });
+    for (extra, expected_total, expected_visitors) in [
+        (json!({ "connections": 9, "maxConnections": 300, "rejectedConnections": 5, "visitorConnections": 7, "maxVisitorConnections": 150, "rejectedVisitorConnections": 2 }), total(7), visitors.clone()),
+        (json!({ "connections": 9, "maxConnections": 300, "rejectedConnections": 5 }), OpsCell::Unknown, OpsCell::Unknown),
+        (json!({ "visitorConnections": 7, "maxVisitorConnections": 150, "rejectedVisitorConnections": 2 }), OpsCell::Unknown, visitors.clone()),
+        (json!({ "maxConnections": 300, "rejectedConnections": 5, "maxVisitorConnections": 150, "rejectedVisitorConnections": 2 }), OpsCell::Unknown, OpsCell::Unknown),
+        (json!({ "connections": 9, "maxConnections": 300, "visitorConnections": 7, "maxVisitorConnections": 150, "rejectedVisitorConnections": 2 }), OpsCell::Unknown, visitors.clone()),
+        (json!({}), OpsCell::Unknown, OpsCell::Unknown),
     ] {
         let mut body = json!({ "hub": 1, "stats": stats });
         body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -402,7 +420,7 @@ async fn status_shows_visitor_connections_only_when_the_hub_reports_both_numbers
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut front = front(&FakeHub { url, calls: calls.clone() }, None, None).await;
         let status = status_of(&mut front.operator).await;
-        assert_eq!((status.hub, status.visitors), (OpsCell::Known(HUB), expected), "{extra}");
+        assert_eq!((status.hub, status.connections, status.visitors), (OpsCell::Known(HUB), expected_total, expected_visitors), "{extra}");
         assert_eq!(calls.load(Ordering::SeqCst), 1, "{extra}");
     }
 }
@@ -443,9 +461,9 @@ async fn status_is_reused_for_five_seconds_without_asking_the_hub_again() {
 async fn a_hub_that_does_not_answer_in_time_leaves_only_its_own_cell_unknown() {
     assert_eq!(api::config::DEFAULT_OPS_HUB_TIMEOUT, Duration::from_secs(2));
     let hub = fake_hub(Duration::from_millis(300), None).await;
-    let url = api::config::parse_feed_health_url(&hub.url).unwrap();
+    let url = api::config::parse_feed_internal_url(&hub.url).unwrap();
     let mut front = front_with(None, None, move |operator| {
-        operator.feed_health_url = Some(url);
+        operator.feed_internal_url = Some(url);
         operator.hub_timeout = Duration::from_millis(100);
     })
     .await;
@@ -571,9 +589,9 @@ async fn status_reports_an_opened_screener_copy() {
 
 #[test]
 fn the_hub_address_must_be_a_bare_loopback_http_url() {
-    assert_eq!(api::config::parse_feed_health_url("http://127.0.0.1:8792").unwrap().as_str(), "http://127.0.0.1:8792/internal/v1/health");
+    assert_eq!(api::config::parse_feed_internal_url("http://127.0.0.1:8792").unwrap().as_str(), "http://127.0.0.1:8792/internal/v1/");
     for refused in ["https://127.0.0.1:8792", "http://10.0.0.5:8792", "http://localhost.example:8792", "http://127.0.0.1:8792/internal", "http://user@127.0.0.1:8792", "127.0.0.1:8792"] {
-        assert!(api::config::parse_feed_health_url(refused).is_err(), "{refused}");
+        assert!(api::config::parse_feed_internal_url(refused).is_err(), "{refused}");
     }
 }
 

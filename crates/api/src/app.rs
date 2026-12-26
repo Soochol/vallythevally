@@ -57,6 +57,7 @@ pub(crate) struct AppState {
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
     reads: Option<Arc<shared_reads::Reads>>,
     pub(crate) admission: Admission,
+    pub(crate) hub_link: Option<crate::ops::HubLink>,
 }
 
 impl AppState {
@@ -187,6 +188,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     let Extras { reads, shutdown, assist, connector, mail } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
+    let hub_link = config.operator.feed_internal_url.as_ref().map(|internal| crate::ops::HubLink::new(internal, config.operator.hub_timeout));
     let source_budget = reads.as_deref().and_then(shared_reads::Reads::query_settings).map(|query| crate::read_limit::SourceBudget { per_second: query.per_second, burst: query.burst });
     let state = Arc::new(AppState {
         store,
@@ -208,9 +210,11 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         connector,
         reads,
         admission,
+        hub_link,
     });
     crate::script_assist::spawn_sweeper(&state);
     spawn_purger(&state);
+    crate::ops::spawn_hub_limits(&state);
     let authorized_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), authorize_reads)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))
@@ -538,7 +542,7 @@ impl AppState {
     }
 }
 
-async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+pub(crate) async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
     if shutdown.wait_for(|stop| *stop).await.is_err() {
         std::future::pending::<()>().await;
     }

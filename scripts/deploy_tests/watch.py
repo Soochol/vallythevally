@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -29,16 +30,14 @@ class TikkWatchTest(unittest.TestCase):
         self.state = self.home / "state"
         self.messages = self.home / "messages"
         self.inactive = self.home / "inactive"
-        self.connections = self.home / "connections"
         self.posts = []
         self.signup = {"signup": "open", "maxAccounts": 100, "accounts": 3, "legalReady": False}
         self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 0, "heldMicros": 0, "calls": 0, "alerted": False}
         self.storage = self.storage_stats()
         self.healthy = True
+        self.feed_health = {"connections": 0, "maxConnections": 300}
         self.inactive.write_text("")
-        self.connections.write_text("")
         write_stub(self.stubs, "systemctl", f'if grep -qx "$3" "{self.inactive}"; then echo failed; exit 3; fi\necho active\n')
-        write_stub(self.stubs, "ss", f'cat "{self.connections}"\n')
         write_stub(self.stubs, "alert", f'echo "$1" >> "{self.messages}"\n')
         write_stub(self.stubs, "restore-tool", f'echo "$1 $(cat "$2")" >> "{self.checked}"\n')
         test = self
@@ -70,11 +69,13 @@ class TikkWatchTest(unittest.TestCase):
             def log_message(self, format, *args):
                 pass
 
-        server = http.server.HTTPServer(("127.0.0.1", 0), Api)
+        class Feed(Api):
+            def do_GET(self):
+                self.answer(test.feed_health) if self.path == "/internal/v1/health" else self.answer({}, 404)
+
+        server = self.serve(Api)
         self.server_port = server.server_port
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        self.feed_port = self.serve(Feed).server_port
         self.api_env = self.home / "tikk-api.env"
         self.api_env.write_text(f'TIKK_API_BIND=127.0.0.1:{server.server_port}\nTIKK_API_INTERNAL_TOKEN="synthetic-internal-token"\nTIKK_API_DB_PATH={self.db}\n')
         (self.home / "telegram").write_text("")
@@ -92,6 +93,13 @@ class TikkWatchTest(unittest.TestCase):
         self.segment = self.replica / "ltx/0/0000000000000001-0000000000000001.ltx"
         self.segment.write_bytes(b"segment")
 
+    def serve(self, handler):
+        server = http.server.HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
     def storage_stats(self, counts=(0, 0), occupancy=0.0, uptime=1, failed=0, instance="inst-1"):
         return {"instanceId": instance, "uptimeMicros": uptime, "occupancyLastMinute": occupancy, "failedBatches": failed, "writeWaitMicros": {"bounds": [10_000], "counts": list(counts)}}
 
@@ -108,6 +116,7 @@ class TikkWatchTest(unittest.TestCase):
             "TIKK_OFFSITE_CONFIG": str(self.home / "offsite"),
             "TIKK_WATCH_DISK_WARN_PERCENT": "0",
             "TIKK_WATCH_DISK_PAUSE_PERCENT": "0",
+            "TIKK_WATCH_FEED_PORT": str(self.feed_port),
         }
         full |= env
         return subprocess.run([str(DEPLOY / "systemd/tikk-watch"), *arguments], cwd="/", env=full, capture_output=True, text=True, timeout=60)
@@ -205,14 +214,35 @@ class TikkWatchTest(unittest.TestCase):
 
     def test_accounts_connections_and_assist_budget_at_eighty_percent(self):
         self.signup["accounts"] = 80
-        self.connections.write_text("connection\n" * 8)
+        self.feed_health = {"connections": 8, "maxConnections": 10}
         self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 8_100_000, "heldMicros": 0, "calls": 5, "alerted": True}
         self.db.chmod(0o000)
         self.addCleanup(lambda: self.db.chmod(0o600))
         os.utime(self.segment)
-        messages = "\n".join(self.run_quietly(TIKK_WATCH_MAX_CONNECTIONS="10"))
+        messages = "\n".join(self.run_quietly())
         for expected in ("상한 100개의 80%", "상한 10개의 80%", "8.10달러"):
             self.assertIn(expected, messages)
+
+    def test_the_connection_warning_follows_the_limit_the_hub_reports(self):
+        self.feed_health = {"connections": 240, "maxConnections": 301}
+        self.assertEqual(self.run_quietly(), [])
+        self.feed_health = {"connections": 240, "maxConnections": 300}
+        self.assertIn("시세 동시 연결이 240개로 상한 300개의 80%", self.only_message())
+        self.assertIn("시세 연결: 240/300", self.watch("status").stdout)
+
+    def test_a_hub_that_does_not_report_its_connections_is_announced_once_a_day(self):
+        for health in ({"connections": 3}, {"maxConnections": 300}, []):
+            with self.subTest(health=health):
+                self.feed_health = health
+                self.assertIn("시세 연결 수를 읽지 못했습니다", self.watch("status").stdout)
+        self.assertIn("시세 연결 수를 읽지 못했습니다", self.only_message())
+        self.assertIn("시세 연결 수를 읽지 못했습니다", self.only_message())
+
+    def test_an_unreachable_hub_is_reported(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            closed = probe.getsockname()[1]
+        self.assertIn("시세 연결 수를 읽지 못했습니다", self.only_message(TIKK_WATCH_FEED_PORT=str(closed)))
 
     def test_busy_writer_is_reported_only_after_five_minutes_in_a_row(self):
         for run in range(1, 6):

@@ -6,7 +6,7 @@ import type { ScreenerHistoryRefusal } from "../../api/generated/ScreenerHistory
 import type { ScreenerHistoryRefusalTarget } from "../../api/generated/ScreenerHistoryRefusalTarget";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
-import { parseKstDate, formatKstDate } from "../../lib/kstDate";
+import { shiftCalendarMonths, shiftDays } from "../../lib/kstDate";
 import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, type PastDateRange, type PastRangePreset, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
 import { isStatusExclude, type ScreenDraft } from "../screen-dialog/screenForm";
 
@@ -140,28 +140,10 @@ const PRESET_MONTHS: Record<PastRangePreset, number> = {
   "2y": 24,
 };
 
-const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export function todayKstDate(nowMs = Date.now()): KstDate {
   return new Date(nowMs + KST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-export function shiftCalendarMonths(day: KstDate, deltaMonths: number): KstDate {
-  const parts = parseKstDate(day);
-  if (!parts) return day;
-  const totalMonths = parts.year * 12 + (parts.month - 1) + deltaMonths;
-  const targetYear = Math.floor(totalMonths / 12);
-  const targetMonth = ((totalMonths % 12) + 12) % 12 + 1;
-  const maxDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-  return formatKstDate(targetYear, targetMonth, Math.min(parts.day, maxDay));
-}
-
-export function shiftDays(day: KstDate, deltaDays: number): KstDate {
-  const parts = parseKstDate(day);
-  if (!parts) return day;
-  const shifted = new Date(Date.UTC(parts.year, parts.month - 1, parts.day) + deltaDays * DAY_MS);
-  return formatKstDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
 }
 
 export function minPastStartFor(endDay: KstDate): KstDate {

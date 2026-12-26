@@ -18,6 +18,7 @@ User=server
 ReadOnlyPaths=/srv/tikk/shared
 UMask=0077
 LimitCORE=0
+LimitNOFILE=65536
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=

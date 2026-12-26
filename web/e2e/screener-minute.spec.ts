@@ -46,11 +46,11 @@ test("분봉 조건을 만들고 보관 봉 초과를 막으며 확정/현재 �
   await selectOption(dialog.getByRole("combobox", { name: "조건 1 봉 주기" }), "5m");
 
   await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveAttribute("data-value", "5m");
-  await expect(dialog.locator("[data-minute-retention]")).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(dialog.getByRole("group", { name: "분봉 기준" })).toBeVisible();
 
   await fillNumber(dialog.getByRole("button", { name: "조건 1 신고가 기간" }), "800");
-  await expect(dialog.getByRole("alert")).toContainText("보관한 5분봉(약 770봉, 10거래일)보다 깁니다");
+  await expect(dialog.getByRole("alert")).toContainText("5분봉에서는 770보다 크게 할 수 없습니다");
   await dialog.getByRole("button", { name: "저장", exact: true }).click();
   expect(scenario.documents.screens().screens).toHaveLength(0);
 

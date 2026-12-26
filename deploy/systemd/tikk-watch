@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import fcntl
 import gzip
+import http.client
 import json
 import os
 import shutil
@@ -322,12 +323,14 @@ def check_accounts(report, signup):
 
 def check_connections(report):
     port = int(setting("TIKK_WATCH_FEED_PORT", 8792))
-    limit = int(setting("TIKK_WATCH_MAX_CONNECTIONS", 300))
-    outcome = subprocess.run(["ss", "-Htn", "state", "established", f"sport = :{port}"], capture_output=True, text=True)
-    if outcome.returncode != 0:
-        report.add("connections-unknown", WARNING, "ss로 시세 연결 수를 세지 못했습니다", DAY)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/internal/v1/health", timeout=5) as response:
+            health = json.load(response)
+        count, limit = int(health["connections"]), int(health["maxConnections"])
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
+        report.add("connections-unknown", WARNING, f"시세 연결 수를 읽지 못했습니다({error})", DAY)
         return
-    count = len(outcome.stdout.splitlines())
     report.note(f"시세 연결: {count}/{limit}")
     if count * 100 >= limit * CAPACITY_PERCENT:
         report.add("connections", WARNING, f"시세 동시 연결이 {count}개로 상한 {limit}개의 {CAPACITY_PERCENT}%에 닿았습니다")

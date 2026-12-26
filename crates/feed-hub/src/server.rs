@@ -6,15 +6,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use contract::SymbolCode;
 use contract::feed::{FeedClientMessage, FeedCloseReason};
 use contract::ingest::{HubDemand, HubId, IngestEvent};
+use contract::ops::OpsRealtimeLimits;
 use contract::ticket::{TicketPublicKey, TicketTarget};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -31,6 +33,7 @@ pub const UPKEEP_INTERVAL: Duration = Duration::from_millis(100);
 pub const INGEST_DRAIN: usize = 256;
 pub const WRITES_PER_FLUSH: usize = 64;
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
+const LIMITS_BODY_BYTES: usize = 1024;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(300).unwrap();
@@ -160,12 +163,14 @@ impl Now for SystemNow {
 
 #[derive(Clone)]
 struct ConnectionSlots {
-    limits: ConnectionLimits,
+    max_connections_per_account: usize,
+    max_visitor_connections_per_address: usize,
     inner: Arc<Mutex<SlotCounts>>,
 }
 
-#[derive(Default)]
 struct SlotCounts {
+    max_connections: usize,
+    max_visitor_connections: usize,
     total: usize,
     visitors: usize,
     counts: HashMap<Subscriber, usize>,
@@ -197,29 +202,50 @@ struct ConnectionSlot {
 
 impl ConnectionSlots {
     fn new(limits: ConnectionLimits) -> ConnectionSlots {
-        ConnectionSlots { limits, inner: Arc::new(Mutex::new(SlotCounts::default())) }
+        let counts = SlotCounts {
+            max_connections: limits.max_connections.get(),
+            max_visitor_connections: limits.visitor_capacity(),
+            total: 0,
+            visitors: 0,
+            counts: HashMap::new(),
+            rejected_global: 0,
+            rejected_visitors: 0,
+        };
+        ConnectionSlots {
+            max_connections_per_account: limits.max_connections_per_account.get(),
+            max_visitor_connections_per_address: limits.max_visitor_connections_per_address.get(),
+            inner: Arc::new(Mutex::new(counts)),
+        }
+    }
+
+    fn change_limits(&self, limits: OpsRealtimeLimits) -> bool {
+        let mut state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = (state.max_connections, state.max_visitor_connections);
+        state.max_connections = limits.max_connections as usize;
+        state.max_visitor_connections = limits.max_visitor_connections as usize;
+        previous != (state.max_connections, state.max_visitor_connections)
     }
 
     fn acquire(&self, subscriber: Subscriber) -> Result<ConnectionSlot, AcquireError> {
         let mut state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let current = state.counts.get(&subscriber).copied().unwrap_or(0);
-        let full = state.total >= self.limits.max_connections.get();
+        let full = state.total >= state.max_connections;
         match subscriber {
             Subscriber::Account(_) => {
-                if current >= self.limits.max_connections_per_account.get() {
+                if current >= self.max_connections_per_account {
                     return Err(AcquireError::PerAccount);
                 }
                 if full {
                     state.rejected_global += 1;
-                    return Err(AcquireError::Global { active: state.total, max_connections: self.limits.max_connections.get(), rejected: state.rejected_global });
+                    return Err(AcquireError::Global { active: state.total, max_connections: state.max_connections, rejected: state.rejected_global });
                 }
             }
             Subscriber::Visitor(_) => {
-                if current >= self.limits.max_visitor_connections_per_address.get() {
+                if current >= self.max_visitor_connections_per_address {
                     state.rejected_visitors += 1;
                     return Err(AcquireError::PerVisitorAddress);
                 }
-                if full || state.visitors >= self.limits.visitor_capacity() {
+                if full || state.visitors >= state.max_visitor_connections {
                     state.rejected_visitors += 1;
                     return Err(AcquireError::VisitorCapacity { active: state.total, visitors: state.visitors, rejected: state.rejected_visitors });
                 }
@@ -235,11 +261,11 @@ impl ConnectionSlots {
         let state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         HealthSnapshot {
             connections: state.total,
-            max_connections: self.limits.max_connections.get(),
+            max_connections: state.max_connections,
             rejected_connections: state.rejected_global,
             visitor_connections: state.visitors,
-            max_visitor_connections: self.limits.visitor_capacity(),
-            max_visitor_connections_per_address: self.limits.max_visitor_connections_per_address.get(),
+            max_visitor_connections: state.max_visitor_connections,
+            max_visitor_connections_per_address: self.max_visitor_connections_per_address,
             rejected_visitor_connections: state.rejected_visitors,
         }
     }
@@ -275,7 +301,21 @@ struct FeedQuery {
 
 pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
     let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(limits) });
-    Router::new().route("/v1/feed", get(upgrade)).route("/internal/v1/health", get(health)).with_state(state)
+    Router::new()
+        .route("/v1/feed", get(upgrade))
+        .route("/internal/v1/health", get(health))
+        .route("/internal/v1/limits", put(change_limits).layer(DefaultBodyLimit::max(LIMITS_BODY_BYTES)))
+        .with_state(state)
+}
+
+async fn change_limits(State(state): State<Arc<ServerState>>, body: Bytes) -> Response {
+    let Some(limits) = serde_json::from_slice::<OpsRealtimeLimits>(&body).ok().filter(|limits| limits.is_allowed()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if state.slots.change_limits(limits) {
+        tracing::info!(max_connections = limits.max_connections, max_visitor_connections = limits.max_visitor_connections, "실시간 연결 상한을 바꿨다");
+    }
+    axum::Json(limits).into_response()
 }
 
 async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {

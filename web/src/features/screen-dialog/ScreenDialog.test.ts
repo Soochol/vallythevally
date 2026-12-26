@@ -184,9 +184,9 @@ test("분봉 조건 줄은 보관 봉을 넘을 때만 그 안내를 붙이고 �
   const markup = markupOf(minuteDraft);
   expect(markup).toContain('aria-label="분봉 기준"');
   expect(markup).toContain(">3</button>봉</span>");
-  expect(markup).not.toContain("data-minute-retention");
+  expect(markup).not.toContain("크게 할 수 없습니다");
   const tooLong = editCondition(minuteDraft, { ...minuteDraft.conditions[0]!, recentBars: "900" });
-  expect(markupOf(tooLong)).toMatch(/data-minute-retention[^>]*>필요 [\d,]+ \/ 보관 770봉/);
+  expect(markupOf(tooLong)).toContain("5분봉에서는 711보다 크게 할 수 없습니다");
   expect(markup).toContain("분봉이 없는 종목(ETF·ETN 등)");
   const lockedMarkup = markupOf(minuteDraft, true);
   expect(lockedMarkup).toContain('<fieldset disabled=""');

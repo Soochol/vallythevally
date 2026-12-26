@@ -611,36 +611,46 @@ class LineReader {
   }
 }
 
-function lookbackFieldKey(condition: BarCondition): FieldKey {
+function lookbackFields(condition: BarCondition): readonly (readonly [FieldKey, number])[] {
   switch (condition.kind) {
     case "new_high":
     case "new_low":
     case "near_extreme":
     case "surge":
+      return [["n", condition.n]];
     case "volume_pivot_breakout":
-      return "n";
+      return [["n", condition.n], ["streak", condition.streak ?? 1]];
     case "change":
-      return "back";
+      return [["back", condition.back]];
     case "ma_position":
     case "rsi":
     case "bollinger":
-      return "length";
+      return [["length", condition.length]];
     case "ma_alignment":
-      return `lengths.${Math.max(0, condition.lengths.length - 1)}`;
+      return condition.lengths.map((length, i) => [`lengths.${i}`, length]);
     case "ma_cross":
+      return [["slow", condition.slow]];
     case "macd":
-      return "slow";
+      return [["slow", condition.slow], ["signal", condition.signal]];
     case "stochastic":
-      return "k";
+      return [["k", condition.k], ["d", condition.d], ["smooth", condition.smooth]];
     case "ichimoku":
-      return "spanB";
+      return [["spanB", condition.spanB], ["base", condition.base], ["conversion", condition.conversion], ["displacement", condition.displacement]];
     case "value_range":
     case "volume_percent":
     case "quote_wall":
     case "quote_totals":
     case "quote_ratio":
-      return "recentBars";
+      return [];
   }
+}
+
+function overlongField(condition: BarCondition, retained: number): { key: FieldKey; limit: number } | null {
+  const excess = conditionNeededBars(condition) - retained;
+  if (excess <= 0) return null;
+  const fields = [...lookbackFields(condition), ["recentBars", condition.recentBars] as const];
+  const [key, value] = fields.reduce((longest, field) => (field[1] > longest[1] ? field : longest));
+  return { key, limit: value > excess ? value - excess : retained };
 }
 
 function parseOptionalEokWon(r: LineReader, enabled: boolean, field: FieldKey, raw: string): number | null {
@@ -849,21 +859,11 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
   }
 }
 
-export function draftNeededBars(line: ConditionDraft): number | null {
-  const { reader, condition } = parseCondition(line);
-  if (Object.keys(reader.errors).length > 0 || !isBarCondition(condition)) return null;
-  return conditionNeededBars(condition);
-}
-
 export function checkCondition(line: ConditionDraft): ConditionCheck {
   const { reader, condition } = parseCondition(line);
   if (Object.keys(reader.errors).length === 0 && isBarCondition(condition) && isMinutePeriod(condition.period)) {
-    const retention = MINUTE_RETENTION[condition.period];
-    const needed = conditionNeededBars(condition);
-    if (needed > retention.bars) {
-      const name = PERIOD_NAME[condition.period];
-      reader.fail(lookbackFieldKey(condition), `${name} 조건은 필요 봉 수(${count(needed)}봉)가 보관한 ${name}(약 ${count(retention.bars)}봉, ${retention.days}거래일)보다 깁니다`);
-    }
+    const overlong = overlongField(condition, MINUTE_RETENTION[condition.period].bars);
+    if (overlong) reader.fail(overlong.key, `${PERIOD_NAME[condition.period]}에서는 ${count(overlong.limit)}보다 크게 할 수 없습니다`);
   }
   return reader.result(condition);
 }

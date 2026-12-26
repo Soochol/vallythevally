@@ -72,7 +72,7 @@
 
 - **허용 목록.** `TIKK_API_OPERATORS`에 계정 ID(base64url)를 쉼표로 이어 적는다. 형식은 `TIKK_API_CATALOG_EDITORS`와 같고, 틀린 값이 있으면 시작하지 않는다. 시작할 때 읽으므로 바꾼 뒤에는 재시작한다. 비어 있으면 운영자가 없다.
 - **포함 관계.** 운영자는 추천 테마 편집자를 포함한다. `TIKK_API_OPERATORS`에만 있는 계정도 카탈로그를 게시한다. 편집자 목록에만 있는 계정은 운영 경로를 열지 못한다.
-- **서비스 상태.** `GET /v1/ops/status`(칸은 `crates/api`)의 `hub` 칸은 `TIKK_API_FEED_INTERNAL_URL`(예: `http://127.0.0.1:8792`)의 `/internal/v1/health`를 읽는다. 경로 없는 루프백 http 주소만 받고, 다른 값이면 시작하지 않는다. 비우거나 2초 안에 답이 없으면 `unknown`이다. 공개 입구에서는 `/internal/*`를 열지 않는다. 새 `hub` 값은 `tikk-api`와 시세 노드를 둘 다 새 판으로 올려야 보인다.
+- **서비스 상태.** `GET /v1/ops/status`(칸은 `crates/api`)의 `hub` 칸은 `TIKK_API_FEED_INTERNAL_URL`(예: `http://127.0.0.1:8792`)의 `/internal/v1/health`를 읽는다. 경로 없는 루프백 http 주소만 받고, 다른 값이면 시작하지 않는다. 비우거나 2초 안에 답이 없으면 `unknown`이다. `/ops`의 서비스 설정에서 고른 실시간 전체 연결 상한과 방문자 몫도 같은 주소의 `/internal/v1/limits`로 보낸다. 주소를 비우면 처음 고르는 상한은 저장되지 않고, 고른 적이 있는 상한은 저장만 되고 적용되지 않는다. 공개 입구에서는 `/internal/*`를 열지 않는다. 새 `hub` 값과 상한 적용은 `tikk-api`와 시세 노드를 둘 다 새 판으로 올려야 된다.
 - **수집 현황.** `GET /v1/ops/collector/{status,coverage,disk}`는 수집 감독 데몬의 상태 API(`crates/collector/src/supervise/status.rs`)를 읽는다. `TIKK_API_COLLECTOR_SOCKET`에 데몬 소켓의 절대 경로를 적는다. 비우면 `404` `not_prepared`다. `tikk-api`를 돌리는 사용자가 그 소켓(권한 600)을 열 수 있어야 한다. 지금 운영 배치는 `tikk-api`가 수집기와 같은 사용자의 user 유닛이고 샌드박스가 없어 이 값만 주면 닿는다. 저장소의 `deploy/multiuser/tikk-api.service`(`DynamicUser=yes`, `ProtectHome=yes`) 배치로 옮길 때만, 수집 사용자로 도는 `systemd-socket-proxyd`가 그룹이 접근할 수 있는 소켓(0660)을 `/run` 아래에 열어 넘기고 `tikk-api`에 `SupplementaryGroups`를 주어야 한다. 데몬이 꺼지면 `coverage`와 `disk`는 `503`이다.
 
 ### 테마 CLI 작업 공간

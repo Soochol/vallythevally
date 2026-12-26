@@ -42,7 +42,8 @@ pub struct OpsStatus {
     pub upstream: OpsCell<OpsUpstream>,
     pub assist: OpsAssist,
     pub hub: OpsCell<OpsHubStatus>,
-    pub visitors: OpsCell<OpsVisitorConnections>,
+    pub connections: OpsCell<OpsConnectionUse>,
+    pub visitors: OpsCell<OpsConnectionUse>,
     #[ts(type = "number")]
     pub generated_at: i64,
 }
@@ -229,18 +230,44 @@ pub struct OpsTapStatus {
 pub struct OpsHubHealth {
     pub hub: u32,
     #[serde(default)]
+    pub connections: Option<u32>,
+    #[serde(default)]
+    pub max_connections: Option<u32>,
+    #[serde(default)]
+    pub rejected_connections: Option<u64>,
+    #[serde(default)]
     pub visitor_connections: Option<u32>,
     #[serde(default)]
     pub max_visitor_connections: Option<u32>,
+    #[serde(default)]
+    pub rejected_visitor_connections: Option<u64>,
     pub stats: OpsHubStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
-pub struct OpsVisitorConnections {
+pub struct OpsConnectionUse {
     pub connections: u32,
     pub limit: u32,
+    #[ts(type = "number")]
+    pub rejected: u64,
+}
+
+pub const MAX_REALTIME_CONNECTIONS: u32 = 1_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OpsRealtimeLimits {
+    pub max_connections: u32,
+    pub max_visitor_connections: u32,
+}
+
+impl OpsRealtimeLimits {
+    pub const fn is_allowed(self) -> bool {
+        0 < self.max_visitor_connections && self.max_visitor_connections < self.max_connections && self.max_connections <= MAX_REALTIME_CONNECTIONS
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -310,4 +337,6 @@ pub struct OpsVisitorAccessChange {
 pub struct OpsServiceSettings {
     pub visitor_access: VisitorAccess,
     pub signup: OpsSignup,
+    pub realtime_limits: Option<OpsRealtimeLimits>,
+    pub realtime_connections_ceiling: u32,
 }

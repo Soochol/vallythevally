@@ -29,6 +29,10 @@
 .ops-control-cap .ui-field-label { color: var(--text-2); font-size: var(--fs-b); line-height: var(--ctl-l); }
 .ops-control-cap .ui-field { min-height: var(--ctl-l); }
 .ops-control-cap > button { flex: none; min-height: var(--ctl-l); }
+.ops-control-limits { display: grid; gap: var(--s2); }
+.ops-control-limit { flex-wrap: wrap; column-gap: var(--s4); }
+.ops-control-limit .ops-control-note { line-height: var(--ctl-l); }
+.ops-control-submit > button { min-height: var(--ctl-l); }
 .ops-control-error { margin: 0; color: var(--warning); font-size: var(--fs-b); }
 .ops-facts { margin: 0; font-size: var(--fs-b); }
 .ops-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--ctl-l); border-top: 1px solid var(--line-subtle); }

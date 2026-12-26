@@ -344,6 +344,27 @@ test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "5m")).toBe(true);
 });
 
+test("분봉 차트의 달력에서 1년보다 이른 날짜를 고르면 1년까지라고 알리고 보던 봉을 그대로 둔다", async ({ page, scenario }) => {
+  scenario.on("/api/bars/jump", (request) => {
+    const q = new URL(request.url()).searchParams;
+    return { body: { symbol: SYMBOL, venue: "combined", period: q.get("period"), date: q.get("date"), bars: [], nextBefore: null, unadjustedDays: [] } };
+  });
+  seed(scenario, [MINUTE]);
+  await ready(page, 1);
+  const chart = chartOf(cell(page, 1));
+  const count = (await chart.getAttribute("data-bar-count"))!;
+  const last = (await chart.getAttribute("data-last-bar-t"))!;
+  await calTrigger(page, 1).click();
+  const cal = jumpCalendar(page);
+  for (let month = 0; month < 13; month++) await cal.getByRole("button", { name: "이전 달", exact: true }).click();
+  await cal.locator('[data-date="2025-10-10"]').click();
+  await expect(toasts(page)).toContainText("2025-10-10 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다");
+  await expect(toasts(page)).not.toContainText("분봉을 받지 못했습니다");
+  await expect(badge(page, 1)).toBeHidden();
+  await expect(chart).toHaveAttribute("data-bar-count", count);
+  await expect(chart).toHaveAttribute("data-last-bar-t", last);
+});
+
 test("받는 동안 대상 차트의 주기를 바꾸면 바꾼 주기의 차트에 뱃지가 없고 옛 응답으로 움직이지 않는다", async ({ page, scenario }) => {
   const held = scenario.hold("/api/bars/jump");
   seed(scenario, [DAILY, MINUTE]);

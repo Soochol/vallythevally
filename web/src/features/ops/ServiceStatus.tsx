@@ -219,7 +219,7 @@ export function ServiceStatus({ status }: { readonly status: OpsStatus }) {
     <div className="ops-status">
       <Attention status={status} />
       <Figures status={status} />
-      <ServiceControls visitors={status.visitors} />
+      <ServiceControls use={status} />
       <div className="ops-columns">
         <div className="ops-column"><SharedData status={status} /></div>
         <div className="ops-column">

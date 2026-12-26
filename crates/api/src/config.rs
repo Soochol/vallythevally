@@ -111,38 +111,41 @@ pub struct ApiConfig {
 
 pub const DEFAULT_OPS_HUB_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_OPS_SOCKET_TIMEOUT: Duration = Duration::from_secs(2);
+pub const DEFAULT_OPS_HUB_LIMITS_INTERVAL: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug)]
 pub struct OperatorConfig {
     pub accounts: HashSet<AccountId>,
-    pub feed_health_url: Option<Url>,
+    pub feed_internal_url: Option<Url>,
     pub collector_socket: Option<std::path::PathBuf>,
     pub catalog_workspace: Option<AccountId>,
     pub hub_timeout: Duration,
     pub socket_timeout: Duration,
+    pub hub_limits_interval: Duration,
 }
 
 impl Default for OperatorConfig {
     fn default() -> Self {
         Self {
             accounts: HashSet::new(),
-            feed_health_url: None,
+            feed_internal_url: None,
             collector_socket: None,
             catalog_workspace: None,
             hub_timeout: DEFAULT_OPS_HUB_TIMEOUT,
             socket_timeout: DEFAULT_OPS_SOCKET_TIMEOUT,
+            hub_limits_interval: DEFAULT_OPS_HUB_LIMITS_INTERVAL,
         }
     }
 }
 
-pub fn parse_feed_health_url(value: &str) -> Result<Url, ConfigError> {
+pub fn parse_feed_internal_url(value: &str) -> Result<Url, ConfigError> {
     let refused = || ConfigError("TIKK_API_FEED_INTERNAL_URL은 경로 없는 루프백 http 주소여야 합니다(예: http://127.0.0.1:8792)".into());
     let url = Url::parse(value).map_err(|_| refused())?;
     let bare = url.path() == "/" && url.query().is_none() && url.fragment().is_none() && url.username().is_empty() && url.password().is_none();
     if url.scheme() != "http" || !is_loopback_ip(&url) || !bare {
         return Err(refused());
     }
-    url.join("internal/v1/health").map_err(|_| refused())
+    url.join("internal/v1/").map_err(|_| refused())
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;

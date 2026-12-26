@@ -1236,6 +1236,7 @@ dependencies = [
  "feed-ingest",
  "futures-util",
  "market-time",
+ "rustix",
  "serde",
  "serde_json",
  "service-env",

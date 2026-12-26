@@ -120,8 +120,8 @@ export function ChartCellOverlays({
       )}
       {status.kind === "ready" && status.historyEnd !== null && (
         <div role="status" className={classNames.historyEnd}>
-          <p>더 이전 봉이 없습니다</p>
-          {status.historyEnd === "intraday" && (
+          <p>{status.historyEnd === "intradayYear" ? "분봉은 최근 1년까지 볼 수 있습니다" : "더 이전 봉이 없습니다"}</p>
+          {status.historyEnd !== "longer" && (
             <button type="button" className="btn btn-sm pointer-events-auto" onClick={onSwitchToDaily}>
               일봉으로 보기
             </button>

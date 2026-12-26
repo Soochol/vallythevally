@@ -3,10 +3,10 @@ import type { OpsAccounts } from "./OpsAccounts";
 import type { OpsAssist } from "./OpsAssist";
 import type { OpsBoard } from "./OpsBoard";
 import type { OpsCell } from "./OpsCell";
+import type { OpsConnectionUse } from "./OpsConnectionUse";
 import type { OpsHubStatus } from "./OpsHubStatus";
 import type { OpsReads } from "./OpsReads";
 import type { OpsScreenerCopy } from "./OpsScreenerCopy";
 import type { OpsUpstream } from "./OpsUpstream";
-import type { OpsVisitorConnections } from "./OpsVisitorConnections";
 
-export type OpsStatus = { accounts: OpsAccounts, reads: OpsReads, sharedData: OpsCell<Array<OpsBoard>>, screenerCopy: OpsCell<OpsScreenerCopy>, upstream: OpsCell<OpsUpstream>, assist: OpsAssist, hub: OpsCell<OpsHubStatus>, visitors: OpsCell<OpsVisitorConnections>, generatedAt: number, };
+export type OpsStatus = { accounts: OpsAccounts, reads: OpsReads, sharedData: OpsCell<Array<OpsBoard>>, screenerCopy: OpsCell<OpsScreenerCopy>, upstream: OpsCell<OpsUpstream>, assist: OpsAssist, hub: OpsCell<OpsHubStatus>, connections: OpsCell<OpsConnectionUse>, visitors: OpsCell<OpsConnectionUse>, generatedAt: number, };

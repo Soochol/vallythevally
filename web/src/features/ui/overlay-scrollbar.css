@@ -1,0 +1,5 @@
+.overlay-scrollbar { position:absolute; top:0; right:0; z-index:var(--z-sticky); box-sizing:border-box; width:calc(var(--scrollbar-w) + 2 * var(--s0)); padding:var(--s0); opacity:0; touch-action:none; transition:opacity var(--dur-fast) var(--ease); }
+.overlay-scrollbar::before { content:""; display:block; height:100%; border-radius:var(--r-pill); background:var(--scrollbar-thumb); }
+:hover > .overlay-scrollbar, .overlay-scrollbar:is([data-scrolling], [data-dragging]) { opacity:1; }
+@media (pointer:coarse) { .overlay-scrollbar { display:none; } }
+@media (prefers-reduced-motion:reduce) { .overlay-scrollbar { transition:none; } }

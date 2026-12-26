@@ -16,7 +16,7 @@ import type { BarInterval } from "./crosshairSync";
 import { cutoffAt, type DayCutoff, stepCutoff } from "./dayCutoff";
 import type { IndicatorLayer } from "./indicators/layer";
 import { isTailChange } from "./indicators/sync";
-import { dayInterval, stepTradingWeekday } from "./jumpDate";
+import { dayInterval, reachesIntradayYear, stepTradingWeekday } from "./jumpDate";
 import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
 import type { JumpableFeed } from "./jumpFeed";
 import { compareEntries, type LegendScheduler } from "./legendScheduler";
@@ -1338,8 +1338,14 @@ export class ChartTimeTravel {
     const tickReplay = this.host.tickReplay();
     const canHitEnd = !tickReplay.isActive() || tickReplay.canLoadPrior();
     const reached = this.host.viewport().soughtPast && canHitEnd && this.host.history()?.nextBefore === null && r !== null && r.from < 0.5;
-    const end: HistoryEnd | null = !reached ? null : isIntraday(view.period) ? "intraday" : "longer";
+    const end = reached ? this.historyEndOf(view.period) : null;
     if (end !== ready.historyEnd) this.patchReady({ historyEnd: end });
+  }
+
+  private historyEndOf(period: Period): HistoryEnd {
+    if (!isIntraday(period)) return "longer";
+    const oldest = this.host.bars()[0];
+    return oldest && reachesIntradayYear(kstDateOf(oldest.t), kstDateOf(nowSeconds())) ? "intradayYear" : "intraday";
   }
 
   onFailed(error: ApiRequestError, clearRaw = true): void {

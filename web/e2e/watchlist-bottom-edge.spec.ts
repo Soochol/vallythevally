@@ -3,6 +3,7 @@ import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
 import { DEFAULT_LAYOUT_ID, expect, firstChart, openChart, type Scenario, test } from "./harness";
+import { expectOverlayScrollbar } from "./overlay-scrollbar";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const makeCodes = (count: number, base = 910_000): string[] =>
@@ -80,3 +81,13 @@ for (const { name, grid } of [
     }).toBeLessThanOrEqual(workspace.y + workspace.height);
   });
 }
+
+test("관심종목이 넘치면 마우스를 올릴 때만 막대가 겹쳐 뜨고 끌면 목록이 움직인다", async ({ page, scenario }) => {
+  const symbols = makeCodes(80);
+  stubSyntheticSymbols(scenario, symbols);
+  scenario.documents.saveWatchlists({ revision: 100, version: 3, lists: [{ id: "L0", name: "목록0", symbols, groups: [{ id: "g0", name: "", symbols }] }] });
+  await openChart(page, "/chart");
+  const cell = panel(page).locator("[data-watch-cell]");
+  await expect(cell.locator("li").first()).toBeVisible();
+  await expectOverlayScrollbar(page, cell.locator("[data-watch-scroller]"), cell.locator("[data-overlay-scrollbar]"));
+});

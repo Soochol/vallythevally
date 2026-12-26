@@ -150,35 +150,47 @@ const LEGAL_REFUSAL = "운영 주체 정보가 채워지기 전에는 가입 상
 
 async function openServiceControls(page: Page) {
   await page.goto("/ops");
-  const section = page.getByRole("main", { name: "운영" }).getByRole("region", { name: "공개와 가입" });
+  const section = page.getByRole("main", { name: "운영" }).getByRole("region", { name: "서비스 설정" });
+  const signup = section.getByRole("form", { name: "가입 상한" });
+  const realtime = section.getByRole("form", { name: "실시간 연결" });
   return {
     section,
     access: (name: string) => section.getByRole("radiogroup", { name: "방문자 공개 범위" }).getByRole("radio", { name, exact: true }),
     gate: (name: string) => section.getByRole("radiogroup", { name: "가입" }).getByRole("radio", { name, exact: true }),
-    cap: section.getByRole("spinbutton", { name: "가입 상한" }),
-    save: section.getByRole("button", { name: "저장" }),
+    cap: signup.getByRole("spinbutton", { name: "가입 상한" }),
+    save: signup.getByRole("button", { name: "저장" }),
+    limit: realtime.getByRole("spinbutton", { name: "실시간 연결 상한" }),
+    share: realtime.getByRole("spinbutton", { name: "방문자 몫" }),
+    saveLimits: realtime.getByRole("button", { name: "저장" }),
+    unapplied: realtime.getByRole("status"),
   };
 }
 
 const settingsWith = (patch: Partial<OpsServiceSettings>): OpsServiceSettings => ({ ...SAMPLE_SERVICE_SETTINGS, ...patch });
 
-test("운영자는 지금 공개 범위·가입 설정과 방문자 실시간 연결 수·상한을 본다", async ({ page, scenario }) => {
+test("운영자는 지금 서비스 설정과 실시간 연결 수·상한·거절 수를 보고 고른 적 없는 상한은 허브가 쓰는 값으로 채워진다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   const controls = await openServiceControls(page);
 
   await expect(controls.access("차트와 실시간")).toBeChecked();
   await expect(controls.gate("열림")).toBeChecked();
   await expect(controls.cap).toHaveValue("50");
-  await expect(controls.section).toContainText("방문자 실시간 연결 12 / 200");
+  await expect(controls.section).toContainText("실시간 연결 41 / 300 · 거절 5");
+  await expect(controls.section).toContainText("방문자 실시간 연결 12 / 200 · 거절 2");
+  await expect(controls.limit).toHaveValue("300");
+  await expect(controls.share).toHaveValue("200");
+  await expect(controls.unapplied).toHaveCount(0);
   await assertNoForbiddenCopy(page, controls.section);
 });
 
 test("연결 수를 모르면 알 수 없음으로 보이고 알 수 없는 항목에 센다", async ({ page, scenario }) => {
-  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, visitors: { state: "unknown" } } } });
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, connections: { state: "unknown" }, visitors: { state: "unknown" } } } });
   const controls = await openServiceControls(page);
 
   await expect(controls.section).toContainText("방문자 실시간 연결 알 수 없음");
-  await expect(page.getByRole("status", { name: "확인할 것" })).toContainText("알 수 없는 항목 5개");
+  await expect(controls.limit).toHaveValue("");
+  await expect(controls.share).toHaveValue("");
+  await expect(page.getByRole("status", { name: "확인할 것" })).toContainText("알 수 없는 항목 6개");
 });
 
 test("가입 상한 0은 없음이 아니라 0으로 보인다", async ({ page, scenario }) => {
@@ -294,12 +306,100 @@ for (const text of ["", "-1", "1.5", "4294967296"]) {
   });
 }
 
+const statusWithLimits = (connections: number, visitors: number) => ({
+  ...SAMPLE_OPS_STATUS,
+  connections: { state: "known" as const, value: { connections: 41, limit: connections, rejected: 5 } },
+  visitors: { state: "known" as const, value: { connections: 12, limit: visitors, rejected: 2 } },
+});
+
+test("실시간 상한과 방문자 몫을 한 번에 저장하면 둘을 함께 보내고 새 상한을 보인다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const chosen = { maxConnections: 500, maxVisitorConnections: 250 };
+  const controls = await openServiceControls(page);
+  await expect(controls.limit).toHaveValue("300");
+  const held = scenario.hold("/v1/ops/realtime-limits");
+
+  await controls.limit.fill("500");
+  await controls.share.fill("250");
+  await controls.saveLimits.click();
+
+  expect((await held.received).postDataJSON()).toEqual(chosen);
+  await expect(controls.saveLimits).toBeDisabled();
+  scenario.reply("/v1/ops/status", { body: statusWithLimits(500, 250) });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ realtimeLimits: chosen }) });
+  held.reply({ body: settingsWith({ realtimeLimits: chosen }) });
+
+  await expect(controls.saveLimits).toBeEnabled();
+  await expect(controls.limit).toHaveValue("500");
+  await expect(controls.share).toHaveValue("250");
+  await expect(controls.section).toContainText("실시간 연결 41 / 500 · 거절 5");
+  await expect(controls.section).toContainText("방문자 실시간 연결 12 / 250 · 거절 2");
+  await expect(controls.unapplied).toHaveCount(0);
+  await expect(controls.section.getByRole("alert")).toHaveCount(0);
+});
+
+test("저장한 상한이 허브에 아직 없으면 적용 대기를 알리고 적용되면 거둔다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ realtimeLimits: { maxConnections: 500, maxVisitorConnections: 200 } }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.limit).toHaveValue("500");
+  await expect(controls.unapplied).toHaveText("아직 적용되지 않았습니다. 1분 안에 다시 적용합니다");
+  await assertNoForbiddenCopy(page, controls.section);
+
+  scenario.reply("/v1/ops/status", { body: statusWithLimits(500, 200) });
+  await page.clock.runFor(11_000);
+
+  await expect(controls.unapplied).toHaveCount(0);
+});
+
+test("허브가 응답하지 않으면 저장한 상한이 적용됐는지 알 수 없다고 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, connections: { state: "unknown" }, visitors: { state: "unknown" } } } });
+  scenario.reply("/v1/ops/service-settings", { body: settingsWith({ realtimeLimits: { maxConnections: 500, maxVisitorConnections: 200 } }) });
+  const controls = await openServiceControls(page);
+
+  await expect(controls.limit).toHaveValue("500");
+  await expect(controls.unapplied).toHaveText("적용됐는지 알 수 없습니다. 실시간 허브가 응답하면 저장한 값을 적용합니다");
+  await assertNoForbiddenCopy(page, controls.section);
+});
+
+for (const [limit, share] of [["1001", "10"], ["20", "20"], ["20", "0"], ["", "10"]] as const) {
+  test(`실시간 상한 "${limit}"과 방문자 몫 "${share}"은 보내지 않고 입력 범위를 알린다`, async ({ page, scenario }) => {
+    setupPublicOpsSession(scenario, { roles: ["operator"] });
+    const controls = await openServiceControls(page);
+    await expect(controls.limit).toHaveValue("300");
+
+    await controls.limit.fill(limit);
+    await controls.share.fill(share);
+    await controls.saveLimits.click();
+
+    await expect(controls.section.getByRole("alert")).toHaveText("방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 1,000까지입니다");
+    expect(scenario.requests.filter((request) => request.method() === "POST" && new URL(request.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
+  });
+}
+
+test("상한 저장이 거절되면 이전 값으로 돌아가고 이유를 알린다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const message = "실시간 허브의 지금 상한을 읽지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도해 주세요";
+  scenario.reply("/v1/ops/realtime-limits", { status: 503, body: { code: "hub_limits_unreadable", message } });
+  const controls = await openServiceControls(page);
+  await expect(controls.limit).toHaveValue("300");
+
+  await controls.limit.fill("500");
+  await controls.share.fill("250");
+  await controls.saveLimits.click();
+
+  await expect(controls.section.getByRole("alert")).toHaveText(`저장하지 못했습니다. ${message}`);
+  await expect(controls.limit).toHaveValue("300");
+  await expect(controls.share).toHaveValue("200");
+});
+
 test("설정을 받지 못해도 상태판은 보인다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   scenario.reply("/v1/ops/service-settings", { status: 500, body: { code: "internal", message: "실패" } });
   const controls = await openServiceControls(page);
 
-  await expect(controls.section).toContainText("공개와 가입 설정을 불러오지 못했습니다");
+  await expect(controls.section).toContainText("서비스 설정을 불러오지 못했습니다");
   await expect(page.getByRole("region", { name: "공용 자료" })).toBeVisible();
 });
 

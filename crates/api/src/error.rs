@@ -57,6 +57,15 @@ impl ApiError {
         Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into(), retry_after_secs: None, retry_at_secs: None }
     }
 
+    pub fn limits_out_of_range(ceiling: u32) -> Self {
+        let message = format!("방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 {ceiling}까지입니다");
+        Self { status: StatusCode::BAD_REQUEST, code: "limits_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub const fn hub_limits_unreadable() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "hub_limits_unreadable", "실시간 허브의 지금 상한을 읽지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도해 주세요")
+    }
+
     pub const fn provider_not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "provider_not_found", "지원하지 않는 로그인 방식입니다")
     }
