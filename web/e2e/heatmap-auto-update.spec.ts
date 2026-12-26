@@ -606,6 +606,32 @@ test("휴대폰 폭에서는 스위치가 보기 설정 시트 안에 있고 업
   await expect(mobileSwitch).toHaveAttribute("aria-checked", "true");
 });
 
+test("휴대폰에서 종목 한 장이 덮는 동안 자동 업데이트 확인이 없고 닫으면 다시 확인한다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: scenario.now });
+  const env = setupAutoUpdateEnv(scenario, {
+    initialThemes: {
+      revision: 100,
+      themes: [{ id: "m-semi", name: "반도체", symbols: ["005930"] }],
+    },
+    catalog: CATALOG_V1,
+    autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
+  });
+  await page.goto("/heatmap?view=list");
+  await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(1);
+  await page.locator(".hm-list-phone-stock").first().click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveAttribute("data-phase", "open");
+  const covered = env.state.catalogGets;
+  await page.clock.fastForward("05:00");
+  await page.waitForLoadState("networkidle");
+  await page.clock.fastForward("05:00");
+  await page.waitForLoadState("networkidle");
+  expect(env.state.catalogGets).toBe(covered);
+  await page.getByRole("button", { name: "종목 닫기", exact: true }).click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveCount(0);
+  await pollSaved(() => env.state.catalogGets).toBeGreaterThan(covered);
+});
+
 test("다른 계정의 localStorage v2 기록이 있어도 현재 계정은 v2 자동 업데이트를 건너뛰지 않는다", async ({ page, scenario }) => {
   const otherAccountRecord = {
     summary: {

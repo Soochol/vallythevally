@@ -231,7 +231,9 @@ export function HeatmapPage() {
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
   const settled = displayBoard !== undefined;
+  const windowVisible = useWindowVisible();
   const autoUpdate = useHeatmapAutoUpdate({
+    windowVisible,
     publicMode,
     desktop,
     settled,
@@ -243,7 +245,6 @@ export function HeatmapPage() {
   });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
-  const windowVisible = useWindowVisible();
   const leasedCodes = useMemo(
     () => zoomedSection?.symbols ?? (publicMode ? [] : codes),
     [zoomedSection, publicMode, codes],

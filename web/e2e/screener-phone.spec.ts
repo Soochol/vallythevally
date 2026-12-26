@@ -370,3 +370,33 @@ test("휴대폰에서 조건 하나만 골라 고치는 동안 맞는 종목 수
   await expect(phoneRows(page).first()).toBeVisible();
   await expect(phoneRows(page).first()).toContainText("2위");
 });
+
+test("종목 한 장이 덮는 동안 스크리너 주기 조회가 없고 닫으면 다시 잇는다", async ({ scenario, screener, page }) => {
+  const start = Date.parse("2026-11-09T10:00:00+09:00");
+  await page.clock.install({ time: start });
+  screener.showStatus(readyStatus());
+  await store(scenario, [{ ...screenOf("live", "실시간 식"), conditions: [{ kind: "new_high", period: "D", recentBars: 5, field: "high", n: 20 }] }]);
+  let polls = 0;
+  scenario.on("/api/screener/live", () => {
+    polls += 1;
+    return { body: { token: "0000000000000001.000000000000000a", cadence: "snapshot", nextCheckAt: start / 1000 + 31 * polls, result: allResult() } };
+  });
+  await page.goto("/?screen=find&section=screener");
+  await expect(phoneRows(page).first()).toBeVisible();
+  const elapse = async () => {
+    for (let i = 0; i < 4; i += 1) {
+      await page.clock.runFor(32_000);
+      await page.waitForLoadState("networkidle");
+    }
+  };
+  await elapse();
+  await phoneRows(page).first().click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveAttribute("data-phase", "open");
+  const covered = polls;
+  expect(covered).toBeGreaterThan(1);
+  await elapse();
+  expect(polls).toBe(covered);
+  await page.getByRole("button", { name: "종목 닫기", exact: true }).click();
+  await expect(page.getByTestId("phone-stock-sheet")).toHaveCount(0);
+  await expect.poll(() => polls).toBeGreaterThan(covered);
+});
