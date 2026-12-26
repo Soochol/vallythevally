@@ -6,7 +6,7 @@ import { APP_ORIGIN, seedVaultKeys, showDirectMeta, test as directTest } from ".
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import { ACK_OK } from "./fixtures/kiwoom-direct/synthetic";
-import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, expectMarketWithoutOps, setupPublicOpsSession } from "./fixtures/operator/opsData";
 import {
   BIG_POWER,
   createJournalSampleDay,
@@ -375,9 +375,7 @@ test("차단: 비운영자 세션은 /ops 접근 시 작업 영역으로 이동�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ops");
 
-  await expect(page).toHaveURL(/\/$/);
-  const rail = page.getByRole("navigation", { name: "옆 막대" });
-  await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
+  await expectMarketWithoutOps(page);
 
   const statusCode = await page.evaluate(async () => (await fetch("/v1/ops/status")).status);
   expect(statusCode).toBe(404);

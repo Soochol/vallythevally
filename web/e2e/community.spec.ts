@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { COMMUNITY_DISCLAIMER } from "../src/api/community";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
-import { SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
+import { expectMarketWithoutOps, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { cell, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
@@ -126,10 +126,11 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
     });
     const nonOpPage = await nonOpContext.newPage();
     await nonOpPage.goto("/chart");
+    await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "히트맵" })).toBeVisible();
     await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
     await nonOpPage.goto("/");
+    await expectMarketWithoutOps(nonOpPage);
     await expect(nonOpPage.getByRole("navigation", { name: "사이트 메뉴" })).toHaveCount(0);
-    await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
   } finally {
     await nonOpContext.close();
   }

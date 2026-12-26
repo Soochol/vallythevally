@@ -618,6 +618,7 @@ test("실시간에서 켠 호가 지표가 남아도 차트만 연 등급은 닫
   expect(closedReads(scenario, "charts")).toEqual([]);
 });
 
+const ACCESS_WATCH_MS = 30_000;
 const LOGIN_NOTICE = "로그인하면 실시간으로 볼 수 있습니다";
 
 async function visitLive(page: Page, scenario: Scenario, hub: FakeFeedHub): Promise<void> {
@@ -627,9 +628,24 @@ async function visitLive(page: Page, scenario: Scenario, hub: FakeFeedHub): Prom
   await expect.poll(() => hub.open().length).toBe(1);
 }
 
+async function passAccessWatch(page: Page): Promise<void> {
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/server-mode");
+  await page.clock.fastForward(ACCESS_WATCH_MS);
+  await (await answered).finished();
+}
+
+async function changeAccessWithinMinute(page: Page, scenario: Scenario, access: VisitorAccess): Promise<void> {
+  scenario.publicMode.visitorAccess = access;
+  await passAccessWatch(page);
+  await passAccessWatch(page);
+}
+
 async function expectNoClosedReads(page: Page, scenario: Scenario, hub: FakeFeedHub, access: VisitorAccess): Promise<void> {
   scenario.requests.length = 0;
-  await page.clock.runFor(90_000);
+  for (let watch = 0; watch < 2; watch += 1) {
+    await page.clock.runFor(20_000);
+    await passAccessWatch(page);
+  }
   expect(closedReads(scenario, access)).toEqual([]);
   expect(pathsOf(scenario)).not.toContain("/v1/visitor-tickets");
   expect(hub.open()).toHaveLength(0);
@@ -647,16 +663,14 @@ test("열린 화면은 범위를 차트만으로 낮추면 60초 안에 로그�
   await closeAdd(page);
   await expect.poll(() => pathsOf(scenario).some((path) => path.endsWith("/fresh-walls"))).toBe(true);
 
-  scenario.publicMode.visitorAccess = "charts";
-  await page.clock.runFor(60_000);
+  await changeAccessWithinMinute(page, scenario, "charts");
 
   for (const id of ["book", "trades", "program"]) await expect(canvasWindow(page, id)).toContainText(LOGIN_NOTICE);
   await expect(chartFrame(page, 2).locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" })).toContainText("로그인 필요");
   await expect.poll(() => hub.open().length).toBe(0);
   await expectNoClosedReads(page, scenario, hub, "charts");
 
-  scenario.publicMode.visitorAccess = "realtime";
-  await page.clock.runFor(60_000);
+  await changeAccessWithinMinute(page, scenario, "realtime");
 
   await expect(canvasWindow(page, "book")).not.toContainText(LOGIN_NOTICE);
   await expect.poll(() => hub.open().length).toBe(1);
@@ -676,8 +690,7 @@ test("호가 복기를 재생하는 중에 범위를 낮추면 복기를 끝내�
   await page.keyboard.press("Space");
   await expect(bar).toHaveAttribute("data-mode", "tick");
 
-  scenario.publicMode.visitorAccess = "charts";
-  await page.clock.runFor(60_000);
+  await changeAccessWithinMinute(page, scenario, "charts");
 
   await expect(bar).toHaveCount(0);
   await expect(canvasWindow(page, "book")).toContainText(LOGIN_NOTICE);
@@ -687,8 +700,7 @@ test("호가 복기를 재생하는 중에 범위를 낮추면 복기를 끝내�
 test("열린 화면은 범위를 닫힘으로 낮추면 첫 화면으로 가고 허브를 끊는다", async ({ page, scenario, hub }) => {
   await visitLive(page, scenario, hub);
 
-  scenario.publicMode.visitorAccess = "closed";
-  await page.clock.runFor(60_000);
+  await changeAccessWithinMinute(page, scenario, "closed");
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
@@ -703,8 +715,7 @@ for (const lowered of ["charts", "closed"] as const) {
     await expect(page).toHaveURL(/\/$/);
     expect(hub.open()).toHaveLength(1);
 
-    scenario.publicMode.visitorAccess = lowered;
-    await page.clock.runFor(60_000);
+    await changeAccessWithinMinute(page, scenario, lowered);
 
     await expect.poll(() => hub.open().length).toBe(0);
     expect(pathsOf(scenario).filter((path) => path === "/v1/visitor-tickets")).toHaveLength(1);
@@ -721,8 +732,7 @@ test("차트를 연 적 없는 시장 화면도 범위가 닫히면 60초 안에
   const nav = page.getByRole("navigation", { name: "상단 메뉴" });
   await expect(nav.getByRole("link", { name: "차트" })).toBeVisible();
 
-  scenario.publicMode.visitorAccess = "closed";
-  await page.clock.runFor(60_000);
+  await changeAccessWithinMinute(page, scenario, "closed");
 
   await expect(nav.getByRole("link", { name: "차트" })).toHaveCount(0);
   scenario.requests.length = 0;
