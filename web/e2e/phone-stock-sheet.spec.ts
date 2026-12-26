@@ -11,6 +11,7 @@ import {
   expectTouchTargets,
   openPhonePlace,
   PHONE,
+  PHONE_LANDSCAPE,
   phoneChoice,
   phoneView,
 } from "./phone";
@@ -505,6 +506,17 @@ for (const width of [360, 390] as const) {
   }
 }
 
+test("저장된 주기의 칸은 360 폭에서 열자마자 보인다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    localStorage.setItem("vally.phone.state", JSON.stringify({ period: "M" }));
+  });
+  await page.goto("/?screen=stock&code=005930");
+  const pressed = sheet(page).locator(".phone-chart-period-nav [aria-pressed='true']");
+  await expect(pressed).toHaveText("월");
+  await expect(pressed).toBeInViewport({ ratio: 1 });
+});
+
 test("이동평균이 폭보다 많으면 범례를 가로로 밀어 보고 스크롤 막대는 보이지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript((base) => {
@@ -532,6 +544,34 @@ test("이동평균이 폭보다 많으면 범례를 가로로 밀어 보고 스�
   expect(metrics.scrolled).toBeGreaterThan(0);
   expect(metrics.bar).toBe(0);
   expect(metrics.lastRight).toBeLessThanOrEqual(metrics.right + 0.5);
+});
+
+test.describe("844×390 가로", () => {
+  test.use(PHONE_LANDSCAPE);
+
+  test("머리와 하단 메뉴 없이 차트와 차트 도구만 보이고 뒤로 가기로 닫힌다", async ({ page, scenario }) => {
+    seedWatchlist(scenario);
+    await page.goto("/?screen=watch");
+    await openFromWatch(page);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    await expect(sheet(page).getByTestId("phone-stock-header")).toHaveCount(0);
+    await expect(sheet(page).getByTestId("phone-site-header")).toHaveCount(0);
+    await expect(sheet(page).getByRole("tablist", { name: "종목 하단 메뉴" })).toHaveCount(0);
+    await expect(handle(page)).toHaveCount(0);
+    const toolbar = sheet(page).locator(".phone-chart-toolbar");
+    for (const name of ["지표", "가격 알림선", "그리기", "차트 이미지 내려받기", "호가 띠", "세로로"]) {
+      await expect(toolbar.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    expect((await page.getByTestId("phone-stock-chart-stage").boundingBox())!.height).toBeGreaterThanOrEqual(300);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page, { allow: [".chart-legend button", "[data-indicator-row] button"] });
+
+    await toolbar.getByRole("button", { name: "호가 띠", exact: true }).click();
+    await expect(page.getByTestId("phone-stock-landscape-book")).toBeVisible();
+    await page.goBack();
+    await expectClosed(page);
+    await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
+  });
 });
 
 test("바탕이 실시간을 다시 붙일 때까지 히트맵 구독도 내려간다", async ({ page, scenario }) => {

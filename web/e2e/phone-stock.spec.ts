@@ -197,7 +197,7 @@ test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
   expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);
 
-  await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
+  await page.getByTestId("phone-stock-header").getByRole("button", { name: "종목 검색", exact: true }).click();
   await expect(searchDialog).toBeVisible();
   await searchDialog.getByRole("combobox").fill("005930");
   await searchDialog.getByRole("option").filter({ hasText: "005930" }).first().click();

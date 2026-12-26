@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { isPastViewPeriod } from "../../chart/jumpBadge";
@@ -15,7 +15,17 @@ import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stor
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { CalendarIcon, CameraIcon, ChevronIcon, ClockIcon, IndicatorIcon, PenIcon, TargetIcon } from "../../ui/icons";
+import {
+  BookIcon,
+  CalendarIcon,
+  CameraIcon,
+  ChevronIcon,
+  ClockIcon,
+  CollapseIcon,
+  IndicatorIcon,
+  PenIcon,
+  TargetIcon,
+} from "../../ui/icons";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -26,6 +36,11 @@ import { CellJumpCalendar } from "../workspace/ChartJumpChip";
 const QUICK_CALENDAR_CHIPS = ["D", "W", "M"] as const satisfies readonly CalendarPeriod[];
 const EXTRA_CALENDAR_PERIODS = ["Q", "Y"] as const satisfies readonly CalendarPeriod[];
 
+export interface LandscapeTools {
+  readonly book: { readonly open: boolean; readonly onToggle: () => void } | null;
+  readonly onPortrait: () => void;
+}
+
 export interface PhoneChartToolbarProps {
   readonly cellId: WindowId;
   readonly symbol: SymbolCode;
@@ -34,10 +49,20 @@ export interface PhoneChartToolbarProps {
   readonly drawingActive: boolean;
   readonly indicatorCount: number;
   readonly alertLineCount: number;
+  readonly landscape: LandscapeTools | null;
   readonly onOpenIndicators: () => void;
   readonly onOpenPriceAlert: () => void;
   readonly onSelectPeriod: (period: Period) => void;
   readonly onToggleDrawing: () => void;
+}
+
+function revealPressedChip(nav: HTMLElement) {
+  const chip = nav.querySelector("[aria-pressed='true']");
+  if (chip === null || nav.clientWidth === 0) return;
+  const frame = nav.getBoundingClientRect();
+  const box = chip.getBoundingClientRect();
+  if (box.left < frame.left) nav.scrollLeft -= frame.left - box.left;
+  else if (box.right > frame.right) nav.scrollLeft += box.right - frame.right;
 }
 
 export function PhoneChartToolbar({
@@ -48,6 +73,7 @@ export function PhoneChartToolbar({
   drawingActive,
   indicatorCount,
   alertLineCount,
+  landscape,
   onOpenIndicators,
   onOpenPriceAlert,
   onSelectPeriod,
@@ -56,6 +82,17 @@ export function PhoneChartToolbar({
   const [moreOpen, setMoreOpen] = useState(false);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const periodNavRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const nav = periodNavRef.current;
+    if (nav === null) return;
+    revealPressedChip(nav);
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(() => revealPressedChip(nav));
+    resize.observe(nav);
+    return () => resize.disconnect();
+  }, [period]);
 
   const jumpBadge = useJumpBadge(cellId);
   const calOpen = useJumpCalendarOpen(cellId);
@@ -123,7 +160,7 @@ export function PhoneChartToolbar({
 
   return (
     <div className="phone-chart-toolbar" data-testid="phone-chart-toolbar">
-      <nav aria-label="봉 주기" className="phone-chart-period-nav">
+      <nav ref={periodNavRef} aria-label="봉 주기" className="phone-chart-period-nav">
         <button
           type="button"
           data-period-chip="minute"
@@ -216,17 +253,19 @@ export function PhoneChartToolbar({
         >
           <TargetIcon size={18} />
         </button>
-        <button
-          type="button"
-          className="phone-stock-icon-btn phone-chart-tool-btn"
-          data-testid="phone-replay-toggle"
-          aria-label="복기"
-          aria-pressed={replayActive}
-          disabled={!replayAvailable}
-          onClick={toggleReplay}
-        >
-          <ClockIcon size={16} />
-        </button>
+        {landscape === null && (
+          <button
+            type="button"
+            className="phone-stock-icon-btn phone-chart-tool-btn"
+            data-testid="phone-replay-toggle"
+            aria-label="복기"
+            aria-pressed={replayActive}
+            disabled={!replayAvailable}
+            onClick={toggleReplay}
+          >
+            <ClockIcon size={16} />
+          </button>
+        )}
         <button
           type="button"
           className="phone-stock-icon-btn phone-chart-tool-btn"
@@ -235,6 +274,27 @@ export function PhoneChartToolbar({
         >
           <CameraIcon size={16} />
         </button>
+        {landscape !== null && landscape.book !== null && (
+          <button
+            type="button"
+            className="phone-stock-icon-btn phone-chart-tool-btn"
+            aria-label="호가 띠"
+            aria-pressed={landscape.book.open}
+            onClick={landscape.book.onToggle}
+          >
+            <BookIcon size={16} />
+          </button>
+        )}
+        {landscape !== null && (
+          <button
+            type="button"
+            className="phone-stock-icon-btn phone-chart-tool-btn"
+            aria-label="세로로"
+            onClick={landscape.onPortrait}
+          >
+            <CollapseIcon size={16} />
+          </button>
+        )}
       </div>
 
       {showCalendarAction && calOpen && (

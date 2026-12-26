@@ -475,7 +475,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "mk-card-head",
   "mk-ma-spark-head",
   "phone-flow-stream-head",
-  "phone-stock-landscape-head",
   "sys-head",
   "tm-card-head",
 ];
@@ -726,7 +725,6 @@ export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
   "/src/ui/DialogParts.tsx": "대화 상자 바탕",
   "/src/features/drawings/DrawingTextEditor.tsx": "차트 위 글자 자리에서 바로 고치는 칸",
-  "/src/features/phone/PeriodChips.tsx": "휴대폰",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
   "/src/features/workspace/ChartJumpChip.tsx": "풍선 도움말(role=tooltip)",
   "/src/features/indicator-command/IndicatorWindow.tsx": "지표·차트 설정 탭 두 개가 머리이고 바닥 줄은 탭마다 다름",

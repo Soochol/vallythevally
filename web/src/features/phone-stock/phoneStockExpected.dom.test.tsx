@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -177,12 +177,16 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
     expect(header()).toEqual(TRADED);
   });
 
-  it("가로 화면 머리도 예상체결가와 등락률을 *와 함께 보인다", async () => {
+  it("가로 화면은 머리 없이 차트 도구 줄만 두고 호가 띠와 세로로를 그 줄에 둔다", async () => {
     const portrait = matchMedia;
     vi.stubGlobal("matchMedia", (query: string) => ({ ...portrait(query), matches: query === PHONE_LANDSCAPE_QUERY }));
-    const hub = await openStock();
-    await hub.expected(at("08:55:01"), 35_700);
-    expect(screen.getByTestId("phone-stock-landscape-head").textContent).toContain("35,700*예상체결+2.00%");
+    await openStock();
+    expect(screen.queryByTestId("phone-stock-header")).toBeNull();
+    const toolbar = screen.getByTestId("phone-chart-toolbar");
+    expect(within(toolbar).getByRole("button", { name: "호가 띠" })).toBeTruthy();
+    expect(within(toolbar).queryByRole("button", { name: "복기" })).toBeNull();
+    await press("세로로");
+    expect(screen.getByTestId("phone-stock-header")).toBeTruthy();
   });
 
   it.each(["수급", "정보", "호가"])("%s 탭에서 첫 체결 뒤 머리는 새 체결가와 전일 대비를 따라간다", async (tab) => {
