@@ -1,15 +1,11 @@
 import type { Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
-import { expect, test, type Scenario } from "./harness";
+import { expect, installPausedClock, openChart, test, type Scenario } from "./harness";
 import { tokenColor } from "./window-probes";
 
 const quote = (symbol: string, price: number, changeRate: number): Quote => ({ symbol, price, change: Math.round(price * changeRate / 100), changeRate, volume: 1_000_000, t: 1794186000, source: "realtime", venue: "combined" });
 const note = (page: Page) => page.getByTestId("session-note");
 const chip = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("topbar-clock");
-
-async function pauseClock(page: Page) {
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 3000));
-}
 
 const fullTime = async (page: Page): Promise<string> => /\d\d:\d\d:\d\d/.exec((await chip(page).getAttribute("title")) ?? "")![0];
 const expectTime = (page: Page, time: string) => expect(chip(page)).toHaveAttribute("title", new RegExp(`^KST ${time} `));
@@ -53,9 +49,8 @@ test.describe("장 시작 08:59:40", () => {
   test.use({ clockStart: "20261109085940", viewport: { width: 1440, height: 900 } });
 
   test("정규장까지 숫자를 세고 09:00:00에 장 시작 안내를 1.5초 보인 뒤 거둔다", async ({ page, scenario }) => {
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:59:50");
@@ -77,9 +72,8 @@ test.describe("장 시작 08:59:40", () => {
 
   test("움직임 줄이기에서도 같은 안내가 나온다", async ({ page, scenario }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await advanceTo(page, "08:59:55");
     await expect(note(page)).toHaveAttribute("data-moment", "countdown");
     await advanceTo(page, "09:00:00");
@@ -91,9 +85,8 @@ test.describe("동시호가 진입", () => {
   test.use({ clockStart: "20261109084945", viewport: { width: 1440, height: 900 } });
 
   test("08:50:00에 예상체결가 안내를 3초 보인 뒤 거둔다", async ({ page, scenario }) => {
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
     await expect(note(page)).toHaveText("동시호가 · 예상체결가로 보입니다");
@@ -111,9 +104,8 @@ test.describe("장 마감 15:29:45", () => {
     watch(scenario, ["005930", "000660", "035420"], [quote("005930", 70_100, 1.59), quote("000660", 180_000, 2.01), quote("035420", 200_000, -0.58)]);
     scenario.reply("/api/symbols/000660", { body: { code: "000660", name: "SK하이닉스", kind: "common", market: "kospi", nxtEnabled: true } });
     scenario.reply("/api/symbols/035420", { body: { code: "035420", name: "NAVER", kind: "common", market: "kospi", nxtEnabled: true } });
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장후 동시호가");
     await advanceTo(page, "15:30:00");
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("애프터마켓");
@@ -131,9 +123,8 @@ test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
 
   test("동시호가 진입 안내와 정규장 카운트다운, 장 시작 안내가 나오지 않는다", async ({ page, scenario }) => {
     closeToday(scenario);
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await advanceTo(page, "08:50:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
@@ -154,9 +145,8 @@ test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
   test("15:30 뒤에도 마감 요약 토스트가 나오지 않는다", async ({ page, scenario }) => {
     closeToday(scenario);
     watch(scenario, ["005930"], [quote("005930", 70_100, 1.59)]);
-    await page.clock.install({ time: scenario.now });
-    await page.goto("/chart");
-    await pauseClock(page);
+    await installPausedClock(page, scenario.now);
+    await openChart(page);
     await advanceTo(page, "15:30:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");

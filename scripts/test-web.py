@@ -652,6 +652,7 @@ class E2eRulesTest(unittest.TestCase):
         "info setTimeout": ("a.spec.ts", "test.info().setTimeout(1);\n", 1, "그룹별"),
         "split test setTimeout": ("a.spec.ts", "test\n  .setTimeout(1);\n", 1, "그룹별"),
         "backtick serial": ("a.spec.ts", "test.describe.configure({ mode: `serial` });\n", 1, "scenario"),
+        "pauseAt": ("a.spec.ts", "await page.clock.install();\nawait page.clock.pauseAt(now + 1000);\n", 2, "pauseClock"),
         "configure timeout": ("a.spec.ts", "test.describe.configure({\n  timeout: 120_000,\n});\n", 1, "그룹별"),
     }
 

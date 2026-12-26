@@ -1,13 +1,13 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, test, withFirstChart } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const AWAY = { x: 700, y: 450 };
 
 async function open(page: Page) {
-  await page.goto("/chart?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -30,7 +30,7 @@ test("마우스를 올린 단추는 툴팁을 띄우지 않으면서 기본 titl
   const tip = page.getByRole("tooltip");
   expect(await description("button", "종목·창·지표·명령 찾기")).toBe("종목 검색 (/)");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await search.hover();
   await expect(search).not.toHaveAttribute("title");
   await page.clock.runFor(1000);
@@ -64,7 +64,7 @@ test("글자와 같은 title은 호버에서도 초점에서도 툴팁과 접근
   await expect(quarter).toHaveAttribute("title", "분기");
   expect(await description("button", "분기")).toBe("");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await quarter.hover();
   await expect(quarter).not.toHaveAttribute("title");
   expect(await description("button", "분기")).toBe("");
@@ -126,7 +126,7 @@ test("마우스를 올린 동안 화면이 쓴 aria-description은 title이 바�
   });
   const probe = page.getByRole("button", { name: "툴팁 시험 단추", exact: true });
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await probe.hover();
   await expect(probe).not.toHaveAttribute("title");
   await probe.evaluate((node) => node.setAttribute("aria-description", "화면 설명"));
@@ -156,7 +156,7 @@ test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 호�
   const probe = page.getByRole("button", { name: "툴팁 시험 단추", exact: true });
   const tip = page.getByRole("tooltip");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await probe.hover();
   await expect(probe).not.toHaveAttribute("title");
   await page.clock.runFor(1000);
@@ -212,7 +212,7 @@ test("차트 지표 범례의 이름에는 툴팁이 뜨지 않고 단추에는 
   expect(label).not.toBe("");
   const tip = page.getByRole("tooltip");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await name.hover();
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
@@ -265,7 +265,7 @@ test("중첩된 title 요소의 자식에 마우스를 올리면 조상의 기�
   const inner = page.getByTestId("nested-tip-inner");
   const tip = page.getByRole("tooltip");
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await inner.hover();
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);

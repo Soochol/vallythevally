@@ -304,6 +304,23 @@ export async function navigateUntilResponse(page: Page, apiPath: string, navigat
   }
 }
 
+async function stopClockAt(page: Page, wallMs: number): Promise<void> {
+  await page.clock.setFixedTime(wallMs);
+  await page.clock.pauseAt(wallMs);
+}
+
+export async function installPausedClock(page: Page, wallMs: number): Promise<void> {
+  await stopClockAt(page, wallMs);
+  await page.clock.setSystemTime(wallMs);
+}
+
+export async function pauseClock(page: Page): Promise<void> {
+  const running = await page.evaluate(() => ({ wallMs: Date.now(), ticks: performance.now() }));
+  await stopClockAt(page, running.wallMs);
+  const stoppedTicks = await page.evaluate(() => performance.now());
+  await page.clock.setSystemTime(Math.round(running.wallMs + stoppedTicks - running.ticks));
+}
+
 export const openChart = (page: Page, url = "/chart") => navigateUntilResponse(page, "/api/bars", () => page.goto(url));
 
 export const reloadChart = (page: Page) => navigateUntilResponse(page, "/api/bars", () => page.reload());

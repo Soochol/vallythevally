@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
-import { cell, chartPeriods, expect, test } from "./harness";
+import { cell, chartPeriods, expect, openChart, pauseClock, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const AWAY = { x: 700, y: 450 };
 
 async function open(page: Page) {
-  await page.goto("/chart?symbol=005930");
+  await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -16,7 +16,7 @@ const dayButton = (page: Page) => chartPeriods(page).getByRole("button", { name:
 test("마우스를 올려도 툴팁은 뜨지 않고 기본 title만 숨기며 초점에서는 툴팁이 뜬다", async ({ page }) => {
   await page.clock.install();
   await open(page);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   const tip = page.getByRole("tooltip");
   const search = searchButton(page);
   const day = dayButton(page);
@@ -51,7 +51,7 @@ test("단축키가 있는 명령의 툴팁은 이름만 보인다", async ({ pag
 test("키보드 포커스는 기다리지 않고 툴팁을 띄운다", async ({ page }) => {
   await page.clock.install();
   await open(page);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await searchButton(page).focus();
   await expect(page.getByRole("tooltip")).toHaveText("종목 검색");
 });

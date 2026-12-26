@@ -6,7 +6,7 @@ import { serveEmptyTrades } from "./fixtures/empty-trades";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
-import { activateWindow, chartOf, pollSaved } from "./harness";
+import { activateWindow, chartOf, openChart, pauseClock, pollSaved } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -41,7 +41,7 @@ function seed(scenario: Scenario, symbols: string[], groups?: WatchGroup[]) {
 }
 
 async function open(page: Page, symbol = "005930") {
-  await page.goto(`/chart?symbol=${symbol}`);
+  await openChart(page, `/chart?symbol=${symbol}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(row(page, "086520").first()).toContainText("에코프로");
   await expect(row(page, "005935").first()).toContainText("삼성전자우");
@@ -101,7 +101,7 @@ test("누르고 있는 동안 줄 표시만 따라가고 떼면 그 종목으로
   await open(page);
   await expect(row(page, "000660")).toContainText("SK하이닉스");
   await pressHead(page, 4);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await page.keyboard.down("ArrowDown");
   await showsSymbol(page, "에코프로");
   await page.keyboard.down("ArrowDown");
@@ -121,7 +121,7 @@ test("누르고 있다가 0.15초 멈추면 떼지 않아도 그 종목으로 �
   await page.clock.install();
   await open(page);
   await pressHead(page, 4);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await page.keyboard.down("ArrowDown");
   await page.keyboard.down("ArrowDown");
   await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
@@ -307,7 +307,7 @@ test("미연결 관심종목에서 방향키를 누르고 있다 떼면 마지�
   await open(page, "005930");
   await expect(row(page, "000660")).toContainText("SK하이닉스");
   await pressHead(page, 4);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await pauseClock(page);
   await page.keyboard.down("ArrowDown");
   await expect(main(page, "005930")).toHaveAttribute("aria-current", "true");
   await page.keyboard.down("ArrowDown");

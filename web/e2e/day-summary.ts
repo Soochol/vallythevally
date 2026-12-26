@@ -1,7 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Scenario } from "./harness";
-
-const PAUSE_LEAD_MS = 3_000;
+import { pauseClock, type Scenario } from "./harness";
 
 const daySummaryRequests = (scenario: Scenario, symbol: string): number =>
   scenario.requests.filter((request) => new URL(request.url()).pathname === `/api/symbols/${symbol}/day-summary`).length;
@@ -10,7 +8,7 @@ export async function daySummariesAfterChart(page: Page, scenario: Scenario, sym
   const chartSummary = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/symbols/${symbol}/day-summary`);
   await openChart();
   await (await chartSummary).finished();
-  await page.clock.pauseAt(await page.evaluate((lead) => Date.now() + lead, PAUSE_LEAD_MS));
+  await pauseClock(page);
   const askedByChart = daySummaryRequests(scenario, symbol);
   return () => daySummaryRequests(scenario, symbol) - askedByChart;
 }

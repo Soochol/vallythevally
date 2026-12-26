@@ -7,5 +7,9 @@
     "pending-frame-series.spec.ts": 1,
     "system-settings-kiwoom.spec.ts": 0,
     "win-manage.spec.ts": 0
+  },
+  "pauseAt": {
+    "call-auction-head.spec.ts": 1,
+    "win-order.spec.ts": 2
   }
 }

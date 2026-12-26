@@ -12,6 +12,7 @@ STANDARD = "docs/e2e-tests.md"
 FIX_STATE_WAIT = "상태·이벤트를 기다리거나(`expect`, `expect.poll`, `scenario.hold`), 시간 경과를 보는 시험은 `page.clock`, 실제 시간이 필요하면 `harness.ts`의 `fixedWait(page, ms, 이유)`를 쓴다"
 FIX_FRESH_STATE = "시험마다 `scenario` fixture로 상태를 새로 만든다(`fullyParallel`)"
 FIX_SPLIT = "30초 예산을 넘는 시험은 그룹별 시험으로 나눈다(PR #447 방식)"
+FIX_CLOCK_RACE = "흐르는 시계가 정한 시각을 먼저 지나치면 실패한다. 처음부터 멈추려면 `harness.ts`의 `installPausedClock(page, 시각)`, 흐르던 시계를 멈추려면 `pauseClock(page)`를 쓴다"
 
 RULES = {
     "waitForTimeout": {"pattern": re.compile(r"waitForTimeout\b"), "files": lambda path: path != "harness.ts", "fix": FIX_STATE_WAIT},
@@ -19,6 +20,7 @@ RULES = {
     "beforeAll-afterAll": {"pattern": re.compile(r"\b(beforeAll|afterAll)\b"), "files": lambda path: True, "fix": FIX_FRESH_STATE},
     "module-variable": {"pattern": re.compile(r"^(export\s+)?(let|var)\s", re.MULTILINE), "files": lambda path: path.endswith(".spec.ts"), "fix": FIX_FRESH_STATE},
     "test-timeout": {"pattern": re.compile(r"\btest\s*\.\s*(setTimeout|slow)\s*\(|\b(testInfo|info|test\s*\.\s*info\s*\(\s*\))\s*\.\s*setTimeout\s*\(|\bdescribe\.configure\s*\([^;]*?\btimeout\b"), "files": lambda path: True, "fix": FIX_SPLIT},
+    "pauseAt": {"pattern": re.compile(r"\bpauseAt\b"), "files": lambda path: path != "harness.ts", "fix": FIX_CLOCK_RACE},
 }
 
 
