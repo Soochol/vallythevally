@@ -4,7 +4,7 @@ use super::sqlite_writer::Verdict;
 use super::{SignupGate, SignupSettings};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
-use contract::ops::{OpsAssistChange, OpsAssistSettings, OpsRealtimeLimits, OpsSignup, VisitorAccess};
+use contract::ops::{OpsAssistCalls, OpsAssistChange, OpsAssistSettings, OpsFeedLimits, OpsMailLimit, OpsRealtimeLimits, OpsSignup, VisitorAccess};
 use contract::ticket::AccountId;
 use sqlx::SqliteConnection;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -87,6 +87,23 @@ async fn assist_override_in(connection: &mut SqliteConnection) -> Result<AssistO
     Ok(row.map_or_else(AssistOverride::default, |(enabled, daily_budget_micros)| AssistOverride { enabled, daily_budget_micros }))
 }
 
+async fn feed_limits_in(connection: &mut SqliteConnection) -> Result<Option<OpsFeedLimits>, sqlx::Error> {
+    let row: Option<(Option<u32>, Option<u32>, Option<u32>)> = sqlx::query_as("SELECT visitor_symbols, visitor_connections_per_address, connections_per_account FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    let Some((Some(visitor_symbols), Some(visitor_connections_per_address), Some(connections_per_account))) = row else { return Ok(None) };
+    Ok(Some(OpsFeedLimits { visitor_symbols, visitor_connections_per_address, connections_per_account }))
+}
+
+async fn assist_calls_in(connection: &mut SqliteConnection) -> Result<Option<OpsAssistCalls>, sqlx::Error> {
+    let row: Option<(Option<u32>, Option<u32>)> = sqlx::query_as("SELECT assist_day_calls, assist_month_calls FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    let Some((Some(day_calls), Some(month_calls))) = row else { return Ok(None) };
+    Ok(Some(OpsAssistCalls { day_calls, month_calls }))
+}
+
+async fn mail_limit_in(connection: &mut SqliteConnection) -> Result<Option<OpsMailLimit>, sqlx::Error> {
+    let stored: Option<Option<u32>> = sqlx::query_scalar("SELECT mail_daily_limit FROM service_settings WHERE singleton = 1").fetch_optional(connection).await?;
+    Ok(stored.flatten().map(|daily_limit| OpsMailLimit { daily_limit }))
+}
+
 async fn write_signup_in(connection: &mut SqliteConnection, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
         .bind(settings.gate.as_str())
@@ -147,6 +164,84 @@ impl SqliteStore {
                     .execute(&mut *connection)
                     .await?;
                 record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::RealtimeLimitsChanged { from: stored.unwrap_or(configured), to: limits }).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+
+    pub async fn feed_limits(&self) -> Result<Option<OpsFeedLimits>, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        feed_limits_in(&mut connection).await
+    }
+
+    pub async fn set_feed_limits(&self, limits: OpsFeedLimits, configured: OpsFeedLimits, editor: SettingsEditor, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = feed_limits_in(connection).await?;
+                if stored == Some(limits) {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, visitor_symbols, visitor_connections_per_address, connections_per_account) VALUES (1, $1, $2, $3, $4, $5) ON CONFLICT (singleton) DO UPDATE SET visitor_symbols = EXCLUDED.visitor_symbols, visitor_connections_per_address = EXCLUDED.visitor_connections_per_address, connections_per_account = EXCLUDED.connections_per_account, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(limits.visitor_symbols)
+                    .bind(limits.visitor_connections_per_address)
+                    .bind(limits.connections_per_account)
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::FeedLimitsChanged { from: stored.unwrap_or(configured), to: limits }).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+
+    pub async fn assist_calls(&self) -> Result<Option<OpsAssistCalls>, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        assist_calls_in(&mut connection).await
+    }
+
+    pub async fn set_assist_calls(&self, calls: OpsAssistCalls, configured: OpsAssistCalls, editor: SettingsEditor, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = assist_calls_in(connection).await?;
+                if stored == Some(calls) {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, assist_day_calls, assist_month_calls) VALUES (1, $1, $2, $3, $4) ON CONFLICT (singleton) DO UPDATE SET assist_day_calls = EXCLUDED.assist_day_calls, assist_month_calls = EXCLUDED.assist_month_calls, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(calls.day_calls)
+                    .bind(calls.month_calls)
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::AssistCallsChanged { from: stored.unwrap_or(configured), to: calls }).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+    }
+
+    pub async fn mail_limit(&self) -> Result<Option<OpsMailLimit>, sqlx::Error> {
+        let mut connection = self.readers.acquire().await?;
+        mail_limit_in(&mut connection).await
+    }
+
+    pub async fn set_mail_limit(&self, limit: OpsMailLimit, configured: OpsMailLimit, editor: SettingsEditor, now_ms: i64) -> Result<(), sqlx::Error> {
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let stored = mail_limit_in(connection).await?;
+                if stored == Some(limit) {
+                    return Ok(Verdict::Commit(()));
+                }
+                sqlx::query("INSERT INTO service_settings (singleton, signup, updated_at, mail_daily_limit) VALUES (1, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET mail_daily_limit = EXCLUDED.mail_daily_limit, updated_at = EXCLUDED.updated_at")
+                    .bind(SignupGate::default().as_str())
+                    .bind(now_ms.div_euclid(1000))
+                    .bind(limit.daily_limit)
+                    .execute(&mut *connection)
+                    .await?;
+                record_change_in(connection, editor.account, now_ms, editor.device_key, AuditEvent::MailLimitChanged { from: stored.unwrap_or(configured), to: limit }).await?;
                 Ok(Verdict::Commit(()))
             })
         })

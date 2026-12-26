@@ -1,3 +1,4 @@
+use contract::ops::OpsUsageCeilings;
 use axum::Json;
 use axum::http::header::RETRY_AFTER;
 use axum::http::{HeaderValue, StatusCode};
@@ -68,7 +69,26 @@ impl ApiError {
     }
 
     pub const fn assist_key_missing() -> Self {
-        Self::new(StatusCode::CONFLICT, "assist_key_missing", "이 서버에는 AI 공급자 키가 없어 켤 수 없습니다")
+        Self::new(StatusCode::CONFLICT, "assist_key_missing", "이 서버에는 AI 공급자 키가 없어 바꿀 수 없습니다")
+    }
+
+    pub fn feed_limits_out_of_range(ceilings: OpsUsageCeilings) -> Self {
+        let message = format!("방문자 종목은 1에서 {}까지, 같은 주소의 방문자 연결은 1에서 {}까지, 계정당 연결은 1에서 {}까지입니다", ceilings.visitor_symbols, ceilings.visitor_connections_per_address, ceilings.connections_per_account);
+        Self { status: StatusCode::BAD_REQUEST, code: "feed_limits_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub fn assist_calls_out_of_range(ceilings: OpsUsageCeilings) -> Self {
+        let message = format!("하루 횟수는 1에서 {}까지, 한 달 횟수는 1에서 {}까지이고, 하루 횟수는 한 달 횟수보다 클 수 없습니다", ceilings.assist_day_calls, ceilings.assist_month_calls);
+        Self { status: StatusCode::BAD_REQUEST, code: "assist_calls_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub fn mail_limit_out_of_range(ceilings: OpsUsageCeilings) -> Self {
+        let message = format!("24시간 발송 수는 1에서 {}까지입니다", ceilings.mail_daily);
+        Self { status: StatusCode::BAD_REQUEST, code: "mail_limit_out_of_range", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub const fn mail_server_missing() -> Self {
+        Self::new(StatusCode::CONFLICT, "mail_server_missing", "이 서버에는 메일 서버 설정이 없어 바꿀 수 없습니다")
     }
 
     pub const fn hub_limits_unreadable() -> Self {

@@ -18,12 +18,12 @@ const CLIENT_IP_HEADER: &str = "cf-connecting-ip";
 const CONNECT: &str = "?link";
 
 #[derive(Default)]
-struct Outbox {
+pub(crate) struct Outbox {
     sent: Mutex<Vec<Arc<LoginMail>>>,
     failing: Mutex<Option<Quota>>,
 }
 
-struct Recorder(Arc<Outbox>);
+pub(crate) struct Recorder(pub(crate) Arc<Outbox>);
 
 impl LoginMailer for Recorder {
     fn send(&self, mail: LoginMail) -> MailFuture<'_> {
@@ -38,7 +38,7 @@ impl LoginMailer for Recorder {
 }
 
 impl Outbox {
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         self.sent.lock().unwrap().len()
     }
 
