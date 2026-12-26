@@ -603,7 +603,7 @@ test("봉 주기 글자에 마우스를 올리면 옆 아이콘 단추와 같은
   await openChart(page);
   const backgroundOf = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
   const periods = chartPeriods(page);
-  const icon = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
+  const icon = chartFrame(page).getByRole("button", { name: "지표·설정", exact: true });
   await icon.hover();
   await expect.poll(() => backgroundOf(icon)).not.toBe("rgba(0, 0, 0, 0)");
   const hovered = await icon.evaluate(async (element) => {
