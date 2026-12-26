@@ -274,3 +274,20 @@ test("휴대폰 PhoneWatchMemoRow도 색·농도·효과·아이콘 색·Lucide 
   await waitFor(() => expect(rowEl.querySelector("svg")).not.toBeNull());
   expect(rowEl.querySelector("svg")!.style.color).not.toBe("");
 });
+
+test("연 메모를 다른 탭이 고치면 새 글자를 보이고, 색을 골라도 옛 글자로 덮지 않는다", () => {
+  seedList([{ id: "g1", name: "옛 글자", symbols: ["005930"] }]);
+  renderMemoHarness("g1");
+  const name = () => useWatchlistStore.getState().lists[0]!.groups[0]!.name;
+  const input = () => screen.getByRole<HTMLInputElement>("textbox", { name: "메모 글자" });
+  fireEvent.change(input(), { target: { value: "내 글자 " } });
+  expect(input().value).toBe("내 글자 ");
+  act(() => {
+    const list = useWatchlistStore.getState().lists[0]!;
+    useWatchlistStore.getState().load([{ ...list, groups: [{ ...list.groups[0]!, name: "새 글자" }] }]);
+  });
+  expect(input().value).toBe("새 글자");
+  fireEvent.click(screen.getByRole("button", { name: "기본 파랑" }));
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.color).toBeDefined();
+  expect(name()).toBe("새 글자");
+});

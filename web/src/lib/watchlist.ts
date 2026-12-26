@@ -410,7 +410,7 @@ export interface MemoContent {
   readonly iconTint?: boolean | undefined;
 }
 
-const memoText = (typed: string): string => [...typed.trim()].slice(0, MAX_WATCH_MEMO).join("").trim();
+export const memoText = (typed: string): string => [...typed.trim()].slice(0, MAX_WATCH_MEMO).join("").trim();
 
 export function editMemo(list: Watchlist, id: string, patch: MemoContent): Watchlist {
   const current = list.groups.find((g) => g.id === id);

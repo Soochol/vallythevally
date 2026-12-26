@@ -198,18 +198,24 @@ const returnToTab = () => {
 };
 const mine: Screen = { ...high, id: "d", conditions: [{ kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: "a", output: { from: "variable", name: "신호" }, test: { kind: "holds" } }] };
 
-test("내 지표 조건이 있으면 탭으로 돌아올 때 다른 탭이 고친 조건식을 읽는다", async () => {
-  const server = screensServer({ screens: [mine], revision: 1 });
+test.each([["있는", mine], ["없는", high]])("내 지표 조건이 %s 목록도 탭으로 돌아올 때 한 번 다시 읽어 다른 탭이 고친 조건식을 보인다", async (_, screen) => {
+  const server = screensServer({ screens: [screen], revision: 1 });
   const { stop } = await watchScreens();
-  server.saveElsewhere([{ ...mine, name: "고친 이름" }]);
+  const second = await watchScreens();
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  const before = vi.mocked(fetch).mock.calls.length;
+  server.saveElsewhere([{ ...screen, name: "고친 이름" }]);
   returnToTab();
   await vi.waitFor(() => expect(client.getQueryData(screensQuery.queryKey)).toEqual(server.stored()));
+  expect(vi.mocked(fetch).mock.calls.length - before).toBe(1);
+  second.stop();
   stop();
 });
 
-test("내 지표 조건이 없으면 탭으로 돌아와도 조건식 목록을 다시 요청하지 않는다", async () => {
-  screensServer({ screens: [high], revision: 1 });
-  const { stop } = await watchScreens();
+test("로그인 전이라 거절된 조건식 목록은 탭으로 돌아와도 다시 요청하지 않는다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "signed_out", message: "로그인이 필요합니다" } }), { status: 401 })));
+  const stop = new QueryObserver(client, screensQuery).subscribe(() => {});
+  await vi.waitFor(() => expect(client.getQueryState(screensQuery.queryKey)?.status).toBe("error"));
   returnToTab();
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(fetch).toHaveBeenCalledTimes(1);
