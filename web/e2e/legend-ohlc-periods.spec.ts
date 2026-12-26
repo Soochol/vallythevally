@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { Period } from "../src/api/generated/Period";
 import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../src/chart/settings";
-import { formatPercent, formatPrice } from "../src/lib/format";
+import { formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, type Scenario, test, withFirstChart } from "./harness";
@@ -34,10 +34,18 @@ function makeSeries(period: Period, count: number): Bar[] {
 }
 
 function expectedOhlc(bar: Bar, prev: Bar) {
-  const entries = [["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const;
+  const price = (value: number) => formatPrice(value, false);
+  const priceChange = (value: number) => formatPercent(((value - prev.c) / prev.c) * 100);
+  const entries = [
+    ["시", price(bar.o), bar.o, prev.c, priceChange(bar.o)],
+    ["고", price(bar.h), bar.h, prev.c, priceChange(bar.h)],
+    ["저", price(bar.l), bar.l, prev.c, priceChange(bar.l)],
+    ["종", price(bar.c), bar.c, prev.c, priceChange(bar.c)],
+    ["량", formatVolume(bar.v), bar.v, prev.v, `${bar.v > prev.v ? "+" : ""}${formatUnsignedPercent((bar.v / prev.v) * 100)}`],
+  ] as const;
   return {
-    texts: entries.map(([label, value]) => `${label}${formatPrice(value, false)} (${formatPercent(((value - prev.c) / prev.c) * 100)})`),
-    classes: entries.map(([, value]) => (value > prev.c ? "text-up" : value < prev.c ? "text-down" : "text-text-2")),
+    texts: entries.map(([label, text, , , change]) => `${label}${text} (${change})`),
+    classes: entries.map(([, , value, base]) => (value > base ? "text-up" : value < base ? "text-down" : "text-text-2")),
   };
 }
 
@@ -139,7 +147,7 @@ for (const showLegend of [true, false]) {
     const changes = ohlcSpans(page).locator("span");
     const topMargin = () => page.evaluate(() => window.chartProbe.chart.priceScale("right").options().scaleMargins.top);
     const expectChangesHidden = async () => {
-      await expect(changes).toHaveCount(4);
+      await expect(changes).toHaveCount(5);
       for (const change of await changes.all()) await expect(change).toBeHidden();
       for (const value of await ohlcSpans(page).all()) await expect(value).toBeVisible();
     };

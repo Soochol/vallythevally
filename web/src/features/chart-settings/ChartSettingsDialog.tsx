@@ -171,8 +171,8 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       </PopGroup>
       <PopGroup label="표시">
         <PopToggles>
-          <PopToggle label="범례" title="현재가·지표·비교 종목 범례를 표시. 종목명·주기·봉 값(시·고·저·종)은 항상 보임" checked={settings.showLegend} onChange={(on) => setShowLegend(cellId, on)} />
-          <PopToggle label="봉 값 옆 등락률" title="차트에 마우스를 올린 동안 시·고·저·종 옆에 직전 봉 종가 대비 % · 모든 봉 주기에 유지" checked={settings.showOhlcChange} onChange={(on) => setShowOhlcChange(cellId, on)} />
+          <PopToggle label="범례" title="현재가·지표·비교 종목 범례를 표시. 종목명·주기·봉 값(시·고·저·종·량)은 항상 보임" checked={settings.showLegend} onChange={(on) => setShowLegend(cellId, on)} />
+          <PopToggle label="봉 값 옆 등락률" title="차트에 마우스를 올린 동안 시·고·저·종 옆에 직전 봉 종가 대비 %, 량 옆에 직전 봉 거래량을 100%로 본 비율 · 모든 봉 주기에 유지" checked={settings.showOhlcChange} onChange={(on) => setShowOhlcChange(cellId, on)} />
           <PopToggle label="캔들을 지표 위에" title="이동평균·볼린저·일목 등 가격 패널 지표 위에 캔들을 그림" checked={settings.candlesOnTop} onChange={(on) => setCandlesOnTop(cellId, on)} />
           <PopToggle label="가격만 축에 맞춤" title="가격 패널 지표를 제외하고 캔들 가격만으로 Y축 자동 범위를 맞춤" checked={settings.scalePriceOnly} onChange={(on) => setScalePriceOnly(cellId, on)} />
           <PopToggle label="가로 격자선" title="가격 축 눈금에 맞춘 가로선" checked={settings.showHorzGrid} onChange={(on) => setShowHorzGrid(cellId, on)} />
