@@ -583,7 +583,12 @@ impl DrawFunction {
     }
 
     pub fn from_name(name: &str) -> Option<DrawFunction> {
-        DrawFunction::ALL.into_iter().find(|f| f.name() == name)
+        match name {
+            "mark" => Some(DrawFunction::Mark),
+            "fill" => Some(DrawFunction::Fill),
+            "alert" => Some(DrawFunction::Alert),
+            _ => None,
+        }
     }
 
     pub(crate) fn params(self) -> &'static [&'static str] {

@@ -225,3 +225,10 @@ fn new_functions_land_on_the_pane_their_unit_belongs_to() {
     let signed: Vec<_> = drawn("plot(whale_net, \"a\")\nplot(cum_day(whale_net), \"b\")\nplot(since(close > open, whale_net), \"c\")\n").layout().looks.iter().map(|l| (l.tone, l.view)).collect();
     assert_eq!(signed, [(Tone::Sign, View::Bar), (Tone::Sign, View::Line), (Tone::Sign, View::Line)]);
 }
+
+#[test]
+fn every_drawing_function_is_found_by_its_own_name() {
+    for function in script::builtins::DrawFunction::ALL {
+        assert_eq!(script::builtins::DrawFunction::from_name(function.name()), Some(function));
+    }
+}

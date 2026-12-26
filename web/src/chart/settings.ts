@@ -855,9 +855,9 @@ export function addIndicator(
   };
 }
 
-/** 같은 종류 안에서만 바꾼다. 놓인 패널은 그대로다. */
 export type IndicatorPatch = Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">> & { alertsOff?: true | undefined };
 
+/** 같은 종류 안에서만 바꾼다. 놓인 패널은 그대로다. */
 export function updateIndicator(s: ChartSettings, id: string, patch: IndicatorPatch): ChartSettings {
   const saved = patch.spec ? { ...patch, spec: storedSpec(patch.spec) } : patch;
   const indicators = s.indicators.map((i) => (i.id === id && (!patch.spec || patch.spec.kind === i.spec.kind) ? patched(i, saved) : i));
