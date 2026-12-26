@@ -179,6 +179,7 @@ test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그�
           selectTab: () => {},
           keyTab: () => false,
           pressTab: () => {},
+          pressGroupHead: () => {},
           contextTab: () => {},
           grabbed: null,
           sorting: null,
@@ -241,7 +242,7 @@ test("창 틀·도크 패널·도크 탭은 dragover를 기다리지 않고 drag
         group={{ kind: "group", id: "g1", tabs: [cell0], active: cell0 }}
         rect={{ x: 0, y: 0, w: 400, h: 300 }}
         number={1}
-        interaction={{ selectTab: () => {}, keyTab: () => false, pressTab: () => {}, contextTab: () => {}, grabbed: null, sorting: null }}
+        interaction={{ selectTab: () => {}, keyTab: () => false, pressTab: () => {}, pressGroupHead: () => {}, contextTab: () => {}, grabbed: null, sorting: null }}
         maximized={false}
         onToggleMaximize={() => {}}
       />

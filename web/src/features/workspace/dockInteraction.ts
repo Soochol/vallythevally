@@ -367,16 +367,17 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
 
   const press = (event: GesturePress, window: WindowState, operation: Operation) => {
     if (!enabled || event.button !== 0 || !event.isPrimary || gesture.current().kind !== "idle" || !space) return;
-    const grabButton = operation.kind === "float-move" ? windowGrabButton(event.target) : null;
+    const grabButton = operation.kind === "float-move" || operation.kind === "dock-tab" ? windowGrabButton(event.target) : null;
     if (operation.kind === "float-move" && grabButton === null && isInteractiveTarget(event.target)) return;
     const pressed = event.currentTarget as HTMLElement;
     const area = workArea(space.area.w, space.area.h);
     const state = useLayoutStore.getState();
     if (!area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const tabOp = isTabOperation(operation);
-    const capture = tabOp ? root.current! : grabButton ?? pressed;
-    const tab = tabOp ? pressed.parentElement : null;
-    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip: tab ? event.clientX - tab.getBoundingClientRect().left : 0, tabWidth: tab?.offsetWidth ?? 0 };
+    const capture = grabButton ?? (tabOp ? root.current! : pressed);
+    const tab = tabOp ? (grabButton ? document.getElementById(`window-tab-${window.id}`) : pressed)?.parentElement ?? null : null;
+    const grip = tab ? (grabButton ? tab.offsetWidth / 2 : event.clientX - tab.getBoundingClientRect().left) : 0;
+    const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip, tabWidth: tab?.offsetWidth ?? 0 };
     focusWithoutActivation(grabButton ?? pressed);
     gesture.begin(start);
     if (!tabOp) {
@@ -517,6 +518,10 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
         return;
       }
       press(event, window, { kind: "dock-tab" });
+    },
+    pressGroupHead: (event: globalThis.PointerEvent, id: WindowId) => {
+      const window = windows.find((candidate) => candidate.id === id);
+      if (window && windowGrabButton(event.target)) press(event, window, { kind: "dock-tab" });
     },
     contextTab,
     keyTab,

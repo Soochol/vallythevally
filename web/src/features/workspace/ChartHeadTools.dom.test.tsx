@@ -170,6 +170,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       selectTab: () => {},
       keyTab: () => false,
       pressTab: () => {},
+      pressGroupHead: () => {},
       contextTab: () => {},
       grabbed: null,
       sorting: null,

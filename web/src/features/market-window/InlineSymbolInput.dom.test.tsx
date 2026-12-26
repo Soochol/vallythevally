@@ -497,47 +497,22 @@ describe("InlineSymbolInput", () => {
     });
   });
 
-  it("편집 전 종목명 버튼은 code와 name이 있을 때만 드래그 가능하고 클릭은 인라인 검색을 연다", () => {
+  it("종목명 버튼은 종목이 있든 없든 창을 잡는 자리이고 종목을 끌지 않는다", () => {
     const client = createClient();
     const { rerender } = render(
       <QueryClientProvider client={client}>
         <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" testId="chart-sym" />
       </QueryClientProvider>,
     );
-
-    const trigger = screen.getByTestId("chart-sym");
-    expect(trigger.getAttribute("draggable")).toBe("true");
-
-    const setData = vi.fn();
-    const dataTransfer = { effectAllowed: "none", setData, setDragImage: vi.fn() };
-    fireEvent.dragStart(trigger, { dataTransfer });
-    expect(setData).toHaveBeenCalledWith(
-      SYMBOL_DRAG_MIME,
-      JSON.stringify({ code: "005930", name: "삼성전자", sourceWindow: windowId("cell-0") }),
-    );
-    expect(useSymbolDragStore.getState().payload).toEqual({
-      code: "005930",
-      name: "삼성전자",
-      sourceWindow: windowId("cell-0"),
-    });
-    expect(screen.queryByTestId("chart-sym-input")).toBeNull();
-
-    fireEvent.dragEnd(trigger);
-    expect(useSymbolDragStore.getState().payload).toBeNull();
+    expect(screen.getByTestId("chart-sym").hasAttribute("data-window-grab")).toBe(true);
+    expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
 
     rerender(
       <QueryClientProvider client={client}>
         <InlineSymbolInput windowId={windowId("cell-0")} code={null} name={null} placeholder="종목 미선택" testId="chart-sym" />
       </QueryClientProvider>,
     );
-    expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
-
-    rerender(
-      <QueryClientProvider client={client}>
-        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name={null} testId="chart-sym" />
-      </QueryClientProvider>,
-    );
-    expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
+    expect(screen.getByTestId("chart-sym").hasAttribute("data-window-grab")).toBe(true);
   });
 
   it("F2: 최근 본 종목 행을 활성 관심종목으로 드롭해 그룹이 바뀌고 dragend 없이 drop이 끝나도 팝오버와 topLayer가 즉시 정리된다", () => {

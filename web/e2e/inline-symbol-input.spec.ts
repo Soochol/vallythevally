@@ -410,7 +410,7 @@ async function hoverDrag(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height / 2);
 }
 
-test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 앤 드롭해 관심종목과 다른 창에 넣을 수 있다", async ({ page, scenario }) => {
+test("인라인 종목 검색 결과 행을 드래그 앤 드롭해 관심종목과 다른 창에 넣을 수 있다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...layout,
@@ -449,9 +449,12 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   const watchGroupHead = watchPanel.locator("[data-memo-row]").filter({ has: page.getByRole("button", { name: "메모 관찰", exact: true }) });
 
   const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
-  await expect(chartTrigger).toHaveAttribute("draggable", "true");
-  await expect(chartTrigger).toHaveCSS("cursor", "grab");
-  await chartTrigger.dragTo(dropArea);
+  await chartTrigger.click();
+  await page.getByTestId("inline-symbol-input").fill("삼성전자");
+  const samsungOption = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="005930"]');
+  await expect(samsungOption).toBeVisible();
+  await expect(samsungOption).not.toHaveAttribute("data-stale");
+  await samsungOption.dragTo(dropArea);
   await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as ReturnType<typeof scenario.documents.watchlists>).lists[0]!.symbols).toEqual(["005930"]);
   await expect(watchPanel.locator('li[data-code="005930"]')).toBeVisible();
   await expect(page.getByTestId("inline-symbol-input")).toHaveCount(0);

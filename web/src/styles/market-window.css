@@ -315,8 +315,8 @@ button.mw-card-row:hover { background:var(--hover); }
 .hl-sound-note { margin:var(--ctrl-gap-s) 0 0; color:var(--text-3); font-size:var(--ctrl-fs-sub); line-height:1.4; }
 
 .inline-sym-trigger { display:inline-block; padding:0; border:0; border-radius:var(--r-s); background:transparent; color:inherit; font:inherit; line-height:inherit; text-align:left; cursor:pointer; transition:background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.inline-sym-trigger[draggable="true"] { cursor:grab; }
-.inline-sym-trigger[draggable="true"]:active { cursor:grabbing; }
+.inline-sym-trigger[data-window-grab] { cursor:grab; }
+.inline-sym-trigger[data-window-grab]:active { cursor:grabbing; }
 .inline-sym-trigger:hover { background:var(--hover); box-shadow:0 0 0 2px var(--hover); }
 .mw-head .inline-sym-trigger { display:inline-flex; align-items:center; height:var(--ctl-s); }
 .inline-sym-chart { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

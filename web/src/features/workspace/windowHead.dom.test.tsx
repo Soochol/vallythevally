@@ -20,7 +20,7 @@ const CHART = windowId("cell-0");
 const SECOND_CHART = windowId("cell-1");
 const LAST_CHART_REASON = "차트 창은 하나 이상 있어야 합니다";
 const HOSTS: readonly Host[] = ["window", "dock"];
-const TAB_INTERACTION = { selectTab: () => {}, keyTab: () => false, pressTab: () => {}, contextTab: () => {}, grabbed: null, sorting: null };
+const TAB_INTERACTION = { selectTab: () => {}, keyTab: () => false, pressTab: () => {}, pressGroupHead: () => {}, contextTab: () => {}, grabbed: null, sorting: null };
 
 function seed(extra: readonly WindowState[] = []) {
   const layout = structuredClone(DEFAULT_LAYOUT);
