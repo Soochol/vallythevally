@@ -11,7 +11,7 @@ import { useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
 import { addButton } from "../indicator-dialog/compareForm";
-import { isDrawable } from "../indicator-dialog/customConfig";
+import { drawsNothing, isDrawable, nothingToDraw } from "../indicator-dialog/customConfig";
 import { useValidator } from "../indicator-dialog/IndicatorSettingsForm";
 import { PopSearchField } from "../overlay/PopoverFrame";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -135,6 +135,10 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
     }
     const plan = planOf(row);
     if (plan === null) {
+      if (row.kind === "custom" && drawsNothing(row.entry)) {
+        useSelectionStore.getState().showToast(nothingToDraw(row.entry.name));
+        return;
+      }
       if (row.kind === "custom") useCustomIndicatorPanel.getState().openCode({ kind: "mine", indicatorId: row.entry.id, configId: null, cellId });
       return;
     }
@@ -220,6 +224,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
           {row.entry.description && <span className="ind-find-desc">{row.entry.description}</span>}
           {row.entry.definition?.params.map((param) => <span key={param.id} className="tabular-nums">{param.value}</span>)}
           {!isDrawable(row.entry) && <span>고칠 곳 있음</span>}
+          {drawsNothing(row.entry) && <span>그릴 것 없음</span>}
         </span>
         {tail}
       </li>;

@@ -117,7 +117,8 @@ export function removeDrawn(source: string, label: string, accepts: Accepts): st
   const { from, to } = statementOf(source, plot);
   const change: CodeChange = to < source.length ? { from, to: to + 1, insert: "" } : { from: Math.max(0, from - 1), to, insert: "" };
   const next = applyChanges(source, [change]);
-  return keptValid(source, next, accepts) ? next : source;
+  const stillDraws = codeCalls(next).some((call) => Object.hasOwn(LABEL_AT, call.name));
+  return stillDraws && keptValid(source, next, accepts) ? next : source;
 }
 
 export interface AddedPlot {

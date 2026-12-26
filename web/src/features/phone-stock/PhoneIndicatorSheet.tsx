@@ -5,7 +5,7 @@ import { type IndicatorKind, KINDS, QUICK_MA_PERIODS } from "../../chart/indicat
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
 import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
-import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
+import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneStockStore } from "./store";
 
@@ -76,7 +76,7 @@ function PhoneCustomIndicator({ entry }: { entry: LibraryEntry }) {
         onClick={() => usePhoneStockStore.getState().toggleCustomIndicator(entry)}
       >
         <span>{entry.name}</span>
-        <span className="phone-stock-ind-state">{config ? "켜짐" : "꺼짐"}</span>
+        <span className="phone-stock-ind-state">{config ? "켜짐" : drawsNothing(entry) ? "그릴 것 없음" : "꺼짐"}</span>
       </button>
       {config && params.map((param) => <PhoneParam key={param.key} configId={config.id} param={param} />)}
     </>

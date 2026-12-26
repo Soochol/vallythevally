@@ -2,7 +2,7 @@ import { initialColorsFor, KINDS, QUICK_MA_PERIODS, type IndicatorKind, type Ind
 import type { MaMethod } from "../../api/generated/MaMethod";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { LibraryEntry } from "../../stores/customIndicators";
-import { customConfigsOf, isDrawable } from "../indicator-dialog/customConfig";
+import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { checkForm, draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import type { MemoryKey } from "./memory";
@@ -115,5 +115,5 @@ export function planCustom(indicators: readonly IndicatorConfig[], entry: Librar
   const memory = `custom:${entry.id}` as const;
   const last = remembered(memory);
   if (last.length > 0) return { type: "restore", forget: memory, configs: last };
-  return isDrawable(entry) ? { type: "add", ...newCustomIndicator(entry, indicators) } : null;
+  return isDrawable(entry) && !drawsNothing(entry) ? { type: "add", ...newCustomIndicator(entry, indicators) } : null;
 }
