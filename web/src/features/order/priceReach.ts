@@ -49,7 +49,7 @@ export const reachWord = (reach: Reach): string => (reach === "above" ? "오르�
 export const stopWord = (side: OrderSide): string => reachWord(requiredReach("stop_limit", side));
 
 export function slackLimit(side: OrderSide, trigger: number, slackTenths: number, rule: TickRule, bounds: PriceBounds): number {
-  const thousandths = trigger * (side === "buy" ? 1000 + slackTenths : 1000 - slackTenths);
+  const thousandths = Math.round(trigger * (side === "buy" ? 1000 + slackTenths : 1000 - slackTenths));
   const tick = tickSize(thousandths / 1000, rule);
   const steps = thousandths / (tick * 1000);
   return clampPrice((side === "buy" ? Math.ceil(steps) : Math.floor(steps)) * tick, bounds);
@@ -59,8 +59,7 @@ export function slackTenthsOf(side: OrderSide, trigger: number, limit: number, r
   const candidates = [DEFAULT_SLACK_TENTHS, ...Array.from({ length: MAX_SLACK_TENTHS + 1 }, (_, tenths) => tenths)];
   const exact = candidates.find((tenths) => slackLimit(side, trigger, tenths, rule, bounds) === limit);
   if (exact !== undefined) return exact;
-  const gap = side === "buy" ? limit - trigger : trigger - limit;
-  return Math.max(0, Math.min(MAX_SLACK_TENTHS, Math.round((gap * 1000) / trigger)));
+  return ((side === "buy" ? limit - trigger : trigger - limit) * 1000) / trigger;
 }
 
 export interface ReachOrderInput {

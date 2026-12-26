@@ -889,6 +889,14 @@ describe("moveOrder", () => {
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([stopSell], 174_100, 175_000);
   });
 
+  it("keeps the limit of an order made elsewhere at its own distance", () => {
+    const wide = { ...stopSell, price: 160_000 };
+    const { sink, market, commands } = setup();
+    market.open = [wide];
+    commands.moveOrder(wide, 189_000, "stock", bounds);
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([wide], 168_000, 189_000);
+  });
+
   it("amends a resting order with a plain price", () => {
     const { sink, commands } = setup();
     commands.moveOrder(limitBuy, 185_000, "stock", bounds);

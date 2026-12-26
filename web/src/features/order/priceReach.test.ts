@@ -71,9 +71,25 @@ describe("slackTenthsOf", () => {
     expect(slackTenthsOf("buy", 5_000, 5_030, "stock", NO_BOUNDS)).toBe(5);
   });
 
-  it("falls back to the nearest ratio within 0 to 3%", () => {
-    expect(slackTenthsOf("buy", 100_000, 110_000, "stock", NO_BOUNDS)).toBe(30);
-    expect(slackTenthsOf("buy", 100_000, 99_000, "stock", NO_BOUNDS)).toBe(0);
+  it.each([
+    ["buy", 100_000, 105_000, 101_000, 106_100],
+    ["sell", 90_000, 80_000, 89_000, 79_100],
+    ["buy", 100_000, 99_000, 101_000, 100_000],
+    ["sell", 90_000, 91_000, 89_000, 89_900],
+  ] as const)("keeps the own ratio of a %s stop %i/%i outside 0 to 3%% when it moves to %i", (side, trigger, limit, to, moved) => {
+    expect(slackLimit(side, to, slackTenthsOf(side, trigger, limit, "stock", NO_BOUNDS), "stock", NO_BOUNDS)).toBe(moved);
+  });
+
+  it("gives back the stored limit for an own ratio at the same stop price", () => {
+    for (const [side, trigger, limit] of [["buy", 70_000, 73_500], ["sell", 70_000, 66_500], ["buy", 90_000, 100_000], ["sell", 30_000, 27_350]] as const) {
+      expect(slackLimit(side, trigger, slackTenthsOf(side, trigger, limit, "stock", NO_BOUNDS), "stock", NO_BOUNDS)).toBe(limit);
+    }
+  });
+
+  it("still stays inside the daily price limits with an own ratio", () => {
+    const bounds = { lower: 70_000, upper: 130_000 };
+    expect(slackLimit("buy", 125_000, slackTenthsOf("buy", 100_000, 110_000, "stock", bounds), "stock", bounds)).toBe(130_000);
+    expect(slackLimit("sell", 75_000, slackTenthsOf("sell", 90_000, 80_000, "stock", bounds), "stock", bounds)).toBe(70_000);
   });
 });
 
