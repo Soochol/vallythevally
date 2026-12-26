@@ -137,11 +137,10 @@
 
 .phone-stock-price-group {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--s2);
-  min-width: 0;
 }
 
 .phone-stock-price-value {
@@ -171,8 +170,10 @@
 
 .phone-stock-price-tools {
   display: flex;
-  flex: none;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .phone-stock-tool-btn {
@@ -220,13 +221,6 @@
   line-height: 1.2;
 }
 
-.phone-stock-conn-row {
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding: 0 var(--s3) var(--s1);
-}
-
 .phone-stock-conn-bar {
   max-width: 100%;
   min-width: 0;
@@ -270,7 +264,10 @@
   align-items: center;
   gap: var(--s2);
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
 }
 
 .phone-chart-legend-ma-item {

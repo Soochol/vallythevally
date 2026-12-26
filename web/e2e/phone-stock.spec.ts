@@ -68,8 +68,8 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  await expect(page.getByTestId("phone-tab-bar")).toHaveCount(0);
-  await expect(page.getByTestId("phone-site-header")).toBeVisible();
+  await expect(page.getByTestId("phone-tab-bar")).toBeHidden();
+  await expect(page.getByTestId("phone-site-header").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
   await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);

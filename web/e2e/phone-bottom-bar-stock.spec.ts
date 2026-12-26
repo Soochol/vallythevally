@@ -257,10 +257,10 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
 }
 
 async function assertSingleRowHeaderNoDuplicateTitle(page: Page, expectedTitle: string | null): Promise<void> {
-  const header = page.getByTestId("phone-site-header").first();
-  await expect(header).toBeVisible();
+  const header = page.getByTestId("phone-site-header").filter({ visible: true });
+  await expect(header).toHaveCount(1);
   const metrics = await page.evaluate((title) => {
-    const headerEl = document.querySelector<HTMLElement>("[data-testid='phone-site-header']");
+    const headerEl = [...document.querySelectorAll<HTMLElement>("[data-testid='phone-site-header']")].find((el) => el.closest("[inert]") === null);
     if (!headerEl) throw new Error("phone-site-header missing");
     const headerRect = headerEl.getBoundingClientRect();
     const leading = headerEl.firstElementChild as HTMLElement;

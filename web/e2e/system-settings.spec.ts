@@ -214,7 +214,7 @@ test.describe("360px 폭", () => {
     scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
     await page.goto("/chart?symbol=005930");
     await expect(cell(page)).toBeVisible();
-    await page.locator(".phone-stock-conn-row").getByRole("status").getByRole("button").first().click();
+    await page.getByTestId("phone-stock-header").getByRole("status").getByRole("button").first().click();
     await expect(dialog(page).getByRole("heading", { name: "증권사 · 계좌" })).toBeFocused();
     await expect(dialog(page).getByRole("tabpanel")).toBeVisible();
     await noHorizontalScroll(page);

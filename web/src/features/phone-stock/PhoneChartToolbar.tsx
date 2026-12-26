@@ -15,7 +15,7 @@ import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stor
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { CalendarIcon, CameraIcon, ChevronIcon, ClockIcon, PenIcon } from "../../ui/icons";
+import { CalendarIcon, CameraIcon, ChevronIcon, ClockIcon, IndicatorIcon, PenIcon, TargetIcon } from "../../ui/icons";
 import { usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -32,6 +32,10 @@ export interface PhoneChartToolbarProps {
   readonly period: Period;
   readonly lastMinute: MinutePeriod;
   readonly drawingActive: boolean;
+  readonly indicatorCount: number;
+  readonly alertLineCount: number;
+  readonly onOpenIndicators: () => void;
+  readonly onOpenPriceAlert: () => void;
   readonly onSelectPeriod: (period: Period) => void;
   readonly onToggleDrawing: () => void;
 }
@@ -42,6 +46,10 @@ export function PhoneChartToolbar({
   period,
   lastMinute,
   drawingActive,
+  indicatorCount,
+  alertLineCount,
+  onOpenIndicators,
+  onOpenPriceAlert,
   onSelectPeriod,
   onToggleDrawing,
 }: PhoneChartToolbarProps) {
@@ -180,12 +188,33 @@ export function PhoneChartToolbar({
       <div className="phone-chart-toolbar-actions">
         <button
           type="button"
+          className="phone-stock-icon-btn phone-stock-tool-btn"
+          data-testid="phone-stock-indicator-btn"
+          aria-label="지표"
+          aria-haspopup="dialog"
+          onClick={onOpenIndicators}
+        >
+          <IndicatorIcon size={18} />
+          {indicatorCount > 0 && <span className="num phone-stock-ind-badge">{indicatorCount}</span>}
+        </button>
+        <button
+          type="button"
           className="phone-stock-icon-btn phone-chart-tool-btn"
           aria-label="그리기"
           aria-pressed={drawingActive}
           onClick={onToggleDrawing}
         >
           <PenIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className="phone-stock-icon-btn phone-stock-tool-btn"
+          data-testid="phone-stock-alert-btn"
+          aria-label={alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선"}
+          aria-pressed={alertLineCount > 0}
+          onClick={onOpenPriceAlert}
+        >
+          <TargetIcon size={18} />
         </button>
         <button
           type="button"

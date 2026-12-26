@@ -1,8 +1,19 @@
 import type { CDPSession, Locator, Page } from "@playwright/test";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { serveRankings } from "./fixtures/ranking-data";
 import { HEATMAP_NAMES, seedHeatmapThemes } from "./fixtures/heatmap-data";
-import { expect, pollSaved, type Scenario, test } from "./harness";
-import { openPhonePlace, PHONE, phoneChoice, phoneView } from "./phone";
+import { CONNECTED_KIWOOM } from "./fixtures/scenario";
+import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import {
+  emulateSafeArea,
+  expectNoHorizontalScroll,
+  expectSafeAreaRespected,
+  expectTouchTargets,
+  openPhonePlace,
+  PHONE,
+  phoneChoice,
+  phoneView,
+} from "./phone";
 
 const WATCH_CODES = ["005930", "000660", "035420", "000810", "028260", "086520", "010140", "009540", "042660", "196170", "051910", "058470"];
 const SHORT_PHONE = { width: 390, height: 520 } as const;
@@ -435,6 +446,21 @@ test("한 장이 덮는 동안 바탕 실시간 구독과 주기 조회가 없�
   await expect.poll(() => liveSubs(scenario, "subscribe_feed")).toBe(0);
 });
 
+test("연결이 끊기기 전후로 차트 상자의 자리와 높이가 같고 머리에 짧은 표시가 뜬다", async ({ page, scenario }) => {
+  await page.goto("/?screen=stock&code=005930");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  const stageBox = () => page.getByTestId("phone-stock-chart-stage").boundingBox();
+  const before = await stageBox();
+  scenario.live.link({ ...CONNECTED_KIWOOM, state: "failed", problem: null, retryAt: null, message: "raw" });
+  const status = sheet(page).getByTestId("phone-stock-header").getByRole("status").filter({ hasText: "시세에 연결하지 못했습니다" });
+  await expect(status).toBeVisible();
+  expect(await stageBox()).toEqual(before);
+  await expectNoHorizontalScroll(page);
+  scenario.live.link(CONNECTED_KIWOOM);
+  await expect(status).toHaveCount(0);
+  expect(await stageBox()).toEqual(before);
+});
+
 test("동작 줄이기에서는 열기·닫기·종목명 옮기기가 바로 바뀐다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -446,6 +472,66 @@ test("동작 줄이기에서는 열기·닫기·종목명 옮기기가 바로 �
   await handle(page).click();
   await expectClosed(page);
   expect(await page.evaluate(() => window.__heldMotion?.length ?? 0)).toBe(0);
+});
+
+for (const width of [360, 390] as const) {
+  for (const theme of ["dark", "light"] as const) {
+    test(`${width} 폭 ${theme}의 한 장은 가로로 넘치지 않고 누를 자리와 안전 영역을 지키며 차트 도구가 늘 닿는다`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 });
+      await page.goto("/?screen=stock&code=005930");
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await emulateSafeArea(page);
+      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+      await expectNoHorizontalScroll(page);
+      await expectTouchTargets(page, { allow: [".chart-legend button", "[data-indicator-row] button"] });
+      await expectSafeAreaRespected(page, sheet(page));
+      const grip = (await handle(page).boundingBox())!;
+      expect(grip.height).toBeGreaterThanOrEqual(44);
+      expect(grip.width).toBeGreaterThanOrEqual(44);
+      const toolbar = sheet(page).locator(".phone-chart-toolbar");
+      for (const name of ["지표", "가격 알림선", "그리기", "복기", "차트 이미지 내려받기"]) {
+        const box = (await toolbar.getByRole("button", { name, exact: true }).boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      const periods = toolbar.locator(".phone-chart-period-nav");
+      await periods.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      await expect(periods.getByRole("button").last()).toBeInViewport({ ratio: 1 });
+    });
+  }
+}
+
+test("이동평균이 폭보다 많으면 범례를 가로로 밀어 보고 스크롤 막대는 보이지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript((base) => {
+    const ma = [5, 10, 20, 60, 120, 240, 480, 600, 720].map((period, index) => ({
+      id: `ma-${period}`,
+      spec: { kind: "ma", method: "sma", period },
+      panel: "price",
+      visible: true,
+      style: { colors: [`ind-${(index % 5) + 1}`], width: 1 },
+    }));
+    localStorage.setItem("vally.phone.state", JSON.stringify({ chartSettings: { ...base, indicators: ma, panels: [] } }));
+  }, SAVED_CHART_BASE_SETTINGS);
+  await page.goto("/?screen=stock&code=005930");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  const legend = sheet(page).locator(".phone-chart-legend-ma");
+  await expect(legend).toContainText("720");
+  const metrics = await legend.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    const last = el.lastElementChild!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return { overflow: getComputedStyle(el).overflowX, scrollable: el.scrollWidth - el.clientWidth, scrolled: el.scrollLeft, bar: (el as HTMLElement).offsetHeight - el.clientHeight, lastRight: last.right, right: box.right };
+  });
+  expect(metrics.overflow).toBe("auto");
+  expect(metrics.scrollable).toBeGreaterThan(0);
+  expect(metrics.scrolled).toBeGreaterThan(0);
+  expect(metrics.bar).toBe(0);
+  expect(metrics.lastRight).toBeLessThanOrEqual(metrics.right + 0.5);
 });
 
 test("바탕이 실시간을 다시 붙일 때까지 히트맵 구독도 내려간다", async ({ page, scenario }) => {

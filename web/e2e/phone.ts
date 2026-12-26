@@ -125,6 +125,7 @@ export async function openPhoneSearch(page: Page): Promise<void> {
   const trigger = page
     .getByTestId("phone-site-header")
     .getByRole("button", { name: "종목 검색", exact: true })
+    .filter({ visible: true })
     .first();
   await expect(trigger).toBeVisible();
   await trigger.click();

@@ -474,11 +474,11 @@ button.phone-matrix-cell {
 .phone-sheet-grab-btn {
   position: absolute;
   top: 0;
-  left: calc(50% - 36px);
+  left: calc(50% - 60px);
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  width: 72px;
+  width: 120px;
   height: var(--touch-min);
   padding: var(--s2) 0 0;
   border: 0;
@@ -495,6 +495,15 @@ button.phone-matrix-cell {
 
 .phone-stock-sheet [data-sheet-grip] {
   touch-action: none;
+}
+
+.phone-stock-sheet .phone-shell-header {
+  z-index: auto;
+}
+
+.phone-stock-sheet .phone-shell-header :is(button, a) {
+  position: relative;
+  z-index: calc(var(--z-banner) + 1);
 }
 
 .phone-shell-body {

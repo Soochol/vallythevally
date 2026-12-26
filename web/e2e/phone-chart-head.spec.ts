@@ -24,10 +24,10 @@ async function expectApart(page: Page): Promise<void> {
   const boxOf = async (part: Locator) => (await part.boundingBox())!;
   const price = await boxOf(priceOf(page));
   const change = await boxOf(changeOf(page));
-  const tools = await boxOf(page.getByTestId("phone-stock-alert-btn"));
+  const row = await boxOf(headerOf(page));
   expect(price.x).toBeGreaterThanOrEqual(0);
   expect(price.x + price.width).toBeLessThanOrEqual(change.x + 0.5);
-  expect(change.x + change.width).toBeLessThanOrEqual(tools.x + 0.5);
+  expect(change.x + change.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
 }
 
 for (const viewport of [

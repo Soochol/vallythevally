@@ -10,7 +10,7 @@ import { shownVenue, venueLabel } from "../../lib/venue";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
-import { ChevronIcon, IndicatorIcon, StarIcon, TargetIcon } from "../../ui/icons";
+import { ChevronIcon, StarIcon } from "../../ui/icons";
 import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
 import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
@@ -49,15 +49,11 @@ export interface StockHeaderProps {
   readonly barTime: string | null;
   readonly dayRange: DayRange | null;
   readonly previewName?: string;
-  readonly alertLineCount: number;
-  readonly indicatorCount: number;
   readonly swipeEnabled?: boolean;
   readonly listPositionLabel?: string | null;
   readonly onSwipeStep?: (delta: -1 | 1) => void;
   readonly onOpenSearch: () => void;
   readonly onOpenSymbolSwitch: () => void;
-  readonly onOpenPriceAlert: () => void;
-  readonly onOpenIndicators: () => void;
 }
 
 function IntradayRangeBar({ range, isIndex }: { readonly range: DayRange; readonly isIndex: boolean }) {
@@ -106,15 +102,11 @@ export function StockHeader({
   barTime,
   dayRange,
   previewName,
-  alertLineCount,
-  indicatorCount,
   swipeEnabled = false,
   listPositionLabel = null,
   onSwipeStep,
   onOpenSearch,
   onOpenSymbolSwitch,
-  onOpenPriceAlert,
-  onOpenIndicators,
 }: StockHeaderProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{
@@ -195,7 +187,7 @@ export function StockHeader({
   const priceDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
   const dirClass = DIR_CLASS[priceDir];
   const glyph = DIR_GLYPH[priceDir];
-  const showConnectionRow = !publicMode && (connection.tone !== "mint" || connection.action !== null);
+  const showConnection = !publicMode && (connection.tone !== "mint" || connection.action !== null);
 
   useEffect(() => {
     const clearPendingSwipe = () => {
@@ -374,34 +366,10 @@ export function StockHeader({
           </div>
 
           <div className="phone-stock-price-tools">
-            {activeSection === "chart" ? (
-              <>
-                <button
-                  type="button"
-                  className="phone-stock-icon-btn phone-stock-tool-btn"
-                  data-testid="phone-stock-alert-btn"
-                  aria-label={alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선"}
-                  aria-pressed={alertLineCount > 0}
-                  onClick={onOpenPriceAlert}
-                >
-                  <TargetIcon size={18} />
-                </button>
-                <button
-                  type="button"
-                  className="phone-stock-icon-btn phone-stock-tool-btn"
-                  data-testid="phone-stock-indicator-btn"
-                  aria-label="지표"
-                  aria-haspopup="dialog"
-                  onClick={onOpenIndicators}
-                >
-                  <IndicatorIcon size={18} />
-                  {indicatorCount > 0 && (
-                    <span className="num phone-stock-ind-badge">{indicatorCount}</span>
-                  )}
-                </button>
-              </>
+            {showConnection ? (
+              <ConnectionIndicator view={connection} short className="phone-stock-conn-bar" />
             ) : (
-              dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
+              activeSection !== "chart" && dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
             )}
           </div>
         </div>
@@ -436,12 +404,6 @@ export function StockHeader({
           )}
         </div>
       </div>
-
-      {showConnectionRow && (
-        <div className="phone-stock-conn-row">
-          <ConnectionIndicator view={connection} short className="phone-stock-conn-bar" />
-        </div>
-      )}
 
       <div className="empty:hidden">
         <ChartJumpChip cellId={cellId} variant="phone" />

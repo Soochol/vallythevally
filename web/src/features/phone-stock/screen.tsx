@@ -339,15 +339,11 @@ export default function PhoneStockScreen({
           {...stockHead}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
-          alertLineCount={symbolAlertCount}
-          indicatorCount={chartSettings.indicators.length}
           swipeEnabled={listContext.swipeEnabled}
           listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
           onOpenSearch={onOpenSearch}
           onOpenSymbolSwitch={() => setSymbolSwitchOpen(true)}
-          onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
-          onOpenIndicators={() => setIndicatorOpen(true)}
         />
       )}
 
@@ -472,6 +468,10 @@ export default function PhoneStockScreen({
               period={period}
               lastMinute={lastMinute}
               drawingActive={drawingTool !== null}
+              indicatorCount={chartSettings.indicators.length}
+              alertLineCount={symbolAlertCount}
+              onOpenIndicators={() => setIndicatorOpen(true)}
+              onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
               onSelectPeriod={setPeriod}
               onToggleDrawing={toggleDrawingTool}
             />
