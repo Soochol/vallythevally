@@ -270,7 +270,7 @@ function PhoneFeaturedRow({ stock, extreme }: { readonly stock: MarketFeaturedSt
       >
         <SymbolMark code={stock.code} name={stock.name} />
         <span className="mk-rank-name">
-          <b>{stock.name}</b>
+          <b data-symbol-name="">{stock.name}</b>
           <small>{noteText(stock.note, extreme)}</small>
         </span>
         <span className="mk-rank-value mk-num">
@@ -397,7 +397,7 @@ function PhoneDisclosureRow({ item }: { readonly item: MarketOverviewDisclosureI
       >
         <span className="phone-mk-disc-title">{disclosureTitle(item.reportName)}</span>
         <span className="phone-mk-disc-meta">
-          <span>{item.name}</span>
+          <span data-symbol-name="">{item.name}</span>
           <span>{disclosureCategoryLabel(item.category)}</span>
           <span data-tone={item.changeRate === null ? "flat" : toneOf(item.changeRate)}>
             {item.changeRate === null ? "—" : signedRate(item.changeRate)}

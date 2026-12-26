@@ -57,6 +57,12 @@ async function holdMotion(page: Page): Promise<void> {
   });
 }
 
+async function seekMotion(page: Page, ratio: number): Promise<void> {
+  await page.evaluate((at) => {
+    for (const animation of window.__heldMotion ?? []) animation.currentTime = Number(animation.effect?.getComputedTiming().duration ?? 0) * at;
+  }, ratio);
+}
+
 async function releaseMotion(page: Page): Promise<void> {
   await page.evaluate(() => window.__releaseMotion?.());
 }
@@ -152,6 +158,7 @@ const BACKGROUNDS: readonly Background[] = [
     open: async (page) => {
       await page.goto("/?screen=rank");
       await openPhonePlace(page, "상승");
+      await expect(page.locator("[data-phone-view='tradeAmount']")).toBeHidden();
     },
     view: async (page) => phoneView(page, "상승"),
     rows: (page) => page.locator("[data-phone-pane='rank'] .phone-rank-row"),
@@ -191,6 +198,41 @@ function seedBackgrounds(scenario: Scenario): void {
 }
 
 test.use(PHONE);
+
+test("목록에서 누르면 한 장이 아래에서 올라오고 종목명이 누른 줄에서 머리로 간다", async ({ page, scenario }) => {
+  seedWatchlist(scenario);
+  await page.goto("/?screen=watch");
+  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
+  await expect(row).toBeVisible();
+  const rowName = (await row.locator("[data-symbol-name]").boundingBox())!;
+
+  await holdMotion(page);
+  await row.click();
+  await expect(sheet(page)).toHaveAttribute("data-phase", "opening");
+  const ghost = page.getByTestId("phone-stock-ghost");
+  await expect(ghost).toHaveText("삼성전자");
+
+  await seekMotion(page, 0);
+  const ghostStart = (await ghost.boundingBox())!;
+  expect(Math.abs(ghostStart.x - rowName.x)).toBeLessThan(3);
+  expect(Math.abs(ghostStart.y - rowName.y)).toBeLessThan(3);
+  expect((await sheet(page).boundingBox())!.y).toBeGreaterThan(800);
+
+  await seekMotion(page, 0.3);
+  const midway = (await sheet(page).boundingBox())!;
+  expect(midway.y).toBeGreaterThan(40);
+  expect(midway.y).toBeLessThan(700);
+  await expect(row.locator("[data-symbol-name]")).toBeHidden();
+  await expect(stockName(page)).toBeHidden();
+
+  await releaseMotion(page);
+  await expectOpen(page);
+  await expect(ghost).toHaveCount(0);
+  await expect(stockName(page)).toHaveText("삼성전자");
+  await expect(stockName(page)).toBeVisible();
+  const target = (await stockName(page).boundingBox())!;
+  expect(target.y).toBeLessThan(80);
+});
 
 test("누른 줄의 종목명이 없으면 종목명 옮기기 없이 올라온다", async ({ page }) => {
   await page.goto("/?screen=watch");

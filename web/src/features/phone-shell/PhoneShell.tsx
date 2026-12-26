@@ -13,6 +13,7 @@ import { registerPhoneSurface } from "../surface/surfacePort";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { dismissLayersFrom } from "../../ui/topLayer";
 import { PhoneHeaderSlotsProvider } from "./headerPortal";
+import { captureName, type NameFlight } from "./nameFlight";
 import { NavigationGate } from "./NavigationGate";
 import { PhonePager } from "./PhonePager";
 import { PhoneShellHeader } from "./PhoneShellHeader";
@@ -305,9 +306,29 @@ export function PhoneShell({
     [go],
   );
 
+  const pressedRef = useRef<Element | null>(null);
+  const flightRef = useRef<NameFlight | null>(null);
+  useEffect(() => {
+    let forget = 0;
+    const remember = (event: MouseEvent) => {
+      pressedRef.current = event.target instanceof Element ? event.target : null;
+      window.clearTimeout(forget);
+      forget = window.setTimeout(() => {
+        pressedRef.current = null;
+      }, 0);
+    };
+    window.addEventListener("click", remember, true);
+    return () => {
+      window.removeEventListener("click", remember, true);
+      window.clearTimeout(forget);
+    };
+  }, []);
+
   const openStock = useCallback(
     (symbol: string, options?: { readonly section?: string; readonly context?: PhoneStockContext }) => {
-      const nextContext = options?.context ?? null;
+      const flight = covered ? null : captureName(pressedRef.current);
+      flightRef.current = flight;
+      const nextContext = flight ? { ...options?.context, previewName: options?.context?.previewName ?? flight.text } : (options?.context ?? null);
       const nextSection = options?.section ?? usePhoneShellStore.getState().stockSection;
       clearOverlays();
       usePhoneShellStore.getState().setSymbol(symbol);
@@ -631,6 +652,7 @@ export function PhoneShell({
           phase={sheet.phase}
           stageRef={stageRef}
           grab={!isStockLandscape}
+          flightRef={flightRef}
           onSettled={() => setSheet(settleSheet)}
           onDrag={(dragging) => setSheet((current) => dragSheet(current, dragging))}
           onClose={closeStock}

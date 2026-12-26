@@ -1,5 +1,6 @@
 import { type PointerEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { PhoneHeaderSlotsProvider } from "./headerPortal";
+import { flyName, type NameFlight } from "./nameFlight";
 import type { SheetPhase } from "./sheetModel";
 import { moveSheet, placeSheet, restSheet, SHEET_CLOSE, SHEET_OPEN, SHEET_SNAP, type SheetParts, shownOffset } from "./sheetMotion";
 
@@ -28,13 +29,14 @@ export interface PhoneStockSheetProps {
   readonly phase: Exclude<SheetPhase, "closed">;
   readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly grab: boolean;
+  readonly flightRef: RefObject<NameFlight | null>;
   readonly onSettled: () => void;
   readonly onDrag: (dragging: boolean) => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
 
-export function PhoneStockSheet({ phase, stageRef, grab, onSettled, onDrag, onClose, children }: PhoneStockSheetProps) {
+export function PhoneStockSheet({ phase, stageRef, grab, flightRef, onSettled, onDrag, onClose, children }: PhoneStockSheetProps) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const dimRef = useRef<HTMLDivElement | null>(null);
   const offsetRef = useRef<number | null>(null);
@@ -76,6 +78,14 @@ export function PhoneStockSheet({ phase, stageRef, grab, onSettled, onDrag, onCl
       stop();
     };
   }, [phase]);
+
+  useLayoutEffect(() => {
+    const flight = flightRef.current;
+    const sheet = sheetRef.current;
+    if (phase !== "opening" || flight === null || sheet === null) return;
+    flightRef.current = null;
+    return flyName(flight, sheet);
+  }, [phase, flightRef]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;

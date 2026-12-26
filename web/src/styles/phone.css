@@ -1009,3 +1009,11 @@ button.phone-matrix-cell {
     transition: none;
   }
 }
+
+.phone-stock-ghost {
+  position: absolute;
+  z-index: var(--z-banner);
+  white-space: nowrap;
+  transform-origin: 0 50%;
+  pointer-events: none;
+}

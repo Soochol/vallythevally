@@ -194,7 +194,7 @@ function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRe
     <DialogFrame labelledBy={titleId} width="w-[420px] max-w-full" onClose={onClose}>
       <div className="ui-dialog-head">
         <div className="hm-sheet-title-wrap">
-          <h2 id={titleId}>{row.name}</h2>
+          <h2 id={titleId} data-symbol-name="">{row.name}</h2>
           <span className="hm-sheet-sub">{row.code} · {themeName}</span>
         </div>
         <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={onClose}>
