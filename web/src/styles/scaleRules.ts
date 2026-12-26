@@ -1,4 +1,4 @@
-import { declarationsOf, scanScript, type SourceFile, withoutPageTitleWeight } from "./styleRules";
+import { declarationsOf, sourceCode, type SourceFile, withoutPageTitleWeight } from "./styleRules";
 
 export const SCALE_RULES = ["size-token", "raw-spacing", "backdrop-filter", "bold-weight", "unnamed-z"] as const;
 export type ScaleRule = (typeof SCALE_RULES)[number];
@@ -11,7 +11,6 @@ const SCALED_SOURCE = /\.(?:css|ts|tsx)$/;
 const UNSCALED_SOURCE = /\.test\.tsx?$|^\/src\/styles\/(?:[^/]+\.ts|tokens\.css)$/;
 export const isScaledSource = (path: string): boolean => SCALED_SOURCE.test(path) && !UNSCALED_SOURCE.test(path);
 
-const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
 const SIZE_TOKEN = /var\(\s*--size-\d+/g;
 const SPACING_NAME = "(?:(?:padding|margin)(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|(?:grid-)?(?:row-|column-)?gap)";
 const SPACING_PROPERTY = new RegExp(`^${SPACING_NAME}$`);
@@ -41,8 +40,6 @@ const SET_Z = /\bsetProperty\(\s*["'`]z-index["'`]\s*,\s*["'`]?-?[1-9]\d*/g;
 const VARIABLE_USE = /var\(\s*(--[\w-]+)/g;
 const SCRIPT_SPACING_VARIABLE_USE = new RegExp(`(?<![\\w])-?${SPACING_PREFIX}-(?:\\[[^\\]\\s]*\\]|\\(--[\\w-]+\\))|${SPACING_KEY}["'\`][^"'\`]*["'\`]`, "g");
 const SCRIPT_VARIABLE_VALUE = /(?:\[(--[\w-]+):([^\]]*)\]|["'`](--[\w-]+)["'`]\s*\]?\s*[:,]\s*["'`]([^"'`]*)["'`])/g;
-
-const sourceCode = (file: SourceFile): string => (file.path.endsWith(".css") ? file.text.replace(BLOCK_COMMENT, "") : scanScript(file.text).code);
 
 export function collectSpacingVariables(files: readonly SourceFile[]): ReadonlySet<string> {
   const used = new Set<string>();

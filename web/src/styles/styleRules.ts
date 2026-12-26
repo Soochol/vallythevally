@@ -25,30 +25,41 @@ export function scanScript(text: string): ScannedScript {
   let code = "";
   const literals: string[] = [];
   let index = 0;
+  let copied = 0;
   while (index < text.length) {
     const char = text[index]!;
     const next = text[index + 1];
     if (char === "/" && next === "*") {
       const end = text.indexOf("*/", index + 2);
+      code += text.slice(copied, index);
       index = end < 0 ? text.length : end + 2;
+      copied = index;
     } else if (char === "/" && next === "/") {
       const end = text.indexOf("\n", index);
+      code += text.slice(copied, index);
       index = end < 0 ? text.length : end;
+      copied = index;
     } else if (char === '"' || char === "'" || char === "`") {
       let end = index + 1;
       while (end < text.length && text[end] !== char && !(char !== "`" && text[end] === "\n")) end += text[end] === "\\" ? 2 : 1;
       literals.push(text.slice(index + 1, end));
-      code += text.slice(index, end + 1);
       index = end + 1;
     } else {
-      code += char;
       index += 1;
     }
   }
-  return { code, literals };
+  return { code: code + text.slice(copied), literals };
 }
 
-const sourceCode = (file: SourceFile): string => (isStyleSheet(file.path) ? file.text.replace(BLOCK_COMMENT, "") : scanScript(file.text).code);
+const codeByFile = new WeakMap<SourceFile, string>();
+
+export function sourceCode(file: SourceFile): string {
+  const known = codeByFile.get(file);
+  if (known !== undefined) return known;
+  const code = isStyleSheet(file.path) ? file.text.replace(BLOCK_COMMENT, "") : scanScript(file.text).code;
+  codeByFile.set(file, code);
+  return code;
+}
 
 function localDeclarations(file: SourceFile): Set<string> {
   const names = new Set<string>();
@@ -92,22 +103,27 @@ export function findUndefinedTokens(files: readonly SourceFile[], tokensPath: st
     globalSheets.add(path);
     pending.push(...importsOf.get(path)!.filter(isStyleSheet));
   }
-  const namesOf = (paths: Iterable<string>): string[] => [...paths].flatMap((path) => [...declarations.get(path)!]);
+  const namesOf = (paths: Iterable<string>): Set<string> => new Set([...paths].flatMap((path) => [...declarations.get(path)!]));
   const globalNames = namesOf(globalSheets);
   const everyName = namesOf(declarations.keys());
-  const visibleFrom = (file: SourceFile): Set<string> => {
-    if (globalSheets.has(file.path)) return new Set(everyName);
-    const folder = folderOf(file.path);
-    const sameFolder = all.filter((other) => folderOf(other.path) === folder).map((other) => other.path);
-    return new Set([...tokens, ...globalNames, ...namesOf(sameFolder), ...namesOf(importers.get(file.path) ?? [])]);
-  };
+  const namesByFolder = new Map<string, Set<string>>();
+  for (const [path, names] of declarations) {
+    const inFolder = namesByFolder.get(folderOf(path)) ?? new Set<string>();
+    for (const name of names) inFolder.add(name);
+    namesByFolder.set(folderOf(path), inFolder);
+  }
+  const isVisibleFrom = (file: SourceFile, name: string): boolean =>
+    tokens.has(name)
+    || globalNames.has(name)
+    || namesByFolder.get(folderOf(file.path))!.has(name)
+    || (importers.get(file.path) ?? []).some((path) => declarations.get(path)!.has(name))
+    || (globalSheets.has(file.path) && everyName.has(name));
   const violations: RuleViolation[] = [];
   for (const file of all) {
-    const visible = visibleFrom(file);
     const reported = new Set<string>();
     for (const match of sourceCode(file).matchAll(CUSTOM_PROPERTY_USE)) {
       const name = match[1]!;
-      if (visible.has(name) || reported.has(name)) continue;
+      if (reported.has(name) || isVisibleFrom(file, name)) continue;
       reported.add(name);
       violations.push({ path: file.path, rule: "정의되지 않은 토큰", detail: name });
     }
