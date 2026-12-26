@@ -382,6 +382,91 @@ test("주소로 바로 연 종목은 닫으면 앱 안의 오늘 또는 마지�
   await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
 });
 
+type Finger = Point & { readonly id: number };
+
+const touch = (session: CDPSession, type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: Finger[]) =>
+  session.send("Input.dispatchTouchEvent", { type, touchPoints });
+
+async function startHeaderDrag(page: Page): Promise<{ session: CDPSession; finger: (dy: number) => Finger }> {
+  const from = await headerGrip(page);
+  const session = await page.context().newCDPSession(page);
+  const finger = (dy: number): Finger => ({ x: from.x, y: from.y + dy, id: 1 });
+  await touch(session, "touchStart", [finger(0)]);
+  for (const dy of [15, 30, 45, 60]) await touch(session, "touchMove", [finger(dy)]);
+  await expect(sheet(page)).toHaveAttribute("data-phase", "dragging");
+  return { session, finger };
+}
+
+async function expectRested(page: Page): Promise<void> {
+  await expectOpen(page);
+  await expect.poll(async () => Math.round((await sheet(page).boundingBox())!.y)).toBe(0);
+}
+
+for (const [name, travel] of [["덜 끌었으면 제자리고", 60], ["넉넉히 끌었으면 닫힌다", 260]] as const) {
+  test(`끄는 중 머리에 둘째 손가락이 닿아도 먼저 끈 손가락이 끌기의 주인이라 ${name}`, async ({ page, scenario }) => {
+    seedWatchlist(scenario);
+    await page.goto("/?screen=watch");
+    await openFromWatch(page);
+    const { session, finger } = await startHeaderDrag(page);
+    const second: Finger = { x: finger(0).x + 140, y: finger(60).y, id: 2 };
+    await touch(session, "touchStart", [finger(60), second]);
+    for (const dy of [90, travel]) await touch(session, "touchMove", [finger(dy), second]);
+    await touch(session, "touchEnd", []);
+    if (travel >= 130) await expectClosed(page);
+    else await expectRested(page);
+  });
+}
+
+const INTERRUPTIONS: readonly { readonly name: string; readonly interrupt: (page: Page, session: CDPSession) => Promise<void> }[] = [
+  { name: "포인터가 취소되면", interrupt: async (_page, session) => { await touch(session, "touchCancel", []); } },
+  {
+    name: "종목이 바뀐 뒤 손을 떼면",
+    interrupt: async (page, session) => {
+      await page.evaluate(() => {
+        history.replaceState(history.state, "", "/?screen=stock&code=000660");
+        dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      });
+      await expect(stockName(page)).toHaveText("SK하이닉스");
+      await touch(session, "touchEnd", []);
+    },
+  },
+  {
+    name: "화면이 가로로 돈 뒤 손을 떼면",
+    interrupt: async (page, session) => {
+      await page.setViewportSize(PHONE_LANDSCAPE.viewport);
+      await expect(sheet(page).getByTestId("phone-stock-header")).toHaveCount(0);
+      await touch(session, "touchEnd", []);
+    },
+  },
+];
+
+for (const { name, interrupt } of INTERRUPTIONS) {
+  test(`끄는 중 ${name} 한 장은 끄는 상태에 남지 않는다`, async ({ page, scenario }) => {
+    seedWatchlist(scenario);
+    await page.goto("/?screen=watch");
+    await openFromWatch(page);
+    const { session } = await startHeaderDrag(page);
+    await interrupt(page, session);
+    await expectRested(page);
+  });
+}
+
+test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으면 목록이다", async ({ page, scenario }) => {
+  seedWatchlist(scenario);
+  await page.goto("/?screen=watch");
+  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
+  await expect(row).toBeVisible();
+  const url = page.url();
+  const entries = await page.evaluate(() => history.length);
+  const box = (await row.boundingBox())!;
+  await page.mouse.dblclick(box.x + 80, box.y + box.height / 2);
+  await expectOpen(page);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  await handle(page).click();
+  await expectClosed(page);
+  expect(page.url()).toBe(url);
+});
+
 function watchedNow(scenario: Scenario): readonly string[] {
   return scenario.live.messages.filter((m) => m.type === "watch").at(-1)?.symbols ?? [];
 }

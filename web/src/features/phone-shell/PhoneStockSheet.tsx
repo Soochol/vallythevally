@@ -113,7 +113,7 @@ export function PhoneStockSheet({ phase, stageRef, grab, flightRef, onSettled, o
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const target = event.target;
-    if (event.button > 0 || phase === "closing" || !(target instanceof Element)) return;
+    if (!event.isPrimary || event.button > 0 || phase === "dragging" || phase === "closing" || !(target instanceof Element)) return;
     if (!sheetRef.current?.contains(target) || target.closest(GRIP) === null || target.closest(NOT_A_GRIP) !== null) return;
     dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: "undecided", base: 0, samples: [] };
   };

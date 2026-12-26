@@ -324,6 +324,13 @@ export function PhoneShell({
     };
   }, []);
 
+  const openingRef = useRef(false);
+  const closingRef = useRef(false);
+  useLayoutEffect(() => {
+    openingRef.current = false;
+    closingRef.current = false;
+  }, [location]);
+
   const openStock = useCallback(
     (symbol: string, options?: { readonly section?: string; readonly context?: PhoneStockContext }) => {
       const flight = covered ? null : captureName(pressedRef.current);
@@ -337,8 +344,10 @@ export function PhoneShell({
         usePhoneShellStore.getState().setStockSection(normalizeStockSection(options.section));
       }
       useUiStore.getState().pushRecent(symbol);
+      const replace = covered || openingRef.current;
+      openingRef.current = true;
       navigate(buildPhoneUrl({ kind: "stock", symbol, section: nextSection }), {
-        replace: covered,
+        replace,
         state: {
           phoneStockContext: nextContext,
           phoneBackground: { pathname: viewLocation.pathname, search: viewLocation.search },
@@ -348,11 +357,6 @@ export function PhoneShell({
     },
     [clearOverlays, navigate, covered, viewLocation.pathname, viewLocation.search, history.pushed],
   );
-
-  const closingRef = useRef(false);
-  useLayoutEffect(() => {
-    closingRef.current = false;
-  }, [location]);
 
   const closeStock = useCallback(() => {
     if (!covered || closingRef.current) return;
