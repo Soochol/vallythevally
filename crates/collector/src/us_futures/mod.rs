@@ -371,6 +371,24 @@ mod tests {
         assert_eq!(written(dir.path()).body.items.len(), 4);
     }
 
+    const DEC_24_LAST_TRADE: i64 = 1_798_136_099;
+    const DEC_26_IN_SEOUL: i64 = 1_798_258_800;
+
+    #[tokio::test]
+    async fn a_closed_market_reply_keeps_the_change_against_the_stored_base() {
+        let (fake, base) = spawn_fake().await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut collector = FuturesCollector::new(YahooClient::new(base).unwrap(), dir.path().to_owned());
+        fake.answer("NQ=F", "CME", 28272.5, 28142.5, DEC_24_LAST_TRADE);
+        collector.collect_once(&clock_at(DEC_24_LAST_TRADE + 600), Duration::ZERO).await.unwrap();
+
+        fake.answer("NQ=F", "CME", 28272.5, 28272.5, DEC_24_LAST_TRADE);
+        collector.collect_once(&clock_at(DEC_26_IN_SEOUL), Duration::ZERO).await.unwrap();
+
+        let quote = written(dir.path()).body.items[0].clone();
+        assert_eq!((quote.price, quote.change, quote.change_rate), (28272.5, 130.0, 0.4619));
+    }
+
     #[tokio::test]
     async fn the_loop_stops_when_asked() {
         let (fake, base) = spawn_fake().await;
