@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, DrawFunction, Returns, SeriesField, Signatu
 use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
-use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step};
+use crate::indicator::{Fill, Indicator, Mark, MarkAt, Plot, Step, Variable};
 use josa::particle;
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
@@ -93,6 +93,7 @@ struct Checker<'m> {
     marks: Vec<Mark>,
     fills: Vec<Fill>,
     steps: BTreeMap<(u32, usize), Step>,
+    assigned_lines: HashMap<String, u32>,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
     strategy_span: Option<Span>,
@@ -124,6 +125,7 @@ fn walk<'m>(mode: Mode, source: &str, module: &'m Module, diagnostics: Diagnosti
         marks: Vec::new(),
         fills: Vec::new(),
         steps: BTreeMap::new(),
+        assigned_lines: HashMap::new(),
         assign_target: None,
         expanded_nodes: 0,
         strategy_span: None,
@@ -155,7 +157,11 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
 
 pub(crate) fn check_indicator(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Indicator, Diagnostics> {
     let checker = walk(Mode::Indicator, source, module, diagnostics);
-    if checker.diagnostics.is_empty() { Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect() }) } else { Err(checker.diagnostics) }
+    if !checker.diagnostics.is_empty() {
+        return Err(checker.diagnostics);
+    }
+    let variables = checker.variables();
+    Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, steps: checker.steps.into_values().collect(), variables, source: source.into() })
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -457,6 +463,19 @@ impl<'m> Checker<'m> {
         Ok(())
     }
 
+    fn variables(&self) -> Vec<Variable> {
+        let mut variables: Vec<Variable> = self
+            .assigned_lines
+            .iter()
+            .filter_map(|(name, &line)| match self.globals.get(name) {
+                Some(&Value::Expr(value)) => Some(Variable { name: name.clone(), value, line }),
+                _ => None,
+            })
+            .collect();
+        variables.sort_by(|a, b| (a.line, &a.name).cmp(&(b.line, &b.name)));
+        variables
+    }
+
     fn check_required_call(&mut self) {
         if !self.required_written {
             let origin = Span::new(Pos::origin(), Pos::origin());
@@ -535,6 +554,9 @@ impl<'m> Checker<'m> {
                         && global
                     {
                         self.steps_at(target.span, Some(&target.name), &[id]);
+                    }
+                    if global {
+                        self.assigned_lines.insert(target.name.clone(), target.span.start.line);
                     }
                     self.env_set(env, target.name.clone(), bound);
                 }
