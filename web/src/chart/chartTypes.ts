@@ -105,6 +105,11 @@ export type CellStatus =
 
 export type ReadyStatus = Extract<CellStatus, { kind: "ready" }>;
 
+export interface QuotePreviousClose {
+  readonly symbol: SymbolCode;
+  readonly price: number;
+}
+
 export interface HoverBar {
   readonly bar: Bar;
   readonly previousClose: number | null;

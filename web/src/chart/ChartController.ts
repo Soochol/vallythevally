@@ -49,6 +49,7 @@ import {
   type HistoryEnd,
   type HoverBar,
   type JumpRequest,
+  type QuotePreviousClose,
   type ReadyStatus,
 } from "./chartTypes";
 import { compareEntries, LegendScheduler } from "./legendScheduler";
@@ -226,6 +227,7 @@ export class ChartController {
       history: () => this.history,
       hoverIndex: () => this.hoverIndex,
       expectedQuote: () => this.shownExpectedQuote(),
+      quotePreviousClose: () => this.shownPreviousClose(),
       defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.bars),
       isFutureBar: (t) => this.tickReplay.isFutureBar(t),
       financialHoverTime: () => this.financialHoverTime,
@@ -1005,10 +1007,26 @@ export class ChartController {
     this.legendScheduler.scheduleLegendPaint();
   }
 
+  private previousClose: QuotePreviousClose | null = null;
+
+  setPreviousClose(previousClose: QuotePreviousClose | null): void {
+    if (this.disposed) return;
+    this.previousClose = previousClose;
+    this.legendScheduler.scheduleLegendPaint();
+  }
+
+  private showsLiveQuoteOf(symbol: SymbolCode): boolean {
+    return !this.tickReplay.isActive() && symbol === this.view?.symbol && !this.savedMode?.active && !this.timeTravel.isPastView();
+  }
+
   private shownExpectedQuote(): Quote | null {
     const quote = this.expectedQuote;
-    if (quote === null || this.tickReplay.isActive() || quote.symbol !== this.view?.symbol || this.savedMode?.active || this.timeTravel.isPastView()) return null;
-    return quote;
+    return quote !== null && this.showsLiveQuoteOf(quote.symbol) ? quote : null;
+  }
+
+  private shownPreviousClose(): number | null {
+    const { previousClose } = this;
+    return previousClose !== null && this.showsLiveQuoteOf(previousClose.symbol) ? previousClose.price : null;
   }
 
   private lastPriceOverride(): LastPriceOverride | null {
@@ -1054,7 +1072,7 @@ export class ChartController {
       period: PERIOD_LABEL[view.period],
       takenAt,
       legend: bar
-        ? legendParts({ bar, prev: this.bars[n - 2] ?? null, isCurrent: false, isIndex: isIndexCode(view.symbol), period: view.period })
+        ? legendParts({ bar, prev: this.bars[n - 2] ?? null, isCurrent: false, isIndex: isIndexCode(view.symbol), period: view.period }, this.shownPreviousClose())
         : null,
       indicators: this.indicators
         .rows(bar?.t ?? null)
