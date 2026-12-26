@@ -15,7 +15,7 @@ function harness() {
   const hooks: { change: (() => void)[]; leave: (() => void)[]; tick: (() => void)[] } = { change: [], leave: [], tick: [] };
   const page: PageLife = { visible: () => visible, onChange: (h) => hooks.change.push(h), onLeave: (h) => hooks.leave.push(h), every: (run) => hooks.tick.push(run) };
   let tickets = 0;
-  const feed = new HubFeed(link, async () => ({ url: "wss://rt.example/v1/feed", ticket: `t${++tickets}` }), page);
+  const feed = new HubFeed(link, async () => ({ url: "wss://rt.example/v1/feed", ticket: `t${++tickets}`, holder: "account" }), page);
   return {
     feed,
     posted,
@@ -115,7 +115,7 @@ describe("탭 쪽 시세 허브", () => {
     h.send({ type: "need_ticket" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.tickets()).toBe(1);
-    expect(h.posted.filter((m) => m.type === "ticket")).toEqual([{ type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t1" } }]);
+    expect(h.posted.filter((m) => m.type === "ticket")).toEqual([{ type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t1", holder: "account" } }]);
   });
 
   test("사건은 그 스트림을 구독한 창에만 간다", () => {
@@ -204,7 +204,7 @@ describe("탭 쪽 시세 허브", () => {
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
-        return { url: "wss://rt.example/v1/feed", ticket: "slow-ticket" };
+        return { url: "wss://rt.example/v1/feed", ticket: "slow-ticket", holder: "account" };
       },
     });
     h.feed.subscribe(TRADES, () => {});

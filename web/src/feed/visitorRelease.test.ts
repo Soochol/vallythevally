@@ -33,7 +33,7 @@ function browser() {
     const port: TabPort = { post: (message) => toTab(message) };
     const feed = new HubFeed(
       { post: (message) => hub.receive(port, message), listen: (handler) => void (toTab = handler) },
-      async () => ({ url: "ws://hub.test", ticket: "t" }),
+      async () => ({ url: "ws://hub.test", ticket: "t", holder: "account" }),
       { visible: () => visible, onChange: (handler) => void changed.push(handler), onLeave: () => {}, every: (run, ms) => void setInterval(run, ms) },
       {
         afterMs: VISITOR_HIDDEN_RELEASE_MS,

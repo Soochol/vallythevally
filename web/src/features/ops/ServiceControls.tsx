@@ -27,6 +27,7 @@ import {
   realtimeLimitsNote,
   realtimeLimitsRangeText,
 } from "./statusModel";
+import { AssistCallsForm, FeedLimitsForm, MailLimitForm } from "./UsageLimits";
 
 const ACCESS_OPTIONS = [
   { value: "closed", label: "닫힘" },
@@ -97,6 +98,7 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
     },
   });
   const pending: OpsServiceChange | null = save.isPending ? save.variables : null;
+  const usageForm = { settings, pending: save.isPending, onSave: (change: OpsServiceChange, settled: () => void) => save.mutate(change, { onSettled: settled }) };
   const access = pending?.kind === "visitor_access" ? pending.visitorAccess : settings.visitorAccess;
   const gate = pending?.kind === "signup_gate" ? pending.gate : settings.signup.gate;
   const maxAccounts = draft ?? String(settings.signup.maxAccounts);
@@ -233,6 +235,7 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
         </div>
         {limitsError !== undefined && <p role="alert" className="ops-control-error">{limitsError}</p>}
       </form>
+      <FeedLimitsForm {...usageForm} />
       <div className="ops-control">
         <span className="ops-control-label">AI 보조</span>
         <Segmented
@@ -264,6 +267,8 @@ function Controls({ settings, use }: { readonly settings: OpsServiceSettings; re
         <button type="submit" className="btn" disabled={save.isPending}>저장</button>
         <p className="ops-control-note num">{assistSpendText(use.assist)}</p>
       </form>
+      <AssistCallsForm {...usageForm} />
+      <MailLimitForm {...usageForm} />
       {save.isError && (
         <p role="alert" className="ops-control-error">
           저장하지 못했습니다. {save.error instanceof ApiRequestError ? save.error.message : "잠시 뒤 다시 시도해 주세요"}

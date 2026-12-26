@@ -268,7 +268,7 @@ function createHubWorld() {
     const port: TabPort = { post: (m) => toTab(m) };
     const feed = new HubFeed(
       { post: (m) => hub.receive(port, m), listen: (h) => void (toTab = h) },
-      async () => ({ url: "ws://hub.test", ticket: "t" }),
+      async () => ({ url: "ws://hub.test", ticket: "t", holder: "account" }),
       {
         visible: () => visible,
         onChange: (h) => void changed.push(h),
@@ -430,7 +430,7 @@ describe("허브 경로 가린 탭 체결·프로그램 연속성", () => {
     for (const ref of visibleQuotes) tiers[streamId(ref)] = "heatmap";
 
     hub.receive(hiddenTab.port, { type: "state", visible: true, wants: hiddenTrades });
-    hub.receive(hiddenTab.port, { type: "ticket", grant: { url: "ws://hub.test", ticket: "t" } });
+    hub.receive(hiddenTab.port, { type: "ticket", grant: { url: "ws://hub.test", ticket: "t", holder: "account" } });
     hub.receive(hiddenTab.port, { type: "state", visible: false, wants: hiddenTrades });
     hub.receive(visibleTab.port, { type: "state", visible: true, wants: visibleQuotes, tiers });
 

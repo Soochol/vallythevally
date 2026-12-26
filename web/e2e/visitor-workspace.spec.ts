@@ -730,3 +730,29 @@ test("차트를 연 적 없는 시장 화면도 범위가 닫히면 60초 안에
   await expect(page).toHaveURL(/\/$/);
   expect(closedReads(scenario, "closed")).toEqual([]);
 });
+
+test("허브가 방문자 한도를 2로 알리면 우선순위가 높은 두 종목만 구독하고 상태 줄과 창 안내가 2를 말한다", async ({ page, scenario, hub }) => {
+  hub.visitorSymbolLimit = 2;
+  await visit(page, scenario, "realtime");
+  const linkTo = async (id: string, color: RegExp) => {
+    await canvasWindow(page, id).locator(".link-dot").click();
+    await page.getByRole("menu", { name: "연동 그룹" }).getByRole("menuitemradio", { name: color }).click();
+    await expect(page.getByRole("menu", { name: "연동 그룹" })).toHaveCount(0);
+  };
+  await linkTo("cell-1", /^2 /);
+  await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
+  await typeSymbol(page, HYNIX);
+  await linkTo("trades", /^3 /);
+  await headSymbol(page, "trades").click();
+  await typeSymbol(page, FIRE);
+
+  await expect(canvasWindow(page, "trades").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 2종목까지입니다 · 처음 받은 값만 보입니다");
+  const openSymbols = () => [...new Set(hub.open().flatMap((connection) => [...connection.streams].map((key) => key.split("|")[2]!)))].filter((symbol) => /^\d{6}$/.test(symbol)).sort();
+  await expect.poll(openSymbols).toEqual([HYNIX, SAMSUNG].sort());
+  expect(hub.messages().filter((message) => message.type === "subscribe" && message.symbol === FIRE)).toEqual([]);
+
+  const chip = page.getByTestId("relay-limit-chip");
+  await expect(chip).toHaveText("실시간 2종목까지");
+  await chip.click();
+  await expect(page.getByRole("dialog", { name: "실시간 안내" })).toContainText("가운데 2종목까지입니다");
+});

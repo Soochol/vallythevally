@@ -13,6 +13,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { usePersistStore } from "../../stores/persist";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
@@ -44,6 +45,8 @@ vi.mock("../../stores/watchQuote", () => ({
 
 resetDomAfterEach();
 
+const SIGNED_IN_PHASE = usePersistStore.getState().phase;
+
 beforeEach(() => {
   stubFetch(() => undefined);
   harnessState.keyless = true;
@@ -51,7 +54,8 @@ beforeEach(() => {
   harnessState.quotes.clear();
   useServerClock.setState({ serverTimeOrigin: null });
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
-  useRelayLimitsStore.setState({ reasons: {} });
+  useRelayLimitsStore.setState({ reasons: {}, visitorSymbols: null });
+  usePersistStore.setState({ phase: SIGNED_IN_PHASE });
   useKeyPresenceStore.setState({ overflow: new Set() });
   settingsMenu.available = true;
   useSelectionStore.setState({ dialog: null });
@@ -77,6 +81,42 @@ test("키 없는 사용자의 상태 줄 칩은 한도를 보이고 누르면 �
   fireEvent.click(screen.getByRole("button", { name: "키 등록" }));
   expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "kiwoom" } });
   expect(screen.queryByTestId("relay-limit-explanation")).toBeNull();
+});
+
+test("방문자는 허브가 알린 한도를 칩과 설명과 창 안내에서 본다", () => {
+  usePersistStore.setState({ phase: { kind: "visitor" } });
+  useServerModeStore.setState({ visitorAccess: "realtime" });
+  useRelayLimitsStore.setState({ visitorSymbols: 2, reasons: { "005930": "over_quota" } });
+  renderWithProviders(
+    <>
+      <RelayLimitChip />
+      <RelayLimitNotice code="005930" />
+    </>,
+  );
+  expect(screen.getByTestId("relay-limit-chip").textContent).toBe("실시간 2종목까지");
+  expect(screen.getByTestId("relay-limit-notice").textContent).toBe("실시간 아님 · 실시간은 2종목까지입니다 · 처음 받은 값만 보입니다");
+  fireEvent.click(screen.getByTestId("relay-limit-chip"));
+  expect(screen.getByTestId("relay-limit-explanation").textContent).toContain("가운데 2종목까지입니다");
+});
+
+test("방문자 한도를 아직 모르면 칩은 숨기고 창 안내는 숫자 없이 말한다", () => {
+  usePersistStore.setState({ phase: { kind: "visitor" } });
+  useServerModeStore.setState({ visitorAccess: "realtime" });
+  useRelayLimitsStore.setState({ reasons: { "005930": "over_quota" } });
+  renderWithProviders(
+    <>
+      <RelayLimitChip />
+      <RelayLimitNotice code="005930" />
+    </>,
+  );
+  expect(screen.queryByTestId("relay-limit-chip")).toBeNull();
+  expect(screen.getByTestId("relay-limit-notice").textContent).toBe("실시간 아님 · 실시간 종목 수를 넘었습니다 · 처음 받은 값만 보입니다");
+});
+
+test("방문자에게서 받은 한도는 로그인한 화면에 쓰지 않는다", () => {
+  useRelayLimitsStore.setState({ visitorSymbols: 2 });
+  renderWithProviders(<RelayLimitChip />);
+  expect(screen.getByTestId("relay-limit-chip").textContent).toBe("실시간 100종목까지");
 });
 
 test("증권사 · 계좌 메뉴가 없으면 설명만 있고 키 등록 단추는 없다", () => {

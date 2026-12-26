@@ -4,7 +4,7 @@ import type { FeedServerMessage } from "../api/generated/contract/FeedServerMess
 import { HubFeed, type PageLife, type WorkerLink } from "./client";
 import { encodeFeedFrame } from "./frame";
 import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
-import type { TicketReply, WorkerMessage } from "./protocol";
+import type { TicketHolder, TicketReply, WorkerMessage } from "./protocol";
 
 export interface ConnectedFeedTab {
   readonly feed: HubFeed;
@@ -32,6 +32,7 @@ export interface ConnectedFeedHarness {
 export function createConnectedFeedHarness(options?: {
   readonly now?: number;
   readonly ticket?: () => Promise<TicketReply>;
+  readonly holder?: TicketHolder;
 }): ConnectedFeedHarness {
   let now = options?.now ?? 1_000_000;
   let ticketCalls = 0;
@@ -63,6 +64,7 @@ export function createConnectedFeedHarness(options?: {
   const defaultTicket = async (): Promise<TicketReply> => ({
     url: "wss://rt.example/v1/feed",
     ticket: `t-${++ticketCalls}`,
+    holder: options?.holder ?? "account",
   });
 
   const addTab = (ticket: () => Promise<TicketReply> = defaultTicket): ConnectedFeedTab => {

@@ -105,7 +105,11 @@ export const SAMPLE_SERVICE_SETTINGS: OpsServiceSettings = {
   signup: { gate: "open", maxAccounts: 50 },
   realtimeLimits: null,
   realtimeConnectionsCeiling: 1000,
+  feedLimits: { visitorSymbols: 2, visitorConnectionsPerAddress: 10, connectionsPerAccount: 5 },
   assist: { enabled: true, dailyBudgetMicros: 10_000_000, keyConfigured: true, dailyBudgetCeilingMicros: 100_000_000 },
+  assistCalls: { dayCalls: 10, monthCalls: 100 },
+  mail: { serverConfigured: true, dailyLimit: 300 },
+  usageCeilings: { visitorSymbols: 100, visitorConnectionsPerAddress: 100, connectionsPerAccount: 50, assistDayCalls: 1_000, assistMonthCalls: 10_000, mailDaily: 10_000 },
 };
 
 export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {
