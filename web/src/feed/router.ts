@@ -1,6 +1,6 @@
 import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
-import { serverNow, useServerClock } from "../api/serverClock";
+import { serverNow, useServerClock, wallNow } from "../api/serverClock";
 import type { HubFeed } from "./client";
 import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
@@ -26,11 +26,12 @@ export interface DirectEngine {
 
 export interface RouterDeps {
   readonly now: () => number;
+  readonly wallNow?: () => number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
 }
 
-export const browserRouterDeps: RouterDeps = { now: () => serverNow(useServerClock.getState().serverTimeOrigin), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
+export const browserRouterDeps: RouterDeps = { now: () => serverNow(useServerClock.getState().serverTimeOrigin), wallNow, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
 
 interface Source<Request, Event> {
   subscribe(request: Request, sub: string, handler: (event: Event) => void): () => void;
@@ -374,7 +375,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
 
 export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: PastBars = serverPastBars, deps: RouterDeps = browserRouterDeps): BarRoute {
   shareMainLoadsWithSeeds();
-  const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now, past);
+  const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now, past, deps.wallNow);
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>

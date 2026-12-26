@@ -578,7 +578,7 @@ describe("허브 분봉으로 일봉 이상 만들기", () => {
       harness.push("delta", BASE, [nextDay(0, 71_000, 2)]);
     }
     expect(daily.got.slice(1)).toEqual([
-      { type: "confirmed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 11 } },
+      { type: "confirmed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 11 }, incomplete: true },
       { type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (KST_DAY + DAY) / 1000, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 2 } },
     ]);
     expect(weekly.got.slice(1)).toEqual([{ type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (KST_DAY - DAY) / 1000, o: 68_000, h: 71_000, l: 67_000, c: 71_000, v: 103 } }]);
@@ -631,7 +631,7 @@ describe("허브 분봉으로 일봉 이상 만들기", () => {
     monthly.send([{ startMs: lastDay + DAY, open: 71_000, high: 71_000, low: 71_000, close: 71_000, volume: 2 }]);
     expect(monthly.events).toEqual([
       { type: "subscribed", sub: "m1", seq: UNSEQUENCED_HUB_BAR, current: { ...monthSeed, h: 72_000, c: 70_100, v: 504 } },
-      { type: "confirmed", sub: "m1", seq: UNSEQUENCED_HUB_BAR, bar: { ...monthSeed, c: 70_100, v: 504 } },
+      { type: "confirmed", sub: "m1", seq: UNSEQUENCED_HUB_BAR, bar: { ...monthSeed, c: 70_100, v: 504 }, incomplete: true },
       { type: "bar", sub: "m1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (Date.UTC(2026, 11, 1) - 9 * 3_600_000) / 1000, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 2 } },
     ]);
   });
