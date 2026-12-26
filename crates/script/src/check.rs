@@ -1147,7 +1147,7 @@ impl<'m> Checker<'m> {
         let mut candidates: Vec<String> = SeriesField::ALL.iter().map(|f| f.name().to_string()).collect();
         candidates.extend(builtins::Builtin::all().map(|b| b.name().to_string()));
         candidates.extend(builtins::PRICE_AVERAGES.iter().map(|a| a.name.to_string()));
-        candidates.extend(builtins::BUNDLES.iter().map(|b| b.name.to_string()));
+        candidates.extend(builtins::bundle_only_names().map(str::to_string));
         candidates.extend(StrategyFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend(DrawFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), "True".to_string(), "False".to_string()]);

@@ -515,11 +515,15 @@ pub(crate) struct Bundle {
     pub example: &'static str,
 }
 
-pub(crate) const BUNDLES: [Bundle; 3] = [
+const BUNDLES: [Bundle; 3] = [
     Bundle { name: "macd", outputs: &[Builtin::Macd, Builtin::MacdSignal, Builtin::MacdHist], example: "선, 신호, 막대 = macd(close)" },
     Bundle { name: "bb", outputs: &[Builtin::BbUpper, Builtin::BbMid, Builtin::BbLower], example: "위, 가운데, 아래 = bb(close, 20, 2)" },
     Bundle { name: "stoch", outputs: &[Builtin::StochK, Builtin::StochD], example: "k, d = stoch()" },
 ];
+
+pub(crate) fn bundle_only_names() -> impl Iterator<Item = &'static str> {
+    BUNDLES.iter().filter(|bundle| bundle.outputs[0].name() != bundle.name).map(|bundle| bundle.name)
+}
 
 pub(crate) fn bundle(name: &str) -> Option<&'static Bundle> {
     BUNDLES.iter().find(|bundle| bundle.name == name)
@@ -549,7 +553,7 @@ pub(crate) fn shift_signature() -> &'static Signature {
 }
 
 pub fn can_be_renamed(name: &str) -> bool {
-    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle(name).is_some_and(|b| b.outputs[0].name() != name) || price_average(name).is_some()
+    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]
