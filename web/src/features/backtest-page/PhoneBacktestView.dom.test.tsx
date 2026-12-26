@@ -33,6 +33,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
           applyOptions: () => {},
           setMarkers: () => {},
           createPriceLine: () => ({}),
+          attachPrimitive: () => {},
           removePriceLine: () => {},
         }),
         priceScale: () => ({ applyOptions: () => {} }),

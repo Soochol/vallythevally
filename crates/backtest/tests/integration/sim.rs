@@ -1,18 +1,18 @@
 use backtest::{Date, ExitReason, Report, Stock, Strategy};
 
-struct Owned {
-    code: String,
+pub(crate) struct Owned {
+    pub(crate) code: String,
     days: Vec<u32>,
     open: Vec<f64>,
     high: Vec<f64>,
     low: Vec<f64>,
     close: Vec<f64>,
-    volume: Vec<f64>,
+    pub(crate) volume: Vec<f64>,
     value: Vec<f64>,
 }
 
 impl Owned {
-    fn new(code: &str, rows: &[(f64, f64, f64, f64)]) -> Owned {
+    pub(crate) fn new(code: &str, rows: &[(f64, f64, f64, f64)]) -> Owned {
         Owned::from_days(code, (0..rows.len() as u32).collect(), rows)
     }
 
@@ -29,12 +29,12 @@ impl Owned {
         }
     }
 
-    fn stock(&self) -> Stock<'_> {
+    pub(crate) fn stock(&self) -> Stock<'_> {
         Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None, blocked: None, day_numbers: None }
     }
 }
 
-fn calendar(len: usize) -> Vec<Date> {
+pub(crate) fn calendar(len: usize) -> Vec<Date> {
     let start = Date::from_ymd(2024, 1, 1).unwrap().ordinal();
     (0..len as i64).map(|i| civil(start + i)).collect()
 }
@@ -52,12 +52,12 @@ fn civil(ordinal: i64) -> Date {
     Date::from_ymd(y as u32, m as u32, d as u32).unwrap()
 }
 
-fn strategy(source: &str) -> Strategy {
+pub(crate) fn strategy(source: &str) -> Strategy {
     let program = script::compile(source).unwrap_or_else(|e| panic!("{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
     Strategy::new(program).unwrap()
 }
 
-fn run(source: &str, stocks: &[Owned]) -> Report {
+pub(crate) fn run(source: &str, stocks: &[Owned]) -> Report {
     let len = stocks.iter().flat_map(|s| s.days.iter()).max().map_or(0, |d| *d as usize + 1);
     let views: Vec<Stock> = stocks.iter().map(Owned::stock).collect();
     backtest::run(&strategy(source), &calendar(len), &views).unwrap()
@@ -65,7 +65,7 @@ fn run(source: &str, stocks: &[Owned]) -> Report {
 
 const FREE: &str = "costs(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n";
 
-fn flat(price: f64) -> (f64, f64, f64, f64) {
+pub(crate) fn flat(price: f64) -> (f64, f64, f64, f64) {
     (price, price, price, price)
 }
 
@@ -162,7 +162,7 @@ impl Rng {
     }
 }
 
-fn random_market(stocks: usize, len: usize, seed: u64) -> Vec<Owned> {
+pub(crate) fn random_market(stocks: usize, len: usize, seed: u64) -> Vec<Owned> {
     let mut rng = Rng(seed | 1);
     (0..stocks)
         .map(|s| {

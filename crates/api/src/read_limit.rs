@@ -25,11 +25,11 @@ pub const VISITOR_SHARED_READ_BURST: i64 = 150;
 pub const PATTERN_SEARCHES_PER_MIN: i64 = 8;
 pub const PATTERN_SEARCH_BURST: i64 = 4;
 pub const PATTERN_SEARCH_PATH: &str = "/api/patterns/similar";
-pub const BACKTEST_RUNS_PER_MINUTE: i64 = 20;
-pub const BACKTEST_RUN_BURST: i64 = 8;
+pub const BACKTEST_RUNS_PER_MINUTE: i64 = 30;
+pub const BACKTEST_RUN_BURST: i64 = 12;
 pub const BACKTEST_SWEEPS_PER_MINUTE: i64 = 4;
 pub const BACKTEST_SWEEP_BURST: i64 = 2;
-const BACKTEST_RUN_PATHS: [&str; 4] = ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"];
+const BACKTEST_RUN_PATHS: [&str; 5] = ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/timing", "/api/backtest/trace"];
 pub const SCREENER_HISTORY_PATH: &str = "/api/screener/history";
 pub const OPS_READS_PER_SEC: i64 = 2;
 pub const OPS_READ_BURST: i64 = 10;
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn backtest_paths_have_their_own_slow_buckets_and_the_rest_of_the_backtest_tree_stays_shared() {
-        for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace", "/api/screener/history"] {
+        for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/timing", "/api/backtest/trace", "/api/screener/history"] {
             assert_eq!(ReadClass::of(path), ReadClass::Backtest, "{path}");
         }
         assert_eq!(ReadClass::of("/api/backtest/sweep"), ReadClass::BacktestSweep);

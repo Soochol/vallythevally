@@ -101,6 +101,8 @@ export const formatPercent = (v: number | null, digits = 1) => (finite(v) ? `${(
 
 export const formatRatio = (v: number | null) => (finite(v) ? v.toFixed(2).replace("-", "−") : "—");
 
+export const formatSignedPercent = (v: number | null) => (finite(v) ? signed(Number((v * 100).toFixed(2)), `${Math.abs(v * 100).toFixed(2)}%`) : "—");
+
 export const formatPoints = (v: number) => signed(v, `${Math.abs(v * 100).toFixed(1)}%p`);
 
 export function direction(v: number | null): "up" | "down" | undefined {

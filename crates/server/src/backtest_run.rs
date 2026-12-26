@@ -1,5 +1,10 @@
 #[path = "backtest_candidates.rs"]
 pub mod candidates;
+#[cfg(test)]
+#[path = "backtest_examples.rs"]
+mod examples;
+#[path = "backtest_timing.rs"]
+pub mod timing;
 #[path = "backtest_verdict.rs"]
 pub mod verdict;
 
@@ -311,6 +316,7 @@ pub struct BacktestService {
     recent: LruCache<Key, Arc<CachedRun>>,
     verdicts: LruCache<Key, Arc<verdict::BacktestVerdict>>,
     candidates: LruCache<Key, Arc<candidates::BacktestCandidates>>,
+    timings: LruCache<Key, Arc<timing::BacktestTiming>>,
     lanes: OwnerLanes,
     pub(crate) sweeps: Mutex<HashMap<String, Arc<AtomicBool>>>,
     time_limit: Duration,
@@ -356,6 +362,7 @@ impl BacktestService {
             recent: LruCache::new(RECENT_SIGNALS),
             verdicts: LruCache::new(CACHED_RESULTS),
             candidates: LruCache::new(CACHED_RESULTS),
+            timings: LruCache::new(CACHED_RESULTS),
             lanes: OwnerLanes::new(MAX_IDLE_LANES),
             sweeps: Mutex::new(HashMap::new()),
             time_limit,
@@ -535,6 +542,18 @@ impl BacktestService {
         let (result, _) = self
             .run_cached(&self.candidates, CachedJob { key, owner, cancel_on_hit: false, kind: "candidates", label: "오늘 후보" }, move |recent, stop| {
                 candidates::compute(&edition, &strategy, recent.as_deref(), stop).map(|c| (c, None)).map_err(|stop| stopped(stop, limit))
+            })
+            .await?;
+        Ok(result)
+    }
+
+    pub async fn timing(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<Arc<timing::BacktestTiming>, ApiFailure> {
+        let program = compile_program(&request.source)?;
+        let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
+        let limit = self.time_limit;
+        let (result, _) = self
+            .run_cached(&self.timings, CachedJob { key, owner, cancel_on_hit: false, kind: "timing", label: "사고파는 때" }, move |recent, stop| {
+                timing::compute(&edition, &strategy, recent.as_deref(), stop).map_err(|stop| stopped(stop, limit))
             })
             .await?;
         Ok(result)
@@ -974,6 +993,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/backtest/run", post(run))
         .route("/api/backtest/verdict", post(run_verdict))
         .route("/api/backtest/candidates", post(run_candidates))
+        .route("/api/backtest/timing", post(run_timing))
         .route("/api/backtest/trace", post(run_trace))
         .route("/api/backtest/from-screen", post(from_screen))
         .route("/api/backtest/sweep", post(crate::backtest_sweep::sweep))
@@ -994,6 +1014,14 @@ pub async fn candidates_from(screener: &Screener, service: &BacktestService, bod
     let _ = compile_program(&request.source)?;
     let edition = screener.current_edition().await?;
     Ok(Json((*service.candidates(edition, request, &owner).await?).clone()))
+}
+
+pub async fn timing_from(screener: &Screener, service: &BacktestService, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Json<timing::BacktestTiming>, ApiFailure> {
+    let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 사고파는 때 본문").await?;
+    let owner = owner_of(request.session.as_deref())?;
+    let _ = compile_program(&request.source)?;
+    let edition = screener.current_edition().await?;
+    Ok(Json((*service.timing(edition, request, &owner).await?).clone()))
 }
 
 pub async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
@@ -1028,6 +1056,10 @@ async fn run_verdict(State(st): State<Arc<AppState>>, body: Body) -> Result<Json
 
 async fn run_candidates(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
     candidates_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
+}
+
+async fn run_timing(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<timing::BacktestTiming>, ApiFailure> {
+    timing_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
 }
 
 async fn run_trace(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {

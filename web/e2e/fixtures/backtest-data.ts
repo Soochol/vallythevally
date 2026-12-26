@@ -4,6 +4,8 @@ import type { BacktestParamSpec } from "../../src/api/generated/BacktestParamSpe
 import type { BacktestResponse } from "../../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../../src/api/generated/BacktestResult";
 import type { BacktestSpan } from "../../src/api/generated/BacktestSpan";
+import type { BacktestTiming } from "../../src/api/generated/BacktestTiming";
+import type { BacktestTimingCell } from "../../src/api/generated/BacktestTimingCell";
 import type { BacktestTrace } from "../../src/api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../src/api/generated/BacktestTrade";
 import type { BacktestRequest } from "../../src/api/generated/BacktestRequest";
@@ -141,8 +143,17 @@ export function verdictAnswer(source: string): BacktestVerdict {
   return { splitDay, inSample, outOfSample, stressed, neighbors };
 }
 
+export function timingAnswer(): BacktestTiming {
+  const cell = (buyAt: BacktestTimingCell["buyAt"], bars: number, sellAt: BacktestTimingCell["sellAt"], averageReturn: number): BacktestTimingCell => ({ buyAt, bars, sellAt, averageReturn, trades: 300 });
+  return {
+    cells: [cell("open", 0, "close", -0.004), cell("open", 1, "open", 0.002), cell("open", 1, "close", 0.006), cell("close", 1, "open", 0.011), cell("close", 1, "close", 0.015)],
+    reach: { trades: 300, median: 0.027, rates: [{ pct: 1, share: 0.71 }, { pct: 3, share: 0.46 }, { pct: 5, share: 0.3 }, { pct: 10, share: 0.11 }] },
+  };
+}
+
 export function serveVerdict(scenario: Scenario): BacktestRequest[] {
   const seen: BacktestRequest[] = [];
+  scenario.on("/api/backtest/timing", () => ({ body: timingAnswer() }));
   scenario.on((url, request) => url.pathname === "/api/strategies" && request.method() === "GET", () => ({ body: [] }));
   scenario.on("/api/backtest/trace", (request: Request) => ({ body: traceOf((request.postDataJSON() as BacktestTraceRequest).code) }));
   scenario.on("/api/backtest/verdict", (request: Request) => {

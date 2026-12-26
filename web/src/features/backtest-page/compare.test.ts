@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { alignEquity, kpiChanges, metricRows } from "./compare";
+import { alignEquity, formatSignedPercent, kpiChanges, metricRows } from "./compare";
 
 const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5, calmar: 0.5, volatility: 0.2, exposure: 0.6, turnover: 4, positions: 90, positionWinRate: 0.45, expectancy: 2, averageReturn: 0.01, sqn: 1.1, averageWin: 10, averageLoss: 6, bestTrade: 0.3, worstTrade: -0.1, maxConsecutiveLosses: 4, longestDrawdownBars: 30, recoveryBars: 12, monthlyWinRate: 0.6 };
 
@@ -55,4 +55,8 @@ test("KPI 변화 판단은 화면 글자와 같은 toFixed 반올림을 써서 �
   const at = (sharpe: number, total: number) => ({ ...METRICS, sharpe, totalReturn: total });
   expect(kpiChanges(at(-0.125, 0.0115), at(-0.126, 0.0114)).size).toBe(0);
   expect(kpiChanges(at(-0.125, 0.1), at(-0.124, 0.1)).get("sharpe")?.text).toBe("▲ +0.01");
+});
+
+test("부호 있는 퍼센트는 소수 둘째 자리까지 보이고 반올림해 0이면 ±를 붙인다", () => {
+  expect([0.0052, -0.004, 0.00001, 0, null].map(formatSignedPercent)).toEqual(["+0.52%", "−0.40%", "±0.00%", "±0.00%", "—"]);
 });

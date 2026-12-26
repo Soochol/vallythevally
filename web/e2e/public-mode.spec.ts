@@ -4,7 +4,7 @@ import { serveEmptyProgramTrades, serveEmptyTrades } from "./fixtures/empty-trad
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
-import { answer } from "./fixtures/backtest-data";
+import { answer, timingAnswer } from "./fixtures/backtest-data";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
@@ -412,6 +412,7 @@ test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전�
     runs.push(body.source);
     return { body: answer(body.source) };
   });
+  scenario.on("/api/backtest/timing", () => ({ body: timingAnswer() }));
   scenario.on("/api/backtest/verdict", () => ({ status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/backtest");
   await expect(page.locator(".bt-headline-title")).toBeVisible();

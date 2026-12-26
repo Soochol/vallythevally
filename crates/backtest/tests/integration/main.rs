@@ -5,3 +5,4 @@ mod fills;
 mod metrics;
 mod positions;
 mod sim;
+mod timing;

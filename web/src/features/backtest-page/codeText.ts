@@ -1,7 +1,7 @@
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { BacktestSource } from "../../api/generated/BacktestSource";
 import type { BacktestSpan } from "../../api/generated/BacktestSpan";
-import { NAME_PATTERN } from "../../lib/codeName";
+import { NAME_CHAR, NAME_PATTERN } from "../../lib/codeName";
 
 export type TokenKind = "keyword" | "builtin" | "strategy" | "number" | "string" | "comment" | "plain";
 
@@ -230,6 +230,42 @@ function scanCall(source: string, from: number, to: number): Call | null {
     end = i + 1;
   }
   return null;
+}
+
+const QUOTED_OR_REMARK = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g;
+
+const bareCode = (source: string) => source.replace(QUOTED_OR_REMARK, (hidden) => " ".repeat(hidden.length));
+
+export const nameUses = (source: string, name: string) => [...bareCode(source).matchAll(new RegExp(`(?<![${NAME_CHAR}])${name}(?![${NAME_CHAR}])`, "g"))].length;
+
+export function callSpans(source: string, name: string): Range[] {
+  return [...bareCode(source).matchAll(new RegExp(String.raw`(?<![.${NAME_CHAR}])(?<!\bdef\s+)${name}\s*\(`, "g"))].flatMap((match) => {
+    const call = scanCall(source, match.index, source.length);
+    return call ? [{ start: match.index, end: call.close + 1 }] : [];
+  });
+}
+
+export interface ArgName {
+  name: string;
+  position: number | null;
+}
+
+const argOf = (call: Call, wanted: ArgName): CallArg | undefined =>
+  call.args.find((arg) => arg.name === wanted.name) ?? (wanted.position === null ? undefined : call.args.filter((arg) => arg.name === null)[wanted.position]);
+
+export function callArgRange(source: string, span: Range, wanted: ArgName): Range | null {
+  const call = scanCall(source, span.start, span.end);
+  const arg = call ? argOf(call, wanted) : undefined;
+  return arg ? { start: arg.valueStart, end: arg.end } : null;
+}
+
+export function setCallArg(source: string, span: Range, wanted: ArgName, value: string | null): string {
+  const call = scanCall(source, span.start, span.end);
+  if (!call) return source;
+  const located: Located = { source, params: [], strategy: null, period: null };
+  const arg = argOf(call, wanted);
+  if (arg) return value === null ? removeArg(located, call, arg).source : replaceIn(located, { start: arg.valueStart, end: arg.end }, value).source;
+  return value === null ? source : appendArg(located, call, `${wanted.name}=${value}`).next.source;
 }
 
 function strategyCall(located: Located): Call | null {

@@ -104,7 +104,7 @@ fn neighbor_specs(strategy: &Strategy) -> Vec<NeighborSpec> {
     specs
 }
 
-fn markets_borrowing<'e, 's>(prepared: &'e Prepared<'e>, signals: &'s [(usize, backtest::Signals)]) -> Vec<Market<EditionBars<'e>, &'s backtest::Signals>> {
+pub(crate) fn markets_borrowing<'e, 's>(prepared: &'e Prepared<'e>, signals: &'s [(usize, backtest::Signals)]) -> Vec<Market<EditionBars<'e>, &'s backtest::Signals>> {
     let bars = prepared.bars;
     signals
         .iter()

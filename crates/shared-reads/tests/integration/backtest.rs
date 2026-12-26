@@ -127,6 +127,8 @@ async fn the_run_verdict_candidates_and_trace_routes_compute_from_the_copied_edi
     assert_eq!(verdict["neighbors"].as_array().map(Vec::len), Some(8));
     let (status, candidates) = h.post("/api/backtest/candidates", body).await;
     assert_eq!(status, 200, "{candidates}");
+    let (status, timing) = h.post("/api/backtest/timing", json!({"source": format!("{SOURCE}time_stop(5)\n"), "params": []})).await;
+    assert_eq!((status, timing["cells"].as_array().map(Vec::len)), (200, Some(5)), "{timing}");
     let (status, trace) = h.post("/api/backtest/trace", json!({"source": SOURCE, "params": [], "code": "300000"})).await;
     assert_eq!(status, 200, "{trace}");
     let (status, invalid) = h.post("/api/backtest/run", json!({"source": "buy(when=", "params": []})).await;
@@ -152,7 +154,7 @@ async fn without_a_screener_copy_the_compute_routes_do_not_exist() {
     let dir = work_dir();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
     let app = Reads::new(&config, clock()).unwrap().router(None).layer(axum::Extension(ReadAccount(ALICE)));
-    for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace", "/api/backtest/sweep", "/api/backtest/from-screen"] {
+    for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/timing", "/api/backtest/trace", "/api/backtest/sweep", "/api/backtest/from-screen"] {
         assert_eq!(answer(&app, post_request(path, json!({}))).await.0, 404, "{path}");
     }
 }

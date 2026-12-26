@@ -6,14 +6,17 @@ pub mod sim;
 pub mod strategy;
 pub mod tax;
 pub mod tick;
+pub mod timing;
 
 use std::fmt;
 
+pub use script::program::FillAt;
 pub use input::{Date, InputError, PriceBars, Stock};
 pub use benchmark::{BenchmarkMetrics, BenchmarkReport};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
-pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Holdout, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
+pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Holdout, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, TimeStop, Universe};
+pub use timing::{TIMINGS, Timing, reach};
 pub use tick::Board;
 
 #[derive(Debug, Clone, PartialEq)]
