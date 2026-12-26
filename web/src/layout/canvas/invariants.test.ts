@@ -54,15 +54,13 @@ function step(state: State, rng: ReturnType<typeof random>): State {
   }
 }
 
-test("연산을 여러 번 이어 적용해도 창마다 사각형과 순서 항목이 하나씩 있고 창 머리는 영역 안에 있다", () => {
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const rng = random(seed);
-    let state: State = { placement: fitCanvas(null, WINDOWS, AREA), windows: [...WINDOWS], area: AREA, added: 0 };
+test.each([1, 2, 3, 4, 5, 6, 7, 8])("연산을 여러 번 이어 적용해도 창마다 사각형과 순서 항목이 하나씩 있고 창 머리는 영역 안에 있다(시드 %i)", (seed) => {
+  const rng = random(seed);
+  let state: State = { placement: fitCanvas(null, WINDOWS, AREA), windows: [...WINDOWS], area: AREA, added: 0 };
+  expectPlacementInvariants(state.placement, state.windows, state.area);
+  for (let i = 0; i < 150; i++) {
+    state = step(state, rng);
     expectPlacementInvariants(state.placement, state.windows, state.area);
-    for (let i = 0; i < 150; i++) {
-      state = step(state, rng);
-      expectPlacementInvariants(state.placement, state.windows, state.area);
-      expect(fitCanvas(state.placement, state.windows, state.area).order).toEqual(state.placement.order);
-    }
+    expect(fitCanvas(state.placement, state.windows, state.area).order).toEqual(state.placement.order);
   }
 });

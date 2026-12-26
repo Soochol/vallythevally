@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { THEME_KEYS, type ThemeKey } from "../../persist/theme";
+import { THEME_KEYS } from "../../persist/theme";
 import { contrastRatio, over, parseColor, parseThemeProperties, type Rgba } from "../../styles/colorMath";
 import tokensCss from "../../styles/tokens.css?raw";
 import { COLOR_RANGES, legendStops, mixPercent, needsStrongInk, rateFill, rateSide, rateStrength, themeFill } from "./colors";
@@ -48,8 +48,7 @@ test("진한 칸만 밝은 글자를 쓴다", () => {
 
 const mixOver = (top: Rgba, base: Rgba, share: number): Rgba => over({ ...top, a: share }, base);
 
-function tileColorsFor(theme: ThemeKey, rate: number, range: (typeof COLOR_RANGES)[number]): { fill: Rgba; ink: Rgba } {
-  const properties = parseThemeProperties(tokensCss, theme);
+function tileColorsFor(properties: ReadonlyMap<string, string>, rate: number, range: (typeof COLOR_RANGES)[number]): { fill: Rgba; ink: Rgba } {
   const token = (name: string) => parseColor(properties.get(name) ?? (() => { throw new Error(`토큰이 없다: ${name}`); })());
   const side = rateSide(rate);
   const fill = side === "flat" ? token("--raised") : mixOver(token(`--tile-${side}`), token("--surface"), mixPercent(rate, range) / 100);
@@ -58,9 +57,10 @@ function tileColorsFor(theme: ThemeKey, rate: number, range: (typeof COLOR_RANGE
 
 for (const theme of THEME_KEYS) {
   test(`[${theme}] 모든 단계에서 타일 글자 대비가 4.5:1 이상이다`, () => {
+    const properties = parseThemeProperties(tokensCss, theme);
     for (const range of COLOR_RANGES) {
       for (let step = -range * 100; step <= range * 100; step += 1) {
-        const { fill, ink } = tileColorsFor(theme, step / 100, range);
+        const { fill, ink } = tileColorsFor(properties, step / 100, range);
         expect(contrastRatio(ink, fill), `${theme} ${step / 100}% (범위 ${range})`).toBeGreaterThanOrEqual(4.5);
       }
     }
