@@ -1925,3 +1925,32 @@ test("겹쳐 보기가 늦게 끝나도 그 사이에 연 새 전략 대화상�
   await expect(page.getByRole("button", { name: "겹친 곡선 풀기" })).toHaveCount(1);
   await expect(sentence).toHaveValue("적던 문장");
 });
+
+test("짧은 표기의 전략은 서식을 맞추고, 새 이름을 자동 완성하며, 틀린 곳의 줄을 알린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.clock.install();
+  await navigateUntilResponse(page, "/api/backtest/run", () => page.goto("/backtest"));
+  await openCode(page);
+  const format = page.getByRole("button", { name: "서식 맞추기" });
+  await expect(format).toBeEnabled();
+  const errors = page.getByRole("list", { name: "코드 오류" });
+
+  await writeCode(page, "fast,slow=sma( close,5 ),sma(close,20)\nscore=0\nscore+=1 if close>close[ 1 ] else 0\nif fast>slow:\n  entry=score\nelse:\n  entry=0\nbuy( when = entry>0 and supertrend_up(10,3) )\n");
+  await format.click();
+  await expectCode(page).toBe("fast, slow = sma(close, 5), sma(close, 20)\nscore = 0\nscore += 1 if close > close[1] else 0\nif fast > slow:\n    entry = score\nelse:\n    entry = 0\nbuy(when=entry > 0 and supertrend_up(10, 3))\n");
+  await expect(errors).toHaveCount(0);
+  await expect(page.locator(".bt-tok-builtin", { hasText: "supertrend_up" })).toHaveCount(1);
+
+  await code(page).focus();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("x = close[1] + psa");
+  const list = page.getByRole("listbox", { name: "자동 완성" });
+  await expect(list.getByRole("option")).toHaveText([/^psarpsar\(start=0\.02, step=0\.02, limit=0\.2\)/]);
+  await page.clock.runFor(80);
+  await page.keyboard.press("Enter");
+  await expectCode(page).toMatch(/x = close\[1\] \+ psar\($/);
+
+  await writeCode(page, "a, b = macd(close)\nbuy(when=a > b)\n");
+  await expect(errors.getByRole("listitem")).toHaveAttribute("data-line", "1");
+  await expect(page.locator(".cm-line").first()).toHaveAttribute("data-error", "");
+});
