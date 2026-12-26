@@ -107,6 +107,7 @@ export async function boot() {
     if (visibilityListener !== null) document.removeEventListener("visibilitychange", visibilityListener);
     visibilityListener = () => {
       if (document.visibilityState === "hidden") running?.flush();
+      else void running?.refreshWatchlists();
     };
     document.addEventListener("visibilitychange", visibilityListener);
     setPhase({ kind: "ready" });

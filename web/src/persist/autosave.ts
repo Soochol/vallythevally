@@ -14,7 +14,7 @@ import { WATCHLISTS_VERSION } from "../lib/watchlist";
 import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../layout/windows/tapeMatrixConfig";
 import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
-import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions, type SaveState } from "./saver";
+import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions, type ServerCopy, type SaveState } from "./saver";
 import { clearLayoutDraft, clearUnsaved, type LayoutDraft, writeLayoutDraft, writeUnsaved } from "./unsaved";
 import { toWireWindow } from "./windowStates";
 import { toUiState } from "./uiState";
@@ -70,6 +70,7 @@ export interface Autosave {
   savers: { layout: LayoutSaver; ui: Saver<Omit<UiState, "revision">>; watchlist: Saver<WatchlistsBody> };
   retry(): void;
   flush(): void;
+  refreshWatchlists(): Promise<void>;
   stop(): void;
   replaceLayout(layout: EditableLayout, meta: LayoutMeta): void;
 }
@@ -118,6 +119,11 @@ export function retryFailedSaves() {
   active?.retry();
 }
 
+async function readWatchlists(signal?: AbortSignal): Promise<ServerCopy<WatchlistsBody>> {
+  const { revision, ...value } = await withReadRetry((s) => fetchWatchlists(s), signal);
+  return { value, revision };
+}
+
 export function commitWatchlist(c: Pick<ConditionalCommit<WatchlistsBody>, "next" | "still">): Promise<CommitOutcome> {
   if (!active) return Promise.reject(new Error("관심종목 저장이 시작되지 않았습니다"));
   return active.savers.watchlist.commitConditional({
@@ -126,10 +132,7 @@ export function commitWatchlist(c: Pick<ConditionalCommit<WatchlistsBody>, "next
       const value = c.next(latest, previous);
       return value && { ...value, version: WATCHLISTS_VERSION };
     },
-    read: async () => {
-      const { revision, ...value } = await withReadRetry((s) => fetchWatchlists(s));
-      return { value, revision };
-    },
+    read: () => readWatchlists(),
     accept: (saved) => useWatchlistStore.getState().load(saved.lists, saved.revision),
   });
 }
@@ -374,6 +377,17 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
     now,
   });
 
+  let watchlistRead = new AbortController();
+  const refreshWatchlists = async () => {
+    watchlistRead.abort();
+    const { signal } = watchlistRead = new AbortController();
+    try {
+      await watchlist.refresh(() => readWatchlists(signal), ({ lists }) => useWatchlistStore.getState().load(lists));
+    } catch (error) {
+      if (!signal.aborted) console.warn("관심종목을 다시 읽지 못했습니다", error);
+    }
+  };
+
   const unsubscribe = [
     useLayoutStore.subscribe((s, prev) => {
       if (s.layout.id !== layoutSession.current.id) return;
@@ -400,8 +414,10 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
       ui.flush();
       watchlist.flush();
     },
+    refreshWatchlists,
     stop: () => {
       unsubscribe.forEach((u) => u());
+      watchlistRead.abort();
       layoutSession.owned = false;
       layoutSession.receipt.end();
       void layoutSession.saver.stop();

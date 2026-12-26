@@ -31,8 +31,13 @@ export interface SaverOptions<T extends object> {
 
 export type CommitOutcome = "committed" | "conflict" | "superseded";
 
+export interface ServerCopy<T extends object> {
+  value: T;
+  revision: number;
+}
+
 export interface ConditionalCommit<T extends object> {
-  read(): Promise<{ value: T; revision: number }>;
+  read(): Promise<ServerCopy<T>>;
   next(latest: T, previous: SaveState): T | null;
   still(): boolean;
   accept(saved: T & { revision: number }): void;
@@ -49,6 +54,7 @@ export interface Saver<T extends object> {
   advanceRevision(revision: number): void;
   stop(): Promise<void>;
   commitConditional(c: ConditionalCommit<T>): Promise<CommitOutcome>;
+  refresh(read: () => Promise<ServerCopy<T>>, accept: (value: T) => void): Promise<void>;
   /**
    * 탭이 숨을 때: 보내지 못한 편집이 있으면 기다리지 않고 keepalive로 보낸다.
    * 앞 요청이 아직 진행 중이어도 보낸다. 서버가 revision으로 순서를 지키므로 늦게 도착한 앞 요청이 이것을 덮지 못한다.
@@ -200,7 +206,30 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     void send(true);
   }
 
-  async function commitConditional(c: ConditionalCommit<T>): Promise<CommitOutcome> {
+  const commits = new Set<Promise<CommitOutcome>>();
+  function commitConditional(c: ConditionalCommit<T>): Promise<CommitOutcome> {
+    const commit = runConditional(c).finally(() => commits.delete(commit));
+    commits.add(commit);
+    return commit;
+  }
+
+  async function nothingUnsaved(): Promise<boolean> {
+    while (activeSends.size > 0 || commits.size > 0) {
+      await settle();
+      await Promise.allSettled(commits);
+    }
+    return !stopped && !suspended && !barrier && edits === savedEdits;
+  }
+
+  async function refresh(read: () => Promise<ServerCopy<T>>, accept: (value: T) => void): Promise<void> {
+    if (!await nothingUnsaved()) return;
+    const latest = await read();
+    if (!await nothingUnsaved() || latest.revision <= revision) return;
+    advanceRevision(latest.revision);
+    accept(latest.value);
+  }
+
+  async function runConditional(c: ConditionalCommit<T>): Promise<CommitOutcome> {
     if (stopped) return "superseded";
     if (hasUnflushedEdits()) flush();
     await settle();
@@ -296,6 +325,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     },
     advanceRevision,
     commitConditional,
+    refresh,
     flush,
   };
 }
