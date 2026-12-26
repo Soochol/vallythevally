@@ -613,7 +613,10 @@ impl BarService {
 
     async fn fetch_direct(&self, key: SeriesKey, base: KstDate, cont: Option<&Cursor>, prio: Priority) -> Result<Fetched, BarError> {
         let scope = MergeScope::Bars(self.resets.load(Ordering::SeqCst));
-        let page = self.source.chart_page(key, base, cont.cloned(), prio, scope).await?;
+        let page = match self.source.chart_page(key, base, cont.cloned(), prio, scope).await {
+            Err(SourceError::UnknownSymbol) if cont.is_some() || base < self.clock.now().kst_date() => return Ok(Fetched { rows: Vec::new(), next: None }),
+            answer => answer?,
+        };
         Ok(Fetched { rows: page.bars, next: page.next.map(|key| Cont { key, base, received_at: self.clock.now(), pending_source: Vec::new(), source_before: None }) })
     }
 }
