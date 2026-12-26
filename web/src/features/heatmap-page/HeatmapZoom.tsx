@@ -16,7 +16,6 @@ import type { HeatmapSettings } from "./settings";
 import { MAP_HEIGHT, MAP_WIDTH, ThemeMap } from "./ThemeMap";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import type { ThemeChoice } from "./themeQuickEdit";
-import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import { useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import { useNumberColumnStyle } from "./widestNumbers";
@@ -117,7 +116,7 @@ export function HeatmapZoom({
       listRootRef.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
       listRootRef.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
     target?.focus();
-    setMenu({ code, kind: "actions", x, y });
+    setMenu({ code, x, y });
   }, []);
   const reorderRow = useCallback((code: SymbolCode, targetCode: SymbolCode, after: boolean) => edit.reorderSymbol(section.key, code, targetCode, after), [edit, section.key]);
   const transferRow = useCallback((fromId: string, code: SymbolCode, copy: boolean, targetCode: SymbolCode, after: boolean) => {
@@ -377,9 +376,6 @@ export function HeatmapZoom({
               menu={menu}
               root={listRootRef}
               onSend={() => send({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-              onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-              onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
-              onBack={() => setMenu({ ...menu, kind: "actions" })}
               onAdd={(target) => edit.addSymbol(target.id, menu.code, names.get(menu.code) ?? menu.code)}
               onRemove={() => edit.removeSymbol(section.key, menu.code, names.get(menu.code) ?? menu.code)}
               onClose={() => setMenu((open) => (open === menu ? null : open))}

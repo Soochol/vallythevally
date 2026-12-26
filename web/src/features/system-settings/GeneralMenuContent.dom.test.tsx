@@ -66,7 +66,7 @@ test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(zoomSection.textContent).toContain("전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다");
   expect(zoomSection.querySelectorAll("button, input, [role='radio'], [role='radiogroup']")).toHaveLength(0);
   expect(zoomSection.querySelectorAll("kbd").length).toBeGreaterThanOrEqual(6);
-  expect(screen.getByText("밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다")).toBeTruthy();
+  expect(screen.getByText("밀도, 색상 모드, 우클릭 메뉴는 이 브라우저에, 호가 간격은 계정에 저장합니다")).toBeTruthy();
 });
 
 test("밀도 6단계마다 견본의 이 높이에 N줄이 실제 두 줄 행 높이로 나눈 몫이고 견본 줄 수가 따라간다", () => {

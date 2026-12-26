@@ -60,7 +60,7 @@ function CloseTab({ window, selected, onClosed }: { window: WindowState; selecte
   const name = useWindowName(window);
   const closing = useCloseAvailability(window);
   return (
-    <button type="button" className="dock-tab-close" aria-label={`${name} 닫기`} title={closing.reason ?? undefined} disabled={!closing.canClose} tabIndex={selected ? 0 : -1}
+    <button type="button" className="dock-tab-close" data-icon-tooltips="" aria-label={`${name} 닫기`} title={closing.reason ?? "닫기"} disabled={!closing.canClose} tabIndex={selected ? 0 : -1}
       onClick={(event) => { if (closeFromHeader(window.id, name, event.shiftKey)) onClosed(); }}>
       <CloseIcon size={12} />
     </button>

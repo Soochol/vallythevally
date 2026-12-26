@@ -31,5 +31,14 @@ test("left-center는 기준의 가운데에, left-end는 기준의 아래 끝에
   const anchor = { left: 900, right: 936, top: 400, bottom: 436 };
   const panel = { width: 200, height: 100 };
   expect(placeOverlay(anchor, panel, screen, "left-center")).toEqual({ left: 692, top: 368, side: "left" });
+  expect(placeOverlay({ ...anchor, left: 0, right: 36 }, panel, screen, "right-center")).toEqual({ left: 44, top: 368, side: "right" });
   expect(placeOverlay(anchor, panel, screen, "left-end")).toEqual({ left: 692, top: 336, side: "left" });
+});
+
+test("bottom-center는 기준의 아래 가운데에 놓고 화면 끝에서는 안쪽으로 밀며 아래가 좁으면 위로 올린다", () => {
+  const screen = { width: 1000, height: 800 };
+  const panel = { width: 100, height: 24 };
+  expect(placeOverlay({ left: 400, right: 424, top: 40, bottom: 64 }, panel, screen, "bottom-center")).toEqual({ left: 362, top: 72, side: "bottom" });
+  expect(placeOverlay({ left: 970, right: 994, top: 40, bottom: 64 }, panel, screen, "bottom-center")).toEqual({ left: 892, top: 72, side: "bottom" });
+  expect(placeOverlay({ left: 400, right: 424, top: 770, bottom: 794 }, panel, screen, "bottom-center")).toEqual({ left: 362, top: 738, side: "top" });
 });

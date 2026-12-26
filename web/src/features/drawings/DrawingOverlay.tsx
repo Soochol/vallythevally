@@ -21,8 +21,8 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
 import { replayBlockedGroupSymbol } from "../tick-replay/scope";
-import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
-import { drawingMenu, framedEmptyAreaMenu, type FramedMenu, type TickReplayMenuContext } from "./menus";
+import { useWatchlists } from "../../stores/watchlist";
+import { drawingMenu, drawingMenuHead, framedEmptyAreaMenu, type FramedMenu, type TickReplayMenuContext } from "./menus";
 import { LevelsButton, RiskButton, TextSizeButtons } from "./barButtons";
 import { LineButton, type LineLook } from "./LineButton";
 import { clampTo, styleBarSpot } from "./styleBarSpot";
@@ -40,14 +40,11 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const cell = useDrawingSession((s) => cellDrawing(s, cellId)); const sync = drawingSync(useQueryClient(), layoutReceipt); useDrawingVersion(sync);
   const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
   const root = useRef<HTMLDivElement>(null);
-  const [watchPickerOpen, setWatchPickerOpen] = useState(false);
   const surface = surfaceFor(cellId);
   useDrawingTargets(surface);
   const view = surface?.host.view() ?? null;
   const symbolInfo = useSymbolInfo(view?.symbol ?? null).data;
-  useEffect(() => {
-    if (cell.popup === null) setWatchPickerOpen(false);
-  }, [cell.popup]);
+  useWatchlists();
   const visibleSelected = surface
     ? surface.selected().filter((d) => !cell.hiddenIds.includes(d.id) && surface.resolveDrawing(d).kind === "shown")
     : [];
@@ -78,9 +75,9 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
       blockedGroupName: blockedGroupCode === null ? null : (blockedGroupInfo.data?.name ?? blockedGroupCode),
     };
   }, [available, isMinuteStock, daysQuery.data?.days, daysQuery.isPending, blockedGroupCode, blockedGroupInfo.data?.name]);
-  const menu: FramedMenu | null = desktop && surface && cell.popup && !(watchPickerOpen && view)
+  const menu: FramedMenu | null = desktop && surface && cell.popup
     ? cell.popup.id === null
-      ? framedEmptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, () => setWatchPickerOpen(true))
+      ? framedEmptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, symbolInfo?.name ?? null)
       : { frame: null, items: drawingMenu(surface) }
     : null;
   const menuItems = menu?.items ?? null;
@@ -95,36 +92,21 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
     <KeepDrawingHud cellId={cellId} />
     <ObjectTree cellId={cellId} />
     {cell.selected.length > 0 && cell.editor?.kind !== "text" && <FloatingBar cellId={cellId} />}
-    {cell.popup && (watchPickerOpen && view ? (
-      <WatchGroupPickerMenu
-        key="chart-watch-picker"
-        code={view.symbol}
-        name={symbolInfo?.name ?? view.symbol}
-        label={`${symbolInfo?.name ?? view.symbol} 관심종목에 넣기`}
-        root={root}
-        style={{ left: cell.popup.x, top: cell.popup.y }}
-        onBack={() => setWatchPickerOpen(false)}
-        onClose={(restore) => {
-          setWatchPickerOpen(false);
-          useDrawingSession.getState().patchCell(cellId, { popup: null });
-          if (restore) surface.focus();
-        }}
-      />
-    ) : menuItems !== null && menuItems.length > 0 && (
+    {cell.popup && menuItems !== null && menuItems.length > 0 && (
       <Menu
         label="드로잉 메뉴"
         root={root}
         items={menuItems}
         frame={menu?.frame ?? undefined}
+        contextHead={cell.popup.id === null ? undefined : drawingMenuHead(surface)}
         className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s"
         style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
         onClose={(restore) => {
-          setWatchPickerOpen(false);
           useDrawingSession.getState().patchCell(cellId, { popup: null });
           if (restore) surface.focus();
         }}
       />
-    ))}
+    )}
     {cell.editor?.kind === "text" && !editorHidden && <DrawingTextEditor cellId={cellId} editor={cell.editor} />}
   </div>;
 }

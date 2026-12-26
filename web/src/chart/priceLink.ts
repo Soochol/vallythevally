@@ -28,7 +28,6 @@ const RATE_PAD_PX = 4;
 export interface ChartPricePoint {
   readonly price: number;
   readonly y: number;
-  readonly fromAxis: number;
 }
 
 export interface PriceLinkSource {
@@ -146,11 +145,14 @@ class PriceLinkExtension implements ChartExtension, PriceLinkHandle {
   private series: ISeriesApi<SeriesType, Time>;
   private tokens: ThemeTokens | null = null;
   private pointerInside = false;
+  private axisY: number | null = null;
 
   constructor(private readonly host: ChartHost, private readonly source: PriceLinkSource) {
     this.series = host.series();
     this.series.attachPrimitive(this.primitive);
     this.chart.subscribeCrosshairMove(this.onCrosshairMove);
+    host.el.addEventListener("mousemove", this.onMouseMove);
+    host.el.addEventListener("mouseleave", this.onMouseLeave);
     this.stopTheme = subscribeTheme(() => { this.tokens = null; });
   }
 
@@ -165,14 +167,35 @@ class PriceLinkExtension implements ChartExtension, PriceLinkHandle {
   private readonly onCrosshairMove = (event: MouseEventParams<Time>): void => {
     if (event.sourceEvent !== undefined) this.pointerInside = true;
     if (event.point === undefined) this.pointerInside = false;
-    if (event.point === undefined || event.paneIndex !== 0 || !this.pointerInside) {
-      this.source.onPoint(null);
-      return;
-    }
-    const raw = this.host.series().coordinateToPrice(event.point.y);
-    const price = raw === null ? null : orderablePrice(raw, this.source.symbolKind(), this.isIndex());
-    this.source.onPoint(price === null ? null : { price, y: event.point.y, fromAxis: this.chart.timeScale().width() - event.point.x });
+    const paneY = event.paneIndex === 0 && this.pointerInside ? event.point?.y : undefined;
+    this.pointAt(paneY ?? this.axisY);
   };
+
+  private readonly onMouseMove = (event: MouseEvent): void => {
+    const axisY = event.buttons === 0 ? this.priceAxisYAt(event) : null;
+    if (axisY === null && this.axisY === null) return;
+    this.axisY = axisY;
+    if (axisY !== null || !this.pointerInside) this.pointAt(axisY);
+  };
+
+  private readonly onMouseLeave = (): void => {
+    if (this.axisY === null) return;
+    this.axisY = null;
+    this.pointAt(null);
+  };
+
+  private priceAxisYAt({ clientX, clientY }: MouseEvent): number | null {
+    const box = this.host.el.getBoundingClientRect();
+    const y = clientY - box.top;
+    const onPriceAxis = clientX - box.left >= this.chart.timeScale().width() && y >= 0 && y < (this.chart.panes()[0]?.getHeight() ?? 0);
+    return onPriceAxis ? y : null;
+  }
+
+  private pointAt(y: number | null): void {
+    const raw = y === null ? null : this.host.series().coordinateToPrice(y);
+    const price = raw === null ? null : orderablePrice(raw, this.source.symbolKind(), this.isIndex());
+    this.source.onPoint(y === null || price === null ? null : { price, y });
+  }
 
   show(price: number | null): void {
     if (price === null) {
@@ -198,6 +221,8 @@ class PriceLinkExtension implements ChartExtension, PriceLinkHandle {
     this.stopTheme();
     delete this.host.el.dataset.linkedPrice;
     this.chart.unsubscribeCrosshairMove(this.onCrosshairMove);
+    this.host.el.removeEventListener("mousemove", this.onMouseMove);
+    this.host.el.removeEventListener("mouseleave", this.onMouseLeave);
     this.source.onPoint(null);
     this.series.detachPrimitive(this.primitive);
   }

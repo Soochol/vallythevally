@@ -108,7 +108,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
     const rowElement = findRankingRowElement(table.current, code);
     rowElement?.focus({ preventScroll: true });
     menuFocusRef.current = rowElement ?? scroller.current;
-    setMenu({ code, kind: "actions", x, y });
+    setMenu({ code, x, y });
   }, [scroller]);
   return (
     <div
@@ -188,14 +188,6 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
           menu={menu}
           root={table}
           focusTarget={menuFocusRef}
-          onWatchlists={() => {
-            menuFocusRef.current = findRankingRowElement(table.current, menu.code) ?? scroller.current;
-            setMenu({ ...menu, kind: "watchlists" });
-          }}
-          onBack={() => {
-            menuFocusRef.current = findRankingRowElement(table.current, menu.code) ?? scroller.current;
-            setMenu({ ...menu, kind: "actions" });
-          }}
           onClose={() => setMenu((current) => current === menu ? null : current)}
         />
       )}

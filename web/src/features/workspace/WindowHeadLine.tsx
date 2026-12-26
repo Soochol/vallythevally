@@ -20,7 +20,7 @@ export function WindowHeadLine({ window, host, tabStrip, children }: {
       <WindowNameBadges window={window} host={host} />
       <WindowBodyBadges window={window} host={host} />
       <WindowHeadLeadTools window={window} host={host} />
-      <span className="window-actions">
+      <span className="window-actions" data-icon-tooltips="">
         <WindowHeadSlotHost windowId={window.id} slot="inline" />
         <WindowHeadTools window={window} host={host} />
         {children}

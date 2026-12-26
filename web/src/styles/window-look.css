@@ -92,6 +92,7 @@
     .ui-seg { gap:0; padding:0; background:none; box-shadow:none; }
     .ui-seg .ui-seg-item { padding-inline:calc(var(--s0) * 3); border:0; background:none; box-shadow:none; color:var(--text-3); font-weight:400; }
     .ui-seg .ui-seg-item:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:none; box-shadow:none; color:var(--text); font-weight:600; }
+    .ui-seg .ui-seg-item:is([aria-haspopup], :not([aria-checked=true], [aria-pressed=true], [aria-selected=true])):not(:disabled, [aria-disabled=true]):hover { background-color:var(--hover); color:var(--text); }
     .ui-seg + .ui-seg { position:relative; margin-left:var(--s2); }
     .ui-seg + .ui-seg::before { content:""; position:absolute; top:calc(50% - var(--s2)); left:calc(var(--s0) * -3); width:1px; height:var(--s4); background:var(--line); }
     .win-toolbar > .ui-seg:first-child, .rk-cats { margin-left:calc(var(--s0) * -3); }
@@ -114,6 +115,7 @@
 
     .od-preset-mode { display:inline-flex; gap:var(--s2); }
     .od-preset-mode .ui-seg-item { padding-inline:0; font-size:var(--fs-s); }
+    .od-preset-mode .ui-seg-item:not([aria-pressed=true], :disabled):hover { box-shadow:0 0 0 var(--s0) var(--hover); }
     .od-preset-mode .ui-seg-item[data-tone=up][aria-pressed=true] { color:var(--up); }
     .od-preset-mode .ui-seg-item[data-tone=down][aria-pressed=true] { color:var(--down); }
     .od-preset-cycle { display:none; padding:0; border:0; background:none; font-size:var(--fs-s); font-weight:600; }

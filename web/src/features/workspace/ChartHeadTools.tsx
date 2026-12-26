@@ -269,7 +269,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
               onClose={() => setOpen(false)}
             >
               <PopoverFrame head={{ title: "차트 도구" }}>
-                <div className="head-tools-row">
+                <div className="head-tools-row" data-icon-tooltips="">
                   <SimilarChartHeadTools cellId={cellId} />
                   <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
                   <ChartCalendarTrigger cellId={cellId} variant={variant} />

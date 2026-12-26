@@ -31,7 +31,7 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
   await expect(chartMenu(page).locator(".pop-frame-title")).toHaveText(/^[\d,]+$/);
   await expect(chartMenu(page).getByRole("presentation")).toHaveCount(0);
   await expect(chartMenu(page).getByRole("separator")).toHaveCount(2);
-  await expect(chartMenu(page).locator("[data-menu-icon]")).toHaveCount(0);
+  await expect(chartMenu(page).locator("[data-menu-icon] svg")).toHaveCount(5);
   await expect(chartMenu(page).getByRole("menuitem")).toHaveText([/이 가격에 수평선/, /관심종목에 넣기/, /이 날로 과거 보기 · \d{4}-\d{2}-\d{2}/, /차트 이미지 복사/, /차트 이미지 내려받기/]);
   await expect(chartMenu(page).getByRole("menuitem", { name: "붙여넣기" })).toHaveCount(0);
   await expect(chartMenu(page)).not.toContainText(/드로잉/);
@@ -51,6 +51,8 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
   await singleGroupPicker.getByRole("menuitemcheckbox").first().click();
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code='005930']")).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(chartMenu(page)).toHaveCount(0);
   await openChartMenu(page, 0.4, 0.6);
   await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toBeEnabled();
   await chartMenu(page).getByRole("menuitem", { name: /일봉 드로잉 모두 지우기/ }).click();
@@ -88,12 +90,11 @@ test("차트 우클릭 관심종목에 넣기가 목록 피커를 열고 메모 
     ["AI", []],
   ]);
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
-  await picker.getByRole("button", { name: /뒤로/ }).click();
-  await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toBeVisible();
-  await chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
-  await expect(picker).toBeVisible();
+  await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toContainText("AI");
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(chartMenu(page)).toHaveCount(0);
 
   await openChartMenu(page, 0.4, 0.5);
   const watchItem = chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ });

@@ -131,3 +131,30 @@ test("+ 메뉴의 수평선은 가리킨 호가에 놓인다", async ({ page, sc
   await priceMenu(page).getByRole("menuitem", { name: "이 가격에 수평선" }).click();
   expect((await saved).postData()).toContain(`"price":${BASE + 400}`);
 });
+
+for (const { name, fromAxisEdge } of [
+  { name: "가격축 바로 앞", fromAxisEdge: -5 },
+  { name: "가격축 위", fromAxisEdge: 30 },
+]) {
+  test(`+ 단추는 포인터가 ${name}에서 위아래로 움직여도 그 높이에 남는다`, async ({ page, scenario }) => {
+    ordersOn(scenario);
+    tradingApi(scenario);
+    await openOrderWindow(page, scenario);
+    await hoverChartAt(page, BASE + 200);
+    const edge = await page.evaluate(() => {
+      const { chart } = window.chartProbes.at(-1)!;
+      const box = chart.chartElement().getBoundingClientRect();
+      return { x: box.right - chart.priceScale("right").width(), y: box.y };
+    });
+    for (const price of [BASE + 400, BASE - 200, BASE + 300]) {
+      const y = await page.evaluate((price) => window.chartProbes.at(-1)!.chart.panes()[0]!.getSeries()[0]!.priceToCoordinate(price)!, price);
+      await page.mouse.move(edge.x + fromAxisEdge, edge.y + y);
+      await expect(plus(page)).toHaveAttribute("data-price", String(price));
+    }
+    await plus(page).click();
+    await expect(priceMenu(page)).toContainText("70,300");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(2, 2);
+    await expect(plus(page)).toHaveCount(0);
+  });
+}

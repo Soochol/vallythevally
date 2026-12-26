@@ -600,3 +600,55 @@ test("data-hover-tooltip=icon names an icon button even when its hidden text equ
   });
   expect(screen.getByRole("tooltip").textContent).toBe("소식");
 });
+
+function renderIconGroup() {
+  render(
+    <>
+      <TooltipHost />
+      <span data-icon-tooltips="">
+        <button type="button" aria-label="차트 항상 위" title="항상 위"><svg /></button>
+        <button type="button" aria-label="차트 크게 보기" title="크게 보기"><svg /></button>
+        <button type="button" aria-label="날짜" aria-expanded="true" title="날짜 선택"><svg /></button>
+        <button type="button" title="일봉으로 바꾸기">일</button>
+        <span popover="manual"><button type="button" aria-label="판 닫기" title="닫기"><svg /></button></span>
+      </span>
+    </>,
+  );
+}
+
+test("data-icon-tooltips 안에서는 아이콘만 있는 단추에만 이름이 나온다", () => {
+  renderIconGroup();
+  const button = (name: string) => screen.getByLabelText(name);
+  const hover = (el: HTMLElement) => {
+    fireEvent.pointerOver(el);
+    advanceTooltipDelay();
+    const text = screen.queryByRole("tooltip")?.textContent ?? null;
+    fireEvent.pointerOut(el, { relatedTarget: document.body });
+    return text;
+  };
+
+  expect(hover(button("차트 항상 위"))).toBe("항상 위");
+  expect(hover(screen.getByText("일"))).toBeNull();
+  expect(hover(button("날짜"))).toBeNull();
+  expect(hover(button("판 닫기"))).toBeNull();
+});
+
+test("이름이 떠 있을 때 옆 아이콘으로 옮기면 기다리지 않고 바로 바뀐다", () => {
+  renderIconGroup();
+  const pin = screen.getByLabelText("차트 항상 위");
+  const enlarge = screen.getByLabelText("차트 크게 보기");
+
+  fireEvent.pointerOver(pin);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  advanceTooltipDelay();
+  fireEvent.pointerOut(pin, { relatedTarget: enlarge });
+  fireEvent.pointerOver(enlarge);
+  expect(screen.getByRole("tooltip").textContent).toBe("크게 보기");
+
+  fireEvent.pointerOut(enlarge, { relatedTarget: document.body });
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  fireEvent.pointerOver(pin);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});

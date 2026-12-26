@@ -321,7 +321,7 @@ export const ThemeMap = memo(function ThemeMap({
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
     map.current?.querySelector<HTMLButtonElement>(`.hm-tile[data-code="${code}"]`)?.focus();
     setPointedCode(null);
-    setMenu({ code, kind: "actions", x, y });
+    setMenu({ code, x, y });
   }, []);
 
   const handleTouchStart = useCallback((code: SymbolCode, x: number, y: number) => {
@@ -450,9 +450,6 @@ export const ThemeMap = memo(function ThemeMap({
           menu={menu}
           root={map}
           onSend={() => send({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onAddToWatchlist={() => putWatchSymbolAtPutTarget({ code: menu.code, name: names.get(menu.code) ?? menu.code })}
-          onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
-          onBack={() => setMenu({ ...menu, kind: "actions" })}
           onAdd={(target) => {
             const name = names.get(menu.code) ?? menu.code;
             if (edit) edit.addSymbol(target.id, menu.code, name);

@@ -24,11 +24,11 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
       <WindowNameBadges window={window} host="window" />
       <WindowBodyBadges window={window} host="window" />
       <WindowHeadLeadTools window={window} host="window" />
-      <span className="window-actions"><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" />
+      <span className="window-actions" data-icon-tooltips=""><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" />
         <span className="window-frame-ctl">
           <button type="button" className="window-action" data-skip-canvas-activate="" aria-label={`${name} ${alwaysOnTop ? "항상 위 해제" : "항상 위"}`} title={alwaysOnTop ? "항상 위 해제" : "항상 위"} aria-pressed={alwaysOnTop} onClick={onToggleAlwaysOnTop}><PinIcon size={14} filled={alwaysOnTop} /></button>
           <button type="button" className="window-action" data-skip-canvas-activate="" aria-label={`${name} ${maximized ? "원래 크기로" : "크게 보기"}`} title={maximized ? "원래 크기로" : "크게 보기"} aria-pressed={maximized} onClick={onMaximize}>{maximized ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}</button>
-          <button type="button" className="window-action" aria-label={`${name} 닫기`} title={closing.reason ?? undefined} disabled={!closing.canClose} onClick={(event) => closeFromHeader(window.id, name, event.shiftKey)}><CloseIcon size={14} /></button>
+          <button type="button" className="window-action" aria-label={`${name} 닫기`} title={closing.reason ?? "닫기"} disabled={!closing.canClose} onClick={(event) => closeFromHeader(window.id, name, event.shiftKey)}><CloseIcon size={14} /></button>
         </span>
       </span>
     </>

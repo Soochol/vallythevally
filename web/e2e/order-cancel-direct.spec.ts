@@ -49,14 +49,14 @@ test("빈 곳 우클릭의 전체 모두 취소는 한 번 눌러 가격과 방�
   await expect(menu).toBeVisible();
   const menuStyle = await menu.evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--overlay)";
+    probe.style.backgroundColor = "var(--menu-magnify-bg)";
     document.body.append(probe);
-    const overlay = getComputedStyle(probe).backgroundColor;
+    const expected = getComputedStyle(probe).backgroundColor;
     probe.remove();
     const computed = getComputedStyle(el);
-    return { backgroundColor: computed.backgroundColor, overlay, backdropFilter: computed.backdropFilter };
+    return { backgroundColor: computed.backgroundColor, expected, backdropFilter: computed.backdropFilter };
   });
-  expect(menuStyle.backgroundColor).toBe(menuStyle.overlay);
+  expect(menuStyle.backgroundColor).toBe(menuStyle.expected);
   expect(menuStyle.backdropFilter).toBe("none");
   await menu.getByRole("menuitem", { name: "전체 모두 취소" }).click();
   await pollSaved(() => batchesOf(api)).toEqual([`buy:${LOWER}`, `buy:${BASE}`, `sell:${UPPER}`]);

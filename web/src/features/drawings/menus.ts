@@ -9,6 +9,7 @@ import { formatBarTime, formatKstClock, isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
 import { periodBarLabel } from "../../lib/symbol";
+import { toolOf } from "../../chart/drawings/tools";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -23,11 +24,11 @@ import { isPhoneSurface } from "../surface/surfacePort";
 import { replayBlockedGroupSymbol, replayBlockedReason, resolveChartScopeKey } from "../tick-replay/scope";
 import { jumpToAnchor } from "../jump/jumpToBar";
 import type { MenuFrame, MenuItem } from "../menu/Menu";
+import type { MenuGlyphName } from "../menu/MenuGlyph";
 import { formatShortDay } from "../../replay/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../../feed/tradeTape";
-import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
-import { isVisitor } from "../../stores/persist";
+import { watchPutMenuItem } from "../watch/WatchPutSubmenu";
 import { passVisitorGate } from "../../stores/visitorGate";
 
 export interface TickReplayMenuContext {
@@ -36,7 +37,7 @@ export interface TickReplayMenuContext {
   readonly blockedGroupName?: string | null;
 }
 
-const action = (label: string, onSelect: () => void): MenuItem => ({ kind: "action", label, onSelect });
+const action = (label: string, glyph: MenuGlyphName, onSelect: () => void): MenuItem => ({ kind: "action", label, glyph, onSelect });
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 function pastViewItems(
@@ -58,6 +59,7 @@ function pastViewItems(
     {
       kind: "action",
       label: `이 날로 과거 보기 · ${date}`,
+      glyph: "past",
       disabled,
       disabledReason: isTodayDate ? "오늘 봉" : isLatestLiveDay ? "마지막 실시간 봉" : undefined,
       onSelect: () => void jumpCellToDate(surface.cellId, date),
@@ -95,6 +97,7 @@ function tickReplayItems(
     {
       kind: "action",
       label: "이 시각부터 틱 복기",
+      glyph: "replayHere",
       hint: formatKstClock(pointT),
       disabled,
       disabledReason,
@@ -103,6 +106,7 @@ function tickReplayItems(
     {
       kind: "action",
       label: "이 날 처음부터 틱 복기",
+      glyph: "replayDay",
       hint: formatShortDay(date),
       disabled,
       disabledReason,
@@ -127,6 +131,7 @@ function jumpItems(surface: DrawingSurface, period: Period, barTime: number | nu
   return [{
     kind: "action",
     label: `${jumpTargetName(periods)}차트에서 보기 · ${anchor.label}`,
+    glyph: "chart",
     onSelect: () => void jumpToAnchor(surface.cellId, anchor),
   }];
 }
@@ -140,20 +145,12 @@ function chartItems(
   surface: DrawingSurface,
   at: ScreenPoint,
   tickReplay: TickReplayMenuContext | null,
-  onOpenWatchPicker: () => void,
+  symbolName: string | null,
 ): MenuItem[] {
   const view = surface.host.view(); const point = surface.pointAt(at);
   if (!view || !point) return [];
   const keys = currentActionKeys();
-  const watchAction: MenuItem = {
-    kind: "action",
-    label: "관심종목에 넣기",
-    hint: symbolMembershipHint(useWatchlistStore.getState().lists, view.symbol),
-    keepOpen: !isVisitor(),
-    onSelect: () => {
-      if (passVisitorGate("watchlist")) onOpenWatchPicker();
-    },
-  };
+  const watchAction = watchPutMenuItem(useWatchlistStore.getState().lists, { code: view.symbol, name: symbolName ?? view.symbol });
   const pointHeading = chartPointHeading(view, point);
   const barTime = surface.barTimeAt(at);
   const timeActions: MenuItem[] = [
@@ -163,14 +160,14 @@ function chartItems(
   ];
   return [
     { kind: "heading", label: [pointHeading.title, ...(pointHeading.aside === undefined ? [] : [pointHeading.aside])].join(" · ") },
-    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => {
+    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", glyph: "priceLine", hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => {
       if (passVisitorGate("drawing")) surface.placeHorizontalLine(at);
     } },
     watchAction,
     ...(timeActions.length > 0 ? [{ kind: "separator" as const }, ...timeActions] : []),
     { kind: "separator" },
-    ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),
-    { kind: "action", label: "차트 이미지 내려받기", hint: shortcutOf(keys, "snapshotDownload"), onSelect: () => void saveSnapshot(surface.cellId, "download") },
+    ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", glyph: "image" as const, hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),
+    { kind: "action", label: "차트 이미지 내려받기", glyph: "download", hint: shortcutOf(keys, "snapshotDownload"), onSelect: () => void saveSnapshot(surface.cellId, "download") },
   ];
 }
 
@@ -178,7 +175,7 @@ export function emptyAreaMenu(
   surface: DrawingSurface,
   at: ScreenPoint | null = null,
   tickReplay: TickReplayMenuContext | null = null,
-  onOpenWatchPicker: () => void = () => {},
+  symbolName: string | null = null,
 ): MenuItem[] {
   const session = useDrawingSession.getState(); const prefs = useUiStore.getState().prefs.drawing;
   const view = surface.host.view(); const symbol = view?.symbol;
@@ -187,15 +184,15 @@ export function emptyAreaMenu(
   const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
   const removable = here.filter((d) => !d.locked && !prefs.lockAll);
   const periodLabel = view ? periodBarLabel(view.period) : "이 주기";
-  const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
+  const chartSection = at ? chartItems(surface, at, tickReplay, symbolName) : [];
   const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
   const drawingSection: MenuItem[] = showDrawings ? [
     ...(chartSection.length > 0 ? [{ kind: "separator" as const }] : []),
     { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
-    ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
-    { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
-    { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
-    { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
+    ...(session.clip ? [action("붙여넣기", "paste", () => surface.paste())] : []),
+    { kind: "check", label: "모든 드로잉 숨기기", glyph: "eye", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
+    { kind: "check", label: "모든 드로잉 잠그기", glyph: "lock", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
+    { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, glyph: "trash", danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
   ] : [];
   return [...chartSection, ...drawingSection];
 }
@@ -209,13 +206,20 @@ export function framedEmptyAreaMenu(
   surface: DrawingSurface,
   at: ScreenPoint | null,
   tickReplay: TickReplayMenuContext | null,
-  onOpenWatchPicker: () => void,
+  symbolName: string | null,
 ): FramedMenu {
-  const items = emptyAreaMenu(surface, at, tickReplay, onOpenWatchPicker);
+  const items = emptyAreaMenu(surface, at, tickReplay, symbolName);
   const view = surface.host.view();
   const point = at === null ? null : surface.pointAt(at);
   if (!view || !point || items[0]?.kind !== "heading") return { frame: null, items };
   return { frame: chartPointHeading(view, point), items: items.slice(1) };
+}
+
+export function drawingMenuHead(surface: DrawingSurface): MenuFrame {
+  const [first, ...others] = surface.selected();
+  if (!first) return { title: "드로잉" };
+  if (others.length > 0) return { title: `드로잉 ${others.length + 1}개` };
+  return { title: first.text?.trim() || toolOf(first.tool)?.label || first.tool };
 }
 
 export function drawingMenu(surface: DrawingSurface): MenuItem[] {
@@ -224,16 +228,16 @@ export function drawingMenu(surface: DrawingSurface): MenuItem[] {
   const period = surface.host.view()?.period ?? "D";
   const onlyHere = selected.every((d) => d.periods?.length === 1 && d.periods[0] === period);
   return [
-    action("설정", () => surface.openEditor(first.id)),
-    action("복제", () => surface.clone()),
-    action("복사", () => surface.copy()),
+    action("설정", "settings", () => surface.openEditor(first.id)),
+    action("복제", "duplicate", () => surface.clone()),
+    action("복사", "copy", () => surface.copy()),
     { kind: "separator" },
-    action("맨 앞으로", () => surface.reorder(first.id, "front")),
-    action("맨 뒤로", () => surface.reorder(first.id, "back")),
+    action("맨 앞으로", "toFront", () => surface.reorder(first.id, "front")),
+    action("맨 뒤로", "toBack", () => surface.reorder(first.id, "back")),
     { kind: "separator" },
-    action(onlyHere ? "모든 봉 주기에서 보기" : `${periodBarLabel(period)}에서만 보기`, () => surface.updateSelected((d) => ({ ...d, periods: onlyHere ? null : [period] }))),
-    action("기본 스타일로", () => surface.updateSelected((d) => ({ ...d, style: defaultObjectStyle(d) }))),
+    action(onlyHere ? "모든 봉 주기에서 보기" : `${periodBarLabel(period)}에서만 보기`, "onlyHere", () => surface.updateSelected((d) => ({ ...d, periods: onlyHere ? null : [period] }))),
+    action("기본 스타일로", "undo", () => surface.updateSelected((d) => ({ ...d, style: defaultObjectStyle(d) }))),
     { kind: "separator" },
-    { kind: "action", label: "지우기", shortcut: "Del", danger: true, onSelect: () => surface.remove(true) },
+    { kind: "action", label: "지우기", glyph: "trash", shortcut: "Del", danger: true, onSelect: () => surface.remove(true) },
   ];
 }

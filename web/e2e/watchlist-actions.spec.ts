@@ -303,7 +303,7 @@ test("목록 맨 위를 보다가 종목을 넣으면 넣은 줄이 보이도록
   expect(await overflowOf(page)).toBe(0);
 });
 
-test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사 피커를 열고 되돌릴 수 있다", async ({ scenario, page }) => {
+test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에 목록을 열고 되돌릴 수 있다", async ({ scenario, page }) => {
   scenario.documents.saveWatchlists({
     revision: 100,
     version: 3,
@@ -325,26 +325,28 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사 피커를
 
   await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
   const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
-  await expect(moveMenu).toContainText("삼성전자 · 옮길 곳");
+  await expect(moveMenu).toBeVisible();
+  await expect(rowMenu).toBeVisible();
+  const rowMenuBox = (await rowMenu.boundingBox())!;
+  const moveBox = (await moveMenu.boundingBox())!;
+  const roomRight = page.viewportSize()!.width - rowMenuBox.x - rowMenuBox.width;
+  if (roomRight < moveBox.width) expect(moveBox.x + moveBox.width).toBeLessThan(rowMenuBox.x);
+  else expect(moveBox.x).toBeGreaterThan(rowMenuBox.x + rowMenuBox.width);
   await expect(moveMenu.getByRole("menuitem", { name: /^반도체/ })).toBeDisabled();
   await expect(moveMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음 · 여기서 빠짐");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-move-picker.png") });
   }
 
-  await page.keyboard.press("Escape");
-  await expect(rowMenu).toBeVisible();
-
   await rowMenu.getByRole("menuitem", { name: /^다른 목록에 복사/ }).click();
   const copyMenu = page.getByRole("menu", { name: "삼성전자 다른 목록에 복사" });
-  await expect(copyMenu).toContainText("삼성전자 · 복사할 곳");
+  await expect(moveMenu).toHaveCount(0);
   await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toBeDisabled();
   await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-copy-picker.png") });
   }
 
-  await copyMenu.getByRole("button", { name: "뒤로" }).click();
   await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
   await moveMenu.getByRole("menuitem", { name: /^내일 볼 것/ }).click();
   await expect(page.getByRole("status").getByText("삼성전자 · 내일 볼 것으로 옮겼습니다")).toBeVisible();
