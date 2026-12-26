@@ -3,7 +3,7 @@ import { marketLayout, seedVaultKeys, showDirectMeta, test, CODE, PUBLIC_SESSION
 import { clickVaultButton, expectVaultFitsContent, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhoneSettings } from "./phone";
 import { newAccountButton, openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -288,7 +288,7 @@ test.describe("휴대폰", () => {
     await seedVaultKeys(page, [KEY_ONE]);
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await openPhoneSettings(page, "증권사 · 계좌");
     const keySwitch = (await page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` }).boundingBox())!;
     expect(Math.min(keySwitch.width, keySwitch.height)).toBeGreaterThanOrEqual(44);
     await expectTouchTargets(page);
@@ -329,7 +329,7 @@ test.describe("가로 휴대폰", () => {
     await seedVaultKeys(page, [KEY_ONE]);
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await openPhoneSettings(page, "증권사 · 계좌");
     await page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }).click();
     await expect(dialog(page).locator("iframe").contentFrame().locator("#vault")).toHaveAttribute("data-view", "key");
     await expect(dialog(page).locator("iframe")).not.toBeInViewport();

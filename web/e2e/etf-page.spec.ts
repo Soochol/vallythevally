@@ -3,7 +3,7 @@ import type { EtfAccumulation } from "../src/api/generated/EtfAccumulation";
 import { ACCUMULATION_5_ACTIVE, ACCUMULATION_5_ACTIVE_SELL, ETF_FUNDS, etfDetailOf } from "./fixtures/etf-data";
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, test } from "./harness";
-import { emulateSafeArea, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
+import { emulateSafeArea, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, phoneChoice } from "./phone";
 import { tokenColor } from "./window-probes";
 
 const MEGA = etfDetailOf("444200");
@@ -535,11 +535,11 @@ test("동작 줄이기에서는 블록이 쌓이는 움직임이 없다", async 
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("ETF를 고르면 상품 하단 메뉴로 바뀌고 더 보기 시트에서 목록으로 돌아간다", async ({ page }) => {
+  test("ETF를 고르면 상품 보기 고르기로 바뀌고 더 보기 시트에서 목록으로 돌아간다", async ({ page }) => {
     await page.goto("/etf");
     const phoneList = page.getByRole("list", { name: "ETF 목록" });
     await expect(phoneList).toBeVisible();
-    await expect(page.getByRole("tablist", { name: "ETF 하단 메뉴" }).getByRole("tab")).toHaveText([
+    await expect(phoneChoice(page, "ETF 보기").getByRole("radio")).toHaveText([
       "목록",
       "자금 흐름",
       "함께 산 종목",
@@ -552,7 +552,7 @@ test.describe("390px", () => {
 
     await phoneList.locator('.phone-etf-row-btn[data-code="444200"]').click();
     await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-mode", "fund");
-    await expect(page.getByRole("tablist", { name: "ETF 상품 하단 메뉴" }).getByRole("tab")).toHaveText([
+    await expect(phoneChoice(page, "ETF 상품 보기").getByRole("radio")).toHaveText([
       "구성",
       "바뀐 종목",
       "좌수 · 자금",
@@ -572,13 +572,15 @@ test.describe("390px", () => {
     await expect(page.getByRole("list", { name: "ETF 목록" })).toHaveCount(0);
   });
 
-  test("390px 상품에서 비교 바구니가 하단 메뉴 위에 놓이고 종목 줄을 누르면 담은 ETF가 나온다", async ({ page }) => {
+  test("390px 상품에서 비교 바구니가 하단 다섯 칸 위에 놓이고 종목 줄을 누르면 담은 ETF가 나온다", async ({ page }) => {
     await page.goto("/etf?code=444200&tab=holdings&basket=444200,091160");
     await emulateSafeArea(page);
     const basketStrip = page.getByRole("region", { name: "비교 바구니", exact: true });
     await expect(basketStrip).toBeVisible();
     await expect(basketStrip.getByRole("button", { name: "비교 보기 (2/4)" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    const tabBarTop = (await page.getByTestId("phone-tab-bar").boundingBox())!.y;
+    const basketBox = (await basketStrip.boundingBox())!;
+    expect(basketBox.y + basketBox.height).toBeLessThanOrEqual(tabBarTop + 0.5);
 
     const holdingsList = page.getByRole("list", { name: "구성 종목 목록" });
     await expect(holdingsList).toBeVisible();

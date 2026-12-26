@@ -6,7 +6,7 @@ import type { ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synth
 import type { SyntheticGateway } from "./fixtures/vault";
 import { expect, fixedWait, type Scenario } from "./harness";
 import { PATTERN_AXES } from "../src/features/journal-page/journalPatternConditions";
-import { PHONE, PHONE_LANDSCAPE, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
+import { PHONE, PHONE_LANDSCAPE, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, phoneView } from "./phone";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -786,7 +786,7 @@ test.describe("휴대폰 매매 복기", () => {
     await expect(page.getByTestId("phone-journal-list-heading")).toHaveText("거래 1건");
     await expect(page.getByTestId("phone-journal-hero")).toBeVisible();
     await expect(page.getByTestId("phone-journal-day-bars")).toBeVisible();
-    await expect(page.getByTestId("phone-bottom-bar").getByRole("tab")).toHaveText(["거래", "분석"]);
+    await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText(["거래", "분석"]);
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
@@ -941,7 +941,7 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
 
     test(`${name}에서 축 카드와 겹쳐 보기 선택이 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, context, scenario, kiwoom, gateway }) => {
       await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
-      await page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "분석", exact: true }).click();
+      await phoneView(page, "분석").click();
       await expect(page.getByTestId("phone-journal-analytics")).toBeVisible();
       const expectPhoneRulesAt = async (target: Locator) => {
         await target.scrollIntoViewIfNeeded();

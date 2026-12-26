@@ -3,16 +3,7 @@ import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { isRankingRequest, serveRankings, UNLISTED_CODE } from "./fixtures/ranking-data";
 import { expect, test } from "./harness";
-import {
-  emulateSafeArea,
-  expectNoHorizontalScroll,
-  expectSafeAreaRespected,
-  expectTextSizes,
-  expectTouchTargets,
-  openPhoneMenuItem,
-  PHONE,
-  PHONE_LANDSCAPE,
-} from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, expectTextSizes, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhonePlace } from "./phone";
 
 test.use(PHONE);
 
@@ -80,20 +71,14 @@ function programRows(direction: "netBuy" | "netSell"): RankingRow[] {
   ];
 }
 
-test("☰ 메뉴 시장 묶음에 순위가 있고 첫 종목 줄이 y 60px 이하에서 시작하며 safe-area와 터치 대상을 지킨다", async ({
+test("하단 순위 칸으로 열면 첫 종목 줄이 이름 줄 바로 아래에서 시작하며 safe-area와 터치 대상을 지킨다", async ({
   page,
   scenario,
 }) => {
   serveRankings(scenario);
 
   await page.goto("/?screen=home");
-  await page.getByTestId("phone-menu-button").click();
-  const menuSheet = page.getByTestId("phone-menu-sheet");
-  await expect(menuSheet).toBeVisible();
-  const marketGroup = menuSheet.getByRole("region", { name: "시장 자료", exact: true });
-  const rankItem = marketGroup.getByRole("button", { name: "순위", exact: true });
-  await expect(rankItem).toBeVisible();
-  await rankItem.click();
+  await openPhonePlace(page, "순위");
 
   await expect(page).toHaveURL(/screen=rank/);
   const pane = page.locator("[data-phone-pane='rank']");
@@ -102,15 +87,13 @@ test("☰ 메뉴 시장 묶음에 순위가 있고 첫 종목 줄이 y 60px 이�
 
   const firstRow = pane.locator(".phone-rank-row").first();
   await expect(firstRow).toBeVisible();
+  const views = page.getByTestId("phone-view-row");
+  const viewsBox = (await views.boundingBox())!;
   const firstRowBox = (await firstRow.boundingBox())!;
-  expect(firstRowBox.y).toBeLessThanOrEqual(60);
+  expect(viewsBox.y + viewsBox.height).toBeLessThanOrEqual(104);
+  expect(firstRowBox.y - (viewsBox.y + viewsBox.height)).toBeLessThanOrEqual(12);
 
-  const bottomBar = pane.getByRole("tablist", { name: "순위 하단 메뉴" });
-  await expect(bottomBar).toBeVisible();
-  const tabLabels = await bottomBar.getByRole("tab").evaluateAll((nodes) =>
-    nodes.map((node) => (node.textContent ?? "").trim()),
-  );
-  expect(tabLabels).toEqual(["거래대금", "상승", "하락", "고래", "프로그램"]);
+  await expect(views.getByRole("tab")).toHaveText(["거래대금", "상승", "하락", "고래", "프로그램"]);
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
@@ -135,7 +118,7 @@ test("탐색 화면은 존재하지 않고 ?screen=explore와 ?tab=explore가 �
   }
 });
 
-test("순위 하단 5탭 전환마다 보조 줄 지표가 바뀌고 시장·방향 필터와 not_prepared·고래가 동작한다", async ({
+test("순위 이름 줄 다섯 보기를 바꿀 때마다 보조 줄 지표가 바뀌고 시장·방향 필터와 not_prepared·고래가 동작한다", async ({
   page,
   scenario,
 }) => {
@@ -209,13 +192,13 @@ test("순위 하단 5탭 전환마다 보조 줄 지표가 바뀌고 시장·방
   await page.getByRole("menu", { name: "순위 조건" }).getByRole("menuitemradio", { name: "코스피", exact: true }).click();
   await expect(filterTrigger).toContainText("코스피");
 
-  const bottomBar = pane.getByRole("tablist", { name: "순위 하단 메뉴" });
+  const viewRow = page.getByTestId("phone-view-row");
 
-  await bottomBar.getByRole("tab", { name: "상승", exact: true }).click();
+  await viewRow.getByRole("tab", { name: "상승", exact: true }).click();
   await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("%");
   await expectNoHorizontalScroll(page);
 
-  await bottomBar.getByRole("tab", { name: "프로그램", exact: true }).click();
+  await viewRow.getByRole("tab", { name: "프로그램", exact: true }).click();
   await expect(filterTrigger).toContainText("코스피 · 순매수");
   await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("+");
   await filterTrigger.click();
@@ -224,11 +207,11 @@ test("순위 하단 5탭 전환마다 보조 줄 지표가 바뀌고 시장·방
   await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("−");
   await expectNoHorizontalScroll(page);
 
-  await bottomBar.getByRole("tab", { name: "하락", exact: true }).click();
+  await viewRow.getByRole("tab", { name: "하락", exact: true }).click();
   await expect(pane).toContainText("미리 만든 조건만 볼 수 있습니다");
 
   expect(scenario.live.messages.some((m) => m.type === "subscribe_whales")).toBe(false);
-  await bottomBar.getByRole("tab", { name: "고래", exact: true }).click();
+  await viewRow.getByRole("tab", { name: "고래", exact: true }).click();
   await expect(filterTrigger).toHaveCount(0);
   await expect.poll(() => scenario.live.messages.some((m) => m.type === "subscribe_whales")).toBe(true);
   scenario.live.emit({
@@ -298,7 +281,7 @@ test("순위 시세 구독 수가 24 이하로 제한되고 화면을 떠나면 
     })
     .toBe(24);
 
-  await openPhoneMenuItem(page, "시장");
+  await openPhonePlace(page, "오늘");
   await expect(page).toHaveURL(/screen=home/);
 
   await expect

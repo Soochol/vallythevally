@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test } from "./harness";
-import { expectTouchTargets, openPhoneMoreItem } from "./phone";
+import { expectTouchTargets, openPhoneSettings } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -146,7 +146,7 @@ test.describe("390px 폭", () => {
   test("휴대폰 시스템 설정에는 단축키 메뉴가 없고 가로 스크롤과 터치 대상 기준을 지킨다", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "증권사 · 계좌");
+    await openPhoneSettings(page, "증권사 · 계좌");
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
     await expect(tab(page, "증권사 · 계좌")).toBeVisible();
     await expect(tab(page, "화면")).toBeVisible();

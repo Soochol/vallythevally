@@ -1,12 +1,7 @@
 import { expect, test } from "./harness";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
 import { RequestsFixture, type SeedRequest } from "./fixtures/requests";
-import {
-  expectInputsReadable,
-  expectNoHorizontalScroll,
-  expectTouchTargets,
-  PHONE,
-} from "./phone";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -110,23 +105,18 @@ test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청�
 test.describe("휴대폰 진입", () => {
   test.use(PHONE);
 
-  test("휴대폰 390×844에서 ☰ 메뉴의 요청사항으로 진입한다", async ({ page, scenario }) => {
+  test("휴대폰 390×844에서 내 것의 요청사항으로 진입하면 새 요청과 내 요청이 이름 줄에 있다", async ({ page, scenario }) => {
     new RequestsFixture(scenario);
     await page.goto("/?screen=home");
 
-    const menuButton = page.getByTestId("phone-menu-button").first();
-    await expect(menuButton).toBeVisible();
-    await menuButton.click();
-    const sheet = page.getByTestId("phone-menu-sheet");
-    await expect(sheet).toBeVisible();
-    await sheet.getByRole("button", { name: "요청사항", exact: true }).click();
+    await openPhonePlace(page, "요청사항");
     await expect(page).toHaveURL(/\/requests$/);
     await expect(page.getByTestId("phone-header-title")).toHaveText("요청사항");
     await expect(page.getByRole("heading", { name: "새 요청" })).toBeVisible();
 
-    const bottomBar = page.getByTestId("phone-bottom-bar");
-    await expect(bottomBar.getByRole("tab", { name: "새 요청" })).toHaveAttribute("aria-selected", "true");
-    await expect(bottomBar.getByRole("tab", { name: "내 요청" })).toHaveAttribute("aria-selected", "false");
+    const viewRow = page.getByTestId("phone-view-row");
+    await expect(viewRow.getByRole("tab", { name: "새 요청" })).toHaveAttribute("aria-selected", "true");
+    await expect(viewRow.getByRole("tab", { name: "내 요청" })).toHaveAttribute("aria-selected", "false");
   });
 });
 
@@ -363,7 +353,7 @@ for (const { width, height, theme } of MOBILE_MATRIX) {
     await expectTouchTargets(page);
     await expectInputsReadable(page);
 
-    await page.getByTestId("phone-bottom-bar").getByRole("tab", { name: /내 요청/ }).click();
+    await page.getByTestId("phone-view-row").getByRole("tab", { name: /내 요청/ }).click();
     await expect(main.locator(".rq-row").first()).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectTouchTargets(page);

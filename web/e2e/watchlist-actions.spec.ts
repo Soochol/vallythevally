@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert, canvasWindow } from "./harness";
-import { openPhoneMenuItem } from "./phone";
+import { openPhonePlace } from "./phone";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
 test.beforeEach(async ({ page }) => {
@@ -47,7 +47,8 @@ test("13종목이 52px 두 줄로 세로 스크롤 없이 보인다", async ({ s
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: path.resolve(`../target/ux-screens/watchlist-${size.width}x${size.height}.png`) });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: path.resolve("../target/ux-screens/watchlist-390x844.png") });
 });
 

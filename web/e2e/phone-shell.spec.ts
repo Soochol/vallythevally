@@ -8,10 +8,13 @@ import {
   expectNoHorizontalScroll,
   expectSafeAreaRespected,
   expectTouchTargets,
-  openPhoneMenuItem,
-  openPhoneMoreItem,
+  openPhonePlace,
   openPhoneSearch,
+  openPhoneSettings,
+  openPhoneWatchView,
   PHONE,
+  PHONE_TAB_LABELS,
+  phoneTab,
   SAFE_AREA,
 } from "./phone";
 
@@ -25,50 +28,40 @@ async function shot(page: Page, name: string) {
 
 test.use(PHONE);
 
-test("사이트 머리와 메뉴 시트·종목 머리가 safe-area 안에 놓이고 하단 탭 줄이 없다", async ({ page }) => {
+test("사이트 머리·이름 줄·하단 다섯 칸·종목 머리가 safe-area 안에 놓이고 누르는 자리가 44px 이상이다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "메뉴", exact: true })).toHaveCount(0);
 
   const siteHeader = page.getByTestId("phone-site-header");
   await expectSafeAreaRespected(page, siteHeader);
+  await expectSafeAreaRespected(page, page.getByTestId("phone-view-row"));
+  await expectSafeAreaRespected(page, page.getByTestId("phone-tab-bar"));
   await expectNoHorizontalScroll(page);
   await expectTouchTargets(page);
 
   for (const button of [
-    siteHeader.getByTestId("phone-menu-button"),
     siteHeader.getByTestId("phone-brand-home"),
     siteHeader.getByRole("button", { name: "종목 검색", exact: true }),
+    ...PHONE_TAB_LABELS.map((label) => phoneTab(page, label)),
   ]) {
     const box = (await button.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
 
-  await siteHeader.getByTestId("phone-menu-button").click();
-  const menuSheet = page.getByTestId("phone-menu-sheet");
-  await expectSafeAreaRespected(page, menuSheet);
-  const menuBox = (await menuSheet.boundingBox())!;
-  expect(Math.round(menuBox.width)).toBe(390);
-  expect(menuBox.height).toBeGreaterThan(200);
-  expect(menuBox.height).toBeLessThan(844);
-  expect(Math.round(menuBox.y + menuBox.height)).toBe(844);
-  await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
-  await expect(menuSheet).toHaveCount(0);
-
-  await openPhoneMenuItem(page, "관심종목");
+  await openPhonePlace(page, "관심종목");
   await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
   await expect(siteHeader.locator("[data-phone-watch-list-picker]")).toBeVisible();
-  await openPhoneMenuItem(page, "순위");
+  await openPhonePlace(page, "순위");
   await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
   await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("순위");
-  await openPhoneMenuItem(page, "시장");
+  await openPhonePlace(page, "오늘");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
   await page.goto("/?screen=stock");
   await emulateSafeArea(page);
-  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
-  await expectSafeAreaRespected(page, page.getByTestId("phone-site-header"));
+  await expect(page.getByTestId("phone-tab-bar")).toHaveCount(0);
   await expectSafeAreaRespected(page, page.getByTestId("phone-stock-header"));
   await expectSafeAreaRespected(page, page.getByTestId("phone-bottom-bar"));
   await expectNoHorizontalScroll(page);
@@ -82,7 +75,7 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
   });
   await page.goto("/");
   await emulateSafeArea(page);
-  await openPhoneMenuItem(page, "관심종목");
+  await openPhonePlace(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
   await expect(watch).toContainText("삼성전자");
   await expectSafeAreaRespected(page, watch);
@@ -92,7 +85,7 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
 test("스크리너 화면이 safe-area 안에 놓인다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  await openPhoneMoreItem(page, "스크리너");
+  await openPhonePlace(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expectSafeAreaRespected(page, screener);
   await expectNoHorizontalScroll(page);
@@ -107,7 +100,7 @@ test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", a
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
-  await openPhoneMoreItem(page, "증권사 · 계좌");
+  await openPhoneSettings(page, "증권사 · 계좌");
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정" });
   await expectSafeAreaRespected(page, settingsDialog);
 });
@@ -147,9 +140,9 @@ test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async (
     }
     return route.fallback();
   });
-  await openPhoneMenuItem(page, "관심종목");
+  await openPhonePlace(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
-  await watch.getByRole("tab", { name: "편집", exact: true }).click();
+  await openPhoneWatchView(page, "목록 편집");
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   const alert = page.getByTestId("phone-site-header").getByTestId("shell-alert");
@@ -177,16 +170,16 @@ test("env가 0일 때 사이트 머리 치수가 유지되고 굵은 포인터 �
 
   const geometry = await page.evaluate(() => {
     const header = document.querySelector("[data-testid='phone-site-header']")!;
-    const menuBtn = header.querySelector("[data-testid='phone-menu-button']")!;
+    const searchBtn = header.querySelector("button[aria-label='종목 검색']")!;
     const shell = document.querySelector(".app-shell")!;
     const headerRect = header.getBoundingClientRect();
     const shellStyle = getComputedStyle(shell);
-    const btnStyle = getComputedStyle(menuBtn);
+    const btnStyle = getComputedStyle(searchBtn);
     return {
       headerWidth: Math.round(headerRect.width),
       headerHeight: Math.round(headerRect.height),
       headerTop: Math.round(headerRect.top),
-      bottomNavCount: document.querySelectorAll("nav[aria-label='휴대폰 탭']").length,
+      bottomNavCount: document.querySelectorAll("[data-testid='phone-tab-bar']").length,
       shellPaddingTop: parseFloat(shellStyle.paddingTop),
       touchAction: btnStyle.touchAction,
       overscrollY: shellStyle.overscrollBehaviorY,
@@ -196,17 +189,17 @@ test("env가 0일 때 사이트 머리 치수가 유지되고 굵은 포인터 �
   expect(geometry.headerWidth).toBe(390);
   expect(geometry.headerHeight).toBeGreaterThanOrEqual(48);
   expect(geometry.headerTop).toBe(0);
-  expect(geometry.bottomNavCount).toBe(0);
+  expect(geometry.bottomNavCount).toBe(1);
   expect(geometry.shellPaddingTop).toBe(0);
   expect(geometry.touchAction).toBe("manipulation");
   expect(geometry.overscrollY).toBe("none");
   expect(geometry.viewportContent).toContain("viewport-fit=cover");
   expect(geometry.viewportContent).toContain("interactive-widget=resizes-content");
 
-  await siteHeader.getByTestId("phone-menu-button").click();
-  await expect(page.getByTestId("phone-menu-sheet")).toBeVisible();
+  await openPhonePlace(page, "내 것");
+  await expect(page.getByTestId("phone-me-screen")).toBeVisible();
   await shot(page, "2309-menu.png");
-  await page.getByTestId("phone-menu-sheet").getByRole("button", { name: "관심종목", exact: true }).click();
+  await openPhonePlace(page, "관심종목");
   await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
   await shot(page, "2309-watch.png");
 

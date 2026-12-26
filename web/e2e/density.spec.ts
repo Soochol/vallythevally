@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
-import { openPhoneMoreItem } from "./phone";
+import { openPhoneSettings } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -306,7 +306,7 @@ test.describe("360px 모바일 폭", () => {
     seed(scenario);
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhoneMoreItem(page, "화면 설정");
+    await openPhoneSettings(page, "화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();
     await setDensity(page, "spacious");

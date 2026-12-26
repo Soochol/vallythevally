@@ -7,7 +7,7 @@ import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
 import { cell, expect, pollSaved, test } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
@@ -748,7 +748,7 @@ test("떠 있는 채팅 창은 옆 막대와 위 막대 위로 끌어 놓을 수
 test.describe("휴대폰 커뮤니티", () => {
   test.use(PHONE);
 
-  test("390x844에서 ☰ 메뉴 커뮤니티 이동, 홈 공지 띠·커뮤니티 인기, 종목 페이지 커뮤니티 탭과 스크린샷", async ({ page, scenario }) => {
+  test("390x844에서 내 것의 게시판 이동, 홈 공지 띠·커뮤니티 인기, 종목 페이지 커뮤니티 탭과 스크린샷", async ({ page, scenario }) => {
     new CommunityFixture(scenario, {
       broadcasts: [
         makeSampleBroadcast({
@@ -787,10 +787,8 @@ test.describe("휴대폰 커뮤니티", () => {
     await expectNoHorizontalScroll(page);
     await saveEvidence(page, "phone-home.png");
 
-    await page.getByTestId("phone-menu-button").click();
-    const menuSheet = page.getByTestId("phone-menu-sheet");
-    await expect(menuSheet).toBeVisible();
-    const communityMenuBtn = menuSheet.getByRole("button", { name: "커뮤니티", exact: true });
+    await openPhonePlace(page, "내 것");
+    const communityMenuBtn = page.getByRole("navigation", { name: "내 것" }).getByRole("button", { name: "게시판", exact: true });
     await expect(communityMenuBtn).toBeVisible();
     await saveEvidence(page, "phone-menu.png");
 

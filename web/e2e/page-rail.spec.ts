@@ -4,7 +4,7 @@ import { serveBacktest } from "./fixtures/backtest-data";
 import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } from "./harness";
 import { maximizeWindow } from "./window-grab";
-import { PHONE } from "./phone";
+import { PHONE, openPhonePlace, phoneTab } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { layoutTrigger } from "./workspace-overview";
 
@@ -543,16 +543,14 @@ test.describe("종목 보내기", () => {
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("세로 메뉴는 없고 사이트 머리와 메뉴로 페이지와 홈을 오간다", async ({ page }) => {
+  test("세로 메뉴는 없고 사이트 머리와 하단 칸으로 페이지와 홈을 오간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await expect(rail(page)).toBeHidden();
     const header = page.getByTestId("phone-site-header");
     await expect(header).toBeVisible();
-    await header.getByTestId("phone-menu-button").click();
-    const menuSheet = page.getByTestId("phone-menu-sheet");
-    await expect(menuSheet.locator("[data-phone-menu-item='home']")).toHaveAttribute("aria-current", "page");
-    await menuSheet.getByRole("button", { name: "시장", exact: true }).click();
+    await expect(phoneTab(page, "시장")).toHaveAttribute("aria-current", "page");
+    await openPhonePlace(page, "오늘");
     await expect(page).toHaveURL(/\/\?screen=home$/);
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   });

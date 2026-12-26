@@ -13,12 +13,7 @@ import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import {
-  expectNoHorizontalScroll,
-  expectTouchTargets,
-  openPhoneMenuItem,
-  PHONE,
-} from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 
 const CODE = "005930";
 const ALT_CODE = "000660";
@@ -268,9 +263,9 @@ async function assertSingleRowHeaderNoDuplicateTitle(page: Page, expectedTitle: 
     const headerEl = document.querySelector<HTMLElement>("[data-testid='phone-site-header']");
     if (!headerEl) throw new Error("phone-site-header missing");
     const headerRect = headerEl.getBoundingClientRect();
-    const menuBtn = headerEl.querySelector<HTMLElement>("[data-testid='phone-menu-button']")!;
+    const leading = headerEl.firstElementChild as HTMLElement;
     const searchBtn = headerEl.querySelector<HTMLElement>("button[aria-label='종목 검색']")!;
-    const menuRect = menuBtn.getBoundingClientRect();
+    const leadingRect = leading.getBoundingClientRect();
     const searchRect = searchBtn.getBoundingClientRect();
     let visibleMatchingHeadings = 0;
     if (title !== null) {
@@ -288,22 +283,20 @@ async function assertSingleRowHeaderNoDuplicateTitle(page: Page, expectedTitle: 
     }
     return {
       headerHeight: Math.round(headerRect.height),
-      menuWidth: Math.round(menuRect.width),
-      menuHeight: Math.round(menuRect.height),
-      menuLeft: Math.round(menuRect.left),
+      leadingRight: Math.round(leadingRect.right),
       searchWidth: Math.round(searchRect.width),
       searchHeight: Math.round(searchRect.height),
       searchRight: Math.round(searchRect.right),
-      sameRow: Math.abs(menuRect.top - searchRect.top) <= 4,
+      sameRow: Math.abs((leadingRect.top + leadingRect.bottom) / 2 - (searchRect.top + searchRect.bottom) / 2) <= 4,
+      menuButtons: headerEl.querySelectorAll("button[aria-label='메뉴']").length,
       visibleMatchingHeadings,
     };
   }, expectedTitle);
   expect(metrics.headerHeight).toBeLessThanOrEqual(56);
-  expect(metrics.menuWidth).toBeGreaterThanOrEqual(44);
-  expect(metrics.menuHeight).toBeGreaterThanOrEqual(44);
+  expect(metrics.menuButtons).toBe(0);
   expect(metrics.searchWidth).toBeGreaterThanOrEqual(44);
   expect(metrics.searchHeight).toBeGreaterThanOrEqual(44);
-  expect(metrics.menuLeft).toBeLessThan(metrics.searchRight);
+  expect(metrics.leadingRight).toBeLessThan(metrics.searchRight);
   expect(metrics.sameRow).toBe(true);
   if (expectedTitle !== null) {
     expect(metrics.visibleMatchingHeadings).toBe(1);
@@ -344,7 +337,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "flow",
-    expectedTitle: "시장 수급",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/?screen=flow");
       await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
@@ -352,7 +345,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "me",
-    expectedTitle: "계정 · 설정",
+    expectedTitle: "내 것",
     open: async (page) => {
       await page.goto("/?screen=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
@@ -373,7 +366,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
     expectedTitle: "스크리너",
     open: async (page) => {
       await page.goto("/?screen=home");
-      await openPhoneMenuItem(page, "스크리너");
+      await openPhonePlace(page, "스크리너");
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
     },
   },
@@ -387,7 +380,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "heatmap",
-    expectedTitle: "히트맵",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/heatmap");
       await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
@@ -395,7 +388,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "etf",
-    expectedTitle: "ETF",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/etf");
       await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
@@ -403,7 +396,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "board",
-    expectedTitle: "커뮤니티",
+    expectedTitle: "게시판",
     open: async (page) => {
       await page.goto("/board");
       await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
@@ -545,7 +538,8 @@ test("AC4·AC5 탭 전환은 히스토리를 덮어써 뒤로 1번에 이전 화
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
 
-  await openPhoneMenuItem(page, "종목");
+  await openPhonePlace(page, "종목 찾기");
+  await page.locator(`[data-phone-pane='find'] [data-recent-symbol='${CODE}']`).click();
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "정보", exact: true })).toHaveAttribute("aria-selected", "true");
 
@@ -643,7 +637,7 @@ test("AC8 수급 탭은 5축 요약·거래원·일별 투자자를 한 화면�
   await expect(investors).toContainText("11/09");
 });
 
-test("AC9 메뉴 시트의 종목 줄은 직전 본 종목명·등락률을 보이고 메뉴 이름과 화면 제목이 일치한다", async ({ page, scenario }) => {
+test("AC9 찾기의 최근 본 종목 첫 줄은 직전 본 종목명·등락률을 보이고 내 것 줄 이름과 화면 제목이 일치한다", async ({ page, scenario }) => {
   seedStockApi(scenario, ALT_CODE, 210_000);
   scenario.on(
     (url) => url.pathname === "/api/quotes",
@@ -653,20 +647,20 @@ test("AC9 메뉴 시트의 종목 줄은 직전 본 종목명·등락률을 보�
   await page.goto(`/?screen=stock&code=${ALT_CODE}`);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
 
-  await openPhoneMenuItem(page, "시장");
+  await page.goto("/?screen=home");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
-  await page.getByTestId("phone-menu-button").click();
-  const menuSheet = page.getByTestId("phone-menu-sheet");
-  const lastStock = menuSheet.getByTestId("phone-menu-last-stock");
+  await openPhonePlace(page, "종목 찾기");
+  const lastStock = page.locator("[data-phone-pane='find'] [data-recent-symbol]").first();
   await expect(lastStock).toContainText("SK하이닉스");
   await expect(lastStock).toContainText("%");
   await lastStock.click();
   await expect(page).toHaveURL(/screen=stock&code=000660/);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
 
-  for (const label of ["시장 수급", "커뮤니티", "계정 · 설정"] as const) {
-    await openPhoneMenuItem(page, label);
+  await page.goBack();
+  for (const label of ["게시판", "설정", "내 것"] as const) {
+    await openPhonePlace(page, label);
     await expect(page.getByTestId("phone-header-title")).toHaveText(label);
   }
 });
@@ -748,7 +742,7 @@ const AC13_MATRIX = [
 ] as const;
 
 for (const { width, theme } of AC13_MATRIX) {
-  test(`AC13 ${width}px ${theme} 테마에서 종목 4탭과 메뉴 시트가 가로 스크롤 0·터치 44px 이상을 지킨다`, async ({ page, scenario }) => {
+  test(`AC13 ${width}px ${theme} 테마에서 종목 4탭과 내 것 화면이 가로 스크롤 0·터치 44px 이상을 지킨다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width, height: 844 });
     seedStockApi(scenario, CODE, 70_000);
     await page.goto(`/?screen=stock&code=${CODE}`);
@@ -766,8 +760,11 @@ for (const { width, theme } of AC13_MATRIX) {
       await expectTouchTargets(page, { allow: tabLabel === "호가" ? [".phone-stock-book-price-btn"] : [] });
     }
 
-    await page.getByTestId("phone-menu-button").click();
-    await expect(page.getByTestId("phone-menu-sheet")).toBeVisible();
+    await page.goto("/?screen=me");
+    await expect(page.getByRole("navigation", { name: "내 것" })).toBeVisible();
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
     await expectNoHorizontalScroll(page);
     await expectTouchTargets(page);
   });

@@ -18,12 +18,12 @@ test("공개 모드는 개인 엔진에 연결돼 있어도 증권사 계좌 하
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
 
   await seedVaultKeys(page, [KEY_ONE]);
-  await page.goto("/?screen=me");
+  await page.goto("/?screen=me&section=settings");
   await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("tablist")).toHaveCount(0);
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
 
   await mePane.getByTestId("phone-me-broker-row").click();
   await expect(mePane.getByTestId("phone-me-screen")).toHaveAttribute("data-me-view", "broker");
@@ -46,11 +46,11 @@ test("공개 모드는 개인 엔진에 연결돼 있어도 증권사 계좌 하
 });
 
 localTest("게이트웨이가 없는 로컬 모드는 평탄 목록에서 증권사 계좌를 열면 연결 안 됨을 보이고 주문·계좌 요청을 보내지 않는다", async ({ page, scenario }) => {
-  await page.goto("/?screen=me");
+  await page.goto("/?screen=me&section=settings");
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("tablist")).toHaveCount(0);
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
 
   await mePane.getByTestId("phone-me-broker-row").click();
   await expect(mePane.getByTestId("phone-me-account-section")).toContainText("연결 안 됨");
@@ -81,11 +81,11 @@ test("공개 모드에서는 계좌 요청이 0건이고 평탄 설정 목록과
     },
   );
 
-  await page.goto("/?screen=me");
+  await page.goto("/?screen=me&section=settings");
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("tablist")).toHaveCount(0);
-  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-view-row")).toHaveCount(0);
 
   await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
   await expect(mePane.getByTestId("phone-me-account-settings-row")).toBeVisible();

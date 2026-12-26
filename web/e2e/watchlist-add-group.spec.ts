@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import type { Watchlist } from "../src/api/generated/Watchlist";
 import { type Scenario, expect, test, pollSaved, canvasWindow } from "./harness";
-import { openPhoneMenuItem } from "./phone";
+import { openPhonePlace } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
@@ -240,8 +240,8 @@ test("휴대폰 폭에서도 알약이 바닥에 보이고 바닥 줄이 넘치�
     { id: "L2", name: longName, symbols: ["086520"], groups: [{ id: "g2", name: "", symbols: ["086520"] }] },
   ]);
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/chart");
-  await openPhoneMenuItem(page, "관심종목");
+  await page.goto("/?screen=home");
+  await openPhonePlace(page, "관심종목");
   await page.getByTestId("phone-site-header").getByRole("button", { name: "관심종목에 넣기" }).click();
   const bar = dialog(page).locator("div.border-t").last();
   await expect(pill(page, "기본")).toBeVisible();

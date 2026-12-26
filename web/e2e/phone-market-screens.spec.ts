@@ -9,7 +9,7 @@ import { boardOf } from "../dev/fakeHeatmapBoard";
 import { HEATMAP_NAMES, HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { expect, pollSaved, type Scenario, test } from "./harness";
-import { openPhoneMoreItem, PHONE } from "./phone";
+import { PHONE, openPhonePlace, phoneChoice } from "./phone";
 import { fillNumber } from "./sentence-editor";
 
 const SHOTS_DIR = process.env.VALLY_2448_SHOTS_DIR ?? "";
@@ -218,7 +218,7 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
     case "screener":
       seedScreenerSample(scenario);
       await page.goto("/");
-      await openPhoneMoreItem(page, "스크리너");
+      await openPhonePlace(page, "스크리너");
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
       return;
@@ -227,30 +227,33 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
 
 test.use({ ...PHONE, clockStart: "20261109132400" });
 
-test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 확인한다", async ({ page, scenario }) => {
+test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중복 탭 줄이 없다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   seedFlowData(scenario);
   seedScreenerSample(scenario);
 
   await page.goto("/market");
-  await expect(page.getByRole("tablist", { name: "시장 하단 메뉴" }).getByRole("tab")).toHaveText([
-    "오늘",
-    "수급",
-    "업종 · 테마",
-    "등락 · 공시",
-  ]);
+  await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
+      "오늘",
+      "히트맵",
+      "수급",
+      "업종",
+      "등락",
+      "ETF",
+    ]);
   await expect(page.locator(".mk-nav")).toHaveCount(0);
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/heatmap");
-  await expect(page.getByRole("tablist", { name: "히트맵 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await expect(phoneChoice(page, "히트맵 보기").getByRole("radio")).toHaveText([
     "지도",
     "목록",
   ]);
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/?screen=flow");
-  await expect(page.getByRole("tablist", { name: "시장 수급 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await expect(phoneChoice(page, "수급 보기").getByRole("radio")).toHaveText([
+    "흐름",
     "고래",
     "프로그램",
     "투자자",
@@ -258,7 +261,7 @@ test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/etf");
-  await expect(page.getByRole("tablist", { name: "ETF 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await expect(phoneChoice(page, "ETF 보기").getByRole("radio")).toHaveText([
     "목록",
     "자금 흐름",
     "함께 산 종목",
@@ -267,7 +270,7 @@ test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/etf?code=444200");
-  await expect(page.getByRole("tablist", { name: "ETF 상품 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await expect(phoneChoice(page, "ETF 상품 보기").getByRole("radio")).toHaveText([
     "구성",
     "바뀐 종목",
     "좌수 · 자금",
@@ -276,8 +279,8 @@ test("AC1: 여섯 화면의 하단 메뉴 항목과 중복 위쪽 탭 없음을 
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/");
-  await openPhoneMoreItem(page, "스크리너");
-  await expect(page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab")).toHaveText([
+  await openPhonePlace(page, "스크리너");
+  await expect(phoneChoice(page, "스크리너 보기").getByRole("radio")).toHaveText([
     "결과",
     "조건",
     "내 조건식",
@@ -289,8 +292,8 @@ test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가
   await page.goto("/market");
   await expect(page.getByTestId("phone-market-screen")).toBeVisible();
   await expect(page.getByTestId("phone-market-index-strip")).toBeVisible();
-  await expect(page.getByTestId("phone-market-rotation")).toHaveCount(0);
-  await expect(page.getByTestId("phone-breadth-distribution")).toHaveCount(0);
+  await expect(page.getByTestId("phone-market-rotation")).toBeHidden();
+  await expect(page.getByTestId("phone-breadth-distribution")).toBeHidden();
   await maybeShot(page, "market-flow.png");
 
   const flowScrollHeight = await page
@@ -299,17 +302,17 @@ test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가
   console.log(`MEASURE_MARKET_FLOW_HEIGHT=${flowScrollHeight}`);
   expect(flowScrollHeight).toBeLessThan(3500);
 
-  const tabs = page.getByRole("tablist", { name: "시장 하단 메뉴" });
-  await tabs.getByRole("tab", { name: "업종 · 테마", exact: true }).click();
+  const tabs = page.getByTestId("phone-view-row");
+  await tabs.getByRole("tab", { name: "업종", exact: true }).click();
   await expect(page.getByTestId("phone-market-rotation")).toBeVisible();
-  await expect(page.getByTestId("phone-market-index-strip")).toHaveCount(0);
-  await expect(page.getByTestId("phone-breadth-distribution")).toHaveCount(0);
+  await expect(page.getByTestId("phone-market-index-strip")).toBeHidden();
+  await expect(page.getByTestId("phone-breadth-distribution")).toBeHidden();
   await maybeShot(page, "market-rotation.png");
 
-  await tabs.getByRole("tab", { name: "등락 · 공시", exact: true }).click();
+  await tabs.getByRole("tab", { name: "등락", exact: true }).click();
   await expect(page.getByTestId("phone-breadth-distribution")).toBeVisible();
-  await expect(page.getByTestId("phone-market-index-strip")).toHaveCount(0);
-  await expect(page.getByTestId("phone-market-rotation")).toHaveCount(0);
+  await expect(page.getByTestId("phone-market-index-strip")).toBeHidden();
+  await expect(page.getByTestId("phone-market-rotation")).toBeHidden();
   await maybeShot(page, "market-breadth.png");
 
   const tickMetrics = await page.getByTestId("phone-breadth-tick").evaluateAll((nodes) => {
@@ -340,7 +343,7 @@ test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가
   }
 });
 
-test("AC4·AC5: 히트맵 첫 타일이 130px 이하에서 시작하고 늦은 자료의 시각과 상태가 한 번만 띄어 나온다", async ({ page, scenario }) => {
+test("AC4·AC5: 히트맵 첫 타일이 보기 고르기 아래 82px 안에서 시작하고 늦은 자료의 시각과 상태가 한 번만 띄어 나온다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   const firstTile = page.locator(".hm-tile").first();
@@ -349,9 +352,10 @@ test("AC4·AC5: 히트맵 첫 타일이 130px 이하에서 시작하고 늦은 �
 
   const firstTileY = Math.round((await firstTile.boundingBox())!.y * 10) / 10;
   console.log(`MEASURE_HEATMAP_FIRST_TILE_Y=${firstTileY}`);
-  expect(firstTileY).toBeLessThanOrEqual(130);
+  const chooser = (await phoneChoice(page, "히트맵 보기").boundingBox())!;
+  expect(firstTileY - (chooser.y + chooser.height)).toBeLessThanOrEqual(82);
 
-  await page.getByRole("tablist", { name: "히트맵 하단 메뉴" }).getByRole("tab", { name: "목록", exact: true }).click();
+  await phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "목록", exact: true }).click();
   await expect(page.locator(".phone-stock-row").first()).toBeVisible();
   await maybeShot(page, "heatmap-list.png");
 
@@ -394,13 +398,13 @@ test("AC6: 시장 수급에 거래원·마지막 본 종목 자료가 없고 고
   await expect(groups.locator('[data-symbol="035420"]')).toContainText("−28.0억");
   await maybeShot(page, "flow-whale.png");
 
-  const tabs = page.getByRole("tablist", { name: "시장 수급 하단 메뉴" });
-  await tabs.getByRole("tab", { name: "프로그램", exact: true }).click();
+  const tabs = phoneChoice(page, "수급 보기");
+  await tabs.getByRole("radio", { name: "프로그램", exact: true }).click();
   await expect(page.getByTestId("flow-program-section")).toBeVisible();
   await expect(page.getByTestId("flow-program-active-symbol")).toHaveCount(0);
   await maybeShot(page, "flow-program.png");
 
-  await tabs.getByRole("tab", { name: "투자자", exact: true }).click();
+  await tabs.getByRole("radio", { name: "투자자", exact: true }).click();
   await expect(page.getByTestId("flow-investors-section")).toBeVisible();
   await expect(page.getByTestId("flow-investors-actors")).toHaveCount(0);
   await expect(page.getByTestId("flow-investors-recent")).toBeVisible();
@@ -415,12 +419,12 @@ test("AC7: ETF 상품에서 종목 줄을 누르면 담은 다른 ETF가 나오�
   await expect(page.getByRole("list", { name: "ETF 목록" })).toBeVisible();
   await maybeShot(page, "etf-list.png");
 
-  await page.getByRole("tablist", { name: "ETF 하단 메뉴" }).getByRole("tab", { name: "자금 흐름", exact: true }).click();
+  await phoneChoice(page, "ETF 보기").getByRole("radio", { name: "자금 흐름", exact: true }).click();
   await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-tab", "flows");
   expect(await page.getByTestId("phone-etf-screen").innerText()).not.toContain("행 클릭");
   await maybeShot(page, "etf-flows.png");
 
-  await page.getByRole("tablist", { name: "ETF 하단 메뉴" }).getByRole("tab", { name: "함께 산 종목", exact: true }).click();
+  await phoneChoice(page, "ETF 보기").getByRole("radio", { name: "함께 산 종목", exact: true }).click();
   await expect(page.getByRole("list", { name: /여러 ETF가 함께/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /역추적/ })).toHaveCount(0);
   await maybeShot(page, "etf-acc.png");
@@ -456,7 +460,7 @@ test("AC8: 스크리너 결과 위 한 줄 조건과 단일 조건 시트 편집
   );
 
   await page.goto("/");
-  await openPhoneMoreItem(page, "스크리너");
+  await openPhonePlace(page, "스크리너");
   const summary = page.getByTestId("phone-screener-condition-summary");
   await expect(summary).toBeVisible();
   await expect(summary).toContainText("60일");
@@ -464,7 +468,7 @@ test("AC8: 스크리너 결과 위 한 줄 조건과 단일 조건 시트 편집
   await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
   await maybeShot(page, "screener-results.png");
 
-  await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+  await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
   await expect(page.getByTestId("phone-screener-conditions-pane")).toBeVisible();
   await maybeShot(page, "screener-conditions.png");
 

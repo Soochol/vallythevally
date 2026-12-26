@@ -6,7 +6,7 @@ import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test } from "./harness";
 import { chartHead } from "./chart-head";
-import { openPhoneMenuItem, PHONE } from "./phone";
+import { PHONE, openPhonePlace } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
@@ -403,8 +403,8 @@ test.describe("관심종목 휴대폰", () => {
       lists: lists.lists.map((list, index) => (index === 0 ? { ...list, symbols: ["005930", "000660", "086520"] } : list)),
     });
 
-    await page.goto("/chart");
-    await openPhoneMenuItem(page, "관심종목");
+    await page.goto("/?screen=home");
+    await openPhonePlace(page, "관심종목");
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toContainText("삼성전자");
     const rowXs = await watch.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().x)));

@@ -4,7 +4,7 @@ import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredS
 import { clickVaultButton, deleteVaultKey, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneSettings } from "./phone";
 import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
@@ -540,7 +540,7 @@ test("휴대폰에서는 여러 증권사 묶음과 펼친 IP 칸이 390px에서
   await page.goto("/?tab=me");
   await page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" }).getByRole("button", { name: "확인" }).click();
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
-  await openPhoneMoreItem(page, "증권사 · 계좌");
+  await openPhoneSettings(page, "증권사 · 계좌");
   await expect(rowOf(page)).toHaveCount(3);
   await expectNoHorizontalScroll(page);
   await expectTouchTargets(page);

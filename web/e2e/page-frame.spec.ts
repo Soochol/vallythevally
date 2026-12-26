@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveMarketRankings } from "./fixtures/market-data";
-import { openPhoneMoreItem } from "./phone";
+import { openPhonePlace } from "./phone";
 import { cell, expect, test, withFirstChart } from "./harness";
 import { clickWindowAction } from "./window-grab";
 
@@ -332,7 +332,7 @@ test.describe("390×844", () => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
     await expect(page.getByTestId("phone-brand-home")).toBeVisible();
-    await openPhoneMoreItem(page, "히트맵");
+    await openPhonePlace(page, "히트맵");
     await expect(page).toHaveURL(/\/heatmap$/);
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   });

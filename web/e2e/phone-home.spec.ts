@@ -1,13 +1,7 @@
 import { marketOverviewCalls } from "./fixtures/market-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { expect, type Scenario, test } from "./harness";
-import {
-  expectNoHorizontalScroll,
-  expectTextSizes,
-  expectTouchTargets,
-  PHONE,
-  PHONE_LANDSCAPE,
-} from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE, PHONE_LANDSCAPE, phoneView } from "./phone";
 
 const HOME_SNAPSHOT_KEY = "vally.phone.home.snapshot.v1";
 
@@ -34,7 +28,7 @@ test("시장의 오늘 칸은 돈의 강·내 관심·돈이 몰린 종목을 �
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.getByTestId("home-index-chart")).toContainText("2,650.12");
-  await expect(page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "오늘", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(phoneView(page, "오늘")).toHaveAttribute("aria-selected", "true");
   await expect(home.locator("[data-watch-symbol]")).toHaveCount(3);
   await expect(home.locator("[data-home-rank-symbol]")).toHaveCount(5);
   await expect(home.locator("[data-home-card]")).toHaveCount(3);
@@ -133,7 +127,7 @@ test("내 관심과 달라진 것 신호가 한 섹션에 합쳐지고 5줄 상�
   await expect(home).toBeVisible();
 
   await home.getByRole("button", { name: "코스피 시장 수급 보기", exact: true }).click();
-  await expect(page).toHaveURL(/screen=flow/);
+  await expect(page).toHaveURL(/\/market\?view=flow$/);
   await page.goBack();
   await expect(home).toBeVisible();
 

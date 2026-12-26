@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { CommunityFixture, type ChatMessageSeed, makeSamplePost } from "./fixtures/community";
 import { homeSection } from "./fixtures/home-page";
 import { expect, test } from "./harness";
-import { openPhoneMenuItem, PHONE } from "./phone";
+import { PHONE, openPhonePlace } from "./phone";
 
 const BASE_DAY = "2026-11-09";
 const ts = (iso: string) => Date.parse(iso);
@@ -640,7 +640,7 @@ test.describe("모바일 레벨 배지·프로필·제재 팝오버 (360×800 / 
       await assertDialogButtonsTouchFriendly(page, `${longAuthorName} 활동 기록`);
       await page.keyboard.press("Escape");
 
-      await openPhoneMenuItem(page, "채팅");
+      await openPhonePlace(page, "채팅");
       const chatPane = page.getByTestId("phone-chat-screen");
       await expect(chatPane).toContainText("모바일 채팅 가로 넘침 확인");
 

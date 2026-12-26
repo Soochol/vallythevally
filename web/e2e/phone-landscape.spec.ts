@@ -2,7 +2,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fixtures/closing-book";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
-import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, openPhoneMenuItem, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhonePlace, expectSafeAreaRespected } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
 
@@ -44,7 +44,7 @@ test.describe("844×390 휴대폰 가로", () => {
     await expect(page.locator(".desktop-topbar")).toBeHidden();
     await expect(page.locator(".page-rail")).toHaveCount(0);
     await expect(page.locator(".drawing-toolbar")).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    await expect(page.getByTestId("phone-tab-bar")).toHaveCount(0);
     await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
     await expect(page.getByTestId("phone-stock-landscape-book")).toHaveCount(0);
     expect(activeBookSubs(scenario)).toBe(0);
@@ -103,11 +103,11 @@ test.describe("844×390 휴대폰 가로", () => {
     await emulateSafeArea(page, LANDSCAPE_SAFE_AREA);
     const header = page.getByTestId("phone-site-header");
     await expect(header).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    await expectSafeAreaRespected(page, page.getByTestId("phone-tab-bar"), LANDSCAPE_SAFE_AREA);
 
     const headerMetrics = await page.evaluate(() => {
       const el = document.querySelector("[data-testid='phone-site-header']")!;
-      const btnRect = el.querySelector("[data-testid='phone-menu-button']")!.getBoundingClientRect();
+      const btnRect = el.querySelector("[data-testid='phone-brand-home']")!.getBoundingClientRect();
       return {
         btnLeft: Math.round(btnRect.left),
         btnWidth: Math.round(btnRect.width),
@@ -125,9 +125,9 @@ test.describe("844×390 휴대폰 가로", () => {
     expect(mainHeight).toBeGreaterThanOrEqual(300);
   });
 
-  test("가로에서 ☰ 메뉴로 관심종목을 열면 가로 넘침 없이 표시된다", async ({ page }) => {
+  test("가로에서 하단 관심 칸으로 관심종목을 열면 가로 넘침 없이 표시된다", async ({ page }) => {
     await page.goto("/?screen=home");
-    await openPhoneMenuItem(page, "관심종목");
+    await openPhonePlace(page, "관심종목");
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toBeVisible();
     await expectNoHorizontalScroll(page);
