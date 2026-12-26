@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { OpsRealtimeLimits } from "./generated/contract/OpsRealtimeLimits";
 import type { OpsServiceSettings } from "./generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "./generated/contract/OpsStatus";
 import type { SignupGate } from "./generated/contract/SignupGate";
@@ -76,7 +77,8 @@ export function useOpsServiceSettings() {
 export type OpsServiceChange =
   | { readonly kind: "visitor_access"; readonly visitorAccess: VisitorAccess }
   | { readonly kind: "signup_gate"; readonly gate: SignupGate }
-  | { readonly kind: "max_accounts"; readonly maxAccounts: number };
+  | { readonly kind: "max_accounts"; readonly maxAccounts: number }
+  | { readonly kind: "realtime_limits"; readonly limits: OpsRealtimeLimits };
 
 function serviceChangeRequest(change: OpsServiceChange): { readonly path: string; readonly body: object } {
   switch (change.kind) {
@@ -86,6 +88,8 @@ function serviceChangeRequest(change: OpsServiceChange): { readonly path: string
       return { path: "/v1/ops/signup", body: { signup: change.gate } };
     case "max_accounts":
       return { path: "/v1/ops/signup", body: { maxAccounts: change.maxAccounts } };
+    case "realtime_limits":
+      return { path: "/v1/ops/realtime-limits", body: change.limits };
     default: {
       const _exhaustive: never = change;
       return _exhaustive;
