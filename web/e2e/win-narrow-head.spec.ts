@@ -72,6 +72,34 @@ for (const id of ["watchlist", "screener"]) {
   });
 }
 
+for (const id of ["trades", "order", "chart"]) {
+  test(`${id} 창은 종목명을 끌면 옮겨지고 누르면 종목 목록이 열린다`, async ({ page, scenario }) => {
+    seed(scenario, SIDE_WINDOWS.filter((window) => window.id === id), 320);
+    serveEmptyTrades(scenario);
+    await openChart(page);
+    const target = id === "chart" ? scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.kind === "chart")!.id : id;
+    const name = windowHeaderById(page, target).locator("[data-inline-symbol-trigger]");
+    await expect(name).toHaveCSS("cursor", "grab");
+    const box = (await name.boundingBox())!;
+    const before = (await canvasWindow(page, target).boundingBox())!;
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.keyboard.down("Alt");
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 60, start.y + 50, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect(page.locator("html")).not.toHaveClass(/canvas-gesturing/);
+    const after = (await canvasWindow(page, target).boundingBox())!;
+    expect(Math.abs(after.x - before.x - 60)).toBeLessThanOrEqual(12);
+    expect(Math.abs(after.y - before.y - 50)).toBeLessThanOrEqual(12);
+    await expect(page.getByTestId("inline-symbol-popover")).toHaveCount(0);
+
+    await name.click();
+    await expect(page.getByTestId("inline-symbol-popover")).toBeVisible();
+  });
+}
+
 for (const window of SIDE_WINDOWS) {
   test(`좁은 ${window.kind} 창도 포인터를 올리면 항상 위·크게 보기·닫기가 겹치지 않고 머리 안에 보인다`, async ({ page, scenario }, info) => {
     seed(scenario, [window], 320);

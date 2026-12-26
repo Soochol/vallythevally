@@ -297,10 +297,6 @@ export function InlineSymbolInput({
     closeEdit(false);
   };
 
-  const triggerDrag = code !== null && name !== null && name !== ""
-    ? symbolDragProps({ code, name, sourceWindow: windowId })
-    : undefined;
-
   const trigger = (
     <button
       ref={triggerRef}
@@ -309,9 +305,9 @@ export function InlineSymbolInput({
       data-testid={testId}
       data-inline-symbol-trigger={windowId}
       data-chart-control=""
+      data-window-grab=""
       aria-expanded={editing}
       title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
-      {...triggerDrag}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onClick={(event) => {

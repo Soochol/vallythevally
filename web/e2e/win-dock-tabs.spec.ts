@@ -912,3 +912,43 @@ test.describe("움직임", () => {
     expect(lifted ?? 0).toBe(0);
   });
 });
+
+for (const tabs of [["cell-0"], ["cell-0", "cell-1"]]) {
+  test(`도킹된 창 ${tabs.length}개 묶음에서 종목명을 끌면 보던 창이 다른 묶음으로 옮겨지고 누르면 종목 목록이 열린다`, async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS.slice(0, tabs.length), ...SIDE], row(group("g1", tabs), group("g2", ["watchlist", "screener"])));
+    await open(page);
+    const name = page.locator('[data-inline-symbol-trigger="cell-0"]');
+    await name.click();
+    await expect(page.getByTestId("inline-symbol-popover")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("inline-symbol-popover")).toHaveCount(0);
+
+    const from = centerOf(await boxOf(name));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await dragTo(page, centerOf(await boxOf(scrollerOf(page, "g2"))));
+    await expect(slotOf(page, "g2")).toBeVisible();
+    await page.mouse.up();
+    await expect(page.locator("html")).not.toHaveClass(/dock-dragging/);
+    await expect.poll(() => tabOrder(page, "g2")).toContain("cell-0");
+    await expect(page.getByTestId("inline-symbol-popover")).toHaveCount(0);
+    await saveLayout(page);
+    await pollSaved(() => savedGroups(scenario).g2).toContain("cell-0");
+  });
+}
+
+test("떠 있는 창은 종목명을 끌면 붙지 않고 옮겨진다", async ({ page, scenario }) => {
+  seed(scenario, [...CHARTS.slice(0, 2), ...SIDE], row(group("g1", ["cell-0"]), group("g2", ["watchlist", "screener"])), [{ window: "cell-1", rect: FLOAT_RECT }]);
+  await open(page);
+  const before = await boxOf(floatFrame(page, "cell-1"));
+  const from = centerOf(await boxOf(page.locator('[data-inline-symbol-trigger="cell-1"]')));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await dragTo(page, { x: from.x - 90, y: from.y + 70 });
+  await page.mouse.up();
+  await expect(page.locator("html")).not.toHaveClass(/dock-dragging/);
+  const after = await boxOf(floatFrame(page, "cell-1"));
+  expect(Math.abs(after.x - before.x + 90)).toBeLessThanOrEqual(12);
+  expect(Math.abs(after.y - before.y - 70)).toBeLessThanOrEqual(12);
+  await expect(page.getByTestId("inline-symbol-popover")).toHaveCount(0);
+});

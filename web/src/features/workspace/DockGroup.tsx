@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { GroupNode } from "../../layout/dock/tree";
 import { dockScrollContentHeight } from "../../layout/kinds";
@@ -8,6 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { CollapseIcon } from "../../ui/icons";
 import { AddWindowMenu } from "./AddWindowMenu";
+import type { DockInteraction } from "./dockInteraction";
 import { DockTabStrip, tabId, TabListMenu, useStripOverflow, type StripInteraction } from "./DockTabStrip";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { WindowHeadLine } from "./WindowHeadLine";
@@ -17,7 +18,7 @@ export { tabId };
 
 const panelId = (group: string) => `window-panel-${group}`;
 
-export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: StripInteraction; maximized: boolean; onToggleMaximize(): void }) {
+export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: StripInteraction & Pick<DockInteraction, "pressGroupHead">; maximized: boolean; onToggleMaximize(): void }) {
   const groupWindows = useLayoutStore(
     useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
   );
@@ -26,12 +27,22 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const dragTarget = useSymbolDragStore((s) => s.target);
   const shown = groupWindows.find((w) => w !== null && w.id === group.active) ?? null;
   const strip = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, group.tabs.join(" "));
   const shownId = shown?.id ?? null;
   const shownKind = shown?.kind ?? null;
   useLayoutEffect(() => {
     if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [shownId]);
+  const pressHead = useEffectEvent((event: PointerEvent) => {
+    if (shownId !== null) interaction.pressGroupHead(event, shownId);
+  });
+  useEffect(() => {
+    const head = headRef.current;
+    if (!head) return;
+    head.addEventListener("pointerdown", pressHead, true);
+    return () => head.removeEventListener("pointerdown", pressHead, true);
   }, [shownId]);
   useEffect(() => {
     const el = panelRef.current;
@@ -90,7 +101,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   return (
     <div data-dock-group={group.id} data-dock-window={shown.id} data-kind={shown.kind} data-active-cell={shown.id === activeCell ? "" : undefined} data-symbol-drop-active={panelDropActive ? "" : undefined} className="dock-group"
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
-      <div className="dock-tabs" data-tab-count={single ? "one" : "many"} onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
+      <div ref={headRef} className="dock-tabs" data-tab-count={single ? "one" : "many"} onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
         {!single && (
           <div className="tabbed-tab-line">
             {tabStrip}
