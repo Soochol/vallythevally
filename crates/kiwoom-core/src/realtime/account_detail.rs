@@ -1,7 +1,7 @@
 use broker_core::account::{order_no, parse_loan_date, small, stock_code, unsigned, won};
 use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderSide};
 
-use crate::account::price_from_label;
+use crate::account::{is_stop_limit_label, price_from_label};
 use serde_json::Value;
 
 fn text<'a>(values: &'a Value, fid: &str) -> Option<&'a str> {
@@ -54,8 +54,12 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
         _ => return None,
     };
     let limit = won(text(values, "901")?).ok()?;
-    let price = price_from_label(text(values, "906").unwrap_or_default(), limit);
+    let label = text(values, "906").unwrap_or_default();
     let state = order_state(text(values, "913")?, text(values, "905").unwrap_or_default())?;
+    if is_stop_limit_label(label) && matches!(state, AccountUpdateOrderState::Accepted | AccountUpdateOrderState::Amended) {
+        return None;
+    }
+    let price = price_from_label(label, limit);
     let credit = text(values, "905").is_some_and(|s| s.contains("신용")) || !matches!(text(values, "922"), None | Some("0" | "00"));
     Some(AccountUpdateOrder {
         order_no: order_no(text(values, "9203")?).ok()?,

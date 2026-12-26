@@ -103,6 +103,8 @@ struct KiwoomOpenOrderRow {
     #[serde(default)]
     ord_pric: String,
     #[serde(default)]
+    stop_pric: String,
+    #[serde(default)]
     oso_qty: String,
     #[serde(default)]
     io_tp_nm: String,
@@ -116,6 +118,10 @@ struct KiwoomOpenOrderRow {
     stex_tp_txt: String,
     #[serde(default)]
     sor_yn: String,
+}
+
+pub(crate) fn is_stop_limit_label(label: &str) -> bool {
+    label.contains("스톱지정가") || label.contains("스톰지정가")
 }
 
 pub(crate) fn price_from_label(label: &str, limit: u32) -> OrderPrice {
@@ -143,7 +149,8 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
             return Err(Unreadable("미체결수량이 주문수량보다 큼"));
         }
         let limit = won(&row.ord_pric)?;
-        let price = price_from_label(&row.trde_tp, limit);
+        let trigger = if row.stop_pric.trim().is_empty() { 0 } else { won(&row.stop_pric)? };
+        let price = if is_stop_limit_label(&row.trde_tp) && trigger > 0 && limit > 0 { OrderPrice::StopLimit { trigger, limit } } else { price_from_label(&row.trde_tp, limit) };
         let credit = row.io_tp_nm.contains("신용");
         out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
     }
@@ -497,6 +504,27 @@ mod tests {
         let open = kiwoom_open_orders(&[page], &account, 1_764_460_800_000).unwrap();
         assert_eq!(open[0].price, OrderPrice::AfterHoursClose { session: AfterHoursSession::Post });
         assert_eq!(open[1].price, OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre });
+    }
+
+    #[test]
+    fn open_orders_read_a_waiting_stop_limit_by_either_label_and_a_fired_one_as_a_limit() {
+        let stop = |label: &str, stop_pric: Option<&str>, ord_pric: &str| {
+            let mut row = json!({"ord_no": "0001", "stk_cd": "005930", "ord_qty": "5", "ord_pric": ord_pric, "oso_qty": "5", "io_tp_nm": "+현금매수", "trde_tp": label, "tm": "091500", "stex_tp": "1"});
+            if let Some(value) = stop_pric {
+                row["stop_pric"] = json!(value);
+            }
+            let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({ "oso": [row] })).unwrap();
+            kiwoom_open_orders(&[page], &BrokerAccountNo::parse("12345678").unwrap(), 1_764_460_800_000).unwrap()[0].price
+        };
+        let waiting = OrderPrice::StopLimit { trigger: 197_000, limit: 198_000 };
+        let fired = OrderPrice::Limit { price: 198_000 };
+        assert_eq!(stop("스톱지정가", Some("197000"), "198000"), waiting);
+        assert_eq!(stop("스톰지정가", Some("0000197000"), "0000198000"), waiting);
+        assert_eq!(stop("스톱지정가", Some("-197000"), "+198000"), waiting);
+        assert_eq!(stop("스톱지정가", None, "198000"), fired);
+        assert_eq!(stop("스톱지정가", Some(""), "198000"), fired);
+        assert_eq!(stop("스톱지정가", Some("0000000000"), "198000"), fired);
+        assert_eq!(stop("보통", Some("197000"), "198000"), fired);
     }
 
     #[test]
