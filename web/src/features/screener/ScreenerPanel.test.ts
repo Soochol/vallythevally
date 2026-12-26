@@ -3,6 +3,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { Screens } from "../../api/generated/Screens";
 import { useSelectionStore } from "../../stores/selection";
 import { handleResultKey, type ScreenerKeyEvent } from "./ScreenerPanel";
+import { preloadSentenceFields } from "./DeferredSentenceFields";
 import { SentenceEditor } from "./SentenceEditor";
 import { createScreenEditing } from "./screenEditing";
 
@@ -66,6 +67,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 async function editorMarkup(editing: boolean, invalid = false) {
+  await preloadSentenceFields();
   const source: Screen = { id: "s", name: "신고가", markets: ["kospi"], exclude: ["etf"], conditions: [{ kind: "new_high", period: "W", field: "high", n: 52, recentBars: 5 }] };
   const base: Screens = { revision: 1, screens: [source] };
   const screenEditing = createScreenEditing({
