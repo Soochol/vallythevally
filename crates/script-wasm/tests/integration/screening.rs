@@ -51,10 +51,21 @@ fn a_rule_over_the_retained_bars_says_where_to_shorten_it() {
     let rule = above("avg", 0.0).to_string();
     let found = |source: &str, keys: &[&str], values: &[f64], recent: u32| {
         let keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
-        service::indicator_overlong(source, &rule, &keys, values, recent, 780).unwrap()
+        service::indicator_verdict(source, &rule, &keys, values, recent, Some(780)).unwrap()
     };
     assert_eq!(found("avg = sma(close, 780)\n", &[], &[], 1), Value::Null);
-    assert_eq!(found("avg = sma(close, 781)\n", &[], &[], 1), json!({"at": {"kind": "code", "span": {"line": 1, "col": 18, "endLine": 1, "endCol": 21}}, "max": 780}));
-    assert_eq!(found("n = param(3, 2, 2000)\navg = sma(close, n)\n", &["n"], &[900.0], 1), json!({"at": {"kind": "param", "key": "n"}, "max": 780}));
-    assert_eq!(found("avg = sma(close, 20)\n", &[], &[], 800), json!({"at": {"kind": "recent"}, "max": 761}));
+    assert_eq!(found("avg = sma(close, 781)\n", &[], &[], 1), json!({"kind": "overlong", "at": {"kind": "code", "span": {"line": 1, "col": 18, "endLine": 1, "endCol": 21}}, "max": 780}));
+    assert_eq!(found("n = param(3, 2, 2000)\navg = sma(close, n)\n", &["n"], &[900.0], 1), json!({"kind": "overlong", "at": {"kind": "param", "key": "n"}, "max": 780}));
+    assert_eq!(found("avg = sma(close, 20)\n", &[], &[], 800), json!({"kind": "overlong", "at": {"kind": "recent"}, "max": 761}));
+}
+
+#[test]
+fn a_refused_number_comes_back_as_a_verdict_on_every_period() {
+    let rule = above("avg", 0.0).to_string();
+    let source = "n = param(20, 2, 50)\navg = sma(close, n)\n";
+    let found = |value: f64, retained: Option<u32>| service::indicator_verdict(source, &rule, &["n".to_string()], &[value], 1, retained).unwrap();
+    let refused = json!({"kind": "refused", "key": "n", "message": "`sma`의 봉 수는 1 이상 5000 이하의 정수여야 합니다: 12.5"});
+    assert_eq!(found(12.5, Some(780)), refused);
+    assert_eq!(found(12.5, None), refused);
+    assert_eq!(found(12.0, None), Value::Null);
 }

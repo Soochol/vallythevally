@@ -103,9 +103,21 @@ fn a_condition_brings_its_own_numbers_and_leaves_the_indicator_alone() {
     assert_eq!(Judge::new(&indicator, &holds("up"), &values(&[])).unwrap().column(bars.bars()), before);
     assert_eq!(refused(DRAWN, &holds("up"), &[("m", 3.0)]), JudgeError::UnknownParam("m".to_string()));
     assert_eq!(refused(DRAWN, &holds("up"), &[("n", 11.0)]), JudgeError::ParamOutOfRange { key: "n".to_string(), value: 11.0, low: 2.0, high: 10.0 });
-    assert!(matches!(refused(DRAWN, &holds("up"), &[("n", 2.5)]), JudgeError::Exec(_)));
+    assert_eq!(refused(DRAWN, &holds("up"), &[("n", 2.5)]).param_key(), Some("n"));
     let unnamed = "v = sma(close, param(3, 2, 10))\n";
     assert_eq!(judge(unnamed, &compare("v", Comparison::Above, 0.0), &[("#0", 9.0)]).needed_bars(), 9);
+}
+
+#[test]
+fn a_number_the_calculation_cannot_use_is_named_only_when_it_fails_by_itself() {
+    let counted = "n = param(20, 2, 50)\nm = param(3, 2, 10)\nup = close > sma(close, n) + sma(close, m)\n";
+    let error = refused(counted, &holds("up"), &[("m", 4.0), ("n", 12.5)]);
+    assert_eq!((error.param_key(), error.to_string().as_str()), (Some("n"), "`sma`의 봉 수는 1 이상 5000 이하의 정수여야 합니다: 12.5"));
+    let together = "a = param(12, 4, 48)\nb = param(2, 1, 4)\nup = close > sma(close, a / b)\n";
+    assert!(Judge::new(&drawn(together), &holds("up"), &values(&[("a", 18.0)])).is_ok());
+    assert!(Judge::new(&drawn(together), &holds("up"), &values(&[("b", 4.0)])).is_ok());
+    let error = refused(together, &holds("up"), &[("a", 18.0), ("b", 4.0)]);
+    assert!(matches!(error, JudgeError::Exec { key: None, .. }), "{error:?}");
 }
 
 #[test]

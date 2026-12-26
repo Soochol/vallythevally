@@ -23,7 +23,7 @@ export type ScriptFillSpec = { label: string; scale: "price" | "volume" | "other
 export type ScriptOutput = { from: "variable" | "mark" | "plot"; name: string };
 export type ScriptChoice = ScriptOutput & { boolean: boolean; line: number; calc: string };
 export type ScriptRule = { output: ScriptOutput; test: { kind: "holds" } | { kind: "compare"; op: "cross_up" | "cross_down" | "above" | "below"; against: { kind: "value"; value: number } | { kind: "output"; output: ScriptOutput } } };
-export type ScriptOverlong = { at: { kind: "recent" } | { kind: "param"; key: string } | { kind: "code"; span: ScriptSpan }; max: number };
+export type ScriptVerdict = { kind: "refused"; key: string | null; message: string } | { kind: "overlong"; at: { kind: "recent" } | { kind: "param"; key: string } | { kind: "code"; span: ScriptSpan }; max: number };
 export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
 export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
@@ -88,9 +88,9 @@ pub fn indicator_matches(source: &str, #[wasm_bindgen(unchecked_param_type = "Sc
     indicator::matches(source, &rule_text(rule)?, &param_keys, param_values, &columns).map(|held| held.into_iter().map(u8::from).collect()).map_err(thrown)
 }
 
-#[wasm_bindgen(js_name = indicatorOverlong, unchecked_return_type = "ScriptOverlong | null")]
-pub fn indicator_overlong(source: &str, #[wasm_bindgen(unchecked_param_type = "ScriptRule")] rule: &JsValue, param_keys: Vec<String>, param_values: &[f64], recent: u32, retained: u32) -> Result<JsValue, JsError> {
-    service::indicator_overlong(source, &rule_text(rule)?, &param_keys, param_values, recent, retained).map(value).map_err(thrown)
+#[wasm_bindgen(js_name = indicatorVerdict, unchecked_return_type = "ScriptVerdict | null")]
+pub fn indicator_verdict(source: &str, #[wasm_bindgen(unchecked_param_type = "ScriptRule")] rule: &JsValue, param_keys: Vec<String>, param_values: &[f64], recent: u32, retained: Option<u32>) -> Result<JsValue, JsError> {
+    service::indicator_verdict(source, &rule_text(rule)?, &param_keys, param_values, recent, retained).map(value).map_err(thrown)
 }
 
 #[wasm_bindgen]

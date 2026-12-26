@@ -5,7 +5,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { CustomContext } from "../../lib/customCondition";
 import { MINUTE_RETENTION } from "../../lib/screener";
 import init, * as script from "../../wasm/script/script.js";
-import { addCondition, checkCondition, chooseIndicator, type ConditionDraft, draftOf } from "./screenForm";
+import { addCondition, checkCondition, checkDraft, chooseIndicator, type ConditionDraft, draftOf } from "./screenForm";
 
 beforeAll(async () => {
   await init({ module_or_path: await readFile(new URL("../../wasm/script/script_bg.wasm", import.meta.url)) });
@@ -19,7 +19,7 @@ const definitionOf = (source: string) => {
 
 const contextOf = (source: string): CustomContext => ({
   shelf: { status: "ready", entries: [{ id: "mine", name: "내 것", source, definition: definitionOf(source) }] },
-  overlong: (code, rule, params, recent, retained) => script.indicatorOverlong(code, rule, Object.keys(params), Float64Array.from(Object.values(params)), recent, retained),
+  judge: (code, rule, params, recent, retained) => script.indicatorVerdict(code, rule, Object.keys(params), Float64Array.from(Object.values(params)), recent, retained),
 });
 
 const SOURCE = 'n = param(3, 2, 5000, label="기간")\nfast = sma(close, n)\nslow = sma(close, 9)\nsignal = fast > slow\nplot(fast, "평균")';
@@ -61,7 +61,9 @@ describe("내 지표 조건", () => {
     };
 
     it("봉 수가 한도면 되고 하나 더 크면 최근 칸에 알린다", () => {
-      const recent = script.indicatorOverlong(SOURCE, holdsRule, [], new Float64Array(), 100_000, MINUTE_RETENTION["1m"].bars)!.max;
+      const verdict = script.indicatorVerdict(SOURCE, holdsRule, [], new Float64Array(), 100_000, MINUTE_RETENTION["1m"].bars);
+      if (verdict?.kind !== "overlong") throw new Error("한도를 넘는다");
+      const recent = verdict.max;
       const atLimit = errorsOf(custom({ period: "1m", recentBars: recent }));
       expect(atLimit).not.toHaveProperty("recentBars");
       const over = errorsOf(custom({ period: "1m", recentBars: recent + 1 }));
@@ -84,6 +86,28 @@ describe("내 지표 조건", () => {
       const source = 'signal = close > sma(close, 5000)\nplot(close, "종가")';
       const checked = checkCondition(lineOf(custom({ period: "1m" })), contextOf(source));
       expect(checked).toMatchObject({ ok: false, errors: { code: expect.stringContaining("보다 크게 할 수 없습니다") }, jump: { line: 1 } });
+    });
+  });
+
+  it.each(["1m", "D"] as const)("%s에서 엔진이 던지면 화면을 멈추지 않고 조건에 알린다", (period) => {
+    const broken: CustomContext = { ...contextOf(SOURCE), judge: () => { throw new Error("unreachable"); } };
+    expect(checkCondition(lineOf(custom({ period })), broken)).toMatchObject({ ok: false, errors: { indicator: "지표를 계산해 볼 수 없습니다. 지표 코드를 확인해 주세요" } });
+  });
+
+  describe("봉 수로 쓰는 숫자 설정", () => {
+    const counted = 'n = param(20, 2, 50, label="기간")\nsignal = close > sma(close, n)';
+    const refusal = (value: number) => `sma의 봉 수는 1 이상 5000 이하의 정수여야 합니다: ${value}`;
+
+    it.each(["1m", "5m", "D", "W", "M"] as const)("%s에서 소수를 넣으면 그 설정 칸에 까닭을 알리고 저장과 찾기를 막는다", (period) => {
+      const condition = custom({ period, params: { n: 12.5 } });
+      expect(written(condition, counted)).toEqual({ ok: false, errors: { "param.n": refusal(12.5) } });
+      const draft = draftOf({ id: "s", name: "조건식", conditions: [condition], markets: ["kospi"], exclude: [] } satisfies Screen);
+      expect(checkDraft(draft, "s", [], contextOf(counted)).ok).toBe(false);
+    });
+
+    it.each(["1m", "D"] as const)("%s에서 어느 설정 하나의 탓이 아니면 조건에 알린다", (period) => {
+      const source = "a = param(12, 4, 48)\nb = param(2, 1, 4)\nsignal = close > sma(close, a / b)";
+      expect(written(custom({ period, params: { a: 18, b: 4 } }), source)).toEqual({ ok: false, errors: { indicator: refusal(4.5) } });
     });
   });
 });

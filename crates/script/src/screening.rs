@@ -130,7 +130,7 @@ pub enum JudgeError {
     NotNumber(String),
     BadValue,
     TooLarge,
-    Exec(ExecError),
+    Exec { key: Option<String>, error: ExecError },
 }
 
 impl fmt::Display for JudgeError {
@@ -144,12 +144,32 @@ impl fmt::Display for JudgeError {
             JudgeError::NotNumber(name) => write!(f, "`{name}`{} 참거짓 값이라 크기를 견줄 수 없습니다.", particle(name, "은", "는")),
             JudgeError::BadValue => f.write_str("견줄 값은 유한한 수여야 합니다."),
             JudgeError::TooLarge => f.write_str("지표 코드가 너무 커서 조건을 더할 수 없습니다."),
-            JudgeError::Exec(error) => error.fmt(f),
+            JudgeError::Exec { error, .. } => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for JudgeError {}
+
+impl JudgeError {
+    pub fn param_key(&self) -> Option<&str> {
+        match self {
+            JudgeError::UnknownParam(key) | JudgeError::ParamOutOfRange { key, .. } => Some(key),
+            JudgeError::Exec { key, .. } => key.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+fn evaluated<'a>(graph: &'a Graph, params: &'a [Param], plan: &'a Plan, chosen: &[(ParamId, f64)]) -> Result<Evaluation<'a, 'static>, ExecError> {
+    let empty = Bars::new(&[], &[], &[], &[], &[], &[])?;
+    let mut evaluation = Evaluation::new(graph, params, plan, empty);
+    for &(id, value) in chosen {
+        evaluation.set_param(id, value)?;
+    }
+    evaluation.run()?;
+    Ok(evaluation)
+}
 
 impl Indicator {
     fn value_of(&self, output: &Output) -> Option<ExprId> {
@@ -404,15 +424,15 @@ impl Judge {
         };
         let plan = Plan::rooted(&graph, [root]);
         let params_declared = indicator.params.clone();
-        let Reach { needed, critical } = {
-            let empty = Bars::new(&[], &[], &[], &[], &[], &[]).map_err(JudgeError::Exec)?;
-            let mut evaluation = Evaluation::new(&graph, &params_declared, &plan, empty);
-            for &(id, value) in &chosen {
-                evaluation.set_param(id, value).map_err(JudgeError::Exec)?;
-            }
-            evaluation.run().map_err(JudgeError::Exec)?;
-            lookback(&graph, plan.order(), &evaluation, root)
+        let refused = |error: ExecError| {
+            let fails_alone = |key: &&String| {
+                let alone: Vec<(ParamId, f64)> = chosen.iter().copied().filter(|(id, _)| params_declared[usize::from(id.0)].key() == **key).collect();
+                evaluated(&graph, &params_declared, &plan, &alone).is_err()
+            };
+            let key = evaluated(&graph, &params_declared, &plan, &[]).ok().and_then(|_| params.keys().find(fails_alone).cloned());
+            JudgeError::Exec { key, error }
         };
+        let Reach { needed, critical } = lookback(&graph, plan.order(), &evaluated(&graph, &params_declared, &plan, &chosen).map_err(refused)?, root);
         Ok(Judge { source: indicator.source.clone(), rule: rule.clone(), values: params.clone(), graph, params: params_declared, chosen, plan, root, needed, critical })
     }
 

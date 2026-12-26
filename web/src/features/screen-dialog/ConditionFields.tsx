@@ -152,6 +152,7 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}` | `param.${string
   closeMinPct: "종가 최소",
   closeMaxPct: "종가 최대",
   code: "코드의 숫자",
+  indicator: "지표",
 };
 const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> } = {
   new_high: { n: "신고가 기간" },

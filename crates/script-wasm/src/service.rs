@@ -62,15 +62,19 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
     json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "series": series, "frames": frames, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable()})
 }
 
-pub fn indicator_overlong(source: &str, rule: &str, keys: &[String], values: &[f64], recent: u32, retained: u32) -> Result<Value, String> {
-    let found = crate::indicator::judge(source, rule, keys, values)?.overlong(u64::from(recent), retained);
+pub fn indicator_verdict(source: &str, rule: &str, keys: &[String], values: &[f64], recent: u32, retained: Option<u32>) -> Result<Value, String> {
+    let judge = match crate::indicator::judge(source, rule, keys, values)? {
+        Ok(judge) => judge,
+        Err(error) => return Ok(json!({"kind": "refused", "key": error.param_key(), "message": error.to_string()})),
+    };
+    let found = retained.and_then(|retained| judge.overlong(u64::from(recent), retained));
     Ok(found.map_or(Value::Null, |found| {
         let at = match found.at {
             OverlongAt::Recent => json!({"kind": "recent"}),
             OverlongAt::Param { key } => json!({"kind": "param", "key": key}),
             OverlongAt::Code { span } => json!({"kind": "code", "span": span_of(span)}),
         };
-        json!({"at": at, "max": found.max})
+        json!({"kind": "overlong", "at": at, "max": found.max})
     }))
 }
 

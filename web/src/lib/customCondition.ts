@@ -3,7 +3,7 @@ import type { IndicatorCompare } from "../api/generated/IndicatorCompare";
 import type { IndicatorOutput } from "../api/generated/IndicatorOutput";
 import type { IndicatorOutputKind } from "../api/generated/IndicatorOutputKind";
 import type { Screen } from "../api/generated/Screen";
-import type { ScriptChoice, ScriptOverlong, ScriptParamSpec, ScriptRule } from "../wasm/script/script.js";
+import type { ScriptChoice, ScriptParamSpec, ScriptRule, ScriptVerdict } from "../wasm/script/script.js";
 import { customParamKey } from "./customDefinition";
 import { object, particle, subject } from "./josa";
 
@@ -22,11 +22,11 @@ export interface Shelf {
   readonly entries: readonly ShelfEntry[];
 }
 
-export type JudgeOverlong = (source: string, rule: ScriptRule, params: Readonly<Record<string, number>>, recent: number, retained: number) => ScriptOverlong | null;
+export type JudgeCustom = (source: string, rule: ScriptRule, params: Readonly<Record<string, number>>, recent: number, retained: number | null) => ScriptVerdict | null;
 
 export interface CustomContext {
   readonly shelf: Shelf;
-  readonly overlong: JudgeOverlong;
+  readonly judge: JudgeCustom;
 }
 
 export const COMPARE_LABEL: Record<IndicatorCompare, string> = { cross_up: "위로 돌파한", cross_down: "아래로 돌파한", above: "보다 큰", below: "보다 작은" };
@@ -74,7 +74,7 @@ const missingOutput = ({ from, name }: IndicatorOutput) => `지표 코드에 ‘
 export const missingParam = (key: string) => `지표 코드에 ‘${key}’ 숫자 설정이 없습니다.`;
 const needsComparison = (name: string) => `‘${name}’${particle(name, "은", "는")} 숫자라 견줄 값을 정해야 합니다.`;
 const notNumber = (name: string) => `‘${name}’${particle(name, "은", "는")} 참거짓 값이라 크기를 견줄 수 없습니다.`;
-const plain = (message: string) => message.replaceAll("`", "");
+export const plainReason = (message: string) => message.replaceAll("`", "");
 
 export const CUSTOM_MINUTE_NOTE = "분봉은 차트와 신호가 조금 다를 수 있습니다";
 export const DELETED_INDICATOR = "지운 내 지표라 찾지 않습니다. 지표를 되살리거나 다른 지표를 고르세요.";
@@ -89,7 +89,7 @@ export function conditionHold(condition: CustomCondition, shelf: Shelf): Hold | 
   if (entry.unsaved === "failed") return broken("지표 코드를 저장하지 못해 찾지 않습니다.");
   const { definition } = entry;
   if (!definition) return broken("지표 코드에 오류가 있어 찾지 않습니다.");
-  if (definition.unscreenable !== null) return broken(plain(definition.unscreenable));
+  if (definition.unscreenable !== null) return broken(plainReason(definition.unscreenable));
   const output = findChoice(definition.choices, condition.output);
   if (!output) return broken(missingOutput(condition.output));
   if (condition.test.kind === "holds") {

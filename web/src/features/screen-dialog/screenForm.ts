@@ -26,8 +26,8 @@ import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { customParamKey } from "../../chart/indicators/custom";
 import { KINDS } from "../../chart/indicators/kinds";
-import { conditionHold, type CustomCondition, type CustomContext, defaultChoice } from "../../lib/customCondition";
-import type { ScriptChoice, ScriptSpan } from "../../wasm/script/script.js";
+import { conditionHold, type CustomCondition, type CustomContext, defaultChoice, plainReason } from "../../lib/customCondition";
+import type { ScriptChoice, ScriptSpan, ScriptVerdict } from "../../wasm/script/script.js";
 import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
@@ -140,6 +140,7 @@ export type FieldKey =
   | "closeMinPct"
   | "closeMaxPct"
   | "code"
+  | "indicator"
   | `param.${string}`;
 
 export type ConditionErrors = Partial<Record<FieldKey, string>>;
@@ -938,24 +939,33 @@ const tooLong = (period: ScreenPeriod, limit: number) => `${PERIOD_NAME[period]}
 
 const neverFits = (period: ScreenPeriod, retained: number) => `${PERIOD_NAME[period]}은 봉을 ${count(retained)}개까지만 보관해 이 지표로는 찾을 수 없습니다. 더 큰 분봉 주기를 고르세요`;
 
-function customOverlong(condition: CustomCondition, custom: CustomContext, retained: number): { key: FieldKey; limit: number; jump?: ScriptSpan } | null {
+function customVerdict(condition: CustomCondition, custom: CustomContext, retained: number | null): { key: FieldKey; error: string; jump?: ScriptSpan } | null {
   const entry = custom.shelf.entries.find((held) => held.id === condition.indicatorId);
   if (!entry || conditionHold(condition, custom.shelf)) return null;
-  const found = custom.overlong(entry.source, { output: condition.output, test: condition.test }, (condition.params ?? {}) as Record<string, number>, condition.recentBars, retained);
-  if (!found) return null;
-  const { at, max } = found;
-  if (at.kind === "recent") return { key: "recentBars", limit: max };
-  return at.kind === "param" ? { key: `param.${at.key}`, limit: max } : { key: "code", limit: max, jump: at.span };
+  let verdict: ScriptVerdict | null;
+  try {
+    verdict = custom.judge(entry.source, { output: condition.output, test: condition.test }, (condition.params ?? {}) as Record<string, number>, condition.recentBars, retained);
+  } catch {
+    return { key: "indicator", error: "지표를 계산해 볼 수 없습니다. 지표 코드를 확인해 주세요" };
+  }
+  if (!verdict) return null;
+  if (verdict.kind === "refused") return { key: verdict.key === null ? "indicator" : `param.${verdict.key}`, error: plainReason(verdict.message) };
+  if (retained === null) return null;
+  const { at, max } = verdict;
+  const error = max === 0 ? neverFits(condition.period, retained) : tooLong(condition.period, max);
+  if (at.kind === "recent") return { key: "recentBars", error };
+  return at.kind === "param" ? { key: `param.${at.key}`, error } : { key: "code", error, jump: at.span };
 }
 
 export function checkCondition(line: ConditionDraft, custom?: CustomContext): ConditionCheck {
   const { reader, condition } = parseCondition(line, custom);
   let jump: ScriptSpan | undefined;
-  if (Object.keys(reader.errors).length === 0 && isBarCondition(condition) && isMinutePeriod(condition.period)) {
-    const retained = MINUTE_RETENTION[condition.period].bars;
-    const engine = condition.kind === "custom_indicator" && custom ? customOverlong(condition, custom, retained) : null;
-    const overlong = engine ?? overlongField(condition, retained);
-    if (overlong) reader.fail(overlong.key, overlong.limit === 0 ? neverFits(condition.period, retained) : tooLong(condition.period, overlong.limit));
+  if (Object.keys(reader.errors).length === 0 && isBarCondition(condition)) {
+    const retained = isMinutePeriod(condition.period) ? MINUTE_RETENTION[condition.period].bars : null;
+    const engine = condition.kind === "custom_indicator" && custom ? customVerdict(condition, custom, retained) : null;
+    const overlong = engine === null && retained !== null ? overlongField(condition, retained) : null;
+    if (engine) reader.fail(engine.key, engine.error);
+    else if (overlong) reader.fail(overlong.key, tooLong(condition.period, overlong.limit));
     jump = engine?.jump;
   }
   const checked = reader.result(condition);

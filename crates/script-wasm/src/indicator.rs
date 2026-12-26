@@ -5,7 +5,7 @@ use script::builtins::SeriesField;
 use script::calendar::{ChartBase, day_number};
 use script::exec::{self, ExecError};
 use script::program::Period;
-use script::screening::{Comparison, Judge, Operand, Output, OutputKind, Rule, Test};
+use script::screening::{Comparison, Judge, JudgeError, Operand, Output, OutputKind, Rule, Test};
 use script::stream::{Bar, ChartFrame, IndicatorRun, IndicatorTrace, Materials};
 use serde_json::{Value, json};
 
@@ -118,13 +118,13 @@ fn rule_of(text: &str) -> Result<Rule, String> {
     Ok(Rule { output: output_of(&held["output"])?, test })
 }
 
-pub fn judge(source: &str, rule: &str, keys: &[String], values: &[f64]) -> Result<Judge, String> {
+pub fn judge(source: &str, rule: &str, keys: &[String], values: &[f64]) -> Result<Result<Judge, JudgeError>, String> {
     let params: BTreeMap<String, f64> = keys.iter().cloned().zip(values.iter().copied()).filter(|(_, value)| !value.is_nan()).collect();
-    Judge::new(&built(source)?, &rule_of(rule)?, &params).map_err(|e| e.to_string())
+    Ok(Judge::new(&built(source)?, &rule_of(rule)?, &params))
 }
 
 pub fn matches(source: &str, rule: &str, keys: &[String], values: &[f64], c: &Columns) -> Result<Vec<bool>, String> {
-    let judge = judge(source, rule, keys, values)?;
+    let judge = judge(source, rule, keys, values)?.map_err(|e| e.to_string())?;
     let checked: Vec<Bar> = bars(c)?.collect();
     let value: Vec<f64> = checked.iter().map(|bar| if bar.value.is_nan() { bar.close * bar.volume } else { bar.value }).collect();
     let days: Vec<u32> = checked.iter().map(|bar| day_number(bar.t)).collect();
