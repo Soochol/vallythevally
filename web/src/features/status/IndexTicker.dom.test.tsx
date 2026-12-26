@@ -41,6 +41,12 @@ const FULL_FUTURES: UsIndexFuturesSnapshot = {
   ],
 };
 
+const US_SESSION = Date.parse("2026-11-18T11:00:00-05:00") / 1000;
+const atAsOf = <T extends { readonly items: readonly { readonly asOf: number }[] }>(snapshot: T, asOf: number): T => ({
+  ...snapshot,
+  items: snapshot.items.map((item) => ({ ...item, asOf })),
+});
+
 const EMPTY_FUTURES: UsIndexFuturesSnapshot = { updatedAt: null, items: [] };
 
 const shownIds = (ticker: HTMLElement) => [...ticker.querySelectorAll("[data-ticker-item]")].map((n) => n.getAttribute("data-ticker-item"));
@@ -221,9 +227,10 @@ test("국내 지수 3종을 구독해도 직결 seats.size는 변하지 않고 �
 
 test("선물이 있으면 국내 → 미국 → 미국 선물 순서로 돌고 선물 묶음에만 「미국 선물」과 「10분 지연」을 붙인다", () => {
   vi.useFakeTimers();
+  vi.setSystemTime(US_SESSION * 1000);
   const client = createTestQueryClient();
-  client.setQueryData(GLOBAL_INDICES_QUERY_KEY, FULL_GLOBAL);
-  client.setQueryData(US_INDEX_FUTURES_QUERY_KEY, FULL_FUTURES);
+  client.setQueryData(GLOBAL_INDICES_QUERY_KEY, atAsOf(FULL_GLOBAL, US_SESSION));
+  client.setQueryData(US_INDEX_FUTURES_QUERY_KEY, atAsOf(FULL_FUTURES, US_SESSION));
   renderWithProviders(<IndexTicker />, { client });
 
   const ticker = screen.getByTestId("status-index-ticker");
@@ -235,7 +242,8 @@ test("선물이 있으면 국내 → 미국 → 미국 선물 순서로 돌고 �
     vi.advanceTimersByTime(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
   });
   expect(ticker.dataset.group).toBe("us");
-  expect(visibleNotes()).toEqual([]);
+  expect(visibleNotes()).toEqual(["15분 지연"]);
+  expect(ticker.querySelector('[data-ticker-item="vix"]')?.textContent).toContain("15분 지연");
 
   act(() => {
     vi.advanceTimersByTime(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
@@ -269,5 +277,55 @@ test("미국 지수가 없고 선물만 있으면 국내와 미국 선물만 번
     vi.advanceTimersByTime(TICKER_ROTATE_MS);
   });
   expect(ticker.dataset.group).toBe("domestic");
+  client.clear();
+});
+
+const notesOf = (ticker: HTMLElement) =>
+  [...ticker.querySelectorAll(".status-ticker-track:not([aria-hidden]) .status-ticker-note")].map((n) => n.textContent);
+
+function renderTickerAt(now: string, asOf: string) {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse(now));
+  const client = createTestQueryClient();
+  client.setQueryData(GLOBAL_INDICES_QUERY_KEY, atAsOf(FULL_GLOBAL, Date.parse(asOf) / 1000));
+  client.setQueryData(US_INDEX_FUTURES_QUERY_KEY, atAsOf(FULL_FUTURES, Date.parse(asOf) / 1000));
+  renderWithProviders(<IndexTicker />, { client });
+  const ticker = screen.getByTestId("status-index-ticker");
+  const advance = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  return { client, ticker, advance };
+}
+
+test("휴장 중에는 미국과 미국 선물 묶음에 마감일을 보이고 VIX 지연 문구는 없다", () => {
+  const { client, ticker, advance } = renderTickerAt("2026-12-26T13:20:00+09:00", "2026-12-24T13:00:00-05:00");
+
+  advance(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  expect(ticker.dataset.group).toBe("us");
+  expect(notesOf(ticker)).toEqual(["12월 24일 마감"]);
+
+  advance(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  expect(ticker.dataset.group).toBe("futures");
+  expect(notesOf(ticker)).toEqual(["미국 선물", "12월 24일 마감"]);
+  client.clear();
+});
+
+test("자료가 그대로여도 시간이 지나면 안내 문구가 바뀐다", () => {
+  const { client, ticker, advance } = renderTickerAt("2026-12-23T11:00:00-05:00", "2026-12-23T11:00:00-05:00");
+  advance(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  fireEvent.mouseEnter(ticker);
+  expect(notesOf(ticker)).toEqual(["15분 지연"]);
+
+  advance(31 * 60_000);
+  expect(notesOf(ticker)).toEqual(["12월 23일 마감"]);
+
+  fireEvent.mouseLeave(ticker);
+  advance(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  fireEvent.mouseEnter(ticker);
+  expect(notesOf(ticker)).toEqual(["미국 선물", "10분 지연"]);
+
+  advance(2 * 60 * 60_000);
+  expect(notesOf(ticker)).toEqual(["미국 선물", "12월 23일 마감"]);
   client.clear();
 });

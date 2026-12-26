@@ -71,6 +71,32 @@ function seedTickerData(scenario: Scenario) {
   );
 }
 
+const HOLIDAY_FUTURES_AS_OF = 1_798_136_099;
+const HOLIDAY_SPOT_AS_OF = 1_798_137_666;
+
+const HOLIDAY_GLOBAL_SNAPSHOT: GlobalIndicesSnapshot = {
+  updatedAt: HOLIDAY_SPOT_AS_OF,
+  items: [
+    { id: "usd_krw", price: 1385.5, change: 4.2, changeRate: 0.3, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "nasdaq", price: 25187.15, change: 157.69, changeRate: 0.63, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "sp500", price: 7430.93, change: 52.37, changeRate: 0.71, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "dow", price: 50539.15, change: 430.69, changeRate: 0.86, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "sox", price: 9743.25, change: -88.47, changeRate: -0.9, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "russell2000", price: 2701.4, change: 12.64, changeRate: 0.47, asOf: HOLIDAY_SPOT_AS_OF },
+    { id: "vix", price: 14.82, change: -0.86, changeRate: -5.48, asOf: HOLIDAY_SPOT_AS_OF },
+  ],
+};
+
+const HOLIDAY_FUTURES_SNAPSHOT: UsIndexFuturesSnapshot = {
+  updatedAt: HOLIDAY_FUTURES_AS_OF,
+  items: [
+    { id: "nasdaq100", price: 28272.5, change: 130, changeRate: 0.4619, asOf: HOLIDAY_FUTURES_AS_OF },
+    { id: "sp500", price: 7494.25, change: 52.81, changeRate: 0.71, asOf: HOLIDAY_FUTURES_AS_OF },
+    { id: "dow", price: 50880, change: 393.67, changeRate: 0.78, asOf: HOLIDAY_FUTURES_AS_OF },
+    { id: "russell2000", price: 2719.5, change: 10.29, changeRate: 0.38, asOf: HOLIDAY_FUTURES_AS_OF },
+  ],
+};
+
 const tickerOf = (page: Page) => page.getByTestId("status-index-ticker");
 const statusBarOf = (page: Page) => page.locator("footer.status-bar");
 const visibleItemIds = (page: Page) =>
@@ -151,6 +177,45 @@ test("움직임 줄이기 설정에서는 슬라이드 전환 레이어 없이 �
   await expect(ticker).toHaveAttribute("data-group", "us");
   await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
   await expect(ticker.locator(".status-ticker-enter")).toHaveCount(0);
+});
+
+test.describe("휴장일", () => {
+  test.use({ clockStart: "20261226132000" });
+
+  test("휴장 중에도 미국 현물과 미국 선물의 마지막 거래일 값과 마감일을 보이고 1440 캡처를 남긴다", async ({ page, scenario }) => {
+    seedTickerData(scenario);
+    scenario.reply("/api/market-overview/global-indices", { body: HOLIDAY_GLOBAL_SNAPSHOT });
+    scenario.reply("/api/market-overview/us-index-futures", { body: HOLIDAY_FUTURES_SNAPSHOT });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/chart");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const ticker = tickerOf(page);
+    await expect(ticker).toContainText("2,650.12");
+    await page.clock.fastForward(8000);
+    await expect(ticker).toHaveAttribute("data-group", "us");
+    await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+    await ticker.hover();
+    await expect(ticker).toContainText("25,187.15");
+    await expect(ticker).toContainText("+0.63%");
+    await expect(ticker).toContainText("12월 24일 마감");
+    await expect(ticker).not.toContainText("15분 지연");
+    await assertSingleLineStatusBar(page);
+    await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-us-closed-1440.png" });
+
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(8000);
+    await expect(ticker).toHaveAttribute("data-group", "futures");
+    await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+    await expect(ticker).toContainText("미국 선물");
+    await expect(ticker).toContainText("28,272.50");
+    await expect(ticker).toContainText("+0.46%");
+    await expect(ticker).toContainText("12월 24일 마감");
+    await expect(ticker).not.toContainText("10분 지연");
+    await assertSingleLineStatusBar(page);
+    await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-futures-closed-1440.png" });
+  });
 });
 
 for (const width of [1440, 1280, 1024]) {

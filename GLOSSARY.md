@@ -21,8 +21,15 @@
 _Avoid_: 열린 창 목록, 레이아웃 메뉴
 
 **미국 지수선물**:
-CME·CBOT에서 거래되는 미국 주가지수 선물의 최근월물. 나스닥100·S&P500·다우·러셀2000 넷이며 거래소 시각보다 약 10분 늦은 값이다. 상태 줄 지수 표시의 세 번째 묶음에 「미국 선물」과 「10분 지연」을 붙여 보이고, 같은 이름의 미국 현물 지수 묶음과 구별한다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
+CME·CBOT에서 거래되는 미국 주가지수 선물의 최근월물. 나스닥100·S&P500·다우·러셀2000 넷이며 거래소 시각보다 약 10분 늦은 값이다. 상태 줄 지수 표시의 세 번째 묶음에 「미국 선물」과 「10분 지연」을 붙여 보이고, 마지막 거래소 시각에서 2시간 넘게 지나면 「10분 지연」 대신 「12월 24일 마감」처럼 뉴욕 날짜를 적는다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
 _Avoid_: 나스닥 선물지수, 해외선물
+
+**미국 현물 지수**:
+미국 주식시장의 지수 여섯. 나스닥·S&P500·다우·필라델피아 반도체·러셀2000·VIX이며 상태 줄 지수 표시의 두 번째 묶음이다. 장이 닫혀 있으면 묶음 뒤에 「12월 24일 마감」처럼 뉴욕 날짜를 적고, 열려 있으면 VIX에만 「15분 지연」을 붙인다. 이름이 같은 **미국 지수선물**과 구별한다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
+_Avoid_: 해외 지수, 글로벌 지수
+
+**지수 기준가**:
+미국 지수와 지수선물의 등락률을 재는 값. 거래일마다 하나이며 Yahoo가 주는 직전 거래일의 종가다. 장이 닫혀 있는 동안에는 열려 있을 때 저장한 값을 쓴다. 선물의 거래일은 뉴욕 18시에 바뀌고 일요일 저녁은 월요일 거래일이다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
 
 **시장 일정**:
 시장 화면의 "다가오는 일정"에 나오는 국내외 경제지표 발표, 금리 결정, 공모주 청약과 신규상장, 휴장과 만기. 공식 발표가 아니라 규칙으로 계산했거나 회사가 예정으로 적은 날짜에는 「예상」을 붙인다([ADR 0146](docs/adr/0146-the-market-calendar-merges-official-schedules-filings-and-rules.md)).

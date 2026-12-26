@@ -1,6 +1,7 @@
 import type { GlobalIndexId } from "../../api/generated/GlobalIndexId";
 import type { GlobalIndexQuote } from "../../api/generated/GlobalIndexQuote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { UsIndexFuturesId } from "../../api/generated/UsIndexFuturesId";
 import type { UsIndexFuturesQuote } from "../../api/generated/UsIndexFuturesQuote";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
@@ -15,13 +16,88 @@ export type FuturesTickerId = `${UsIndexFuturesId}_futures`;
 export type TickerItemId = "kospi" | "kosdaq" | "kospi200" | GlobalIndexId | FuturesTickerId;
 
 export interface TickerGroupNote {
-  readonly lead: string;
+  readonly lead: string | null;
   readonly trail: string;
 }
 
-export const FUTURES_GROUP_NOTE: TickerGroupNote = { lead: "미국 선물", trail: "10분 지연" };
+export type TickerGroupNotes = Readonly<Record<TickerGroup, TickerGroupNote | null>>;
 
-export const tickerGroupNote = (group: TickerGroup): TickerGroupNote | null => (group === "futures" ? FUTURES_GROUP_NOTE : null);
+const NEW_YORK_CLOCK = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  hourCycle: "h23",
+});
+
+const SPOT_OPEN_MINUTE = 9 * 60 + 30;
+const SPOT_CLOSE_MINUTE = 16 * 60;
+const SPOT_EARLY_CLOSE_MINUTE = 13 * 60;
+const SPOT_FRESH_SECONDS = 30 * 60;
+const FUTURES_FRESH_SECONDS = 2 * 60 * 60;
+const FUTURES_LEAD = "미국 선물";
+const FUTURES_DELAY = "10분 지연";
+const VIX_DELAY = "15분 지연";
+
+function newYorkTime(at: UnixSeconds) {
+  const parts = new Map(NEW_YORK_CLOCK.formatToParts(at * 1000).map((part) => [part.type, part.value]));
+  const weekday = parts.get("weekday");
+  return {
+    weekday,
+    weekend: weekday === "Sat" || weekday === "Sun",
+    month: Number(parts.get("month")),
+    day: Number(parts.get("day")),
+    minuteOfDay: Number(parts.get("hour")) * 60 + Number(parts.get("minute")),
+  };
+}
+
+function newestAsOf(quotes: readonly { readonly asOf: UnixSeconds }[]): UnixSeconds | null {
+  return quotes.length === 0 ? null : Math.max(...quotes.map((quote) => quote.asOf));
+}
+
+const OFF_SESSION_IDS: ReadonlySet<GlobalIndexId> = new Set(["usd_krw", "vix"]);
+
+const newestSpotAsOf = (globalItems: readonly GlobalIndexQuote[]): UnixSeconds | null =>
+  newestAsOf(globalItems.filter((item) => !OFF_SESSION_IDS.has(item.id)));
+
+function closedText(asOf: UnixSeconds): string {
+  const { month, day } = newYorkTime(asOf);
+  return `${month}월 ${day}일 마감`;
+}
+
+type NewYorkTime = ReturnType<typeof newYorkTime>;
+
+function closesEarly({ weekday, month, day }: NewYorkTime): boolean {
+  const dayAfterThanksgiving = month === 11 && weekday === "Fri" && day >= 23 && day <= 29;
+  return dayAfterThanksgiving || (month === 12 && day === 24) || (month === 7 && day === 3);
+}
+
+export function isUsSpotOpen(globalItems: readonly GlobalIndexQuote[], now: UnixSeconds): boolean {
+  const asOf = newestSpotAsOf(globalItems);
+  if (asOf === null || now - asOf > SPOT_FRESH_SECONDS) return false;
+  const newYork = newYorkTime(now);
+  const closeMinute = closesEarly(newYork) ? SPOT_EARLY_CLOSE_MINUTE : SPOT_CLOSE_MINUTE;
+  return !newYork.weekend && newYork.minuteOfDay >= SPOT_OPEN_MINUTE && newYork.minuteOfDay < closeMinute;
+}
+
+export function tickerGroupNotes(
+  globalItems: readonly GlobalIndexQuote[],
+  futures: readonly UsIndexFuturesQuote[],
+  now: UnixSeconds,
+): TickerGroupNotes {
+  const spotAsOf = newestSpotAsOf(globalItems);
+  const futuresAsOf = newestAsOf(futures);
+  return {
+    domestic: null,
+    us: spotAsOf === null || isUsSpotOpen(globalItems, now) ? null : { lead: null, trail: closedText(spotAsOf) },
+    futures:
+      futuresAsOf === null
+        ? null
+        : { lead: FUTURES_LEAD, trail: now - futuresAsOf > FUTURES_FRESH_SECONDS ? closedText(futuresAsOf) : FUTURES_DELAY },
+  };
+}
 
 export interface TickerItem {
   readonly id: TickerItemId;
@@ -29,6 +105,7 @@ export interface TickerItem {
   readonly priceText: string;
   readonly rateText: string | null;
   readonly tone: TickerTone;
+  readonly delayText: string | null;
   readonly hideRank: number | null;
 }
 
@@ -94,6 +171,7 @@ function itemFromGlobal(spec: GlobalTickerSpec, quote: GlobalIndexQuote): Ticker
     priceText: formatTickerPrice(quote.price),
     rateText: rate.text,
     tone: rate.tone,
+    delayText: null,
     hideRank: spec.hideRank,
   };
 }
@@ -111,6 +189,7 @@ export function buildDomesticTickerItems(
         priceText: "—",
         rateText: null,
         tone: "flat",
+        delayText: null,
         hideRank: spec.hideRank,
       };
     }
@@ -121,6 +200,7 @@ export function buildDomesticTickerItems(
       priceText: formatTickerPrice(quote.price),
       rateText: rate.text,
       tone: rate.tone,
+      delayText: null,
       hideRank: spec.hideRank,
     };
   });
@@ -129,13 +209,15 @@ export function buildDomesticTickerItems(
   return items;
 }
 
-export function buildUsTickerItems(globalItems: readonly GlobalIndexQuote[]): readonly TickerItem[] {
+export function buildUsTickerItems(globalItems: readonly GlobalIndexQuote[], spotOpen: boolean): readonly TickerItem[] {
   const byId = new Map<GlobalIndexId, GlobalIndexQuote>();
   for (const item of globalItems) byId.set(item.id, item);
   const items: TickerItem[] = [];
   for (const spec of US_INDEX_SPECS) {
     const quote = byId.get(spec.id);
-    if (quote !== undefined) items.push(itemFromGlobal(spec, quote));
+    if (quote === undefined) continue;
+    const item = itemFromGlobal(spec, quote);
+    items.push(spec.id === "vix" && spotOpen ? { ...item, delayText: VIX_DELAY } : item);
   }
   return items;
 }
@@ -154,6 +236,7 @@ export function buildFuturesTickerItems(futures: readonly UsIndexFuturesQuote[])
       priceText: formatTickerPrice(quote.price),
       rateText: rate.text,
       tone: rate.tone,
+      delayText: null,
       hideRank: spec.hideRank,
     });
   }

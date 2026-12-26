@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useS
 import type { GlobalIndexQuote } from "../../api/generated/GlobalIndexQuote";
 import type { UsIndexFuturesQuote } from "../../api/generated/UsIndexFuturesQuote";
 import { useGlobalIndices } from "../../api/globalIndices";
+import { useServerMinute } from "../../api/serverClock";
 import { useUsIndexFutures } from "../../api/usIndexFutures";
 import { useIsVisitor } from "../../stores/persist";
 import { quoteBook } from "../../stores/realtime";
@@ -13,11 +14,11 @@ import {
   canRotateTicker,
   DOMESTIC_INDEX_SYMBOLS,
   fitTickerItems,
-  FUTURES_GROUP_NOTE,
+  isUsSpotOpen,
   nextTickerGroup,
   TICKER_ROTATE_MS,
   TICKER_SLIDE_MS,
-  tickerGroupNote,
+  tickerGroupNotes,
   tickerGroupsInOrder,
   type TickerGroup,
   type TickerGroupNote,
@@ -33,14 +34,14 @@ interface MeasuredLayout {
   readonly availableWidth: number;
   readonly separatorWidth: number;
   readonly itemWidths: ReadonlyMap<TickerItemId, number>;
-  readonly noteWidth: number;
+  readonly noteWidths: ReadonlyMap<TickerGroup, number>;
 }
 
 const EMPTY_LAYOUT: MeasuredLayout = {
   availableWidth: 0,
   separatorWidth: 0,
   itemWidths: new Map(),
-  noteWidth: 0,
+  noteWidths: new Map(),
 };
 
 interface SlideTransition {
@@ -76,13 +77,13 @@ function rotationReducer(state: TickerRotationState, action: TickerRotationActio
   }
 }
 
+function sameWidths<K>(a: ReadonlyMap<K, number>, b: ReadonlyMap<K, number>): boolean {
+  return a.size === b.size && [...a].every(([key, width]) => b.get(key) === width);
+}
+
 function sameLayout(a: MeasuredLayout, b: MeasuredLayout): boolean {
-  if (a.availableWidth !== b.availableWidth || a.separatorWidth !== b.separatorWidth || a.noteWidth !== b.noteWidth) return false;
-  if (a.itemWidths.size !== b.itemWidths.size) return false;
-  for (const [id, width] of a.itemWidths) {
-    if (b.itemWidths.get(id) !== width) return false;
-  }
-  return true;
+  if (a.availableWidth !== b.availableWidth || a.separatorWidth !== b.separatorWidth) return false;
+  return sameWidths(a.itemWidths, b.itemWidths) && sameWidths(a.noteWidths, b.noteWidths);
 }
 
 function measureElementWidth(el: HTMLElement): number {
@@ -116,8 +117,13 @@ function TickerItemView({
           {item.rateText}
         </span>
       )}
+      {item.delayText !== null && <span className="status-ticker-note">{item.delayText}</span>}
     </span>
   );
+}
+
+function TickerNoteView({ position, text }: { readonly position: "lead" | "trail"; readonly text: string }) {
+  return <span className={`status-ticker-note status-ticker-note-${position}`}>{text}</span>;
 }
 
 function TickerTrack({
@@ -135,14 +141,14 @@ function TickerTrack({
 }) {
   return (
     <div className={className} aria-hidden={visible ? undefined : true} onAnimationEnd={onAnimationEnd}>
-      {note !== null && <span className="status-ticker-note status-ticker-note-lead">{note.lead}</span>}
+      {note !== null && note.lead !== null && <TickerNoteView position="lead" text={note.lead} />}
       {items.map((item, index) => (
         <Fragment key={item.id}>
           {index > 0 && <span aria-hidden="true" className="status-ticker-sep" />}
           <TickerItemView item={item} visible={visible} />
         </Fragment>
       ))}
-      {note !== null && <span className="status-ticker-note status-ticker-note-trail">{note.trail}</span>}
+      {note !== null && <TickerNoteView position="trail" text={note.trail} />}
     </div>
   );
 }
@@ -156,11 +162,14 @@ export function IndexTicker() {
   const futuresQuotes = futuresQuery.data?.items ?? EMPTY_FUTURES_ITEMS;
 
   const domesticItems = useMemo(() => buildDomesticTickerItems(quotes, globalItems), [quotes, globalItems]);
-  const usItems = useMemo(() => buildUsTickerItems(globalItems), [globalItems]);
+  const now = useServerMinute();
+  const spotOpen = isUsSpotOpen(globalItems, now);
+  const usItems = useMemo(() => buildUsTickerItems(globalItems, spotOpen), [globalItems, spotOpen]);
   const futuresItems = useMemo(() => buildFuturesTickerItems(futuresQuotes), [futuresQuotes]);
   const measureItems = useMemo(() => [...domesticItems, ...usItems, ...futuresItems], [domesticItems, usItems, futuresItems]);
   const groups = useMemo(() => tickerGroupsInOrder(usItems, futuresItems), [usItems, futuresItems]);
   const rotatable = canRotateTicker(groups);
+  const notes = useMemo(() => tickerGroupNotes(globalItems, futuresQuotes, now), [globalItems, futuresQuotes, now]);
 
   const [rotation, dispatchRotation] = useReducer(rotationReducer, INITIAL_ROTATION);
   const [hovered, setHovered] = useState(false);
@@ -169,7 +178,6 @@ export function IndexTicker() {
   const containerRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const sepRef = useRef<HTMLSpanElement>(null);
-  const noteRef = useRef<HTMLSpanElement>(null);
   const readLayoutRef = useRef<() => void>(() => {});
 
   const activeGroup: TickerGroup = rotatable && groups.includes(rotation.group) ? rotation.group : "domestic";
@@ -205,17 +213,22 @@ export function IndexTicker() {
         const id = raw === undefined ? undefined : idByKey.get(raw);
         if (id !== undefined) itemWidths.set(id, measureElementWidth(node));
       }
+      const noteWidths = new Map<TickerGroup, number>();
+      for (const node of measure.querySelectorAll<HTMLElement>("[data-measure-note]")) {
+        const group = groups.find((candidate) => candidate === node.dataset.measureNote);
+        if (group !== undefined) noteWidths.set(group, measureElementWidth(node));
+      }
       const next: MeasuredLayout = {
         availableWidth: container.clientWidth,
         separatorWidth: sepRef.current !== null ? measureElementWidth(sepRef.current) : 0,
         itemWidths,
-        noteWidth: noteRef.current !== null ? measureElementWidth(noteRef.current) : 0,
+        noteWidths,
       };
       setLayout((prev) => (sameLayout(prev, next) ? prev : next));
     };
     readLayoutRef.current = read;
     read();
-  }, [measureItems]);
+  }, [measureItems, groups, notes]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -237,7 +250,7 @@ export function IndexTicker() {
 
   const itemsForGroup = (target: TickerGroup): readonly TickerItem[] => {
     const source = target === "domestic" ? domesticItems : target === "us" ? usItems : futuresItems;
-    const reserved = tickerGroupNote(target) === null ? 0 : layout.noteWidth;
+    const reserved = layout.noteWidths.get(target) ?? 0;
     const available = layout.availableWidth > 0 ? Math.max(1, layout.availableWidth - reserved) : layout.availableWidth;
     return fitTickerItems(source, layout.itemWidths, layout.separatorWidth, available);
   };
@@ -249,10 +262,16 @@ export function IndexTicker() {
     <div ref={containerRef} className="status-ticker">
       <div ref={measureRef} className="status-ticker-measure" aria-hidden="true">
         <span ref={sepRef} className="status-ticker-sep" />
-        <span ref={noteRef} className="status-ticker-measure-notes">
-          <span className="status-ticker-note status-ticker-note-lead">{FUTURES_GROUP_NOTE.lead}</span>
-          <span className="status-ticker-note status-ticker-note-trail">{FUTURES_GROUP_NOTE.trail}</span>
-        </span>
+        {groups.map((group) => {
+          const note = notes[group];
+          if (note === null) return null;
+          return (
+            <span key={group} className="status-ticker-measure-notes" data-measure-note={group}>
+              {note.lead !== null && <TickerNoteView position="lead" text={note.lead} />}
+              <TickerNoteView position="trail" text={note.trail} />
+            </span>
+          );
+        })}
         {measureItems.map((item) => (
           <TickerItemView key={item.id} item={item} visible={false} measureId={item.id} />
         ))}
@@ -269,21 +288,21 @@ export function IndexTicker() {
             <TickerTrack
               key={`exit-${transition.key}`}
               items={exitingItems}
-              note={tickerGroupNote(transition.exiting)}
+              note={notes[transition.exiting]}
               className="status-ticker-track status-ticker-exit"
               visible={false}
             />
             <TickerTrack
               key={`enter-${transition.key}`}
               items={activeItems}
-              note={tickerGroupNote(activeGroup)}
+              note={notes[activeGroup]}
               className="status-ticker-track status-ticker-enter"
               visible
               onAnimationEnd={() => dispatchRotation({ type: "settle" })}
             />
           </>
         ) : (
-          <TickerTrack items={activeItems} note={tickerGroupNote(activeGroup)} className="status-ticker-track" visible />
+          <TickerTrack items={activeItems} note={notes[activeGroup]} className="status-ticker-track" visible />
         )}
       </div>
     </div>
