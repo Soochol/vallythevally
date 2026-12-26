@@ -8,12 +8,15 @@ import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { TradeSide } from "../../api/generated/contract/TradeSide";
 import type { EngineMarketData } from "./types";
 
-export const MARKET_WIRE_VERSION = 3;
+export const MARKET_WIRE_VERSION = 4;
+const LEGACY_V3_MARKET_WIRE_VERSION = 3;
 const LEGACY_V2_MARKET_WIRE_VERSION = 2;
 const LEGACY_V1_MARKET_WIRE_VERSION = 1;
 
 function isSupportedMarketWireVersion(version: number): boolean {
-  return version === MARKET_WIRE_VERSION || version === LEGACY_V2_MARKET_WIRE_VERSION || version === LEGACY_V1_MARKET_WIRE_VERSION;
+  return (
+    version === MARKET_WIRE_VERSION || version === LEGACY_V3_MARKET_WIRE_VERSION || version === LEGACY_V2_MARKET_WIRE_VERSION || version === LEGACY_V1_MARKET_WIRE_VERSION
+  );
 }
 
 const TAG_TRADES = 0;
@@ -23,6 +26,7 @@ const TAG_BROKERS = 3;
 const TAG_QUOTE = 4;
 const TAG_INDEX = 5;
 const TAG_AFTER_HOURS = 6;
+const TAG_EXPECTED = 7;
 
 const MAX_U16 = 0xffff;
 
@@ -44,6 +48,7 @@ const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
 const INDEX_STATE_BYTES = 25;
 const AFTER_HOURS_STATE_BYTES = 24;
+const EXPECTED_STATE_BYTES = 16;
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -149,7 +154,7 @@ interface BookFlags {
 }
 
 function parseBookFlags(version: number, flags: number): BookFlags | null {
-  const hasRangeSupport = version >= MARKET_WIRE_VERSION;
+  const hasRangeSupport = version >= LEGACY_V3_MARKET_WIRE_VERSION;
   if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
   const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0;
   const hasMaxAsk = hasRangeSupport && (flags & BOOK_FLAG_MAX_ASK) !== 0;
@@ -242,6 +247,12 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         coalesceKey = `after_hours|${symbol}`;
         break;
       }
+      case TAG_EXPECTED: {
+        if (!r.has(EXPECTED_STATE_BYTES)) return null;
+        r.at += EXPECTED_STATE_BYTES;
+        coalesceKey = `expected|${symbol}`;
+        break;
+      }
       default:
         return null;
     }
@@ -289,6 +300,13 @@ function readBrokerRows(r: WireReader, count: number): BrokerRow[] | null {
     rows[i] = { code, name, cumulativeQty: r.f64(), changeQty: r.f64() };
   }
   return rows;
+}
+
+function withBookExpected(item: EngineMarketData): EngineMarketData[] {
+  if (item.type !== "book" || item.venue !== "combined") return [item];
+  const { atMs, expected } = item.state;
+  if (expected === null || !(expected.price > 0)) return [item];
+  return [item, { type: "expected", symbol: item.symbol, state: { atMs, price: expected.price, previousClose: 0 } }];
 }
 
 export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | null {
@@ -471,9 +489,18 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         out[i] = { type: "after_hours", symbol, state: { atMs, totalAsk, totalBid } };
         break;
       }
+      case TAG_EXPECTED: {
+        if (!r.has(EXPECTED_STATE_BYTES)) return null;
+        const atMs = r.f64();
+        const price = r.u32();
+        const previousClose = r.u32();
+        out[i] = { type: "expected", symbol, state: { atMs, price, previousClose } };
+        break;
+      }
       default:
         return null;
     }
   }
-  return r.at === r.view.byteLength ? out : null;
+  if (r.at !== r.view.byteLength) return null;
+  return version === MARKET_WIRE_VERSION ? out : out.flatMap(withBookExpected);
 }

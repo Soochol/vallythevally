@@ -3,8 +3,8 @@ use engine_wasm::market_wire::BatchEncoder;
 
 #[test]
 fn encoded_fixture_matches_ts_golden_bytes() {
-    let items: Vec<MarketData> = serde_json::from_str(include_str!("fixtures/market_wire_v3.json")).unwrap();
-    let expected = include_bytes!("fixtures/market_wire_v3.bin");
+    let items: Vec<MarketData> = serde_json::from_str(include_str!("fixtures/market_wire_v4.json")).unwrap();
+    let expected = include_bytes!("fixtures/market_wire_v4.bin");
     let mut encoder = BatchEncoder::new();
     for item in &items {
         encoder.push(item);

@@ -12,7 +12,7 @@ use crate::error::WsRejection;
 use crate::secret::AccountNumber;
 use crate::wire::{AccountFill, AccountKind, WireError, WsControl};
 
-pub use market_data::{book_data, quote_data, to_market_data};
+pub use market_data::{book_data, book_expected_data, quote_data, to_market_data};
 pub use parse::{
     FidText, hhmmss, index_level, level_centi, parse_broker_side, parse_broker_sides, parse_real_fields, parse_real_item, parse_ws_frame, reg_message, remove_message, signed_level_centi, vi_reg_message,
     vi_release_time,
@@ -105,6 +105,7 @@ impl BookSnapshot {
 pub struct BookFrame {
     pub registered: BookSnapshot,
     pub exchanges: [Option<BookSnapshot>; 2],
+    pub expected_previous_close: Option<Price>,
 }
 
 impl BookFrame {

@@ -12,6 +12,7 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { EngineView } from "./orderView";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
+import type { ExpectedState } from "../../api/generated/contract/ExpectedState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { IndexState } from "../../api/generated/contract/IndexState";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
@@ -27,7 +28,8 @@ export type EngineMarketData =
   | { readonly type: "index"; readonly symbol: string; readonly state: IndexState }
   | { readonly type: "program"; readonly symbol: string; readonly rows: readonly ProgramRow[] }
   | { readonly type: "brokers"; readonly symbol: string; readonly state: BrokersState }
-  | { readonly type: "after_hours"; readonly symbol: string; readonly state: AfterHoursState };
+  | { readonly type: "after_hours"; readonly symbol: string; readonly state: AfterHoursState }
+  | { readonly type: "expected"; readonly symbol: string; readonly state: ExpectedState };
 
 export type EngineKeyView =
   | { readonly type: "issuing" | "ready" | "disabled" | "waiting" | "unsupported" }
