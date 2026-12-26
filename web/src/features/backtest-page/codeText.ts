@@ -13,8 +13,8 @@ export interface Token {
 const KEYWORDS = new Set(["def", "return", "if", "elif", "else", "for", "in", "and", "or", "not", "True", "False"]);
 const STRATEGY_FUNCTIONS = new Set(["strategy", "buy", "sell", "stop_loss", "take_profit", "trailing_stop", "time_stop", "costs", "plot", "param", "size_equal", "universe", "add_position", "rebalance", "size_risk", "size_volatility", "mark", "fill"]);
 const BUILTINS = new Set([
-  "open", "high", "low", "close", "volume", "value", "sma", "ema", "wma", "rsi", "roc", "momentum", "macd", "macd_signal", "macd_hist", "stoch_k", "stoch_d", "stdev",
-  "true_range", "atr", "bb_upper", "bb_mid", "bb_lower", "ichimoku_conversion", "ichimoku_base", "ichimoku_span_a", "ichimoku_span_b", "highest", "lowest", "sum", "cum",
+  "open", "high", "low", "close", "volume", "value", "hl2", "hlc3", "ohlc4", "sma", "ema", "wma", "rsi", "roc", "momentum", "macd", "macd_signal", "macd_hist", "stoch", "stoch_k", "stoch_d", "stdev",
+  "true_range", "atr", "bb", "supertrend", "supertrend_up", "psar", "bb_upper", "bb_mid", "bb_lower", "ichimoku_conversion", "ichimoku_base", "ichimoku_span_a", "ichimoku_span_b", "highest", "lowest", "sum", "cum",
   "change", "pct_change", "shift", "cross_up", "cross_down", "rising", "falling", "count", "bars_since", "defined", "abs", "min", "max", "log", "sqrt", "round", "tf", "rank_top", "rank_pct", "range",
   "vwap_n", "cum_day", "since", "donchian_upper", "donchian_mid", "donchian_lower", "obv", "mfi", "cci", "williams_r", "adx", "di_plus", "di_minus",
   "keltner_upper", "keltner_mid", "keltner_lower", "zscore", "gap_up", "gap_down", "poc", "va_high", "va_low", "correlation", "beta", "body", "upper_wick", "lower_wick",
@@ -26,21 +26,22 @@ const BUILTINS = new Set([
 const TOKEN = new RegExp(String.raw`(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + ")", "g");
 const NAMED_ARG = new RegExp(String.raw`^(` + NAME_PATTERN + String.raw`)\s*=(?!=)\s*`);
 
-function kindOfName(name: string): TokenKind {
+function kindOfName(name: string, own: ReadonlySet<string>): TokenKind {
   if (KEYWORDS.has(name)) return "keyword";
+  if (own.has(name.normalize("NFC"))) return "plain";
   if (STRATEGY_FUNCTIONS.has(name)) return "strategy";
   if (BUILTINS.has(name)) return "builtin";
   return "plain";
 }
 
-export function highlightLine(line: string): Token[] {
+export function highlightLine(line: string, own: ReadonlySet<string> = new Set()): Token[] {
   const tokens: Token[] = [];
   let at = 0;
   for (const match of line.matchAll(TOKEN)) {
     const start = match.index ?? 0;
     if (start > at) tokens.push({ kind: "plain", text: line.slice(at, start) });
     const [text, comment, quoted, number, name] = match;
-    const kind: TokenKind = comment ? "comment" : quoted ? "string" : number ? "number" : name ? kindOfName(name) : "plain";
+    const kind: TokenKind = comment ? "comment" : quoted ? "string" : number ? "number" : name ? kindOfName(name, own) : "plain";
     tokens.push({ kind, text });
     at = start + text.length;
   }
